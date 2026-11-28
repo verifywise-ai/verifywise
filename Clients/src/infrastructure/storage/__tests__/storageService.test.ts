@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { StorageService } from "../storageService";
-import { KEYS, NAMESPACE, dynamicKeys } from "../storageKeys";
+import { KEYS, NAMESPACE, SESSION_SCOPED_RAW_KEYS, dynamicKeys } from "../storageKeys";
 
 describe("StorageService", () => {
   beforeEach(() => {
@@ -155,12 +155,18 @@ describe("StorageService", () => {
   });
 
   describe("legacy-key migration", () => {
+    const blob = (data: number) => ({
+      userId: 1,
+      organizationId: 1,
+      entries: { riskMetrics: { data, timestamp: 99 } },
+    });
+
     it("migrates a legacy value to the canonical key once, then removes the legacy key", () => {
-      const legacy = { riskMetrics: { data: 1, timestamp: 99 } };
+      const legacy = blob(1);
       localStorage.setItem("dashboard_metrics_cache", JSON.stringify(legacy));
 
       const svc = new StorageService();
-      expect(svc.get("dashboardMetricsCache", {})).toEqual(legacy);
+      expect(svc.get("dashboardMetricsCache", null)).toEqual(legacy);
 
       // Copied to canonical key; legacy key dropped.
       expect(localStorage.getItem("verifywise_dashboard_metrics_cache")).toBe(
@@ -172,19 +178,73 @@ describe("StorageService", () => {
     it("ignores the legacy key when the canonical key already exists", () => {
       localStorage.setItem("dashboard_metrics_cache", JSON.stringify({ stale: true }));
       const svc = new StorageService();
-      svc.set("dashboardMetricsCache", { riskMetrics: { data: 5, timestamp: 1 } });
+      svc.set("dashboardMetricsCache", blob(5));
 
-      expect(svc.get("dashboardMetricsCache", {})).toEqual({
-        riskMetrics: { data: 5, timestamp: 1 },
-      });
+      expect(svc.get("dashboardMetricsCache", null)).toEqual(blob(5));
       // Legacy key is left untouched (canonical already present, no migration).
       expect(localStorage.getItem("dashboard_metrics_cache")).toBe(JSON.stringify({ stale: true }));
     });
 
     it("returns the fallback when neither the canonical nor the legacy key exists", () => {
       const svc = new StorageService();
-      expect(svc.get("dashboardMetricsCache", {})).toEqual({});
+      expect(svc.get("dashboardMetricsCache", null)).toBeNull();
       expect(localStorage.getItem("verifywise_dashboard_metrics_cache")).toBeNull();
+    });
+  });
+
+  describe("clearSessionData", () => {
+    it("removes every session-scoped key, its legacy key and the raw session keys", () => {
+      const svc = new StorageService();
+      svc.set("dashboardMetricsCache", {
+        userId: 1,
+        organizationId: 1,
+        entries: { riskMetrics: { data: 1, timestamp: 1 } },
+      });
+      svc.set("evalsRecentProjects", [{ id: "p1", name: "Fraud model" }]);
+      svc.set("evalsRecentExperiments", [{ id: "e1", name: "Run 1", projectId: "p1" }]);
+      localStorage.setItem("dashboard_metrics_cache", "{}");
+      localStorage.setItem("evals_recent_projects", "[]");
+      SESSION_SCOPED_RAW_KEYS.forEach((key) => localStorage.setItem(key, "x"));
+
+      svc.clearSessionData();
+
+      expect(localStorage.getItem(KEYS.dashboardMetricsCache.key)).toBeNull();
+      expect(localStorage.getItem(KEYS.evalsRecentProjects.key)).toBeNull();
+      expect(localStorage.getItem(KEYS.evalsRecentExperiments.key)).toBeNull();
+      expect(localStorage.getItem("dashboard_metrics_cache")).toBeNull();
+      expect(localStorage.getItem("evals_recent_projects")).toBeNull();
+      SESSION_SCOPED_RAW_KEYS.forEach((key) => expect(localStorage.getItem(key)).toBeNull());
+    });
+
+    it("keeps UI preferences, auth and redux-persist entries", () => {
+      const svc = new StorageService();
+      svc.set("preferences", { date_format: "DD-MM-YYYY" });
+      svc.set("darkMode", true);
+      svc.set("language", "de");
+      svc.set("tasksViewTab", "deadline");
+      svc.setRaw(dynamicKeys.columns("risks"), ["name"]);
+      localStorage.setItem("persist:root", "{}");
+
+      svc.clearSessionData();
+
+      expect(svc.get("preferences", {})).toEqual({ date_format: "DD-MM-YYYY" });
+      expect(svc.get("darkMode", false)).toBe(true);
+      expect(svc.get("language", "en")).toBe("de");
+      expect(svc.get("tasksViewTab", "list")).toBe("deadline");
+      expect(svc.getRaw(dynamicKeys.columns("risks"), null)).toEqual(["name"]);
+      expect(localStorage.getItem("persist:root")).toBe("{}");
+    });
+
+    it("marks only data keys as session-scoped", () => {
+      const scoped = Object.entries(KEYS)
+        .filter(([, config]) => "sessionScoped" in config && config.sessionScoped)
+        .map(([name]) => name)
+        .sort();
+      expect(scoped).toEqual([
+        "dashboardMetricsCache",
+        "evalsRecentExperiments",
+        "evalsRecentProjects",
+      ]);
     });
   });
 

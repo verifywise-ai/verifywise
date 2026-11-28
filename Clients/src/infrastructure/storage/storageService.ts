@@ -1,4 +1,4 @@
-import { KEYS, NAMESPACE } from "./storageKeys";
+import { KEYS, NAMESPACE, SESSION_SCOPED_RAW_KEYS } from "./storageKeys";
 import type { StorageKeyConfig, StorageOptions, StorageValueMap } from "./storage.types";
 
 const PROBE_KEY = `${NAMESPACE}__probe__`;
@@ -137,6 +137,26 @@ export class StorageService {
 
   removeKey<K extends keyof StorageValueMap>(name: K): void {
     this.remove(KEYS[name].key);
+  }
+
+  /**
+   * Remove every key that holds one session's server data: the registry keys
+   * marked `sessionScoped` (and their legacy keys, so a later read cannot
+   * migrate old data back) and `SESSION_SCOPED_RAW_KEYS`. UI preferences
+   * (theme, language, table sorting, column widths) are kept.
+   *
+   * Called whenever a session starts or ends (sign-in, organization switch,
+   * logout, forced logout), so nothing one user or organization saw is shown
+   * to the next.
+   */
+  clearSessionData(): void {
+    const configs: StorageKeyConfig[] = Object.values(KEYS);
+    for (const config of configs) {
+      if (!config.sessionScoped) continue;
+      this.deleteString(config.key);
+      if (config.legacyKey) this.deleteString(config.legacyKey);
+    }
+    SESSION_SCOPED_RAW_KEYS.forEach((key) => this.deleteString(key));
   }
 
   /**

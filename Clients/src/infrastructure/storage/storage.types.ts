@@ -23,8 +23,16 @@ export interface CacheEntry<T = unknown> {
   timestamp: number;
 }
 
-/** Dashboard metrics cache persisted under `verifywise_dashboard_metrics_cache`. */
-export type DashboardMetricsCache = Record<string, CacheEntry>;
+/**
+ * Dashboard metrics cache persisted under `verifywise_dashboard_metrics_cache`.
+ * Stamped with the user and organization that wrote it; a reader in any other
+ * session ignores and removes it.
+ */
+export interface DashboardMetricsCache {
+  userId: number;
+  organizationId: number;
+  entries: Record<string, CacheEntry>;
+}
 
 /** A recently-viewed experiment in the Evals dashboard. */
 export interface RecentExperiment {
@@ -55,7 +63,7 @@ export interface LocalProvider {
 export interface StorageValueMap {
   preferences: UserPreferences;
   tasksViewTab: string;
-  dashboardMetricsCache: DashboardMetricsCache;
+  dashboardMetricsCache: DashboardMetricsCache | null;
 
   // UI language (transient; server remains source of truth for persisted language)
   language: UserLanguage;
@@ -101,4 +109,10 @@ export interface StorageOptions {
 /** Registry entry: canonical namespaced key + read/write options. */
 export interface StorageKeyConfig extends StorageOptions {
   key: string;
+  /**
+   * Holds one session's server data (names, counts, ids of an organization's
+   * records), so it is removed whenever a session starts or ends; see
+   * `StorageService.clearSessionData`. UI preferences leave this unset.
+   */
+  sessionScoped?: boolean;
 }

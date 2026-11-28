@@ -16,6 +16,7 @@ export const KEYS = {
   dashboardMetricsCache: {
     key: "verifywise_dashboard_metrics_cache",
     legacyKey: "dashboard_metrics_cache",
+    sessionScoped: true,
   },
 
   // UI language (transient)
@@ -50,10 +51,12 @@ export const KEYS = {
   evalsRecentExperiments: {
     key: "verifywise_evals_recent_experiments",
     legacyKey: "evals_recent_experiments",
+    sessionScoped: true,
   },
   evalsRecentProjects: {
     key: "verifywise_evals_recent_projects",
     legacyKey: "evals_recent_projects",
+    sessionScoped: true,
   },
   evalsLocalProviders: {
     key: "verifywise_evals_local_providers",
@@ -89,6 +92,20 @@ export const KEYS = {
     legacyKey: "nist_ai_rmf_tab",
   },
 } as const satisfies Record<keyof StorageValueMap, StorageKeyConfig>;
+
+/**
+ * Session data stored outside the registry (written with raw `localStorage`
+ * calls), removed with the `sessionScoped` registry keys whenever a session
+ * starts or ends.
+ */
+export const SESSION_SCOPED_RAW_KEYS = [
+  // Wise Search recent queries: text the previous user typed (useWiseSearch).
+  "verifywise_recent_searches",
+  // The new organization's name and id, kept for the first-login rename modal
+  // (RegisterMultiTenant -> IntegratedDashboard).
+  "initial_org_name",
+  "initial_org_id",
+] as const;
 
 /**
  * Factories for dynamic / parameterized keys that cannot be enumerated in `KEYS`.

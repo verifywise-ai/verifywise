@@ -809,6 +809,19 @@ auth state.
 
 Do not dispatch `clearAuthState()` directly for a logout; call `clearSession`.
 
+`clearSession`, `startSession` and `discardToken` also call
+`storageService.clearSessionData()` (`infrastructure/storage`), which removes
+the localStorage keys that hold one session's server data: the registry keys
+marked `sessionScoped: true` in `storageKeys.ts` (with their legacy keys) and
+`SESSION_SCOPED_RAW_KEYS` (Wise Search recent queries, the new organization's
+name kept for the rename modal). UI preferences (theme, language, table
+sorting, column widths, dismissed tips) are kept. A new key that caches
+organization data must be marked `sessionScoped` or listed there. A cache that
+outlives a request, like the dashboard metrics, should also stamp the user and
+organization it was written for (`getSessionScope` in
+`application/utils/sessionScope.ts`) and ignore any other session's copy,
+because another tab can change the session without this one ending it.
+
 ### Starting a session
 
 Every sign-in path stores its token through `startSession(dispatch, token)`

@@ -149,3 +149,49 @@ describe("discardToken", () => {
     expect(mockClearInflightGets).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("localStorage session data", () => {
+  const seed = () => {
+    localStorage.setItem(
+      "verifywise_dashboard_metrics_cache",
+      JSON.stringify({ userId: 1, organizationId: 1, entries: { riskMetrics: {} } }),
+    );
+    localStorage.setItem(
+      "verifywise_evals_recent_projects",
+      JSON.stringify([{ id: "p1", name: "Previous org's project" }]),
+    );
+    localStorage.setItem("verifywise_recent_searches", JSON.stringify([{ query: "fraud" }]));
+    // Preferences that should outlive the session.
+    localStorage.setItem("vw_dark_mode", "true");
+    localStorage.setItem("verifywise_columns_risks", JSON.stringify(["name"]));
+  };
+
+  const expectSessionDataCleared = () => {
+    expect(localStorage.getItem("verifywise_dashboard_metrics_cache")).toBeNull();
+    expect(localStorage.getItem("verifywise_evals_recent_projects")).toBeNull();
+    expect(localStorage.getItem("verifywise_recent_searches")).toBeNull();
+    expect(localStorage.getItem("vw_dark_mode")).toBe("true");
+    expect(localStorage.getItem("verifywise_columns_risks")).toBe(JSON.stringify(["name"]));
+  };
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => queryClient.clear());
+
+  it("is cleared on logout and forced logout (clearSession), keeping preferences", () => {
+    seed();
+    clearSession(createStore().dispatch);
+    expectSessionDataCleared();
+  });
+
+  it("is cleared when a session starts (sign-in, organization choice, another tab's switch)", () => {
+    seed();
+    startSession(createStore().dispatch, "new-token");
+    expectSessionDataCleared();
+  });
+
+  it("is cleared when a registration page discards the token", () => {
+    seed();
+    discardToken(createStore().dispatch);
+    expectSessionDataCleared();
+  });
+});
