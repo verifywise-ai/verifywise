@@ -25,6 +25,7 @@ import { useLocation } from "react-router";
 import { useOverlayAccessibility } from "../../../application/hooks/useOverlayAccessibility";
 import "./SidebarWrapper.css";
 import { palette } from "../../themes/palette";
+import { RAW_KEYS } from "../../../infrastructure/storage";
 
 type Tab = "user-guide" | "advisor" | "help" | "whats-new";
 
@@ -37,7 +38,8 @@ interface SidebarWrapperProps {
 }
 
 const STORAGE_KEY = "verifywise-sidebar-state";
-const LLM_KEY_STORAGE_KEY = "verifywise-advisor-llm-key";
+// An organization LLM key id: cleared whenever a session starts or ends (SESSION_SCOPED_RAW_KEYS).
+const LLM_KEY_STORAGE_KEY = RAW_KEYS.advisorLlmKey;
 const MIN_CONTENT_WIDTH = DEFAULT_CONTENT_WIDTH;
 const MAX_CONTENT_WIDTH = DEFAULT_CONTENT_WIDTH * 2; // 100% wider
 

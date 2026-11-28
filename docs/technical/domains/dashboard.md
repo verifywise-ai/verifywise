@@ -421,7 +421,8 @@ Pattern: Stale-while-revalidate
 - Update UI when fresh data arrives
 
 The cache blob is `{ userId, organizationId, entries }`, stamped with the
-session that wrote it (`getSessionScope`, `application/utils/sessionScope.ts`).
+session that wrote it (`storageService.setScoped` with `getSessionScope`,
+`application/utils/sessionScope.ts`).
 A reader in another session (another user on the browser, or the same user in
 another organization) removes it instead of showing it; without a session the
 cache is neither read nor written, and a response that lands after the session

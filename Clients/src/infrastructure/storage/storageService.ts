@@ -1,5 +1,12 @@
 import { KEYS, NAMESPACE, SESSION_SCOPED_RAW_KEYS } from "./storageKeys";
-import type { StorageKeyConfig, StorageOptions, StorageValueMap } from "./storage.types";
+import type {
+  ScopedEntries,
+  ScopedKeyName,
+  StorageKeyConfig,
+  StorageOptions,
+  StorageScope,
+  StorageValueMap,
+} from "./storage.types";
 
 const PROBE_KEY = `${NAMESPACE}__probe__`;
 
@@ -137,6 +144,72 @@ export class StorageService {
 
   removeKey<K extends keyof StorageValueMap>(name: K): void {
     this.remove(KEYS[name].key);
+  }
+
+  // --- Session-scoped values (stamped with user + organization) ---
+
+  /**
+   * The entries stored at `key` for `scope`, or null. A value stamped for
+   * another user or organization, or stored in an older unstamped format, is
+   * removed and never returned. Without a scope nothing is read.
+   */
+  getScopedRaw<T>(key: string, scope: StorageScope | null, opts: StorageOptions = {}): T | null {
+    if (!scope) return null;
+    const stored = this.getRaw<unknown>(key, null, opts);
+    if (stored === null) return null;
+    const value = stored as Partial<StorageScope> & { entries?: unknown };
+    const matches =
+      typeof value === "object" &&
+      value.userId === scope.userId &&
+      value.organizationId === scope.organizationId &&
+      value.entries !== undefined &&
+      value.entries !== null;
+    if (!matches) {
+      this.deleteString(key);
+      return null;
+    }
+    return value.entries as T;
+  }
+
+  /** Stores `entries` at `key` stamped with `scope`; does nothing without a scope. */
+  setScopedRaw<T>(key: string, scope: StorageScope | null, entries: T): void {
+    if (!scope) return;
+    this.setRaw(key, {
+      userId: scope.userId,
+      organizationId: scope.organizationId,
+      entries,
+    });
+  }
+
+  getScoped<K extends ScopedKeyName>(name: K, scope: StorageScope | null): ScopedEntries<K> | null {
+    const config: StorageKeyConfig = KEYS[name];
+    return this.getScopedRaw<ScopedEntries<K>>(config.key, scope, config);
+  }
+
+  setScoped<K extends ScopedKeyName>(
+    name: K,
+    scope: StorageScope | null,
+    entries: ScopedEntries<K>,
+  ): void {
+    this.setScopedRaw(KEYS[name].key, scope, entries);
+  }
+
+  /** Every stored key that starts with `prefix` (localStorage or the in-memory fallback). */
+  keysWithPrefix(prefix: string): string[] {
+    if (!this.available) {
+      return Array.from(this.memory.keys()).filter((k) => k.startsWith(prefix));
+    }
+    const found: string[] = [];
+    try {
+      const ls = window.localStorage;
+      for (let i = 0; i < ls.length; i++) {
+        const k = ls.key(i);
+        if (k && k.startsWith(prefix)) found.push(k);
+      }
+    } catch (error) {
+      console.warn("StorageService: failed to enumerate keys:", error);
+    }
+    return found;
   }
 
   /**

@@ -811,16 +811,38 @@ Do not dispatch `clearAuthState()` directly for a logout; call `clearSession`.
 
 `clearSession`, `startSession` and `discardToken` also call
 `storageService.clearSessionData()` (`infrastructure/storage`), which removes
-the localStorage keys that hold one session's server data: the registry keys
-marked `sessionScoped: true` in `storageKeys.ts` (with their legacy keys) and
-`SESSION_SCOPED_RAW_KEYS` (Wise Search recent queries, the new organization's
-name kept for the rename modal). UI preferences (theme, language, table
-sorting, column widths, dismissed tips) are kept. A new key that caches
-organization data must be marked `sessionScoped` or listed there. A cache that
-outlives a request, like the dashboard metrics, should also stamp the user and
-organization it was written for (`getSessionScope` in
-`application/utils/sessionScope.ts`) and ignore any other session's copy,
+the localStorage keys that hold one session's server data or ids: the
+registry keys marked `sessionScoped: true` in `storageKeys.ts` (dashboard
+metrics cache, last Evals project, with their legacy keys) and
+`SESSION_SCOPED_RAW_KEYS` (Evals current organization, Advisor LLM key id,
+the new organization's name kept for the rename modal). Raw key names live in
+`RAW_KEYS`; never type them as literals.
+
+The rule for a key that holds organization data (names, counts, ids of an
+organization's records):
+
+- Stamp it with the session when it should be kept for the same user in the
+  same organization across logins: store it with `storageService.setScoped` /
+  `setScopedRaw` and read it with `getScoped` / `getScopedRaw`, passing
+  `getSessionScope()` (`application/utils/sessionScope.ts`). The value is
+  stored as `{ userId, organizationId, entries }`; a read in any other session,
+  or of an unstamped older value, removes it and returns nothing, and nothing
+  is read or written when signed out. Wise Search recent queries and the Evals
+  recent projects and experiments work this way.
+- Otherwise mark it `sessionScoped` (registry) or add it to
+  `SESSION_SCOPED_RAW_KEYS` (raw), so it is removed whenever a session starts
+  or ends.
+- A per-user value whose key contains the user id (deadline snoozes, tips,
+  risk analysis drafts) needs neither: no other user reads that key. Risk
+  analysis drafts (`application/utils/riskAnalysisDraft.ts`) also expire 30
+  days after their last change.
+
+A stamped cache that outlives a request, like the dashboard metrics, should
+also skip a write when the session has changed since the request started,
 because another tab can change the session without this one ending it.
+
+UI preferences (theme, language, table sorting, column widths, dismissed
+tips) are not organization data and are kept.
 
 ### Starting a session
 

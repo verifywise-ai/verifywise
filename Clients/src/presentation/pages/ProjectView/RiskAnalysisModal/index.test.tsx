@@ -207,7 +207,11 @@ describe("RiskAnalysisModal", () => {
   describe("draft answers", () => {
     const USER_A = 1;
     const USER_B = 2;
-    const draftOf = (userId: number) => dynamicKeys.riskAnalysisDraft(userId, "12");
+    const draftOf = (userId: number, projectId = "12") =>
+      dynamicKeys.riskAnalysisDraft(userId, projectId);
+    const DAY = 24 * 60 * 60 * 1000;
+    const storedDraft = (answers: object, savedAt = Date.now()) =>
+      JSON.stringify({ savedAt, answers });
 
     beforeEach(() => {
       // A signed-in render loads the organization's extensions.
@@ -227,22 +231,21 @@ describe("RiskAnalysisModal", () => {
       );
 
     it("restores a draft for the user who wrote it", async () => {
-      localStorage.setItem(draftOf(USER_A), JSON.stringify({ scope: "research_only" }));
+      localStorage.setItem(draftOf(USER_A), storedDraft({ scope: "research_only" }));
       renderAs(USER_A);
       const option = await screen.findByLabelText("Research");
       await waitFor(() => expect(option).toBeChecked());
     });
 
     it("never shows one user's draft to another user on the same browser", async () => {
-      localStorage.setItem(draftOf(USER_A), JSON.stringify({ scope: "research_only" }));
+      const draft = storedDraft({ scope: "research_only" });
+      localStorage.setItem(draftOf(USER_A), draft);
       renderAs(USER_B);
       const option = await screen.findByLabelText("Research");
       await waitFor(() => expect(repo.getLatestUseCaseClassification).toHaveBeenCalled());
       expect(option).not.toBeChecked();
       // User A's draft is still there for user A.
-      expect(localStorage.getItem(draftOf(USER_A))).toBe(
-        JSON.stringify({ scope: "research_only" }),
-      );
+      expect(localStorage.getItem(draftOf(USER_A))).toBe(draft);
     });
 
     it("drops a draft saved before drafts were kept per user, since its author is unknown", async () => {
@@ -256,14 +259,41 @@ describe("RiskAnalysisModal", () => {
     it("saves the draft under the author's key and removes it once the result is saved", async () => {
       renderAs(USER_A);
       fireEvent.click(await screen.findByLabelText("Research"));
-      expect(localStorage.getItem(draftOf(USER_A))).toBe(
-        JSON.stringify({ scope: "research_only" }),
-      );
+      const saved = JSON.parse(localStorage.getItem(draftOf(USER_A))!);
+      expect(saved.answers).toEqual({ scope: "research_only" });
+      expect(Math.abs(Date.now() - saved.savedAt)).toBeLessThan(60_000);
       expect(localStorage.getItem("riskAnalysis_v2_12")).toBeNull();
 
       fireEvent.click(screen.getByRole("button", { name: /view results/i }));
       fireEvent.click(await screen.findByRole("button", { name: /save results/i }));
       await waitFor(() => expect(localStorage.getItem(draftOf(USER_A))).toBeNull());
+    });
+
+    it("drops a draft older than 30 days instead of restoring it", async () => {
+      localStorage.setItem(
+        draftOf(USER_A),
+        storedDraft({ scope: "research_only" }, Date.now() - 31 * DAY),
+      );
+      renderAs(USER_A);
+      const option = await screen.findByLabelText("Research");
+      await waitFor(() => expect(localStorage.getItem(draftOf(USER_A))).toBeNull());
+      expect(option).not.toBeChecked();
+    });
+
+    it("prunes the user's expired drafts of other use cases when it opens", async () => {
+      const fresh = storedDraft({ scope: "in_scope" }, Date.now() - 2 * DAY);
+      const othersExpired = storedDraft({ scope: "in_scope" }, Date.now() - 40 * DAY);
+      localStorage.setItem(draftOf(USER_A, "30"), storedDraft({}, Date.now() - 40 * DAY));
+      localStorage.setItem(draftOf(USER_A, "31"), fresh);
+      localStorage.setItem(draftOf(USER_B, "30"), othersExpired);
+
+      renderAs(USER_A);
+      await screen.findByLabelText("Research");
+
+      await waitFor(() => expect(localStorage.getItem(draftOf(USER_A, "30"))).toBeNull());
+      expect(localStorage.getItem(draftOf(USER_A, "31"))).toBe(fresh);
+      // Only the signed-in user's drafts are scanned.
+      expect(localStorage.getItem(draftOf(USER_B, "30"))).toBe(othersExpired);
     });
 
     it("keeps no draft without a signed-in user", async () => {

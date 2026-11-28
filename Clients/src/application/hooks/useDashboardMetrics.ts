@@ -57,18 +57,8 @@ const recentSeverity = (level: string): "high" | "medium" | "low" => {
  * Without a session nothing is read.
  */
 const readCache = (scope: SessionScope | null): MetricsCache => {
-  if (!scope) return {};
-  const stored = storageService.get("dashboardMetricsCache", null);
-  if (!stored) return {};
-  const owner =
-    typeof stored.userId === "number" && typeof stored.organizationId === "number"
-      ? { userId: stored.userId, organizationId: stored.organizationId }
-      : null;
-  if (!isSameScope(owner, scope) || !stored.entries || typeof stored.entries !== "object") {
-    storageService.removeKey("dashboardMetricsCache");
-    return {};
-  }
-  return stored.entries as MetricsCache;
+  const entries = storageService.getScoped("dashboardMetricsCache", scope);
+  return entries && typeof entries === "object" ? (entries as MetricsCache) : {};
 };
 
 /**
@@ -79,11 +69,11 @@ const readCache = (scope: SessionScope | null): MetricsCache => {
  */
 const writeCache = (scope: SessionScope | null, entries: MetricsCache): void => {
   if (!scope || !isSameScope(scope, getSessionScope())) return;
-  storageService.set("dashboardMetricsCache", {
-    userId: scope.userId,
-    organizationId: scope.organizationId,
-    entries: entries as DashboardMetricsCache["entries"],
-  });
+  storageService.setScoped(
+    "dashboardMetricsCache",
+    scope,
+    entries as DashboardMetricsCache["entries"],
+  );
 };
 
 const getCachedValue = <T>(

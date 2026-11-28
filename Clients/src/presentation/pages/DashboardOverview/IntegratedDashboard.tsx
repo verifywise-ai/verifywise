@@ -44,7 +44,7 @@ import {
   type DashboardWidgetKey,
   type ViewWidget,
 } from "./widgetRegistry";
-import { SESSION_RAW_KEYS } from "../../../infrastructure/storage";
+import { RAW_KEYS } from "../../../infrastructure/storage";
 
 const DASHBOARD_VIEW_KEY = "dashboard_view_preference";
 const DASHBOARD_TABS_KEY = "dashboard_active_tabs";
@@ -176,8 +176,8 @@ const IntegratedDashboard: React.FC = () => {
   useEffect(() => {
     const checkFirstLogin = () => {
       const hasSeenOrgModal = localStorage.getItem("has_seen_org_name_modal");
-      const initialOrgName = localStorage.getItem(SESSION_RAW_KEYS.initialOrgName);
-      const orgId = localStorage.getItem(SESSION_RAW_KEYS.initialOrgId);
+      const initialOrgName = localStorage.getItem(RAW_KEYS.initialOrgName);
+      const orgId = localStorage.getItem(RAW_KEYS.initialOrgId);
 
       if (!hasSeenOrgModal && initialOrgName && userId) {
         setCurrentOrgName(initialOrgName);
@@ -190,8 +190,8 @@ const IntegratedDashboard: React.FC = () => {
 
   const handleOrgNameSuccess = () => {
     localStorage.setItem("has_seen_org_name_modal", "true");
-    localStorage.removeItem(SESSION_RAW_KEYS.initialOrgName);
-    localStorage.removeItem(SESSION_RAW_KEYS.initialOrgId);
+    localStorage.removeItem(RAW_KEYS.initialOrgName);
+    localStorage.removeItem(RAW_KEYS.initialOrgId);
     setShowOrgNameModal(false);
   };
 

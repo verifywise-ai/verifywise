@@ -2,8 +2,9 @@ export { StorageService, storageService } from "./storageService";
 export {
   KEYS,
   NAMESPACE,
-  SESSION_RAW_KEYS,
+  RAW_KEYS,
   SESSION_SCOPED_RAW_KEYS,
+  dynamicKeyPrefixes,
   dynamicKeys,
 } from "./storageKeys";
 export type {
@@ -12,6 +13,10 @@ export type {
   LocalProvider,
   RecentExperiment,
   RecentProject,
+  ScopedEntries,
+  ScopedKeyName,
+  ScopedValue,
+  StorageScope,
   StorageKeyConfig,
   StorageOptions,
   StorageValueMap,
