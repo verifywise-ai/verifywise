@@ -92,7 +92,7 @@ export const intakeReviewerAssignmentContent: ArticleContent = {
       rows: [
         { order: '1', rule: 'The EU AI Act level is Prohibited', level: 'Expert review', reason: 'Prohibited practice' },
         { order: '2', rule: 'There is no usable score, for example because AI scoring failed', level: 'Expert review', reason: 'No usable score' },
-        { order: '3', rule: 'The score is less than the close-call margin away from the threshold', level: 'Expert review', reason: 'Within N points of the threshold' },
+        { order: '3', rule: 'The score is less than the close-call margin away from the threshold', level: 'Expert review', reason: 'Less than N points from the threshold' },
         { order: '4', rule: 'The score is at or above the threshold', level: 'Expert review', reason: 'Score N, threshold N' },
         { order: '5', rule: 'None of the above', level: 'Regular review', reason: 'Score N, below N' },
       ],
@@ -117,7 +117,7 @@ export const intakeReviewerAssignmentContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Use the **Review level** filter to narrow the list: All review levels, Expert, Regular, Not assigned, Assigned to me or Second review. **Assigned to me** shows the submissions where you are on the form\'s expert or regular reviewer list, plus the second reviews you can do as an expert reviewer. Submissions not assigned yet don\'t appear there, and neither does anything for an Admin who isn\'t on either list.',
+      text: 'Use the **Review level** filter to narrow the list: All review levels, Expert, Regular, Not assigned, Assigned to me or Second review. **Assigned to me** shows the submissions you can decide: expert reviewers see expert and regular review, regular reviewers see regular review. It also shows the second reviews you can do as an expert reviewer. Submissions not assigned yet don\'t appear there, and neither does anything for an Admin who isn\'t on either list.',
     },
     {
       type: 'heading',

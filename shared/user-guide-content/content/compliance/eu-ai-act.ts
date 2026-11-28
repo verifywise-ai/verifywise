@@ -153,7 +153,7 @@ export const euAiActContent: ArticleContent = {
       items: [
         { bold: 'Controls', text: 'High-level requirements from the regulation' },
         { bold: 'Subcontrols', text: 'Specific actions needed to satisfy each control' },
-        { bold: 'Status tracking', text: 'Track each control as Not started, In progress, or Done' },
+        { bold: 'Status tracking', text: 'Track each subcontrol as Waiting, In progress or Done. A control\'s status follows its subcontrols' },
         { bold: 'Risk review', text: 'Assess residual risk as Acceptable, Residual, or Unacceptable' },
         { bold: 'Ownership', text: 'Assign owners, reviewers and approvers to controls' },
       ],
@@ -172,19 +172,19 @@ export const euAiActContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When you select the EU AI Act framework for a use case, VerifyWise creates an assessment containing all applicable controls. The assessment screen shows your compliance progress at a glance.',
+      text: 'When you add EU AI Act to a use case, VerifyWise creates its requirements and assessment. The framework has three tabs: **Requirements**, **Assessments** and **AI readiness**.',
     },
     {
       type: 'paragraph',
-      text: 'The assessment screen displays:',
+      text: 'The **Requirements** tab displays:',
     },
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Progress overview', text: 'Visual indicators showing overall completion percentage and control status breakdown' },
+        { bold: 'Progress', text: 'How many subcontrols are done out of the total' },
         { bold: 'Control categories', text: 'Controls organized by EU AI Act articles and requirements' },
         { bold: 'Status filters', text: 'Filter controls by status to focus on what needs attention' },
-        { bold: 'Search', text: 'Find specific controls by keyword' },
+        { bold: 'Filters', text: 'Filter requirements by status, owner, approver and due date' },
       ],
     },
     {
@@ -195,18 +195,27 @@ export const euAiActContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'EU AI Act controls in VerifyWise are organized into categories aligned with the regulation\'s structure:',
+      text: 'EU AI Act requirements on a use case are grouped into categories that follow the regulation\'s articles:',
     },
     {
       type: 'checklist',
       items: [
-        'Risk management system requirements',
-        'Data and data governance requirements',
-        'Technical documentation requirements',
-        'Record-keeping requirements',
-        'Transparency and provision of information',
-        'Human oversight requirements',
-        'Accuracy, robustness and cybersecurity',
+        'Transparency and provision of information to deployers',
+        'Human oversight',
+        'Corrective actions and duty of information',
+        'Responsibilities along the AI value chain',
+        'Obligations of deployers of high-risk AI systems',
+        'Fundamental rights impact assessments for high-risk AI systems',
+        'Transparency obligations for providers and users of certain AI systems',
+        'Registration',
+        'EU database for high-risk AI systems listed in Annex III',
+        'Post-market monitoring by providers and post-market monitoring plan for high-risk AI systems',
+        'Reporting of serious incidents',
+        'General-purpose AI models',
+        'High-risk AI system classification',
+        'Provider technical requirements',
+        'Conformity assessment and market access',
+        'Deployer data protection and explanation obligations',
       ],
     },
     {
@@ -232,10 +241,10 @@ export const euAiActContent: ArticleContent = {
       items: [
         { bold: 'Review the requirement', text: 'Read the control description and understand what is required' },
         { bold: 'View subcontrols', text: 'See the specific actions needed to satisfy the control' },
-        { bold: 'Update status', text: 'Change the control status as you make progress' },
+        { bold: 'Update status', text: 'Change each subcontrol\'s status as you make progress' },
         { bold: 'Assign responsibility', text: 'Set the owner, reviewer and approver' },
         { bold: 'Set due date', text: 'Establish a target completion date' },
-        { bold: 'Document implementation', text: 'Describe how you are addressing the requirement' },
+        { bold: 'Document implementation', text: 'Describe in each subcontrol how you are addressing it' },
         { bold: 'Assess risk', text: 'Evaluate the residual risk after implementation' },
       ],
     },
@@ -256,7 +265,7 @@ export const euAiActContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { text: 'Mark it as complete when addressed' },
+        { text: 'Set its status to Done when addressed' },
         { text: 'Add notes about your implementation approach' },
         { text: 'Link evidence demonstrating compliance' },
       ],
@@ -278,12 +287,12 @@ export const euAiActContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Change status from "Not started" to "In progress" when you begin work' },
-        { text: 'Work through each subcontrol, marking them complete as you go' },
-        { text: 'Document your implementation details in the control' },
+        { text: 'Set each subcontrol to In progress when you begin work on it' },
+        { text: 'Work through each subcontrol, setting them to Done as you go' },
+        { text: 'Document your implementation details in each subcontrol' },
         { text: 'Link or upload evidence supporting your implementation' },
         { text: 'Assess the residual risk level' },
-        { text: 'Change status to "Done" when all subcontrols are addressed' },
+        { text: 'Set each subcontrol to Done when it is addressed; the control is done when all its subcontrols are' },
         { text: 'Have the reviewer and approver sign off if required' },
       ],
     },
@@ -354,11 +363,9 @@ export const euAiActContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Completion percentage', text: 'Overall progress across all controls' },
-        { bold: 'Status breakdown', text: 'Number of controls in each status (Not started, In progress, Done)' },
-        { bold: 'Subcontrol progress', text: 'Detailed view of completed vs. pending subcontrols' },
-        { bold: 'Overdue controls', text: 'Controls that have passed their due date' },
-        { bold: 'Risk summary', text: 'Distribution of controls by risk assessment outcome' },
+        { bold: 'Progress', text: 'How many subcontrols are done out of the total, shown on the Requirements tab' },
+        { bold: 'Subcontrol progress', text: 'Each control shows how many of its subcontrols are done' },
+        { bold: 'Filters', text: 'Filter by status, owner, approver and due date to find what still needs work' },
       ],
     },
     {
@@ -373,15 +380,15 @@ export const euAiActContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'For each control, you can link evidence from your Evidence Hub to demonstrate compliance:',
+      text: 'Evidence is attached to each subcontrol to demonstrate compliance:',
     },
     {
       type: 'ordered-list',
       items: [
-        { text: 'Open the control detail view' },
-        { text: 'Navigate to the evidence section' },
-        { text: 'Select existing evidence from your Evidence Hub or upload new documents' },
-        { text: 'Add notes explaining how the evidence supports the control' },
+        { text: 'Open the control and pick a subcontrol' },
+        { text: 'Open its **Evidence** tab' },
+        { text: 'Click **Add evidence files** to upload new files, or **Attach existing files** to reuse files from **Evidence**' },
+        { text: 'Use the **Notes** tab to explain how the evidence supports it' },
       ],
     },
     {

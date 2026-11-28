@@ -23,7 +23,7 @@ export const endpointsContent: ArticleContent = {
       items: [
         { text: 'Click "Add endpoint" in the top right' },
         { text: 'Enter a display name (e.g., "Production GPT-4o"). A URL-safe slug is generated automatically.' },
-        { text: 'Select a model from the dropdown. Models are grouped by provider.' },
+        { text: 'Select a provider, then a model. The model list shows the chat models for that provider.' },
         { text: 'Select an API key to authenticate with the provider. If no keys are available, add one in Settings first.' },
         { text: 'Optionally set max tokens, temperature, system prompt and rate limit (RPM).' },
         { text: 'Optionally select a fallback endpoint (used if the primary provider is down).' },
@@ -44,7 +44,7 @@ export const endpointsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each endpoint has a unique slug (e.g., "prod-gpt4o") that is used to route requests. Slugs must be lowercase alphanumeric with hyphens only. They are auto-generated from the display name but can be customized.',
+      text: 'Each endpoint has a unique slug (e.g., "production-gpt-4o") that is used to route requests. The slug is generated from the endpoint name when you create the endpoint: lowercase letters, numbers and hyphens. It can\'t be changed afterwards, so pick the name with the slug in mind.',
     },
     {
       type: 'heading',
@@ -59,6 +59,8 @@ export const endpointsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
+        { bold: 'Edit', text: 'Click a row or its pencil icon to change the endpoint. The slug stays the same.' },
+        { bold: 'Turn on or off', text: 'Use the toggle to stop or resume traffic to the endpoint without deleting it.' },
         { bold: 'Delete', text: 'Removes the endpoint. Requests using this slug will fail, and a virtual key that may only use this endpoint can no longer make calls.' },
         { bold: 'View guardrail status', text: 'Shows how many guardrail rules are currently active across all endpoints.' },
         { bold: 'RPM badge', text: 'Shows the rate limit in requests per minute, if configured.' },
@@ -109,7 +111,7 @@ export const endpointsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'An endpoint uses a stored provider API key, so it can call models from these providers. The model dropdown lists their models, and you can also type a custom model string in LiteLLM format:',
+      text: 'An endpoint uses a stored provider API key, so it can call models from these providers. The model dropdown lists the chat models available for the selected provider:',
     },
     {
       type: 'bullet-list',
@@ -143,9 +145,9 @@ export const endpointsContent: ArticleContent = {
         },
         {
           collectionId: 'ai-gateway',
-          articleId: 'prompts',
-          title: 'Prompts',
-          description: 'Create versioned prompt templates that can be bound to endpoints.',
+          articleId: 'virtual-keys',
+          title: 'Virtual keys',
+          description: 'Restrict which endpoints a developer key can call.',
         },
       ],
     },

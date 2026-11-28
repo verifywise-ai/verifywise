@@ -14,7 +14,7 @@ export const aiTrustIndexDashboardContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each app in the index has a score out of 100, a letter grade (A through F), and a displayed grade that is capped at B when serious dealbreaker flags are active. Use the displayed grade for governance decisions. It accounts for red-line violations even when the underlying score is high.',
+      text: 'Each app in the index has a score out of 100, a letter grade (A through F), and a displayed grade. The feed provides the displayed grade, which is capped at B when dealbreaker flags are active. Use the displayed grade for governance decisions. It accounts for red-line violations even when the underlying score is high.',
     },
     {
       type: 'heading',
@@ -29,7 +29,7 @@ export const aiTrustIndexDashboardContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Material changes', text: 'a change to the score, grade, dealbreaker flags, policy date, or biometrics processing. These trigger an email digest to your configured recipients.' },
+        { bold: 'Material changes', text: 'a change to the score, grade, dealbreaker flags, policy date, or biometrics processing. When the app is one your organisation tracks, these trigger an email digest to your configured recipients.' },
         { bold: 'Editorial changes', text: 'reworded summaries or rephrased highlights. These update the stored record without sending an email.' },
       ],
     },
@@ -58,7 +58,7 @@ export const aiTrustIndexDashboardContent: ArticleContent = {
         },
         {
           icon: 'Settings',
-          title: 'Settings',
+          title: 'Trust Index settings',
           description: 'Configure which users and email addresses receive the weekly change digest. Admin only.',
         },
       ],
@@ -71,20 +71,20 @@ export const aiTrustIndexDashboardContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each app receives a score from 0 to 100 based on its privacy policy, data-handling disclosures, and transparency practices. The score maps to a letter grade. When an app has active dealbreaker flags (serious violations such as selling user data or lacking a privacy policy), the displayed grade is capped at B regardless of the numeric score. Check the displayed grade, not just the raw score.',
+      text: 'Each app receives a score from 0 to 100 based on its privacy policy, data-handling disclosures, and transparency practices. The score maps to a letter grade. When an app has active dealbreaker flags, the feed caps its displayed grade at B regardless of the numeric score. The detail page lists the flags for each app. Check the displayed grade, not just the raw score.',
     },
     {
       type: 'table',
       columns: [
         { key: 'grade', label: 'Grade', width: '15%' },
-        { key: 'meaning', label: 'What it indicates', width: '85%' },
+        { key: 'meaning', label: 'Score range', width: '85%' },
       ],
       rows: [
-        { grade: 'A', meaning: 'Strong privacy practices, transparent data handling, no dealbreaker flags' },
-        { grade: 'B', meaning: 'Good practices with minor gaps, or capped from higher score due to dealbreaker flags' },
-        { grade: 'C', meaning: 'Moderate concerns, such as transparency gaps or limited user control' },
-        { grade: 'D', meaning: 'Significant privacy risks or opaque data practices' },
-        { grade: 'F', meaning: 'Serious violations, such as selling data, having no policy, or actively harmful practices' },
+        { grade: 'A', meaning: '70–100' },
+        { grade: 'B', meaning: '60–69 (or a higher score capped by a dealbreaker flag)' },
+        { grade: 'C', meaning: '48–59' },
+        { grade: 'D', meaning: '35–47' },
+        { grade: 'F', meaning: '0–34' },
       ],
     },
     {

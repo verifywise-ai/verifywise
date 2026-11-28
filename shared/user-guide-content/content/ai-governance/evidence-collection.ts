@@ -26,7 +26,7 @@ export const evidenceCollectionContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Audit readiness', text: 'Respond quickly to audit requests with organized documentation' },
-        { bold: 'Regulatory compliance', text: 'Satisfy documentation requirements from EU AI Act, ISO 42001 and other frameworks' },
+        { bold: 'Regulatory compliance', text: 'Keep the documents that frameworks such as the EU AI Act and ISO 42001 ask for in one place' },
         { bold: 'Accountability', text: 'Create clear records of who approved what, when and why' },
         { bold: 'Institutional memory', text: 'Preserve knowledge about how decisions were made as teams change' },
         { bold: 'Continuous improvement', text: 'Evidence of past practices helps you see what\'s working and what needs fixing' },
@@ -45,15 +45,15 @@ export const evidenceCollectionContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The evidence hub is your central place for all governance documentation. You can access it from **Record > Evidence & reports > Evidence** in the sidebar, or through linked records in your model inventory. It provides:',
+      text: 'The evidence hub is a tab on the models page. Open **Inventory** > **Models** in the sidebar and select the **Evidence hub** tab. Your files themselves live in **Record** > **Evidence & reports** > **Evidence**, the Evidence & documents page. Together they provide:',
     },
     {
       type: 'checklist',
       items: [
         'Searchable storage for all evidence files',
         'Categorization by evidence type',
-        'Linking between evidence and AI models',
-        'Expiry tracking for time-sensitive documents',
+        'Linking between evidence and AI models and risks',
+        'Expiry dates on files in Evidence & documents',
         'Upload history and metadata',
       ],
     },
@@ -61,7 +61,7 @@ export const evidenceCollectionContent: ArticleContent = {
       type: 'image',
       src: '/images/user-guide/evidence-hub.png',
       alt: 'Evidence and documents page showing a table of uploaded files with columns for file name, use case, upload date, uploader, source, and actions',
-      caption: 'The evidence hub stores all your governance documentation in one place.',
+      caption: 'The Evidence & documents page lists your uploaded files.',
     },
     {
       type: 'heading',
@@ -71,17 +71,18 @@ export const evidenceCollectionContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To add new evidence to the hub, click **Add evidence** and provide:',
+      text: 'To add new evidence to the hub, click **Upload evidence** and provide:',
     },
     {
       type: 'ordered-list',
       items: [
-        { bold: 'Evidence name', text: ',A descriptive name for easy identification' },
-        { bold: 'Evidence type', text: ',Category of documentation (see types below)' },
-        { bold: 'Description', text: ',Optional details about the evidence content' },
-        { bold: 'Files', text: ',Upload one or more supporting documents' },
-        { bold: 'Linked models', text: ',Associate with relevant AI models in your inventory' },
-        { bold: 'Expiry date', text: ',Optional date when the evidence needs renewal' },
+        { bold: 'Evidence name', text: 'A descriptive name for easy identification.' },
+        { bold: 'Evidence type', text: 'The kind of document (see types below).' },
+        { bold: 'Description', text: 'Optional details about the evidence content.' },
+        { bold: 'Tags', text: 'Optional keywords; type one and press Enter.' },
+        { bold: 'Files', text: 'Upload one or more supporting documents.' },
+        { bold: 'Mapped models and Mapped risks', text: 'The models and risks the evidence supports.' },
+        { bold: 'Assign reviewer / owner', text: 'The person responsible for it.' },
       ],
     },
     {
@@ -98,42 +99,7 @@ export const evidenceCollectionContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Categorize your evidence to make it easier to locate during audits:',
-    },
-    {
-      type: 'icon-cards',
-      items: [
-        {
-          icon: 'FileText',
-          title: 'Technical documentation',
-          description: 'Model cards, architecture diagrams, API specifications, and system documentation.',
-        },
-        {
-          icon: 'Shield',
-          title: 'Risk assessments',
-          description: 'Risk analysis reports, impact assessments, and mitigation plans.',
-        },
-        {
-          icon: 'CheckCircle',
-          title: 'Testing and validation',
-          description: 'Test results, performance benchmarks, bias evaluations, and validation reports.',
-        },
-        {
-          icon: 'FileText',
-          title: 'Policies and procedures',
-          description: 'AI governance policies, operating procedures, and guidelines.',
-        },
-        {
-          icon: 'Database',
-          title: 'Data documentation',
-          description: 'Data processing agreements, data sheets, and provenance records.',
-        },
-        {
-          icon: 'Settings',
-          title: 'Contracts and agreements',
-          description: 'Vendor contracts, SLAs, and data processing agreements.',
-        },
-      ],
+      text: 'Pick the type that matches the document: Model Card, Risk Assessment Report, Bias and Fairness Report, Security Assessment Report, Data Protection Impact Assessment, Robustness and Stress Test Report, Evaluation Metrics Summary, Human Oversight Plan, Post-Market Monitoring Plan, Version Change Log, Third-Party Audit Report, Conformity Assessment Report, Technical File / CE Documentation, Vendor Model Documentation or Internal Approval Record.',
     },
     {
       type: 'heading',
@@ -195,26 +161,7 @@ export const evidenceCollectionContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Set an expiry date on time-sensitive evidence to receive reminders when renewal is needed.',
-    },
-    {
-      type: 'heading',
-      id: 'compliance-mapping',
-      level: 2,
-      text: 'Compliance mapping',
-    },
-    {
-      type: 'paragraph',
-      text: 'Evidence in VerifyWise can be organized by the compliance requirement it supports. This helps you quickly identify:',
-    },
-    {
-      type: 'checklist',
-      items: [
-        'Which requirements have supporting evidence',
-        'Gaps where documentation is missing',
-        'Evidence that supports multiple requirements',
-        'Documents that need updating',
-      ],
+      text: 'Set an expiry date on a time-sensitive file in **Evidence & documents** (edit its metadata). The person who uploaded it is notified during the seven days before it expires.',
     },
     {
       type: 'heading',
@@ -224,7 +171,7 @@ export const evidenceCollectionContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When preparing for a compliance audit, use the Evidence Hub to:',
+      text: 'When preparing for a compliance audit, use the evidence hub and the Evidence & documents page to:',
     },
     {
       type: 'ordered-list',
@@ -232,7 +179,7 @@ export const evidenceCollectionContent: ArticleContent = {
         { text: 'Review all evidence linked to the systems in scope' },
         { text: 'Check expiry dates and renew outdated documents' },
         { text: 'Verify that all required evidence types are present' },
-        { text: 'Export evidence packages for auditor review' },
+        { text: 'Download the files auditors ask for from the Evidence & documents page' },
       ],
     },
     {
@@ -247,16 +194,7 @@ export const evidenceCollectionContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Evidence attached to assessments is organized by:',
-    },
-    {
-      type: 'bullet-list',
-      items: [
-        { text: 'Assessment tracker groups' },
-        { text: 'Compliance tracker groups' },
-        { text: 'Management system clauses' },
-        { text: 'Reference controls' },
-      ],
+      text: 'Files attached this way show where they came from in the **Source** column of the Evidence & documents page, for example Requirements tracker group, Controls tracker group, Management system clauses group or Reference controls group.',
     },
     {
       type: 'article-links',

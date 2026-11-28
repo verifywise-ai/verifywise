@@ -35,11 +35,11 @@ export const mcpAgentKeysContent: ArticleContent = {
       items: [
         { bold: 'Name', text: 'The display name you gave the key.' },
         { bold: 'Status chip', text: '"Active", "Revoked", "Expired" or "Inactive". Keys in monitor only mode also show a "Monitor only" chip, and a line under the name saying since when and who set it.' },
-        { bold: 'Key prefix', text: 'The first characters of the key in monospace font. The full key is never shown again after creation.' },
+        { bold: 'Prefix', text: 'The first characters of the key in monospace font. The full key is never shown again after creation.' },
         { bold: 'Rate limit', text: 'Shown as RPM (requests per minute) if configured.' },
-        { bold: 'Allowed/blocked tools', text: 'Chip showing the count of allowed or blocked tools, if any are configured.' },
-        { bold: 'Created by', text: 'The user who created the key and the creation date.' },
-        { bold: 'Description', text: 'Optional text explaining what the key is for.' },
+        { bold: 'Tools', text: 'The number of allowed or blocked tools, or "All" when the key has no lists.' },
+        { bold: 'Created', text: 'The user who created the key and the creation date.' },
+        { text: 'Under the name: the key\'s description, if it has one.' },
       ],
     },
     {
@@ -65,7 +65,7 @@ export const mcpAgentKeysContent: ArticleContent = {
         { field: 'Allowed tools', required: 'No', description: 'Comma-separated list of MCP server tool names the agent can call through the proxy. Leave empty to allow all tools.' },
         { field: 'Blocked tools', required: 'No', description: 'Comma-separated list of MCP server tool names the agent can\'t call through the proxy (e.g., "delete_record, drop_table").' },
         { field: 'Also apply tool lists to native tool calls (hooks and SDK)', required: 'No', description: 'Off by default. When on, the allowed and blocked lists also apply to the agent\'s own tool calls checked by the hook script or the Python SDK (for example Bash, Edit or your Python functions). Leave it off for keys used by Claude Code or Cursor unless the lists name those tools.' },
-        { field: 'Rate limit (RPM)', required: 'No', description: 'Maximum requests per minute. Leave empty for no limit.' },
+        { field: 'Rate limit (requests per minute)', required: 'No', description: 'Maximum requests per minute. Leave empty for no limit.' },
         { field: 'Expiry date', required: 'No', description: 'Date when the key stops working. Uses a date picker. Leave empty for no expiry.' },
         { field: 'Mode', required: 'No', description: 'Enforce (the default) or Monitor only. Choosing Monitor only asks you to confirm before the key is created.' },
       ],
@@ -109,7 +109,7 @@ export const mcpAgentKeysContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'If both lists are empty, the agent can access all tools. If both are set, the allowed list takes precedence: a tool must be in the allowed list and not in the blocked list.',
+      text: 'If both lists are empty, the agent can access all tools. If both are set, a tool must be in the allowed list and not in the blocked list. A tool on both lists is blocked.',
     },
     {
       type: 'paragraph',
@@ -140,7 +140,7 @@ export const mcpAgentKeysContent: ArticleContent = {
       items: [
         { text: 'The full key in a monospace box with a copy button.' },
         { text: 'A warning that the key won\'t be shown again.' },
-        { text: 'A usage example showing a curl command with the key as a Bearer token.' },
+        { text: 'A usage example showing a curl command with the key as a Bearer token. Use the requests in the usage example below instead; they show the gateway\'s `/v1/mcp` endpoint.' },
         { text: 'A reminder to use agent keys from backend services only.' },
       ],
     },
@@ -277,7 +277,7 @@ curl -X POST https://your-verifywise-host/v1/mcp \\
         { status: 'Active', meaning: 'The key is working and accepting requests.' },
         { status: 'Expired', meaning: 'The key\'s expiry date has passed. All requests are rejected.' },
         { status: 'Revoked', meaning: 'An admin manually revoked the key. All requests are rejected immediately.' },
-        { status: 'Inactive', meaning: 'The key is disabled (not revoked, not expired). It was deactivated programmatically.' },
+        { status: 'Inactive', meaning: 'The key is switched off but wasn\'t revoked and hasn\'t expired. VerifyWise doesn\'t do this itself, so you\'ll rarely see it. Requests with the key are rejected.' },
       ],
     },
     {
@@ -312,11 +312,11 @@ curl -X POST https://your-verifywise-host/v1/mcp \\
     },
     {
       type: 'paragraph',
-      text: 'Each key can have a requests-per-minute (RPM) limit. When the limit is hit, the gateway returns a rate-limited error. The agent should back off and retry.',
+      text: 'Each key can have a limit on tool calls per minute. When the limit is hit, the gateway returns HTTP 429. The agent should back off and retry.',
     },
     {
       type: 'paragraph',
-      text: 'If no rate limit is set on the key, there\'s no per-key throttling (though the gateway may still enforce global rate limits).',
+      text: 'If no rate limit is set on the key, its tool calls aren\'t throttled.',
     },
     {
       type: 'heading',

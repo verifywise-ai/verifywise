@@ -20,18 +20,7 @@ export const notificationsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'VerifyWise can notify you about various governance events. The categories below are the user-facing groupings; the underlying notification types are managed centrally and routed by the system to the appropriate channel:',
-    },
-    {
-      type: 'bullet-list',
-      items: [
-        { bold: 'Model updates', text: 'Changes to AI models in your inventory' },
-        { bold: 'Risk assessments', text: 'New risks identified or risk status changes' },
-        { bold: 'Compliance changes', text: 'Updates to assessment progress or control status' },
-        { bold: 'Policy updates', text: 'Changes to policy status or upcoming reviews' },
-        { bold: 'Vendor changes', text: 'Vendor status updates or new vendor risks' },
-        { bold: 'Training reminders', text: 'Training programs approaching or past due' },
-      ],
+      text: 'VerifyWise notifies you about governance events such as tasks assigned to you, approval requests and decisions, approaching risk deadlines, policy reviews, training due dates, vendor reviews and AI Detection scan results.',
     },
     {
       type: 'heading',
@@ -41,7 +30,7 @@ export const notificationsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The main way to get notifications from VerifyWise is through the Slack integration. When it\'s set up, VerifyWise sends real-time notifications to your Slack workspace.',
+      text: 'VerifyWise notifies you in three ways. The bell at the top of every page lists your in-app notifications, many events also send you an email, and an Admin can connect Slack channels to receive notifications too.',
     },
     {
       type: 'paragraph',
@@ -50,17 +39,17 @@ export const notificationsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Click the **Extensions** button in the top header' },
+        { text: 'In the sidebar, open **Settings** and select **Extensions**. You can also use the Extensions icon in the page header' },
         { text: 'On the Slack card, click **Enable**, then **Configure**' },
         { text: 'Click **Add to Slack** and authorize VerifyWise to connect to your Slack workspace' },
         { text: 'Pick the channel that should receive notifications' },
-        { text: 'Click **Configure** to choose which notification types to send' },
+        { text: 'In the connection\'s row, select the Edit routing icon and choose which notification types that channel receives' },
       ],
     },
     {
       type: 'callout',
       variant: 'info',
-      text: 'Only Admins can enable and configure the Slack extension. Once it\'s set up, notifications go to the connected channels for everyone in them to see.',
+      text: 'Only Admins, or custom roles with the extensions permission, can enable and configure the Slack extension. Once it\'s set up, notifications go to the connected channels for everyone in them to see.',
     },
     {
       type: 'heading',
@@ -70,7 +59,7 @@ export const notificationsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each Slack connection posts to the channel you picked when you added it. In the **Notification Routing** dialog you choose which notification types VerifyWise sends: Membership and roles, Projects and organizations, Policy reminders and status, Evidence and task alerts, and Control or policy changes. The types you select apply to every connected workspace. See **Slack integration** for details.',
+      text: 'Each Slack connection posts to the channel you picked when you added it. To choose what a channel receives, select the routing icon (Edit routing) in its row. The **Notification routing** dialog lists the types: Membership and roles, Projects and organizations, Policy reminders and status, Evidence and task alerts, and Control or policy changes. Each connection keeps its own selection. See **Slack integration** for details.',
     },
     {
       type: 'heading',
@@ -124,7 +113,7 @@ export const notificationsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Slack is the main notification channel right now. Email is used for account-related things like invitations and password resets, but not for governance notifications.',
+      text: 'Yes. Besides invitations and password resets, VerifyWise emails you about governance events such as tasks assigned to you, approaching risk deadlines, policy reviews and training reminders. The same events also appear under the notification bell.',
     },
     {
       type: 'heading',
@@ -134,7 +123,7 @@ export const notificationsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Notification filtering is handled through the Slack integration settings. You can configure which types are sent and which channels receive them. Talk to your admin to adjust notification settings.',
+      text: 'You can choose which notification types each Slack channel receives in the Slack extension. In-app and email notifications can\'t be turned off per user.',
     },
     {
       type: 'heading',
@@ -144,7 +133,7 @@ export const notificationsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Slack notifications go to channels, so anyone with access to those channels sees them. Channel membership is managed in Slack. In-app indicators are visible to all users who can view the relevant content.',
+      text: 'In-app and email notifications go to the people involved, such as the owner, assignee or approver, and sometimes to the organization\'s Admins. Slack notifications go to channels, so anyone with access to the channel sees them. Channel membership is managed in Slack.',
     },
     {
       type: 'article-links',

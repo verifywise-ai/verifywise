@@ -23,8 +23,8 @@ export const installingContent: ArticleContent = {
           icon: 'Server',
           title: 'Server',
           items: [
-            'Linux server (Ubuntu 20.04+ recommended)',
-            '2 GB RAM minimum, 2 CPU cores',
+            'Linux server (Ubuntu 22.04 LTS recommended)',
+            '4 GB RAM minimum (8 GB recommended), 2 CPU cores',
             '20 GB free disk space',
           ],
         },
@@ -107,7 +107,10 @@ DB_PORT=5432
 BACKEND_PORT=3000
 FRONTEND_PORT=8080
 
-# First admin account
+# Address people use to open VerifyWise (used in email links)
+FRONTEND_URL=https://verifywise.example.com
+
+# Super admin account (password: at least 8 characters)
 SUPERADMIN_EMAIL=admin@example.com
 SUPERADMIN_PASSWORD=your-admin-password
 
@@ -125,7 +128,7 @@ ENCRYPTION_ALGORITHM=aes-256-cbc`,
     },
     {
       type: 'paragraph',
-      text: "Do not set `BACKEND_URL` or `FRONTEND_URL` here. Compose wires the services together internally and derives both from `BACKEND_PORT` and `FRONTEND_PORT`.",
+      text: "Set `FRONTEND_URL` to the address people use to open VerifyWise, for example `https://verifywise.example.com`. Invitation and notification emails link to it, and without it they point to `http://localhost:5173`. You don't need `BACKEND_URL`: Compose connects the services to each other internally.",
     },
     {
       type: 'heading',
@@ -140,7 +143,7 @@ ENCRYPTION_ALGORITHM=aes-256-cbc`,
     },
     {
       type: 'paragraph',
-      text: "The script pulls Docker images, creates the database and starts all services. When it finishes, open your `FRONTEND_URL` in a browser.",
+      text: "The script pulls the Docker images, starts all services and then follows their logs. Press Ctrl+C to stop following the logs; the services keep running. Then open your `FRONTEND_URL` in a browser.",
     },
     {
       type: 'heading',
@@ -150,7 +153,7 @@ ENCRYPTION_ALGORITHM=aes-256-cbc`,
     },
     {
       type: 'paragraph',
-      text: "This runs frontend and backend separately with hot reload. You'll need 2 terminal windows (3 if you want the BullMQ worker for background jobs).",
+      text: "This runs frontend and backend separately with hot reload. You'll need 2 terminal windows. `npm run watch` starts the backend and the BullMQ worker together.",
     },
     {
       type: 'heading',
@@ -193,14 +196,18 @@ docker exec -it mypostgres psql -U postgres -c "CREATE DATABASE verifywise;"`,
     },
     {
       type: 'code',
-      code: `# Copy the dev environment file
-cp .env.dev Servers/.env
+      code: `# Copy the example environment file
+cp Servers/.env.example Servers/.env
 
 # Terminal 1: backend with auto-restart
 cd Servers && npm run watch
 
 # Terminal 2: frontend with hot reload
 cd Clients && npm run dev`,
+    },
+    {
+      type: 'paragraph',
+      text: 'Before you start the backend, set `DB_PASSWORD` in `Servers/.env` to the password you gave the PostgreSQL container, and set `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD`.',
     },
     {
       type: 'paragraph',
@@ -219,15 +226,16 @@ cd Clients && npm run dev`,
         { key: 'description', label: 'Description' },
       ],
       rows: [
-        { variable: 'BACKEND_PORT', description: 'Port the API is published on (default: 3000)' },
-        { variable: 'FRONTEND_PORT', description: 'Port the web app is published on (default: 8080)' },
+        { variable: 'BACKEND_PORT', description: 'Port the API is published on, for example 3000. Required.' },
+        { variable: 'FRONTEND_PORT', description: 'Port the web app is published on, for example 8080. Required.' },
+        { variable: 'FRONTEND_URL', description: 'Address people use to open VerifyWise. Links in invitation and notification emails use it; when it is not set they point to http://localhost:5173' },
         { variable: 'JWT_SECRET', description: 'Secret for signing access tokens' },
         { variable: 'REFRESH_TOKEN_SECRET', description: 'Secret for signing refresh tokens' },
         { variable: 'DB_USER', description: 'PostgreSQL user' },
         { variable: 'DB_PASSWORD', description: 'PostgreSQL password. Compose passes this to the database as POSTGRES_PASSWORD, so set DB_PASSWORD, not POSTGRES_PASSWORD' },
-        { variable: 'DB_NAME', description: 'Database name (default: verifywise)' },
-        { variable: 'SUPERADMIN_EMAIL', description: 'Email address of the first admin account' },
-        { variable: 'SUPERADMIN_PASSWORD', description: 'Password for the first admin account' },
+        { variable: 'DB_NAME', description: 'Database name, for example verifywise' },
+        { variable: 'SUPERADMIN_EMAIL', description: 'Email address of the super admin account, created when the database is set up' },
+        { variable: 'SUPERADMIN_PASSWORD', description: 'Password for the super admin account, at least 8 characters' },
       ],
     },
     {
@@ -238,22 +246,22 @@ cd Clients && npm run dev`,
     },
     {
       type: 'paragraph',
-      text: "VerifyWise ships with no default accounts. The first time you open the app, you'll see a registration page where you create the admin account.",
+      text: "The first account is the super admin you set in `.env.prod` with `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD`. It is created when the database is set up. There is no registration page.",
     },
     {
       type: 'ordered-list',
       items: [
         { text: 'Open your VerifyWise URL in a browser' },
-        { text: 'Fill in the admin registration form' },
-        { text: 'Log in with the credentials you just created' },
-        { text: "You'll land on the dashboard" },
+        { text: 'Log in with `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD`' },
+        { text: 'In Super admin, create your organization and invite its first admin' },
+        { text: 'The admin accepts the invitation from the email link and lands on the dashboard of that organization' },
       ],
     },
     {
       type: 'callout',
       variant: 'warning',
-      title: 'Do this immediately',
-      text: "The registration page is open to anyone who can reach your URL until the first admin account exists. Don't leave the instance accessible without completing registration.",
+      title: 'Protect the super admin account',
+      text: "The super admin account can create organizations and users. Use a strong `SUPERADMIN_PASSWORD` (at least 8 characters) and keep `.env.prod` readable only by the people who run the server.",
     },
     {
       type: 'heading',
@@ -271,8 +279,8 @@ cd Clients && npm run dev`,
         { text: 'Install Nginx (or Caddy) on your server' },
         { text: "Obtain a certificate for your domain (Certbot handles Let's Encrypt automatically)" },
         { text: 'Configure the proxy to forward traffic to ports 3000 (API) and 8080 (frontend)' },
-        { text: 'Update `BACKEND_URL` and `FRONTEND_URL` in `.env.prod` to use `https://`' },
-        { text: 'Restart the services: `docker compose restart`' },
+        { text: 'Set `FRONTEND_URL` in `.env.prod` to your `https://` address' },
+        { text: 'Apply the change: `docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod up -d`' },
       ],
     },
     {

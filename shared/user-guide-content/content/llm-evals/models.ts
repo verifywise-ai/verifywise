@@ -10,7 +10,7 @@ export const modelsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Models page is your central registry for the AI models used across your evaluation experiments. It shows which models have been tested, their providers and how they\'ve been accessed (via API, locally through Ollama or through HuggingFace).',
+      text: 'The Models page is your central registry for the AI models used across your evaluation experiments. It lists the models your experiments use and their providers.',
     },
     {
       type: 'heading',
@@ -20,7 +20,7 @@ export const modelsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each model entry shows the model name, provider and access method. Models are automatically added to this list when they\'re used in experiments. You don\'t need to manually register models before running evaluations.',
+      text: 'Each row shows the model name, its provider (a cloud provider, Ollama, Hugging Face or a custom endpoint) and the date it was added. Models are added automatically when they\'re used in experiments, so you don\'t need to register them before running evaluations. You can also add one yourself with **New model**.',
     },
     {
       type: 'heading',
@@ -35,14 +35,20 @@ export const modelsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'OpenAI', text: 'GPT-4, GPT-4 Turbo, GPT-3.5 Turbo and newer models.' },
-        { bold: 'Anthropic', text: 'Claude 3 and 3.5 family models (Opus, Sonnet, Haiku).' },
-        { bold: 'Google Gemini', text: 'Gemini Pro and Ultra.' },
+        { bold: 'OpenAI', text: 'Current GPT models.' },
+        { bold: 'Anthropic', text: 'Current Claude models.' },
+        { bold: 'Google Gemini', text: 'Current Gemini models.' },
         { bold: 'xAI', text: 'Grok models.' },
-        { bold: 'Mistral', text: 'Mistral Large and Medium.' },
-        { bold: 'OpenRouter', text: 'Aggregated access to 600+ models from many providers via a single API.' },
+        { bold: 'Mistral', text: 'Mistral and Magistral models.' },
+        { bold: 'OpenRouter', text: 'One key for models from many providers.' },
+        { bold: 'Hugging Face', text: 'A model from Hugging Face.' },
         { bold: 'Ollama (self-hosted)', text: 'Locally-hosted models running on your own hardware.' },
+        { bold: 'Custom', text: 'Any OpenAI-compatible endpoint.' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The model lists follow each provider\'s current models, and you can type a model ID that isn\'t listed.',
     },
     {
       type: 'heading',
@@ -52,7 +58,7 @@ export const modelsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'API keys for cloud providers are configured in the **Settings** tab of your evals project. Keys are stored securely and shared across all experiments in the project. You can add, update or remove keys at any time.',
+      text: 'API keys for cloud providers are set on the LLM Evals **Settings** page and shared by every project in your organization. Admins can add, update or remove them there. If a provider has no key yet, you can also enter one when you add a model, and it is saved for later.',
     },
     {
       type: 'callout',

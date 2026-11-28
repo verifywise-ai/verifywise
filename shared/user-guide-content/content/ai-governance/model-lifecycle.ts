@@ -14,7 +14,7 @@ export const modelLifecycleContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A model in development needs different governance than one serving production traffic. A model being retired needs a transition plan. VerifyWise tracks these phases so you can apply the right controls at the right time.',
+      text: 'A model in development needs different governance than one serving production traffic. A model being retired needs a transition plan. VerifyWise records the lifecycle phase of each risk and the status of each use case and model, so you can apply the right controls at the right time.',
     },
     {
       type: 'heading',
@@ -39,44 +39,44 @@ export const modelLifecycleContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'VerifyWise tracks these phases:',
+      text: 'Each risk records the AI lifecycle phase it belongs to, so you can see what to watch for at each stage. Use cases have their own lifecycle stage: In review, Planned, Live or Retired. The risk phases are:',
     },
     {
       type: 'icon-cards',
       items: [
         {
           icon: 'FileText',
-          title: 'Problem definition and planning',
+          title: 'Problem definition & planning',
           description: 'Initial scoping, requirements gathering, and project planning before development begins.',
         },
         {
           icon: 'Database',
-          title: 'Data collection and processing',
+          title: 'Data collection & processing',
           description: 'Gathering, cleaning, and preparing training data with appropriate data governance.',
         },
         {
           icon: 'Brain',
-          title: 'Model development and training',
+          title: 'Model development & training',
           description: 'Building, training, and iterating on model architecture and parameters.',
         },
         {
           icon: 'CheckCircle',
-          title: 'Model validation and testing',
+          title: 'Model validation & testing',
           description: 'Evaluating model performance, fairness, and safety before deployment.',
         },
         {
           icon: 'Rocket',
-          title: 'Deployment and integration',
+          title: 'Deployment & integration',
           description: 'Moving models into production environments and integrating with business processes.',
         },
         {
           icon: 'Gauge',
-          title: 'Monitoring and maintenance',
+          title: 'Monitoring & maintenance',
           description: 'Ongoing observation of model performance, drift detection, and updates.',
         },
         {
           icon: 'AlertTriangle',
-          title: 'Decommissioning and retirement',
+          title: 'Decommissioning & retirement',
           description: 'Safely retiring models and managing the transition to replacement systems.',
         },
       ],
@@ -89,7 +89,7 @@ export const modelLifecycleContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each AI project in VerifyWise has a status that indicates its current state in the governance workflow:',
+      text: 'Each use case in VerifyWise has a status (shown as Use case status) that you set to show where it stands:',
     },
     {
       type: 'table',
@@ -116,7 +116,7 @@ export const modelLifecycleContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Independent of project status, individual models have their own approval workflow:',
+      text: 'Independent of the use case status, each model has its own status:',
     },
     {
       type: 'table',
@@ -130,6 +130,7 @@ export const modelLifecycleContent: ArticleContent = {
         { status: 'Approved', meaning: 'Authorized for production use', action: 'Deploy with monitoring' },
         { status: 'Restricted', meaning: 'Limited use cases only', action: 'Document restrictions' },
         { status: 'Blocked', meaning: 'Not authorized for use', action: 'Seek alternative models' },
+        { status: 'Retired', meaning: 'No longer in use', action: 'Keep its record for audit' },
       ],
     },
     {
@@ -179,8 +180,13 @@ export const modelLifecycleContent: ArticleContent = {
         { icon: 'Info', title: 'Limited risk', description: 'Systems with transparency obligations (chatbots, emotion recognition)' },
         { icon: 'CheckCircle', title: 'Minimal risk', description: 'Low-risk applications with voluntary code of conduct' },
         { icon: 'Brain', title: 'GPAI', description: 'General-purpose AI models with broad applicability across many tasks (foundation models)' },
-        { icon: 'AlertCircle', title: 'General Risk', description: 'Catch-all classification for systems that do not fit the other categories' },
+        { icon: 'AlertCircle', title: 'General risk', description: 'Catch-all classification for systems that do not fit the other categories' },
+        { icon: 'Info', title: 'Out of scope', description: 'Systems the EU AI Act does not apply to, such as those used only for research and development' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'GPAI and General risk can be set in the use case\'s Settings tab, not when you create it.',
     },
     {
       type: 'heading',
@@ -197,11 +203,11 @@ export const modelLifecycleContent: ArticleContent = {
       items: [
         { bold: 'Provider', text: 'Develops or places the AI system on the market' },
         { bold: 'Deployer', text: 'Uses an AI system under their authority' },
-        { bold: 'Importer', text: 'Brings AI systems into the EU market' },
-        { bold: 'Distributor', text: 'Makes AI systems available on the market' },
-        { bold: 'Product manufacturer', text: 'Integrates AI into products under their own name' },
-        { bold: 'Authorized representative', text: 'Acts on behalf of a non-EU provider' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Provider and Deployer are the two roles VerifyWise records. Choose both when you build the system and also use it yourself.',
     },
     {
       type: 'heading',
