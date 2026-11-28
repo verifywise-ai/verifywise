@@ -7,6 +7,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import authReducer from "../../redux/auth/authSlice";
 import { queryClient } from "../../config/queryClient";
 import { clearSession, discardToken, startSession } from "../clearSession";
+import { SESSION_RAW_KEYS } from "../../../infrastructure/storage";
 
 function createStore() {
   return configureStore({
@@ -160,7 +161,7 @@ describe("localStorage session data", () => {
       "verifywise_evals_recent_projects",
       JSON.stringify([{ id: "p1", name: "Previous org's project" }]),
     );
-    localStorage.setItem("verifywise_recent_searches", JSON.stringify([{ query: "fraud" }]));
+    localStorage.setItem(SESSION_RAW_KEYS.recentSearches, JSON.stringify([{ query: "fraud" }]));
     // Preferences that should outlive the session.
     localStorage.setItem("vw_dark_mode", "true");
     localStorage.setItem("verifywise_columns_risks", JSON.stringify(["name"]));
@@ -169,7 +170,7 @@ describe("localStorage session data", () => {
   const expectSessionDataCleared = () => {
     expect(localStorage.getItem("verifywise_dashboard_metrics_cache")).toBeNull();
     expect(localStorage.getItem("verifywise_evals_recent_projects")).toBeNull();
-    expect(localStorage.getItem("verifywise_recent_searches")).toBeNull();
+    expect(localStorage.getItem(SESSION_RAW_KEYS.recentSearches)).toBeNull();
     expect(localStorage.getItem("vw_dark_mode")).toBe("true");
     expect(localStorage.getItem("verifywise_columns_risks")).toBe(JSON.stringify(["name"]));
   };

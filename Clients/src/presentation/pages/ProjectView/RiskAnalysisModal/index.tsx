@@ -12,6 +12,8 @@ import {
 import { useFetchEuAiActQuestionnaire } from "../../../../application/hooks/useEuAiActQuestionnaire";
 import { pruneHiddenAnswers } from "../../../../application/utils/euAiActQuestionnaire";
 import CustomException from "../../../../infrastructure/exceptions/customException";
+import { dynamicKeys, storageService } from "../../../../infrastructure/storage";
+import { useAuth } from "../../../../application/hooks/useAuth";
 import type {
   Answers,
   ClassificationResult,
@@ -80,7 +82,9 @@ const RiskAnalysisModal: React.FC<RiskAnalysisModalProps> = ({
   const [answers, setAnswers] = useState<Answers>({});
   const [result, setResult] = useState<ClassificationResult | null>(null);
   const [isBusy, setIsBusy] = useState(false);
-  const STORAGE_KEY = `riskAnalysis_v2_${projectId}`;
+  const { userId } = useAuth();
+  // Drafts are kept per author; without a signed-in user none is read or kept.
+  const draftKey = userId ? dynamicKeys.riskAnalysisDraft(userId, projectId) : null;
   const fetchQuestionnaire = useFetchEuAiActQuestionnaire();
 
   useEffect(() => {
@@ -98,13 +102,10 @@ const RiskAnalysisModal: React.FC<RiskAnalysisModalProps> = ({
         if (cancelled) return;
         setLoadError(null);
         setQuestionnaire(definition);
-        let draft: Answers | null = null;
-        try {
-          const saved = localStorage.getItem(STORAGE_KEY);
-          draft = saved ? (JSON.parse(saved) as Answers) : null;
-        } catch {
-          draft = null;
-        }
+        // A draft saved before drafts were kept per user has no known author,
+        // so it is dropped rather than shown to whoever opens the use case.
+        storageService.remove(dynamicKeys.legacyRiskAnalysisDraft(projectId));
+        const draft = draftKey ? storageService.getRaw<Answers | null>(draftKey, null) : null;
         setAnswers(pruneHiddenAnswers(definition, draft ?? latest?.answers ?? {}));
       } catch {
         if (!cancelled) setLoadError("Could not load the questionnaire. Try again later.");
@@ -113,7 +114,7 @@ const RiskAnalysisModal: React.FC<RiskAnalysisModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, numericProjectId, STORAGE_KEY, fetchQuestionnaire]);
+  }, [isOpen, numericProjectId, projectId, draftKey, fetchQuestionnaire]);
 
   const handleClose = useCallback(() => {
     setIsOpen(false);
@@ -121,11 +122,8 @@ const RiskAnalysisModal: React.FC<RiskAnalysisModalProps> = ({
 
   const changeAnswers = (next: Answers) => {
     setAnswers(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Draft persistence is a convenience only.
-    }
+    // Draft persistence is a convenience only; storageService never throws.
+    if (draftKey) storageService.setRaw(draftKey, next);
   };
 
   const viewResults = async () => {
@@ -148,11 +146,7 @@ const RiskAnalysisModal: React.FC<RiskAnalysisModalProps> = ({
     setIsBusy(true);
     try {
       const saved = await saveUseCaseClassification(numericProjectId, answers);
-      try {
-        localStorage.removeItem(STORAGE_KEY);
-      } catch {
-        // ignore
-      }
+      if (draftKey) storageService.remove(draftKey);
       setAlert({ variant: "success", body: "Classification saved", isToast: true, visible: true });
       updateClassification(saved.result);
       setIsOpen(false);

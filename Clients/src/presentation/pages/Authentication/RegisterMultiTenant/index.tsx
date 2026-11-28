@@ -24,6 +24,7 @@ import { setUserExists, setExpiration } from "../../../../application/redux/auth
 import { discardToken, startSession } from "../../../../application/utils/clearSession";
 import { CreateMyOrganization } from "../../../../application/repository/organization.repository";
 import useUsers from "../../../../application/hooks/useUsers";
+import { SESSION_RAW_KEYS } from "../../../../infrastructure/storage";
 
 // Initial state for form values
 const initialState: FormValues = {
@@ -165,8 +166,11 @@ const RegisterMultiTenant: React.FC = () => {
       startSession(dispatch, token);
       dispatch(setExpiration(expirationDate));
       // Store organization name and clear the flag so the modal shows on first login
-      localStorage.setItem("initial_org_name", organizationName);
-      localStorage.setItem("initial_org_id", response.data.data.organization?.id || -1);
+      localStorage.setItem(SESSION_RAW_KEYS.initialOrgName, organizationName);
+      localStorage.setItem(
+        SESSION_RAW_KEYS.initialOrgId,
+        response.data.data.organization?.id || -1,
+      );
       localStorage.removeItem("has_seen_org_name_modal");
       setTimeout(() => {
         setIsSubmitting(false);

@@ -14,6 +14,7 @@ import {
   SearchResult,
   getEntityDisplayName,
 } from "../repository/search.repository";
+import { SESSION_RAW_KEYS } from "../../infrastructure/storage";
 // PolicyTemplates.json loaded dynamically from /data/PolicyTemplates.json
 
 /**
@@ -58,7 +59,7 @@ export interface UseWiseSearchReturn {
   setReviewStatus: (status: string) => void;
 }
 
-const RECENT_SEARCHES_KEY = "verifywise_recent_searches";
+const RECENT_SEARCHES_KEY = SESSION_RAW_KEYS.recentSearches;
 const MAX_RECENT_SEARCHES = 5;
 const DEBOUNCE_MS = 300;
 const MIN_QUERY_LENGTH = 3;

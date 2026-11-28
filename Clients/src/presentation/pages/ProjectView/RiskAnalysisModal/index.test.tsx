@@ -1,6 +1,10 @@
 import { screen, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 import CustomException from "../../../../infrastructure/exceptions/customException";
+import { dynamicKeys } from "../../../../infrastructure/storage";
+import { fakeAuthToken } from "../../../../test/mocks/crossOrgGuard";
+import { server } from "../../../../test/mocks/server";
+import { http, HttpResponse } from "msw";
 
 const { Q, repo } = vi.hoisted(() => {
   const Q = {
@@ -198,5 +202,76 @@ describe("RiskAnalysisModal", () => {
     expect(
       await screen.findByText("Could not load the questionnaire. Try again later."),
     ).toBeInTheDocument();
+  });
+
+  describe("draft answers", () => {
+    const USER_A = 1;
+    const USER_B = 2;
+    const draftOf = (userId: number) => dynamicKeys.riskAnalysisDraft(userId, "12");
+
+    beforeEach(() => {
+      // A signed-in render loads the organization's extensions.
+      server.use(http.get("*/extensions", () => HttpResponse.json({ data: [] })));
+    });
+
+    const renderAs = (userId: number) =>
+      renderWithProviders(
+        <RiskAnalysisModal
+          isOpen={true}
+          setIsOpen={noop}
+          projectId="12"
+          setAlert={vi.fn()}
+          updateClassification={vi.fn()}
+        />,
+        { preloadedAuth: { authToken: fakeAuthToken(1, userId) } },
+      );
+
+    it("restores a draft for the user who wrote it", async () => {
+      localStorage.setItem(draftOf(USER_A), JSON.stringify({ scope: "research_only" }));
+      renderAs(USER_A);
+      const option = await screen.findByLabelText("Research");
+      await waitFor(() => expect(option).toBeChecked());
+    });
+
+    it("never shows one user's draft to another user on the same browser", async () => {
+      localStorage.setItem(draftOf(USER_A), JSON.stringify({ scope: "research_only" }));
+      renderAs(USER_B);
+      const option = await screen.findByLabelText("Research");
+      await waitFor(() => expect(repo.getLatestUseCaseClassification).toHaveBeenCalled());
+      expect(option).not.toBeChecked();
+      // User A's draft is still there for user A.
+      expect(localStorage.getItem(draftOf(USER_A))).toBe(
+        JSON.stringify({ scope: "research_only" }),
+      );
+    });
+
+    it("drops a draft saved before drafts were kept per user, since its author is unknown", async () => {
+      localStorage.setItem("riskAnalysis_v2_12", JSON.stringify({ scope: "research_only" }));
+      renderAs(USER_B);
+      const option = await screen.findByLabelText("Research");
+      await waitFor(() => expect(localStorage.getItem("riskAnalysis_v2_12")).toBeNull());
+      expect(option).not.toBeChecked();
+    });
+
+    it("saves the draft under the author's key and removes it once the result is saved", async () => {
+      renderAs(USER_A);
+      fireEvent.click(await screen.findByLabelText("Research"));
+      expect(localStorage.getItem(draftOf(USER_A))).toBe(
+        JSON.stringify({ scope: "research_only" }),
+      );
+      expect(localStorage.getItem("riskAnalysis_v2_12")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: /view results/i }));
+      fireEvent.click(await screen.findByRole("button", { name: /save results/i }));
+      await waitFor(() => expect(localStorage.getItem(draftOf(USER_A))).toBeNull());
+    });
+
+    it("keeps no draft without a signed-in user", async () => {
+      renderModal();
+      fireEvent.click(await screen.findByLabelText("Research"));
+      expect(Object.keys(localStorage).some((key) => key.includes("risk_analysis_draft"))).toBe(
+        false,
+      );
+    });
   });
 });

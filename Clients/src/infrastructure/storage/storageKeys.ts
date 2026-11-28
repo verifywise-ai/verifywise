@@ -94,18 +94,22 @@ export const KEYS = {
 } as const satisfies Record<keyof StorageValueMap, StorageKeyConfig>;
 
 /**
- * Session data stored outside the registry (written with raw `localStorage`
- * calls), removed with the `sessionScoped` registry keys whenever a session
- * starts or ends.
+ * Session data stored outside the registry, written with raw `localStorage`
+ * calls. Callers use these constants, and `SESSION_SCOPED_RAW_KEYS` removes
+ * them with the `sessionScoped` registry keys whenever a session starts or ends.
  */
-export const SESSION_SCOPED_RAW_KEYS = [
-  // Wise Search recent queries: text the previous user typed (useWiseSearch).
-  "verifywise_recent_searches",
-  // The new organization's name and id, kept for the first-login rename modal
-  // (RegisterMultiTenant -> IntegratedDashboard).
-  "initial_org_name",
-  "initial_org_id",
-] as const;
+export const SESSION_RAW_KEYS = {
+  /** Wise Search recent queries: text the previous user typed (useWiseSearch). */
+  recentSearches: "verifywise_recent_searches",
+  /**
+   * The new organization's name and id, kept for the first-login rename modal
+   * (RegisterMultiTenant -> IntegratedDashboard).
+   */
+  initialOrgName: "initial_org_name",
+  initialOrgId: "initial_org_id",
+} as const;
+
+export const SESSION_SCOPED_RAW_KEYS = Object.values(SESSION_RAW_KEYS);
 
 /**
  * Factories for dynamic / parameterized keys that cannot be enumerated in `KEYS`.
@@ -129,4 +133,16 @@ export const dynamicKeys = {
   aiGatewayPlaygroundEndpoint: () => `${NAMESPACE}playground_endpoint`,
   aiGatewayPlaygroundTemperature: () => `${NAMESPACE}playground_temperature`,
   aiGatewayPlaygroundMaxTokens: () => `${NAMESPACE}playground_max_tokens`,
+  /**
+   * Unsaved EU AI Act risk analysis answers, per author and use case, so a
+   * draft survives its author's logout but is never shown to another user on
+   * the same browser. Project ids are unique across organizations.
+   */
+  riskAnalysisDraft: (userId: number, projectId: string) =>
+    `${NAMESPACE}risk_analysis_draft_${userId}_${projectId}`,
+  /**
+   * The pre-user-scoped draft key. Its author cannot be known, so it is only
+   * ever removed, never read.
+   */
+  legacyRiskAnalysisDraft: (projectId: string) => `riskAnalysis_v2_${projectId}`,
 } as const;
