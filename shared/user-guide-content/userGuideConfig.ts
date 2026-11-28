@@ -640,7 +640,7 @@ export const collections: Collection[] = [
       },
       {
         id: 'analytics',
-        title: 'Dashboard',
+        title: 'AI Gateway dashboard',
         description: 'Monitor LLM usage, costs, and guardrail activity across all providers.',
         keywords: ['analytics', 'cost', 'spend', 'tokens', 'latency', 'usage', 'dashboard', 'chart'],
       },
