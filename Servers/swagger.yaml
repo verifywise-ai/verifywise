@@ -8601,9 +8601,58 @@ paths:
   /users/login-microsoft:
     post:
       summary: 'Login User With Microsoft'
+      description: "Redeems a Microsoft Entra ID authorization code for the organization's SSO configuration and starts a session.\nThe authorize request must carry a PKCE S256 code_challenge and a nonce: the code is redeemed with codeVerifier, and the id token's nonce claim must equal nonce.\nOnly available when SSO_ENABLED is true (404 otherwise). Rate-limited like password login.\n"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+                - organizationId
+                - redirectUri
+                - codeVerifier
+                - nonce
+              properties:
+                code:
+                  type: string
+                  description: 'Authorization code returned to the redirect URI'
+                organizationId:
+                  type: integer
+                  example: 1
+                redirectUri:
+                  type: string
+                  description: 'Redirect URI sent in the authorize request'
+                  example: 'https://app.example.com/auth/microsoft/callback'
+                codeVerifier:
+                  type: string
+                  description: 'PKCE code verifier (RFC 7636): 43 to 128 characters of A-Z, a-z, 0-9, "-", ".", "_", "~"'
+                  minLength: 43
+                  maxLength: 128
+                nonce:
+                  type: string
+                  description: 'Nonce sent in the authorize request; 16 to 128 characters of the same alphabet'
+                  minLength: 16
+                  maxLength: 128
       responses:
-        '200':
-          description: Success
+        '202':
+          description: 'Authentication successful'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: Accepted}
+                  data: {type: object, properties: {token: {type: string, description: 'JWT access token'}, isSuperAdmin: {type: boolean}}}
+        '400':
+          description: 'code, organizationId, redirectUri, codeVerifier or nonce missing or invalid'
+        '401':
+          description: 'Microsoft rejected the code (for example a wrong code verifier), the id token nonce does not match, or the Graph profile could not be read'
+        '403':
+          description: 'The account does not belong to the organization'
+        '404':
+          description: 'SSO is not enabled'
         '500':
           description: 'Internal server error'
       tags:

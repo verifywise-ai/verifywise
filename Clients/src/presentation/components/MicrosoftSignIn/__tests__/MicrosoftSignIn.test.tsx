@@ -1,5 +1,9 @@
-import { screen, act } from "@testing-library/react";
+import { screen, act, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
+import {
+  MICROSOFT_SSO_STORAGE_KEYS,
+  createCodeChallenge,
+} from "../../../../application/utils/microsoftSso";
 import { MicrosoftSignIn } from "../index";
 
 describe("MicrosoftSignIn", () => {
@@ -57,22 +61,56 @@ describe("MicrosoftSignIn", () => {
     expect(screen.getByText("Microsoft Sign-In Not Configured")).toBeInTheDocument();
   });
 
-  it("opens popup window on click with correct URL", () => {
-    const windowOpen = vi.spyOn(window, "open").mockImplementation(() => ({}) as Window);
+  it("stores the attempt before opening the popup, then sends it to Microsoft with state, nonce and PKCE", async () => {
+    sessionStorage.clear();
+    const popup = { location: { href: "about:blank" }, close: vi.fn() };
+    let storedAtOpen: Record<string, string | null> = {};
+    const windowOpen = vi.spyOn(window, "open").mockImplementation(() => {
+      // What the popup's copy of sessionStorage would hold.
+      storedAtOpen = Object.fromEntries(
+        Object.values(MICROSOFT_SSO_STORAGE_KEYS).map((key) => [key, sessionStorage.getItem(key)]),
+      );
+      return popup as unknown as Window;
+    });
     const setIsSubmitting = vi.fn();
     renderWithProviders(<MicrosoftSignIn {...defaultProps} setIsSubmitting={setIsSubmitting} />);
     screen.getByRole("button").click();
 
     expect(setIsSubmitting).toHaveBeenCalledWith(true);
-    const origin = window.location.origin;
-    const expectedUrl = `https://login.microsoftonline.com/tenant-123/oauth2/v2.0/authorize?client_id=client-456&response_type=code&redirect_uri=${encodeURIComponent(`${origin}/auth/microsoft/callback`)}&scope=${encodeURIComponent("openid profile email User.Read")}&response_mode=query`;
-    expect(windowOpen).toHaveBeenCalledWith(
-      expectedUrl,
-      "vw_microsoft_sso",
-      "width=500,height=650",
+    // Opened synchronously in the click, as a new window every time.
+    expect(windowOpen).toHaveBeenCalledWith("about:blank", "_blank", "width=500,height=650");
+    expect(storedAtOpen.sso_organization_id).toBe("1");
+    expect(storedAtOpen.sso_state).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(storedAtOpen.sso_nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(storedAtOpen.sso_code_verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    await waitFor(() => expect(popup.location.href).toMatch(/^https:\/\/login\.microsoftonline/));
+    const url = new URL(popup.location.href);
+    expect(url.pathname).toBe("/tenant-123/oauth2/v2.0/authorize");
+    expect(url.searchParams.get("client_id")).toBe("client-456");
+    expect(url.searchParams.get("redirect_uri")).toBe(
+      `${window.location.origin}/auth/microsoft/callback`,
     );
-    expect(sessionStorage.getItem("sso_organization_id")).toBe("1");
+    expect(url.searchParams.get("state")).toBe(storedAtOpen.sso_state);
+    expect(url.searchParams.get("nonce")).toBe(storedAtOpen.sso_nonce);
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.searchParams.get("code_challenge")).toBe(
+      await createCodeChallenge(storedAtOpen.sso_code_verifier!),
+    );
+    // The verifier itself never leaves the browser in the authorize request.
+    expect(popup.location.href).not.toContain(storedAtOpen.sso_code_verifier!);
     windowOpen.mockRestore();
+  });
+
+  it("clears the stored attempt when the popup is blocked", () => {
+    sessionStorage.clear();
+    vi.spyOn(window, "open").mockImplementation(() => null);
+    renderWithProviders(<MicrosoftSignIn {...defaultProps} />);
+    screen.getByRole("button").click();
+    Object.values(MICROSOFT_SSO_STORAGE_KEYS).forEach((key) =>
+      expect(sessionStorage.getItem(key)).toBeNull(),
+    );
+    vi.restoreAllMocks();
   });
 
   it("calls onError when popup is blocked", () => {

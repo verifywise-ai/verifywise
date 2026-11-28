@@ -4,6 +4,13 @@ import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router";
 import { setExpiration } from "../../../application/redux/auth/authSlice";
 import { startSession } from "../../../application/utils/clearSession";
+import {
+  MICROSOFT_SSO_CALLBACK_PATH,
+  buildMicrosoftAuthorizeUrl,
+  clearMicrosoftSsoAttempt,
+  createCodeChallenge,
+  startMicrosoftSsoAttempt,
+} from "../../../application/utils/microsoftSso";
 import { ReactComponent as MicrosoftIcon } from "../../assets/icons/microsoft-icon.svg";
 import { palette, radiusPx } from "../../themes/palette";
 
@@ -33,6 +40,13 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
+      if (
+        event.data?.type === "MICROSOFT_AUTH_SUCCESS" ||
+        event.data?.type === "MICROSOFT_AUTH_ERROR"
+      ) {
+        // The popup used its own copy; this tab's copy is no longer needed.
+        clearMicrosoftSsoAttempt();
+      }
       if (event.data?.type === "MICROSOFT_AUTH_SUCCESS") {
         startSession(dispatch, event.data.token);
         dispatch(setExpiration(event.data.expirationDate));
@@ -54,21 +68,46 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
       return;
     }
     setIsSubmitting(true);
-    sessionStorage.setItem("sso_organization_id", organizationId.toString());
 
-    const redirectUri = `${window.location.origin}/auth/microsoft/callback`;
-    const authUrl =
-      `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/authorize?` +
-      `client_id=${clientId}&response_type=code` +
-      `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-      `&scope=${encodeURIComponent("openid profile email User.Read")}` +
-      `&response_mode=query`;
-
-    const popup = window.open(authUrl, "vw_microsoft_sso", "width=500,height=650");
-    if (!popup) {
+    const fail = (message: string) => {
+      clearMicrosoftSsoAttempt();
       setIsSubmitting(false);
-      onError?.("Popup blocked. Please allow popups for this site and try again.");
+      onError?.(message);
+    };
+
+    // Stored before the popup opens: the popup starts with a copy of this
+    // tab's sessionStorage, taken when window.open runs.
+    let attempt: ReturnType<typeof startMicrosoftSsoAttempt>;
+    try {
+      attempt = startMicrosoftSsoAttempt(organizationId);
+    } catch {
+      return fail("Microsoft sign-in could not start in this browser. Please try again.");
     }
+
+    // Opened inside the click, before any await, so popup blockers allow it;
+    // it is sent to Microsoft once the PKCE challenge is computed. "_blank",
+    // not a named window: reusing an open window would keep that window's
+    // older copy of sessionStorage, with an earlier attempt's state.
+    const popup = window.open("about:blank", "_blank", "width=500,height=650");
+    if (!popup) {
+      return fail("Popup blocked. Please allow popups for this site and try again.");
+    }
+
+    createCodeChallenge(attempt.codeVerifier)
+      .then((codeChallenge) => {
+        popup.location.href = buildMicrosoftAuthorizeUrl({
+          tenantId,
+          clientId,
+          redirectUri: `${window.location.origin}${MICROSOFT_SSO_CALLBACK_PATH}`,
+          state: attempt.state,
+          nonce: attempt.nonce,
+          codeChallenge,
+        });
+      })
+      .catch(() => {
+        popup.close();
+        fail("Microsoft sign-in could not start in this browser. Please try again.");
+      });
   };
 
   const disabled = isSubmitting || !tenantId || !clientId || !organizationId;
