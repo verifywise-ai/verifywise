@@ -6,6 +6,19 @@ import {
 } from "../../../../application/utils/microsoftSso";
 import { MicrosoftSignIn } from "../index";
 
+/** Dispatches a message event as if `source` had posted it. */
+const postMessageFrom = (
+  source: unknown,
+  data: Record<string, unknown>,
+  origin = window.location.origin,
+) => {
+  const event = new MessageEvent("message", { data, origin });
+  Object.defineProperty(event, "source", { value: source });
+  act(() => {
+    window.dispatchEvent(event);
+  });
+};
+
 describe("MicrosoftSignIn", () => {
   const defaultProps = {
     isSubmitting: false,
@@ -129,68 +142,79 @@ describe("MicrosoftSignIn", () => {
     vi.restoreAllMocks();
   });
 
-  it("handles MICROSOFT_AUTH_SUCCESS message", () => {
-    const setIsSubmitting = vi.fn();
-    renderWithProviders(<MicrosoftSignIn {...defaultProps} setIsSubmitting={setIsSubmitting} />);
-    act(() => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          data: {
-            type: "MICROSOFT_AUTH_SUCCESS",
-            token: "test-token",
-            expirationDate: "2026-12-31",
-          },
-          origin: window.location.origin,
-        }),
-      );
-    });
-    expect(setIsSubmitting).toHaveBeenCalledWith(false);
-  });
+  describe("result messages", () => {
+    let popup: { closed: boolean; location: { href: string }; close: () => void };
 
-  it("handles MICROSOFT_AUTH_ERROR message", () => {
-    const onError = vi.fn();
-    const setIsSubmitting = vi.fn();
-    renderWithProviders(
-      <MicrosoftSignIn {...defaultProps} onError={onError} setIsSubmitting={setIsSubmitting} />,
-    );
-    act(() => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          data: { type: "MICROSOFT_AUTH_ERROR", error: "User cancelled" },
-          origin: window.location.origin,
-        }),
-      );
+    beforeEach(() => {
+      sessionStorage.clear();
+      popup = { closed: false, location: { href: "about:blank" }, close: vi.fn() };
+      vi.spyOn(window, "open").mockImplementation(() => popup as unknown as Window);
     });
-    expect(setIsSubmitting).toHaveBeenCalledWith(false);
-    expect(onError).toHaveBeenCalledWith("User cancelled");
-  });
+    afterEach(() => vi.restoreAllMocks());
 
-  it("ignores messages from different origin", () => {
-    const onError = vi.fn();
-    renderWithProviders(<MicrosoftSignIn {...defaultProps} onError={onError} />);
-    act(() => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          data: { type: "MICROSOFT_AUTH_ERROR", error: "test" },
-          origin: "https://evil.com",
-        }),
+    const renderAndOpen = () => {
+      const setIsSubmitting = vi.fn();
+      const onError = vi.fn();
+      renderWithProviders(
+        <MicrosoftSignIn {...defaultProps} onError={onError} setIsSubmitting={setIsSubmitting} />,
       );
-    });
-    expect(onError).not.toHaveBeenCalled();
-  });
+      screen.getByRole("button").click();
+      setIsSubmitting.mockClear();
+      return { setIsSubmitting, onError };
+    };
 
-  it("ignores messages with unknown type", () => {
-    const onError = vi.fn();
-    renderWithProviders(<MicrosoftSignIn {...defaultProps} onError={onError} />);
-    act(() => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          data: { type: "UNKNOWN_TYPE" },
-          origin: window.location.origin,
-        }),
-      );
+    it("accepts MICROSOFT_AUTH_SUCCESS from the popup it opened", () => {
+      const { setIsSubmitting } = renderAndOpen();
+      postMessageFrom(popup, {
+        type: "MICROSOFT_AUTH_SUCCESS",
+        token: "test-token",
+        expirationDate: "2026-12-31",
+      });
+      expect(setIsSubmitting).toHaveBeenCalledWith(false);
+      expect(sessionStorage.getItem(MICROSOFT_SSO_STORAGE_KEYS.state)).toBeNull();
     });
-    expect(onError).not.toHaveBeenCalled();
+
+    it("accepts MICROSOFT_AUTH_ERROR from the popup it opened", () => {
+      const { setIsSubmitting, onError } = renderAndOpen();
+      postMessageFrom(popup, { type: "MICROSOFT_AUTH_ERROR", error: "Sign-in was cancelled." });
+      expect(setIsSubmitting).toHaveBeenCalledWith(false);
+      expect(onError).toHaveBeenCalledWith("Sign-in was cancelled.");
+    });
+
+    it("ignores a same-origin message from another window, with no side effects", () => {
+      const { setIsSubmitting, onError } = renderAndOpen();
+      const otherWindow = { closed: false };
+      postMessageFrom(otherWindow, { type: "MICROSOFT_AUTH_ERROR", error: "injected" });
+      postMessageFrom(otherWindow, { type: "MICROSOFT_AUTH_SUCCESS", token: "attacker-jwt" });
+      postMessageFrom(null, { type: "MICROSOFT_AUTH_SUCCESS", token: "attacker-jwt" });
+      expect(onError).not.toHaveBeenCalled();
+      expect(setIsSubmitting).not.toHaveBeenCalled();
+      // The stored attempt is untouched.
+      expect(sessionStorage.getItem(MICROSOFT_SSO_STORAGE_KEYS.state)).not.toBeNull();
+      // The real popup's result still counts afterwards.
+      postMessageFrom(popup, { type: "MICROSOFT_AUTH_ERROR", error: "Sign-in was cancelled." });
+      expect(onError).toHaveBeenCalledWith("Sign-in was cancelled.");
+    });
+
+    it("ignores messages when no popup was opened", () => {
+      const onError = vi.fn();
+      renderWithProviders(<MicrosoftSignIn {...defaultProps} onError={onError} />);
+      postMessageFrom(popup, { type: "MICROSOFT_AUTH_ERROR", error: "test" });
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("ignores messages from a different origin", () => {
+      const { onError } = renderAndOpen();
+      postMessageFrom(popup, { type: "MICROSOFT_AUTH_ERROR", error: "test" }, "https://evil.com");
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("ignores messages with unknown type", () => {
+      const { onError, setIsSubmitting } = renderAndOpen();
+      postMessageFrom(popup, { type: "UNKNOWN_TYPE" });
+      expect(onError).not.toHaveBeenCalled();
+      expect(setIsSubmitting).not.toHaveBeenCalled();
+    });
   });
 
   it("cleans up message listener on unmount", () => {
@@ -261,14 +285,7 @@ describe("MicrosoftSignIn", () => {
       const { setIsSubmitting, onError } = openPopup();
       popup.closed = true;
       act(() => vi.advanceTimersByTime(500));
-      act(() => {
-        window.dispatchEvent(
-          new MessageEvent("message", {
-            data: { type: "MICROSOFT_AUTH_ERROR", error: "User cancelled" },
-            origin: window.location.origin,
-          }),
-        );
-      });
+      postMessageFrom(popup, { type: "MICROSOFT_AUTH_ERROR", error: "User cancelled" });
       expect(onError).toHaveBeenCalledWith("User cancelled");
       act(() => vi.advanceTimersByTime(10_000));
       expect(setIsSubmitting.mock.calls.filter(([value]) => value === false)).toHaveLength(1);

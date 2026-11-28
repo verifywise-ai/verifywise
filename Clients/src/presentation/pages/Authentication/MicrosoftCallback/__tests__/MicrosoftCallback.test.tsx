@@ -4,6 +4,7 @@ import {
   MICROSOFT_SSO_STORAGE_KEYS,
   startMicrosoftSsoAttempt,
 } from "../../../../../application/utils/microsoftSso";
+import CustomException from "../../../../../infrastructure/exceptions/customException";
 import MicrosoftCallback from "../index";
 
 const mockLoginUserWithMicrosoft = vi.fn();
@@ -118,19 +119,131 @@ describe("Microsoft sign-in callback", () => {
     expect(mockLoginUserWithMicrosoft).toHaveBeenCalledTimes(1);
   });
 
-  it("clears the attempt when Microsoft returns an error", async () => {
+  it("clears the attempt when Microsoft returns an error, showing a fixed sentence", async () => {
     const attempt = startMicrosoftSsoAttempt(4);
 
     renderWithProviders(<MicrosoftCallback />, {
       route: callbackRoute({
         error: "access_denied",
-        error_description: "The user cancelled",
+        error_description: "AADSTS65004: User declined to consent",
         state: attempt.state,
       }),
     });
 
-    expect(await screen.findByText("The user cancelled")).toBeInTheDocument();
+    expect(await screen.findByText("Sign-in was cancelled.")).toBeInTheDocument();
+    expect(screen.queryByText(/AADSTS65004/)).not.toBeInTheDocument();
     expect(mockLoginUserWithMicrosoft).not.toHaveBeenCalled();
     expectAttemptCleared();
+  });
+
+  describe("text from the URL", () => {
+    const crafted = "Your account is locked. Call +1 555 0100 to unlock it.";
+    let postMessage: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      postMessage = vi.fn();
+      Object.defineProperty(window, "opener", { value: { postMessage }, configurable: true });
+    });
+    afterEach(() => {
+      Object.defineProperty(window, "opener", { value: null, configurable: true });
+    });
+
+    const postedErrors = () =>
+      postMessage.mock.calls.map(([message]) => (message as { error?: string }).error);
+
+    it("never renders or posts a crafted error_description, even with a valid state", async () => {
+      const attempt = startMicrosoftSsoAttempt(4);
+      renderWithProviders(<MicrosoftCallback />, {
+        route: callbackRoute({
+          error: "made_up_error",
+          error_description: crafted,
+          state: attempt.state,
+        }),
+      });
+
+      expect(
+        await screen.findByText("Microsoft sign-in failed. Please try again."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(crafted)).not.toBeInTheDocument();
+      expect(postedErrors()).toEqual(["Microsoft sign-in failed. Please try again."]);
+    });
+
+    it("checks the state before reading the error: a forged error link is unverified", async () => {
+      renderWithProviders(<MicrosoftCallback />, {
+        route: callbackRoute({ error: "access_denied", error_description: crafted }),
+      });
+
+      expect(
+        await screen.findByText("This sign-in could not be verified. Please start it again."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(crafted)).not.toBeInTheDocument();
+      expect(postedErrors()).toEqual([
+        "This sign-in could not be verified. Please start it again.",
+      ]);
+    });
+
+    it.each([
+      [
+        "temporarily_unavailable",
+        "Microsoft sign-in is temporarily unavailable. Please try again later.",
+      ],
+      [
+        "unauthorized_client",
+        "Microsoft sign-in is not set up correctly for this organization. Contact your administrator.",
+      ],
+    ])("maps the %s error code to a fixed sentence", async (error, sentence) => {
+      const attempt = startMicrosoftSsoAttempt(4);
+      renderWithProviders(<MicrosoftCallback />, {
+        route: callbackRoute({ error, error_description: crafted, state: attempt.state }),
+      });
+      expect(await screen.findByText(sentence)).toBeInTheDocument();
+      expect(postedErrors()).toEqual([sentence]);
+    });
+  });
+
+  describe("when the server refuses the sign-in", () => {
+    it("shows the server's message for a 4xx", async () => {
+      const attempt = startMicrosoftSsoAttempt(4);
+      mockLoginUserWithMicrosoft.mockRejectedValue(
+        new CustomException("Forbidden", 403, {
+          message: "Forbidden",
+          data: "User does not belong to the selected organization",
+        }),
+      );
+      renderWithProviders(<MicrosoftCallback />, {
+        route: callbackRoute({ code: "the-code", state: attempt.state }),
+      });
+      expect(
+        await screen.findByText("User does not belong to the selected organization"),
+      ).toBeInTheDocument();
+    });
+
+    it("never shows a 5xx body, only the generic sentence", async () => {
+      const attempt = startMicrosoftSsoAttempt(4);
+      mockLoginUserWithMicrosoft.mockRejectedValue(
+        new CustomException("Internal Server Error", 500, {
+          message: "Internal Server Error",
+          error: "connect ECONNREFUSED 10.0.0.5:5432",
+        }),
+      );
+      renderWithProviders(<MicrosoftCallback />, {
+        route: callbackRoute({ code: "the-code", state: attempt.state }),
+      });
+      expect(
+        await screen.findByText("Microsoft sign-in failed. Please try again."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/ECONNREFUSED/)).not.toBeInTheDocument();
+    });
+
+    it("falls back to the generic sentence when there is no response", async () => {
+      const attempt = startMicrosoftSsoAttempt(4);
+      mockLoginUserWithMicrosoft.mockRejectedValue(new Error("Network Error"));
+      renderWithProviders(<MicrosoftCallback />, {
+        route: callbackRoute({ code: "the-code", state: attempt.state }),
+      });
+      expect(
+        await screen.findByText("Microsoft sign-in failed. Please try again."),
+      ).toBeInTheDocument();
+    });
   });
 });

@@ -4,6 +4,7 @@ import {
   buildMicrosoftAuthorizeUrl,
   consumeMicrosoftSsoAttempt,
   createCodeChallenge,
+  microsoftErrorMessage,
   randomUrlSafeString,
   startMicrosoftSsoAttempt,
 } from "../microsoftSso";
@@ -84,5 +85,18 @@ describe("microsoftSso", () => {
       code_challenge: "the-challenge",
       code_challenge_method: "S256",
     });
+  });
+
+  it("maps Microsoft error codes to fixed sentences, and anything else to the generic one", () => {
+    expect(microsoftErrorMessage("access_denied")).toBe("Sign-in was cancelled.");
+    expect(microsoftErrorMessage("server_error")).toBe(
+      "Microsoft sign-in is temporarily unavailable. Please try again later.",
+    );
+    expect(microsoftErrorMessage("invalid_client")).toBe(
+      "Microsoft sign-in is not set up correctly for this organization. Contact your administrator.",
+    );
+    for (const code of [null, "", "made_up", "__proto__", "toString", "constructor"]) {
+      expect(microsoftErrorMessage(code)).toBe("Microsoft sign-in failed. Please try again.");
+    }
   });
 });

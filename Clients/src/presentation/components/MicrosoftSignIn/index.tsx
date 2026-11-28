@@ -6,6 +6,7 @@ import { setExpiration } from "../../../application/redux/auth/authSlice";
 import { startSession } from "../../../application/utils/clearSession";
 import {
   MICROSOFT_SSO_CALLBACK_PATH,
+  MICROSOFT_SSO_MESSAGES,
   buildMicrosoftAuthorizeUrl,
   clearMicrosoftSsoAttempt,
   createCodeChallenge,
@@ -41,6 +42,8 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
   const theme = useTheme();
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  /** The popup this button opened: the only window whose result is accepted. */
+  const popupRef = useRef<Window | null>(null);
   const closeWatch = useRef<{
     poll?: ReturnType<typeof setInterval>;
     grace?: ReturnType<typeof setTimeout>;
@@ -68,6 +71,7 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
       clearInterval(closeWatch.current.poll);
       closeWatch.current.grace = setTimeout(() => {
         closeWatch.current = {};
+        popupRef.current = null;
         clearMicrosoftSsoAttempt();
         setIsSubmitting(false);
       }, POPUP_CLOSED_GRACE_MS);
@@ -79,10 +83,14 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
+      // Same origin is not enough: any other window or frame of this app
+      // could post a result. Only the popup this button opened counts.
+      if (!popupRef.current || event.source !== popupRef.current) return;
       if (
         event.data?.type === "MICROSOFT_AUTH_SUCCESS" ||
         event.data?.type === "MICROSOFT_AUTH_ERROR"
       ) {
+        popupRef.current = null;
         stopWatchingPopup();
         // The popup used its own copy; this tab's copy is no longer needed.
         clearMicrosoftSsoAttempt();
@@ -95,7 +103,7 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
         navigate("/");
       } else if (event.data?.type === "MICROSOFT_AUTH_ERROR") {
         setIsSubmitting(false);
-        onError?.(event.data.error || "SSO authentication failed");
+        onError?.(event.data.error || MICROSOFT_SSO_MESSAGES.failed);
       }
     };
     window.addEventListener("message", handleMessage);
@@ -132,6 +140,7 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
     if (!popup) {
       return fail("Popup blocked. Please allow popups for this site and try again.");
     }
+    popupRef.current = popup;
     watchPopup(popup);
 
     createCodeChallenge(attempt.codeVerifier)
@@ -146,6 +155,7 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
         });
       })
       .catch(() => {
+        popupRef.current = null;
         stopWatchingPopup();
         popup.close();
         fail("Microsoft sign-in could not start in this browser. Please try again.");

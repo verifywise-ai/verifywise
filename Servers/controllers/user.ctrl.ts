@@ -1129,11 +1129,26 @@ async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any>
       }
       if (error instanceof ServerError) {
         await transaction.rollback();
+        // Enough to diagnose an organization's Entra ID setup (the AADSTS
+        // code and text are in errorMessage). Never the request values.
+        const details = {
+          organizationId: Number(organizationId),
+          errorCode: error.errorCode,
+          errorNo: error.errorNo,
+          subError: error.subError,
+          status: error.status,
+          correlationId: error.correlationId,
+          errorMessage: error.errorMessage,
+        };
         logStructured(
           "error",
-          `Microsoft rejected the authorization code (${error.errorCode})`,
+          `Microsoft refused the authorization code: ${JSON.stringify(details)}`,
           "loginUserWithMicrosoft",
           "user.ctrl.ts",
+        );
+        logger.error(
+          "❌ Microsoft refused the authorization code in loginUserWithMicrosoft:",
+          details,
         );
         return res
           .status(401)

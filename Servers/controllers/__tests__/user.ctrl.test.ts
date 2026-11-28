@@ -285,6 +285,7 @@ import { revokeAllUserTokens, revokeTokenFamily } from "../../utils/refreshToken
 import { consumeOneTimeToken } from "../../utils/oneTimeToken.utils";
 import bcrypt from "bcrypt";
 import { sequelize } from "../../database/db";
+import logger, { logStructured } from "../../utils/logger/fileLogger";
 import {
   getPreferencesByUserQuery,
   createNewUserPreferencesQuery,
@@ -1595,9 +1596,16 @@ describe("user.ctrl", () => {
         expect(generateUserTokens).not.toHaveBeenCalled();
       });
 
-      it("returns 401 when Microsoft rejects the code (wrong verifier)", async () => {
+      it("returns 401 when Microsoft rejects the code (wrong verifier), logging the diagnosis only", async () => {
         mockAcquireTokenByCode.mockRejectedValueOnce(
-          new ServerError("invalid_grant", "AADSTS501481: The Code_Verifier does not match."),
+          new ServerError(
+            "invalid_grant",
+            "corr-123",
+            "AADSTS501481: The Code_Verifier does not match the code_challenge.",
+            "bad_verifier",
+            "501481",
+            400,
+          ),
         );
         const res = createRes();
         await loginUserWithMicrosoft(ssoReq(), res);
@@ -1606,6 +1614,24 @@ describe("user.ctrl", () => {
           expect.objectContaining({ data: "Failed to acquire token from Microsoft" }),
         );
         expect(generateUserTokens).not.toHaveBeenCalled();
+
+        const structured = (logStructured as jest.Mock).mock.calls
+          .map(([, description]) => String(description))
+          .find((description) => description.includes("refused the authorization code"));
+        expect(structured).toBeDefined();
+        const logged = [
+          structured!,
+          JSON.stringify((logger.error as jest.Mock).mock.calls.map((call) => call.slice(1))),
+        ];
+        for (const text of logged) {
+          for (const expected of ["invalid_grant", "corr-123", "AADSTS501481", "bad_verifier"]) {
+            expect(text).toContain(expected);
+          }
+          // The request's own values never reach the log.
+          for (const forbidden of [VERIFIER, NONCE, '"code"', "graph-token", '"s"']) {
+            expect(text).not.toContain(forbidden);
+          }
+        }
       });
 
       it("still returns 500 for an unexpected redemption error", async () => {

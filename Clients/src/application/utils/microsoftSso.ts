@@ -137,3 +137,36 @@ export function buildMicrosoftAuthorizeUrl({
     `&code_challenge_method=S256`
   );
 }
+
+export const MICROSOFT_SSO_MESSAGES = {
+  unverified: "This sign-in could not be verified. Please start it again.",
+  cancelled: "Sign-in was cancelled.",
+  unavailable: "Microsoft sign-in is temporarily unavailable. Please try again later.",
+  misconfigured:
+    "Microsoft sign-in is not set up correctly for this organization. Contact your administrator.",
+  failed: "Microsoft sign-in failed. Please try again.",
+} as const;
+
+const MICROSOFT_ERROR_MESSAGES: Record<string, string> = {
+  access_denied: MICROSOFT_SSO_MESSAGES.cancelled,
+  temporarily_unavailable: MICROSOFT_SSO_MESSAGES.unavailable,
+  server_error: MICROSOFT_SSO_MESSAGES.unavailable,
+  invalid_client: MICROSOFT_SSO_MESSAGES.misconfigured,
+  invalid_request: MICROSOFT_SSO_MESSAGES.misconfigured,
+  invalid_resource: MICROSOFT_SSO_MESSAGES.misconfigured,
+  invalid_scope: MICROSOFT_SSO_MESSAGES.misconfigured,
+  unauthorized_client: MICROSOFT_SSO_MESSAGES.misconfigured,
+  unsupported_response_type: MICROSOFT_SSO_MESSAGES.misconfigured,
+};
+
+/**
+ * A fixed sentence for the `error` code Microsoft returned. The free-text
+ * `error_description` from the URL is never shown: anyone can put text in a
+ * link to the callback page.
+ */
+export function microsoftErrorMessage(errorCode: string | null): string {
+  if (errorCode && Object.prototype.hasOwnProperty.call(MICROSOFT_ERROR_MESSAGES, errorCode)) {
+    return MICROSOFT_ERROR_MESSAGES[errorCode];
+  }
+  return MICROSOFT_SSO_MESSAGES.failed;
+}
