@@ -142,6 +142,20 @@ describe("useWiseSearch", () => {
       expect(localStorage.getItem(RAW_KEYS.recentSearches)).toBeNull();
     });
 
+    it("are not re-stamped for the next session when the session changes while mounted", () => {
+      signInAs(ORG_1, USER_A);
+      const { result } = renderHook(() => useWiseSearch());
+      act(() => {
+        result.current.addToRecent("fraud model");
+      });
+      // Another tab signs in as user B before this tab reloads.
+      signInAs(ORG_1, USER_B);
+      act(() => {
+        result.current.addToRecent("second query");
+      });
+      expect(recentAs(ORG_1, USER_B)).toEqual([]);
+    });
+
     it("are not stored when signed out", () => {
       signOut();
       const { result } = renderHook(() => useWiseSearch());

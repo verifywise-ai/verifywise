@@ -15,7 +15,7 @@ import {
   getEntityDisplayName,
 } from "../repository/search.repository";
 import { RAW_KEYS, storageService } from "../../infrastructure/storage";
-import { getSessionScope } from "../utils/sessionScope";
+import { getSessionScope, isSameScope, type SessionScope } from "../utils/sessionScope";
 // PolicyTemplates.json loaded dynamically from /data/PolicyTemplates.json
 
 /**
@@ -108,11 +108,14 @@ async function searchPolicyTemplates(query: string): Promise<SearchResult[]> {
  * stored stamped with the session, so another user or organization on the
  * same browser never sees them; nothing is loaded when signed out.
  */
+// The session the recent searches in hook state were loaded for; a save after
+// the session changed is skipped, so one session's list is never re-stamped
+// with the next session.
+let loadedScope: SessionScope | null = null;
+
 function loadRecentSearches(): RecentSearch[] {
-  const stored = storageService.getScopedRaw<RecentSearch[]>(
-    RECENT_SEARCHES_KEY,
-    getSessionScope(),
-  );
+  loadedScope = getSessionScope();
+  const stored = storageService.getScopedRaw<RecentSearch[]>(RECENT_SEARCHES_KEY, loadedScope);
   if (!Array.isArray(stored)) return [];
   // Filter out old searches (older than 7 days)
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -125,9 +128,10 @@ function loadRecentSearches(): RecentSearch[] {
  * Save recent searches for the current session's user and organization.
  */
 function saveRecentSearches(searches: RecentSearch[]): void {
+  if (!loadedScope || !isSameScope(loadedScope, getSessionScope())) return;
   storageService.setScopedRaw(
     RECENT_SEARCHES_KEY,
-    getSessionScope(),
+    loadedScope,
     searches.slice(0, MAX_RECENT_SEARCHES),
   );
 }

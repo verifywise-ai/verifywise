@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, Suspense } from "react";
 import { useParams, useNavigate, useLocation } from "react-router";
 import { lazyRoute, LazyFallback } from "../../../application/utils/lazyRoute";
 import { storageService } from "../../../infrastructure/storage";
-import { getSessionScope } from "../../../application/utils/sessionScope";
+import { loadRecent, saveRecent } from "../../../application/utils/evalsRecents";
 import {
   Box,
   Stack,
@@ -199,15 +199,6 @@ interface LocalProvider {
   addedAt: string;
 }
 
-/**
- * Recently viewed Evals projects or experiments of the signed-in user in this
- * organization. Stored stamped with the session, so another user or
- * organization on the same browser never sees them.
- */
-const loadRecent = <K extends "evalsRecentExperiments" | "evalsRecentProjects">(name: K) => {
-  const entries = storageService.getScoped(name, getSessionScope());
-  return Array.isArray(entries) ? entries : [];
-};
 export default function EvalsDashboard() {
   const formatDate = useFormattedDate();
   const { projectId } = useParams<{ projectId?: string }>();
@@ -349,7 +340,7 @@ export default function EvalsDashboard() {
     setRecentExperiments((prev) => {
       const filtered = prev.filter((e) => e.id !== experiment.id);
       const updated = [experiment, ...filtered].slice(0, 10); // Keep max 10
-      storageService.setScoped("evalsRecentExperiments", getSessionScope(), updated);
+      saveRecent("evalsRecentExperiments", updated);
       return updated;
     });
   }, []);
@@ -359,7 +350,7 @@ export default function EvalsDashboard() {
     setRecentProjects((prev) => {
       const filtered = prev.filter((p) => p.id !== project.id);
       const updated = [project, ...filtered].slice(0, 10); // Keep max 10
-      storageService.setScoped("evalsRecentProjects", getSessionScope(), updated);
+      saveRecent("evalsRecentProjects", updated);
       return updated;
     });
   };
@@ -428,7 +419,7 @@ export default function EvalsDashboard() {
             const fix = needsUpdate.find((n) => n.id === exp.id);
             return fix || exp;
           });
-          storageService.setScoped("evalsRecentExperiments", getSessionScope(), updated);
+          saveRecent("evalsRecentExperiments", updated);
           return updated;
         });
       }
@@ -665,7 +656,7 @@ export default function EvalsDashboard() {
         setRecentProjects((prev) => {
           const filtered = prev.filter((p) => existingProjectIds.has(p.id));
           if (filtered.length !== prev.length) {
-            storageService.setScoped("evalsRecentProjects", getSessionScope(), filtered);
+            saveRecent("evalsRecentProjects", filtered);
           }
           return filtered;
         });
@@ -674,7 +665,7 @@ export default function EvalsDashboard() {
         setRecentExperiments((prev) => {
           const filtered = prev.filter((e) => existingProjectIds.has(e.projectId));
           if (filtered.length !== prev.length) {
-            storageService.setScoped("evalsRecentExperiments", getSessionScope(), filtered);
+            saveRecent("evalsRecentExperiments", filtered);
           }
           return filtered;
         });
@@ -873,7 +864,7 @@ export default function EvalsDashboard() {
       // Remove deleted project from recent projects
       setRecentProjects((prev) => {
         const filtered = prev.filter((p) => p.id !== deleteProjectId);
-        storageService.setScoped("evalsRecentProjects", getSessionScope(), filtered);
+        saveRecent("evalsRecentProjects", filtered);
         return filtered;
       });
 
