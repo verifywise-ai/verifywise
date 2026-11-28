@@ -203,4 +203,83 @@ describe("MicrosoftSignIn", () => {
     addSpy.mockRestore();
     removeSpy.mockRestore();
   });
+
+  describe("when the popup is closed by hand", () => {
+    let popup: { closed: boolean; location: { href: string }; close: () => void };
+
+    const openPopup = (props: Partial<typeof defaultProps> = {}) => {
+      const setIsSubmitting = vi.fn();
+      const onError = vi.fn();
+      const view = renderWithProviders(
+        <MicrosoftSignIn
+          {...defaultProps}
+          setIsSubmitting={setIsSubmitting}
+          onError={onError}
+          {...props}
+        />,
+      );
+      screen.getByRole("button").click();
+      expect(setIsSubmitting).toHaveBeenLastCalledWith(true);
+      return { setIsSubmitting, onError, view };
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+      sessionStorage.clear();
+      popup = { closed: false, location: { href: "about:blank" }, close: vi.fn() };
+      vi.spyOn(window, "open").mockImplementation(() => popup as unknown as Window);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it("resets the button silently after the grace period and clears this tab's attempt", () => {
+      const { setIsSubmitting, onError } = openPopup();
+      popup.closed = true;
+
+      act(() => vi.advanceTimersByTime(500)); // the poll notices
+      act(() => vi.advanceTimersByTime(1000)); // still inside the grace period
+      expect(setIsSubmitting).not.toHaveBeenCalledWith(false);
+      expect(sessionStorage.getItem(MICROSOFT_SSO_STORAGE_KEYS.state)).not.toBeNull();
+
+      act(() => vi.advanceTimersByTime(500));
+      expect(setIsSubmitting).toHaveBeenLastCalledWith(false);
+      expect(onError).not.toHaveBeenCalled();
+      Object.values(MICROSOFT_SSO_STORAGE_KEYS).forEach((key) =>
+        expect(sessionStorage.getItem(key)).toBeNull(),
+      );
+    });
+
+    it("does not reset while the popup is open", () => {
+      const { setIsSubmitting } = openPopup();
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(setIsSubmitting).not.toHaveBeenCalledWith(false);
+    });
+
+    it("lets a result that arrives during the grace period win, and stops watching", () => {
+      const { setIsSubmitting, onError } = openPopup();
+      popup.closed = true;
+      act(() => vi.advanceTimersByTime(500));
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            data: { type: "MICROSOFT_AUTH_ERROR", error: "User cancelled" },
+            origin: window.location.origin,
+          }),
+        );
+      });
+      expect(onError).toHaveBeenCalledWith("User cancelled");
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(setIsSubmitting.mock.calls.filter(([value]) => value === false)).toHaveLength(1);
+    });
+
+    it("stops watching on unmount", () => {
+      const { setIsSubmitting, view } = openPopup();
+      view.unmount();
+      popup.closed = true;
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(setIsSubmitting).not.toHaveBeenCalledWith(false);
+    });
+  });
 });

@@ -545,6 +545,14 @@ and sent to Microsoft once the SHA-256 challenge is ready. It opens as
 window's older copy. When the popup cannot reach its opener it finishes the
 sign-in in itself; it reads the same copy.
 
+The button checks `popup.closed` every 500 ms and, 1.5 s after it reads true
+with no result message, resets its submitting state and clears this tab's
+copy of the attempt, without an error. The reset is silent because `closed`
+also reads true (Chromium and WebKit) for a popup that is still open but cut
+off from its opener by a Cross-Origin-Opener-Policy page; such a popup keeps
+its own copy and finishes the sign-in by itself. Polling stops on a result
+message and on unmount.
+
 msal-node 7 compares the nonce itself when `nonce` is passed to
 `acquireTokenByCode` (the claim must be present and equal, otherwise
 `ClientAuthError` `nonce_mismatch`); it also rejects an id token that carries a

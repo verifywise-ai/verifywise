@@ -1,5 +1,5 @@
 import { Button, useTheme } from "@mui/material";
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router";
 import { setExpiration } from "../../../application/redux/auth/authSlice";
@@ -13,6 +13,11 @@ import {
 } from "../../../application/utils/microsoftSso";
 import { ReactComponent as MicrosoftIcon } from "../../assets/icons/microsoft-icon.svg";
 import { palette, radiusPx } from "../../themes/palette";
+
+/** How often to check whether the popup was closed. */
+const POPUP_POLL_MS = 500;
+/** How long after the popup closes a late result message is still awaited. */
+const POPUP_CLOSED_GRACE_MS = 1500;
 
 interface MicrosoftSignInProps {
   isSubmitting: boolean;
@@ -36,6 +41,40 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
   const theme = useTheme();
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const closeWatch = useRef<{
+    poll?: ReturnType<typeof setInterval>;
+    grace?: ReturnType<typeof setTimeout>;
+  }>({});
+
+  const stopWatchingPopup = useCallback(() => {
+    clearInterval(closeWatch.current.poll);
+    clearTimeout(closeWatch.current.grace);
+    closeWatch.current = {};
+  }, []);
+
+  /**
+   * Resets the button when the popup is closed without a result. `closed`
+   * also reads true for a popup that is still open but whose opener link a
+   * Cross-Origin-Opener-Policy page cut (Chromium and WebKit alike), and the
+   * two cannot be told apart. So the reset waits a grace period for a late
+   * message and stays silent: no error, and only this tab's copy of the
+   * attempt is cleared. A cut-off popup keeps its own copy and finishes the
+   * sign-in by itself.
+   */
+  const watchPopup = (popup: Window) => {
+    stopWatchingPopup();
+    closeWatch.current.poll = setInterval(() => {
+      if (!popup.closed) return;
+      clearInterval(closeWatch.current.poll);
+      closeWatch.current.grace = setTimeout(() => {
+        closeWatch.current = {};
+        clearMicrosoftSsoAttempt();
+        setIsSubmitting(false);
+      }, POPUP_CLOSED_GRACE_MS);
+    }, POPUP_POLL_MS);
+  };
+
+  useEffect(() => stopWatchingPopup, [stopWatchingPopup]);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -44,6 +83,7 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
         event.data?.type === "MICROSOFT_AUTH_SUCCESS" ||
         event.data?.type === "MICROSOFT_AUTH_ERROR"
       ) {
+        stopWatchingPopup();
         // The popup used its own copy; this tab's copy is no longer needed.
         clearMicrosoftSsoAttempt();
       }
@@ -60,7 +100,7 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
     };
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [dispatch, navigate, setIsSubmitting, onError]);
+  }, [dispatch, navigate, setIsSubmitting, onError, stopWatchingPopup]);
 
   const handleClick = () => {
     if (!tenantId || !clientId || !organizationId) {
@@ -92,6 +132,7 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
     if (!popup) {
       return fail("Popup blocked. Please allow popups for this site and try again.");
     }
+    watchPopup(popup);
 
     createCodeChallenge(attempt.codeVerifier)
       .then((codeChallenge) => {
@@ -105,6 +146,7 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
         });
       })
       .catch(() => {
+        stopWatchingPopup();
         popup.close();
         fail("Microsoft sign-in could not start in this browser. Please try again.");
       });
