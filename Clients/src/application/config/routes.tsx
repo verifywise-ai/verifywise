@@ -205,6 +205,7 @@ const SuperAdminOrganizations = lazyRoute(
 );
 const SuperAdminUsers = lazyRoute(() => import("../../presentation/pages/SuperAdmin/Users"));
 const SuperAdminAllUsers = lazyRoute(() => import("../../presentation/pages/SuperAdmin/AllUsers"));
+const SuperAdminActivity = lazyRoute(() => import("../../presentation/pages/SuperAdmin/Activity"));
 const SuperAdminSettings = lazyRoute(() => import("../../presentation/pages/SuperAdmin/Settings"));
 const MonitoringForm = lazyRoute(
   () => import("../../presentation/pages/PostMarketMonitoring/MonitoringForm"),
@@ -1223,6 +1224,14 @@ export const createRoutes = (
       element={
         <Suspense fallback={<LazyFallback />}>
           <SuperAdminAllUsers />
+        </Suspense>
+      }
+    />
+    <Route
+      path="activity"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <SuperAdminActivity />
         </Suspense>
       }
     />
