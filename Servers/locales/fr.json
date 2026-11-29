@@ -924,6 +924,7 @@
   "Only Admin and super admin users can delete API tokens.": "Seuls les administrateurs et les super-administrateurs peuvent supprimer des jetons API.",
   "Only administrators can update user roles": "Seuls les administrateurs peuvent mettre à jour les rôles des utilisateurs",
   "Only admins can change retention periods": "Seuls les administrateurs peuvent modifier les durées de conservation",
+  "Only roles that can edit models can change alert settings": "Seuls les rôles autorisés à modifier les modèles peuvent changer les paramètres d’alerte",
   "Only admins can change risk assessment mode": "Seuls les administrateurs peuvent modifier le mode d'évaluation des risques",
   "Only admins can manage API keys": "Seuls les administrateurs peuvent gérer les clés API",
   "Only admins can manage feature settings": "Seuls les administrateurs peuvent gérer les paramètres de fonctionnalité",

@@ -10,6 +10,7 @@ import {
   upsertMrmOrgSettings,
 } from "../utils/mrmSettings.utils";
 import { sequelize } from "../database/db";
+import { requestHasPermission } from "../utils/rolePermissions.utils";
 import {
   appendRetentionChangeToLedger,
   canChangeRetentionPeriods,
@@ -55,9 +56,19 @@ export async function updateMrmSettingsHandler(req: Request, res: Response) {
     const body = req.body ?? {};
     const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
 
-    // Retention is an organization-wide policy: only roles holding
-    // organization.admin may change it. Alert fields keep their existing
-    // permissions.
+    // The route lets model.edit or organization.admin through. Alert fields
+    // are MRM settings (model.edit); retention is an organization-wide
+    // policy (organization.admin).
+    if (
+      (has("alert_email_enabled") || has("breach_auto_open_finding") || has("alert_recipients")) &&
+      !(await requestHasPermission(req, "model.edit"))
+    ) {
+      return res
+        .status(403)
+        .json(
+          STATUS_CODE[403](req.t!("Only roles that can edit models can change alert settings")),
+        );
+    }
     if (
       has("retention_months") &&
       !(await canChangeRetentionPeriods(req.organizationId, req.role))

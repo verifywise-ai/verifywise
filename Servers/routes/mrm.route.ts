@@ -38,10 +38,11 @@ import {
   runRevalidationSweepForOrg,
 } from "../controllers/mrmRevalidation.ctrl";
 import { getMrmSettingsHandler, updateMrmSettingsHandler } from "../controllers/mrmSettings.ctrl";
+import { authorizeAny } from "../middleware/accessControl.middleware";
 
 // MRM changes are model inventory changes (model.edit: Admin, Editor).
 // Signing off a validation is a review decision (mrm.signoff: Admin,
-// Reviewer, Editor); the controller still checks validator independence.
+// Reviewer, Editor).
 const MRM_EDIT = authorize("model.edit");
 const MRM_SIGNOFF = authorize("mrm.signoff");
 
@@ -74,10 +75,13 @@ router.put("/models/:modelId/roles", authenticateJWT, MRM_EDIT, setModelRoles);
 
 // --- Ingestion tokens (admin) ---
 // Create returns the plaintext token ONCE; list never returns hashes/plaintext.
-router.get("/ingestion-tokens", authenticateJWT, getIngestionTokens);
-router.post("/ingestion-tokens", authenticateJWT, createIngestionToken);
-router.post("/ingestion-tokens/:id/rotate", authenticateJWT, rotateIngestionToken);
-router.post("/ingestion-tokens/:id/revoke", authenticateJWT, revokeIngestionToken);
+// A token pushes monitoring data from outside, so managing them is an
+// organization setting (organization.admin).
+const tokenAdmin = authorize("organization.admin");
+router.get("/ingestion-tokens", authenticateJWT, tokenAdmin, getIngestionTokens);
+router.post("/ingestion-tokens", authenticateJWT, tokenAdmin, createIngestionToken);
+router.post("/ingestion-tokens/:id/rotate", authenticateJWT, tokenAdmin, rotateIngestionToken);
+router.post("/ingestion-tokens/:id/revoke", authenticateJWT, tokenAdmin, revokeIngestionToken);
 
 // --- Thresholds (config — deletable, unlike findings) ---
 router.get("/thresholds", authenticateJWT, getThresholds);
@@ -121,6 +125,13 @@ router.get("/attestation/report", authenticateJWT, generateAttestationReportHand
 
 // Missing row resolves to defaults (retention_months = 25); floor is 13 months.
 router.get("/settings", authenticateJWT, getMrmSettingsHandler);
-router.put("/settings", authenticateJWT, MRM_EDIT, updateMrmSettingsHandler);
+// Alert fields need model.edit and retention needs organization.admin; the
+// handler checks each field against its key.
+router.put(
+  "/settings",
+  authenticateJWT,
+  authorizeAny("model.edit", "organization.admin"),
+  updateMrmSettingsHandler,
+);
 
 export default router;

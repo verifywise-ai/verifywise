@@ -7,10 +7,12 @@
  *   - mrm.signoff -> sign off a validation (new key; built in: Admin,
  *                    Reviewer, Editor)
  *
- * A custom role with no row for a key is denied. Grant mrm.signoff the way
- * the built-in roles hold it: to roles that hold organization.admin, an
- * editor key (*.edit) or a contributor-tier key (file.contribute,
- * fileManager.contribute, riskLinks.review). Read-only roles get nothing.
+ * A custom role with no row for a key is denied. Every role could sign off
+ * before, so grant mrm.signoff to every role that can write anything, the
+ * way the built-in roles hold it: roles that hold organization.admin, any
+ * editor key (*.edit), a contributor-tier key (file.contribute,
+ * fileManager.contribute, riskLinks.review) or incident.approve (the
+ * Reviewer approval key). Read-only roles get nothing, like Auditors.
  * Built-in roles get their keys from code
  * (Servers/config/rolePermissions.config.ts).
  *
@@ -30,7 +32,12 @@ module.exports = {
          AND (
            rp.permission_key = 'organization.admin'
            OR rp.permission_key LIKE '%.edit'
-           OR rp.permission_key IN ('file.contribute', 'fileManager.contribute', 'riskLinks.review')
+           OR rp.permission_key IN (
+             'file.contribute',
+             'fileManager.contribute',
+             'riskLinks.review',
+             'incident.approve'
+           )
          )
       ON CONFLICT (organization_id, role_id, permission_key) DO NOTHING;
     `,

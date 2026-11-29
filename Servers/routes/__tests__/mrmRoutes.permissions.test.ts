@@ -1,7 +1,8 @@
 import { describe, it, expect, jest } from "@jest/globals";
 
 // MRM writes needed only a login: each one now carries a permission check.
-// Changes need model.edit; signing off a validation needs mrm.signoff.
+// Changes need model.edit; signing off a validation needs mrm.signoff;
+// ingestion tokens need organization.admin.
 
 jest.mock("../../middleware/auth.middleware", () => ({
   __esModule: true,
@@ -12,6 +13,11 @@ jest.mock("../../middleware/accessControl.middleware", () => ({
   default: jest.fn((permission: string) => {
     const mw: any = (_req: any, _res: any, next: any) => next();
     mw.permissionKey = permission;
+    return mw;
+  }),
+  authorizeAny: jest.fn((...permissions: string[]) => {
+    const mw: any = (_req: any, _res: any, next: any) => next();
+    mw.permissionKey = permissions.join(" | ");
     return mw;
   }),
 }));
@@ -41,9 +47,28 @@ describe("MRM write routes require a permission", () => {
     ["post", "/metric-keys", "model.edit"],
     ["post", "/models/:modelId/request-revalidation", "model.edit"],
     ["post", "/revalidation/sweep", "model.edit"],
-    ["put", "/settings", "model.edit"],
+    // Alert fields need model.edit, retention organization.admin (checked
+    // per field in the handler).
+    ["put", "/settings", "model.edit | organization.admin"],
+    ["get", "/ingestion-tokens", "organization.admin"],
+    ["post", "/ingestion-tokens", "organization.admin"],
+    ["post", "/ingestion-tokens/:id/rotate", "organization.admin"],
+    ["post", "/ingestion-tokens/:id/revoke", "organization.admin"],
   ])("%s %s needs %s", (method, path, key) => {
     expect(permissionFor(method, path)).toEqual([key]);
+  });
+
+  it("gates every write route", () => {
+    const ungated = (mrmRouter as any).stack
+      .filter((l: any) => l.route)
+      .flatMap((l: any) =>
+        Object.keys(l.route.methods)
+          .filter((m) => m !== "get")
+          .map((m) => ({ m, path: l.route.path, stack: l.route.stack })),
+      )
+      .filter((r: any) => !r.stack.some((s: any) => s.handle.permissionKey))
+      .map((r: any) => `${r.m} ${r.path}`);
+    expect(ungated).toEqual([]);
   });
 
   it.each([

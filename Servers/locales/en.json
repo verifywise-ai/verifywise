@@ -942,6 +942,7 @@
   "Only Admin and super admin users can delete API tokens.": "Only Admin and super admin users can delete API tokens.",
   "Only administrators can update user roles": "Only administrators can update user roles",
   "Only admins can change retention periods": "Only admins can change retention periods",
+  "Only roles that can edit models can change alert settings": "Only roles that can edit models can change alert settings",
   "Only admins can change risk assessment mode": "Only admins can change risk assessment mode",
   "Only admins can manage API keys": "Only admins can manage API keys",
   "Only admins can manage feature settings": "Only admins can manage feature settings",
