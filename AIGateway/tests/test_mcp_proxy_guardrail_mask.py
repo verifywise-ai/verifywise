@@ -9,7 +9,7 @@ forwarded as sent and what an enforce key would have met is recorded as
 would_block. Every stored copy of the arguments (audit rows and approval
 requests, on the proxy and the native hook) is the masked one, or null.
 Stored results and error summaries are masked. The native hook still turns a
-mask match, in a value or an argument name, into a deny.
+mask match into a deny.
 
 No live services: rules come from a fake, Presidio is replaced by an email and
 phone regex, content filters and prompt injection patterns run for real.
@@ -1001,39 +1001,37 @@ class TestHook:
         hook_fakes.create_approval.assert_not_awaited()
 
 
-class TestHookArgumentNames:
-    async def test_an_argument_name_match_is_a_deny(self, hook_fakes, rules):
+class TestHookMasking:
+    async def test_an_argument_name_match_does_not_decide_a_native_call(self, hook_fakes, rules):
+        # The hook's scan reads content fields only; the stored copy is null.
         rules.rules = [PASSWORD_KEYWORD_MASK]
         body = _body(await hook.mcp_hook(_hook_call("login", {"password": "x"})))
+        assert body == {"decision": "allow"}
+        assert hook_fakes.audits[0]["arguments"] is None
 
-        assert body["decision"] == "deny" and mgs.KEY_MATCH_REASON in body["reason"]
-        (audit,) = hook_fakes.audits
-        assert (audit["result_status"], audit["arguments"], audit["matched_rule_id"]) == ("blocked", None, 17)
-
-    async def test_a_monitor_key_is_allowed_and_the_name_match_recorded(self, hook_fakes, rules, monkeypatch):
+    async def test_a_monitor_key_records_unreviewable_arguments_for_an_approval(
+        self, hook_fakes, rules, monkeypatch
+    ):
         monkeypatch.setattr(hook, "extract_agent_key", AsyncMock(return_value=_key("monitor")))
-        rules.rules = [PASSWORD_KEYWORD_MASK]
-        body = _body(await hook.mcp_hook(_hook_call("login", {"password": "x"})))
+        rules.rules = [PHONE_MASK]
+        hook_fakes.approval_rule = {"id": 21, "name": "Approve dials"}
+        body = _body(await hook.mcp_hook(_hook_call("dial", {"to": PHONE})))
 
-        assert body["decision"] == "allow" and body["monitored"]
+        assert body["decision"] == "allow" and body["monitored"]["would"] == "deny"
+        hook_fakes.create_approval.assert_not_awaited()
         (audit,) = hook_fakes.audits
-        assert (audit["result_status"], audit["arguments"], audit["matched_rule_id"]) == ("would_block", None, 17)
+        assert (audit["result_status"], audit["arguments"], audit["matched_rule_id"]) == ("would_block", None, 7)
+        assert any(mgs.UNREVIEWABLE_REASON in (e.get("detail") or "") for e in audit["events"])
 
-    async def test_a_monitor_key_records_unmaskable_arguments(self, hook_fakes, rules, monkeypatch):
+    async def test_a_monitor_key_without_an_approval_rule_records_no_masking_problem(
+        self, hook_fakes, rules, monkeypatch
+    ):
+        # An enforce key's call is allowed here too (stored copy null).
         monkeypatch.setattr(hook, "extract_agent_key", AsyncMock(return_value=_key("monitor")))
         rules.rules = [PHONE_MASK]
         body = _body(await hook.mcp_hook(_hook_call("dial", {"to": PHONE})))
-
-        assert body["decision"] == "allow"
-        (audit,) = hook_fakes.audits
-        assert audit["result_status"] == "would_block"
-        assert any(mgs.INCOMPLETE_MASK_REASON in (e.get("detail") or "") for e in audit["events"])
-
-    async def test_a_monitor_key_with_nothing_to_mask_is_a_plain_allow(self, hook_fakes, rules, monkeypatch):
-        monkeypatch.setattr(hook, "extract_agent_key", AsyncMock(return_value=_key("monitor")))
-        rules.rules = [PHONE_MASK]
-        body = _body(await hook.mcp_hook(_hook_call("dial", {"to": "reception"})))
         assert body == {"decision": "allow"}
+        assert hook_fakes.audits[0]["arguments"] is None
 
 
 class TestHookResult:
@@ -1105,6 +1103,15 @@ class TestHookResult:
         assert "T" not in stored and "@" not in stored
         # Only the window around the cap was masked.
         assert all(n <= hook.MCP_RESULT_CAP_BYTES + hook.RESULT_MASK_MARGIN_CHARS for n in fake_presidio.lengths)
+
+    async def test_non_ascii_text_in_a_result_is_masked(self, hook_result):
+        hook_result.rules = [{
+            **TICKET_MASK, "guardrail_type": "content_filter", "is_active": True,
+            "config": {"type": "keyword", "pattern": "müller"},
+        }]
+        await self._report({"owner": "Anna Müller"})
+        stored = hook_result.update.await_args.kwargs["result_response"]
+        assert stored == {"owner": "Anna [REDACTED]"}
 
     async def test_a_value_cut_at_the_window_end_is_not_stored_when_the_rest_fits(self, hook_result):
         await self._report({"out": f"{LONG_EMAIL} " * 120})

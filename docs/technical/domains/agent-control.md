@@ -121,7 +121,8 @@ PostToolUse → POST /v1/mcp/hook/result  -- find row by (org, session_id, tool_
   last whitespace or placeholder end (`clean_cut`), so a value straddling the cap is neither kept
   in part nor left unmasked. When the window is shorter than the serialized result
   (`was_cut`), the masked text is cut back like this even when it fits the cap, since the
-  window's own end can split a value. Then it calls `update_tool_result` (synchronously, before the reply). When the
+  window's own end can split a value. The result is serialized with `ensure_ascii=False`, so
+  rules see non-ASCII text as written. Then it calls `update_tool_result` (synchronously, before the reply). When the
   masking fails, `result_response` is stored as JSON null and the outcome event gets
   `detail: "Result not stored: it could not be masked"` (`RESULT_NOT_STORED_DETAIL`), with
   " (PII scanner unavailable)" added when Presidio is not available. Returns `forbidden` → 403,
@@ -541,8 +542,9 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
   - **Object keys.** Every key at any depth is checked against the mask rules. A key cannot be
     masked without breaking the tool call, so a match raises `ArgumentNameMatch` (status
     `key_match`) and the call is refused with `KEY_MATCH_REASON` ("an argument name matches a
-    mask rule") followed by the rule's name. The native hook denies it too (its input scan does
-    not read top-level names).
+    mask rule") followed by the rule's name. The native hook does not check names for its
+    decision (its scan reads only each native tool's content fields, and Bash or Write names
+    are fixed); its stored copy is null when a name matches.
   - **Numbers.** A number cannot be masked without changing its type, so a mask match in a
     number at any depth is a leftover and refuses the call on the proxy. The input scan (both
     paths) does not read top-level numbers, as before; the hook's decision does not scan them
@@ -566,9 +568,10 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
     as one `would_block` outcome (source `guardrail`): any of the refusal reasons above, or
     `WOULD_MASK_REASON` with `masked_by` when the arguments would have been masked. Nothing is
     recorded when nothing matches. The audit row still stores the masked copy, or null when it
-    cannot be masked. On the native hook (which never forwards) a mask match in a value is
-    already a would-deny through the scan; `_monitor_hook` adds the masking problems (left
-    match, key match, too large, unchecked).
+    cannot be masked. On the native hook (which never forwards) a mask match is already a
+    would-deny through the scan; `_monitor_hook` adds a `would_block` with `UNREVIEWABLE_REASON`
+    (or the other refusal reasons) when a require_approval rule matches and the arguments cannot
+    be masked for review, the only case where an enforce key's hook call is denied for that.
   - **Zero-length matches** are kept for every "does it match" check (require_approval rules,
     block rules, so a lookahead-only pattern such as `^(?=.*\bprod\b)(?=.*\bdelete\b)` still
     matches) and ignored by masking (`apply_mask_with_spans` and the re-check), which has nothing
