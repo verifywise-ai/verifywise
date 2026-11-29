@@ -7,6 +7,10 @@ export interface Organization {
   created_at: string;
   onboarding_status: string;
   user_count: number;
+  /** Members with the built-in Admin role. */
+  admins: { id: number; name: string; surname: string; email: string }[];
+  /** Pending invitations that have not expired (the server sends a numeric string). */
+  pending_invitation_count: number | string;
 }
 
 export interface OrgUser {
@@ -82,7 +86,41 @@ export async function inviteUserToOrg(
   orgId: number,
   data: { email: string; name: string; surname?: string; roleId: number },
 ) {
-  return apiServices.post(`/super-admin/organizations/${orgId}/invite`, data);
+  return apiServices.post<ServerResponse<{ link?: string; error?: string }>>(
+    `/super-admin/organizations/${orgId}/invite`,
+    data,
+  );
+}
+
+/**
+ * The invitation link from an invite response when the email was not sent
+ * (status 206, for example when email isn't set up), so it can be handed on.
+ * Undefined when the email went out.
+ */
+export function unsentInviteLink(response: {
+  status: number;
+  data?: { data?: { link?: string } } | unknown;
+}): string | undefined {
+  if (response.status !== 206) return undefined;
+  return (response.data as { data?: { link?: string } } | undefined)?.data?.link || undefined;
+}
+
+export interface ResentInvitation {
+  link: string;
+  expiresAt: string;
+  emailSent: boolean;
+}
+
+/** Re-issues an invitation's link with a fresh expiry; the link comes back whether or not it was emailed. */
+export async function resendOrgInvitation(orgId: number, invitationId: number) {
+  const response = await apiServices.post<ServerResponse<ResentInvitation>>(
+    `/v1/super-admin/organizations/${orgId}/invitations/${invitationId}/resend`,
+  );
+  return response.data.data;
+}
+
+export async function revokeOrgInvitation(orgId: number, invitationId: number) {
+  return apiServices.delete(`/v1/super-admin/organizations/${orgId}/invitations/${invitationId}`);
 }
 
 export async function createUserInOrg(
@@ -100,9 +138,10 @@ export async function createUserInOrg(
 
 /** Removes a user from one organization; the account goes only with its last one. */
 export async function removeOrgUser(orgId: number, userId: number) {
-  return apiServices.delete<
-    ServerResponse<{ removed: true; userId: number; accountDeleted: boolean }>
-  >(`/super-admin/organizations/${orgId}/users/${userId}`);
+  // apiServices.delete already unwraps the server's { data } envelope.
+  return apiServices.delete<{ removed: true; userId: number; accountDeleted: boolean }>(
+    `/super-admin/organizations/${orgId}/users/${userId}`,
+  );
 }
 
 export async function createOrgWithUser(data: {
@@ -141,6 +180,15 @@ export async function updateUser(
   },
 ) {
   return apiServices.patch(`/super-admin/users/${userId}`, data);
+}
+
+/**
+ * Deletes the account itself: the person leaves every organization they belong
+ * to. The server refuses for a super admin, or when they are an organization's
+ * last Admin.
+ */
+export async function deleteUserAccount(userId: number) {
+  return apiServices.delete(`/super-admin/users/${userId}`);
 }
 
 export interface MonitoringConfig {

@@ -537,8 +537,10 @@ describe("superAdmin.repository", () => {
     });
 
     it("removes the user from that organization only", async () => {
+      // apiServices.delete has already unwrapped the server's { data } envelope.
       const mockResponse = {
-        data: { code: 200, data: { removed: true, userId: 9, accountDeleted: false } },
+        data: { removed: true, userId: 9, accountDeleted: false },
+        status: 200,
       };
       vi.mocked(apiServices.delete).mockResolvedValue(mockResponse as any);
 

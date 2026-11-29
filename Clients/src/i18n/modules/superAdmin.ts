@@ -88,6 +88,15 @@ export const de: Record<string, string> = {
   "They will keep their organization roles but lose cross-organization access.":
     "Er behält seine Organisationsrollen, verliert jedoch den organisationsübergreifenden Zugriff.",
   "Manage users for organization #{orgId}": "Benutzer der Organisation #{orgId} verwalten",
+  "Admins": "Administratoren",
+  "Delete organization": "Organisation löschen",
+  "Invitation resent": "Einladung erneut gesendet",
+  "No admin yet": "Noch kein Administrator",
+  "Remove from organization": "Aus der Organisation entfernen",
+  "Rename organization": "Organisation umbenennen",
+  "Resend invite": "Einladung erneut senden",
+  "Their invitation link stops working. You can invite them again later.":
+    "Der Einladungslink funktioniert dann nicht mehr. Sie können die Person später erneut einladen.",
 };
 
 export const fr: Record<string, string> = {
@@ -177,6 +186,15 @@ export const fr: Record<string, string> = {
   "They will keep their organization roles but lose cross-organization access.":
     "Il conservera ses rôles dans les organisations mais perdra l'accès inter-organisations.",
   "Manage users for organization #{orgId}": "Gérer les utilisateurs de l'organisation n° {orgId}",
+  "Admins": "Administrateurs",
+  "Delete organization": "Supprimer l'organisation",
+  "Invitation resent": "Invitation renvoyée",
+  "No admin yet": "Pas encore d'administrateur",
+  "Remove from organization": "Retirer de l'organisation",
+  "Rename organization": "Renommer l'organisation",
+  "Resend invite": "Renvoyer l'invitation",
+  "Their invitation link stops working. You can invite them again later.":
+    "Son lien d'invitation cessera de fonctionner. Vous pourrez l'inviter à nouveau plus tard.",
 };
 
 export const es: Record<string, string> = {
@@ -264,4 +282,13 @@ export const es: Record<string, string> = {
   "They will keep their organization roles but lose cross-organization access.":
     "Mantendrá sus roles en las organizaciones pero perderá el acceso entre organizaciones.",
   "Manage users for organization #{orgId}": "Gestionar los usuarios de la organización n.º {orgId}",
+  "Admins": "Administradores",
+  "Delete organization": "Eliminar organización",
+  "Invitation resent": "Invitación reenviada",
+  "No admin yet": "Aún no hay administrador",
+  "Remove from organization": "Quitar de la organización",
+  "Rename organization": "Cambiar el nombre de la organización",
+  "Resend invite": "Reenviar invitación",
+  "Their invitation link stops working. You can invite them again later.":
+    "Su enlace de invitación dejará de funcionar. Puede volver a invitarle más adelante.",
 };
