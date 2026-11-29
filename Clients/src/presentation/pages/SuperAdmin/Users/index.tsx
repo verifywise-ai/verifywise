@@ -351,7 +351,17 @@ const Users = () => {
                   text: palette.text.icon,
                 };
                 return (
-                  <TableRow key={user.id} sx={tableStyles.body.row}>
+                  <TableRow
+                    key={user.id}
+                    sx={{ ...tableStyles.body.row, cursor: "pointer" }}
+                    onClick={() =>
+                      setEditTarget({
+                        ...user,
+                        organization_id: parseInt(orgId ?? "0"),
+                        organization_name: organizationLabel,
+                      })
+                    }
+                  >
                     <TableCell sx={tableStyles.body.cell}>
                       <Stack direction="row" alignItems="center" gap={1}>
                         <Box

@@ -517,7 +517,11 @@ const Organizations = () => {
             </TableHead>
             <TableBody>
               {filteredOrganizations.map((org) => (
-                <TableRow key={org.id} sx={tableStyles.body.row}>
+                <TableRow
+                  key={org.id}
+                  sx={{ ...tableStyles.body.row, cursor: "pointer" }}
+                  onClick={() => navigate(`/super-admin/organizations/${org.id}/users`)}
+                >
                   <TableCell sx={tableStyles.body.cell}>
                     <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
                       {org.name} (org:{org.id})
@@ -563,7 +567,10 @@ const Organizations = () => {
                       <Button
                         size="small"
                         variant="outlined"
-                        onClick={() => navigate(`/super-admin/organizations/${org.id}/users`)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/super-admin/organizations/${org.id}/users`);
+                        }}
                         sx={tableStyles.body.button}
                       >
                         View users

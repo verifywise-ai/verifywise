@@ -136,6 +136,31 @@ describe("Organizations page", () => {
   });
 });
 
+describe("Organizations page row", () => {
+  const renderWithUsersRoute = () =>
+    renderWithProviders(
+      <Routes>
+        <Route path="/super-admin" element={<Organizations />} />
+        <Route path="/super-admin/organizations/:id/users" element={<p>Users of org</p>} />
+      </Routes>,
+      { route: "/super-admin" },
+    );
+
+  it("opens the organization's users when its row is clicked", async () => {
+    renderWithUsersRoute();
+    fireEvent.click(await screen.findByText("Ada Byron"));
+    expect(await screen.findByText("Users of org")).toBeInTheDocument();
+  });
+
+  it("opening the row menu stays on the page", async () => {
+    renderWithUsersRoute();
+    await screen.findByText("Ada Byron");
+    openMenu("Actions for Acme");
+    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
+    expect(screen.queryByText("Users of org")).not.toBeInTheDocument();
+  });
+});
+
 describe("Organization users page", () => {
   const invitation = {
     id: 17,
@@ -161,6 +186,27 @@ describe("Organization users page", () => {
   beforeEach(() => {
     repo.getOrgUsers.mockResolvedValue({ data: { data: [] } });
     repo.getOrgInvitations.mockResolvedValue({ data: { data: [invitation] } });
+  });
+
+  it("opens a member's editor when their row is clicked", async () => {
+    repo.getOrgUsers.mockResolvedValue({
+      data: {
+        data: [
+          {
+            id: 8,
+            name: "Sam",
+            surname: "Hill",
+            email: "sam@acme.test",
+            role_id: 3,
+            created_at: "2026-11-01T00:00:00Z",
+            last_login: null,
+          },
+        ],
+      },
+    });
+    renderUsers();
+    fireEvent.click(await screen.findByText("sam@acme.test"));
+    expect(await screen.findByRole("dialog", { name: "Edit user" })).toBeInTheDocument();
   });
 
   it("shows the organization's name instead of its id", async () => {
