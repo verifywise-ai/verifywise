@@ -258,6 +258,17 @@ describe("postMarketMonitoring.ctrl", () => {
       );
     });
 
+    it("rejects an out-of-range schedule with 400 and creates nothing", async () => {
+      const req = createReq({ body: { project_id: 1, notification_hour: 24 } });
+      const res = createRes();
+      await createConfig(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json.mock.calls[0][0].data).toEqual({
+        message: "Notification hour must be a whole number from 0 to 23",
+      });
+      expect(mockCreateConfig).not.toHaveBeenCalled();
+    });
+
     it("should return 500 on error", async () => {
       mockGetConfig.mockResolvedValue(null);
       mockCreateConfig.mockRejectedValue(new Error("DB error"));
@@ -269,6 +280,23 @@ describe("postMarketMonitoring.ctrl", () => {
   });
 
   describe("updateConfig", () => {
+    it("rejects negative reminder days with 400 and updates nothing", async () => {
+      const req = createReq({ params: { configId: "1" }, body: { reminder_days: -1 } });
+      const res = createRes();
+      await updateConfig(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(mockUpdateConfig).not.toHaveBeenCalled();
+    });
+
+    it("saves a midnight notification hour", async () => {
+      mockUpdateConfig.mockResolvedValue({ id: 1, notification_hour: 0 });
+      const req = createReq({ params: { configId: "1" }, body: { notification_hour: 0 } });
+      const res = createRes();
+      await updateConfig(req, res);
+      expect(mockUpdateConfig).toHaveBeenCalledWith(1, { notification_hour: 0 }, 1);
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
     it("should return 400 for invalid config id", async () => {
       const req = createReq({ params: { configId: "abc" } });
       const res = createRes();
@@ -780,7 +808,9 @@ describe("postMarketMonitoring.ctrl", () => {
       mockGetResponses.mockResolvedValue([{ question_id: 1, response_value: "Yes" }]);
       mockSequelizeQuery
         .mockResolvedValueOnce([[{ name: "John", surname: "Doe" }]]) // user query
-        .mockResolvedValueOnce([[{ name: "Acme Corp", logo: "https://acme.example/logo.png" }]]); // org query
+        .mockResolvedValueOnce([
+          [{ name: "Acme Corp", logo: "data:image/png;base64,iVBORw0KGgo=" }],
+        ]); // org query
       mockBuildReportData.mockReturnValue({ report: "data" });
       mockGenerateReport.mockResolvedValue({ success: true, fileId: 10, filename: "report.pdf" });
       mockCreateReport.mockResolvedValue(undefined);
@@ -799,9 +829,10 @@ describe("postMarketMonitoring.ctrl", () => {
       expect(mockGetResponses).toHaveBeenCalledWith(1, 1, transaction);
       expect(mockGenerateReport).toHaveBeenCalled();
       expect(mockCreateReport).toHaveBeenCalled();
-      // The report cover shows the organization's logo.
+      // The organization's logo is handed to the report builder, which keeps
+      // only an inline data URI (see pmmPdfGenerator.security.test.ts).
       expect(mockBuildReportData.mock.calls[0][0]).toBe("Acme Corp");
-      expect(mockBuildReportData.mock.calls[0][1]).toBe("https://acme.example/logo.png");
+      expect(mockBuildReportData.mock.calls[0][1]).toBe("data:image/png;base64,iVBORw0KGgo=");
       expect(res.status).toHaveBeenCalledWith(200);
     });
 

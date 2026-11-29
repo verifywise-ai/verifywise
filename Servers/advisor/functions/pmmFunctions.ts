@@ -18,6 +18,8 @@ import type { QuestionType } from "../../domain.layer/interfaces/i.postMarketMon
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { questionsBelongToPmmCycleQuery } from "../../utils/pmmUseCaseAccess.utils";
 import { sequelize } from "../../database/db";
+import { flagPMMConcern } from "../../services/postMarketMonitoring/pmmFlagConcern";
+import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
 import logger from "../../utils/logger/fileLogger";
 
 // ============================================================================
@@ -444,20 +446,40 @@ const agentFlagPmmConcern = createWriteToolFn({
   executeFn: async (params, organizationId) => {
     const cycleId = params.cycle_id as number;
     const questionId = params.question_id as number;
-    const concernText = params.concern_text as string;
+    const concernText = params.concern_text as string | undefined;
 
-    await sequelize.query(
-      `UPDATE post_market_monitoring_responses
-       SET is_flagged = true, flag_reason = :concern_text, flagged_at = NOW()
-       WHERE organization_id = :organizationId AND cycle_id = :cycleId AND question_id = :questionId`,
-      {
-        replacements: { organizationId, cycleId, questionId, concern_text: concernText },
-      },
-    );
+    // Same path as POST /api/pmm/cycles/:cycleId/flag: the saved answer is
+    // kept, the cycle moves to in progress and a new flag is emailed to the
+    // escalation contact. The concern text goes in that email.
+    let result;
+    try {
+      result = await flagPMMConcern({
+        cycleId,
+        questionId,
+        concernText,
+        userId: (params._userId as number) || 0,
+        organizationId,
+      });
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        return {
+          success: false,
+          message: `question_id ${questionId} not found in cycle ${cycleId}`,
+        };
+      }
+      throw error;
+    }
+    if (result.status === "cycle_not_found") {
+      return { success: false, message: `PMM cycle ${cycleId} not found` };
+    }
+    if (result.status === "cycle_completed") {
+      return { success: false, message: `PMM cycle ${cycleId} is already completed` };
+    }
     return {
       cycle_id: cycleId,
       question_id: questionId,
       flagged: true,
+      notified: result.newlyFlagged,
       message: "PMM concern flagged successfully",
     };
   },

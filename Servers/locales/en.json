@@ -1709,5 +1709,11 @@
   "Prohibited practices, AI literacy, the quality management system and other organization-wide EU AI Act obligations now live once in EU AI Act (organization) on \"{project}\" instead of on each use case. Review them on the Frameworks page.": "Prohibited practices, AI literacy, the quality management system and other organization-wide EU AI Act obligations now live once in EU AI Act (organization) on \"{project}\" instead of on each use case. Review them on the Frameworks page.",
   "Prohibited practices, AI literacy, the quality management system and other organization-wide EU AI Act obligations now live once in EU AI Act (organization) on \"{project}\" instead of on each use case. 1 item was copied from your use cases; review it on the Frameworks page.": "Prohibited practices, AI literacy, the quality management system and other organization-wide EU AI Act obligations now live once in EU AI Act (organization) on \"{project}\" instead of on each use case. 1 item was copied from your use cases; review it on the Frameworks page.",
   "Prohibited practices, AI literacy, the quality management system and other organization-wide EU AI Act obligations now live once in EU AI Act (organization) on \"{project}\" instead of on each use case. {copied} items were copied from your use cases; review them on the Frameworks page.": "Prohibited practices, AI literacy, the quality management system and other organization-wide EU AI Act obligations now live once in EU AI Act (organization) on \"{project}\" instead of on each use case. {copied} items were copied from your use cases; review them on the Frameworks page.",
-  "Invalid adoption level: use 0 to 5, or leave it empty": "Invalid adoption level: use 0 to 5, or leave it empty"
+  "Invalid adoption level: use 0 to 5, or leave it empty": "Invalid adoption level: use 0 to 5, or leave it empty",
+  "Active must be true or false": "Active must be true or false",
+  "Frequency must be a whole number of 1 or more": "Frequency must be a whole number of 1 or more",
+  "Frequency unit must be days, weeks or months": "Frequency unit must be days, weeks or months",
+  "Reminder days must be a whole number of 0 or more": "Reminder days must be a whole number of 0 or more",
+  "Escalation days must be a whole number of 0 or more": "Escalation days must be a whole number of 0 or more",
+  "Notification hour must be a whole number from 0 to 23": "Notification hour must be a whole number from 0 to 23"
 }

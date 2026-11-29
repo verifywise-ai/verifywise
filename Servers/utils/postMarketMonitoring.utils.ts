@@ -89,13 +89,13 @@ export const createPMMConfigQuery = async (
         // The column defaults to FALSE, and the scheduler only reads active
         // configurations, so leaving it out left monitoring off.
         is_active: configData.is_active ?? true,
-        frequency_value: configData.frequency_value || 30,
-        frequency_unit: configData.frequency_unit || "days",
+        frequency_value: configData.frequency_value ?? 30,
+        frequency_unit: configData.frequency_unit ?? "days",
         start_date: configData.start_date || null,
-        reminder_days: configData.reminder_days || 3,
-        escalation_days: configData.escalation_days || 7,
+        reminder_days: configData.reminder_days ?? 3,
+        escalation_days: configData.escalation_days ?? 7,
         escalation_contact_id: configData.escalation_contact_id || null,
-        notification_hour: configData.notification_hour || 9,
+        notification_hour: configData.notification_hour ?? 9,
         created_by: userId,
       },
       transaction,

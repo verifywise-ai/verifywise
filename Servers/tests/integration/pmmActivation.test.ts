@@ -27,6 +27,7 @@ import {
   markCycleInitialNotificationSentQuery,
   markCycleInProgressQuery,
 } from "../../utils/postMarketMonitoring.utils";
+import { flagPMMConcern } from "../../services/postMarketMonitoring/pmmFlagConcern";
 
 afterEach(async () => {
   await cleanupDatabase();
@@ -170,6 +171,57 @@ describe("post-market monitoring activation", () => {
     expect(pending.initial_notification_sent_at).not.toBeNull();
 
     expect((await getCycleByIdQuery(cycleId, owner.orgId))?.is_overdue).toBe(true);
+  });
+
+  it("flags a question through the shared flag path, keeping the saved answer", async () => {
+    // The advisor's flag tool now uses this path; its old UPDATE named
+    // columns (flag_reason, flagged_at) that the table does not have.
+    const { owner, attacker } = await seedTwoTenantContexts();
+    const projectId = await createTestProject(owner.orgId, owner.userId);
+    const config = await createPMMConfigQuery({ project_id: projectId }, owner.userId, owner.orgId);
+    const question = await addPMMQuestionQuery(
+      { config_id: config.id!, question_type: "yes_no", question_text: "Still accurate?" },
+      owner.orgId,
+    );
+    const cycleId = await insertCycle(owner.orgId, config.id!, "pending", "7 days");
+    await sequelize.query(
+      `INSERT INTO post_market_monitoring_responses (organization_id, cycle_id, question_id, response_value)
+       VALUES (:orgId, :cycleId, :questionId, 'true')`,
+      { replacements: { orgId: owner.orgId, cycleId, questionId: question.id } },
+    );
+
+    // Another organization cannot flag it.
+    expect(
+      await flagPMMConcern({
+        cycleId,
+        questionId: question.id!,
+        userId: attacker.userId,
+        organizationId: attacker.orgId,
+      }),
+    ).toEqual({ status: "cycle_not_found" });
+
+    const first = await flagPMMConcern({
+      cycleId,
+      questionId: question.id!,
+      concernText: "Drift",
+      userId: owner.userId,
+      organizationId: owner.orgId,
+    });
+    const again = await flagPMMConcern({
+      cycleId,
+      questionId: question.id!,
+      userId: owner.userId,
+      organizationId: owner.orgId,
+    });
+
+    expect(first).toEqual({ status: "flagged", newlyFlagged: true });
+    expect(again).toEqual({ status: "flagged", newlyFlagged: false });
+    const rows = await sequelize.query<{ response_value: unknown; is_flagged: boolean }>(
+      `SELECT response_value, is_flagged FROM post_market_monitoring_responses WHERE cycle_id = :cycleId`,
+      { replacements: { cycleId }, type: QueryTypes.SELECT },
+    );
+    expect(rows).toEqual([{ response_value: true, is_flagged: true }]);
+    expect(await cycleStatus(cycleId)).toBe("in_progress");
   });
 
   it("finds the escalation contact only when they belong to the organization", async () => {

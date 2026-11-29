@@ -47,6 +47,8 @@ import {
   notifyFlaggedConcerns,
 } from "../services/postMarketMonitoring/pmmNotifications";
 import { findNewlyFlagged } from "../services/postMarketMonitoring/pmmNotificationContent";
+import { flagPMMConcern } from "../services/postMarketMonitoring/pmmFlagConcern";
+import { validatePMMConfigInput } from "../services/postMarketMonitoring/pmmConfigValidation";
 import { translateError } from "../utils/i18n.utils";
 import {
   buildPMMReportData,
@@ -136,6 +138,12 @@ export async function createConfig(req: Request, res: Response): Promise<any> {
       return res.status(400).json(STATUS_CODE[400]({ message: req.t!("Project ID is required") }));
     }
 
+    const invalid = validatePMMConfigInput(configData as unknown as Record<string, unknown>);
+    if (invalid) {
+      await transaction.rollback();
+      return res.status(400).json(STATUS_CODE[400]({ message: req.t!(invalid) }));
+    }
+
     // Check if config already exists
     const existingConfig = await getPMMConfigByProjectIdQuery(
       configData.project_id,
@@ -210,6 +218,12 @@ export async function updateConfig(req: Request, res: Response): Promise<any> {
 
   try {
     const updateData = req.body as IPMMConfigUpdateRequest;
+    const invalid = validatePMMConfigInput(
+      (updateData ?? {}) as unknown as Record<string, unknown>,
+    );
+    if (invalid) {
+      return res.status(400).json(STATUS_CODE[400]({ message: req.t!(invalid) }));
+    }
     const config = await updatePMMConfigQuery(configId, updateData, req.organizationId!);
 
     if (!config) {
@@ -1014,30 +1028,24 @@ export async function flagConcern(req: Request, res: Response): Promise<any> {
       );
     }
 
-    // Check cycle exists and is still open
-    const cycle = await getCycleByIdQuery(cycleId, req.organizationId!);
-    if (!cycle) {
+    // Save the flag, move the cycle to in progress and email a new flag
+    const result = await flagPMMConcern({
+      cycleId,
+      questionId: question_id,
+      responseValue: response_value,
+      userId: req.userId!,
+      organizationId: req.organizationId!,
+    });
+    if (result.status === "cycle_not_found") {
       return res.status(404).json(STATUS_CODE[404]({ message: req.t!("Cycle not found") }));
     }
-    if (cycle.status === "completed") {
+    if (result.status === "cycle_completed") {
       return res.status(409).json(
         STATUS_CODE[409]({
           message: req.t!("Cycle is already completed"),
         }),
       );
     }
-
-    // Save flagged response
-    const flaggedResponse = { question_id, response_value, is_flagged: true };
-    const previousResponses = await getPMMResponsesQuery(cycleId, req.organizationId!);
-    await savePMMResponsesQuery(cycleId, [flaggedResponse], req.organizationId!);
-    await markCycleInProgressQuery(cycleId, req.organizationId!);
-    await notifyFlaggedConcerns({
-      cycle,
-      flagged: findNewlyFlagged(previousResponses, [flaggedResponse]),
-      flaggedByUserId: req.userId!,
-      organizationId: req.organizationId!,
-    });
 
     await logSuccess({
       eventType: "Update",

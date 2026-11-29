@@ -51,6 +51,30 @@ describe("post-market monitoring writes", () => {
       });
     });
 
+    it("keeps a zero hour and zero days instead of the defaults", async () => {
+      await createPMMConfigQuery(
+        { project_id: 5, notification_hour: 0, reminder_days: 0, escalation_days: 0 },
+        2,
+        3,
+      );
+      expect(lastReplacements()).toMatchObject({
+        notification_hour: 0,
+        reminder_days: 0,
+        escalation_days: 0,
+      });
+    });
+
+    it("uses the defaults when the fields are left out", async () => {
+      await createPMMConfigQuery({ project_id: 5 }, 2, 3);
+      expect(lastReplacements()).toMatchObject({
+        frequency_value: 30,
+        frequency_unit: "days",
+        notification_hour: 9,
+        reminder_days: 3,
+        escalation_days: 7,
+      });
+    });
+
     it("honours an explicit is_active false", async () => {
       await createPMMConfigQuery({ project_id: 5, is_active: false }, 2, 3);
       expect(lastReplacements()).toMatchObject({ is_active: false });

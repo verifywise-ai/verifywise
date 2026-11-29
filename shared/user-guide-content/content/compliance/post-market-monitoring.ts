@@ -453,7 +453,7 @@ export const postMarketMonitoringContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { text: 'Organization name and logo (if configured)' },
+        { text: 'Organization name, and the organization logo when it is stored as an embedded image (a logo given as a web address is left out)' },
         { text: 'Use case title and ID' },
         { text: 'Cycle number and completion date' },
         { text: 'Name of who completed the cycle' },

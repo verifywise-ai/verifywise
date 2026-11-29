@@ -109,6 +109,8 @@ post_market_monitoring_reports
 | frequency_unit | days/weeks/months | days |
 | start_date | When to start cycles | Now |
 
+Create and update reject out-of-range values with 400 (`services/postMarketMonitoring/pmmConfigValidation.ts`): `frequency_value` a whole number ≥ 1, `frequency_unit` days/weeks/months, `reminder_days` and `escalation_days` whole numbers ≥ 0, `notification_hour` a whole number 0-23, `is_active` a boolean. Fields left out of a create take the defaults below (`??`, so 0 is kept: a 0 hour means midnight, not 9).
+
 ### Notification Settings
 
 | Setting | Description | Default |
@@ -232,7 +234,7 @@ interface IPMMEscalationData extends IPMMNotificationData {
 
 ### Report Contents
 
-- **Header**: Organization logo (`organizations.logo` URL, when set) + VerifyWise branding
+- **Header**: Organization logo + VerifyWise branding. `organizations.logo` is free text, so `buildPMMReportData` keeps it only when it is an inline `data:image/(png|jpeg|webp|gif);base64,...` URI and drops anything else (a URL would make the server's Chromium fetch it: SSRF). The render also aborts every page request that is not `data:` or `about:blank` (`blockExternalRequests` in `pmmPdfGenerator.ts`)
 - **Metadata**: Use case, cycle number, date, submitter
 - **Context Snapshot**: Risk/model/vendor counts at report time
 - **Questions & Responses**: With flag indicators
@@ -392,7 +394,7 @@ When `allows_flag_for_concern` is true:
 - A **Flag concern** button appears on the question card; the flag is saved with the answers (Save draft or Submit)
 - Saving a newly flagged response emails the escalation contact (see Notification Workflow)
 - Report marks flagged responses
-- `POST /pmm/cycles/:cycleId/flag` saves one flagged response and emails the same way; it returns 409 on a completed cycle
+- `POST /pmm/cycles/:cycleId/flag` and the advisor's `agent_flag_pmm_concern` tool share one path, `flagPMMConcern` (`services/postMarketMonitoring/pmmFlagConcern.ts`): it saves the flagged response (keeping the saved answer when none is given), moves a pending cycle to in progress and emails the escalation contact once per flag per cycle. It refuses a completed cycle (409 on the API) and a question that is not the cycle's. The advisor's concern text goes in the email; it is not stored
 
 Cycle reads (`getCycleByIdQuery`, the active-cycle queries) return `is_overdue` (open and past `due_at`), which the form's status bar shows as "Overdue".
 

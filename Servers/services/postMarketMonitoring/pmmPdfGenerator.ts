@@ -70,6 +70,38 @@ async function renderTemplate(reportData: IPMMReportData): Promise<string> {
 }
 
 /**
+ * The organization logo is a free-text URL (organizations.logo). Rendered
+ * as-is, headless Chromium on the server would fetch it, so an admin could
+ * point it at an internal host (SSRF). Only an inline image data URI is used;
+ * anything else, a URL included, is dropped and the cover shows the
+ * organization name.
+ */
+const LOGO_DATA_URI = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
+const MAX_LOGO_DATA_URI_LENGTH = 2 * 1024 * 1024;
+
+export function safeLogoDataUri(logo: string | null | undefined): string | undefined {
+  if (typeof logo !== "string") return undefined;
+  const value = logo.trim();
+  if (value.length > MAX_LOGO_DATA_URI_LENGTH || !LOGO_DATA_URI.test(value)) return undefined;
+  return value;
+}
+
+/**
+ * Defence in depth: the report needs nothing from the network (styles are
+ * inline, the logo is a data URI), so every request the page makes other
+ * than data: and about:blank is aborted.
+ */
+export function isAllowedPdfRequest(url: string): boolean {
+  return url.startsWith("data:") || url === "about:blank";
+}
+
+export async function blockExternalRequests(page: Pick<Page, "route">): Promise<void> {
+  await page.route("**/*", (route) =>
+    isAllowedPdfRequest(route.request().url()) ? route.continue() : route.abort(),
+  );
+}
+
+/**
  * Generate PDF buffer from report data
  */
 export async function generatePMMPdfBuffer(
@@ -84,6 +116,7 @@ export async function generatePMMPdfBuffer(
     // Get browser and create page
     const browser = await getBrowser();
     page = await browser.newPage();
+    await blockExternalRequests(page);
 
     // Set content
     await page.setContent(html, {
@@ -158,7 +191,7 @@ export function buildPMMReportData(
   return {
     metadata: {
       organization_name: organizationName,
-      organization_logo: organizationLogo,
+      organization_logo: safeLogoDataUri(organizationLogo),
       use_case_title: useCaseTitle,
       use_case_id: useCaseId,
       cycle_number: cycleNumber,

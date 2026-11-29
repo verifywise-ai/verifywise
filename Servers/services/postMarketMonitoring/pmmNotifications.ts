@@ -58,8 +58,10 @@ export async function notifyFlaggedConcerns(params: {
   flagged: IPMMResponseSave[];
   flaggedByUserId: number;
   organizationId: number;
+  /** What the person flagging wrote, when they wrote something. */
+  concernText?: string;
 }): Promise<void> {
-  const { cycle, flagged, flaggedByUserId, organizationId } = params;
+  const { cycle, flagged, flaggedByUserId, organizationId, concernText } = params;
   if (flagged.length === 0) return;
 
   try {
@@ -96,7 +98,7 @@ export async function notifyFlaggedConcerns(params: {
       use_case_title: cycle.project_title || "Unknown use case",
       cycle_number: cycle.cycle_number,
       flagged_at: formatDate(new Date()),
-      flagged_questions_html: buildFlaggedQuestionsHtml(items),
+      flagged_questions_html: buildFlaggedQuestionsHtml(items, concernText),
       monitoring_link: monitoringLink,
       organization_name: await organizationName(organizationId),
     };

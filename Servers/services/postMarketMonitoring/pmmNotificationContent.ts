@@ -38,15 +38,22 @@ export function formatResponseValue(value: unknown): string {
   return String(value);
 }
 
-/** Escaped HTML list of flagged questions; question text is user-entered. */
+/**
+ * Escaped HTML list of flagged questions; question text, answers and the
+ * optional concern text are user-entered.
+ */
 export function buildFlaggedQuestionsHtml(
   items: Array<{ question_text: string; response: string }>,
+  concernText?: string,
 ): string {
-  return items
+  const list = items
     .map(
       (item) =>
         `<p style="margin: 0 0 12px 0;"><strong>${escapeHtml(item.question_text)}</strong><br />` +
         `Answer: ${escapeHtml(item.response)}</p>`,
     )
     .join("");
+  return concernText?.trim()
+    ? `${list}<p style="margin: 0;"><strong>Concern:</strong> ${escapeHtml(concernText.trim())}</p>`
+    : list;
 }
