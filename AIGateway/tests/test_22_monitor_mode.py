@@ -28,6 +28,7 @@ import crud.mcp_runs as runs_crud
 import routers.mcp_agent_keys as keys_router
 import routers.mcp_hook as hook
 import routers.mcp_proxy as proxy
+from proxy_test_support import install_proxy_fakes
 from services.guardrail_service import Detection, ScanResult
 
 pytestmark = pytest.mark.asyncio
@@ -91,7 +92,7 @@ def hook_fakes(monkeypatch):
     async def extract(request):
         return state.key
 
-    async def scan(org_id, tool_name, arguments, field_aware=False, *, agent_key_id):
+    async def scan(org_id, tool_name, arguments, field_aware=False, *, agent_key_id, **_kw):
         return state.scan
 
     async def approval(org_id, tool_name, arguments, *, agent_key_id):
@@ -299,7 +300,7 @@ def proxy_fakes(monkeypatch):
         if state.rate_limited:
             raise HTTPException(status_code=429, detail="Agent key rate limit exceeded")
 
-    async def scan(org_id, tool_name, arguments, field_aware=False, *, agent_key_id):
+    async def scan(org_id, tool_name, arguments, field_aware=False, *, agent_key_id, **_kw):
         return state.scan
 
     async def log(**kwargs):
@@ -322,8 +323,8 @@ def proxy_fakes(monkeypatch):
     monkeypatch.setattr(proxy, "enforce_mcp_rate_limits", rate)
     monkeypatch.setattr(proxy, "scan_tool_input", scan)
     monkeypatch.setattr(proxy, "log_tool_call", log)
-    # The stored result copy is masked against the DB rules; no DB here.
-    monkeypatch.setattr(proxy, "scan_result_blob", AsyncMock(side_effect=lambda org_id, blob, **_kw: blob))
+    # Rules, result masking and the after-reply audit write, without a DB.
+    install_proxy_fakes(monkeypatch, proxy)
     monkeypatch.setattr(proxy, "forward_tool_call", forward)
     monkeypatch.setattr(proxy, "get_all_tools", get_all_tools)
     monkeypatch.setattr(proxy, "CircuitBreaker", breaker)
@@ -331,8 +332,6 @@ def proxy_fakes(monkeypatch):
     monkeypatch.setattr(proxy, "get_backend_session", AsyncMock(return_value=None))
     monkeypatch.setattr(proxy, "set_backend_session", AsyncMock())
     monkeypatch.setattr(proxy, "create_approval_request", state.create_approval)
-    # Arguments stored with an approval request are masked against the DB rules; no DB here.
-    monkeypatch.setattr(proxy, "_arguments_for_storage", AsyncMock(side_effect=lambda org_id, tool, args, key_id: args))
     monkeypatch.setattr(proxy, "get_approved_request", state.get_approved)
     monkeypatch.setattr(proxy, "get_pending_request", state.get_pending)
     monkeypatch.setattr(proxy, "notify_approval_pending", state.notify)

@@ -21,6 +21,7 @@ from datetime import datetime, timezone, timedelta
 
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
 
 from config import settings
 from crud.mcp_approvals import create_approval_request, get_approval_status, get_approved_request, get_pending_request
@@ -40,9 +41,11 @@ from services.mcp_monitor import (
     outcome_events,
 )
 from services.mcp_guardrail_service import (
+    InputRules,
     blocking_rule,
+    load_input_rules,
+    mask_result_text,
     mask_tool_arguments,
-    scan_result_blob,
     scan_tool_input,
     check_anomaly,
     CircuitBreaker,
@@ -79,6 +82,10 @@ RESULT_SUMMARY_MASK_CHARS = 2000
 # match (see mask_tool_arguments): the call is not forwarded.
 INCOMPLETE_MASK_REASON = "mask rule matched and the arguments could not be fully masked"
 
+# Block reason when a tool needs approval but its arguments could not be
+# masked for the approver: no approval request is created.
+UNREVIEWABLE_REASON = "arguments could not be masked for review"
+
 # JSON-RPC result _meta key carrying what a monitor-only key would have hit.
 MONITORED_META_KEY = "verifywise.ai/monitored"
 
@@ -111,20 +118,47 @@ def _jsonrpc_error(id, code: int, message: str, data: dict | None = None) -> dic
     return {"jsonrpc": "2.0", "id": id, "error": error}
 
 
-async def _arguments_for_storage(
-    org_id: int, tool_name: str, arguments: dict, agent_key_id: int
-) -> dict | None:
-    """Tool call arguments to store before the guardrail scan has run: masked
-    by the org's mask rules, or None when they could not be fully masked or the
-    masking failed, so a value a mask rule matches is never stored in the clear."""
-    try:
-        masked, unmasked_rule_id = await mask_tool_arguments(
-            org_id, tool_name, arguments, agent_key_id=agent_key_id
-        )
-    except Exception:
-        logger.error("MCP argument masking for storage failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
-        return None
-    return masked if unmasked_rule_id is None else None
+class _CallMasking:
+    """The guardrail rules and the masked arguments of one tools/call, each
+    worked out once, on first use. One rule set serves the input scan, the
+    masking of the forwarded arguments and every stored copy of them."""
+
+    def __init__(self, org_id: int, tool_name: str, arguments: dict, agent_key_id: int):
+        self.org_id = org_id
+        self.tool_name = tool_name
+        self.arguments = arguments
+        self.agent_key_id = agent_key_id
+        self._rules: InputRules | None = None
+        self._masked: tuple[dict | None, int | None, bool] | None = None
+
+    async def rules(self) -> InputRules:
+        if self._rules is None:
+            self._rules = await load_input_rules(
+                self.org_id, self.tool_name, agent_key_id=self.agent_key_id
+            )
+        return self._rules
+
+    async def masked(self) -> tuple[dict | None, int | None, bool]:
+        """(masked arguments, id of a mask rule whose match is left, failed).
+        The arguments as sent when no rule can mask; (None, None, True) when the
+        rules could not be loaded or a mask rule could not be checked."""
+        if self._masked is None:
+            try:
+                masked, unmasked_rule_id = await mask_tool_arguments(self.arguments, await self.rules())
+                self._masked = (masked, unmasked_rule_id, False)
+            except Exception:
+                logger.error(
+                    "MCP argument masking failed: tool=%s org=%s", self.tool_name, self.org_id, exc_info=True
+                )
+                self._masked = (None, None, True)
+        return self._masked
+
+    async def stored_arguments(self) -> dict | None:
+        """The copy every stored record keeps (audit rows, approval requests):
+        the masked arguments, or None when they could not be fully masked, so a
+        value a mask rule matches is never stored in the clear."""
+        masked, unmasked_rule_id, failed = await self.masked()
+        return None if failed or unmasked_rule_id is not None else masked
 
 
 def _jsonrpc_result(id, result: dict) -> dict:
@@ -234,9 +268,7 @@ async def mcp_jsonrpc(request: Request):
         # these would_* entries; they have no received / decided events.
         monitor = is_monitor(agent_key)
         outcomes: list[dict] = []
-        # What the audit row stores: the masked arguments once a mask rule has
-        # applied, so a masked value is never written in the clear.
-        audit_arguments = arguments
+        masking = _CallMasking(org_id, tool_name, arguments, agent_key["id"])
 
         async def _audit(
             status: str,
@@ -244,21 +276,47 @@ async def mcp_jsonrpc(request: Request):
             is_error: bool,
             matched_rule_id: int | None = None,
             matched_rule_name: str | None = None,
+            latency_ms: int | None = None,
         ):
+            # Every row stores the masked copy of the arguments (null when they
+            # could not be masked), whichever check wrote it.
             await log_tool_call(
                 organization_id=org_id,
                 agent_key_id=agent_key["id"],
                 server_id=tool.get("server_id") if tool else None,
                 tool_name=tool_name,
-                arguments=audit_arguments,
+                arguments=await masking.stored_arguments(),
                 result_status=status,
                 result_summary=summary[:500] if summary else None,
                 is_error=is_error,
-                latency_ms=int((time.time() - start_time) * 1000),
+                latency_ms=latency_ms if latency_ms is not None else int((time.time() - start_time) * 1000),
                 session_id=gateway_session_id,
                 matched_rule_id=matched_rule_id,
                 matched_rule_name=matched_rule_name,
                 events=outcome_events(outcomes) if outcomes else None,
+            )
+
+        async def _audit_result(
+            status: str,
+            content_text: str | None,
+            is_error: bool,
+            latency_ms: int,
+            matched_rule_id: int | None = None,
+            matched_rule_name: str | None = None,
+        ):
+            # Runs after the reply is sent. The summary is masked first; when
+            # that fails no summary is stored, never the raw text.
+            summary = None
+            if content_text:
+                try:
+                    summary = await mask_result_text(
+                        org_id, content_text[:RESULT_SUMMARY_MASK_CHARS], agent_key_id=agent_key["id"]
+                    )
+                except Exception:
+                    logger.error("MCP result masking failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
+            await _audit(
+                status, summary, is_error,
+                matched_rule_id=matched_rule_id, matched_rule_name=matched_rule_name, latency_ms=latency_ms,
             )
 
         try:
@@ -291,20 +349,34 @@ async def mcp_jsonrpc(request: Request):
                     if pending:
                         approval = pending
                     else:
+                        # The approval request is stored before the guardrail
+                        # scan runs, so it keeps the masked copy. When the
+                        # arguments cannot be masked the approver could not see
+                        # what they approve, so no request is created. The hash
+                        # stays on the original arguments: the approved re-call
+                        # is matched by it, then scanned and masked before it
+                        # is forwarded.
+                        stored = await masking.stored_arguments()
+                        if stored is None:
+                            _masked, unmasked_rule_id, _failed = await masking.masked()
+                            rules = await masking.rules() if unmasked_rule_id is not None else None
+                            await _audit(
+                                "blocked",
+                                f"Guardrail: {UNREVIEWABLE_REASON}",
+                                False,
+                                matched_rule_id=unmasked_rule_id,
+                                matched_rule_name=rules.rule_name(unmasked_rule_id) if rules else None,
+                            )
+                            return JSONResponse(
+                                content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {UNREVIEWABLE_REASON}"),
+                                status_code=200,
+                            )
                         expires_at = datetime.now(timezone.utc) + timedelta(seconds=settings.mcp_approval_expiry_seconds)
-                        # The approval request and its audit row are stored
-                        # before the guardrail scan runs, so they keep a masked
-                        # copy. The hash stays on the original arguments: the
-                        # approved re-call is matched by it, then scanned and
-                        # masked before it is forwarded.
-                        audit_arguments = await _arguments_for_storage(
-                            org_id, tool_name, arguments, agent_key["id"]
-                        )
                         approval = await create_approval_request(org_id, {
                             "agent_key_id": agent_key["id"],
                             "tool_id": tool.get("id"),
                             "tool_name": tool_name,
-                            "arguments": audit_arguments,
+                            "arguments": stored,
                             "arguments_hash": args_hash,
                             "expires_at": expires_at,
                         })
@@ -323,57 +395,62 @@ async def mcp_jsonrpc(request: Request):
                     }), status_code=200)
 
             # Pass the calling agent key so rules scoped to specific agents apply
-            # here exactly as they do on the native hook path.
+            # here exactly as they do on the native hook path, and the call's
+            # rule set so the scan and the masking use the same rules.
+            input_rules = await masking.rules()
             scan_result = await scan_tool_input(
-                org_id, tool_name, arguments, agent_key_id=agent_key["id"]
+                org_id, tool_name, arguments, agent_key_id=agent_key["id"], input_rules=input_rules
             )
-            # A mask rule matched: the call is forwarded with the matches
-            # replaced, never with the original values. For a monitor key too:
-            # masking does not stop the call, so there is nothing to only record.
+            blocked = bool(scan_result and scan_result.blocked)
+            if blocked and not monitor:
+                reason = scan_result.block_reason or "policy violation"
+                matched_rule_id, matched_rule_name = blocking_rule(scan_result)
+                await _audit(
+                    "blocked",
+                    f"Guardrail: {reason}",
+                    False,
+                    matched_rule_id=matched_rule_id,
+                    matched_rule_name=matched_rule_name,
+                )
+                return JSONResponse(content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {reason}"), status_code=200)
+
+            if blocked:
+                # Monitor key: a block rule matched; recorded, not enforced.
+                reason = scan_result.block_reason or "policy violation"
+                matched_rule_id, matched_rule_name = blocking_rule(scan_result)
+                outcomes.append(outcome(
+                    WOULD_BLOCK,
+                    f"Guardrail: {reason}",
+                    SOURCE_GUARDRAIL,
+                    matched_rule_id,
+                    matched_rule_name,
+                ))
+
+            # Whenever a rule that can mask applies (not only when the input
+            # scan, which reads the first REDOS_SCAN_CAP characters, saw a
+            # match), the call is forwarded with the matches replaced, never
+            # with the original values. Masking does not stop a call, so a
+            # monitor key gets the masked arguments too; but masking that fails
+            # or is incomplete refuses the call in both modes (fail closed).
             forward_arguments = arguments
-            unmasked_rule_id = None
-            if scan_result and any(d.action == "mask" for d in scan_result.detections):
-                try:
-                    forward_arguments, unmasked_rule_id = await mask_tool_arguments(
-                        org_id, tool_name, arguments, agent_key_id=agent_key["id"]
-                    )
-                except Exception:
-                    # Without masked arguments there is nothing safe to forward
-                    # or to store, in either mode.
-                    logger.error(
-                        "MCP argument masking failed: tool=%s org=%s", tool_name, org_id, exc_info=True
-                    )
-                    audit_arguments = None
+            if input_rules.mask_rules:
+                masked, unmasked_rule_id, failed = await masking.masked()
+                if failed:
                     await _audit("error", "Guardrail masking failed", True)
                     return JSONResponse(content=_jsonrpc_error(msg_id, -32603, "Internal error"), status_code=200)
-                audit_arguments = forward_arguments
-
-            if (scan_result and scan_result.blocked) or unmasked_rule_id is not None:
-                if scan_result and scan_result.blocked:
-                    reason = scan_result.block_reason or "policy violation"
-                    matched_rule_id, matched_rule_name = blocking_rule(scan_result)
-                else:
-                    # Fail closed: the mask rule whose match is left acts as a block.
-                    reason = INCOMPLETE_MASK_REASON
-                    matched_rule_id = unmasked_rule_id
-                    matched_rule_name = scan_result.rule_names.get(unmasked_rule_id)
-                if monitor:
-                    outcomes.append(outcome(
-                        WOULD_BLOCK,
-                        f"Guardrail: {reason}",
-                        SOURCE_GUARDRAIL,
-                        matched_rule_id,
-                        matched_rule_name,
-                    ))
-                else:
+                if unmasked_rule_id is not None:
                     await _audit(
                         "blocked",
-                        f"Guardrail: {reason}",
+                        f"Guardrail: {INCOMPLETE_MASK_REASON}",
                         False,
-                        matched_rule_id=matched_rule_id,
-                        matched_rule_name=matched_rule_name,
+                        matched_rule_id=unmasked_rule_id,
+                        matched_rule_name=input_rules.rule_name(unmasked_rule_id),
                     )
-                    return JSONResponse(content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {reason}"), status_code=200)
+                    return JSONResponse(
+                        content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {INCOMPLETE_MASK_REASON}"),
+                        status_code=200,
+                    )
+                forward_arguments = masked
 
             server_id = tool["server_id"]
 
@@ -446,36 +523,32 @@ async def mcp_jsonrpc(request: Request):
             content = result.get("content")
             if isinstance(content, list) and content and isinstance(content[0], dict):
                 content_text = str(content[0].get("text", ""))
-            if content_text:
-                # The agent gets the result as the upstream sent it; the copy
-                # stored in the audit row is masked, as the native hook stores
-                # tool results.
-                content_text = await scan_result_blob(
-                    org_id, content_text[:RESULT_SUMMARY_MASK_CHARS], agent_key_id=agent_key["id"]
-                )
             # The tool ran but reported a failure (MCP's isError). The upstream
             # is healthy, so the breaker counted a success above, but Activity
             # must not show the call as successful.
             tool_failed = result.get("isError") is True
+            latency_ms = int((time.time() - start_time) * 1000)
             if outcomes:
                 # The summary stays the upstream result; what the call would
                 # have hit is recorded in the status, matched rule and events.
                 chosen = most_severe(outcomes)
-                await _audit(
-                    chosen["status"],
-                    content_text,
-                    tool_failed,
-                    matched_rule_id=chosen["rule_id"],
-                    matched_rule_name=chosen["rule_name"],
+                audit_task = BackgroundTask(
+                    _audit_result, chosen["status"], content_text, tool_failed, latency_ms,
+                    matched_rule_id=chosen["rule_id"], matched_rule_name=chosen["rule_name"],
                 )
                 result = {
                     **result,
                     "_meta": {**(result.get("_meta") or {}), MONITORED_META_KEY: monitored_payload(outcomes)},
                 }
             else:
-                await _audit("error" if tool_failed else "success", content_text, tool_failed)
+                audit_task = BackgroundTask(
+                    _audit_result, "error" if tool_failed else "success", content_text, tool_failed, latency_ms,
+                )
 
-            return JSONResponse(content=_jsonrpc_result(msg_id, result))
+            # The agent gets the result as the upstream sent it, at once; the
+            # audit row, with its masked copy of the result, is written after
+            # the reply.
+            return JSONResponse(content=_jsonrpc_result(msg_id, result), background=audit_task)
 
         except UnsafeOutboundUrlError as e:
             # The stored server address breaks the outbound policy. This is an

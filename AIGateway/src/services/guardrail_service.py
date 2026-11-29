@@ -74,21 +74,53 @@ def _get_compiled_pattern(pattern_str: str, filter_type: str) -> re.Pattern | No
 REDOS_SCAN_CAP = 50000  # max chars scanned by a single regex (ReDoS guard)
 
 
-def _run_regex_safe(compiled: re.Pattern, text: str, strict: bool = False) -> list[re.Match]:
+# Overlap between the windows of a chunked scan (see scan_chunks): a match up
+# to this many characters long is found whole in at least one window.
+SCAN_CHUNK_OVERLAP = 1000
+
+
+@dataclass(frozen=True)
+class TextMatch:
+    start: int
+    end: int
+    text: str
+
+
+def scan_chunks(text: str) -> list[tuple[int, str]]:
+    """(offset, window) pairs covering text in windows of REDOS_SCAN_CAP
+    characters that overlap by SCAN_CHUNK_OVERLAP. One window for short text."""
+    if len(text) <= REDOS_SCAN_CAP:
+        return [(0, text)]
+    step = REDOS_SCAN_CAP - SCAN_CHUNK_OVERLAP
+    windows = []
+    start = 0
+    while True:
+        windows.append((start, text[start:start + REDOS_SCAN_CAP]))
+        if start + REDOS_SCAN_CAP >= len(text):
+            return windows
+        start += step
+
+
+def _run_regex_safe(compiled: re.Pattern, text: str, strict: bool = False) -> list[TextMatch]:
     """Run regex with length guard against ReDoS.
 
-    strict: raise instead of scanning only the first REDOS_SCAN_CAP characters
-    or returning no matches when the regex fails."""
-    if strict and len(text) > REDOS_SCAN_CAP:
-        raise GuardrailScanError(f"text longer than {REDOS_SCAN_CAP} characters")
-    scan_text = text[:REDOS_SCAN_CAP] if len(text) > REDOS_SCAN_CAP else text
-    try:
-        return list(compiled.finditer(scan_text))
-    except Exception as e:
-        if strict:
-            raise
-        logger.warning(f"Regex execution failed: {e}")
-        return []
+    Default: only the first REDOS_SCAN_CAP characters are scanned and a regex
+    error returns no matches. strict: the whole text is scanned in overlapping
+    windows of REDOS_SCAN_CAP characters (each regex run stays bounded; matches
+    are de-duplicated), and a regex error propagates."""
+    if not strict:
+        scan_text = text[:REDOS_SCAN_CAP] if len(text) > REDOS_SCAN_CAP else text
+        try:
+            return [TextMatch(m.start(), m.end(), m.group()) for m in compiled.finditer(scan_text)]
+        except Exception as e:
+            logger.warning(f"Regex execution failed: {e}")
+            return []
+    seen: dict[tuple[int, int], TextMatch] = {}
+    for offset, window in scan_chunks(text):
+        for m in compiled.finditer(window):
+            match = TextMatch(offset + m.start(), offset + m.end(), m.group())
+            seen.setdefault((match.start, match.end), match)
+    return sorted(seen.values(), key=lambda m: (m.start, m.end))
 
 
 def _merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -105,12 +137,25 @@ def _merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return merged
 
 
+def _analyze_chunked(analyze_text, text: str, **kwargs) -> list[dict]:
+    """Presidio over text in overlapping windows (see scan_chunks), with
+    offsets made absolute and duplicates dropped."""
+    seen: dict[tuple, dict] = {}
+    for offset, window in scan_chunks(text):
+        for r in analyze_text(text=window, **kwargs):
+            r = {**r, "start": r["start"] + offset, "end": r["end"] + offset}
+            seen.setdefault((r["entity_type"], r["start"], r["end"]), r)
+    return sorted(seen.values(), key=lambda r: (r["start"], r["end"]))
+
+
 def _scan_pii(
     text: str,
     guardrail_rules: list[dict],
     settings: dict,
+    strict: bool = False,
 ) -> list[Detection]:
-    """Run Presidio PII scan."""
+    """Run Presidio PII scan. strict: long text is analysed in overlapping
+    windows (see scan_chunks) rather than in one call."""
     from services.presidio_engine import analyze_text, is_available
 
     if not is_available():
@@ -144,12 +189,11 @@ def _scan_pii(
         entity_types = list(entities_config.keys()) if entities_config else None
 
         try:
-            results = analyze_text(
-                text=text,
-                entities=entity_types,
-                language=language,
-                score_thresholds=score_thresholds,
-            )
+            analyze_kwargs = dict(entities=entity_types, language=language, score_thresholds=score_thresholds)
+            if strict:
+                results = _analyze_chunked(analyze_text, text, **analyze_kwargs)
+            else:
+                results = analyze_text(text=text, **analyze_kwargs)
         except Exception as e:
             logger.error(f"Presidio analysis failed: {e}")
             if settings.get("pii_on_error", "block") == "block":
@@ -237,9 +281,9 @@ def _scan_content_filter(
                         guardrail_type="content_filter",
                         entity_type=rule_name,
                         action=action,
-                        matched_text=m.group(),
-                        start=m.start(),
-                        end=m.end(),
+                        matched_text=m.text,
+                        start=m.start,
+                        end=m.end,
                     )
                 )
 
@@ -311,9 +355,11 @@ def detect_text(
 ) -> list[Detection]:
     """Every PII and content filter detection in text, block and mask alike.
 
-    strict: raise GuardrailScanError when any rule could not be checked
-    (Presidio unavailable or failing, an invalid pattern, a regex error, text
-    longer than the regex cap), whatever the org's on-error settings say."""
+    strict: scan the whole text, long text in overlapping windows (see
+    scan_chunks), and raise GuardrailScanError when any rule could not be
+    checked (Presidio unavailable or failing, an invalid pattern, a regex
+    error), whatever the org's on-error settings say. Length alone is not an
+    error."""
     if _nothing_to_scan(text, guardrail_rules):
         return []
     if strict:
@@ -322,7 +368,7 @@ def detect_text(
     detections: list[Detection] = []
     pii_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "pii"]
     if pii_rules:
-        detections.extend(_scan_pii(text, pii_rules, settings))
+        detections.extend(_scan_pii(text, pii_rules, settings, strict=strict))
     cf_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "content_filter"]
     if cf_rules:
         detections.extend(_scan_content_filter(text, cf_rules, settings, strict=strict))

@@ -299,6 +299,7 @@ class TestToolList:
 
 
 import routers.mcp_proxy as proxy_router
+from proxy_test_support import install_proxy_fakes
 import services.mcp_proxy_service as proxy_svc
 from utils.safe_outbound_url import UnsafeOutboundUrlError
 
@@ -365,8 +366,8 @@ class TestUnsafeServerUrlOnToolCall:
         monkeypatch.setattr(proxy_router, "scan_tool_input", noop)
         monkeypatch.setattr(proxy_router, "check_anomaly", noop)
         monkeypatch.setattr(proxy_router, "log_tool_call", audit)
-        # The stored result copy is masked against the DB rules; no DB here.
-        monkeypatch.setattr(proxy_router, "scan_result_blob", AsyncMock(side_effect=lambda org_id, blob, **_kw: blob))
+        # Rules, result masking and the after-reply audit write, without a DB.
+        install_proxy_fakes(monkeypatch, proxy_router)
         monkeypatch.setattr(proxy_router, "forward_tool_call", forward)
         monkeypatch.setattr(proxy_router.CircuitBreaker, "is_open", is_open)
         monkeypatch.setattr(proxy_router.CircuitBreaker, "record_failure", record_failure)

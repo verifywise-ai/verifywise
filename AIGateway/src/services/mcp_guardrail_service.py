@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import dataclass, field
 from typing import Optional
 
 from sqlalchemy import text
@@ -14,11 +15,11 @@ from sqlalchemy import text
 from database.db import get_db
 from services.guardrail_service import (
     REDOS_SCAN_CAP,
-    GuardrailScanError,
     ScanResult,
     detect_text,
     mask_text,
     run_on_scan_thread,
+    scan_chunks,
     scan_text_async,
 )
 from utils.mcp_tool_content import extract_scannable_content
@@ -46,18 +47,20 @@ INJECTION_PATTERNS = [
 def _check_prompt_injection(input_text: str, strict: bool = False) -> list[str]:
     """Check text for common prompt injection patterns. Returns list of matched pattern names.
 
-    strict: raise GuardrailScanError instead of checking only the first
-    REDOS_SCAN_CAP characters, and let a pattern error propagate."""
+    strict: check the whole text in overlapping windows of REDOS_SCAN_CAP
+    characters (see scan_chunks) instead of only the first window, and let a
+    pattern error propagate."""
     if not input_text:
         return []
-    if strict and len(input_text) > REDOS_SCAN_CAP:
-        raise GuardrailScanError(f"text longer than {REDOS_SCAN_CAP} characters")
-    # Limit scan length to prevent ReDoS (shared cap, same as the other matchers).
-    scan_text_str = input_text[:REDOS_SCAN_CAP] if len(input_text) > REDOS_SCAN_CAP else input_text
+    if strict:
+        windows = [w for _offset, w in scan_chunks(input_text)]
+    else:
+        # Limit scan length to prevent ReDoS (shared cap, same as the other matchers).
+        windows = [input_text[:REDOS_SCAN_CAP]]
     matched: list[str] = []
     for name, pattern in INJECTION_PATTERNS:
         try:
-            if pattern.search(scan_text_str):
+            if any(pattern.search(w) for w in windows):
                 matched.append(name)
         except Exception:
             if strict:
@@ -76,6 +79,7 @@ async def scan_tool_input(
     # Required, so no caller can forget it: a call without the agent key would
     # silently skip every rule scoped to specific agents.
     agent_key_id: Optional[int],
+    input_rules: Optional["InputRules"] = None,
 ) -> ScanResult:
     """
     Scan MCP tool call arguments through org guardrail rules.
@@ -89,6 +93,9 @@ async def scan_tool_input(
     Default False keeps the full-argument scan, which the MCP proxy relies on:
     an upstream MCP tool that happens to be named "Write"/"Edit" must NOT have
     its arguments narrowed by the file-write field map.
+
+    input_rules: the rules already loaded for this call (load_input_rules), so
+    a caller that also masks uses one rule set. Loaded here when not given.
     """
     scannable = extract_scannable_content(tool_name, arguments) if field_aware else arguments
     input_text = _flatten_arguments(scannable)
@@ -98,7 +105,9 @@ async def scan_tool_input(
 
     start_time = time.time()
 
-    mcp_rules, guardrail_settings = await _load_input_rules(org_id, tool_name, agent_key_id)
+    if input_rules is None:
+        input_rules = await load_input_rules(org_id, tool_name, agent_key_id=agent_key_id)
+    mcp_rules, guardrail_settings = input_rules.rules, input_rules.settings
     transformed_rules = _text_scan_rules(mcp_rules)
 
     # Run existing scan_text for PII + content filter rules
@@ -160,9 +169,30 @@ def _flatten_arguments(arguments: dict) -> str:
     return "\n".join(text_parts)
 
 
-async def _load_input_rules(
-    org_id: int, tool_name: str, agent_key_id: Optional[int]
-) -> tuple[list[dict], dict]:
+@dataclass
+class InputRules:
+    """The active MCP guardrail rules for one call (tool and agent key) and
+    the org's guardrail settings."""
+
+    rules: list[dict] = field(default_factory=list)
+    settings: dict = field(default_factory=dict)
+
+    @property
+    def mask_rules(self) -> list[dict]:
+        """The rules that can produce a mask match (see _can_mask)."""
+        return [r for r in self.rules if _can_mask(r)]
+
+    def rule_name(self, rule_id: Optional[int]) -> Optional[str]:
+        return next((r["name"] for r in self.rules if r["id"] == rule_id), None)
+
+
+async def load_input_rules(
+    org_id: int,
+    tool_name: str,
+    *,
+    # Required for the same reason as in scan_tool_input.
+    agent_key_id: Optional[int],
+) -> InputRules:
     """The org's active MCP guardrail rules for this tool and agent key, and
     its guardrail settings."""
     async with get_db() as db:
@@ -201,7 +231,7 @@ async def _load_input_rules(
         )
         settings_row = settings_result.mappings().fetchone()
         guardrail_settings = dict(settings_row) if settings_row else {}
-    return mcp_rules, guardrail_settings
+    return InputRules(mcp_rules, guardrail_settings)
 
 
 def _text_scan_rules(mcp_rules: list[dict]) -> list[dict]:
@@ -256,8 +286,6 @@ def _mask_leaves(value, rules: list[dict], settings: dict, mask_injection: bool)
     if isinstance(value, str):
         masked = mask_text(value, rules, settings) if rules else value
         if mask_injection:
-            if len(masked) > REDOS_SCAN_CAP:
-                raise GuardrailScanError(f"text longer than {REDOS_SCAN_CAP} characters")
             replacement = settings.get("content_filter_replacement") or "[REDACTED]"
             for _name, pattern in INJECTION_PATTERNS:
                 masked = pattern.sub(replacement, masked)
@@ -269,21 +297,48 @@ def _mask_leaves(value, rules: list[dict], settings: dict, mask_injection: bool)
     return value
 
 
+def _replacement_spans(text_in: str, settings: dict) -> list[tuple[int, int]]:
+    """Where the placeholders masking writes appear in text_in: the content
+    filter replacement and the PII format (ENTITY_TYPE standing for any entity
+    name), with the same defaults _apply_mask uses."""
+    patterns = [re.escape(settings.get("content_filter_replacement", "[REDACTED]") or "[REDACTED]")]
+    pii_format = settings.get("pii_replacement_format", "<ENTITY_TYPE>") or "<ENTITY_TYPE>"
+    patterns.append(re.escape(pii_format).replace("ENTITY_TYPE", "[A-Z_]+"))
+    return [
+        (m.start(), m.end())
+        for p in patterns
+        for m in re.finditer(p, text_in)
+        if m.end() > m.start()
+    ]
+
+
+def _inside_a_placeholder(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
+    return any(s <= start and end <= e for s, e in spans)
+
+
 def _mask_arguments_sync(
     arguments: dict, rules: list[dict], settings: dict, injection_rule: Optional[dict]
 ) -> tuple[dict, Optional[int]]:
     """Mask the arguments, then scan the result as scan_tool_input would. The
     masking is complete only when that scan finds no mask-action match left
     (one spanning two values, inside an object key or a number, or found only
-    with the context of another value). Returns the masked arguments and the
-    id of a rule whose match is left (None when the masking is complete).
+    with the context of another value). A match that lies inside a placeholder
+    masking wrote (a keyword rule for "redacted", say) is not a leftover.
+    Returns the masked arguments and the id of a rule whose match is left
+    (None when the masking is complete).
 
     Fails closed: both the masking and the re-scan are strict, so a rule that
-    could not be checked raises GuardrailScanError instead of passing."""
+    could not be checked raises GuardrailScanError instead of passing. Long
+    text is scanned whole, in overlapping windows."""
     masked = _mask_leaves(arguments, rules, settings, injection_rule is not None)
     flat = _flatten_arguments(masked)
+    placeholders = _replacement_spans(flat, settings)
     leftover = next(
-        (d for d in detect_text(flat, rules, settings, strict=True) if d.action == "mask"), None
+        (
+            d for d in detect_text(flat, rules, settings, strict=True)
+            if d.action == "mask" and not _inside_a_placeholder(d.start, d.end, placeholders)
+        ),
+        None,
     )
     if leftover is not None:
         return masked, leftover.guardrail_id
@@ -293,41 +348,41 @@ def _mask_arguments_sync(
 
 
 async def mask_tool_arguments(
-    org_id: int,
-    tool_name: str,
     arguments: dict,
-    *,
-    agent_key_id: Optional[int],
+    input_rules: InputRules,
 ) -> tuple[dict, Optional[int]]:
     """The tool call arguments with every mask-rule match replaced, for a call
-    that is forwarded (the MCP proxy), and the id of a mask rule whose match is
-    still in them (None when the masking is complete).
+    that is forwarded or stored (the MCP proxy), and the id of a mask rule
+    whose match is still in them (None when the masking is complete).
 
-    scan_tool_input scans all arguments as one text, so its masked_text cannot
-    be mapped back onto the JSON. Instead each string value, at any depth, is
-    masked on its own with the same rules, and the masked arguments are scanned
-    again as a whole. When a mask-action match is still found there, the
-    masking is incomplete and the caller must not forward the call; that
-    rule's id is returned so the caller can record it.
+    Only the rules that can mask (InputRules.mask_rules) take part: block-only
+    rules stay with scan_tool_input and its on-error settings, so a block rule
+    that cannot run does not stop the masking. Each string value, at any depth,
+    is masked on its own (scan_tool_input's masked_text masks the flattened
+    text, which cannot be mapped back onto the JSON), then the masked arguments
+    are scanned again as a whole. When a mask-action match is still found
+    there, the masking is incomplete and the caller must not forward or store
+    the call; that rule's id is returned so the caller can record it. When no
+    rule can mask, the arguments are returned unchanged without a scan.
 
-    Block-action matches are left in place: whether the call is blocked is
-    decided by scan_tool_input's result, not here. When no rule can mask, the
-    arguments are returned unchanged without a scan.
-
-    Raises GuardrailScanError when a rule could not be checked (fail closed)."""
-    mcp_rules, guardrail_settings = await _load_input_rules(org_id, tool_name, agent_key_id)
-    if not any(_can_mask(r) for r in mcp_rules):
+    Raises GuardrailScanError when a mask rule could not be checked (fail closed)."""
+    mask_rules = input_rules.mask_rules
+    if not mask_rules:
         return arguments, None
-    injection_rule = _injection_rule(mcp_rules)
-    if injection_rule and injection_rule.get("action", "block") != "mask":
+    injection_rule = next(
+        (r for r in mask_rules if r.get("rule_type") == "prompt_injection"), None
+    )
+    # A block prompt-injection rule wins over a mask one (see _injection_rule):
+    # then the phrase is the input scan's to block, not this one's to mask.
+    if injection_rule is not None and _injection_rule(input_rules.rules) is not injection_rule:
         injection_rule = None
     # Masking runs Presidio and the regexes, so it goes on the scan thread
     # like every other scan.
     return await run_on_scan_thread(
         _mask_arguments_sync,
         arguments,
-        _text_scan_rules(mcp_rules),
-        guardrail_settings,
+        _text_scan_rules(mask_rules),
+        input_rules.settings,
         injection_rule,
     )
 
@@ -350,6 +405,65 @@ def blocking_rule(
     return detection.guardrail_id, result.rule_names.get(detection.guardrail_id)
 
 
+async def _load_result_rules(org_id: int, agent_key_id: Optional[int]) -> tuple[list[dict], dict]:
+    """The PII and content filter rules that mask a stored tool result, every
+    one set to mask, and the org's guardrail settings.
+
+    Rules apply by agent scope, as on the input side. Tool scope is not applied:
+    the result's tool name comes from the client, unauthenticated, while the
+    agent key is the caller's own credential."""
+    async with get_db() as db:
+        rules_result = await db.execute(
+            text("""
+                SELECT id, name, rule_type, config, scope, action
+                FROM ai_gateway_mcp_guardrail_rules
+                WHERE organization_id = :org_id AND is_active = true
+                  AND (
+                      agent_scope = 'all'
+                      OR :agent_key_id = ANY(applies_to_agent_keys)
+                  )
+                ORDER BY created_at
+            """),
+            {"org_id": org_id, "agent_key_id": agent_key_id},
+        )
+        mcp_rules = [dict(r) for r in rules_result.mappings().fetchall()]
+        settings_result = await db.execute(
+            text("""
+                SELECT pii_on_error, content_filter_on_error,
+                       pii_replacement_format, content_filter_replacement
+                FROM ai_gateway_guardrail_settings
+                WHERE organization_id = :org_id
+            """),
+            {"org_id": org_id},
+        )
+        settings_row = settings_result.mappings().fetchone()
+        guardrail_settings = dict(settings_row) if settings_row else {}
+
+    transformed_rules = []
+    for r in mcp_rules:
+        rule_type = r.get("rule_type")
+        if rule_type not in ("pii", "content_filter"):
+            continue
+        cfg = dict(r.get("config") or {})
+        # A result has already executed — "block" is meaningless. Force every
+        # configured entity to "mask" so block-action rules still sanitize at rest
+        # instead of short-circuiting scan_text into a blocked result (which would
+        # return masked_text=None and leak the unmasked blob).
+        entities = cfg.get("entities")
+        if isinstance(entities, dict):
+            cfg["entities"] = {k: "mask" for k in entities}
+        transformed_rules.append({
+            "id": r["id"],
+            "guardrail_type": rule_type,
+            "name": r["name"],
+            "config": cfg,
+            "scope": "output",
+            "action": "mask",
+            "is_active": True,
+        })
+    return transformed_rules, guardrail_settings
+
+
 async def scan_result_blob(
     org_id: int,
     blob: str,
@@ -362,61 +476,11 @@ async def scan_result_blob(
     result has already been produced; we only sanitize what we store at rest.
     Fails open (returns the original blob) on any error.
 
-    Rules apply by agent scope, as on the input side. Tool scope is not applied:
-    the result's tool name comes from the client, unauthenticated, while the
-    agent key is the caller's own credential."""
+    Rules apply by agent scope only (see _load_result_rules)."""
     if not blob or not blob.strip():
         return blob
     try:
-        async with get_db() as db:
-            rules_result = await db.execute(
-                text("""
-                    SELECT id, name, rule_type, config, scope, action
-                    FROM ai_gateway_mcp_guardrail_rules
-                    WHERE organization_id = :org_id AND is_active = true
-                      AND (
-                          agent_scope = 'all'
-                          OR :agent_key_id = ANY(applies_to_agent_keys)
-                      )
-                    ORDER BY created_at
-                """),
-                {"org_id": org_id, "agent_key_id": agent_key_id},
-            )
-            mcp_rules = [dict(r) for r in rules_result.mappings().fetchall()]
-            settings_result = await db.execute(
-                text("""
-                    SELECT pii_on_error, content_filter_on_error,
-                           pii_replacement_format, content_filter_replacement
-                    FROM ai_gateway_guardrail_settings
-                    WHERE organization_id = :org_id
-                """),
-                {"org_id": org_id},
-            )
-            settings_row = settings_result.mappings().fetchone()
-            guardrail_settings = dict(settings_row) if settings_row else {}
-
-        transformed_rules = []
-        for r in mcp_rules:
-            rule_type = r.get("rule_type")
-            if rule_type not in ("pii", "content_filter"):
-                continue
-            cfg = dict(r.get("config") or {})
-            # A result has already executed — "block" is meaningless. Force every
-            # configured entity to "mask" so block-action rules still sanitize at rest
-            # instead of short-circuiting scan_text into a blocked result (which would
-            # return masked_text=None and leak the unmasked blob).
-            entities = cfg.get("entities")
-            if isinstance(entities, dict):
-                cfg["entities"] = {k: "mask" for k in entities}
-            transformed_rules.append({
-                "id": r["id"],
-                "guardrail_type": rule_type,
-                "name": r["name"],
-                "config": cfg,
-                "scope": "output",
-                "action": "mask",
-                "is_active": True,
-            })
+        transformed_rules, guardrail_settings = await _load_result_rules(org_id, agent_key_id)
         if not transformed_rules:
             return blob
         result = await scan_text_async(text=blob, guardrail_rules=transformed_rules, settings=guardrail_settings)
@@ -426,6 +490,25 @@ async def scan_result_blob(
     except Exception as e:
         logger.error(f"scan_result_blob failed, storing unmasked: {e}")
         return blob
+
+
+async def mask_result_text(
+    org_id: int,
+    blob: str,
+    *,
+    # Required for the same reason as in scan_tool_input.
+    agent_key_id: Optional[int],
+) -> str:
+    """blob masked by the same rules as scan_result_blob, failing closed: a
+    rule that could not be checked raises GuardrailScanError (and a database
+    error propagates), so the caller can store nothing rather than the raw
+    text. Used for the MCP proxy's stored result summary."""
+    if not blob or not blob.strip():
+        return blob
+    transformed_rules, guardrail_settings = await _load_result_rules(org_id, agent_key_id)
+    if not transformed_rules:
+        return blob
+    return await run_on_scan_thread(mask_text, blob, transformed_rules, guardrail_settings)
 
 
 # ─── Anomaly Detection ──────────────────────────────────────────────────────

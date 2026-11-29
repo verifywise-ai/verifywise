@@ -291,6 +291,12 @@ describes that same detection. On the proxy, a call blocked because its argument
 fully masked records the mask rule whose match was left (see *Mask rules* under the proxy
 protocol).
 
+**PII rules without an entities config.** A match of an entity the rule's `config.entities` does
+not list (every entity, when there is no entities config) takes the rule's own action; an
+entity's own `block` / `mask` still overrides it. Before, such matches were always masked, so a
+Block PII rule without entities masked instead of blocking. `_scan_pii` is shared, so this
+applies to the LLM guardrails (chat completions) as well as to Agent Control.
+
 **Per-agent activity.** `GET /internal/mcp/audit/agent/{agent_key_id}?days=30` (1 to 365,
 reachable as `/ai-gateway/mcp/audit/agent/{id}`) returns `summary`, `by_tool` and the 50 most
 recent calls. "Denied" excludes circuit-breaker outages, which the proxy logs as `blocked` with
@@ -495,40 +501,60 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
   The audit row records the same reason and the error type, never `str(e)` of an httpx error
   (it carries the request URL, which may hold a credential).
 - **Mask rules:** the proxy forwards the call, so a mask match is applied, not escalated to a
-  deny as on the hook. `mask_tool_arguments` (`mcp_guardrail_service.py`) masks every string
-  value of the arguments at any depth on its own (`guardrail_service.mask_text`, same rules,
-  replacement formats from the org's guardrail settings; a `mask` prompt-injection rule replaces
-  the matched phrase), on the scan thread, then scans the masked arguments again as
-  `scan_tool_input` does. A mask match still found there (in an object key or a number, across
-  two values, or found only with another value's context) is a block: `-32003` with
-  `INCOMPLETE_MASK_REASON`, the audit row naming that rule. The call is forwarded with the masked
-  arguments, for a monitor key too (masking stops nothing; an incomplete mask is recorded as
-  `would_block` and the masked arguments are forwarded). The audit row stores the masked
-  arguments, also when the call is blocked. Block-action matches are left to
-  `scan_tool_input`'s result. `scan_text`'s `masked_text` is not used here: it masks the
-  arguments flattened to one text, which cannot be mapped back onto the JSON.
-  - **Fails closed.** The masking and the re-scan are strict (`detect_text(strict=True)`):
-    whatever `pii_on_error` / `content_filter_on_error` say, a rule that could not be checked
-    (Presidio unavailable or raising, an invalid pattern, a regex error, a value or the
-    flattened arguments longer than `REDOS_SCAN_CAP`) raises `GuardrailScanError`. The proxy
-    then answers -32603, forwards nothing and stores `arguments` as null. Error detections carry
-    `Detection.error = True`.
+  deny as on the hook. Per call, `_CallMasking` (`routers/mcp_proxy.py`) loads the rule set once
+  (`load_input_rules` → `InputRules`) and masks the arguments once, on first use; the input scan
+  (`scan_tool_input(..., input_rules=)`), the forwarded arguments and every stored copy use that
+  one rule set and that one result.
+  - **What masks.** `mask_tool_arguments(arguments, input_rules)` (`mcp_guardrail_service.py`)
+    uses only the rules that can mask (`InputRules.mask_rules`: `action = 'mask'`, or a PII rule
+    with an entity set to `mask`); block-only rules stay with `scan_tool_input` and its
+    `*_on_error` settings, so a block rule that cannot run never stops masking. With no such
+    rule it returns the arguments unchanged without a scan. Otherwise each string value at any
+    depth is masked on its own (`guardrail_service.mask_text`, the org's replacement formats; a
+    `mask` prompt-injection rule replaces the matched phrase), on the scan thread, then the
+    masked arguments are scanned again as a whole. `scan_text`'s `masked_text` is not used: it
+    masks the arguments flattened to one text, which cannot be mapped back onto the JSON.
+  - **When.** Masking runs whenever a rule that can mask applies to the call, not only when the
+    input scan saw a match (the input scan reads the first `REDOS_SCAN_CAP` characters).
+  - **Long text.** The masking and the re-scan are strict (`detect_text(strict=True)`): text
+    longer than `REDOS_SCAN_CAP` (50,000) is scanned whole, regexes and Presidio alike, in
+    windows of that size overlapping by `SCAN_CHUNK_OVERLAP` (1,000), with duplicate matches
+    dropped (`scan_chunks`). A match longer than the overlap that crosses a window edge can be
+    missed; overlapping partial matches are merged when masking.
+  - **Fails closed.** In strict mode, whatever `pii_on_error` / `content_filter_on_error` say, a
+    mask rule that could not be checked (Presidio unavailable or raising, an invalid pattern, a
+    regex error) raises `GuardrailScanError` (error detections carry `Detection.error = True`).
+    Length alone is not an error. The proxy then answers -32603 and forwards nothing.
+  - **Leftovers.** A mask match still found by the re-scan (in an object key or a number, across
+    two values, or found only with another value's context) refuses the call with `-32003` and
+    `INCOMPLETE_MASK_REASON`, the audit row naming that rule, **for a monitor key too** (the row
+    is `blocked` and keeps the key's `would_*` events). A match that lies inside a placeholder the
+    masking wrote (a keyword rule for "redacted" and the default `[REDACTED]`, say) is not a
+    leftover (`_replacement_spans`).
   - **What is scanned.** `_flatten_arguments` (shared with `scan_tool_input`, so the hook too)
     reads top-level strings, top-level numbers in their string form, and nested objects and
-    lists as JSON; booleans and nulls are skipped. A number cannot be masked, so a mask match
-    in one is caught by the re-scan and blocks the call.
-  - **No mask rule, no scan.** When no rule can mask (`action = 'mask'`, or a PII entity set to
-    `mask`), `mask_tool_arguments` returns the arguments unchanged without scanning.
-  - **Approval requests.** On a tool flagged `requires_approval` the approval runs before the
-    guardrails, so the approval request and its `approval_required` audit row are written before
-    the scan. They store `_arguments_for_storage`: the arguments masked by the org's mask rules,
-    or null (the approval CRUD writes `{}`) when they could not be fully masked or masking
-    failed; the approval flow carries on either way. `arguments_hash` stays on the original
-    arguments, so the approved re-call matches, and is then scanned and masked before forwarding
-    like any call.
-- **Stored result:** the result text the audit summary keeps is masked with `scan_result_blob`
-  (first `RESULT_SUMMARY_MASK_CHARS` = 2000 characters, then cut to 500), as the hook stores
-  results. The agent gets the upstream result unchanged.
+    lists as JSON; booleans and nulls are skipped. A number cannot be masked, so a mask match in
+    one refuses the call on the proxy, and on the hook it is a deny like any mask match.
+  - Masking does not stop a call, so a monitor key gets the masked arguments too. Block-action
+    matches are decided by `scan_tool_input`'s result.
+- **Stored arguments:** every audit row of a `tools/call` (ACL denial, scan exception, block,
+  approval, upstream error, success) stores `_CallMasking.stored_arguments()`: the masked
+  arguments, or null when they could not be fully masked, the masking failed or the rules could
+  not be loaded.
+- **Approval requests:** on a tool flagged `requires_approval` the approval runs before the
+  guardrails. A new approval request and its `approval_required` audit row store the masked
+  copy. When the arguments cannot be fully masked (or masking fails), no approval request is
+  created: the call is refused with `-32003` and `UNREVIEWABLE_REASON` ("arguments could not be
+  masked for review"), audited as `blocked` with `arguments` null, so an approver never approves
+  arguments they cannot see. `arguments_hash` stays on the original arguments, so the approved
+  re-call matches, and is then scanned and masked before forwarding like any call.
+- **Stored result:** the audit row of a forwarded call is written after the reply (a
+  `BackgroundTask` on the response), so the agent is not delayed. Its summary is the result text
+  masked with `mask_result_text` (strict, same rules as `scan_result_blob`; first
+  `RESULT_SUMMARY_MASK_CHARS` = 2000 characters, then cut to 500). When that masking fails no
+  summary is stored, never the raw text. The agent gets the upstream result unchanged. (The
+  hook's `scan_result_blob` still fails open, and with `pii_on_error = 'block'` and Presidio down
+  it stores the raw blob.)
 - **Tool-reported failures:** a result with `isError: true` is audited as `error` with
   `is_error = true` (a monitor-only key keeps its would_* status and sets `is_error`). The
   upstream is healthy, so the breaker still records a success.
