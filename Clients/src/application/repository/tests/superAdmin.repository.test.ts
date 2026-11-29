@@ -12,6 +12,7 @@ import {
   updateUser,
   removeOrgUser,
   getSuperAdminActivity,
+  createPasswordResetLink,
 } from "../superAdmin.repository";
 
 vi.mock("../../../infrastructure/api/networkServices", () => ({
@@ -574,6 +575,34 @@ describe("superAdmin.repository", () => {
         action: "user.update",
         actorUserId: 7,
       });
+    });
+  });
+
+  describe("createPasswordResetLink", () => {
+    it("posts to the user's reset-link endpoint", async () => {
+      const mockResponse = {
+        data: {
+          code: 201,
+          data: {
+            link: "https://vw/set-new-password?token=t",
+            expiresAt: "2026-12-06T10:00:00.000Z",
+            emailed: true,
+          },
+        },
+      };
+      vi.mocked(apiServices.post).mockResolvedValue(mockResponse as any);
+
+      const result = await createPasswordResetLink(9);
+
+      expect(apiServices.post).toHaveBeenCalledWith("/v1/super-admin/users/9/reset-link");
+      expect(result).toEqual(mockResponse);
+    });
+
+    it("should propagate 403 errors", async () => {
+      const mockError = { response: { status: 403, statusText: "Forbidden" } };
+      vi.mocked(apiServices.post).mockRejectedValue(mockError);
+
+      await expect(createPasswordResetLink(2)).rejects.toEqual(mockError);
     });
   });
 });

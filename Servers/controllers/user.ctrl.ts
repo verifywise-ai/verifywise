@@ -75,7 +75,7 @@ import {
   revokeRefreshTokenByHash,
   revokeTokenFamily,
 } from "../utils/refreshToken.utils";
-import { consumeOneTimeToken } from "../utils/oneTimeToken.utils";
+import { consumeOneTimeToken, revokeUnconsumedOneTimeTokens } from "../utils/oneTimeToken.utils";
 import { sendSlackNotification } from "../services/slack/slackNotificationService";
 import { SlackNotificationRoutingType } from "../domain.layer/enums/slack.enum";
 import { getRoleByIdQuery } from "../utils/role.utils";
@@ -1521,6 +1521,11 @@ async function resetPassword(req: Request, res: Response) {
           }),
         );
       }
+
+      // The link that was just used is consumed; cancel every other reset link
+      // still outstanding for this account (an earlier email, a super-admin
+      // link shared in chat), so none of them outlives the new password.
+      await revokeUnconsumedOneTimeTokens(_user.email, "password_reset", transaction);
 
       // Update by the canonical stored email, not the raw request email. The
       // lookup above (getUserByEmailQuery) is case-insensitive, but

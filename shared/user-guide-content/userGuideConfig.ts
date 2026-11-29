@@ -787,7 +787,7 @@ export const collections: Collection[] = [
         id: 'super-admin',
         title: 'Super admin panel',
         description: 'Manage all organizations and users across the entire VerifyWise installation (super admin only).',
-        keywords: ['super admin', 'organizations', 'users', 'invite', 'global', 'system admin', 'activity', 'audit'],
+        keywords: ['super admin', 'organizations', 'users', 'invite', 'reset password', 'global', 'system admin', 'activity', 'audit'],
       },
     ],
   },

@@ -37,7 +37,11 @@ import {
   ValidationException,
 } from "../domain.layer/exceptions/custom.exception";
 import { INVITATION_LIFETIME_MS } from "../utils/jwt.utils";
-import type { OrganizationRow } from "../utils/superAdmin.utils";
+import { isUserSuperAdmin, type OrganizationRow } from "../utils/superAdmin.utils";
+import {
+  issuePasswordResetLink,
+  SUPER_ADMIN_RESET_LINK_LIFETIME_MS,
+} from "../utils/passwordReset.utils";
 import {
   activityRoleName,
   recordSuperAdminActivity,
@@ -700,4 +704,56 @@ export async function removeUserById(
     await transaction.rollback();
     throw error;
   }
+}
+
+export interface PasswordResetLinkResult {
+  link: string;
+  expiresAt: Date;
+  /** The account's stored email and name, for the email the caller may send. */
+  email: string;
+  name: string;
+}
+
+/**
+ * Create a single-use password reset link for another user, valid for
+ * SUPER_ADMIN_RESET_LINK_LIFETIME_MS (seven days). It is the same token the
+ * self-service "Forgot password" email carries, only longer lived. It works
+ * once, a new link from here replaces earlier ones (a "Forgot password"
+ * request does not, so the public form cannot cancel this link), and a
+ * successful reset cancels any other link still outstanding.
+ *
+ * Refused for:
+ * - the caller's own account: they change it in Settings → Password, which
+ *   asks for the current one;
+ * - another super admin: a link would let one super admin take over a peer's
+ *   account and act under their name. A super admin who is locked out uses
+ *   "Forgot password" on the login page.
+ *
+ * Email delivery is left to the caller (see the module comment).
+ */
+export async function createPasswordResetLink(
+  targetUserId: number,
+  callerUserId: number,
+  t: (message: string) => string = identity,
+): Promise<PasswordResetLinkResult> {
+  if (targetUserId === callerUserId) {
+    throw new ValidationException(
+      t("You cannot create a reset link for your own account. Change your password in Settings."),
+    );
+  }
+  const user = await getUserByIdQuery(targetUserId);
+  if (!user) {
+    throw new NotFoundException(t("User not found"), "user", targetUserId);
+  }
+  if (await isUserSuperAdmin(targetUserId)) {
+    throw new ForbiddenException(t("You cannot create a reset link for another super admin"));
+  }
+
+  const { link, expiresAt } = await issuePasswordResetLink({
+    name: user.name,
+    email: user.email,
+    lifetimeMs: SUPER_ADMIN_RESET_LINK_LIFETIME_MS,
+    replaceEarlier: true,
+  });
+  return { link, expiresAt, email: user.email, name: user.name };
 }
