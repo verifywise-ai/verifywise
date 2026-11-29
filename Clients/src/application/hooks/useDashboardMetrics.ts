@@ -7,6 +7,7 @@ import {
 } from "../utils/vendorRiskRows";
 import type { ProgressStep } from "../../presentation/components/StepProgressDialog";
 import { storageService, type DashboardMetricsCache } from "../../infrastructure/storage";
+import { getSessionScope, isSameScope, type SessionScope } from "../utils/sessionScope";
 
 // Cache configuration — canonical namespaced key (migrated once from the old
 // "dashboard_metrics_cache" via the StorageService legacy-key mechanism).
@@ -49,16 +50,37 @@ const recentSeverity = (level: string): "high" | "medium" | "low" => {
   return "medium";
 };
 
-const getCache = (): MetricsCache => storageService.get("dashboardMetricsCache", {});
+/**
+ * The cache entries written in `scope`'s session. A blob written in another
+ * session (another user, or the same user in another organization), or in
+ * the unscoped format older builds wrote, is removed and never returned.
+ * Without a session nothing is read.
+ */
+const readCache = (scope: SessionScope | null): MetricsCache => {
+  const entries = storageService.getScoped("dashboardMetricsCache", scope);
+  return entries && typeof entries === "object" ? (entries as MetricsCache) : {};
+};
 
-const setCache = (cache: MetricsCache): void => {
-  storageService.set("dashboardMetricsCache", cache as DashboardMetricsCache);
+/**
+ * Persists `entries` stamped with `scope`. Skipped without a session, and when
+ * the session has moved on since `scope` was taken (a response that lands
+ * after another tab switched user or organization), so one session's data is
+ * never stored under another's scope.
+ */
+const writeCache = (scope: SessionScope | null, entries: MetricsCache): void => {
+  if (!scope || !isSameScope(scope, getSessionScope())) return;
+  storageService.setScoped(
+    "dashboardMetricsCache",
+    scope,
+    entries as DashboardMetricsCache["entries"],
+  );
 };
 
 const getCachedValue = <T>(
+  scope: SessionScope | null,
   key: keyof MetricsCache,
 ): { data: T | null; isFresh: boolean; isStale: boolean } => {
-  const cache = getCache();
+  const cache = readCache(scope);
   const entry = cache[key] as CacheEntry<T> | undefined;
 
   if (!entry) {
@@ -78,35 +100,35 @@ const getCachedValue = <T>(
 // buffering that is 18 full read-parse-stringify-write cycles of a growing object
 // on the main thread during first paint. While buffering, each write is O(1) in
 // memory and the whole cache is persisted once via flushCacheBuffer().
-let cacheBuffer: MetricsCache | null = null;
+let cacheBuffer: { scope: SessionScope | null; entries: MetricsCache } | null = null;
 
-const beginCacheBuffering = (): void => {
-  cacheBuffer = getCache();
+const beginCacheBuffering = (scope: SessionScope | null): void => {
+  cacheBuffer = { scope, entries: readCache(scope) };
 };
 
 const flushCacheBuffer = (): void => {
   if (cacheBuffer) {
-    setCache(cacheBuffer);
+    writeCache(cacheBuffer.scope, cacheBuffer.entries);
     cacheBuffer = null;
   }
 };
 
-const setCachedValue = <T>(key: keyof MetricsCache, data: T): void => {
-  if (cacheBuffer) {
-    cacheBuffer[key] = { data, timestamp: Date.now() };
+const setCachedValue = <T>(scope: SessionScope | null, key: keyof MetricsCache, data: T): void => {
+  if (cacheBuffer && isSameScope(cacheBuffer.scope, scope)) {
+    cacheBuffer.entries[key] = { data, timestamp: Date.now() };
     return;
   }
-  const cache = getCache();
+  const cache = readCache(scope);
   cache[key] = { data, timestamp: Date.now() };
-  setCache(cache);
+  writeCache(scope, cache);
 };
 
 /**
- * Check if any cached dashboard metrics exist in localStorage.
+ * Check if the current session has cached dashboard metrics in localStorage.
  * Used by IntegratedDashboard to decide whether to show the progress dialog.
  */
 export const hasDashboardCache = (): boolean => {
-  return Object.keys(getCache()).length > 0;
+  return Object.keys(readCache(getSessionScope())).length > 0;
 };
 
 // Types for the additional dashboard metrics
@@ -333,55 +355,65 @@ const PROGRESS_STEPS: ProgressStep[] = [
 
 // Main hook for dashboard metrics
 export const useDashboardMetrics = () => {
-  // Initialize state from cache for instant display
+  // The session this dashboard was opened in. The cache is read and written
+  // for it only; a forced logout or a switch of user or organization reloads
+  // the page, so it never changes for the life of the hook.
+  const [sessionScope] = useState(getSessionScope);
+  const scopeRef = useRef(sessionScope);
+
+  // Initialize state from this session's cache for instant display
   const [riskMetrics, setRiskMetrics] = useState<RiskMetrics | null>(
-    () => getCachedValue<RiskMetrics>("riskMetrics").data,
+    () => getCachedValue<RiskMetrics>(sessionScope, "riskMetrics").data,
   );
   const [evidenceMetrics, setEvidenceMetrics] = useState<EvidenceMetrics | null>(
-    () => getCachedValue<EvidenceMetrics>("evidenceMetrics").data,
+    () => getCachedValue<EvidenceMetrics>(sessionScope, "evidenceMetrics").data,
   );
   const [vendorRiskMetrics, setVendorRiskMetrics] = useState<VendorRiskMetrics | null>(
-    () => getCachedValue<VendorRiskMetrics>("vendorRiskMetrics").data,
+    () => getCachedValue<VendorRiskMetrics>(sessionScope, "vendorRiskMetrics").data,
   );
   const [vendorMetrics, setVendorMetrics] = useState<VendorMetrics | null>(
-    () => getCachedValue<VendorMetrics>("vendorMetrics").data,
+    () => getCachedValue<VendorMetrics>(sessionScope, "vendorMetrics").data,
   );
   const [policyMetrics, setPolicyMetrics] = useState<PolicyMetrics | null>(
-    () => getCachedValue<PolicyMetrics>("policyMetrics").data,
+    () => getCachedValue<PolicyMetrics>(sessionScope, "policyMetrics").data,
   );
   const [incidentMetrics, setIncidentMetrics] = useState<IncidentMetrics | null>(
-    () => getCachedValue<IncidentMetrics>("incidentMetrics").data,
+    () => getCachedValue<IncidentMetrics>(sessionScope, "incidentMetrics").data,
   );
   const [modelRiskMetrics, setModelRiskMetrics] = useState<ModelRiskMetrics | null>(
-    () => getCachedValue<ModelRiskMetrics>("modelRiskMetrics").data,
+    () => getCachedValue<ModelRiskMetrics>(sessionScope, "modelRiskMetrics").data,
   );
   const [trainingMetrics, setTrainingMetrics] = useState<TrainingMetrics | null>(
-    () => getCachedValue<TrainingMetrics>("trainingMetrics").data,
+    () => getCachedValue<TrainingMetrics>(sessionScope, "trainingMetrics").data,
   );
   const [policyStatusMetrics, setPolicyStatusMetrics] = useState<PolicyStatusMetrics | null>(
-    () => getCachedValue<PolicyStatusMetrics>("policyStatusMetrics").data,
+    () => getCachedValue<PolicyStatusMetrics>(sessionScope, "policyStatusMetrics").data,
   );
   const [incidentStatusMetrics, setIncidentStatusMetrics] = useState<IncidentStatusMetrics | null>(
-    () => getCachedValue<IncidentStatusMetrics>("incidentStatusMetrics").data,
+    () => getCachedValue<IncidentStatusMetrics>(sessionScope, "incidentStatusMetrics").data,
   );
   const [evidenceHubMetrics, setEvidenceHubMetrics] = useState<EvidenceHubMetrics | null>(
-    () => getCachedValue<EvidenceHubMetrics>("evidenceHubMetrics").data,
+    () => getCachedValue<EvidenceHubMetrics>(sessionScope, "evidenceHubMetrics").data,
   );
   const [modelLifecycleMetrics, setModelLifecycleMetrics] = useState<ModelLifecycleMetrics | null>(
-    () => getCachedValue<ModelLifecycleMetrics>("modelLifecycleMetrics").data,
+    () => getCachedValue<ModelLifecycleMetrics>(sessionScope, "modelLifecycleMetrics").data,
   );
   const [organizationalFrameworks, setOrganizationalFrameworks] = useState<
     OrganizationalFrameworkData[]
-  >(() => getCachedValue<OrganizationalFrameworkData[]>("organizationalFrameworks").data || []);
+  >(
+    () =>
+      getCachedValue<OrganizationalFrameworkData[]>(sessionScope, "organizationalFrameworks")
+        .data || [],
+  );
   const [taskMetrics, setTaskMetrics] = useState<TaskMetrics | null>(
-    () => getCachedValue<TaskMetrics>("taskMetrics").data,
+    () => getCachedValue<TaskMetrics>(sessionScope, "taskMetrics").data,
   );
   const [useCaseMetrics, setUseCaseMetrics] = useState<UseCaseMetrics | null>(
-    () => getCachedValue<UseCaseMetrics>("useCaseMetrics").data,
+    () => getCachedValue<UseCaseMetrics>(sessionScope, "useCaseMetrics").data,
   );
   const [governanceScoreMetrics, setGovernanceScoreMetrics] =
     useState<GovernanceScoreMetrics | null>(
-      () => getCachedValue<GovernanceScoreMetrics>("governanceScoreMetrics").data,
+      () => getCachedValue<GovernanceScoreMetrics>(sessionScope, "governanceScoreMetrics").data,
     );
   const [loading, setLoading] = useState(false);
   const [isRevalidating, setIsRevalidating] = useState(false);
@@ -429,7 +461,7 @@ export const useDashboardMetrics = () => {
       };
 
       setRiskMetrics(metrics);
-      setCachedValue("riskMetrics", metrics);
+      setCachedValue(scopeRef.current, "riskMetrics", metrics);
     } catch (err) {
       console.warn("Failed to fetch risk metrics:", err);
       if (!riskMetrics) {
@@ -465,7 +497,7 @@ export const useDashboardMetrics = () => {
       };
 
       setEvidenceMetrics(evidenceMetrics);
-      setCachedValue("evidenceMetrics", evidenceMetrics);
+      setCachedValue(scopeRef.current, "evidenceMetrics", evidenceMetrics);
     } catch {
       setEvidenceMetrics(null);
     }
@@ -484,7 +516,7 @@ export const useDashboardMetrics = () => {
       const vendorRiskMetrics = buildVendorRiskDashboardMetrics(risksArray);
 
       setVendorRiskMetrics(vendorRiskMetrics);
-      setCachedValue("vendorRiskMetrics", vendorRiskMetrics);
+      setCachedValue(scopeRef.current, "vendorRiskMetrics", vendorRiskMetrics);
     } catch {
       setVendorRiskMetrics(null);
     }
@@ -510,7 +542,7 @@ export const useDashboardMetrics = () => {
       };
 
       setVendorMetrics(vendorMetrics);
-      setCachedValue("vendorMetrics", vendorMetrics);
+      setCachedValue(scopeRef.current, "vendorMetrics", vendorMetrics);
     } catch {
       setVendorMetrics(null);
     }
@@ -543,7 +575,7 @@ export const useDashboardMetrics = () => {
       };
 
       setPolicyMetrics(metrics);
-      setCachedValue("policyMetrics", metrics);
+      setCachedValue(scopeRef.current, "policyMetrics", metrics);
 
       // Also calculate policy status distribution (avoids duplicate /policies call)
       const statusDistribution = {
@@ -584,7 +616,7 @@ export const useDashboardMetrics = () => {
         distribution: statusDistribution,
       };
       setPolicyStatusMetrics(statusMetrics);
-      setCachedValue("policyStatusMetrics", statusMetrics);
+      setCachedValue(scopeRef.current, "policyStatusMetrics", statusMetrics);
     } catch {
       if (!policyMetrics) setPolicyMetrics(null);
       if (!policyStatusMetrics) setPolicyStatusMetrics(null);
@@ -622,7 +654,7 @@ export const useDashboardMetrics = () => {
       };
 
       setIncidentMetrics(metrics);
-      setCachedValue("incidentMetrics", metrics);
+      setCachedValue(scopeRef.current, "incidentMetrics", metrics);
 
       // Also calculate incident status distribution (avoids duplicate API call)
       const statusDistribution = {
@@ -659,7 +691,7 @@ export const useDashboardMetrics = () => {
         distribution: statusDistribution,
       };
       setIncidentStatusMetrics(statusMetrics);
-      setCachedValue("incidentStatusMetrics", statusMetrics);
+      setCachedValue(scopeRef.current, "incidentStatusMetrics", statusMetrics);
     } catch {
       if (!incidentMetrics) setIncidentMetrics(null);
       if (!incidentStatusMetrics) setIncidentStatusMetrics(null);
@@ -709,7 +741,7 @@ export const useDashboardMetrics = () => {
       };
 
       setModelRiskMetrics(modelRiskMetrics);
-      setCachedValue("modelRiskMetrics", modelRiskMetrics);
+      setCachedValue(scopeRef.current, "modelRiskMetrics", modelRiskMetrics);
     } catch (err) {
       console.warn("Failed to fetch model risk metrics:", err);
       setModelRiskMetrics({
@@ -766,7 +798,7 @@ export const useDashboardMetrics = () => {
           })),
       };
       setTrainingMetrics(metrics);
-      setCachedValue("trainingMetrics", metrics);
+      setCachedValue(scopeRef.current, "trainingMetrics", metrics);
     } catch (err) {
       console.warn("Failed to fetch training metrics:", err);
       if (!trainingMetrics) setTrainingMetrics(null);
@@ -794,7 +826,7 @@ export const useDashboardMetrics = () => {
           })),
       };
       setTaskMetrics(metrics);
-      setCachedValue("taskMetrics", metrics);
+      setCachedValue(scopeRef.current, "taskMetrics", metrics);
     } catch (err) {
       console.warn("Failed to fetch task metrics:", err);
       if (!taskMetrics) setTaskMetrics(null);
@@ -841,7 +873,7 @@ export const useDashboardMetrics = () => {
           calculatedAt: data.calculatedAt,
         };
         setGovernanceScoreMetrics(metrics);
-        setCachedValue("governanceScoreMetrics", metrics);
+        setCachedValue(scopeRef.current, "governanceScoreMetrics", metrics);
       } else {
         // Fallback to default values if API doesn't return expected format
         setGovernanceScoreMetrics({
@@ -910,7 +942,7 @@ export const useDashboardMetrics = () => {
         coveragePercentage,
       };
       setEvidenceHubMetrics(ehMetrics);
-      setCachedValue("evidenceHubMetrics", ehMetrics);
+      setCachedValue(scopeRef.current, "evidenceHubMetrics", ehMetrics);
 
       // --- Model Lifecycle metrics ---
       const distribution = { pending: 0, approved: 0, restricted: 0, blocked: 0 };
@@ -936,7 +968,7 @@ export const useDashboardMetrics = () => {
         distribution,
       };
       setModelLifecycleMetrics(mlMetrics);
-      setCachedValue("modelLifecycleMetrics", mlMetrics);
+      setCachedValue(scopeRef.current, "modelLifecycleMetrics", mlMetrics);
     } catch (err) {
       console.warn("Failed to fetch model metrics:", err);
       if (!evidenceHubMetrics) setEvidenceHubMetrics(null);
@@ -974,13 +1006,13 @@ export const useDashboardMetrics = () => {
           })),
       };
       setUseCaseMetrics(ucMetrics);
-      setCachedValue("useCaseMetrics", ucMetrics);
+      setCachedValue(scopeRef.current, "useCaseMetrics", ucMetrics);
 
       // --- Organizational Frameworks ---
       const orgProject = projectsArray.find((p: any) => p.is_organizational === true);
       if (!orgProject || !orgProject.framework || orgProject.framework.length === 0) {
         setOrganizationalFrameworks([]);
-        setCachedValue("organizationalFrameworks", []);
+        setCachedValue(scopeRef.current, "organizationalFrameworks", []);
         return;
       }
 
@@ -1098,7 +1130,7 @@ export const useDashboardMetrics = () => {
       });
 
       setOrganizationalFrameworks(frameworksData);
-      setCachedValue("organizationalFrameworks", frameworksData);
+      setCachedValue(scopeRef.current, "organizationalFrameworks", frameworksData);
     } catch {
       console.warn("Failed to fetch project metrics");
       if (!useCaseMetrics) setUseCaseMetrics(null);
@@ -1108,7 +1140,7 @@ export const useDashboardMetrics = () => {
 
   // Check if we have fresh cached data (skip network if so)
   const shouldSkipFetch = useCallback(() => {
-    const cache = getCache();
+    const cache = readCache(scopeRef.current);
     const now = Date.now();
 
     // Check if any critical metric has fresh data
@@ -1139,7 +1171,7 @@ export const useDashboardMetrics = () => {
       }
 
       // Check if we have any cached data to show immediately
-      const hasAnyCache = getCache() && Object.keys(getCache()).length > 0;
+      const hasAnyCache = Object.keys(readCache(scopeRef.current)).length > 0;
 
       // If we have cached data, show it and revalidate in background
       if (hasAnyCache && !forceRefresh) {
@@ -1153,7 +1185,7 @@ export const useDashboardMetrics = () => {
 
       // Buffer cache writes so the ~18 metric persists collapse into one
       // localStorage serialization at the end instead of one per metric.
-      beginCacheBuffering();
+      beginCacheBuffering(scopeRef.current);
       try {
         // These metric groups are independent of one another, so they run as a
         // single parallel batch instead of five sequential stages. On first

@@ -1724,5 +1724,8 @@
   "Escalation days must be a whole number of 0 or more": "Les jours d'escalade doivent être un nombre entier supérieur ou égal à 0",
   "Notification hour must be a whole number from 0 to 23": "L'heure de notification doit être un nombre entier de 0 à 23",
   "Concern text must be text": "Le texte de la préoccupation doit être du texte",
-  "Concern text must be 2,000 characters or fewer": "Le texte de la préoccupation doit comporter 2 000 caractères au maximum"
+  "Concern text must be 2,000 characters or fewer": "Le texte de la préoccupation doit comporter 2 000 caractères au maximum",
+  "A valid PKCE code verifier is required": "Un vérificateur de code PKCE valide est requis",
+  "A valid sign-in nonce is required": "Un nonce de connexion valide est requis",
+  "The Microsoft sign-in response does not match this sign-in attempt": "La réponse de connexion Microsoft ne correspond pas à cette tentative de connexion"
 }

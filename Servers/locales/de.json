@@ -1724,5 +1724,8 @@
   "Escalation days must be a whole number of 0 or more": "Die Eskalationstage müssen eine ganze Zahl ab 0 sein",
   "Notification hour must be a whole number from 0 to 23": "Die Benachrichtigungsstunde muss eine ganze Zahl von 0 bis 23 sein",
   "Concern text must be text": "Der Bedenkentext muss Text sein",
-  "Concern text must be 2,000 characters or fewer": "Der Bedenkentext darf höchstens 2.000 Zeichen lang sein"
+  "Concern text must be 2,000 characters or fewer": "Der Bedenkentext darf höchstens 2.000 Zeichen lang sein",
+  "A valid PKCE code verifier is required": "Ein gültiger PKCE-Code-Verifier ist erforderlich",
+  "A valid sign-in nonce is required": "Eine gültige Anmelde-Nonce ist erforderlich",
+  "The Microsoft sign-in response does not match this sign-in attempt": "Die Microsoft-Anmeldeantwort passt nicht zu diesem Anmeldeversuch"
 }

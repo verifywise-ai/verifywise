@@ -125,12 +125,13 @@ jest.mock("../../utils/ssoConfig.utils", () => ({
     .fn()
     .mockResolvedValue({ client_id: "c", tenant_id: "t", client_secret: "s" }),
 }));
+// One redemption mock for every client the controller creates; the real
+// error classes stay, since the controller tells them apart.
+const mockAcquireTokenByCode = jest.fn<(request: Record<string, unknown>) => Promise<unknown>>();
 jest.mock("@azure/msal-node", () => ({
+  ...(jest.requireActual("@azure/msal-node") as object),
   ConfidentialClientApplication: jest.fn().mockImplementation(() => ({
-    acquireTokenByCode: jest.fn().mockResolvedValue({
-      accessToken: "graph-token",
-      idTokenClaims: { roles: ["Reviewer"] },
-    } as never),
+    acquireTokenByCode: (request: Record<string, unknown>) => mockAcquireTokenByCode(request),
   })),
 }));
 jest.mock("../../utils/organizationMember.utils", () => ({
@@ -284,6 +285,7 @@ import { revokeAllUserTokens, revokeTokenFamily } from "../../utils/refreshToken
 import { consumeOneTimeToken } from "../../utils/oneTimeToken.utils";
 import bcrypt from "bcrypt";
 import { sequelize } from "../../database/db";
+import logger, { logStructured } from "../../utils/logger/fileLogger";
 import {
   getPreferencesByUserQuery,
   createNewUserPreferencesQuery,
@@ -1380,8 +1382,18 @@ describe("user.ctrl", () => {
   });
 
   describe("loginUserWithMicrosoft", () => {
-    const ssoReq = () =>
-      createReq({ body: { code: "code", organizationId: 2, redirectUri: "http://localhost" } });
+    const VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    const NONCE = "n0nce-0f-th1s-s1gn-1n-attempt_abcdefghijklm";
+    const ssoBody = (overrides: Record<string, unknown> = {}) => ({
+      code: "code",
+      organizationId: 2,
+      redirectUri: "http://localhost",
+      codeVerifier: VERIFIER,
+      nonce: NONCE,
+      ...overrides,
+    });
+    const ssoReq = (overrides: Record<string, unknown> = {}) =>
+      createReq({ body: ssoBody(overrides) });
     const pending = (expiresInMs: number) => ({
       id: 41,
       role_id: 3,
@@ -1390,6 +1402,11 @@ describe("user.ctrl", () => {
     let fetchSpy: jest.SpiedFunction<typeof fetch>;
 
     beforeEach(() => {
+      mockAcquireTokenByCode.mockReset();
+      mockAcquireTokenByCode.mockResolvedValue({
+        accessToken: "graph-token",
+        idTokenClaims: { roles: ["Reviewer"], nonce: NONCE },
+      });
       fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue({
         ok: true,
         json: async () => ({ id: "ms-1", mail: "a@b.com" }),
@@ -1490,6 +1507,139 @@ describe("user.ctrl", () => {
       await loginUserWithMicrosoft(ssoReq(), res);
       expect(mockAddMember).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(202);
+    });
+
+    describe("binding the code to the sign-in attempt", () => {
+      const { ClientAuthError, ServerError } =
+        jest.requireActual<typeof import("@azure/msal-node")>("@azure/msal-node");
+      let transaction: { commit: jest.Mock; rollback: jest.Mock };
+
+      beforeEach(() => {
+        transaction = { commit: jest.fn(), rollback: jest.fn() };
+        (sequelize.transaction as jest.Mock).mockResolvedValueOnce(transaction as never);
+      });
+
+      it("redeems the code with the PKCE verifier and the nonce", async () => {
+        mockGetByEmail.mockResolvedValue(ssoUser());
+        mockOrganizations.mockResolvedValueOnce([GLOBEX]);
+        const res = createRes();
+        await loginUserWithMicrosoft(ssoReq(), res);
+        expect(mockAcquireTokenByCode).toHaveBeenCalledWith({
+          code: "code",
+          scopes: ["openid", "profile", "email", "User.Read"],
+          redirectUri: "http://localhost",
+          codeVerifier: VERIFIER,
+          nonce: NONCE,
+        });
+        expect(res.status).toHaveBeenCalledWith(202);
+      });
+
+      it.each([
+        ["missing", undefined],
+        ["not a string", 12345],
+        ["too short", "a".repeat(42)],
+        ["too long", "a".repeat(129)],
+        ["outside the PKCE alphabet", `${"a".repeat(42)}+`],
+      ])("returns 400 when the code verifier is %s", async (_label, codeVerifier) => {
+        const res = createRes();
+        await loginUserWithMicrosoft(ssoReq({ codeVerifier }), res);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({ data: "A valid PKCE code verifier is required" }),
+        );
+        expect(mockAcquireTokenByCode).not.toHaveBeenCalled();
+        expect(transaction.rollback).toHaveBeenCalled();
+      });
+
+      it.each([
+        ["missing", undefined],
+        ["not a string", { $ne: "" }],
+        ["empty", ""],
+        ["outside the allowed characters", "nonce with spaces in it!"],
+      ])("returns 400 when the nonce is %s", async (_label, nonce) => {
+        const res = createRes();
+        await loginUserWithMicrosoft(ssoReq({ nonce }), res);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({ data: "A valid sign-in nonce is required" }),
+        );
+        expect(mockAcquireTokenByCode).not.toHaveBeenCalled();
+      });
+
+      it("returns 401 when msal reports a nonce mismatch", async () => {
+        mockAcquireTokenByCode.mockRejectedValueOnce(new ClientAuthError("nonce_mismatch"));
+        const res = createRes();
+        await loginUserWithMicrosoft(ssoReq(), res);
+        expect(res.status).toHaveBeenCalledWith(401);
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: "The Microsoft sign-in response does not match this sign-in attempt",
+          }),
+        );
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(generateUserTokens).not.toHaveBeenCalled();
+        expect(transaction.rollback).toHaveBeenCalled();
+      });
+
+      it.each([
+        [
+          "another value",
+          { roles: ["Reviewer"], nonce: "someone-elses-nonce-value-0123456789abcdefg" },
+        ],
+        ["no nonce", { roles: ["Reviewer"] }],
+      ])("returns 401 when the id token carries %s", async (_label, idTokenClaims) => {
+        mockAcquireTokenByCode.mockResolvedValueOnce({ accessToken: "graph-token", idTokenClaims });
+        const res = createRes();
+        await loginUserWithMicrosoft(ssoReq(), res);
+        expect(res.status).toHaveBeenCalledWith(401);
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(generateUserTokens).not.toHaveBeenCalled();
+      });
+
+      it("returns 401 when Microsoft rejects the code (wrong verifier), logging the diagnosis only", async () => {
+        mockAcquireTokenByCode.mockRejectedValueOnce(
+          new ServerError(
+            "invalid_grant",
+            "corr-123",
+            "AADSTS501481: The Code_Verifier does not match the code_challenge.",
+            "bad_verifier",
+            "501481",
+            400,
+          ),
+        );
+        const res = createRes();
+        await loginUserWithMicrosoft(ssoReq(), res);
+        expect(res.status).toHaveBeenCalledWith(401);
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({ data: "Failed to acquire token from Microsoft" }),
+        );
+        expect(generateUserTokens).not.toHaveBeenCalled();
+
+        const structured = (logStructured as jest.Mock).mock.calls
+          .map(([, description]) => String(description))
+          .find((description) => description.includes("refused the authorization code"));
+        expect(structured).toBeDefined();
+        const logged = [
+          structured!,
+          JSON.stringify((logger.error as jest.Mock).mock.calls.map((call) => call.slice(1))),
+        ];
+        for (const text of logged) {
+          for (const expected of ["invalid_grant", "corr-123", "AADSTS501481", "bad_verifier"]) {
+            expect(text).toContain(expected);
+          }
+          // The request's own values never reach the log.
+          for (const forbidden of [VERIFIER, NONCE, '"code"', "graph-token", '"s"']) {
+            expect(text).not.toContain(forbidden);
+          }
+        }
+      });
+
+      it("still returns 500 for an unexpected redemption error", async () => {
+        mockAcquireTokenByCode.mockRejectedValueOnce(new Error("boom"));
+        const res = createRes();
+        await loginUserWithMicrosoft(ssoReq(), res);
+        expect(res.status).toHaveBeenCalledWith(500);
+      });
     });
   });
 
