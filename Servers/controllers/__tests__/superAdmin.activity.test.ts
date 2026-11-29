@@ -161,6 +161,36 @@ describe("superAdmin.ctrl records console-only actions", () => {
     expect(JSON.stringify(entry)).not.toMatch(/pa55|secret-token|Bearer/);
   });
 
+  it("update monitoring: the endpoint is logged without its query string or fragment", async () => {
+    (getMonitoringConfig as jest.Mock<any>).mockResolvedValue({
+      enabled: true,
+      otlp_endpoint: "https://otel.example.com/v1?token=old-secret#frag-secret",
+      deployment_name: "prod",
+      auth_header: null,
+    });
+    await updateMonitoring(
+      request({
+        body: {
+          enabled: true,
+          otlp_endpoint: "https://u:p@otel.example.com:4318/v1/metrics?api_key=new-secret#k=v",
+          deployment_name: "prod",
+        },
+      }),
+      createRes(),
+    );
+
+    const entry = record.mock.calls[0][1];
+    expect(entry.details).toEqual({
+      changes: {
+        otlp_endpoint: {
+          from: "https://otel.example.com/v1",
+          to: "https://otel.example.com:4318/v1/metrics",
+        },
+      },
+    });
+    expect(JSON.stringify(entry)).not.toMatch(/secret|api_key|frag|k=v|u:p/);
+  });
+
   it("update monitoring: a save that changed nothing records nothing", async () => {
     (getMonitoringConfig as jest.Mock<any>).mockResolvedValue({
       enabled: false,

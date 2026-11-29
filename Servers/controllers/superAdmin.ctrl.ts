@@ -75,8 +75,9 @@ function loadObservabilityPrivateKey(): string | null {
 }
 
 /**
- * The monitoring fields a save changed. The endpoint is kept without any
- * user:password part, and the push token (auth_header) is never compared.
+ * The monitoring fields a save changed. The endpoint is kept as scheme, host
+ * and path only: a user:password part, a query string (?api_key=...) or a
+ * fragment can carry a secret. The push token (auth_header) is never compared.
  */
 function monitoringChanges(
   before: Awaited<ReturnType<typeof getMonitoringConfig>>,
@@ -86,9 +87,7 @@ function monitoringChanges(
     if (!value) return value;
     try {
       const url = new URL(value);
-      url.username = "";
-      url.password = "";
-      return url.toString();
+      return `${url.protocol}//${url.host}${url.pathname}`;
     } catch {
       return null;
     }

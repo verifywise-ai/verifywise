@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { activitySentence, personName } from "../activitySentence";
+import {
+  ACTIVITY_ACTION_LABELS,
+  actionLabel,
+  activitySentence,
+  personName,
+} from "../activitySentence";
 import type { SuperAdminActivityEntry } from "../../../../../domain/types/SuperAdminActivity";
+import { de, es, fr } from "../../../../../i18n/modules/superAdmin";
 
 const entry = (overrides: Partial<SuperAdminActivityEntry>): SuperAdminActivityEntry => ({
   id: 1,
@@ -158,5 +164,98 @@ describe("activitySentence", () => {
     expect(personName("Jane Doe <jane@acme.com>")).toBe("Jane Doe");
     expect(personName("jane@acme.com")).toBe("jane@acme.com");
     expect(personName(null)).toBe("a user");
+  });
+});
+
+describe("activitySentence translations", () => {
+  const german = (key: string) => de[key] ?? key;
+
+  it("translates the template and fills in the names", () => {
+    expect(
+      activitySentence(
+        entry({
+          action: "user.update",
+          target: user,
+          details: { changes: { role: { from: "Editor", to: "Admin" } } },
+        }),
+        german,
+      ),
+    ).toBe("Bei Jane Doe geändert: Rolle in Acme von Editor zu Admin");
+    expect(
+      activitySentence(
+        entry({
+          action: "user.invite",
+          target: user,
+          details: { role: "Editor", email_sent: false },
+        }),
+        german,
+      ),
+    ).toBe("Jane Doe als Editor zu Acme eingeladen (E-Mail nicht gesendet)");
+    expect(actionLabel("user.delete", german)).toBe("Benutzer gelöscht");
+  });
+
+  it("has a de, fr and es entry for every template it can use", () => {
+    const used = new Set<string>();
+    const record = (key: string) => {
+      used.add(key);
+      return key;
+    };
+    const changes = (keys: string[]) =>
+      Object.fromEntries(keys.map((key) => [key, { from: "", to: "x" }]));
+    const cases: Partial<SuperAdminActivityEntry>[] = [
+      {},
+      { organization: { id: 4, name: null } },
+      { organization: null },
+      ...["invite", "direct"].flatMap((mode) =>
+        [true, false].flatMap((existing_account) =>
+          [undefined, "Admin"].map((role) => ({
+            action: "organization.create_with_user",
+            details: { mode, existing_account, role },
+          })),
+        ),
+      ),
+      { action: "organization.update", details: { changes: changes(["name", "logo"]) } },
+      { action: "organization.update", details: { changes: changes(["name"]) } },
+      { action: "organization.update", details: { changes: changes(["logo"]) } },
+      ...[0, 1, 2].map((users_removed) => ({
+        action: "organization.delete",
+        details: { users_removed },
+      })),
+      ...[undefined, "Editor"].flatMap((role) => [
+        { action: "user.invite", details: { role, email_sent: false } },
+        { action: "user.create", details: { role } },
+        { action: "user.create", details: { role, existing_account: true } },
+      ]),
+      {
+        action: "user.update",
+        details: { changes: changes(["name", "surname", "email", "role"]) },
+      },
+      { action: "user.update" },
+      { action: "user.remove_from_organization", details: { account_deleted: true } },
+      { action: "user.remove_from_organization" },
+      { action: "user.delete", target: { type: "user", id: 9, label: null } },
+      { action: "monitoring.update", details: { changes: { enabled: { to: true } } } },
+      { action: "monitoring.update", details: { changes: { enabled: { to: false } } } },
+      {
+        action: "monitoring.update",
+        details: { changes: changes(["enabled", "otlp_endpoint", "deployment_name"]) },
+      },
+      { action: "monitoring.update" },
+      { action: "monitoring.token_generate" },
+      {
+        action: "monitoring.token_generate",
+        target: { type: "monitoring", id: null, label: null },
+      },
+      { action: "super_admin.grant" },
+      { action: "super_admin.revoke" },
+    ];
+    cases.forEach((overrides) => activitySentence(entry(overrides), record));
+    Object.keys(ACTIVITY_ACTION_LABELS).forEach((action) => actionLabel(action, record));
+
+    expect(used.size).toBeGreaterThan(50);
+    for (const [lang, dictionary] of Object.entries({ de, fr, es })) {
+      const missing = [...used].filter((key) => !(key in dictionary));
+      expect(missing, lang).toEqual([]);
+    }
   });
 });

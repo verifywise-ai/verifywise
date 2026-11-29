@@ -45,6 +45,12 @@ jest.mock("../superAdminActivity.service", () => {
   return {
     ...actual,
     recordSuperAdminActivity: jest.fn(async () => undefined),
+    // What the actor's row in users says before the action (it may delete it).
+    snapshotActivityActor: jest.fn(async (a: object) => ({
+      ...a,
+      email: "root@acme.com",
+      name: "Root User",
+    })),
     activityRoleName: jest.fn(async (id: number) =>
       id === 1 ? "Admin" : id === 3 ? "Editor" : null,
     ),
@@ -60,8 +66,12 @@ import {
   updateOrganization,
   updateUserDetails,
 } from "../superAdmin.service";
-import { recordSuperAdminActivity } from "../superAdminActivity.service";
-import { getUserByEmailQuery } from "../../utils/user.utils";
+import { recordSuperAdminActivity, snapshotActivityActor } from "../superAdminActivity.service";
+import {
+  deleteUserAccountQuery,
+  getUserByEmailQuery,
+  removeUserFromOrganizationQuery,
+} from "../../utils/user.utils";
 import { getUserOrganizationsQuery } from "../../utils/organizationMember.utils";
 
 const record = recordSuperAdminActivity as jest.MockedFunction<typeof recordSuperAdminActivity>;
@@ -254,6 +264,37 @@ describe("superAdmin.service records each super admin action", () => {
     });
   });
 
+  describe("keeps the actor's name and email when the action deletes the actor's own account", () => {
+    const snapshot = snapshotActivityActor as jest.MockedFunction<typeof snapshotActivityActor>;
+    const self = { userId: 9, channel: "console" as const };
+    const withSnapshot = { ...self, email: "root@acme.com", name: "Root User" };
+    const order = (fn: unknown) => (fn as jest.Mock).mock.invocationCallOrder[0];
+
+    it("delete user: read before the account is deleted", async () => {
+      await removeUserById(9, undefined, self);
+      expect(snapshot).toHaveBeenCalledWith(self, transaction);
+      expect(order(snapshot)).toBeLessThan(order(deleteUserAccountQuery));
+      expect(record.mock.calls[0][0]).toEqual(withSnapshot);
+    });
+
+    it("remove user from organization: read before the removal", async () => {
+      await removeUserFromOrganization(2, 9, undefined, self);
+      expect(order(snapshot)).toBeLessThan(order(removeUserFromOrganizationQuery));
+      expect(record.mock.calls[0][0]).toEqual(withSnapshot);
+    });
+
+    it("delete organization: read before the members and the organization go", async () => {
+      query.mockImplementation(async (sql: string) => {
+        if (sql.includes("SELECT name FROM organizations")) return [{ name: "Acme" }];
+        if (sql.includes("FROM organization_members")) return [{ id: 9 }];
+        return [];
+      });
+      await deleteOrganization(2, self);
+      expect(order(snapshot)).toBeLessThan(order(removeUserFromOrganizationQuery));
+      expect(record.mock.calls[0][0]).toEqual(withSnapshot);
+    });
+  });
+
   it("records nothing without an actor: an organization Admin's MCP tools call the same services", async () => {
     await updateUserDetails(9, { roleId: 1, organizationId: 2 });
     await removeUserFromOrganization(2, 9);
@@ -268,6 +309,7 @@ describe("superAdmin.service records each super admin action", () => {
       roleId: 3,
     });
     expect(record).not.toHaveBeenCalled();
+    expect(snapshotActivityActor).not.toHaveBeenCalled();
   });
 
   it("records nothing when the action fails", async () => {

@@ -4,6 +4,7 @@ jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
 
 import { sequelize } from "../../database/db";
 import {
+  getActivityActorSnapshotQuery,
   insertSuperAdminActivityQuery,
   listSuperAdminActivityActorsQuery,
   listSuperAdminActivityQuery,
@@ -65,6 +66,44 @@ describe("superAdminActivity.utils", () => {
     expect(sqlOf(0)).toContain("SELECT o.name FROM organizations o WHERE o.id = :organizationId");
     expect(optionsOf(0).transaction).toBe(transaction);
     expect(optionsOf(0).replacements.details).toBe('{"a":1}');
+    expect(optionsOf(0).replacements).toMatchObject({ actorEmail: null, actorName: null });
+  });
+
+  it("prefers the actor snapshot passed in and cuts the name and email to 255", async () => {
+    await insertSuperAdminActivityQuery({
+      actorUserId: 7,
+      actorEmail: "root@acme.com",
+      actorName: "Root User",
+      action: "user.delete",
+      targetType: "user",
+      targetId: 7,
+      targetLabel: null,
+      organizationId: null,
+      organizationName: null,
+      details: {},
+      channel: "mcp",
+    });
+    expect(sqlOf(0)).toContain("LEFT(COALESCE(CAST(:actorEmail AS VARCHAR), u.email), 255)");
+    expect(sqlOf(0)).toContain(
+      "LEFT(COALESCE(CAST(:actorName AS VARCHAR), NULLIF(TRIM(CONCAT(u.name, ' ', u.surname)), '')), 255)",
+    );
+    expect(optionsOf(0).replacements).toMatchObject({
+      actorEmail: "root@acme.com",
+      actorName: "Root User",
+    });
+  });
+
+  it("reads the actor snapshot from users in the given transaction", async () => {
+    query.mockResolvedValueOnce([{ email: "root@acme.com", name: "Root User" }] as never);
+    const transaction: any = { id: "t" };
+    expect(await getActivityActorSnapshotQuery(7, transaction)).toEqual({
+      email: "root@acme.com",
+      name: "Root User",
+    });
+    expect(sqlOf(0)).toContain("FROM users u WHERE u.id = :userId");
+    expect(optionsOf(0)).toMatchObject({ replacements: { userId: 7 }, transaction });
+    query.mockResolvedValueOnce([] as never);
+    expect(await getActivityActorSnapshotQuery(8)).toBeNull();
   });
 
   it("lists each actor once", async () => {

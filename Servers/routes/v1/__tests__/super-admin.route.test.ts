@@ -125,9 +125,17 @@ describe("GET /api/v1/super-admin/activity", () => {
     expect(res.body.data).toMatchObject({ page: 3, pageSize: 10, total: 41 });
   });
 
+  it("accepts the last allowed page", async () => {
+    const res = await request(app).get(`${BASE}?page=10000&pageSize=100`).set(superAdmin);
+    expect(res.status).toBe(200);
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ limit: 100, offset: 999_900 }));
+  });
+
   it.each([
     ["page=0", "Invalid page"],
     ["page=abc", "Invalid page"],
+    ["page=1e20", "Invalid page"],
+    ["page=10001", "Invalid page"],
     ["pageSize=0", "Page size must be between 1 and 100"],
     ["pageSize=101", "Page size must be between 1 and 100"],
     ["actorUserId=-1", "Invalid user id"],

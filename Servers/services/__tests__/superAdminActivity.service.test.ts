@@ -11,6 +11,10 @@ jest.mock("../../database/db", () => ({
 }));
 jest.mock("../../utils/superAdminActivity.utils", () => ({
   insertSuperAdminActivityQuery: jest.fn(async () => undefined),
+  getActivityActorSnapshotQuery: jest.fn(async () => ({
+    email: "root@acme.com",
+    name: "Root User",
+  })),
 }));
 jest.mock("../../utils/logger/fileLogger", () => ({
   logStructured: jest.fn(),
@@ -25,9 +29,13 @@ import {
   activityRoleName,
   recordSuperAdminActivity,
   sanitizeActivityDetails,
+  snapshotActivityActor,
   userLabel,
 } from "../superAdminActivity.service";
-import { insertSuperAdminActivityQuery } from "../../utils/superAdminActivity.utils";
+import {
+  getActivityActorSnapshotQuery,
+  insertSuperAdminActivityQuery,
+} from "../../utils/superAdminActivity.utils";
 import { logStructured, logStructuredError } from "../../utils/logger/fileLogger";
 import { getRoleNameById } from "../../utils/roleMap";
 import { sequelize } from "../../database/db";
@@ -54,6 +62,8 @@ describe("recordSuperAdminActivity", () => {
     expect(insert).toHaveBeenCalledTimes(1);
     expect(insert.mock.calls[0][0]).toEqual({
       actorUserId: 7,
+      actorEmail: null,
+      actorName: null,
       action: "organization.delete",
       targetType: "organization",
       targetId: 3,
@@ -159,6 +169,16 @@ describe("recordSuperAdminActivity", () => {
     expect(JSON.stringify(written)).not.toMatch(/hunter2|Bearer|password/);
   });
 
+  it("writes the actor's email and name when the actor carries them, cut to 255", async () => {
+    await recordSuperAdminActivity(
+      { ...actor, email: "root@acme.com", name: "R".repeat(400) },
+      { action: "user.delete", target: { type: "user", id: 7 } },
+    );
+    const row = insert.mock.calls[0][0];
+    expect(row.actorEmail).toBe("root@acme.com");
+    expect(row.actorName).toHaveLength(255);
+  });
+
   it("cuts labels to the column widths rather than losing the entry", async () => {
     await recordSuperAdminActivity(actor, {
       action: "organization.create",
@@ -171,6 +191,29 @@ describe("recordSuperAdminActivity", () => {
   });
 });
 
+describe("snapshotActivityActor", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("reads the actor's email and name in a savepoint of the caller's transaction", async () => {
+    const transaction: any = { id: "t" };
+    expect(await snapshotActivityActor(actor, transaction)).toEqual({
+      ...actor,
+      email: "root@acme.com",
+      name: "Root User",
+    });
+    expect(sequelize.transaction).toHaveBeenCalledWith({ transaction }, expect.any(Function));
+    expect(getActivityActorSnapshotQuery).toHaveBeenCalledWith(7, savepoint);
+  });
+
+  it("returns the actor as is when the user is missing or the read fails", async () => {
+    (getActivityActorSnapshotQuery as jest.Mock<any>).mockResolvedValueOnce(null);
+    expect(await snapshotActivityActor(actor)).toEqual(actor);
+    (getActivityActorSnapshotQuery as jest.Mock<any>).mockRejectedValueOnce(new Error("db down"));
+    expect(await snapshotActivityActor(actor)).toEqual(actor);
+    expect(logStructuredError).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("helpers", () => {
   it("sanitizeActivityDetails keeps plain values", () => {
     expect(sanitizeActivityDetails({ a: 1, b: "x", c: null, d: [1, 2] })).toEqual({
@@ -179,6 +222,27 @@ describe("helpers", () => {
       c: null,
       d: [1, 2],
     });
+  });
+
+  it("sanitizeActivityDetails drops secret words, not words that only contain them", () => {
+    expect(
+      sanitizeActivityDetails({
+        author: "Jane",
+        hashtag: "#ai",
+        passenger_count: 2,
+        authorization: "Bearer x",
+        Authorization: "Bearer y",
+        authToken: "a",
+        access_token: "b",
+        client_secret: "c",
+        "x-api-key": "d",
+        API_KEY: "e",
+        password: "f",
+        privateKey: "g",
+        session_cookie: "h",
+        credentials: "i",
+      }),
+    ).toEqual({ author: "Jane", hashtag: "#ai", passenger_count: 2 });
   });
 
   it("userLabel joins the name and the email", () => {

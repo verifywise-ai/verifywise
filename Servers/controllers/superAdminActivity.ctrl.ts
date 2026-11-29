@@ -9,6 +9,8 @@ import {
 
 export const DEFAULT_PAGE_SIZE = 25;
 export const MAX_PAGE_SIZE = 100;
+/** The last page that can be asked for: keeps the offset a small number (at most 999,900). */
+export const MAX_PAGE = 10_000;
 
 /** An action key: lowercase words joined by "." and "_" (see SUPER_ADMIN_ACTIONS). */
 const ACTION_KEY = /^[a-z][a-z_]*(\.[a-z_]+)*$/;
@@ -44,7 +46,7 @@ function toEntry(row: ActivityRow) {
  * GET /api/v1/super-admin/activity
  *
  * Super admin actions, newest first. Query: action (an action key), actorUserId,
- * page (from 1, default 1), pageSize (1 to 100, default 25). The response also
+ * page (1 to 10,000, default 1), pageSize (1 to 100, default 25). The response also
  * lists everyone who has an entry, for the actor filter.
  */
 export async function listSuperAdminActivity(req: Request, res: Response) {
@@ -53,7 +55,7 @@ export async function listSuperAdminActivity(req: Request, res: Response) {
   const actorUserId = positiveInt(req.query.actorUserId, undefined);
   const action = single(req.query.action)?.trim() || undefined;
 
-  if (page === null || page === undefined) {
+  if (page === null || page === undefined || page > MAX_PAGE) {
     return res.status(400).json(STATUS_CODE[400](req.t!("Invalid page")));
   }
   if (pageSize === null || pageSize === undefined || pageSize > MAX_PAGE_SIZE) {

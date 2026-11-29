@@ -14,6 +14,9 @@ export type ActivityChannel = "console" | "mcp" | "api_token";
 
 export interface InsertActivityRow {
   actorUserId: number | null;
+  /** The actor's email and name read earlier; when null, copied from users at insert time. */
+  actorEmail?: string | null;
+  actorName?: string | null;
   action: string;
   targetType: string;
   targetId: number | null;
@@ -25,9 +28,14 @@ export interface InsertActivityRow {
   channel: ActivityChannel;
 }
 
+/** The actor's name as the log stores it: "name surname", or null when both are empty. */
+const ACTOR_NAME_SQL = "NULLIF(TRIM(CONCAT(u.name, ' ', u.surname)), '')";
+
 /**
- * Insert one row. The actor's email and name are copied from users in the same
- * statement, so the row keeps them after the account is deleted.
+ * Insert one row. The actor's email and name are the ones passed in or, when
+ * absent, copied from users in the same statement, so the row keeps them after
+ * the account is deleted. Both are cut to the column width (255): a long name
+ * must not lose the entry.
  */
 export async function insertSuperAdminActivityQuery(
   row: InsertActivityRow,
@@ -38,7 +46,9 @@ export async function insertSuperAdminActivityQuery(
        actor_user_id, actor_email, actor_name, action, target_type, target_id,
        target_label, target_organization_id, target_organization_name, details, channel
      )
-     SELECT :actorUserId, u.email, NULLIF(TRIM(CONCAT(u.name, ' ', u.surname)), ''),
+     SELECT :actorUserId,
+            LEFT(COALESCE(CAST(:actorEmail AS VARCHAR), u.email), 255),
+            LEFT(COALESCE(CAST(:actorName AS VARCHAR), ${ACTOR_NAME_SQL}), 255),
             :action, :targetType, :targetId, :targetLabel, :organizationId,
             COALESCE(CAST(:organizationName AS VARCHAR),
                      (SELECT o.name FROM organizations o WHERE o.id = :organizationId)),
@@ -48,6 +58,8 @@ export async function insertSuperAdminActivityQuery(
     {
       replacements: {
         actorUserId: row.actorUserId,
+        actorEmail: row.actorEmail ?? null,
+        actorName: row.actorName ?? null,
         action: row.action,
         targetType: row.targetType,
         targetId: row.targetId,
@@ -60,6 +72,25 @@ export async function insertSuperAdminActivityQuery(
       ...(transaction ? { transaction } : {}),
     },
   );
+}
+
+/**
+ * The actor's email and name as they are now, for a caller about to delete
+ * the actor's own account (or organization) in the same transaction.
+ */
+export async function getActivityActorSnapshotQuery(
+  userId: number,
+  transaction?: Transaction,
+): Promise<{ email: string | null; name: string | null } | null> {
+  const [row] = await sequelize.query<{ email: string | null; name: string | null }>(
+    `SELECT u.email, ${ACTOR_NAME_SQL} AS name FROM users u WHERE u.id = :userId`,
+    {
+      replacements: { userId },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  );
+  return row ?? null;
 }
 
 export interface ActivityRow {

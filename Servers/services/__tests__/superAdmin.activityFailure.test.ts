@@ -23,6 +23,7 @@ jest.mock("../../utils/superAdminActivity.utils", () => ({
   insertSuperAdminActivityQuery: jest.fn(async () => {
     throw new Error('relation "super_admin_activity" does not exist');
   }),
+  getActivityActorSnapshotQuery: jest.fn(async () => ({ email: "r@x", name: "Root" })),
 }));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,

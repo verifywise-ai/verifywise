@@ -29,6 +29,7 @@ import { sequelize } from "../database/db";
 import { getRoleNameById } from "../utils/roleMap";
 import { logStructured, logStructuredError } from "../utils/logger/fileLogger";
 import {
+  getActivityActorSnapshotQuery,
   insertSuperAdminActivityQuery,
   type ActivityChannel,
 } from "../utils/superAdminActivity.utils";
@@ -57,6 +58,13 @@ export type SuperAdminAction = (typeof SUPER_ADMIN_ACTIONS)[number];
 export interface ActivityActor {
   userId: number;
   channel: ActivityChannel;
+  /**
+   * The actor's email and name, read before an action that can delete the
+   * actor's own account (snapshotActivityActor). When absent, they are copied
+   * from users when the row is written.
+   */
+  email?: string | null;
+  name?: string | null;
 }
 
 export interface ActivityEntry {
@@ -73,7 +81,21 @@ export interface ActivityEntry {
   details?: Record<string, unknown>;
 }
 
-const SECRET_KEY = /pass(word)?|token|secret|auth|hash|api[_-]?key|credential|cookie/i;
+/**
+ * A secret-looking word in a key, matched as a whole word so "author" or
+ * "hashtag" are kept: keys are split into words first (see isSecretKey).
+ */
+const SECRET_WORD =
+  /(^|_)(pass(word|wd|phrase)?|tokens?|secrets?|auth(orization)?|bearer|hash|api_?keys?|private_?keys?|credentials?|cookies?)(_|$)/;
+
+/** "authHeader", "x-api-key" and "password_hash" become auth_header, x_api_key, password_hash. */
+function isSecretKey(key: string): boolean {
+  const words = key
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_");
+  return SECRET_WORD.test(words);
+}
 
 /**
  * Drop every key that looks like a secret, at any depth. A belt over the
@@ -85,7 +107,7 @@ export function sanitizeActivityDetails(value: unknown): unknown {
   if (value && typeof value === "object" && !(value instanceof Date)) {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
-        .filter(([key, v]) => !SECRET_KEY.test(key) && v !== undefined)
+        .filter(([key, v]) => !isSecretKey(key) && v !== undefined)
         .map(([key, v]) => [key, sanitizeActivityDetails(v)]),
     );
   }
@@ -124,6 +146,35 @@ export function activityActorFromRequest(req: Request): ActivityActor {
   };
 }
 
+/**
+ * The actor with their current email and name. Call it before an action that
+ * can delete the actor's own account in the same transaction (deleting their
+ * organization or themselves): the row is written after the delete, when the
+ * account can no longer be read. Read in a savepoint and never throws: on a
+ * failure the actor is returned as is and the row falls back to users.
+ */
+export async function snapshotActivityActor(
+  actor: ActivityActor,
+  transaction?: Transaction,
+): Promise<ActivityActor> {
+  try {
+    const snapshot = transaction
+      ? await sequelize.transaction({ transaction }, (savepoint) =>
+          getActivityActorSnapshotQuery(actor.userId, savepoint),
+        )
+      : await getActivityActorSnapshotQuery(actor.userId);
+    return snapshot ? { ...actor, email: snapshot.email, name: snapshot.name } : actor;
+  } catch (error) {
+    logStructuredError(
+      `Failed to read the super admin activity actor user:${actor.userId}`,
+      error,
+      "snapshotActivityActor",
+      "superAdminActivity.service.ts",
+    );
+    return actor;
+  }
+}
+
 function logLine(actor: ActivityActor, entry: ActivityEntry): void {
   // Ids only: names and emails stay in the table, out of the shipped log.
   const target = `${entry.target.type}${entry.target.id != null ? `:${entry.target.id}` : ""}`;
@@ -146,6 +197,8 @@ export async function recordSuperAdminActivity(
 ): Promise<void> {
   const row = {
     actorUserId: actor.userId ?? null,
+    actorEmail: actor.email?.slice(0, 255) ?? null,
+    actorName: actor.name?.slice(0, 255) ?? null,
     action: entry.action,
     targetType: entry.target.type,
     targetId: entry.target.id ?? null,

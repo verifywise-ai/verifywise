@@ -19,11 +19,17 @@ import StandardTablePagination from "../../../components/Table/StandardTablePagi
 import singleTheme from "../../../themes/v1SingleTheme";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { useSuperAdminActivity } from "../../../../application/hooks/useSuperAdminActivity";
+import useTranslation from "../../../../application/hooks/useTranslation";
 import {
   getPaginationRowCount,
   setPaginationRowCount,
 } from "../../../../application/utils/paginationStorage";
-import { ACTIVITY_ACTION_LABELS, CHANNEL_LABELS, activitySentence } from "./activitySentence";
+import {
+  ACTIVITY_ACTION_LABELS,
+  CHANNEL_LABELS,
+  actionLabel,
+  activitySentence,
+} from "./activitySentence";
 
 const TABLE_KEY = "super-admin-activity";
 const DEFAULT_ROWS = 25;
@@ -31,12 +37,8 @@ const ROWS_PER_PAGE_OPTIONS = [10, 25, 50, 100];
 const ALL = "all";
 const COLUMNS = ["Time", "Actor", "Action", "Organization"];
 
-const ACTION_OPTIONS = [
-  { _id: ALL, name: "All actions" },
-  ...Object.entries(ACTIVITY_ACTION_LABELS).map(([key, label]) => ({ _id: key, name: label })),
-];
-
 const SuperAdminActivity = () => {
+  const { t } = useTranslation();
   const formatDate = useFormattedDate();
   // Every filter or page size change goes back to the first page, and the log
   // only grows, so the page never ends up past the last one.
@@ -58,16 +60,27 @@ const SuperAdminActivity = () => {
   const total = data?.total ?? 0;
   const filtered = action !== ALL || actor !== ALL;
 
+  const actionOptions = useMemo(
+    () => [
+      { _id: ALL, name: t("All actions") },
+      ...Object.keys(ACTIVITY_ACTION_LABELS).map((key) => ({
+        _id: key,
+        name: actionLabel(key, t),
+      })),
+    ],
+    [t],
+  );
+
   const actorOptions = useMemo(
     () => [
-      { _id: ALL, name: "All super admins" },
+      { _id: ALL, name: t("All super admins") },
       ...(data?.actors ?? []).map((a) => ({
         _id: String(a.userId),
         name: a.name || a.email || `User ${a.userId}`,
         noTranslate: true,
       })),
     ],
-    [data?.actors],
+    [data?.actors, t],
   );
 
   const tableStyles = singleTheme.tableStyles.primary;
@@ -79,21 +92,23 @@ const SuperAdminActivity = () => {
       return (
         <Box sx={{ py: 8, textAlign: "center" }}>
           <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-            Loading activity...
+            {t("Loading activity...")}
           </Typography>
         </Box>
       );
     }
     if (isError) {
-      return <EmptyState message="Activity could not be loaded." icon={History} showBorder />;
+      return <EmptyState message={t("Activity could not be loaded.")} icon={History} showBorder />;
     }
     if (entries.length === 0) {
       return (
         <EmptyState
           message={
             filtered
-              ? "No activity matches these filters."
-              : "No super admin activity yet. Changes to organizations, users and settings appear here."
+              ? t("No activity matches these filters.")
+              : t(
+                  "No super admin activity yet. Changes to organizations, users and settings appear here.",
+                )
           }
           icon={History}
           showBorder
@@ -107,7 +122,7 @@ const SuperAdminActivity = () => {
             <TableRow sx={tableStyles.header.row}>
               {COLUMNS.map((label) => (
                 <TableCell key={label} sx={tableStyles.header.cell}>
-                  {label}
+                  {t(label)}
                 </TableCell>
               ))}
             </TableRow>
@@ -120,17 +135,19 @@ const SuperAdminActivity = () => {
                 </TableCell>
                 <TableCell sx={tableStyles.body.cell}>
                   <Typography sx={{ fontSize: 13, fontWeight: 500 }} translate="no">
-                    {entry.actor.name || entry.actor.email || "Unknown user"}
+                    {entry.actor.name || entry.actor.email || t("Unknown user")}
                   </Typography>
                   <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
                     {entry.actor.name && entry.actor.email ? (
                       <span translate="no">{entry.actor.email} · </span>
                     ) : null}
-                    {CHANNEL_LABELS[entry.channel] ?? entry.channel}
+                    {CHANNEL_LABELS[entry.channel]
+                      ? t(CHANNEL_LABELS[entry.channel])
+                      : entry.channel}
                   </Typography>
                 </TableCell>
                 <TableCell sx={tableStyles.body.cell}>
-                  <Typography sx={{ fontSize: 13 }}>{activitySentence(entry)}</Typography>
+                  <Typography sx={{ fontSize: 13 }}>{activitySentence(entry, t)}</Typography>
                 </TableCell>
                 <TableCell sx={tableStyles.body.cell}>
                   <Typography sx={{ fontSize: 13 }} translate="no">
@@ -164,15 +181,17 @@ const SuperAdminActivity = () => {
 
   return (
     <PageHeaderExtended
-      title="Activity"
-      description="Actions super admins took across the deployment, from the console, over MCP or with an API token. Newest first."
+      title={t("Activity")}
+      description={t(
+        "Actions super admins took across the deployment, from the console, over MCP or with an API token. Newest first.",
+      )}
     >
       <Stack direction="row" alignItems="center" gap="8px" flexWrap="wrap">
         <Select
           id="activity-filter-action"
-          ariaLabel="Filter by action"
+          ariaLabel={t("Filter by action")}
           value={action}
-          items={ACTION_OPTIONS}
+          items={actionOptions}
           onChange={(e: SelectChangeEvent<string | number>) => {
             setAction(String(e.target.value));
             setPage(0);
@@ -183,7 +202,7 @@ const SuperAdminActivity = () => {
         />
         <Select
           id="activity-filter-actor"
-          ariaLabel="Filter by super admin"
+          ariaLabel={t("Filter by super admin")}
           value={actor}
           items={actorOptions}
           onChange={(e: SelectChangeEvent<string | number>) => {

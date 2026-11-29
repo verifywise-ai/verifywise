@@ -11577,7 +11577,7 @@ export const superAdminEndpoints: Endpoint[] = [
     parameters: [
       { name: 'action', in: 'query', type: 'string', required: false, description: "Only this action, for example user.update or organization.delete." },
       { name: 'actorUserId', in: 'query', type: 'integer', required: false, description: "Only actions by this user." },
-      { name: 'page', in: 'query', type: 'integer', required: false, description: "Page number, from 1." },
+      { name: 'page', in: 'query', type: 'integer', required: false, description: "Page number, 1 to 10000." },
       { name: 'pageSize', in: 'query', type: 'integer', required: false, description: "Entries per page, 1 to 100." },
     ],
     responses: [

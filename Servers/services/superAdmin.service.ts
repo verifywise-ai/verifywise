@@ -41,6 +41,7 @@ import type { OrganizationRow } from "../utils/superAdmin.utils";
 import {
   activityRoleName,
   recordSuperAdminActivity,
+  snapshotActivityActor,
   userLabel,
   type ActivityActor,
 } from "./superAdminActivity.service";
@@ -193,7 +194,9 @@ export async function deleteOrganization(
 ): Promise<{ usersRemoved: number }> {
   const transaction = await sequelize.transaction();
   try {
-    // Read before the delete: the log keeps the name the organization had.
+    // Read before the delete: the log keeps the name the organization had, and
+    // the actor's own account may go with it.
+    const actor = activity && (await snapshotActivityActor(activity, transaction));
     const [organization] = activity
       ? await sequelize.query<{ name: string }>(
           `SELECT name FROM organizations WHERE id = :organizationId`,
@@ -217,9 +220,9 @@ export async function deleteOrganization(
       transaction,
     });
 
-    if (activity && organization) {
+    if (actor && organization) {
       await recordSuperAdminActivity(
-        activity,
+        actor,
         {
           action: "organization.delete",
           target: { type: "organization", id: organizationId, label: organization.name },
@@ -612,8 +615,9 @@ export async function removeUserFromOrganization(
 ): Promise<{ removed: true; userId: number; accountDeleted: boolean }> {
   const transaction = await sequelize.transaction();
   try {
-    // Read before the removal, which can delete the account.
+    // Read before the removal, which can delete the account (the actor's own too).
     const user = activity ? await getUserByIdQuery(userId, transaction) : null;
+    const actor = activity && (await snapshotActivityActor(activity, transaction));
     if (await isLastAdminQuery(organizationId, userId, transaction)) {
       throw new ConflictException(t("The organization must keep at least one Admin"));
     }
@@ -625,9 +629,9 @@ export async function removeUserFromOrganization(
     if (!removed) {
       throw new NotFoundException(t("User is not a member of this organization"), "user", userId);
     }
-    if (activity) {
+    if (actor) {
       await recordSuperAdminActivity(
-        activity,
+        actor,
         {
           action: "user.remove_from_organization",
           target: { type: "user", id: userId, label: user ? userLabel(user) : null },
@@ -676,10 +680,12 @@ export async function removeUserById(
       }
     }
 
+    // Read before the delete: the actor may be deleting their own account.
+    const actor = activity && (await snapshotActivityActor(activity, transaction));
     await deleteUserAccountQuery(userId, transaction);
-    if (activity) {
+    if (actor) {
       await recordSuperAdminActivity(
-        activity,
+        actor,
         {
           action: "user.delete",
           target: { type: "user", id: userId, label: userLabel(user) },
