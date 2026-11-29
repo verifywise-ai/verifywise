@@ -102,6 +102,7 @@ const tierResponses = require("../../utils/intakeTierSuggestion.utils");
 const projects = require("../../utils/project.utils");
 const history = require("../../utils/useCaseChangeHistory.utils");
 const fileLogger = require("../../utils/logger/fileLogger").default;
+const trustCentre = require("../../utils/aiTrustCentre.utils");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 /** Same format as the controller's private createSignedToken. */
@@ -774,6 +775,56 @@ describe("public form with a resubmission token", () => {
     expect(data.previousRiskAnswers).toBeUndefined();
     expect(data.euAiActRiskStep).toBeNull();
   });
+});
+
+describe("public form logo", () => {
+  const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+  const load = async (route: "byId" | "bySlug") => {
+    intake.getTenantByPublicId.mockResolvedValue({ orgId: 5 });
+    intake.getTenantHashBySlug.mockResolvedValue({ id: 5 });
+    intake.getFormByPublicIdQuery.mockResolvedValue(FORM);
+    intake.getActivePublicFormQuery.mockResolvedValue(FORM);
+    const r = res();
+    if (route === "byId") {
+      await ctrl.getPublicFormByPublicId(req({ params: { publicId: "abc" }, query: {} }) as any, r);
+    } else {
+      await ctrl.getPublicForm(
+        req({ params: { tenantSlug: "t", formSlug: "f" }, query: {} }) as any,
+        r,
+      );
+    }
+    expect(r.status).toHaveBeenCalledWith(200);
+    return r.json.mock.calls[0][0].data.organizationLogo;
+  };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each(["byId", "bySlug"] as const)("%s: inlines the uploaded image", async (route) => {
+    trustCentre.getCompanyLogoQuery.mockResolvedValue({ content: PNG, type: "image/png" });
+    expect(await load(route)).toBe(`data:image/png;base64,${PNG.toString("base64")}`);
+  });
+
+  it.each(["byId", "bySlug"] as const)(
+    "%s: takes the type from the bytes, not the stored type",
+    async (route) => {
+      const svg = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>");
+      trustCentre.getCompanyLogoQuery.mockResolvedValue({ content: svg, type: "text/html" });
+      expect(await load(route)).toBe(`data:image/svg+xml;base64,${svg.toString("base64")}`);
+    },
+  );
+
+  it.each(["byId", "bySlug"] as const)(
+    "%s: gives no logo for a file that is not an image, or none uploaded",
+    async (route) => {
+      trustCentre.getCompanyLogoQuery.mockResolvedValue({
+        content: Buffer.from("<html></html>"),
+        type: "image/png",
+      });
+      expect(await load(route)).toBeNull();
+      trustCentre.getCompanyLogoQuery.mockResolvedValue(null);
+      expect(await load(route)).toBeNull();
+    },
+  );
 });
 
 describe("updating a form's EU AI Act step", () => {

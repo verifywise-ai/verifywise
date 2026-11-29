@@ -46,6 +46,8 @@ import EditUserModal, { EditableMembership } from "../../../components/SuperAdmi
 import RowActionsMenu from "../../../components/SuperAdmin/RowActionsMenu";
 import InviteLinkModal from "../../../components/Modals/InviteLinkModal";
 import { showAlert } from "../../../../infrastructure/api/customAxios";
+import ResetPasswordLinkModal from "../../../components/SuperAdmin/ResetPasswordLinkModal";
+import { useAuth } from "../../../../application/hooks/useAuth";
 
 /** A link to show after inviting or resending, with why it is shown. */
 interface ShownInviteLink {
@@ -95,6 +97,9 @@ const Users = () => {
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState("");
   const [resendingId, setResendingId] = useState<number | null>(null);
+  // Reset password modal
+  const [resetTarget, setResetTarget] = useState<OrgUser | null>(null);
+  const { userId: currentUserId } = useAuth();
 
   const fetchUsers = useCallback(async () => {
     if (!orgId) return;
@@ -423,6 +428,10 @@ const Users = () => {
                                 organization_name: organizationLabel,
                               }),
                           },
+                          // Your own password is changed in Settings → Password.
+                          ...(user.id !== currentUserId
+                            ? [{ label: "Reset password", onClick: () => setResetTarget(user) }]
+                            : []),
                           {
                             label: "Remove",
                             onClick: () => {
@@ -591,6 +600,8 @@ const Users = () => {
           )}
         </Stack>
       </StandardModal>
+
+      <ResetPasswordLinkModal target={resetTarget} onClose={() => setResetTarget(null)} />
 
       {/* Remove User Modal */}
       <StandardModal

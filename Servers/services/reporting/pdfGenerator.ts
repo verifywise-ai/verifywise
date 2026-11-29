@@ -20,6 +20,7 @@ import { generateComplianceProgressChart } from "./chartUtils";
 import { buildE23FormalView } from "./e23/formalView";
 import { buildE23FixItView, type E23FixItView } from "./e23/fixItView";
 import { E23_NOTICE_LABELS } from "./e23/e23Text";
+import { blockExternalRequests } from "../../utils/pdf/blockExternalRequests";
 
 // Browser instance singleton for reuse
 let browserInstance: Browser | null = null;
@@ -156,6 +157,7 @@ async function printPdf(html: string, footerTemplate?: string): Promise<Buffer> 
   try {
     const browser = await getBrowser();
     page = await browser.newPage();
+    await blockExternalRequests(page);
     await page.setContent(html, { waitUntil: "networkidle" });
     // Wait for any charts to render (if using client-side rendering)
     await page.waitForTimeout(500);
@@ -294,6 +296,7 @@ export async function generatePDFWithOptions(
 
     const browser = await getBrowser();
     page = await browser.newPage();
+    await blockExternalRequests(page);
 
     await page.setContent(html, {
       waitUntil: "networkidle",
@@ -351,6 +354,7 @@ export async function screenshotChart(html: string, selector: string): Promise<B
   try {
     const browser = await getBrowser();
     page = await browser.newPage();
+    await blockExternalRequests(page);
 
     await page.setContent(html, {
       waitUntil: "networkidle",

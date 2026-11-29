@@ -1,6 +1,7 @@
 import express from "express";
 const router = express.Router();
 import authenticateJWT from "../middleware/auth.middleware";
+import authorize from "../middleware/accessControl.middleware";
 import {
   assignModelTier,
   createFinding,
@@ -67,10 +68,13 @@ router.put("/models/:modelId/roles", authenticateJWT, setModelRoles);
 
 // --- Ingestion tokens (admin) ---
 // Create returns the plaintext token ONCE; list never returns hashes/plaintext.
-router.get("/ingestion-tokens", authenticateJWT, getIngestionTokens);
-router.post("/ingestion-tokens", authenticateJWT, createIngestionToken);
-router.post("/ingestion-tokens/:id/rotate", authenticateJWT, rotateIngestionToken);
-router.post("/ingestion-tokens/:id/revoke", authenticateJWT, revokeIngestionToken);
+// A token pushes monitoring data from outside, so managing them is an
+// organization setting (organization.admin).
+const tokenAdmin = authorize("organization.admin");
+router.get("/ingestion-tokens", authenticateJWT, tokenAdmin, getIngestionTokens);
+router.post("/ingestion-tokens", authenticateJWT, tokenAdmin, createIngestionToken);
+router.post("/ingestion-tokens/:id/rotate", authenticateJWT, tokenAdmin, rotateIngestionToken);
+router.post("/ingestion-tokens/:id/revoke", authenticateJWT, tokenAdmin, revokeIngestionToken);
 
 // --- Thresholds (config — deletable, unlike findings) ---
 router.get("/thresholds", authenticateJWT, getThresholds);

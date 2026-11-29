@@ -11,6 +11,7 @@ import { OrganizationModel } from "../domain.layer/models/organization/organizat
 import { getMonitoringConfig, upsertMonitoringConfig } from "../utils/monitoringConfig.utils";
 import {
   createOrganizationWithUser,
+  createPasswordResetLink,
   createUserInOrganization,
   deleteOrganization,
   removeUserById,
@@ -38,8 +39,10 @@ import {
   revokeSuperAdmin as revokeSuperAdminUtil,
 } from "../utils/superAdmin.utils";
 
-import { translateError } from "../utils/i18n.utils";
+import { translate, translateError } from "../utils/i18n.utils";
 import { getUserOrganizationsQuery } from "../utils/organizationMember.utils";
+import { getUserLanguage } from "../utils/userPreference.utils";
+import { sendPasswordResetEmail } from "../utils/passwordReset.utils";
 
 /**
  * Strip the auth_header secret before returning config to the browser.
@@ -567,6 +570,62 @@ export async function removeUser(req: Request, res: Response) {
     }
     if (error instanceof ForbiddenException) {
       return res.status(403).json(STATUS_CODE[403](error.message));
+    }
+    return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
+  }
+}
+
+/**
+ * Create a single-use password reset link for a user, valid for seven days,
+ * and email it to them when mail is set up. A failed send does not fail the
+ * request: the link comes back with `emailed: false`, for the super admin to
+ * pass on themselves (many self-hosted installs have no mail provider).
+ */
+export async function createUserResetLink(req: Request, res: Response) {
+  const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const userId = Number(rawId);
+  if (!/^\d+$/.test(rawId ?? "") || !Number.isSafeInteger(userId) || userId <= 0) {
+    return res.status(400).json(STATUS_CODE[400]({ message: req.t!("Invalid user ID") }));
+  }
+
+  try {
+    const { link, expiresAt, email, name } = await createPasswordResetLink(
+      userId,
+      req.userId!,
+      req.t!,
+    );
+
+    let emailed = false;
+    try {
+      // The subject in the recipient's saved language, as other emails do.
+      const lang = await getUserLanguage(userId);
+      const info = (await sendPasswordResetEmail({
+        to: email,
+        name,
+        email,
+        link,
+        subject: translate(lang, "Password reset request"),
+        issuedBy: "administrator",
+        lang,
+      })) as { error?: unknown } | undefined;
+      emailed = !info?.error;
+    } catch {
+      // No mail provider, or it refused: the link is still valid.
+      emailed = false;
+    }
+
+    return res
+      .status(201)
+      .json(STATUS_CODE[201]({ link, expiresAt: expiresAt.toISOString(), emailed }));
+  } catch (error) {
+    if (error instanceof ValidationException) {
+      return res.status(400).json(STATUS_CODE[400]({ message: error.message }));
+    }
+    if (error instanceof ForbiddenException) {
+      return res.status(403).json(STATUS_CODE[403](error.message));
+    }
+    if (error instanceof NotFoundException) {
+      return res.status(404).json(STATUS_CODE[404](error.message));
     }
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }

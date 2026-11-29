@@ -41,6 +41,8 @@ import RowActionsMenu from "../../../components/SuperAdmin/RowActionsMenu";
 import InviteLinkModal from "../../../components/Modals/InviteLinkModal";
 import { showAlert } from "../../../../infrastructure/api/customAxios";
 import { palette, radiusPx } from "../../../themes/palette";
+import ResetPasswordLinkModal from "../../../components/SuperAdmin/ResetPasswordLinkModal";
+import { useAuth } from "../../../../application/hooks/useAuth";
 
 /** Removes the user from this row's organization only. */
 const RemoveUserModal = ({
@@ -320,8 +322,10 @@ const AllUsers = () => {
   const [removeTarget, setRemoveTarget] = useState<GlobalUser | null>(null);
   const [editTarget, setEditTarget] = useState<GlobalUser | null>(null);
   const [deleteAccountTarget, setDeleteAccountTarget] = useState<GlobalUser | null>(null);
+  const [resetTarget, setResetTarget] = useState<GlobalUser | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [unsentInvite, setUnsentInvite] = useState<{ email: string; link: string } | null>(null);
+  const { userId: currentUserId } = useAuth();
 
   const fetchUsers = useCallback(async () => {
     try {
@@ -606,6 +610,10 @@ const AllUsers = () => {
                         label={`Actions for ${user.name} ${user.surname || ""}`.trim()}
                         actions={[
                           { label: "Edit", onClick: () => setEditTarget(user) },
+                          // Your own password is changed in Settings → Password.
+                          ...(user.id !== currentUserId
+                            ? [{ label: "Reset password", onClick: () => setResetTarget(user) }]
+                            : []),
                           {
                             label: "Remove from organization",
                             onClick: () => setRemoveTarget(user),
@@ -632,6 +640,7 @@ const AllUsers = () => {
         onClose={() => setRemoveTarget(null)}
         onRemoved={fetchUsers}
       />
+      <ResetPasswordLinkModal target={resetTarget} onClose={() => setResetTarget(null)} />
       <EditUserModal
         target={editTarget}
         onClose={() => setEditTarget(null)}

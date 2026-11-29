@@ -70,15 +70,28 @@ vi.mock("../../../../../application/hooks/useAITrustCentreOverviewQuery", () => 
   }),
 }));
 
+let mockCanEdit = true;
+vi.mock("../../../../../application/hooks/useCan", () => ({
+  useCan: () => mockCanEdit,
+}));
+
 import AITrustCenterOverview from "../index";
 
 describe("AITrustCenterOverview", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCanEdit = true;
     mockQueryLoading = false;
     mockQueryError = null;
     mockQueryData = mockFormData;
     mockMutateAsync.mockResolvedValue({});
+  });
+
+  it("locks the fields and hides Save without organization.admin", () => {
+    mockCanEdit = false;
+    renderWithProviders(<AITrustCenterOverview />);
+    expect(screen.queryByText("Save")).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue("Purpose of our trust center")).toBeDisabled();
   });
 
   it("renders loading skeleton while data is loading", () => {

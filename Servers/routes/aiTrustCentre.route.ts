@@ -24,6 +24,7 @@ import {
 } from "../controllers/aiTrustCentre.ctrl";
 
 import authenticateJWT from "../middleware/auth.middleware";
+import authorize from "../middleware/accessControl.middleware";
 import { validateId } from "../domain.layer/validations/id.valid";
 import {
   validateAITrustHashParam,
@@ -34,6 +35,10 @@ import {
   validateUpdateAITrustResource,
   validateUpdateAITrustSubprocessor,
 } from "../middleware/validators/aiTrustCentre.validator";
+
+// The trust centre is the organization's public page: changing it is an
+// organization setting.
+const ORG_ADMIN = authorize("organization.admin");
 
 router.get("/overview", authenticateJWT, getAITrustCentreOverview);
 router.get("/resources", authenticateJWT, getAITrustCentreResources);
@@ -50,6 +55,7 @@ router.get(
 router.post(
   "/resources",
   authenticateJWT,
+  ORG_ADMIN,
   upload.single("file"),
   handleUploadError,
   validateCreateAITrustResource,
@@ -58,15 +64,30 @@ router.post(
 router.post(
   "/subprocessors",
   authenticateJWT,
+  ORG_ADMIN,
   validateCreateAITrustSubprocessor,
   createAITrustSubprocessor,
 );
-router.post("/logo", authenticateJWT, upload.single("logo"), handleUploadError, uploadCompanyLogo);
+router.post(
+  "/logo",
+  authenticateJWT,
+  ORG_ADMIN,
+  upload.single("logo"),
+  handleUploadError,
+  uploadCompanyLogo,
+);
 
-router.put("/overview", authenticateJWT, validateUpdateAITrustOverview, updateAITrustOverview);
+router.put(
+  "/overview",
+  authenticateJWT,
+  ORG_ADMIN,
+  validateUpdateAITrustOverview,
+  updateAITrustOverview,
+);
 router.put(
   "/resources/:id",
   authenticateJWT,
+  ORG_ADMIN,
   upload.single("file"),
   handleUploadError,
   validateUpdateAITrustResource,
@@ -75,12 +96,25 @@ router.put(
 router.put(
   "/subprocessors/:id",
   authenticateJWT,
+  ORG_ADMIN,
   validateUpdateAITrustSubprocessor,
   updateAITrustSubprocessor,
 );
 
-router.delete("/logo", authenticateJWT, deleteCompanyLogo);
-router.delete("/resources/:id", authenticateJWT, validateId("id"), deleteAITrustResource);
-router.delete("/subprocessors/:id", authenticateJWT, validateId("id"), deleteAITrustSubprocessor);
+router.delete("/logo", authenticateJWT, ORG_ADMIN, deleteCompanyLogo);
+router.delete(
+  "/resources/:id",
+  authenticateJWT,
+  ORG_ADMIN,
+  validateId("id"),
+  deleteAITrustResource,
+);
+router.delete(
+  "/subprocessors/:id",
+  authenticateJWT,
+  ORG_ADMIN,
+  validateId("id"),
+  deleteAITrustSubprocessor,
+);
 
 export default router;

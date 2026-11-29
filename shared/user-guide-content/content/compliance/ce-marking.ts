@@ -160,7 +160,7 @@ export const ceMarkingContent: ArticleContent = {
       ],
       rows: [
         { action: 'View CE marking', roles: 'Admins, and the owner and members of the use case. Assignees of a task linked to the use case and approvers of its approval workflow can view it too.' },
-        { action: 'Change anything on the CE marking tab (classification, steps, declaration, registration, links)', roles: 'Admins, and the owner and members of the use case, whatever their role' },
+        { action: 'Change anything on the CE marking tab (classification, steps, declaration, registration, links)', roles: 'Admins, and Editors who own the use case or are members of it. A custom role needs the use case edit permission and the same access to the use case.' },
       ],
     },
     {
