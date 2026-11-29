@@ -502,8 +502,9 @@ export interface PasswordResetLinkResult {
  * Create a single-use password reset link for another user, valid for
  * SUPER_ADMIN_RESET_LINK_LIFETIME_MS (seven days). It is the same token the
  * self-service "Forgot password" email carries, only longer lived. It works
- * once, a new link (from here or from "Forgot password") replaces earlier
- * ones, and a successful reset cancels any other link still outstanding.
+ * once, a new link from here replaces earlier ones (a "Forgot password"
+ * request does not, so the public form cannot cancel this link), and a
+ * successful reset cancels any other link still outstanding.
  *
  * Refused for:
  * - the caller's own account: they change it in Settings → Password, which
@@ -536,6 +537,7 @@ export async function createPasswordResetLink(
     name: user.name,
     email: user.email,
     lifetimeMs: SUPER_ADMIN_RESET_LINK_LIFETIME_MS,
+    replaceEarlier: true,
   });
   return { link, expiresAt, email: user.email, name: user.name };
 }

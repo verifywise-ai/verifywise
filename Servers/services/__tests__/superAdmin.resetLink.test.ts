@@ -63,6 +63,7 @@ describe("superAdmin.service createPasswordResetLink", () => {
       name: "Ada",
       email: "ada@example.com",
       lifetimeMs: 7 * 24 * 3600 * 1000,
+      replaceEarlier: true,
     });
     expect(result).toEqual({
       link: "https://vw/set-new-password?token=t",

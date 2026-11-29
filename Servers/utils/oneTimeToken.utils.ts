@@ -53,20 +53,26 @@ export async function revokeUnconsumedOneTimeTokens(
 /**
  * Persists a newly issued one-time token (stores only the hash).
  *
- * A new token replaces earlier ones: in the same transaction as the INSERT,
- * every unconsumed token for the same email and purpose is marked consumed,
- * so only the newest link works. An older link that was shared somewhere
- * (a 7-day super-admin link pasted in chat, say) stops working as soon as a
- * new one is issued.
+ * With `replaceEarlier`, every unconsumed token for the same email and
+ * purpose is marked consumed in the same transaction as the INSERT, so only
+ * the newest link works. Only callers that are authenticated as someone
+ * entitled to replace links set it (the super-admin "Reset password"
+ * action): if the public "Forgot password" form did, anyone who knows an
+ * address could keep cancelling the link an administrator made for that
+ * person. Every outstanding link is cancelled on a successful reset anyway
+ * (resetPassword in user.ctrl).
  */
 export async function storeOneTimeToken(params: {
   token: string;
   email: string;
   purpose: OneTimeTokenPurpose;
   expiresAt: Date;
+  replaceEarlier?: boolean;
 }): Promise<void> {
   await sequelize.transaction(async (transaction) => {
-    await revokeUnconsumedOneTimeTokens(params.email, params.purpose, transaction);
+    if (params.replaceEarlier) {
+      await revokeUnconsumedOneTimeTokens(params.email, params.purpose, transaction);
+    }
     await sequelize.query(
       `INSERT INTO one_time_tokens (token_hash, email, purpose, expires_at)
        VALUES (:tokenHash, :email, :purpose, :expiresAt)`,

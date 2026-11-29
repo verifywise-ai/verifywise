@@ -8,9 +8,11 @@
  * it once (resetPassword.middleware checks the signature and the `expire`
  * claim, the controller consumes the stored hash). Only the lifetime differs.
  *
- * A new link replaces earlier ones for the same email (storeOneTimeToken
- * cancels them in the same transaction), and a successful reset cancels any
- * other link still outstanding (resetPassword in user.ctrl).
+ * A super-admin link replaces earlier ones for the same email
+ * (storeOneTimeToken cancels them in the same transaction); a self-service
+ * request does not, so the public form cannot be used to cancel a link an
+ * administrator made. A successful reset cancels every other link still
+ * outstanding (resetPassword in user.ctrl).
  */
 
 import fs from "fs/promises";
@@ -28,7 +30,8 @@ export const SUPER_ADMIN_RESET_LINK_LIFETIME_MS = 7 * 24 * 3600 * 1000;
 /**
  * Signs a single-use reset token for `email`, stores its hash with the same
  * expiry, and returns the frontend link (`/set-new-password?token=...`).
- * Every earlier unconsumed reset link for `email` stops working.
+ * With `replaceEarlier`, every earlier unconsumed reset link for `email`
+ * stops working (see storeOneTimeToken for who may set it).
  * Throws if the token cannot be signed (for example JWT_SECRET is unset), so
  * no unusable link is ever handed out.
  */
@@ -36,6 +39,7 @@ export async function issuePasswordResetLink(params: {
   name: string;
   email: string;
   lifetimeMs: number;
+  replaceEarlier?: boolean;
 }): Promise<{ link: string; expiresAt: Date }> {
   // One instant for the token's expire claim and the stored expires_at.
   const expiresAt = new Date(Date.now() + params.lifetimeMs);
@@ -49,6 +53,7 @@ export async function issuePasswordResetLink(params: {
     email: params.email,
     purpose: "password_reset",
     expiresAt,
+    replaceEarlier: params.replaceEarlier === true,
   });
 
   const link = `${frontendBaseUrl()}/set-new-password?${new URLSearchParams({ token }).toString()}`;

@@ -65,7 +65,7 @@ describe("revokeUnconsumedOneTimeTokens", () => {
 });
 
 describe("storeOneTimeToken", () => {
-  it("cancels earlier unconsumed tokens, then inserts the new hash, in one transaction", async () => {
+  it("with replaceEarlier, cancels earlier unconsumed tokens, then inserts the new hash, in one transaction", async () => {
     const expiresAt = new Date("2030-01-01T00:00:00Z");
 
     await storeOneTimeToken({
@@ -73,6 +73,7 @@ describe("storeOneTimeToken", () => {
       email: "ada@example.com",
       purpose: "password_reset",
       expiresAt,
+      replaceEarlier: true,
     });
 
     expect(mockTransaction).toHaveBeenCalledTimes(1);
@@ -96,6 +97,18 @@ describe("storeOneTimeToken", () => {
     expect(insert.replacements.tokenHash).not.toBe("raw-token");
   });
 
+  it("leaves earlier tokens alone without replaceEarlier (the public Forgot password form)", async () => {
+    await storeOneTimeToken({
+      token: "raw-token",
+      email: "ada@example.com",
+      purpose: "password_reset",
+      expiresAt: new Date("2030-01-01T00:00:00Z"),
+    });
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(sqlOf(0)).toContain("insert into one_time_tokens");
+  });
+
   it("does not insert when cancelling the earlier tokens fails", async () => {
     mockQuery.mockRejectedValueOnce(new Error("db down"));
 
@@ -105,6 +118,7 @@ describe("storeOneTimeToken", () => {
         email: "ada@example.com",
         purpose: "password_reset",
         expiresAt: new Date(),
+        replaceEarlier: true,
       }),
     ).rejects.toThrow("db down");
     expect(mockQuery).toHaveBeenCalledTimes(1);

@@ -60,6 +60,7 @@ describe("passwordReset.utils", () => {
       email: "ada@example.com",
       purpose: "password_reset",
       expiresAt,
+      replaceEarlier: false,
     });
   });
 
