@@ -31,7 +31,15 @@ from config import settings
 from crud.mcp_approvals import create_approval_request, get_active_request
 from services.mcp_audit_service import log_tool_call, update_tool_result
 from services.mcp_approval_match import check_require_approval
-from services.mcp_guardrail_service import blocking_rule, scan_tool_input, scan_result_blob
+from services.guardrail_service import GuardrailScanError
+from services.mcp_guardrail_service import (
+    PII_UNAVAILABLE_DETAIL,
+    CallMasking,
+    blocking_rule,
+    load_input_rules,
+    mask_result_text,
+    scan_tool_input,
+)
 from services.mcp_monitor import (
     SOURCE_APPROVAL_RULE,
     SOURCE_GUARDRAIL,
@@ -194,6 +202,9 @@ def _require_optional_strings(**fields) -> None:
             raise HTTPException(status_code=400, detail=f"{name} must be a string")
 
 
+# Outcome event detail when the tool result could not be masked and so was not stored.
+RESULT_NOT_STORED_DETAIL = "Result not stored: it could not be masked"
+
 @router.post("/v1/mcp/hook")
 async def mcp_hook(request: Request):
     """Adjudicate a native tool call. Never forwards or executes it."""
@@ -215,6 +226,10 @@ async def mcp_hook(request: Request):
 
     start_time = time.time()
     received_at = datetime.now(timezone.utc).isoformat()
+    # The hook never forwards the call, but the audit row and an approval
+    # request store the arguments: masked, as on the MCP proxy (null when they
+    # cannot be fully masked).
+    masking = CallMasking(org_id, tool_name, arguments, agent_key["id"], load_input_rules)
 
     async def _audit(
         status: str,
@@ -235,7 +250,7 @@ async def mcp_hook(request: Request):
             agent_key_id=agent_key["id"],
             server_id=None,
             tool_name=tool_name,
-            arguments=arguments,
+            arguments=await masking.stored_arguments(),
             result_status=status,
             result_summary=summary,
             is_error=is_error,
@@ -248,7 +263,7 @@ async def mcp_hook(request: Request):
         )
 
     if is_monitor(agent_key):
-        return await _monitor_hook(agent_key, org_id, tool_name, arguments, _audit)
+        return await _monitor_hook(agent_key, org_id, tool_name, arguments, _audit, masking)
 
     # ── Policy: tool lists (opted-in keys only), guardrail (block / mask ->
     #    deny), then require_approval ──────────────────────────────────────────
@@ -290,6 +305,20 @@ async def mcp_hook(request: Request):
             if active:  # an existing pending request — reuse it, don't re-notify
                 approval = active
             else:
+                # The approver sees the stored (masked) arguments. When they
+                # cannot be fully masked no request is created and the call is
+                # denied, as on the MCP proxy.
+                mask_outcome = await masking.outcome()
+                if mask_outcome.status != "ok":
+                    reason = mask_outcome.refusal_reason(for_review=True)
+                    await _audit(
+                        "blocked",
+                        f"Hook deny: {mask_outcome.audit_reason(for_review=True)}",
+                        "deny",
+                        matched_rule_id=mask_outcome.rule_id,
+                        matched_rule_name=await masking.rule_name(mask_outcome.rule_id),
+                    )
+                    return JSONResponse(content={"decision": "deny", "reason": reason})
                 expires_at = datetime.now(timezone.utc) + timedelta(
                     seconds=settings.mcp_approval_expiry_seconds
                 )
@@ -297,7 +326,7 @@ async def mcp_hook(request: Request):
                     "agent_key_id": agent_key["id"],
                     "tool_id": None,
                     "tool_name": tool_name,
-                    "arguments": arguments,
+                    "arguments": mask_outcome.arguments,
                     "arguments_hash": args_hash,
                     "expires_at": expires_at,
                 })
@@ -344,17 +373,32 @@ async def mcp_hook(request: Request):
     return JSONResponse(content={"decision": "allow"})
 
 
-async def _monitor_hook(agent_key: dict, org_id: int, tool_name: str, arguments: dict, _audit):
+async def _monitor_hook(
+    agent_key: dict, org_id: int, tool_name: str, arguments: dict, _audit, masking: CallMasking
+):
     """Monitor-only key: evaluate every policy, never deny or pause the call.
 
     The key's tool lists (when it opted in with apply_tool_lists_to_hook), the
     guardrail scan and the require_approval match all run (in enforce mode the
-    first hit returns before the later checks). No approval request is
-    created, reused or notified. The rate limit is still enforced: it protects
-    the gateway rather than expressing policy.
+    first hit returns before the later checks). A mask match is recorded
+    through the scan, and arguments that cannot be masked for review are
+    recorded as would_block when a require_approval rule matches, the one
+    case where an enforce key's call is denied for that. No approval request
+    is created, reused or notified. The rate limit is still enforced:
+    it protects the gateway rather than expressing policy.
     """
     hits = await evaluate_hook_policies(org_id, tool_name, arguments, agent_key=agent_key, first_only=False)
     outcomes = [h.as_outcome() for h in hits]
+    if any(h.kind == "approval" for h in hits):
+        mask_outcome = await masking.outcome()
+        if mask_outcome.status != "ok":
+            outcomes.append(outcome(
+                WOULD_BLOCK,
+                f"Hook deny: {mask_outcome.audit_reason(for_review=True)}",
+                SOURCE_GUARDRAIL,
+                mask_outcome.rule_id,
+                await masking.rule_name(mask_outcome.rule_id),
+            ))
 
     events = outcome_events(outcomes)
 
@@ -389,6 +433,9 @@ async def _monitor_hook(agent_key: dict, org_id: int, tool_name: str, arguments:
 
 
 MCP_RESULT_CAP_BYTES = getattr(settings, "mcp_result_cap_bytes", 10240)
+# Characters past the cap that are masked too, so a value straddling the cap
+# is recognised whole before the stored text is cut.
+RESULT_MASK_MARGIN_CHARS = 1000
 
 
 @router.post("/v1/mcp/hook/result")
@@ -410,16 +457,36 @@ async def mcp_hook_result(request: Request):
     elif not isinstance(tool_name, str) or not tool_name:
         raise HTTPException(status_code=400, detail="tool_name must be a non-empty string")
 
-    serialized = json.dumps(tool_response) if tool_response is not None else "{}"
+    # ensure_ascii=False so rules match non-ASCII text as written, not as
+    # \uXXXX escapes.
+    serialized = json.dumps(tool_response, ensure_ascii=False) if tool_response is not None else "{}"
     truncated = len(serialized.encode("utf-8")) > MCP_RESULT_CAP_BYTES
-    if truncated:
-        serialized = serialized.encode("utf-8")[:MCP_RESULT_CAP_BYTES].decode("utf-8", "ignore")
-    masked = await scan_result_blob(org_id, serialized, agent_key_id=agent_key["id"])
+    # Only a window a little longer than MCP_RESULT_CAP_BYTES is masked, then
+    # cut to the cap at the last whitespace or placeholder end, so a value that
+    # straddles the cap is neither stored in part nor left unmasked. It fails
+    # closed: when a rule cannot be checked no result is stored, never the raw one.
+    masking_failed = False
+    not_stored_detail = RESULT_NOT_STORED_DETAIL
     try:
-        stored = json.loads(masked)
-    except Exception:
-        logger.warning("scan_result_blob produced non-JSON result; storing as _raw")
-        stored = {"_raw": masked}
+        masked = await mask_result_text(
+            org_id,
+            serialized[:MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS],
+            agent_key_id=agent_key["id"],
+            max_bytes=MCP_RESULT_CAP_BYTES,
+            was_cut=len(serialized) > MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS,
+        )
+    except Exception as e:
+        logger.error("MCP hook result masking failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
+        masking_failed = True
+        if isinstance(e, GuardrailScanError) and e.pii_unavailable:
+            not_stored_detail = f"{RESULT_NOT_STORED_DETAIL} ({PII_UNAVAILABLE_DETAIL})"
+        stored = None
+    if not masking_failed:
+        try:
+            stored = json.loads(masked)
+        except Exception:
+            logger.warning("masked tool result is not JSON; storing as _raw")
+            stored = {"_raw": masked}
 
     now = datetime.now(timezone.utc).isoformat()
     # {"error": ...} is how the SDKs (and any other client) report a failed
@@ -433,6 +500,8 @@ async def mcp_hook_result(request: Request):
         outcome = {"type": "failed", "at": now}
     else:
         outcome = {"type": "completed", "at": now}
+    if masking_failed:
+        outcome["detail"] = not_stored_detail
 
     status = await update_tool_result(
         organization_id=org_id,

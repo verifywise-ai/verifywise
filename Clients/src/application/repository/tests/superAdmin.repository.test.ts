@@ -11,6 +11,7 @@ import {
   inviteUserToOrg,
   updateUser,
   removeOrgUser,
+  getSuperAdminActivity,
   createPasswordResetLink,
 } from "../superAdmin.repository";
 
@@ -556,6 +557,26 @@ describe("superAdmin.repository", () => {
       vi.mocked(apiServices.delete).mockRejectedValue(mockError);
 
       await expect(removeOrgUser(4, 999)).rejects.toEqual(mockError);
+    });
+  });
+
+  describe("getSuperAdminActivity", () => {
+    it("calls the v1 endpoint with the page and only the filters that are set", async () => {
+      vi.mocked(apiServices.get).mockResolvedValue({ data: { data: {} } } as any);
+
+      await getSuperAdminActivity({ page: 2, pageSize: 25 });
+      expect(apiServices.get).toHaveBeenLastCalledWith("/v1/super-admin/activity", {
+        page: 2,
+        pageSize: 25,
+      });
+
+      await getSuperAdminActivity({ page: 1, pageSize: 10, action: "user.update", actorUserId: 7 });
+      expect(apiServices.get).toHaveBeenLastCalledWith("/v1/super-admin/activity", {
+        page: 1,
+        pageSize: 10,
+        action: "user.update",
+        actorUserId: 7,
+      });
     });
   });
 

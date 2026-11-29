@@ -198,7 +198,8 @@ def _policy_calls(path):
         if isinstance(node, ast.Call) and getattr(node.func, "id", None) in {
             "scan_tool_input",
             "check_require_approval",
-            "scan_result_blob",
+            "mask_result_text",
+            "load_input_rules",
         }:
             yield node
 

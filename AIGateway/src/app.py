@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import sys
@@ -37,6 +38,8 @@ from routers.mcp_hook import router as mcp_hook_router
 from routers.tenant_chat import router as tenant_chat_router
 from middlewares.auth import include_internal_router
 from services.guardrail_service import preload_pii_engine, shutdown_scan_executor
+from database.db import get_db
+from sqlalchemy import text
 
 # Disable LiteLLM verbose logging to prevent key leakage
 litellm.suppress_debug_info = True
@@ -54,6 +57,34 @@ if settings.ai_gateway_internal_key.lower() in _PLACEHOLDER_VALUES:
 logger = logging.getLogger(__name__)
 
 
+async def _warn_if_pii_rules_without_engine() -> None:
+    """Log one warning at startup when active PII guardrail rules exist but
+    Presidio or its spaCy model is not installed: such rules then refuse MCP
+    calls whose arguments they should mask, and stored results are dropped."""
+    try:
+        from services import presidio_engine
+
+        def engine_missing() -> bool:
+            return not presidio_engine.is_available() or bool(presidio_engine._missing_spacy_models())
+
+        if not await asyncio.to_thread(engine_missing):
+            return
+        async with get_db() as db:
+            found = (await db.execute(text("""
+                SELECT 1 FROM ai_gateway_mcp_guardrail_rules WHERE rule_type = 'pii' AND is_active = true
+                UNION ALL
+                SELECT 1 FROM ai_gateway_guardrails WHERE guardrail_type = 'pii' AND is_active = true
+                LIMIT 1
+            """))).first()
+        if found:
+            logger.warning(
+                "Active PII guardrail rules exist but the PII scanner (Presidio / spaCy model) is not "
+                "installed: MCP calls those rules must mask are refused and stored results are dropped"
+            )
+    except Exception as e:
+        logger.debug(f"PII engine startup check skipped: {e}")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     if settings.guardrails_preload_pii:
@@ -63,7 +94,10 @@ async def lifespan(_app: FastAPI):
             preload_pii_engine()
         except Exception as e:
             logger.error(f"Could not start PII engine preload: {e}")
+    # One warning when PII rules exist but the scanner is not installed.
+    pii_check = asyncio.create_task(_warn_if_pii_rules_without_engine())
     yield
+    pii_check.cancel()
     shutdown_scan_executor()
 
 

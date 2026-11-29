@@ -17,6 +17,7 @@ import {
   createPMMCycleQuery,
   getLatestCycleNumberQuery,
   markCycleReminderSentQuery,
+  markCycleInitialNotificationSentQuery,
   markCycleEscalationSentQuery,
   getAssignedStakeholderQuery,
   getActiveCycleByConfigIdQuery,
@@ -195,6 +196,8 @@ async function sendInitialNotification(
     organizationId,
   });
 
+  await markCycleInitialNotificationSentQuery(cycle.id!, organizationId);
+
   logger.info(
     `Sent initial PMM notification for cycle ${cycle.id} to ${notificationData.stakeholder_email}`,
   );
@@ -274,13 +277,17 @@ async function processPendingCycles(
     const daysUntilDue = Math.ceil((dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
     const daysOverdue = Math.floor((now.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
 
-    // Check if cycle just started (same day) and no notification sent
-    if (cycle.status === "pending" && !cycle.reminder_sent_at && !cycle.escalation_sent_at) {
-      // Send initial notification on the start day
-      const startDate = new Date(cycle.started_at);
-      if (startDate.toDateString() === now.toDateString() || daysUntilDue <= config.reminder_days) {
-        await sendInitialNotification(cycle, config, organizationName, organizationId);
-      }
+    // The initial email goes out once per cycle, on the first run after the
+    // cycle opens. It is recorded, so later hourly runs skip it. A cycle
+    // without a stakeholder email is not recorded, so a reassigned
+    // stakeholder still gets it.
+    if (
+      cycle.status === "pending" &&
+      !cycle.initial_notification_sent_at &&
+      !cycle.reminder_sent_at &&
+      !cycle.escalation_sent_at
+    ) {
+      await sendInitialNotification(cycle, config, organizationName, organizationId);
     }
 
     // Check if reminder should be sent

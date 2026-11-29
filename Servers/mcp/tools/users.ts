@@ -31,8 +31,9 @@ import {
 } from "../../services/invitation.service";
 import { getRoleByName } from "../../utils/roleMap";
 import { getInvitationsByOrganizationQuery } from "../../utils/invitation.utils";
+import type { ActivityActor } from "../../services/superAdminActivity.service";
 import { generatePassword } from "../password";
-import { result, type ToolDef } from "../tool";
+import { mcpActivity, result, type ToolDef } from "../tool";
 
 const roleArg = z
   .string()
@@ -69,7 +70,7 @@ const createUser: ToolDef = {
     lastName: z.string().min(1).describe("The user's last name."),
     role: roleArg,
   },
-  handler: async (args) => {
+  handler: async (args, caller) => {
     const role = await resolveRole(args.organizationId, args.role);
     const password = generatePassword();
 
@@ -80,6 +81,7 @@ const createUser: ToolDef = {
       surname: args.lastName,
       password,
       roleId: role.id,
+      activity: mcpActivity(caller),
     });
 
     if (user.existing_account) {
@@ -145,7 +147,7 @@ const updateUser: ToolDef = {
         "The organization whose role to change. A user can belong to several organizations, with a role in each: required with role.",
       ),
   },
-  handler: async (args) => {
+  handler: async (args, caller) => {
     if (
       args.firstName === undefined &&
       args.lastName === undefined &&
@@ -161,13 +163,18 @@ const updateUser: ToolDef = {
     const role =
       args.role === undefined ? undefined : await resolveRole(args.organizationId!, args.role);
 
-    const user = await updateUserDetails(args.userId, {
-      name: args.firstName,
-      surname: args.lastName,
-      email: args.email,
-      roleId: role?.id,
-      organizationId: args.organizationId,
-    });
+    const user = await updateUserDetails(
+      args.userId,
+      {
+        name: args.firstName,
+        surname: args.lastName,
+        email: args.email,
+        roleId: role?.id,
+        organizationId: args.organizationId,
+      },
+      undefined,
+      mcpActivity(caller),
+    );
 
     return result({ user });
   },
@@ -181,8 +188,8 @@ const deleteUser: ToolDef = {
   inputSchema: {
     userId: z.number().int().positive().describe("Id of the user to delete."),
   },
-  handler: async (args) => {
-    return result(await removeUserById(args.userId));
+  handler: async (args, caller) => {
+    return result(await removeUserById(args.userId, undefined, mcpActivity(caller)));
   },
 };
 
@@ -209,9 +216,16 @@ const removeUserFromOrganizationTool: ToolDef = {
       .describe("Id of the organization to remove the user from."),
     userId: z.number().int().positive().describe("Id of the user to remove."),
   },
-  handler: async (args) => {
+  handler: async (args, caller) => {
     await requireExistingOrganization(args.organizationId);
-    return result(await removeUserFromOrganization(args.organizationId, args.userId));
+    return result(
+      await removeUserFromOrganization(
+        args.organizationId,
+        args.userId,
+        undefined,
+        mcpActivity(caller),
+      ),
+    );
   },
 };
 
@@ -260,7 +274,12 @@ const INVITE_DESCRIPTION =
  * inviterRole null is the trusted footing of a verified super admin, with no
  * role ceiling; an Admin passes their own role, as the Team settings do.
  */
-async function invite(args: Record<string, any>, invitedBy: number, inviterRole: string | null) {
+async function invite(
+  args: Record<string, any>,
+  invitedBy: number,
+  inviterRole: string | null,
+  activity?: ActivityActor,
+) {
   const role = await resolveRole(args.organizationId, args.role);
 
   let invitation;
@@ -273,6 +292,7 @@ async function invite(args: Record<string, any>, invitedBy: number, inviterRole:
       roleId: role.id,
       invitedBy,
       inviterRole,
+      activity,
     });
   } catch (error) {
     if (error instanceof InviteRefusalError) {
@@ -313,7 +333,7 @@ const inviteUser: ToolDef = {
     await requireExistingOrganization(args.organizationId);
     // Trusted: the caller is a verified super admin, so no role ceiling
     // applies — the same footing the super-admin route uses.
-    return invite(args, caller.userId, null);
+    return invite(args, caller.userId, null, mcpActivity(caller));
   },
 };
 

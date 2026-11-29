@@ -616,8 +616,9 @@ export default function MCPGuardrailsPage() {
                 lineHeight: 1.5,
               }}
             >
-              Masking replaces matched content with placeholders before the tool receives the input.
-              The tool may produce less relevant results.
+              On MCP proxy calls, masking replaces matched content with placeholders before the tool
+              receives the input. The tool may produce less relevant results. On native tool calls
+              such as Bash, a match blocks the call.
             </Typography>
           )}
 

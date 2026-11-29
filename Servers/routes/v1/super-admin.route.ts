@@ -6,6 +6,7 @@ import {
   resendOrgInvitation,
   revokeOrgInvitation,
 } from "../../controllers/superAdmin.ctrl";
+import { listSuperAdminActivity } from "../../controllers/superAdminActivity.ctrl";
 
 const router = express.Router();
 
@@ -22,5 +23,8 @@ router.post("/organizations/:id/invitations/:invitationId/resend", resendOrgInvi
 // Single-use password reset link for another user (seven days), emailed when
 // mail is set up.
 router.post("/users/:id/reset-link", createUserResetLink);
+
+// Log of super admin actions.
+router.get("/activity", listSuperAdminActivity);
 
 export default router;

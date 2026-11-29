@@ -1,4 +1,8 @@
 import { apiServices } from "../../infrastructure/api/networkServices";
+import type {
+  SuperAdminActivityPage,
+  SuperAdminActivityQuery,
+} from "../../domain/types/SuperAdminActivity";
 
 export interface Organization {
   id: number;
@@ -264,4 +268,14 @@ export async function grantSuperAdmin(userId: number) {
 
 export async function revokeSuperAdmin(userId: number) {
   return apiServices.delete(`/super-admin/super-admins/${userId}`);
+}
+
+/** Super admin actions, newest first (GET /api/v1/super-admin/activity). */
+export async function getSuperAdminActivity(query: SuperAdminActivityQuery) {
+  return apiServices.get<ServerResponse<SuperAdminActivityPage>>("/v1/super-admin/activity", {
+    page: query.page,
+    pageSize: query.pageSize,
+    ...(query.action ? { action: query.action } : {}),
+    ...(query.actorUserId ? { actorUserId: query.actorUserId } : {}),
+  });
 }

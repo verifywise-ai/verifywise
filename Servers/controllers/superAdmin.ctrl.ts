@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import fs from "fs";
 import jwt from "jsonwebtoken";
+import { QueryTypes } from "sequelize";
 import { sequelize } from "../database/db";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { createOrganizationQuery } from "../utils/organization.utils";
@@ -43,6 +44,11 @@ import { translate, translateError } from "../utils/i18n.utils";
 import { getUserOrganizationsQuery } from "../utils/organizationMember.utils";
 import { getUserLanguage } from "../utils/userPreference.utils";
 import { sendPasswordResetEmail } from "../utils/passwordReset.utils";
+import {
+  activityActorFromRequest,
+  recordSuperAdminActivity,
+  userLabel,
+} from "../services/superAdminActivity.service";
 
 /**
  * Strip the auth_header secret before returning config to the browser.
@@ -71,6 +77,40 @@ function loadObservabilityPrivateKey(): string | null {
   }
   const inline = process.env.OBSERVABILITY_PRIVATE_KEY;
   return inline ? inline.replace(/\\n/g, "\n") : null;
+}
+
+/**
+ * The monitoring fields a save changed. The endpoint is kept as scheme, host
+ * and path only: a user:password part, a query string (?api_key=...) or a
+ * fragment can carry a secret. The push token (auth_header) is never compared.
+ */
+function monitoringChanges(
+  before: Awaited<ReturnType<typeof getMonitoringConfig>>,
+  after: Awaited<ReturnType<typeof getMonitoringConfig>>,
+): Record<string, { from: unknown; to: unknown }> {
+  const withoutCredentials = (value: string | null) => {
+    if (!value) return value;
+    try {
+      const url = new URL(value);
+      return `${url.protocol}//${url.host}${url.pathname}`;
+    } catch {
+      return null;
+    }
+  };
+  const changes: Record<string, { from: unknown; to: unknown }> = {};
+  if (Boolean(before.enabled) !== Boolean(after.enabled)) {
+    changes.enabled = { from: Boolean(before.enabled), to: Boolean(after.enabled) };
+  }
+  if ((before.otlp_endpoint ?? null) !== (after.otlp_endpoint ?? null)) {
+    changes.otlp_endpoint = {
+      from: withoutCredentials(before.otlp_endpoint ?? null),
+      to: withoutCredentials(after.otlp_endpoint ?? null),
+    };
+  }
+  if ((before.deployment_name ?? null) !== (after.deployment_name ?? null)) {
+    changes.deployment_name = { from: before.deployment_name, to: after.deployment_name };
+  }
+  return changes;
 }
 
 /** A role id from a request body as a positive integer, or null if it is not one. */
@@ -106,6 +146,15 @@ export async function createOrg(req: Request, res: Response) {
 
     const org = await OrganizationModel.createNewOrganization(name, logo || null);
     const created = await createOrganizationQuery(org, transaction);
+    await recordSuperAdminActivity(
+      activityActorFromRequest(req),
+      {
+        action: "organization.create",
+        target: { type: "organization", id: created.id, label: created.name },
+        organization: { id: created.id!, name: created.name },
+      },
+      transaction,
+    );
 
     await transaction.commit();
     return res.status(201).json(STATUS_CODE[201](created));
@@ -181,6 +230,7 @@ export async function createOrgWithUser(req: Request, res: Response) {
       },
       invitedBy: req.userId!,
       t: req.t!,
+      activity: activityActorFromRequest(req),
     });
     orgId = created.organizationId;
     invitationExpiresAt = created.invitationExpiresAt;
@@ -242,7 +292,7 @@ export async function deleteOrg(req: Request, res: Response) {
       return res.status(400).json(STATUS_CODE[400]({ message: req.t!("Invalid organization ID") }));
     }
 
-    const { usersRemoved } = await deleteOrganization(orgId);
+    const { usersRemoved } = await deleteOrganization(orgId, activityActorFromRequest(req));
     return res.status(200).json(STATUS_CODE[200]({ deleted: true, usersRemoved }));
   } catch (error) {
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
@@ -257,7 +307,12 @@ export async function updateOrg(req: Request, res: Response) {
     const orgId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
     const { name, logo } = req.body;
 
-    const updated = await updateOrganization(orgId, { name, logo }, req.t!);
+    const updated = await updateOrganization(
+      orgId,
+      { name, logo },
+      req.t!,
+      activityActorFromRequest(req),
+    );
     return res.status(200).json(STATUS_CODE[200](updated));
   } catch (error) {
     if (error instanceof ValidationException) {
@@ -327,7 +382,11 @@ export async function removeOrgUser(req: Request, res: Response) {
     }
     return res
       .status(200)
-      .json(STATUS_CODE[200](await removeUserFromOrganization(orgId, userId, req.t!)));
+      .json(
+        STATUS_CODE[200](
+          await removeUserFromOrganization(orgId, userId, req.t!, activityActorFromRequest(req)),
+        ),
+      );
   } catch (error) {
     if (error instanceof NotFoundException) {
       return res.status(404).json(STATUS_CODE[404](error.message));
@@ -446,7 +505,12 @@ export async function inviteUserToOrg(req: Request, res: Response) {
 
   // The organization comes from the route, passed as trusted: invite()
   // ignores an organization in the body.
-  return invite(req, res, { to: email, name, surname, roleId }, { organizationId: orgId });
+  return invite(
+    req,
+    res,
+    { to: email, name, surname, roleId },
+    { organizationId: orgId, activity: activityActorFromRequest(req) },
+  );
 }
 
 /**
@@ -505,6 +569,7 @@ export async function createUserInOrg(req: Request, res: Response) {
       password,
       roleId,
       t: req.t!,
+      activity: activityActorFromRequest(req),
     });
     return res.status(201).json(STATUS_CODE[201](safeUser));
   } catch (error: any) {
@@ -533,6 +598,7 @@ export async function updateUser(req: Request, res: Response) {
       userId,
       { name, surname, email, roleId, organizationId },
       req.t!,
+      activityActorFromRequest(req),
     );
     return res.status(200).json(STATUS_CODE[200](updated));
   } catch (error) {
@@ -560,7 +626,9 @@ export async function updateUser(req: Request, res: Response) {
 export async function removeUser(req: Request, res: Response) {
   try {
     const userId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
-    return res.status(200).json(STATUS_CODE[200](await removeUserById(userId, req.t!)));
+    return res
+      .status(200)
+      .json(STATUS_CODE[200](await removeUserById(userId, req.t!, activityActorFromRequest(req))));
   } catch (error) {
     if (error instanceof NotFoundException) {
       return res.status(404).json(STATUS_CODE[404](error.message));
@@ -687,6 +755,15 @@ export async function updateMonitoring(req: Request, res: Response) {
       updated_by: req.userId ?? null,
     });
 
+    const changes = monitoringChanges(existing, updated);
+    if (Object.keys(changes).length > 0) {
+      await recordSuperAdminActivity(activityActorFromRequest(req), {
+        action: "monitoring.update",
+        target: { type: "monitoring", label: updated.deployment_name },
+        details: { changes },
+      });
+    }
+
     return res.status(200).json(STATUS_CODE[200](redactMonitoringConfig(updated)));
   } catch (error) {
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
@@ -718,10 +795,10 @@ export async function grantSuperAdmin(req: Request, res: Response) {
       return res.status(400).json(STATUS_CODE[400]({ message: req.t!("user_id is required") }));
     }
 
-    const rows: any[] = await sequelize.query(`SELECT id FROM users WHERE id = :userId LIMIT 1`, {
-      replacements: { userId: targetUserId },
-      type: "SELECT" as any,
-    });
+    const rows: any[] = await sequelize.query(
+      `SELECT id, name, surname, email FROM users WHERE id = :userId LIMIT 1`,
+      { replacements: { userId: targetUserId }, type: "SELECT" as any },
+    );
     if (!rows[0]) {
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
@@ -732,6 +809,10 @@ export async function grantSuperAdmin(req: Request, res: Response) {
     }
 
     await grantSuperAdminUtil(targetUserId);
+    await recordSuperAdminActivity(activityActorFromRequest(req), {
+      action: "super_admin.grant",
+      target: { type: "user", id: targetUserId, label: userLabel(rows[0]) },
+    });
     return res.status(201).json(STATUS_CODE[201]({ user_id: targetUserId }));
   } catch (error) {
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
@@ -778,6 +859,14 @@ export async function revokeSuperAdmin(req: Request, res: Response) {
     }
 
     await revokeSuperAdminUtil(targetUserId);
+    const [target] = await sequelize.query<{ name: string; surname: string; email: string }>(
+      `SELECT name, surname, email FROM users WHERE id = :userId`,
+      { replacements: { userId: targetUserId }, type: QueryTypes.SELECT },
+    );
+    await recordSuperAdminActivity(activityActorFromRequest(req), {
+      action: "super_admin.revoke",
+      target: { type: "user", id: targetUserId, label: target ? userLabel(target) : null },
+    });
     return res.status(200).json(STATUS_CODE[200]({ revoked: true, user_id: targetUserId }));
   } catch (error) {
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
@@ -833,6 +922,12 @@ export async function generateMonitoringToken(req: Request, res: Response) {
       deployment_name: existing.deployment_name,
       auth_header: `Authorization: Bearer ${token}`,
       updated_by: req.userId ?? null,
+    });
+    // The token itself is never recorded.
+    await recordSuperAdminActivity(activityActorFromRequest(req), {
+      action: "monitoring.token_generate",
+      target: { type: "monitoring", label: deploymentName },
+      details: { replaced_existing: Boolean(existing.auth_header) },
     });
 
     return res.status(200).json(STATUS_CODE[200](redactMonitoringConfig(updated)));

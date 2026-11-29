@@ -48,6 +48,11 @@ const sharedTables: SharedTableEntry[] = [
       "Global framework catalog; per-tenant linkage is projects_frameworks. Org-owned frameworks from the framework-import extension (#5254) are not stored here but in the registered imported_frameworks / imported_framework_* tables.",
   },
   {
+    name: "super_admin_activity",
+    justification:
+      "Deployment-wide log of super admin actions, read only by super admins (GET /api/v1/super-admin/activity). It has no organization_id column: target_organization_id is the organization an action touched, kept for display, not tenancy.",
+  },
+  {
     name: "subscription_history",
     justification: "Billing metadata shared across tenants.",
   },
