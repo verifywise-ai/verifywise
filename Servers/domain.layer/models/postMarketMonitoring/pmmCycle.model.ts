@@ -69,6 +69,12 @@ export class PMMCycleModel extends Model<PMMCycleModel> implements IPMMCycle {
     type: DataType.DATE,
     allowNull: true,
   })
+  initial_notification_sent_at?: Date;
+
+  @Column({
+    type: DataType.DATE,
+    allowNull: true,
+  })
   reminder_sent_at?: Date;
 
   @Column({

@@ -299,6 +299,7 @@ class TestToolList:
 
 
 import routers.mcp_proxy as proxy_router
+from proxy_test_support import install_proxy_fakes
 import services.mcp_proxy_service as proxy_svc
 from utils.safe_outbound_url import UnsafeOutboundUrlError
 
@@ -348,6 +349,7 @@ class TestUnsafeServerUrlOnToolCall:
 
         async def audit(**kwargs):
             audits.append(kwargs)
+            return kwargs  # the row "id" the summary update fills in
 
         async def forward(**_kwargs):
             raise UnsafeOutboundUrlError("URL host is not allowed")
@@ -365,6 +367,8 @@ class TestUnsafeServerUrlOnToolCall:
         monkeypatch.setattr(proxy_router, "scan_tool_input", noop)
         monkeypatch.setattr(proxy_router, "check_anomaly", noop)
         monkeypatch.setattr(proxy_router, "log_tool_call", audit)
+        # Rules, result masking and the after-reply audit write, without a DB.
+        install_proxy_fakes(monkeypatch, proxy_router)
         monkeypatch.setattr(proxy_router, "forward_tool_call", forward)
         monkeypatch.setattr(proxy_router.CircuitBreaker, "is_open", is_open)
         monkeypatch.setattr(proxy_router.CircuitBreaker, "record_failure", record_failure)

@@ -125,6 +125,26 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'activity',
+      level: 2,
+      text: 'Activity',
+    },
+    {
+      type: 'paragraph',
+      text: 'The **Activity** page (/super-admin/activity) lists what super admins have done across the installation, newest first: organizations created, renamed and deleted; users invited, created, changed, removed and deleted; monitoring changes and monitoring tokens; and super admins elected or revoked. Each entry shows when it happened, who did it, a sentence describing the change (for example, "Changed Jane Doe\'s role in Acme from Editor to Admin") and the organization it touched.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Under each name the entry says where the action came from: **Console** for this panel, **MCP** for a client such as Claude Code connected to the deployment, or **API token** for the super admin API. Filter the list by action or by super admin.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'Kept as it was',
+      text: 'Entries keep the names they had at the time, so they stay readable after a user or organization is renamed or deleted. Passwords and tokens are never recorded. Entries are kept indefinitely; there is no setting to delete them.',
+    },
+    {
+      type: 'heading',
       id: 'settings',
       level: 2,
       text: 'Super admin settings',
@@ -146,7 +166,7 @@ export const superAdminContent: ArticleContent = {
         { key: 'scope', label: 'Scope', width: '75%' },
       ],
       rows: [
-        { role: 'Super admin', scope: 'Create and delete organizations, manage the users in every organization, elect other super admins and configure monitoring. No access to an organization\'s governance records.' },
+        { role: 'Super admin', scope: 'Create and delete organizations, manage the users in every organization, elect other super admins, configure monitoring and see the activity log of super admin actions. No access to an organization\'s governance records.' },
         { role: 'Admin', scope: 'Full access within their own organization' },
         { role: 'Reviewer', scope: 'Read access plus approve/reject actions within their organization' },
         { role: 'Editor', scope: 'Read and write access within their organization' },

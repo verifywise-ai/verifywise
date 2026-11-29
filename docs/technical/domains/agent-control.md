@@ -6,7 +6,7 @@
 > provenance and the agent activity drawer (#4320, restored after the #4265 revert);
 > per-key monitor-only enforcement mode (migration `a0014`); per-key opt-in for tool lists on
 > native calls (migration `a0015`).
-> Last updated 2026-10-15 (opt-in hook tool lists; Python SDK adapters and review fixes).
+> Last updated 2026-11-28 (MCP proxy mask rules, monitor-only keys and argument names).
 
 Agent Control gates a coding agent's tool calls through the AI Gateway's guardrails,
 human-approval and audit machinery. It covers two entry paths that share one governance
@@ -116,8 +116,16 @@ PostToolUse → POST /v1/mcp/hook/result  -- find row by (org, session_id, tool_
 ```
 
 - **`POST /v1/mcp/hook/result`** (`mcp_hook.py`): serializes the tool's `tool_response`, caps
-  it to `MCP_RESULT_CAP_BYTES` (default 10240, byte-safe slice), masks it via
-  `scan_result_blob`, then calls `update_tool_result`. Returns `forbidden` → 403,
+  masks its first `MCP_RESULT_CAP_BYTES` + `RESULT_MASK_MARGIN_CHARS` (1,000) characters with
+  `mask_result_text` and cuts the masked text to `MCP_RESULT_CAP_BYTES` (default 10240) at the
+  last whitespace or placeholder end (`clean_cut`), so a value straddling the cap is neither kept
+  in part nor left unmasked. When the window is shorter than the serialized result
+  (`was_cut`), the masked text is cut back like this even when it fits the cap, since the
+  window's own end can split a value. The result is serialized with `ensure_ascii=False`, so
+  rules see non-ASCII text as written. Then it calls `update_tool_result` (synchronously, before the reply). When the
+  masking fails, `result_response` is stored as JSON null and the outcome event gets
+  `detail: "Result not stored: it could not be masked"` (`RESULT_NOT_STORED_DETAIL`), with
+  " (PII scanner unavailable)" added when Presidio is not available. Returns `forbidden` → 403,
   `error` → 500, and `ok`/`no_match` → 200. A missing row (deny, rate-limited, or an old
   adapter that never sends the result) is a benign `no_match`, not an error.
 - **Per-tool outcome event.** `tool_response` shape differs per tool and has no exit code, so
@@ -131,16 +139,19 @@ PostToolUse → POST /v1/mcp/hook/result  -- find row by (org, session_id, tool_
 - **`GET /mcp/audit/logs/{id}`** returns a single audit row (with `result_response` and
   `events`) for the invocation drawer; envelope `{"status": "success", "data": row}`.
 
-### Masking the result (`scan_result_blob`, `mcp_guardrail_service.py`)
+### Masking the result (`mask_result_text`, `mcp_guardrail_service.py`)
 
-`scan_result_blob(org_id, blob, *, agent_key_id)` runs the org's PII / content-filter
-guardrails that apply to the calling agent (see *Per-agent rules* below) over the flat
-serialized result and returns the masked string. Tool scope is not applied here: the result's
-tool name comes from the client, while the agent key is the caller's own credential. Fail-open: any error stores the original blob
-rather than dropping the result. A tool result has already executed, so **every** detected
-entity is forced to `mask` — a per-entity `block` action would otherwise short-circuit
-`scan_text` into a blocked result (`masked_text=None`) and leak the unmasked blob. (This was a
-real leak caught by the masking E2E test against a live org that had a block-action PII rule.)
+`mask_result_text(org_id, blob, *, agent_key_id)` runs the org's PII / content-filter
+guardrails that apply to the calling agent (see *Per-agent rules* below; `_load_result_rules`)
+over the flat serialized result and returns the masked string. Tool scope is not applied here:
+the result's tool name comes from the client, while the agent key is the caller's own
+credential. A tool result has already executed, so **every** rule and detected entity is forced
+to `mask`. The scan is strict (`mask_text` → `detect_text(strict=True)`), so it fails closed:
+whatever `pii_on_error` / `content_filter_on_error` say, a rule that could not be checked
+(Presidio unavailable or raising, an invalid pattern, a regex error) or a database error raises,
+and the caller stores no result rather than the raw one. It replaced `scan_result_blob`, which
+failed open: on any error, and with `pii_on_error = 'block'` and Presidio down, it stored the
+unmasked blob.
 
 ### Schema (migration `a0007`, additive)
 
@@ -268,7 +279,7 @@ shows the conversation and the tool calls interleaved.
 
 **Scope.** A guardrail or `require_approval` rule has `agent_scope` (`'all'` | `'selected'`,
 default `'all'`, migration `a0010`) and `applies_to_agent_keys INTEGER[]` (`a0009`). Every rule
-query (`scan_tool_input`, `check_require_approval`, `scan_result_blob`) matches
+query (`load_input_rules` / `scan_tool_input`, `check_require_approval`, `mask_result_text`) matches
 `agent_scope = 'all' OR :agent_key_id = ANY(applies_to_agent_keys)`, and each takes
 `agent_key_id` as a required keyword argument so no path (hook or MCP proxy) can skip it.
 
@@ -287,7 +298,23 @@ query (`scan_tool_input`, `check_require_approval`, `scan_result_blob`) matches
 **Provenance.** `ai_gateway_mcp_audit_logs.matched_rule_id` / `matched_rule_name` (`a0009`)
 record the rule behind a block or approval. `blocking_rule()` picks the first blocking detection
 (on the hook, a mask hit counts, since the hook escalates it to a deny), and `block_reason`
-describes that same detection.
+describes that same detection. On the proxy, a call blocked because its arguments could not be
+fully masked records the mask rule whose match was left (see *Mask rules* under the proxy
+protocol).
+
+**PII rules without an entities config.** For an Agent Control (MCP) guardrail rule, a match of
+an entity the rule's `config.entities` does not list (every entity, when there is no entities
+config) takes the rule's own action; an entity's own `block` / `mask` still overrides it. Before,
+such matches were always masked, so a Block PII rule without entities masked instead of
+blocking. `_text_scan_rules` sets `"unlisted_entity_action": "rule"` on the MCP rules it passes
+to `_scan_pii`; LLM gateway rules (chat completions) do not set it and keep masking unlisted
+entities, unchanged.
+
+**Stored arguments on the hook.** The hook never forwards a call, but its audit rows and approval
+requests store the arguments masked with the same `CallMasking` as the proxy (null when they
+cannot be fully masked). When a `require_approval` rule matches and the arguments cannot be fully
+masked, no approval request is created: the hook answers `deny` with the reason
+(`UNREVIEWABLE_REASON`, `TOO_LARGE_REASON` or `UNCHECKED_REASON`) and audits `blocked`.
 
 **Per-agent activity.** `GET /internal/mcp/audit/agent/{agent_key_id}?days=30` (1 to 365,
 reachable as `/ai-gateway/mcp/audit/agent/{id}`) returns `summary`, `by_tool` and the 50 most
@@ -386,8 +413,9 @@ check branches on the mode in place rather than through one helper.
 
 **MCP proxy.** `tools/list` is not filtered by the key's `allowed_tools` / `blocked_tools`
 (the proxy does not scope tools by `allowed_server_ids` in either mode). `tools/call` evaluates
-the tool lists, the tool's `requires_approval` flag and the guardrail scan, records them, then
-forwards the call. The JSON-RPC result carries the same `monitored` object under
+the tool lists, the tool's `requires_approval` flag, the guardrail scan and the mask rules,
+records them, then forwards the call with its original arguments (see *Mask rules* under the
+proxy). The JSON-RPC result carries the same `monitored` object under
 `result._meta["verifywise.ai/monitored"]` when something matched.
 
 **Still enforced for a monitor key:** the per-key rate limit (both paths) and the circuit
@@ -492,6 +520,84 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
   with the secret-free reason from `describe_discovery_error`; they count against the breaker.
   The audit row records the same reason and the error type, never `str(e)` of an httpx error
   (it carries the request URL, which may hold a credential).
+- **Mask rules:** the proxy forwards the call, so a mask match is applied, not escalated to a
+  deny as on the hook. Per call, `CallMasking` (`mcp_guardrail_service.py`, shared with the hook)
+  loads the rule set once (`load_input_rules` → `InputRules`) and masks the arguments once, on
+  first use; the input scan (`scan_tool_input(..., input_rules=)`), the forwarded arguments and
+  every stored copy use that one rule set and result (`MaskOutcome`).
+  - **What masks.** `mask_tool_arguments(arguments, input_rules)` uses only the rules that can
+    mask (`InputRules.mask_rules`: `action = 'mask'`, or a PII rule with an entity set to
+    `mask`); block-only rules stay with `scan_tool_input` and its `*_on_error` settings. With no
+    such rule it returns the arguments unchanged without a scan. It runs whenever such a rule
+    applies to the call, not only when the input scan (first `REDOS_SCAN_CAP` characters) saw a
+    match.
+  - **How (`_MaskWalk`, one pass, on the scan thread).** Each string value is masked on its own
+    (`detect_text(strict=True)` plus, for a `mask` prompt-injection rule, the injection phrases;
+    `apply_mask_with_spans` records the exact spans of the placeholders it writes) and, when
+    changed, re-checked; a match inside a recorded placeholder span is exempt, nothing else is.
+    The whole string is scanned, regexes included (no `REDOS_SCAN_CAP` window). There is no
+    check across values: a rule that only matches across two values (the input scan joins
+    top-level strings with newlines) does not stop the call. `masked_by` records the first rule
+    that replaced something.
+  - **Object keys.** Every key at any depth is checked against the mask rules. A key cannot be
+    masked without breaking the tool call, so a match raises `ArgumentNameMatch` (status
+    `key_match`) and the call is refused with `KEY_MATCH_REASON` ("an argument name matches a
+    mask rule") followed by the rule's name. The native hook does not check names for its
+    decision (its scan reads only each native tool's content fields, and Bash or Write names
+    are fixed); its stored copy is null when a name matches.
+  - **Numbers.** A number cannot be masked without changing its type, so a mask match in a
+    number at any depth is a leftover and refuses the call on the proxy. The input scan (both
+    paths) does not read top-level numbers, as before; the hook's decision does not scan them
+    (a Bash `timeout` is not scanned), and its stored copy is null when one matches.
+  - **Bounds.** Because each string is masked and re-checked whole on the shared scan thread, the
+    work is capped: arguments whose JSON is longer than `MCP_MASK_MAX_CHARS` (env, default
+    200,000) or with more than `MCP_MASK_MAX_LEAVES` (env, default 1,000) strings and numbers
+    raise `MaskLimitExceeded`. User-written regexes still have no timeout; the length cap is the
+    only bound on them, as elsewhere.
+  - **Refusals (enforce keys).** Arguments that cannot be fully masked are never forwarded or
+    stored. The call gets `-32003` and an audit row `blocked` with `arguments` null and the
+    reason as summary: `INCOMPLETE_MASK_REASON` with the rule whose match is left;
+    `KEY_MATCH_REASON` with the rule a key matches; `TOO_LARGE_REASON` ("arguments too large to
+    check against mask rules"); `UNCHECKED_REASON` ("a mask rule could not be checked") when a
+    mask rule could not be checked (strict scans raise `GuardrailScanError` whatever
+    `pii_on_error` / `content_filter_on_error` say: Presidio unavailable or raising, an invalid
+    pattern, a regex error) or the rules could not be loaded. The audit summary adds "(PII
+    scanner unavailable)" when Presidio is not available (the agent's message does not).
+  - **Monitor-only keys** are never altered or blocked: the call is forwarded with its original
+    arguments. `MaskOutcome.monitor_problem()` names what an enforce key would have met, recorded
+    as one `would_block` outcome (source `guardrail`): any of the refusal reasons above, or
+    `WOULD_MASK_REASON` with `masked_by` when the arguments would have been masked. Nothing is
+    recorded when nothing matches. The audit row still stores the masked copy, or null when it
+    cannot be masked. On the native hook (which never forwards) a mask match is already a
+    would-deny through the scan; `_monitor_hook` adds a `would_block` with `UNREVIEWABLE_REASON`
+    (or the other refusal reasons) when a require_approval rule matches and the arguments cannot
+    be masked for review, the only case where an enforce key's hook call is denied for that.
+  - **Zero-length matches** are kept for every "does it match" check (require_approval rules,
+    block rules, so a lookahead-only pattern such as `^(?=.*\bprod\b)(?=.*\bdelete\b)` still
+    matches) and ignored by masking (`apply_mask_with_spans` and the re-check), which has nothing
+    to replace in them.
+  - **Startup.** `app.py` logs one warning when active PII rules (MCP or LLM) exist but Presidio
+    or its spaCy model is not installed.
+- **Stored arguments:** every audit row (ACL denial, scan exception, block, approval, upstream
+  error, success) stores `CallMasking.stored_arguments()`: the masked arguments, or null when
+  they could not be fully masked or were too large to check.
+- **Approval requests:** on a tool flagged `requires_approval` the approval runs before the
+  guardrails. A new approval request and its `approval_required` audit row store the masked copy.
+  When the arguments cannot be fully masked, no approval request is created: the call is refused
+  as above, with `UNREVIEWABLE_REASON` ("arguments could not be masked for review") for a match
+  left, so an approver never approves arguments they cannot see. `arguments_hash` stays on the
+  original arguments, so the approved re-call matches, and is then scanned and masked before
+  forwarding like any call.
+- **Audit row timing.** The row of a forwarded call (masked arguments, status, latency) is
+  written before the reply. Only its summary is filled in after the reply
+  (`update_tool_call_summary`, from a `BackgroundTask`, shielded from cancellation, failures
+  logged; `log_tool_call` returns the row id): the first `RESULT_SUMMARY_MASK_CHARS` (2000)
+  characters of the result text masked with `mask_result_text`, then cut to
+  `RESULT_SUMMARY_CHARS` (500) at the last whitespace or placeholder end (`clean_cut`), so no
+  part of a value is kept. When masking fails the summary is null, or "Not stored: PII scanner
+  unavailable" when Presidio is not available. Error summaries (upstream tool errors, unreadable
+  replies, invalid params, unexpected errors) are masked and cut the same way before the row is
+  written. The agent gets the upstream result and error unchanged.
 - **Tool-reported failures:** a result with `isError: true` is audited as `error` with
   `is_error = true` (a monitor-only key keeps its would_* status and sets `is_error`). The
   upstream is healthy, so the breaker still records a success.

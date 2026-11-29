@@ -15,7 +15,7 @@ import {
 import { listOrganizationsQuery } from "../../utils/superAdmin.utils";
 import { getRoleByName } from "../../utils/roleMap";
 import { generatePassword } from "../password";
-import { result, type ToolDef } from "../tool";
+import { mcpActivity, result, type ToolDef } from "../tool";
 
 const createOrganizationWithAdmin: ToolDef = {
   name: "create_organization_with_admin",
@@ -50,6 +50,7 @@ const createOrganizationWithAdmin: ToolDef = {
         password,
       },
       invitedBy: caller.userId,
+      activity: mcpActivity(caller),
     });
 
     if (existingAccount) {
@@ -94,14 +95,16 @@ const updateOrganizationTool: ToolDef = {
     name: z.string().min(2).max(255).optional().describe("New organization name."),
     logo: z.string().url().optional().describe("New logo URL."),
   },
-  handler: async (args) => {
+  handler: async (args, caller) => {
     if (args.name === undefined && args.logo === undefined) {
       throw new Error("Provide a name or a logo to update.");
     }
-    const organization = await updateOrganization(args.organizationId, {
-      name: args.name,
-      logo: args.logo,
-    });
+    const organization = await updateOrganization(
+      args.organizationId,
+      { name: args.name, logo: args.logo },
+      undefined,
+      mcpActivity(caller),
+    );
     if (!organization) {
       throw new Error(`No organization with id ${args.organizationId} on this deployment.`);
     }
@@ -123,7 +126,7 @@ const deleteOrganizationTool: ToolDef = {
         "The exact current name of the organization being deleted. The deletion is refused unless this matches.",
       ),
   },
-  handler: async (args) => {
+  handler: async (args, caller) => {
     // The delete cascades through every user and all organization data, so the
     // id is checked against the name the caller believes it belongs to before
     // anything is removed. A wrong id here is not recoverable.
@@ -139,7 +142,7 @@ const deleteOrganizationTool: ToolDef = {
       );
     }
 
-    const { usersRemoved } = await deleteOrganization(args.organizationId);
+    const { usersRemoved } = await deleteOrganization(args.organizationId, mcpActivity(caller));
     return result({
       deletedOrganization: { id: target.id, name: target.name },
       usersRemoved,

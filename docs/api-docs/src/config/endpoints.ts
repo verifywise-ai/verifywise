@@ -11569,6 +11569,27 @@ export const superAdminEndpoints: Endpoint[] = [
     tag: "Super Admin",
   },
   {
+    method: 'GET',
+    path: '/v1/super-admin/activity',
+    summary: "List super admin activity",
+    description: "Actions super admins took from the console, over MCP or with an API token: organizations created, renamed and deleted, users invited, created, changed, removed and deleted, monitoring changes, and super admin grants and revocations. Deployment-wide. Requires role: Super Admin",
+    requiresAuth: true,
+    parameters: [
+      { name: 'action', in: 'query', type: 'string', required: false, description: "Only this action, for example user.update or organization.delete." },
+      { name: 'actorUserId', in: 'query', type: 'integer', required: false, description: "Only actions by this user." },
+      { name: 'page', in: 'query', type: 'integer', required: false, description: "Page number, 1 to 10000." },
+      { name: 'pageSize', in: 'query', type: 'integer', required: false, description: "Entries per page, 1 to 100." },
+    ],
+    responses: [
+      { status: 200, description: "One page of entries, newest first, with the total that matches the filters and everyone who has an entry (for the actor filter)" },
+      { status: 400, description: "Invalid page, pageSize, actorUserId or action" },
+      { status: 401, description: "Not signed in" },
+      { status: 403, description: "Not a super admin" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Super Admin",
+  },
+  {
     method: 'POST',
     path: '/v1/super-admin/users/{id}/reset-link',
     summary: "Create a password reset link for a user",

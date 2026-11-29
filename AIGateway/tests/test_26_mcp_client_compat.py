@@ -23,6 +23,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import routers.mcp_proxy as proxy
+from proxy_test_support import install_proxy_fakes
 import services.mcp_proxy_service as svc
 import services.mcp_session as sessions
 import utils.redis as redis_util
@@ -75,6 +76,7 @@ def handler_fakes(monkeypatch):
 
     async def log(**kwargs):
         state.audits.append(kwargs)
+        return kwargs  # the row "id" the summary update fills in
 
     async def forward(**kwargs):
         return await state.forward(**kwargs)
@@ -84,6 +86,8 @@ def handler_fakes(monkeypatch):
     monkeypatch.setattr(proxy, "enforce_mcp_rate_limits", AsyncMock())
     monkeypatch.setattr(proxy, "scan_tool_input", AsyncMock(return_value=ScanResult()))
     monkeypatch.setattr(proxy, "log_tool_call", log)
+    # Rules, result masking and the after-reply audit write, without a DB.
+    install_proxy_fakes(monkeypatch, proxy)
     monkeypatch.setattr(proxy, "forward_tool_call", forward)
     monkeypatch.setattr(proxy, "CircuitBreaker", state.breaker)
     monkeypatch.setattr(proxy, "check_anomaly", AsyncMock(return_value=False))

@@ -30594,6 +30594,71 @@ paths:
       security:
         -
           bearerAuth: []
+  /v1/super-admin/activity:
+    get:
+      summary: 'List super admin activity'
+      parameters:
+        -
+          in: query
+          name: action
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+          description: 'Only this action, for example user.update or organization.delete.'
+        -
+          in: query
+          name: actorUserId
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+          description: 'Only actions by this user.'
+        -
+          in: query
+          name: page
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+          description: 'Page number, 1 to 10000.'
+        -
+          in: query
+          name: pageSize
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+          description: 'Entries per page, 1 to 100.'
+      responses:
+        '200':
+          description: 'One page of entries, newest first, with the total that matches the filters and everyone who has an entry (for the actor filter)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {entries: {type: array, items: {type: object, properties: {id: {type: integer}, createdAt: {type: string, format: date-time}, action: {type: string, example: user.update}, channel: {type: string, enum: [console, mcp, api_token]}, actor: {type: object, properties: {userId: {type: integer, nullable: true}, name: {type: string, nullable: true}, email: {type: string, nullable: true}}}, target: {type: object, properties: {type: {type: string, enum: [organization, user, monitoring]}, id: {type: integer, nullable: true}, label: {type: string, nullable: true}}}, organization: {type: object, nullable: true, properties: {id: {type: integer, nullable: true}, name: {type: string, nullable: true}}}, details: {type: object, additionalProperties: true}}}}, total: {type: integer}, page: {type: integer}, pageSize: {type: integer}, actors: {type: array, items: {type: object, properties: {userId: {type: integer}, name: {type: string, nullable: true}, email: {type: string, nullable: true}}}}}}
+        '400':
+          description: 'Invalid page, pageSize, actorUserId or action'
+        '401':
+          description: 'Not signed in'
+        '403':
+          description: 'Not a super admin'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Super Admin'
+      operationId: listSuperAdminActivity
+      security:
+        -
+          bearerAuth: []
+      description: 'Actions super admins took from the console, over MCP or with an API token: organizations created, renamed and deleted, users invited, created, changed, removed and deleted, monitoring changes, and super admin grants and revocations. Deployment-wide. Requires role: Super Admin'
   '/v1/super-admin/users/{id}/reset-link':
     post:
       summary: 'Create a password reset link for a user'
