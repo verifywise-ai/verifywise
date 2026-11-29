@@ -80,3 +80,12 @@
       until: result.status == 200
       retries: 24
       delay: 5
+
+    - name: Show how to sign in as the super admin
+      ansible.builtin.debug:
+        msg:
+          - "VerifyWise is running. Sign in as the super admin to finish setup:"
+          - "  Email:    {{ superadmin_email }}"
+          - "  Password: sudo grep '^SUPERADMIN_PASSWORD=' {{ install_dir }}/.env.prod | cut -d= -f2-"
+          - "The super admin runs this deployment: it creates the organization, adds its first admin and uploads the license."
+          - "Keep these details where your team can find them."

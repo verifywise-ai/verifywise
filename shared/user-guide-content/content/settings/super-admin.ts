@@ -36,6 +36,29 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'setup-guide',
+      level: 2,
+      text: 'First-run setup guide',
+    },
+    {
+      type: 'paragraph',
+      text: 'Until the deployment is set up, the Organizations page shows a **Set up this deployment** checklist. Each step ticks off by itself when the work is done, in any order:',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: '**Create your organization.** Most companies need one; add more only to keep groups fully separate.' },
+        { text: '**Add the organization\'s first admin.** Invite them or create their account. They run the organization from then on. The step ticks off once they have joined.' },
+        { text: '**Add your license.** Upload the license file you received from VerifyWise. Without it, everyone sees an "Evaluation use only" badge.' },
+        { text: '**Send logs and metrics to your monitoring stack.** Optional.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The checklist disappears once the first three steps are done. Close it with the × to hide it sooner; **Show setup guide** brings it back. **How this deployment is organized** explains the difference between the super admin and organization admins.',
+    },
+    {
+      type: 'heading',
       id: 'organizations',
       level: 2,
       text: 'Managing organizations',
@@ -93,7 +116,17 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Settings page (/super-admin/settings) has six tabs: Profile and Password for your own account, Monitoring to send logs and metrics to a central observability stack, Super Admins to elect or revoke super admins, MCP to connect Claude Code to the deployment, and API keys to create tokens for the super admin API.',
+      text: 'The Settings page (/super-admin/settings) has seven tabs: Profile and Password for your own account, Monitoring to send logs and metrics to a central observability stack, Super Admins to elect or revoke super admins, MCP to connect Claude Code to the deployment, API keys to create tokens for the super admin API, and License for the deployment\'s license.',
+    },
+    {
+      type: 'heading',
+      id: 'license',
+      level: 3,
+      text: 'License',
+    },
+    {
+      type: 'paragraph',
+      text: 'A self-hosted deployment without a license is for evaluation only, and every user sees an **Evaluation use only** badge in the sidebar. To license it, open **Settings → License**, click **Upload license** and choose the file you received from VerifyWise. The file is checked on your server; nothing is sent to VerifyWise. The badge disappears once a valid license is in place, and comes back if it expires. Use **Contact VerifyWise** on the same tab to get a license, renew it or add seats.',
     },
     {
       type: 'heading',
