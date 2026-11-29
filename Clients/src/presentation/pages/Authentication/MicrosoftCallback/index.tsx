@@ -5,6 +5,13 @@ import { useDispatch } from "react-redux";
 import { setExpiration } from "../../../../application/redux/auth/authSlice";
 import { startSession } from "../../../../application/utils/clearSession";
 import { loginUserWithMicrosoft } from "../../../../application/repository/user.repository";
+import { getApiErrorReason, isClientError } from "../../../../application/utils/apiErrorReason";
+import {
+  MICROSOFT_SSO_CALLBACK_PATH,
+  MICROSOFT_SSO_MESSAGES,
+  consumeMicrosoftSsoAttempt,
+  microsoftErrorMessage,
+} from "../../../../application/utils/microsoftSso";
 
 const MicrosoftCallback: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -14,9 +21,11 @@ const MicrosoftCallback: React.FC = () => {
 
   useEffect(() => {
     const finishLogin = async () => {
+      // Read and removed first, so the values work once whatever happens next.
+      const attempt = consumeMicrosoftSsoAttempt();
       const code = searchParams.get("code");
+      const returnedState = searchParams.get("state");
       const errorParam = searchParams.get("error");
-      const errorDescription = searchParams.get("error_description");
 
       const fail = (msg: string) => {
         setError(msg);
@@ -31,19 +40,28 @@ const MicrosoftCallback: React.FC = () => {
         }
       };
 
-      if (errorParam) return fail(errorDescription || "Authentication failed");
-      if (!code) return fail("No authorization code received");
+      // Nothing from the URL is acted on or shown unless it answers the
+      // sign-in this browser started, and then only as a fixed sentence.
+      if (!attempt || !returnedState || returnedState !== attempt.state) {
+        return fail(MICROSOFT_SSO_MESSAGES.unverified);
+      }
+      if (errorParam) return fail(microsoftErrorMessage(errorParam));
+      if (!code) return fail(MICROSOFT_SSO_MESSAGES.failed);
 
-      const orgIdRaw = sessionStorage.getItem("sso_organization_id");
-      if (!orgIdRaw) return fail("Missing organization context for SSO callback");
-      const organizationId = parseInt(orgIdRaw, 10);
+      const organizationId = parseInt(attempt.organizationId, 10);
       if (!organizationId) return fail("Invalid organization context for SSO callback");
 
-      const redirectUri = `${window.location.origin}/auth/microsoft/callback`;
+      const redirectUri = `${window.location.origin}${MICROSOFT_SSO_CALLBACK_PATH}`;
       try {
-        const response = await loginUserWithMicrosoft({ code, organizationId, redirectUri });
+        const response = await loginUserWithMicrosoft({
+          code,
+          organizationId,
+          redirectUri,
+          codeVerifier: attempt.codeVerifier,
+          nonce: attempt.nonce,
+        });
         if (response.status !== 200 && response.status !== 202) {
-          return fail("Authentication failed");
+          return fail(MICROSOFT_SSO_MESSAGES.failed);
         }
         const token = response.data.data.token;
         const expirationDate = Date.now() + 30 * 24 * 60 * 60 * 1000;
@@ -60,8 +78,11 @@ const MicrosoftCallback: React.FC = () => {
           localStorage.setItem("root_version", __APP_VERSION__);
           navigate("/");
         }
-      } catch {
-        fail("SSO authentication failed");
+      } catch (error) {
+        // A 4xx carries the server's message, already in the user's language;
+        // a 5xx body can hold internal details and is never shown.
+        const reason = isClientError(error) ? getApiErrorReason(error) : null;
+        fail(reason || MICROSOFT_SSO_MESSAGES.failed);
       }
     };
 
