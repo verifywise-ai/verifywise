@@ -1797,6 +1797,9 @@ This notification was sent on {{date_and_time}}.`,
           {/* Right Panel - Configuration (fixed width, conditional) */}
           {showConfigurationPanel && (
             <Box
+              // Without automation.edit the panel is shown for reference only:
+              // nothing in it can be focused or changed (no Save either).
+              inert={!canEdit}
               sx={{
                 width: "340px",
                 minWidth: "340px",

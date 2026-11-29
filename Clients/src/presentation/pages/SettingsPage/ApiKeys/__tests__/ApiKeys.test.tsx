@@ -189,9 +189,13 @@ describe("ApiKeys", () => {
     mockGetApiTokens.mockResolvedValue({ data: { data: [buildToken()] } });
     renderWithProviders(<ApiKeys />);
     // The list route needs apiKeys.admin: a non-admin never calls it.
-    await waitFor(() => expect(screen.getByText("No API keys yet")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText("API keys are managed by Admins")).toBeInTheDocument(),
+    );
     expect(mockGetApiTokens).not.toHaveBeenCalled();
     expect(screen.queryByText("My token")).not.toBeInTheDocument();
+    expect(screen.queryByText("No API keys yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("Create API key")).not.toBeInTheDocument();
   });
 
   it("renders the LLMKeys panel", async () => {
