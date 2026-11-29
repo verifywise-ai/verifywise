@@ -99,13 +99,14 @@ async def update_tool_result(
     session_id: str,
     tool_use_id: str,
     agent_key_id: int,
-    result_response: dict,
+    # None when the result could not be masked: stored as JSON null.
+    result_response: Optional[dict],
     result_truncated: bool,
     outcome_event: dict,  # {"type": "...", "at": "...", "detail"?: "..."}
 ) -> str:
     """Update the audit row for (org, session_id, tool_use_id) with the tool result.
     Flips approval_required -> success (would_block / would_need_approval are kept),
-    stores result_response, appends outcome_event.
+    stores result_response (JSON null when it is None), appends outcome_event.
     Returns: "ok" | "no_match" | "forbidden" | "error". Fire-and-forget safe."""
     try:
         async with get_db() as db:

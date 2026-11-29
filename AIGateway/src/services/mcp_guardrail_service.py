@@ -407,7 +407,7 @@ def blocking_rule(
 
 async def _load_result_rules(org_id: int, agent_key_id: Optional[int]) -> tuple[list[dict], dict]:
     """The PII and content filter rules that mask a stored tool result, every
-    one set to mask, and the org's guardrail settings.
+    one set to mask, and the org's guardrail settings (see mask_result_text).
 
     Rules apply by agent scope, as on the input side. Tool scope is not applied:
     the result's tool name comes from the client, unauthenticated, while the
@@ -464,34 +464,6 @@ async def _load_result_rules(org_id: int, agent_key_id: Optional[int]) -> tuple[
     return transformed_rules, guardrail_settings
 
 
-async def scan_result_blob(
-    org_id: int,
-    blob: str,
-    *,
-    # Required for the same reason as in scan_tool_input.
-    agent_key_id: Optional[int],
-) -> str:
-    """Mask PII / filtered content in a flat result string (tool stdout/stderr,
-    serialized tool_response). Returns the masked string. Never blocks — a tool
-    result has already been produced; we only sanitize what we store at rest.
-    Fails open (returns the original blob) on any error.
-
-    Rules apply by agent scope only (see _load_result_rules)."""
-    if not blob or not blob.strip():
-        return blob
-    try:
-        transformed_rules, guardrail_settings = await _load_result_rules(org_id, agent_key_id)
-        if not transformed_rules:
-            return blob
-        result = await scan_text_async(text=blob, guardrail_rules=transformed_rules, settings=guardrail_settings)
-        # masked_text is None when nothing matched; an empty string is still a
-        # mask and must not fall back to the unmasked original.
-        return result.masked_text if result.masked_text is not None else blob
-    except Exception as e:
-        logger.error(f"scan_result_blob failed, storing unmasked: {e}")
-        return blob
-
-
 async def mask_result_text(
     org_id: int,
     blob: str,
@@ -499,10 +471,13 @@ async def mask_result_text(
     # Required for the same reason as in scan_tool_input.
     agent_key_id: Optional[int],
 ) -> str:
-    """blob masked by the same rules as scan_result_blob, failing closed: a
-    rule that could not be checked raises GuardrailScanError (and a database
-    error propagates), so the caller can store nothing rather than the raw
-    text. Used for the MCP proxy's stored result summary."""
+    """A tool result masked for storage (the native hook's stored result, the
+    MCP proxy's stored summary). The rules are those of _load_result_rules,
+    every one set to mask: the tool has already run, so nothing is blocked.
+
+    Fails closed: a rule that could not be checked raises GuardrailScanError
+    (and a database error propagates), so the caller stores nothing rather
+    than the raw text."""
     if not blob or not blob.strip():
         return blob
     transformed_rules, guardrail_settings = await _load_result_rules(org_id, agent_key_id)

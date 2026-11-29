@@ -39,7 +39,7 @@ def fakes(monkeypatch):
     monkeypatch.setattr(hook_router, "scan_tool_input", mocks.scan)
     monkeypatch.setattr(hook_router, "check_require_approval", AsyncMock(return_value=None))
     monkeypatch.setattr(hook_router, "enforce_mcp_rate_limits", AsyncMock())
-    monkeypatch.setattr(hook_router, "scan_result_blob", scan_blob)
+    monkeypatch.setattr(hook_router, "mask_result_text", scan_blob)
     monkeypatch.setattr(hook_router, "update_tool_result", mocks.update)
     return mocks
 

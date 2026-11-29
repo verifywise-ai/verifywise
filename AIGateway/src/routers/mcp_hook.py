@@ -31,7 +31,7 @@ from config import settings
 from crud.mcp_approvals import create_approval_request, get_active_request
 from services.mcp_audit_service import log_tool_call, update_tool_result
 from services.mcp_approval_match import check_require_approval
-from services.mcp_guardrail_service import blocking_rule, scan_tool_input, scan_result_blob
+from services.mcp_guardrail_service import blocking_rule, mask_result_text, scan_tool_input
 from services.mcp_monitor import (
     SOURCE_APPROVAL_RULE,
     SOURCE_GUARDRAIL,
@@ -193,6 +193,9 @@ def _require_optional_strings(**fields) -> None:
         if value is not None and not isinstance(value, str):
             raise HTTPException(status_code=400, detail=f"{name} must be a string")
 
+
+# Outcome event detail when the tool result could not be masked and so was not stored.
+RESULT_NOT_STORED_DETAIL = "Result not stored: it could not be masked"
 
 @router.post("/v1/mcp/hook")
 async def mcp_hook(request: Request):
@@ -414,12 +417,21 @@ async def mcp_hook_result(request: Request):
     truncated = len(serialized.encode("utf-8")) > MCP_RESULT_CAP_BYTES
     if truncated:
         serialized = serialized.encode("utf-8")[:MCP_RESULT_CAP_BYTES].decode("utf-8", "ignore")
-    masked = await scan_result_blob(org_id, serialized, agent_key_id=agent_key["id"])
+    # Masked before it is stored, failing closed: when a rule cannot be
+    # checked no result is stored, never the raw one.
+    masking_failed = False
     try:
-        stored = json.loads(masked)
+        masked = await mask_result_text(org_id, serialized, agent_key_id=agent_key["id"])
     except Exception:
-        logger.warning("scan_result_blob produced non-JSON result; storing as _raw")
-        stored = {"_raw": masked}
+        logger.error("MCP hook result masking failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
+        masking_failed = True
+        stored = None
+    if not masking_failed:
+        try:
+            stored = json.loads(masked)
+        except Exception:
+            logger.warning("masked tool result is not JSON; storing as _raw")
+            stored = {"_raw": masked}
 
     now = datetime.now(timezone.utc).isoformat()
     # {"error": ...} is how the SDKs (and any other client) report a failed
@@ -433,6 +445,8 @@ async def mcp_hook_result(request: Request):
         outcome = {"type": "failed", "at": now}
     else:
         outcome = {"type": "completed", "at": now}
+    if masking_failed:
+        outcome["detail"] = RESULT_NOT_STORED_DETAIL
 
     status = await update_tool_result(
         organization_id=org_id,

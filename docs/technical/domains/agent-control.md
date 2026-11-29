@@ -117,7 +117,9 @@ PostToolUse → POST /v1/mcp/hook/result  -- find row by (org, session_id, tool_
 
 - **`POST /v1/mcp/hook/result`** (`mcp_hook.py`): serializes the tool's `tool_response`, caps
   it to `MCP_RESULT_CAP_BYTES` (default 10240, byte-safe slice), masks it via
-  `scan_result_blob`, then calls `update_tool_result`. Returns `forbidden` → 403,
+  `mask_result_text`, then calls `update_tool_result` (synchronously, before the reply). When the
+  masking fails, `result_response` is stored as JSON null and the outcome event gets
+  `detail: "Result not stored: it could not be masked"` (`RESULT_NOT_STORED_DETAIL`). Returns `forbidden` → 403,
   `error` → 500, and `ok`/`no_match` → 200. A missing row (deny, rate-limited, or an old
   adapter that never sends the result) is a benign `no_match`, not an error.
 - **Per-tool outcome event.** `tool_response` shape differs per tool and has no exit code, so
@@ -131,16 +133,19 @@ PostToolUse → POST /v1/mcp/hook/result  -- find row by (org, session_id, tool_
 - **`GET /mcp/audit/logs/{id}`** returns a single audit row (with `result_response` and
   `events`) for the invocation drawer; envelope `{"status": "success", "data": row}`.
 
-### Masking the result (`scan_result_blob`, `mcp_guardrail_service.py`)
+### Masking the result (`mask_result_text`, `mcp_guardrail_service.py`)
 
-`scan_result_blob(org_id, blob, *, agent_key_id)` runs the org's PII / content-filter
-guardrails that apply to the calling agent (see *Per-agent rules* below) over the flat
-serialized result and returns the masked string. Tool scope is not applied here: the result's
-tool name comes from the client, while the agent key is the caller's own credential. Fail-open: any error stores the original blob
-rather than dropping the result. A tool result has already executed, so **every** detected
-entity is forced to `mask` — a per-entity `block` action would otherwise short-circuit
-`scan_text` into a blocked result (`masked_text=None`) and leak the unmasked blob. (This was a
-real leak caught by the masking E2E test against a live org that had a block-action PII rule.)
+`mask_result_text(org_id, blob, *, agent_key_id)` runs the org's PII / content-filter
+guardrails that apply to the calling agent (see *Per-agent rules* below; `_load_result_rules`)
+over the flat serialized result and returns the masked string. Tool scope is not applied here:
+the result's tool name comes from the client, while the agent key is the caller's own
+credential. A tool result has already executed, so **every** rule and detected entity is forced
+to `mask`. The scan is strict (`mask_text` → `detect_text(strict=True)`), so it fails closed:
+whatever `pii_on_error` / `content_filter_on_error` say, a rule that could not be checked
+(Presidio unavailable or raising, an invalid pattern, a regex error) or a database error raises,
+and the caller stores no result rather than the raw one. It replaced `scan_result_blob`, which
+failed open: on any error, and with `pii_on_error = 'block'` and Presidio down, it stored the
+unmasked blob.
 
 ### Schema (migration `a0007`, additive)
 
@@ -268,7 +273,7 @@ shows the conversation and the tool calls interleaved.
 
 **Scope.** A guardrail or `require_approval` rule has `agent_scope` (`'all'` | `'selected'`,
 default `'all'`, migration `a0010`) and `applies_to_agent_keys INTEGER[]` (`a0009`). Every rule
-query (`scan_tool_input`, `check_require_approval`, `scan_result_blob`) matches
+query (`load_input_rules` / `scan_tool_input`, `check_require_approval`, `mask_result_text`) matches
 `agent_scope = 'all' OR :agent_key_id = ANY(applies_to_agent_keys)`, and each takes
 `agent_key_id` as a required keyword argument so no path (hook or MCP proxy) can skip it.
 
@@ -537,6 +542,10 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
     one refuses the call on the proxy, and on the hook it is a deny like any mask match.
   - Masking does not stop a call, so a monitor key gets the masked arguments too. Block-action
     matches are decided by `scan_tool_input`'s result.
+- **Follow-up (not addressed):** the input scan (`scan_tool_input`, both paths) still reads only
+  the first `REDOS_SCAN_CAP` characters with its regexes and prompt-injection patterns, so a
+  block rule never sees content past that point. Mask rules are not affected (the masking scans
+  the whole text).
 - **Stored arguments:** every audit row of a `tools/call` (ACL denial, scan exception, block,
   approval, upstream error, success) stores `_CallMasking.stored_arguments()`: the masked
   arguments, or null when they could not be fully masked, the masking failed or the rules could
@@ -550,11 +559,9 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
   re-call matches, and is then scanned and masked before forwarding like any call.
 - **Stored result:** the audit row of a forwarded call is written after the reply (a
   `BackgroundTask` on the response), so the agent is not delayed. Its summary is the result text
-  masked with `mask_result_text` (strict, same rules as `scan_result_blob`; first
+  masked with `mask_result_text` (strict, the rules the hook's stored result uses; first
   `RESULT_SUMMARY_MASK_CHARS` = 2000 characters, then cut to 500). When that masking fails no
-  summary is stored, never the raw text. The agent gets the upstream result unchanged. (The
-  hook's `scan_result_blob` still fails open, and with `pii_on_error = 'block'` and Presidio down
-  it stores the raw blob.)
+  summary is stored, never the raw text. The agent gets the upstream result unchanged.
 - **Tool-reported failures:** a result with `isError: true` is audited as `error` with
   `is_error = true` (a monitor-only key keeps its would_* status and sets `is_error`). The
   upstream is healthy, so the breaker still records a success.

@@ -29,7 +29,7 @@ def result_fakes(monkeypatch):
         return blob
 
     monkeypatch.setattr(hook_router, "extract_agent_key", extract)
-    monkeypatch.setattr(hook_router, "scan_result_blob", scan)
+    monkeypatch.setattr(hook_router, "mask_result_text", scan)
     monkeypatch.setattr(hook_router, "update_tool_result", mocks.update)
     return mocks
 

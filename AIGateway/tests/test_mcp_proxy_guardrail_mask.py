@@ -776,3 +776,55 @@ class TestHookUnchanged:
             1, "dial", {"phone": PHONE}, agent_key=_key(), first_only=True
         )
         assert (hit.kind, hit.rule_id) == ("deny", 7)
+
+
+# ─── Native hook: stored tool result ─────────────────────────────────────────
+
+
+class TestHookResult:
+    @pytest.fixture
+    def hook_result(self, monkeypatch):
+        state = SimpleNamespace(
+            rules=[{**PII_BLOCK_NO_ENTITIES, "guardrail_type": "pii", "action": "mask", "is_active": True}],
+            settings={},
+            update=AsyncMock(return_value="ok"),
+        )
+
+        async def load(org_id, agent_key_id):
+            return [dict(r) for r in state.rules], dict(state.settings)
+
+        monkeypatch.setattr(mgs, "_load_result_rules", load)
+        monkeypatch.setattr(hook, "extract_agent_key", AsyncMock(return_value={"id": 5, "organization_id": 1}))
+        monkeypatch.setattr(hook, "update_tool_result", state.update)
+        return state
+
+    async def _report(self, tool_response):
+        request = MagicMock()
+        request.json = AsyncMock(return_value={
+            "session_id": "s", "tool_use_id": "u", "tool_name": "search", "tool_response": tool_response,
+        })
+        return await hook.mcp_hook_result(request)
+
+    async def test_the_stored_result_is_masked(self, hook_result):
+        await self._report({"owner": EMAIL})
+
+        kwargs = hook_result.update.await_args.kwargs
+        assert kwargs["result_response"] == {"owner": "<EMAIL_ADDRESS>"}
+        assert "detail" not in kwargs["outcome_event"]
+
+    async def test_presidio_down_with_block_on_error_stores_no_result(self, hook_result, fake_presidio):
+        # The earlier fail-open scan stored the raw result in this case.
+        hook_result.settings = {"pii_on_error": "block"}
+        fake_presidio.available = False
+
+        await self._report({"owner": EMAIL})
+
+        kwargs = hook_result.update.await_args.kwargs
+        assert kwargs["result_response"] is None
+        assert kwargs["outcome_event"]["type"] == "completed"
+        assert kwargs["outcome_event"]["detail"] == hook.RESULT_NOT_STORED_DETAIL
+
+    async def test_a_rule_load_failure_stores_no_result(self, hook_result, monkeypatch):
+        monkeypatch.setattr(mgs, "_load_result_rules", AsyncMock(side_effect=RuntimeError("db down")))
+        await self._report({"owner": EMAIL})
+        assert hook_result.update.await_args.kwargs["result_response"] is None
