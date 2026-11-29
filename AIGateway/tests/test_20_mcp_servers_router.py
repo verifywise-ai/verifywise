@@ -349,6 +349,7 @@ class TestUnsafeServerUrlOnToolCall:
 
         async def audit(**kwargs):
             audits.append(kwargs)
+            return kwargs  # the row "id" the summary update fills in
 
         async def forward(**_kwargs):
             raise UnsafeOutboundUrlError("URL host is not allowed")

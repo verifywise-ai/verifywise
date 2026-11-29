@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import crud.mcp_agent_keys as keys_crud
 import routers.mcp_agent_keys as keys_router
 import routers.mcp_hook as hook_router
+from proxy_test_support import install_hook_fakes
 from services.guardrail_service import Detection
 from services.mcp_guardrail_service import ScanResult
 from services.mcp_proxy_service import authenticate_agent_key
@@ -60,6 +61,7 @@ def hook(monkeypatch):
 
     monkeypatch.setattr(hook_router, "extract_agent_key", extract)
     monkeypatch.setattr(hook_router, "log_tool_call", mocks.audit)
+    install_hook_fakes(monkeypatch, hook_router)
     monkeypatch.setattr(hook_router, "scan_tool_input", mocks.scan)
     monkeypatch.setattr(hook_router, "check_require_approval", mocks.approval)
     monkeypatch.setattr(hook_router, "enforce_mcp_rate_limits", mocks.rate)

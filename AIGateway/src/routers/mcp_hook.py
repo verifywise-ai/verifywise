@@ -31,7 +31,14 @@ from config import settings
 from crud.mcp_approvals import create_approval_request, get_active_request
 from services.mcp_audit_service import log_tool_call, update_tool_result
 from services.mcp_approval_match import check_require_approval
-from services.mcp_guardrail_service import blocking_rule, mask_result_text, scan_tool_input
+from services.mcp_guardrail_service import (
+    MCP_MASK_MAX_CHARS,
+    CallMasking,
+    blocking_rule,
+    load_input_rules,
+    mask_result_text,
+    scan_tool_input,
+)
 from services.mcp_monitor import (
     SOURCE_APPROVAL_RULE,
     SOURCE_GUARDRAIL,
@@ -218,6 +225,10 @@ async def mcp_hook(request: Request):
 
     start_time = time.time()
     received_at = datetime.now(timezone.utc).isoformat()
+    # The hook never forwards the call, but the audit row and an approval
+    # request store the arguments: masked, as on the MCP proxy (null when they
+    # cannot be fully masked).
+    masking = CallMasking(org_id, tool_name, arguments, agent_key["id"], load_input_rules)
 
     async def _audit(
         status: str,
@@ -238,7 +249,7 @@ async def mcp_hook(request: Request):
             agent_key_id=agent_key["id"],
             server_id=None,
             tool_name=tool_name,
-            arguments=arguments,
+            arguments=await masking.stored_arguments(),
             result_status=status,
             result_summary=summary,
             is_error=is_error,
@@ -293,6 +304,20 @@ async def mcp_hook(request: Request):
             if active:  # an existing pending request — reuse it, don't re-notify
                 approval = active
             else:
+                # The approver sees the stored (masked) arguments. When they
+                # cannot be fully masked no request is created and the call is
+                # denied, as on the MCP proxy.
+                mask_outcome = await masking.outcome()
+                if mask_outcome.status != "ok":
+                    reason = mask_outcome.refusal_reason(for_review=True)
+                    await _audit(
+                        "blocked",
+                        f"Hook deny: {reason}",
+                        "deny",
+                        matched_rule_id=mask_outcome.rule_id,
+                        matched_rule_name=await masking.rule_name(mask_outcome.rule_id),
+                    )
+                    return JSONResponse(content={"decision": "deny", "reason": reason})
                 expires_at = datetime.now(timezone.utc) + timedelta(
                     seconds=settings.mcp_approval_expiry_seconds
                 )
@@ -300,7 +325,7 @@ async def mcp_hook(request: Request):
                     "agent_key_id": agent_key["id"],
                     "tool_id": None,
                     "tool_name": tool_name,
-                    "arguments": arguments,
+                    "arguments": mask_outcome.arguments,
                     "arguments_hash": args_hash,
                     "expires_at": expires_at,
                 })
@@ -415,13 +440,15 @@ async def mcp_hook_result(request: Request):
 
     serialized = json.dumps(tool_response) if tool_response is not None else "{}"
     truncated = len(serialized.encode("utf-8")) > MCP_RESULT_CAP_BYTES
-    if truncated:
-        serialized = serialized.encode("utf-8")[:MCP_RESULT_CAP_BYTES].decode("utf-8", "ignore")
-    # Masked before it is stored, failing closed: when a rule cannot be
-    # checked no result is stored, never the raw one.
+    # Masked before it is cut to MCP_RESULT_CAP_BYTES, so a value that straddles
+    # the cut is masked whole rather than stored as an unmatched fragment. The
+    # masking itself reads at most MCP_MASK_MAX_CHARS. It fails closed: when a
+    # rule cannot be checked no result is stored, never the raw one.
     masking_failed = False
     try:
-        masked = await mask_result_text(org_id, serialized, agent_key_id=agent_key["id"])
+        masked = await mask_result_text(org_id, serialized[:MCP_MASK_MAX_CHARS], agent_key_id=agent_key["id"])
+        if len(masked.encode("utf-8")) > MCP_RESULT_CAP_BYTES:
+            masked = masked.encode("utf-8")[:MCP_RESULT_CAP_BYTES].decode("utf-8", "ignore")
     except Exception:
         logger.error("MCP hook result masking failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
         masking_failed = True

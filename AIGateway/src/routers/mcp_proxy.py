@@ -27,7 +27,7 @@ from config import settings
 from crud.mcp_approvals import create_approval_request, get_approval_status, get_approved_request, get_pending_request
 from crud.mcp_audit import CIRCUIT_BREAKER_SUMMARY
 from crud.mcp_tools import get_all_tools
-from services.mcp_audit_service import log_tool_call
+from services.mcp_audit_service import log_tool_call, update_tool_call_summary
 from services.mcp_monitor import (
     SOURCE_GUARDRAIL,
     SOURCE_TOOL_ACL,
@@ -41,11 +41,10 @@ from services.mcp_monitor import (
     outcome_events,
 )
 from services.mcp_guardrail_service import (
-    InputRules,
+    CallMasking,
     blocking_rule,
     load_input_rules,
     mask_result_text,
-    mask_tool_arguments,
     scan_tool_input,
     check_anomaly,
     CircuitBreaker,
@@ -77,14 +76,6 @@ router = APIRouter()
 # Characters of a tool result masked for the audit summary, which keeps 500.
 # Masking more than is kept avoids cutting a value in half before it is masked.
 RESULT_SUMMARY_MASK_CHARS = 2000
-
-# Block reason when a mask rule matched but the masked arguments still hold a
-# match (see mask_tool_arguments): the call is not forwarded.
-INCOMPLETE_MASK_REASON = "mask rule matched and the arguments could not be fully masked"
-
-# Block reason when a tool needs approval but its arguments could not be
-# masked for the approver: no approval request is created.
-UNREVIEWABLE_REASON = "arguments could not be masked for review"
 
 # JSON-RPC result _meta key carrying what a monitor-only key would have hit.
 MONITORED_META_KEY = "verifywise.ai/monitored"
@@ -118,47 +109,16 @@ def _jsonrpc_error(id, code: int, message: str, data: dict | None = None) -> dic
     return {"jsonrpc": "2.0", "id": id, "error": error}
 
 
-class _CallMasking:
-    """The guardrail rules and the masked arguments of one tools/call, each
-    worked out once, on first use. One rule set serves the input scan, the
-    masking of the forwarded arguments and every stored copy of them."""
-
-    def __init__(self, org_id: int, tool_name: str, arguments: dict, agent_key_id: int):
-        self.org_id = org_id
-        self.tool_name = tool_name
-        self.arguments = arguments
-        self.agent_key_id = agent_key_id
-        self._rules: InputRules | None = None
-        self._masked: tuple[dict | None, int | None, bool] | None = None
-
-    async def rules(self) -> InputRules:
-        if self._rules is None:
-            self._rules = await load_input_rules(
-                self.org_id, self.tool_name, agent_key_id=self.agent_key_id
-            )
-        return self._rules
-
-    async def masked(self) -> tuple[dict | None, int | None, bool]:
-        """(masked arguments, id of a mask rule whose match is left, failed).
-        The arguments as sent when no rule can mask; (None, None, True) when the
-        rules could not be loaded or a mask rule could not be checked."""
-        if self._masked is None:
-            try:
-                masked, unmasked_rule_id = await mask_tool_arguments(self.arguments, await self.rules())
-                self._masked = (masked, unmasked_rule_id, False)
-            except Exception:
-                logger.error(
-                    "MCP argument masking failed: tool=%s org=%s", self.tool_name, self.org_id, exc_info=True
-                )
-                self._masked = (None, None, True)
-        return self._masked
-
-    async def stored_arguments(self) -> dict | None:
-        """The copy every stored record keeps (audit rows, approval requests):
-        the masked arguments, or None when they could not be fully masked, so a
-        value a mask rule matches is never stored in the clear."""
-        masked, unmasked_rule_id, failed = await self.masked()
-        return None if failed or unmasked_rule_id is not None else masked
+async def _masked_summary(org_id: int, text_in: str | None, agent_key_id: int) -> str | None:
+    """text_in (a tool result or an error message) masked for the audit
+    summary; None when it cannot be masked, never the raw text."""
+    if not text_in:
+        return text_in
+    try:
+        return await mask_result_text(org_id, text_in[:RESULT_SUMMARY_MASK_CHARS], agent_key_id=agent_key_id)
+    except Exception:
+        logger.error("MCP audit summary masking failed: org=%s", org_id, exc_info=True)
+        return None
 
 
 def _jsonrpc_result(id, result: dict) -> dict:
@@ -268,7 +228,7 @@ async def mcp_jsonrpc(request: Request):
         # these would_* entries; they have no received / decided events.
         monitor = is_monitor(agent_key)
         outcomes: list[dict] = []
-        masking = _CallMasking(org_id, tool_name, arguments, agent_key["id"])
+        masking = CallMasking(org_id, tool_name, arguments, agent_key["id"], load_input_rules)
 
         async def _audit(
             status: str,
@@ -276,11 +236,10 @@ async def mcp_jsonrpc(request: Request):
             is_error: bool,
             matched_rule_id: int | None = None,
             matched_rule_name: str | None = None,
-            latency_ms: int | None = None,
-        ):
+        ) -> int | None:
             # Every row stores the masked copy of the arguments (null when they
-            # could not be masked), whichever check wrote it.
-            await log_tool_call(
+            # could not be masked), whichever check wrote it. Returns the row id.
+            return await log_tool_call(
                 organization_id=org_id,
                 agent_key_id=agent_key["id"],
                 server_id=tool.get("server_id") if tool else None,
@@ -289,35 +248,49 @@ async def mcp_jsonrpc(request: Request):
                 result_status=status,
                 result_summary=summary[:500] if summary else None,
                 is_error=is_error,
-                latency_ms=latency_ms if latency_ms is not None else int((time.time() - start_time) * 1000),
+                latency_ms=int((time.time() - start_time) * 1000),
                 session_id=gateway_session_id,
                 matched_rule_id=matched_rule_id,
                 matched_rule_name=matched_rule_name,
                 events=outcome_events(outcomes) if outcomes else None,
             )
 
-        async def _audit_result(
-            status: str,
-            content_text: str | None,
-            is_error: bool,
-            latency_ms: int,
-            matched_rule_id: int | None = None,
-            matched_rule_name: str | None = None,
-        ):
-            # Runs after the reply is sent. The summary is masked first; when
-            # that fails no summary is stored, never the raw text.
-            summary = None
-            if content_text:
-                try:
-                    summary = await mask_result_text(
-                        org_id, content_text[:RESULT_SUMMARY_MASK_CHARS], agent_key_id=agent_key["id"]
-                    )
-                except Exception:
-                    logger.error("MCP result masking failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
+        async def _audit_error(detail: str | None):
+            # An error text can echo the arguments or the result, so it is
+            # masked like a result (no summary when that fails).
+            await _audit("error", await _masked_summary(org_id, detail, agent_key["id"]), True)
+
+        async def _refuse_unmasked(outcome, for_review: bool = False) -> JSONResponse:
+            # The arguments could not be fully masked: in either mode the call
+            # is neither forwarded nor put up for approval.
+            reason = outcome.refusal_reason(for_review)
             await _audit(
-                status, summary, is_error,
-                matched_rule_id=matched_rule_id, matched_rule_name=matched_rule_name, latency_ms=latency_ms,
+                "blocked",
+                f"Guardrail: {reason}",
+                False,
+                matched_rule_id=outcome.rule_id,
+                matched_rule_name=await masking.rule_name(outcome.rule_id),
             )
+            return JSONResponse(content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {reason}"), status_code=200)
+
+        async def _store_summary(audit_id: int | None, content_text: str | None):
+            # Runs after the reply. Shielded so a cancelled response task does
+            # not cut the update short; failures are logged, the row stays.
+            async def update():
+                summary = await _masked_summary(org_id, content_text, agent_key["id"])
+                await update_tool_call_summary(org_id, audit_id, summary)
+
+            if audit_id is None or not content_text:
+                return
+            try:
+                await asyncio.shield(update())
+            except asyncio.CancelledError:
+                logger.warning("MCP audit summary update cancelled: tool=%s org=%s", tool_name, org_id)
+                raise
+            except Exception:
+                logger.error("MCP audit summary update failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
+            finally:
+                logger.debug("MCP audit summary update done: tool=%s org=%s", tool_name, org_id)
 
         try:
             tool = await resolve_tool(org_id, tool_name)
@@ -356,27 +329,15 @@ async def mcp_jsonrpc(request: Request):
                         # stays on the original arguments: the approved re-call
                         # is matched by it, then scanned and masked before it
                         # is forwarded.
-                        stored = await masking.stored_arguments()
-                        if stored is None:
-                            _masked, unmasked_rule_id, _failed = await masking.masked()
-                            rules = await masking.rules() if unmasked_rule_id is not None else None
-                            await _audit(
-                                "blocked",
-                                f"Guardrail: {UNREVIEWABLE_REASON}",
-                                False,
-                                matched_rule_id=unmasked_rule_id,
-                                matched_rule_name=rules.rule_name(unmasked_rule_id) if rules else None,
-                            )
-                            return JSONResponse(
-                                content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {UNREVIEWABLE_REASON}"),
-                                status_code=200,
-                            )
+                        mask_outcome = await masking.outcome()
+                        if mask_outcome.status != "ok":
+                            return await _refuse_unmasked(mask_outcome, for_review=True)
                         expires_at = datetime.now(timezone.utc) + timedelta(seconds=settings.mcp_approval_expiry_seconds)
                         approval = await create_approval_request(org_id, {
                             "agent_key_id": agent_key["id"],
                             "tool_id": tool.get("id"),
                             "tool_name": tool_name,
-                            "arguments": stored,
+                            "arguments": mask_outcome.arguments,
                             "arguments_hash": args_hash,
                             "expires_at": expires_at,
                         })
@@ -402,22 +363,19 @@ async def mcp_jsonrpc(request: Request):
                 org_id, tool_name, arguments, agent_key_id=agent_key["id"], input_rules=input_rules
             )
             blocked = bool(scan_result and scan_result.blocked)
-            if blocked and not monitor:
-                reason = scan_result.block_reason or "policy violation"
-                matched_rule_id, matched_rule_name = blocking_rule(scan_result)
-                await _audit(
-                    "blocked",
-                    f"Guardrail: {reason}",
-                    False,
-                    matched_rule_id=matched_rule_id,
-                    matched_rule_name=matched_rule_name,
-                )
-                return JSONResponse(content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {reason}"), status_code=200)
-
             if blocked:
-                # Monitor key: a block rule matched; recorded, not enforced.
                 reason = scan_result.block_reason or "policy violation"
                 matched_rule_id, matched_rule_name = blocking_rule(scan_result)
+                if not monitor:
+                    await _audit(
+                        "blocked",
+                        f"Guardrail: {reason}",
+                        False,
+                        matched_rule_id=matched_rule_id,
+                        matched_rule_name=matched_rule_name,
+                    )
+                    return JSONResponse(content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {reason}"), status_code=200)
+                # Monitor key: recorded, not enforced.
                 outcomes.append(outcome(
                     WOULD_BLOCK,
                     f"Guardrail: {reason}",
@@ -430,27 +388,15 @@ async def mcp_jsonrpc(request: Request):
             # scan, which reads the first REDOS_SCAN_CAP characters, saw a
             # match), the call is forwarded with the matches replaced, never
             # with the original values. Masking does not stop a call, so a
-            # monitor key gets the masked arguments too; but masking that fails
-            # or is incomplete refuses the call in both modes (fail closed).
+            # monitor key gets the masked arguments too; arguments that cannot
+            # be fully masked (a match left, too large, or a mask rule that
+            # could not be checked) refuse the call in both modes.
             forward_arguments = arguments
             if input_rules.mask_rules:
-                masked, unmasked_rule_id, failed = await masking.masked()
-                if failed:
-                    await _audit("error", "Guardrail masking failed", True)
-                    return JSONResponse(content=_jsonrpc_error(msg_id, -32603, "Internal error"), status_code=200)
-                if unmasked_rule_id is not None:
-                    await _audit(
-                        "blocked",
-                        f"Guardrail: {INCOMPLETE_MASK_REASON}",
-                        False,
-                        matched_rule_id=unmasked_rule_id,
-                        matched_rule_name=input_rules.rule_name(unmasked_rule_id),
-                    )
-                    return JSONResponse(
-                        content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {INCOMPLETE_MASK_REASON}"),
-                        status_code=200,
-                    )
-                forward_arguments = masked
+                mask_outcome = await masking.outcome()
+                if mask_outcome.status != "ok":
+                    return await _refuse_unmasked(mask_outcome)
+                forward_arguments = mask_outcome.arguments
 
             server_id = tool["server_id"]
 
@@ -527,28 +473,32 @@ async def mcp_jsonrpc(request: Request):
             # is healthy, so the breaker counted a success above, but Activity
             # must not show the call as successful.
             tool_failed = result.get("isError") is True
-            latency_ms = int((time.time() - start_time) * 1000)
+            # The audit row (masked arguments, status, latency) is written
+            # before the reply; only its summary, the masked result text, is
+            # filled in after the reply so the agent is not kept waiting.
             if outcomes:
                 # The summary stays the upstream result; what the call would
                 # have hit is recorded in the status, matched rule and events.
                 chosen = most_severe(outcomes)
-                audit_task = BackgroundTask(
-                    _audit_result, chosen["status"], content_text, tool_failed, latency_ms,
-                    matched_rule_id=chosen["rule_id"], matched_rule_name=chosen["rule_name"],
+                audit_id = await _audit(
+                    chosen["status"],
+                    None,
+                    tool_failed,
+                    matched_rule_id=chosen["rule_id"],
+                    matched_rule_name=chosen["rule_name"],
                 )
                 result = {
                     **result,
                     "_meta": {**(result.get("_meta") or {}), MONITORED_META_KEY: monitored_payload(outcomes)},
                 }
             else:
-                audit_task = BackgroundTask(
-                    _audit_result, "error" if tool_failed else "success", content_text, tool_failed, latency_ms,
-                )
+                audit_id = await _audit("error" if tool_failed else "success", None, tool_failed)
 
-            # The agent gets the result as the upstream sent it, at once; the
-            # audit row, with its masked copy of the result, is written after
-            # the reply.
-            return JSONResponse(content=_jsonrpc_result(msg_id, result), background=audit_task)
+            # The agent gets the result as the upstream sent it.
+            return JSONResponse(
+                content=_jsonrpc_result(msg_id, result),
+                background=BackgroundTask(_store_summary, audit_id, content_text),
+            )
 
         except UnsafeOutboundUrlError as e:
             # The stored server address breaks the outbound policy. This is an
@@ -570,33 +520,33 @@ async def mcp_jsonrpc(request: Request):
             # direct connection would show it, except that a code the gateway
             # uses for its own decisions (approval, guardrail, breaker) is not
             # repeated, so an agent cannot mistake it for one.
-            await _audit("error", str(e), True)
+            await _audit_error(str(e))
             code = -32603 if e.code in GATEWAY_ERROR_CODES else e.code
             return JSONResponse(content=_jsonrpc_error(msg_id, code, e.message), status_code=200)
         except (httpx.HTTPError, UpstreamResponseError) as e:
             # The upstream failed (HTTP error, timeout, unreachable, unreadable
             # reply). The agent gets a short, secret-free reason; the full error
-            # is audited and logged.
+            # is audited (masked) and logged.
             # httpx errors carry the request URL, which may hold a credential
             # (?api_key=...), so they are recorded by reason, never by str(e).
             reason = describe_discovery_error(e, TOOL_CALL_TIMEOUT_SECONDS)
             detail = str(e) if isinstance(e, UpstreamResponseError) else f"{reason} ({type(e).__name__})"
-            await _audit("error", detail, True)
-            logger.warning("MCP upstream failed: tool=%s org=%s error=%s", tool_name, org_id, detail)
+            await _audit_error(detail)
+            logger.warning("MCP upstream failed: tool=%s org=%s error=%s", tool_name, org_id, type(e).__name__)
             return JSONResponse(
                 content=_jsonrpc_error(msg_id, -32603, f"Upstream MCP server error: {reason}"),
                 status_code=200,
             )
         except ValueError as e:
-            await _audit("error", str(e), True)
+            await _audit_error(str(e))
             # Return a generic JSON-RPC error message to avoid leaking internal
             # exception details to the client; the original error is logged/audited.
             return JSONResponse(content=_jsonrpc_error(msg_id, -32602, "Invalid params"), status_code=200)
         except HTTPException:
             raise
         except Exception as e:
-            await _audit("error", str(e), True)
-            logger.error("MCP tool call failed: tool=%s org=%s error=%s", tool_name, org_id, e, exc_info=True)
+            await _audit_error(str(e))
+            logger.error("MCP tool call failed: tool=%s org=%s error=%s", tool_name, org_id, type(e).__name__, exc_info=True)
             return JSONResponse(content=_jsonrpc_error(msg_id, -32603, "Internal error"), status_code=200)
 
     return JSONResponse(content=_jsonrpc_error(msg_id, -32601, f"Method not found: {method}"), status_code=200)

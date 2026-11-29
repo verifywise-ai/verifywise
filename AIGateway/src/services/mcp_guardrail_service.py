@@ -13,13 +13,15 @@ from typing import Optional
 from sqlalchemy import text
 
 from database.db import get_db
+from config import settings as app_settings
 from services.guardrail_service import (
     REDOS_SCAN_CAP,
+    Detection,
+    apply_mask_with_spans,
     ScanResult,
     detect_text,
     mask_text,
     run_on_scan_thread,
-    scan_chunks,
     scan_text_async,
 )
 from utils.mcp_tool_content import extract_scannable_content
@@ -47,20 +49,16 @@ INJECTION_PATTERNS = [
 def _check_prompt_injection(input_text: str, strict: bool = False) -> list[str]:
     """Check text for common prompt injection patterns. Returns list of matched pattern names.
 
-    strict: check the whole text in overlapping windows of REDOS_SCAN_CAP
-    characters (see scan_chunks) instead of only the first window, and let a
-    pattern error propagate."""
+    strict: check the whole text (the caller bounds its length) instead of
+    the first REDOS_SCAN_CAP characters, and let a pattern error propagate."""
     if not input_text:
         return []
-    if strict:
-        windows = [w for _offset, w in scan_chunks(input_text)]
-    else:
-        # Limit scan length to prevent ReDoS (shared cap, same as the other matchers).
-        windows = [input_text[:REDOS_SCAN_CAP]]
+    # Limit scan length to prevent ReDoS (shared cap, same as the other matchers).
+    scan_text_str = input_text if strict or len(input_text) <= REDOS_SCAN_CAP else input_text[:REDOS_SCAN_CAP]
     matched: list[str] = []
     for name, pattern in INJECTION_PATTERNS:
         try:
-            if any(pattern.search(w) for w in windows):
+            if pattern.search(scan_text_str):
                 matched.append(name)
         except Exception:
             if strict:
@@ -153,17 +151,13 @@ async def scan_tool_input(
 
 
 def _flatten_arguments(arguments: dict) -> str:
-    """The text a scan reads: top-level strings as they are, top-level numbers
-    in their string form, nested objects and lists as JSON (numbers included),
-    one per line. Booleans and nulls are not scanned."""
+    """The text the input scan reads: top-level strings as they are, nested
+    objects and lists as JSON, one per line. Other top-level values are not
+    scanned (the MCP proxy's masking checks numbers, see _MaskWalk)."""
     text_parts: list[str] = []
     for value in arguments.values():
         if isinstance(value, str):
             text_parts.append(value)
-        elif isinstance(value, bool) or value is None:
-            continue
-        elif isinstance(value, (int, float)):
-            text_parts.append(str(value))
         elif isinstance(value, (dict, list)):
             text_parts.append(json.dumps(value))
     return "\n".join(text_parts)
@@ -248,6 +242,9 @@ def _text_scan_rules(mcp_rules: list[dict]) -> list[dict]:
                 "config": rule.get("config") or {},
                 "scope": rule.get("scope", "input"),
                 "action": rule.get("action", "block"),
+                # A PII entity the rule's config does not list takes the
+                # rule's action (LLM gateway rules mask it, see _scan_pii).
+                "unlisted_entity_action": "rule",
                 "is_active": True,
             })
     return transformed_rules
@@ -278,97 +275,196 @@ def _can_mask(rule: dict) -> bool:
     )
 
 
-def _mask_leaves(value, rules: list[dict], settings: dict, mask_injection: bool):
-    """value with every string inside it masked, at any depth. Object keys and
-    non-string values are kept as they are (the re-scan in _mask_arguments_sync
-    catches a match left in them). A string that cannot be checked raises
-    GuardrailScanError; no value is skipped."""
-    if isinstance(value, str):
-        masked = mask_text(value, rules, settings) if rules else value
-        if mask_injection:
-            replacement = settings.get("content_filter_replacement") or "[REDACTED]"
-            for _name, pattern in INJECTION_PATTERNS:
-                masked = pattern.sub(replacement, masked)
-        return masked
+# Bounds on the masking work for one call (see mask_tool_arguments): the whole
+# text is masked and re-checked on the shared scan thread, so its size is capped.
+MCP_MASK_MAX_CHARS = app_settings.mcp_mask_max_chars
+MCP_MASK_MAX_LEAVES = app_settings.mcp_mask_max_leaves
+
+
+class MaskLimitExceeded(Exception):
+    """The arguments are too large to check against the mask rules."""
+
+
+class _Leftover(Exception):
+    def __init__(self, rule_id: Optional[int]):
+        super().__init__(rule_id)
+        self.rule_id = rule_id
+
+
+def _checked_leaf_count(value) -> int:
+    """Strings, object keys and numbers at any depth: the values masking checks
+    one by one."""
     if isinstance(value, dict):
-        return {k: _mask_leaves(v, rules, settings, mask_injection) for k, v in value.items()}
+        return sum(1 + _checked_leaf_count(v) for v in value.values())
     if isinstance(value, list):
-        return [_mask_leaves(v, rules, settings, mask_injection) for v in value]
-    return value
+        return sum(_checked_leaf_count(v) for v in value)
+    if isinstance(value, str) or (isinstance(value, (int, float)) and not isinstance(value, bool)):
+        return 1
+    return 0
 
 
-def _replacement_spans(text_in: str, settings: dict) -> list[tuple[int, int]]:
-    """Where the placeholders masking writes appear in text_in: the content
-    filter replacement and the PII format (ENTITY_TYPE standing for any entity
-    name), with the same defaults _apply_mask uses."""
-    patterns = [re.escape(settings.get("content_filter_replacement", "[REDACTED]") or "[REDACTED]")]
-    pii_format = settings.get("pii_replacement_format", "<ENTITY_TYPE>") or "<ENTITY_TYPE>"
-    patterns.append(re.escape(pii_format).replace("ENTITY_TYPE", "[A-Z_]+"))
-    return [
-        (m.start(), m.end())
-        for p in patterns
-        for m in re.finditer(p, text_in)
-        if m.end() > m.start()
-    ]
+def _escaped_offsets(text_in: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """spans in text_in mapped to offsets in its JSON string body
+    (json.dumps(text_in, ensure_ascii=False) without the quotes)."""
+    mapped = []
+    pos = 0
+    escaped = 0
+
+    def advance(to: int) -> int:
+        nonlocal pos, escaped
+        escaped += len(json.dumps(text_in[pos:to], ensure_ascii=False)) - 2
+        pos = to
+        return escaped
+
+    for a, b in spans:
+        mapped.append((advance(a), advance(b)))
+    return mapped
 
 
-def _inside_a_placeholder(start: int, end: int, spans: list[tuple[int, int]]) -> bool:
-    return any(s <= start and end <= e for s, e in spans)
+class _MaskWalk:
+    """One pass over the arguments that masks every string, checks what is
+    left, and builds the JSON text of the masked arguments (no \\u escapes)
+    for the cross-value check. Raises _Leftover at the first mask match that
+    is still there, and GuardrailScanError when a rule cannot be checked."""
+
+    def __init__(self, rules: list[dict], settings: dict, injection_rule: Optional[dict]):
+        self.rules = rules
+        self.settings = settings
+        self.injection_rule = injection_rule
+        self.parts: list[str] = []
+        self.length = 0
+        self.placeholders: list[tuple[int, int]] = []  # in the JSON text
+
+    def _emit(self, chunk: str) -> int:
+        start = self.length
+        self.parts.append(chunk)
+        self.length += len(chunk)
+        return start
+
+    def _injection_detections(self, text_in: str) -> list[Detection]:
+        if self.injection_rule is None:
+            return []
+        return [
+            Detection(self.injection_rule["id"], "prompt_injection", name, "mask", m.group(), m.start(), m.end())
+            for name, pattern in INJECTION_PATTERNS
+            for m in pattern.finditer(text_in)
+            if m.end() > m.start()
+        ]
+
+    def _mask_detections(self, text_in: str) -> list[Detection]:
+        found = [d for d in detect_text(text_in, self.rules, self.settings, strict=True) if d.action == "mask"]
+        return found + self._injection_detections(text_in)
+
+    @staticmethod
+    def _first_outside(detections: list[Detection], placeholders: list[tuple[int, int]]) -> Optional[Detection]:
+        return next(
+            (d for d in detections if not any(a <= d.start and d.end <= b for a, b in placeholders)),
+            None,
+        )
+
+    def _check_plain(self, text_in: str) -> None:
+        """A key or a number: it is never masked, so any mask match is left."""
+        found = self._mask_detections(text_in)
+        if found:
+            raise _Leftover(found[0].guardrail_id)
+
+    def string(self, value: str) -> str:
+        found = self._mask_detections(value)
+        masked, written = apply_mask_with_spans(value, found, self.settings)
+        if written:
+            # Re-check the masked string; a match inside a placeholder this
+            # masking wrote is not a leftover.
+            left = self._first_outside(self._mask_detections(masked), written)
+            if left is not None:
+                raise _Leftover(left.guardrail_id)
+        body_start = self._emit(json.dumps(masked, ensure_ascii=False)) + 1
+        self.placeholders += [(body_start + a, body_start + b) for a, b in _escaped_offsets(masked, written)]
+        return masked
+
+    def value(self, value):
+        if isinstance(value, str):
+            return self.string(value)
+        if isinstance(value, dict):
+            out = {}
+            self._emit("{")
+            for i, (k, v) in enumerate(value.items()):
+                if i:
+                    self._emit(", ")
+                key = str(k)
+                self._check_plain(key)
+                self._emit(json.dumps(key, ensure_ascii=False) + ": ")
+                out[k] = self.value(v)
+            self._emit("}")
+            return out
+        if isinstance(value, list):
+            out_list = []
+            self._emit("[")
+            for i, v in enumerate(value):
+                if i:
+                    self._emit(", ")
+                out_list.append(self.value(v))
+            self._emit("]")
+            return out_list
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            text_in = json.dumps(value)
+            self._check_plain(text_in)
+            self._emit(text_in)
+            return value
+        self._emit(json.dumps(value))
+        return value
+
+    def cross_value_check(self) -> None:
+        """A match across values (or across a key and its value) in the JSON
+        text of the masked arguments, outside the placeholders written."""
+        left = self._first_outside(self._mask_detections("".join(self.parts)), self.placeholders)
+        if left is not None:
+            raise _Leftover(left.guardrail_id)
 
 
 def _mask_arguments_sync(
     arguments: dict, rules: list[dict], settings: dict, injection_rule: Optional[dict]
-) -> tuple[dict, Optional[int]]:
-    """Mask the arguments, then scan the result as scan_tool_input would. The
-    masking is complete only when that scan finds no mask-action match left
-    (one spanning two values, inside an object key or a number, or found only
-    with the context of another value). A match that lies inside a placeholder
-    masking wrote (a keyword rule for "redacted", say) is not a leftover.
-    Returns the masked arguments and the id of a rule whose match is left
-    (None when the masking is complete).
+) -> tuple[Optional[dict], Optional[int]]:
+    """Mask the arguments and check what is left: each masked string on its
+    own, each object key and number, then the JSON text of the whole (for a
+    match across values). Placeholders this masking wrote are exempt; nothing
+    else is (an object key never is). Returns (masked arguments, None) when
+    complete, or (None, id of the rule whose match is left).
 
-    Fails closed: both the masking and the re-scan are strict, so a rule that
-    could not be checked raises GuardrailScanError instead of passing. Long
-    text is scanned whole, in overlapping windows."""
-    masked = _mask_leaves(arguments, rules, settings, injection_rule is not None)
-    flat = _flatten_arguments(masked)
-    placeholders = _replacement_spans(flat, settings)
-    leftover = next(
-        (
-            d for d in detect_text(flat, rules, settings, strict=True)
-            if d.action == "mask" and not _inside_a_placeholder(d.start, d.end, placeholders)
-        ),
-        None,
-    )
-    if leftover is not None:
-        return masked, leftover.guardrail_id
-    if injection_rule is not None and _check_prompt_injection(flat, strict=True):
-        return masked, injection_rule["id"]
+    Fails closed: every scan is strict, so a rule that could not be checked
+    raises GuardrailScanError."""
+    walk = _MaskWalk(rules, settings, injection_rule)
+    try:
+        masked = walk.value(arguments)
+        walk.cross_value_check()
+    except _Leftover as left:
+        return None, left.rule_id
     return masked, None
 
 
 async def mask_tool_arguments(
     arguments: dict,
     input_rules: InputRules,
-) -> tuple[dict, Optional[int]]:
-    """The tool call arguments with every mask-rule match replaced, for a call
-    that is forwarded or stored (the MCP proxy), and the id of a mask rule
-    whose match is still in them (None when the masking is complete).
+) -> tuple[Optional[dict], Optional[int]]:
+    """The tool call arguments with every mask-rule match replaced (the MCP
+    proxy forwards and stores them; the native hook stores them), and the id of
+    a mask rule whose match is still in them (then the arguments are None and
+    must be neither forwarded nor stored).
 
     Only the rules that can mask (InputRules.mask_rules) take part: block-only
-    rules stay with scan_tool_input and its on-error settings, so a block rule
-    that cannot run does not stop the masking. Each string value, at any depth,
-    is masked on its own (scan_tool_input's masked_text masks the flattened
-    text, which cannot be mapped back onto the JSON), then the masked arguments
-    are scanned again as a whole. When a mask-action match is still found
-    there, the masking is incomplete and the caller must not forward or store
-    the call; that rule's id is returned so the caller can record it. When no
-    rule can mask, the arguments are returned unchanged without a scan.
+    rules stay with scan_tool_input and its on-error settings. When no rule can
+    mask, the arguments are returned unchanged without a scan. Otherwise the
+    whole text is masked and checked, so the work is bounded: arguments whose
+    JSON is longer than MCP_MASK_MAX_CHARS, or with more than
+    MCP_MASK_MAX_LEAVES strings, keys and numbers, raise MaskLimitExceeded.
 
     Raises GuardrailScanError when a mask rule could not be checked (fail closed)."""
     mask_rules = input_rules.mask_rules
     if not mask_rules:
         return arguments, None
+    if _checked_leaf_count(arguments) > MCP_MASK_MAX_LEAVES:
+        raise MaskLimitExceeded(f"more than {MCP_MASK_MAX_LEAVES} values")
+    if len(json.dumps(arguments, ensure_ascii=False)) > MCP_MASK_MAX_CHARS:
+        raise MaskLimitExceeded(f"longer than {MCP_MASK_MAX_CHARS} characters")
     injection_rule = next(
         (r for r in mask_rules if r.get("rule_type") == "prompt_injection"), None
     )
@@ -385,6 +481,87 @@ async def mask_tool_arguments(
         input_rules.settings,
         injection_rule,
     )
+
+
+# Why a call is refused when its arguments cannot be masked (MCP proxy and
+# native hook, block responses and audit summaries).
+INCOMPLETE_MASK_REASON = "mask rule matched and the arguments could not be fully masked"
+UNREVIEWABLE_REASON = "arguments could not be masked for review"
+TOO_LARGE_REASON = "arguments too large to check against mask rules"
+UNCHECKED_REASON = "a mask rule could not be checked"
+
+
+@dataclass
+class MaskOutcome:
+    """The result of masking one call's arguments.
+
+    status: "ok" (arguments holds the masked copy, or the arguments as sent
+    when no rule can mask), "leftover" (rule_id names the rule whose match is
+    left), "too_large" (MaskLimitExceeded) or "unchecked" (a mask rule could
+    not be checked, or the rules could not be loaded)."""
+
+    status: str
+    arguments: Optional[dict] = None
+    rule_id: Optional[int] = None
+
+    def refusal_reason(self, for_review: bool = False) -> str:
+        if self.status == "leftover":
+            return UNREVIEWABLE_REASON if for_review else INCOMPLETE_MASK_REASON
+        if self.status == "too_large":
+            return TOO_LARGE_REASON
+        return UNCHECKED_REASON
+
+
+class CallMasking:
+    """The guardrail rules and the masked arguments of one tool call, each
+    worked out once, on first use. One rule set serves the input scan, the
+    masking of the arguments and every stored copy of them.
+
+    loader is the caller's load_input_rules (passed in so a router's own
+    import is the one used)."""
+
+    def __init__(self, org_id: int, tool_name: str, arguments: dict, agent_key_id: int, loader):
+        self.org_id = org_id
+        self.tool_name = tool_name
+        self.arguments = arguments
+        self.agent_key_id = agent_key_id
+        self._loader = loader
+        self._rules: Optional[InputRules] = None
+        self._outcome: Optional[MaskOutcome] = None
+
+    async def rules(self) -> InputRules:
+        if self._rules is None:
+            self._rules = await self._loader(self.org_id, self.tool_name, agent_key_id=self.agent_key_id)
+        return self._rules
+
+    async def outcome(self) -> MaskOutcome:
+        if self._outcome is None:
+            try:
+                masked, rule_id = await mask_tool_arguments(self.arguments, await self.rules())
+                self._outcome = (
+                    MaskOutcome("ok", masked) if rule_id is None else MaskOutcome("leftover", rule_id=rule_id)
+                )
+            except MaskLimitExceeded as e:
+                logger.warning("MCP arguments too large to mask: tool=%s org=%s (%s)", self.tool_name, self.org_id, e)
+                self._outcome = MaskOutcome("too_large")
+            except Exception:
+                logger.error(
+                    "MCP argument masking failed: tool=%s org=%s", self.tool_name, self.org_id, exc_info=True
+                )
+                self._outcome = MaskOutcome("unchecked")
+        return self._outcome
+
+    async def stored_arguments(self) -> Optional[dict]:
+        """The copy every stored record keeps (audit rows, approval requests):
+        the masked arguments, or None when they could not be fully masked, so
+        a value a mask rule matches is never stored in the clear."""
+        outcome = await self.outcome()
+        return outcome.arguments if outcome.status == "ok" else None
+
+    async def rule_name(self, rule_id: Optional[int]) -> Optional[str]:
+        if rule_id is None or self._rules is None:
+            return None
+        return self._rules.rule_name(rule_id)
 
 
 def blocking_rule(

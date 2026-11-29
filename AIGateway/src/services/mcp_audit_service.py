@@ -43,8 +43,9 @@ async def log_tool_call(
     events: Optional[list] = None,
     matched_rule_id: Optional[int] = None,
     matched_rule_name: Optional[str] = None,
-) -> None:
+) -> Optional[int]:
     """Insert an MCP audit log entry. Fire-and-forget with error catch.
+    Returns the new row's id, or None when the insert failed.
 
     matched_rule_id / matched_rule_name record which guardrail or require_approval
     rule produced a block / approval decision (decision provenance), so the
@@ -56,7 +57,7 @@ async def log_tool_call(
             result_summary = result_summary[:497] + "..."
 
         async with get_db() as db:
-            await db.execute(
+            inserted = await db.execute(
                 text("""
                     INSERT INTO ai_gateway_mcp_audit_logs
                         (organization_id, agent_key_id, server_id, tool_name,
@@ -69,6 +70,7 @@ async def log_tool_call(
                          :latency_ms, :session_id, CAST(:metadata AS jsonb),
                          :tool_use_id, CAST(:events AS jsonb),
                          :agent_run_id, :matched_rule_id, :matched_rule_name)
+                    RETURNING id
                 """),
                 {
                     "org_id": organization_id,
@@ -89,9 +91,37 @@ async def log_tool_call(
                     "matched_rule_name": matched_rule_name,
                 },
             )
+            row_id = inserted.scalar()
             await db.commit()
+            return row_id
     except Exception as e:
         logger.error(f"Failed to log MCP tool call: {e}")
+        return None
+
+
+async def update_tool_call_summary(
+    organization_id: int,
+    audit_id: int,
+    result_summary: Optional[str],
+) -> None:
+    """Set the result summary of an audit row written earlier (the MCP proxy
+    writes the row before replying and the masked summary after). Truncated to
+    500 characters like log_tool_call. Errors are logged, not raised."""
+    try:
+        if result_summary and len(result_summary) > 500:
+            result_summary = result_summary[:497] + "..."
+        async with get_db() as db:
+            await db.execute(
+                text("""
+                    UPDATE ai_gateway_mcp_audit_logs
+                    SET result_summary = :result_summary
+                    WHERE id = :id AND organization_id = :org_id
+                """),
+                {"result_summary": result_summary, "id": audit_id, "org_id": organization_id},
+            )
+            await db.commit()
+    except Exception as e:
+        logger.error(f"Failed to update MCP audit summary: {e}")
 
 
 async def update_tool_result(

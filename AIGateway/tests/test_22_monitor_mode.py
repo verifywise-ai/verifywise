@@ -28,7 +28,7 @@ import crud.mcp_runs as runs_crud
 import routers.mcp_agent_keys as keys_router
 import routers.mcp_hook as hook
 import routers.mcp_proxy as proxy
-from proxy_test_support import install_proxy_fakes
+from proxy_test_support import install_hook_fakes, install_proxy_fakes
 from services.guardrail_service import Detection, ScanResult
 
 pytestmark = pytest.mark.asyncio
@@ -105,12 +105,14 @@ def hook_fakes(monkeypatch):
 
     async def log(**kwargs):
         state.audits.append(kwargs)
+        return kwargs  # the row "id" the summary update fills in
 
     monkeypatch.setattr(hook, "extract_agent_key", extract)
     monkeypatch.setattr(hook, "scan_tool_input", scan)
     monkeypatch.setattr(hook, "check_require_approval", approval)
     monkeypatch.setattr(hook, "enforce_mcp_rate_limits", rate)
     monkeypatch.setattr(hook, "log_tool_call", log)
+    install_hook_fakes(monkeypatch, hook)
     monkeypatch.setattr(hook, "create_approval_request", state.create_approval)
     monkeypatch.setattr(hook, "get_active_request", state.get_active)
     monkeypatch.setattr(hook, "notify_approval_pending", state.notify)
@@ -305,6 +307,7 @@ def proxy_fakes(monkeypatch):
 
     async def log(**kwargs):
         state.audits.append(kwargs)
+        return kwargs  # the row "id" the summary update fills in
 
     async def forward(**kwargs):
         state.forwarded.append(kwargs)

@@ -315,6 +315,7 @@ def handler_fakes(monkeypatch):
 
     async def log(**kwargs):
         state.audits.append(kwargs)
+        return kwargs  # the row "id" the summary update fills in
 
     async def forward(**kwargs):
         return await state.forward(**kwargs)

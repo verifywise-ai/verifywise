@@ -69,7 +69,7 @@ REDIS_URL=redis://localhost:6379/0   # MCP sessions, rate limits, breaker; every
 GUARDRAILS_PRELOAD_PII=true    # Load Presidio + spaCy en_core_web_md in the background at startup (skipped if the model is not installed)
 ```
 
-A PII rule's own action applies to an entity its `config.entities` does not list (all entities when it has none); an entity's `block`/`mask` overrides it. This holds for LLM and Agent Control guardrails alike (`_scan_pii`).
+An Agent Control (MCP) PII rule's own action applies to an entity its `config.entities` does not list (all entities when it has none; `unlisted_entity_action: "rule"`, set by `_text_scan_rules`); an entity's `block`/`mask` overrides it. LLM gateway PII rules keep masking unlisted entities. MCP proxy masking is bounded by `MCP_MASK_MAX_CHARS` (200,000) and `MCP_MASK_MAX_LEAVES` (1,000); see `docs/technical/domains/agent-control.md`.
 
 Guardrail scans (regex, keyword, Presidio PII) run on one dedicated thread
 (`guardrail_service.get_scan_executor()`), not on the event loop. Async code

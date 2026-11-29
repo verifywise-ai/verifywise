@@ -16,6 +16,7 @@ from fastapi import HTTPException
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import routers.mcp_hook as hook_router
+from proxy_test_support import install_hook_fakes
 from services.mcp_guardrail_service import ScanResult
 
 KEY = {"id": 5, "organization_id": 9, "name": "bot", "enforcement_mode": "enforce"}
@@ -36,6 +37,7 @@ def fakes(monkeypatch):
 
     monkeypatch.setattr(hook_router, "extract_agent_key", extract)
     monkeypatch.setattr(hook_router, "log_tool_call", mocks.audit)
+    install_hook_fakes(monkeypatch, hook_router)
     monkeypatch.setattr(hook_router, "scan_tool_input", mocks.scan)
     monkeypatch.setattr(hook_router, "check_require_approval", AsyncMock(return_value=None))
     monkeypatch.setattr(hook_router, "enforce_mcp_rate_limits", AsyncMock())
