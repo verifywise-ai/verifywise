@@ -1,6 +1,7 @@
 import express from "express";
 const router = express.Router();
 import authenticateJWT from "../middleware/auth.middleware";
+import authorize from "../middleware/accessControl.middleware";
 import {
   assignModelTier,
   createFinding,
@@ -38,27 +39,33 @@ import {
 } from "../controllers/mrmRevalidation.ctrl";
 import { getMrmSettingsHandler, updateMrmSettingsHandler } from "../controllers/mrmSettings.ctrl";
 
+// MRM changes are model inventory changes (model.edit: Admin, Editor).
+// Signing off a validation is a review decision (mrm.signoff: Admin,
+// Reviewer, Editor); the controller still checks validator independence.
+const MRM_EDIT = authorize("model.edit");
+const MRM_SIGNOFF = authorize("mrm.signoff");
+
 // --- Tiering ---
 router.get("/tiering", authenticateJWT, getFleetTiering);
-router.put("/models/:modelId/tier", authenticateJWT, assignModelTier);
+router.put("/models/:modelId/tier", authenticateJWT, MRM_EDIT, assignModelTier);
 
 // --- Validations ---
 router.get("/validations", authenticateJWT, getValidations);
-router.post("/models/:modelId/validations", authenticateJWT, createValidation);
-router.patch("/validations/:id", authenticateJWT, updateValidation);
-router.post("/validations/:id/signoff", authenticateJWT, signoffValidation);
+router.post("/models/:modelId/validations", authenticateJWT, MRM_EDIT, createValidation);
+router.patch("/validations/:id", authenticateJWT, MRM_EDIT, updateValidation);
+router.post("/validations/:id/signoff", authenticateJWT, MRM_SIGNOFF, signoffValidation);
 
 // --- Findings ---
 // Findings are audit records — there is intentionally NO hard-delete endpoint.
 // A finding is raised, worked through its lifecycle, and reaches "closed
 // (verified)" via PATCH; it always remains in the register for the audit trail.
 router.get("/findings", authenticateJWT, getFindings);
-router.post("/validations/:validationId/findings", authenticateJWT, createFinding);
-router.patch("/findings/:id", authenticateJWT, updateFinding);
+router.post("/validations/:validationId/findings", authenticateJWT, MRM_EDIT, createFinding);
+router.patch("/findings/:id", authenticateJWT, MRM_EDIT, updateFinding);
 
 // --- Per-model roles ---
 router.get("/models/:modelId/roles", authenticateJWT, getModelRoles);
-router.put("/models/:modelId/roles", authenticateJWT, setModelRoles);
+router.put("/models/:modelId/roles", authenticateJWT, MRM_EDIT, setModelRoles);
 
 // ===========================================================================
 // Branch 2 (monitoring) — JWT-authed management + read
@@ -74,13 +81,13 @@ router.post("/ingestion-tokens/:id/revoke", authenticateJWT, revokeIngestionToke
 
 // --- Thresholds (config — deletable, unlike findings) ---
 router.get("/thresholds", authenticateJWT, getThresholds);
-router.post("/models/:modelId/thresholds", authenticateJWT, createThreshold);
-router.patch("/thresholds/:id", authenticateJWT, updateThreshold);
-router.delete("/thresholds/:id", authenticateJWT, deleteThreshold);
+router.post("/models/:modelId/thresholds", authenticateJWT, MRM_EDIT, createThreshold);
+router.patch("/thresholds/:id", authenticateJWT, MRM_EDIT, updateThreshold);
+router.delete("/thresholds/:id", authenticateJWT, MRM_EDIT, deleteThreshold);
 
 // --- Metric-key catalogue ---
 router.get("/metric-keys", authenticateJWT, getMetricKeys);
-router.post("/metric-keys", authenticateJWT, createMetricKey);
+router.post("/metric-keys", authenticateJWT, MRM_EDIT, createMetricKey);
 
 // --- Monitoring read ---
 router.get("/models/:modelId/monitoring", authenticateJWT, getModelMonitoring);
@@ -93,11 +100,16 @@ router.get("/models/:modelId/monitoring/breaches", authenticateJWT, getBreachHis
 
 // --- Revalidation triggers ---
 // Explicit material-change trigger (the manual "request revalidation" action).
-router.post("/models/:modelId/request-revalidation", authenticateJWT, requestRevalidation);
+router.post(
+  "/models/:modelId/request-revalidation",
+  authenticateJWT,
+  MRM_EDIT,
+  requestRevalidation,
+);
 // Per-model revalidation-trigger firing history (append-only audit log).
 router.get("/models/:modelId/revalidation-events", authenticateJWT, getRevalidationEvents);
 // Run the due-date revalidation sweep on demand for this org (also runs daily via BullMQ).
-router.post("/revalidation/sweep", authenticateJWT, runRevalidationSweepForOrg);
+router.post("/revalidation/sweep", authenticateJWT, MRM_EDIT, runRevalidationSweepForOrg);
 
 // --- Attestation / portfolio roll-up ---
 router.get("/attestation/summary", authenticateJWT, getAttestationSummaryHandler);
@@ -109,6 +121,6 @@ router.get("/attestation/report", authenticateJWT, generateAttestationReportHand
 
 // Missing row resolves to defaults (retention_months = 25); floor is 13 months.
 router.get("/settings", authenticateJWT, getMrmSettingsHandler);
-router.put("/settings", authenticateJWT, updateMrmSettingsHandler);
+router.put("/settings", authenticateJWT, MRM_EDIT, updateMrmSettingsHandler);
 
 export default router;

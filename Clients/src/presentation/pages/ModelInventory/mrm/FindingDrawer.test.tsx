@@ -5,6 +5,13 @@ import { MrmFindingSeverity, MrmFindingStage } from "../../../../domain/enums/mr
 import { IMrmFinding } from "../../../../domain/interfaces/i.mrm";
 import { MrmUser } from "./types";
 
+// Built-in Admin: holds model.edit and mrm.signoff. Tests narrow the set.
+let mockGranted = new Set<string>(["model.edit", "mrm.signoff"]);
+vi.mock("../../../../application/hooks/useCan", () => {
+  const useCan = (key: string) => mockGranted.has(key);
+  return { useCan, useCanCheck: () => useCan, usePermissionsSettled: () => true };
+});
+
 const mockMutateAsync = vi.fn();
 const mockUseUpdateFinding = vi.fn();
 
@@ -34,6 +41,7 @@ describe("FindingDrawer", () => {
   const onSuccess = vi.fn();
 
   beforeEach(() => {
+    mockGranted = new Set(["model.edit", "mrm.signoff"]);
     vi.clearAllMocks();
     mockUseUpdateFinding.mockReturnValue({ mutateAsync: mockMutateAsync, isPending: false });
   });

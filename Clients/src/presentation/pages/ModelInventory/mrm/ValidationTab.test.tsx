@@ -9,6 +9,13 @@ import {
 import { IMrmFleetRow, IMrmValidation } from "../../../../domain/interfaces/i.mrm";
 import { MrmUser } from "./types";
 
+// Built-in Admin: holds model.edit and mrm.signoff. Tests narrow the set.
+let mockGranted = new Set<string>(["model.edit", "mrm.signoff"]);
+vi.mock("../../../../application/hooks/useCan", () => {
+  const useCan = (key: string) => mockGranted.has(key);
+  return { useCan, useCanCheck: () => useCan, usePermissionsSettled: () => true };
+});
+
 const mockUseValidations = vi.fn();
 const mockUseFleetTiering = vi.fn();
 const mockUseCreateValidation = vi.fn();
@@ -61,6 +68,7 @@ describe("ValidationTab", () => {
   const onSuccess = vi.fn();
 
   beforeEach(() => {
+    mockGranted = new Set(["model.edit", "mrm.signoff"]);
     vi.clearAllMocks();
     mockUseFleetTiering.mockReturnValue({ data: fleet });
     mockUseCreateValidation.mockReturnValue({

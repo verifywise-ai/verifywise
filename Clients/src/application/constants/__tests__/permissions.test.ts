@@ -176,7 +176,7 @@ const PERMISSION_HOOK_KEYS: UiPermissionKey[] = [
 ];
 
 /** Keys added after the move, gated with useCan from the start. */
-const USE_CAN_KEYS: UiPermissionKey[] = ["readiness.admin"];
+const USE_CAN_KEYS: UiPermissionKey[] = ["readiness.admin", "mrm.signoff"];
 
 describe("BUILTIN_UI_PERMISSIONS", () => {
   it.each(UI_KEYS)("%s is in the server catalog with the same built-in roles", (key) => {

@@ -30,6 +30,7 @@ export const BUILTIN_UI_PERMISSIONS = {
   "risks.edit": EDITOR,
   "vendor.edit": EDITOR,
   "model.edit": EDITOR,
+  "mrm.signoff": CONTRIBUTOR,
   "policy.edit": EDITOR,
   "training.edit": EDITOR,
   "training.admin": ADMIN,

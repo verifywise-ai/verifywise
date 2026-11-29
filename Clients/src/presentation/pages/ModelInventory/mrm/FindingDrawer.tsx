@@ -9,6 +9,7 @@ import { MrmFindingSeverity, MrmFindingStage } from "../../../../domain/enums/mr
 import { IMrmFinding } from "../../../../domain/interfaces/i.mrm";
 import { MrmUser } from "./types";
 import { useUpdateFinding } from "../../../../application/hooks/useMrm";
+import { useCan } from "../../../../application/hooks/useCan";
 import {
   FINDING_SEVERITY_LABELS,
   FINDING_SEVERITY_OPTIONS,
@@ -28,6 +29,7 @@ interface FindingDrawerProps {
 
 const FindingDrawer = ({ finding, users, onClose, onError, onSuccess }: FindingDrawerProps) => {
   const updateFinding = useUpdateFinding();
+  const canEdit = useCan("model.edit");
 
   const [stage, setStage] = useState<MrmFindingStage>(MrmFindingStage.OPEN);
   const [severity, setSeverity] = useState<MrmFindingSeverity>(MrmFindingSeverity.MEDIUM);
@@ -78,8 +80,9 @@ const FindingDrawer = ({ finding, users, onClose, onError, onSuccess }: FindingD
       onClose={onClose}
       title="Finding"
       description={finding?.title ?? ""}
-      onSubmit={handleSave}
+      onSubmit={canEdit ? handleSave : undefined}
       submitButtonText="Save"
+      hideSubmitButton={!canEdit}
       isSubmitting={updateFinding.isPending}
       maxWidth="720px"
       headerActions={
@@ -97,6 +100,7 @@ const FindingDrawer = ({ finding, users, onClose, onError, onSuccess }: FindingD
           <Box sx={{ flex: 1 }}>
             <Select
               id="mrm-finding-stage"
+              disabled={!canEdit}
               label="Stage"
               placeholder="Select stage"
               value={stage}
@@ -107,6 +111,7 @@ const FindingDrawer = ({ finding, users, onClose, onError, onSuccess }: FindingD
           <Box sx={{ flex: 1 }}>
             <Select
               id="mrm-finding-severity"
+              disabled={!canEdit}
               label="Severity"
               placeholder="Select severity"
               value={severity}
@@ -120,6 +125,7 @@ const FindingDrawer = ({ finding, users, onClose, onError, onSuccess }: FindingD
           <Box sx={{ flex: 1 }}>
             <Select
               id="mrm-finding-owner"
+              disabled={!canEdit}
               label="Owner"
               placeholder="Select an owner"
               isOptional
@@ -135,6 +141,7 @@ const FindingDrawer = ({ finding, users, onClose, onError, onSuccess }: FindingD
           <Box sx={{ flex: 1 }}>
             <Field
               id="mrm-finding-due"
+              disabled={!canEdit}
               label="Due"
               type="date"
               value={dueDate}
@@ -146,6 +153,7 @@ const FindingDrawer = ({ finding, users, onClose, onError, onSuccess }: FindingD
 
         <Field
           id="mrm-finding-remediation"
+          disabled={!canEdit}
           label="Remediation plan"
           placeholder="How will this finding be remediated?"
           value={remediation}
@@ -158,6 +166,7 @@ const FindingDrawer = ({ finding, users, onClose, onError, onSuccess }: FindingD
         <Box>
           <Checkbox
             id="mrm-finding-verified"
+            isDisabled={!canEdit}
             label="Verified — remediation confirmed effective"
             isChecked={closedVerified}
             value="closed_verified"

@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
+import { useCan } from "../../../../application/hooks/useCan";
 import { useParams } from "react-router";
 import {
   Box,
@@ -115,6 +116,7 @@ const RolesSection = ({ users, onError, onSuccess }: SettingsTabProps) => {
   // Keeping `roles` as React Query's stable `data` avoids that.
   const { data: roles } = useModelRoles(modelId === "" ? null : Number(modelId));
   const setRoles = useSetModelRoles();
+  const canEdit = useCan("model.edit");
 
   const [assignments, setAssignments] = useState<Record<MrmModelRole, number | "">>({
     [MrmModelRole.OWNER]: "",
@@ -215,6 +217,7 @@ const RolesSection = ({ users, onError, onSuccess }: SettingsTabProps) => {
                       <Box sx={{ maxWidth: "260px" }}>
                         <Select
                           id={`mrm-role-${def.role}`}
+                          disabled={!canEdit}
                           placeholder="Unassigned"
                           value={assignments[def.role]}
                           items={userItems}
@@ -233,15 +236,17 @@ const RolesSection = ({ users, onError, onSuccess }: SettingsTabProps) => {
             </Table>
           </TableContainer>
 
-          <Box sx={{ marginTop: "16px" }}>
-            <CustomizableButton
-              variant="contained"
-              text="Save roles"
-              onClick={handleSave}
-              isDisabled={setRoles.isPending}
-              testId="mrm-save-roles-btn"
-            />
-          </Box>
+          {canEdit && (
+            <Box sx={{ marginTop: "16px" }}>
+              <CustomizableButton
+                variant="contained"
+                text="Save roles"
+                onClick={handleSave}
+                isDisabled={setRoles.isPending}
+                testId="mrm-save-roles-btn"
+              />
+            </Box>
+          )}
         </>
       )}
     </Box>
