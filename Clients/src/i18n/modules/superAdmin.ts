@@ -88,6 +88,12 @@ export const de: Record<string, string> = {
   "They will keep their organization roles but lose cross-organization access.":
     "Er behält seine Organisationsrollen, verliert jedoch den organisationsübergreifenden Zugriff.",
   "Manage users for organization #{orgId}": "Benutzer der Organisation #{orgId} verwalten",
+  "Generate link": "Link erstellen",
+  "Link copied": "Link kopiert",
+  "Reset link": "Link zum Zurücksetzen",
+  "Reset link created": "Link zum Zurücksetzen erstellt",
+  "Email isn't set up on this deployment, so send this link yourself.":
+    "E-Mail ist in dieser Bereitstellung nicht eingerichtet. Senden Sie diesen Link daher selbst.",
 };
 
 export const fr: Record<string, string> = {
@@ -177,6 +183,12 @@ export const fr: Record<string, string> = {
   "They will keep their organization roles but lose cross-organization access.":
     "Il conservera ses rôles dans les organisations mais perdra l'accès inter-organisations.",
   "Manage users for organization #{orgId}": "Gérer les utilisateurs de l'organisation n° {orgId}",
+  "Generate link": "Générer le lien",
+  "Link copied": "Lien copié",
+  "Reset link": "Lien de réinitialisation",
+  "Reset link created": "Lien de réinitialisation créé",
+  "Email isn't set up on this deployment, so send this link yourself.":
+    "L'e-mail n'est pas configuré sur ce déploiement : envoyez ce lien vous-même.",
 };
 
 export const es: Record<string, string> = {
@@ -264,4 +276,10 @@ export const es: Record<string, string> = {
   "They will keep their organization roles but lose cross-organization access.":
     "Mantendrá sus roles en las organizaciones pero perderá el acceso entre organizaciones.",
   "Manage users for organization #{orgId}": "Gestionar los usuarios de la organización n.º {orgId}",
+  "Generate link": "Generar enlace",
+  "Link copied": "Enlace copiado",
+  "Reset link": "Enlace de restablecimiento",
+  "Reset link created": "Enlace de restablecimiento creado",
+  "Email isn't set up on this deployment, so send this link yourself.":
+    "El correo electrónico no está configurado en esta implementación, así que envía este enlace tú mismo.",
 };

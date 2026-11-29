@@ -1569,6 +1569,8 @@
   "You can only cancel scans that you initiated": "Sie können nur Scans abbrechen, die Sie initiiert haben",
   "You can only modify your own data": "Sie können nur Ihre eigenen Daten ändern",
   "You can't second-review your own approval": "Sie können Ihre eigene Freigabe nicht zweitprüfen",
+  "You cannot create a reset link for another super admin": "Sie können keinen Link zum Zurücksetzen für einen anderen Super-Admin erstellen",
+  "You cannot create a reset link for your own account. Change your password in Settings.": "Sie können keinen Link zum Zurücksetzen für Ihr eigenes Konto erstellen. Ändern Sie Ihr Passwort in den Einstellungen.",
   "You cannot invite a user with more access than your own": "Sie können keinen Benutzer mit mehr Zugriffsrechten als Ihren eigenen einladen",
   "You cannot override your own request": "Sie können Ihre eigene Anfrage nicht übersteuern",
   "You cannot replace an invitation for a role with more access than your own": "Sie können keine Einladung für eine Rolle mit mehr Zugriff als Ihrem eigenen ersetzen",

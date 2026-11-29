@@ -66,6 +66,7 @@ export const superAdminContent: ArticleContent = {
         { bold: 'Search and filter', text: 'Find users by name, email, organization or role, or filter the list by organization and role.' },
         { bold: 'Invite', text: 'Click "Invite user" to add someone to a specific organization with a role.' },
         { bold: 'Edit', text: 'Click a user row to change their name, email or role in that organization. Name and email apply in every organization the user belongs to.' },
+        { bold: 'Reset password', text: 'Create a password reset link for the user. See "Resetting someone\'s password" below.' },
         { bold: 'Remove', text: 'Remove the user from that row\'s organization. You can\'t remove an organization\'s last Admin.' },
       ],
     },
@@ -84,6 +85,22 @@ export const superAdminContent: ArticleContent = {
         { text: 'Choose a role: Admin, Reviewer, Editor or Auditor. The super admin role cannot be assigned here.' },
         { text: 'Click **Send invite**. The user receives an invitation to set their own password.' },
       ],
+    },
+    {
+      type: 'heading',
+      id: 'reset-password',
+      level: 3,
+      text: 'Resetting someone\'s password',
+    },
+    {
+      type: 'paragraph',
+      text: 'When a user is locked out, click **Reset password** on their row, on the Users page or on an organization\'s users page, then **Generate link**. You get a link that works once and expires after 7 days. Click **Copy link** to copy it. If email is set up on your deployment, the link is also emailed to the user. If it isn\'t, send the link to them yourself, through a channel you trust. The user opens the link and chooses a new password, which signs them out everywhere.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'Your own account and other super admins',
+      text: 'You can\'t create a link for your own account: change your password in **Settings → Password**. You also can\'t create one for another super admin, so no super admin can take over another\'s account. A super admin who is locked out uses **Forgot password** on the login page.',
     },
     {
       type: 'heading',

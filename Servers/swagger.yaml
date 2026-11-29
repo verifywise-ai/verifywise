@@ -30592,3 +30592,39 @@ paths:
       security:
         -
           bearerAuth: []
+  '/super-admin/users/{id}/reset-link':
+    post:
+      summary: 'Create a password reset link for a user'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'User id (positive integer)'
+          schema:
+            type: integer
+      responses:
+        '201':
+          description: 'Link created. emailed is false when mail is not set up or the send failed; the link still works.'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {link: {type: string, description: 'Single-use link to /set-new-password'}, expiresAt: {type: string, format: date-time}, emailed: {type: boolean}}}
+        '400':
+          description: 'Invalid user id, or the caller''s own account'
+        '403':
+          description: 'The user is another super admin'
+        '404':
+          description: 'User not found'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'Super Admin'
+      operationId: createUserResetLink
+      security:
+        -
+          bearerAuth: []
+      description: 'Creates a single-use password reset link valid for seven days and emails it to the user when mail is set up. Refused for the caller''s own account and for other super admins. Requires role: Super Admin'

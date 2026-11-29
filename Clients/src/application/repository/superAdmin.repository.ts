@@ -105,6 +105,21 @@ export async function removeOrgUser(orgId: number, userId: number) {
   >(`/super-admin/organizations/${orgId}/users/${userId}`);
 }
 
+export interface PasswordResetLink {
+  link: string;
+  /** ISO timestamp; super-admin links last seven days. */
+  expiresAt: string;
+  /** False when email isn't set up on the deployment or the send failed. */
+  emailed: boolean;
+}
+
+/** Creates a single-use password reset link for a user, emailed to them when mail is set up. */
+export async function createPasswordResetLink(userId: number) {
+  return apiServices.post<ServerResponse<PasswordResetLink>>(
+    `/super-admin/users/${userId}/reset-link`,
+  );
+}
+
 export async function createOrgWithUser(data: {
   orgName: string;
   logo?: string;

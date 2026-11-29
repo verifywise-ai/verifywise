@@ -640,6 +640,29 @@ the token's organization.
 // 4. Link contains token: /reset-password?token=xxx
 ```
 
+### Super-admin reset link
+
+`POST /api/super-admin/users/:id/reset-link` (super admin only, router-level
+`superAdminOnly`) creates the same kind of link for another user, valid for
+seven days instead of one hour (`SUPER_ADMIN_RESET_LINK_LIFETIME_MS`). Both
+this and the self-service email (`POST /api/mail/reset-password`) go through
+`utils/passwordReset.utils.ts`: `issuePasswordResetLink` signs a JWT whose
+`expire` claim and the stored `one_time_tokens.expires_at` are one instant, and
+returns `${FRONTEND_URL}/set-new-password?token=...`. The reset middleware
+reads the lifetime from the token, so a seven-day link needs no change there,
+and `resetPassword` consumes the stored hash once, so a used link cannot be
+reused. A new link does not cancel earlier ones.
+
+The response is `201 { link, expiresAt, emailed }`. When mail is set up the
+link is also emailed with `password-reset-email.mjml` (which states no validity
+period); a missing provider or a failed send returns `emailed: false` instead
+of failing, and the super admin shares the link themselves. Refusals: `400`
+for an id that is not a positive integer, `400` for the caller's own account
+(Settings → Password asks for the current password), `404` for an unknown user,
+and `403` for another super admin, so one super admin cannot take over a peer's
+account and act under their name (a locked-out super admin uses "Forgot
+password").
+
 ### Complete Reset
 
 ```typescript

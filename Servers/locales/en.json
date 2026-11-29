@@ -1619,6 +1619,8 @@
   "You can only cancel scans that you initiated": "You can only cancel scans that you initiated",
   "You can only modify your own data": "You can only modify your own data",
   "You can't second-review your own approval": "You can't second-review your own approval",
+  "You cannot create a reset link for another super admin": "You cannot create a reset link for another super admin",
+  "You cannot create a reset link for your own account. Change your password in Settings.": "You cannot create a reset link for your own account. Change your password in Settings.",
   "You cannot invite a user with more access than your own": "You cannot invite a user with more access than your own",
   "You cannot override your own request": "You cannot override your own request",
   "You cannot replace an invitation for a role with more access than your own": "You cannot replace an invitation for a role with more access than your own",
