@@ -222,6 +222,23 @@ const goneOrChanged = async (
 ): Promise<"not_found" | "changed"> =>
   (await getInvitationByIdQuery(organizationId, id)) ? "changed" : "not_found";
 
+/** Record a super admin's revoke or resend of an invitation; no-op without an actor. */
+async function recordInvitationChange(
+  activity: ActivityActor | undefined,
+  action: "user.invite_revoke" | "user.invite_resend",
+  organizationId: number,
+  invitation: { email: string; name: string | null; surname: string | null; role_id: number },
+  details: Record<string, unknown> = {},
+): Promise<void> {
+  if (!activity) return;
+  await recordSuperAdminActivity(activity, {
+    action,
+    target: { type: "user", label: userLabel(invitation) },
+    organization: { id: organizationId },
+    details: { role: await activityRoleName(invitation.role_id), ...details },
+  });
+}
+
 /**
  * Revoke a pending invitation. inviterRole is the ceiling, as when inviting:
  * a role may only withdraw invitations for roles it could grant. null (a
@@ -232,6 +249,8 @@ export async function revokeInvitationById(input: {
   organizationId: number;
   id: number;
   inviterRole: string | null;
+  /** Set by a super admin caller: the revoke is recorded in the activity log. */
+  activity?: ActivityActor;
 }): Promise<{ revoked: true } | { revoked: false; refusal: InvitationChangeRefusal }> {
   const { organizationId, id, inviterRole } = input;
   const invitation = await getInvitationByIdQuery(organizationId, id);
@@ -242,6 +261,7 @@ export async function revokeInvitationById(input: {
   }
   const deleted = await revokeInvitationQuery(organizationId, checkedInvitation(invitation));
   if (!deleted) return { revoked: false, refusal: await goneOrChanged(organizationId, id) };
+  await recordInvitationChange(input.activity, "user.invite_revoke", organizationId, invitation);
   return { revoked: true };
 }
 
@@ -263,6 +283,8 @@ export async function resendInvitationById(input: {
   id: number;
   inviterRole: string | null;
   lang?: string;
+  /** Set by a super admin caller: the resend is recorded in the activity log. */
+  activity?: ActivityActor;
 }): Promise<ResendInvitationResult> {
   const { organizationId, id, inviterRole, lang } = input;
   const invitation = await getInvitationByIdQuery(organizationId, id);
@@ -291,6 +313,9 @@ export async function resendInvitationById(input: {
     organizationId,
     lang,
     expiresAt,
+  });
+  await recordInvitationChange(input.activity, "user.invite_resend", organizationId, updated, {
+    email_sent: !info.error,
   });
   if (info.error) {
     return {
