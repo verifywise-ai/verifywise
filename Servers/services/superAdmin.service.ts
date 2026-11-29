@@ -11,7 +11,7 @@
  * part that touches the database.
  */
 
-import { QueryTypes } from "sequelize";
+import { QueryTypes, type Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { OrganizationModel } from "../domain.layer/models/organization/organization.model";
 import { createOrganizationQuery } from "../utils/organization.utils";
@@ -38,6 +38,12 @@ import {
 } from "../domain.layer/exceptions/custom.exception";
 import { INVITATION_LIFETIME_MS } from "../utils/jwt.utils";
 import type { OrganizationRow } from "../utils/superAdmin.utils";
+import {
+  activityRoleName,
+  recordSuperAdminActivity,
+  userLabel,
+  type ActivityActor,
+} from "./superAdminActivity.service";
 
 /** Identity translator, so a caller without an i18n context (MCP) can omit one. */
 const identity = (message: string) => message;
@@ -57,6 +63,8 @@ export interface CreateOrgWithUserInput {
   invitedBy: number;
   /** Translator for the one user-facing message this can raise. */
   t?: (message: string) => string;
+  /** Set by a super admin caller: the action is recorded in the activity log. */
+  activity?: ActivityActor;
 }
 
 export interface CreateOrgWithUserResult {
@@ -141,6 +149,25 @@ export async function createOrganizationWithUser(
       );
     }
 
+    if (input.activity) {
+      const orgName = input.orgName.trim();
+      await recordSuperAdminActivity(
+        input.activity,
+        {
+          action: "organization.create_with_user",
+          target: { type: "organization", id: organizationId, label: orgName },
+          organization: { id: organizationId, name: orgName },
+          details: {
+            mode: input.mode,
+            user: userLabel(input.user),
+            role: await activityRoleName(input.user.roleId),
+            existing_account: !!existing,
+          },
+        },
+        transaction,
+      );
+    }
+
     await transaction.commit();
     return {
       organizationId,
@@ -162,9 +189,18 @@ export async function createOrganizationWithUser(
  */
 export async function deleteOrganization(
   organizationId: number,
+  activity?: ActivityActor,
 ): Promise<{ usersRemoved: number }> {
   const transaction = await sequelize.transaction();
   try {
+    // Read before the delete: the log keeps the name the organization had.
+    const [organization] = activity
+      ? await sequelize.query<{ name: string }>(
+          `SELECT name FROM organizations WHERE id = :organizationId`,
+          { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
+        )
+      : [];
+
     const users = await sequelize.query<{ id: number }>(
       `SELECT user_id AS id FROM organization_members WHERE organization_id = :organizationId`,
       { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
@@ -180,6 +216,19 @@ export async function deleteOrganization(
       replacements: { organizationId },
       transaction,
     });
+
+    if (activity && organization) {
+      await recordSuperAdminActivity(
+        activity,
+        {
+          action: "organization.delete",
+          target: { type: "organization", id: organizationId, label: organization.name },
+          organization: { id: organizationId, name: organization.name },
+          details: { users_removed: users.length },
+        },
+        transaction,
+      );
+    }
 
     await transaction.commit();
     return { usersRemoved: users.length };
@@ -204,6 +253,7 @@ export async function updateOrganization(
   organizationId: number,
   input: UpdateOrganizationInput,
   t: (message: string) => string = identity,
+  activity?: ActivityActor,
 ): Promise<OrganizationRow | undefined> {
   const updates: string[] = [];
   const replacements: Record<string, unknown> = { organizationId };
@@ -221,6 +271,13 @@ export async function updateOrganization(
     throw new ValidationException(t("No fields to update"), "name");
   }
 
+  const [before] = activity
+    ? await sequelize.query<OrganizationRow>(
+        `SELECT * FROM organizations WHERE id = :organizationId`,
+        { replacements: { organizationId }, type: QueryTypes.SELECT },
+      )
+    : [];
+
   await sequelize.query(
     `UPDATE organizations SET ${updates.join(", ")}, updated_at = NOW() WHERE id = :organizationId`,
     { replacements },
@@ -230,6 +287,25 @@ export async function updateOrganization(
     `SELECT * FROM organizations WHERE id = :organizationId`,
     { replacements: { organizationId }, type: QueryTypes.SELECT },
   );
+
+  if (activity && before && updated) {
+    const changes: Record<string, unknown> = {};
+    if (input.name !== undefined && before.name !== updated.name) {
+      changes.name = { from: before.name, to: updated.name };
+    }
+    // A logo can be a large data URL: only the fact that it changed is kept.
+    if (input.logo !== undefined && before.logo !== updated.logo) {
+      changes.logo = { changed: true };
+    }
+    if (Object.keys(changes).length > 0) {
+      await recordSuperAdminActivity(activity, {
+        action: "organization.update",
+        target: { type: "organization", id: organizationId, label: updated.name },
+        organization: { id: organizationId, name: updated.name },
+        details: { changes },
+      });
+    }
+  }
 
   return updated;
 }
@@ -243,6 +319,8 @@ export interface CreateUserInOrgInput {
   password?: string;
   roleId: number;
   t?: (message: string) => string;
+  /** Set by a super admin caller: the action is recorded in the activity log. */
+  activity?: ActivityActor;
 }
 
 /**
@@ -277,6 +355,7 @@ export async function createUserInOrganization(input: CreateUserInOrgInput): Pro
         input.roleId,
         transaction,
       );
+      await recordUserCreated(input, existing.id!, userLabel(existing), true, transaction);
       await transaction.commit();
       const { password_hash, ...safeUser } = existing as any;
       return { ...safeUser, role_id: input.roleId, existing_account: true };
@@ -296,6 +375,13 @@ export async function createUserInOrganization(input: CreateUserInOrgInput): Pro
       },
       transaction,
     );
+    await recordUserCreated(
+      input,
+      user.id!,
+      userLabel({ name: input.name, surname: input.surname, email: input.email }),
+      false,
+      transaction,
+    );
     await transaction.commit();
     const { password_hash, ...safeUser } = user.toJSON() as any;
     return safeUser;
@@ -303,6 +389,29 @@ export async function createUserInOrganization(input: CreateUserInOrgInput): Pro
     await transaction.rollback();
     throw error;
   }
+}
+
+async function recordUserCreated(
+  input: CreateUserInOrgInput,
+  userId: number,
+  label: string | null,
+  existingAccount: boolean,
+  transaction: Transaction,
+): Promise<void> {
+  if (!input.activity) return;
+  await recordSuperAdminActivity(
+    input.activity,
+    {
+      action: "user.create",
+      target: { type: "user", id: userId, label },
+      organization: { id: input.organizationId },
+      details: {
+        role: await activityRoleName(input.roleId),
+        existing_account: existingAccount,
+      },
+    },
+    transaction,
+  );
 }
 
 export interface UpdateUserInput {
@@ -326,6 +435,7 @@ export async function updateUserDetails(
   userId: number,
   input: UpdateUserInput,
   t: (message: string) => string = identity,
+  activity?: ActivityActor,
 ): Promise<any> {
   const user = await getUserByIdQuery(userId);
   if (!user) {
@@ -353,7 +463,12 @@ export async function updateUserDetails(
   }
 
   // The edit form sends the current role back; only a change is checked and saved.
-  let roleChange: { organizationId: number; roleId: number } | null = null;
+  let roleChange: {
+    organizationId: number;
+    organizationName: string;
+    roleId: number;
+    fromRole: string;
+  } | null = null;
   if (input.roleId !== undefined) {
     const membership = organizations.find((o) => o.organization_id === input.organizationId);
     if (!membership) {
@@ -373,7 +488,12 @@ export async function updateUserDetails(
       ) {
         throw new ValidationException(t("Unknown role"), "roleId");
       }
-      roleChange = { organizationId: membership.organization_id, roleId: checkedRoleId };
+      roleChange = {
+        organizationId: membership.organization_id,
+        organizationName: membership.organization_name,
+        roleId: checkedRoleId,
+        fromRole: membership.role_name,
+      };
     }
   }
 
@@ -401,6 +521,17 @@ export async function updateUserDetails(
         transaction,
       );
     }
+    if (activity) {
+      await recordUserUpdated(
+        activity,
+        userId,
+        user,
+        input,
+        roleChange,
+        organizations,
+        transaction,
+      );
+    }
     await transaction.commit();
   } catch (error) {
     await transaction.rollback();
@@ -418,6 +549,58 @@ export async function updateUserDetails(
 }
 
 /**
+ * Record an update with the fields that actually changed. The edit form sends
+ * every field back, so a save that changed nothing is not recorded.
+ */
+async function recordUserUpdated(
+  activity: ActivityActor,
+  userId: number,
+  user: { name?: string | null; surname?: string | null; email?: string | null },
+  input: UpdateUserInput,
+  roleChange: {
+    organizationId: number;
+    organizationName: string;
+    roleId: number;
+    fromRole: string;
+  } | null,
+  organizations: { organization_id: number; organization_name: string }[],
+  transaction: Transaction,
+): Promise<void> {
+  const changes: Record<string, unknown> = {};
+  for (const field of ["name", "surname", "email"] as const) {
+    if (input[field] !== undefined && input[field] !== (user[field] ?? "")) {
+      changes[field] = { from: user[field] ?? null, to: input[field] };
+    }
+  }
+  if (roleChange) {
+    changes.role = {
+      from: roleChange.fromRole,
+      to: await activityRoleName(roleChange.roleId),
+    };
+  }
+  if (Object.keys(changes).length === 0) return;
+
+  // The role's organization, else the one the user was edited from.
+  const context = roleChange
+    ? { id: roleChange.organizationId, name: roleChange.organizationName }
+    : organizations
+        .filter((o) => o.organization_id === input.organizationId)
+        .map((o) => ({ id: o.organization_id, name: o.organization_name }))[0];
+
+  await recordSuperAdminActivity(
+    activity,
+    {
+      action: "user.update",
+      // The label is the user as they were before the change.
+      target: { type: "user", id: userId, label: userLabel(user) },
+      organization: context ?? null,
+      details: { changes },
+    },
+    transaction,
+  );
+}
+
+/**
  * Remove a user from one organization. The account is deleted only when it
  * was the user's last organization.
  */
@@ -425,9 +608,12 @@ export async function removeUserFromOrganization(
   organizationId: number,
   userId: number,
   t: (message: string) => string = identity,
+  activity?: ActivityActor,
 ): Promise<{ removed: true; userId: number; accountDeleted: boolean }> {
   const transaction = await sequelize.transaction();
   try {
+    // Read before the removal, which can delete the account.
+    const user = activity ? await getUserByIdQuery(userId, transaction) : null;
     if (await isLastAdminQuery(organizationId, userId, transaction)) {
       throw new ConflictException(t("The organization must keep at least one Admin"));
     }
@@ -438,6 +624,18 @@ export async function removeUserFromOrganization(
     );
     if (!removed) {
       throw new NotFoundException(t("User is not a member of this organization"), "user", userId);
+    }
+    if (activity) {
+      await recordSuperAdminActivity(
+        activity,
+        {
+          action: "user.remove_from_organization",
+          target: { type: "user", id: userId, label: user ? userLabel(user) : null },
+          organization: { id: organizationId },
+          details: { account_deleted: accountDeleted },
+        },
+        transaction,
+      );
     }
     await transaction.commit();
     return { removed: true, userId, accountDeleted };
@@ -457,6 +655,7 @@ export async function removeUserFromOrganization(
 export async function removeUserById(
   userId: number,
   t: (message: string) => string = identity,
+  activity?: ActivityActor,
 ): Promise<{ deleted: true; userId: number }> {
   const transaction = await sequelize.transaction();
   try {
@@ -478,6 +677,17 @@ export async function removeUserById(
     }
 
     await deleteUserAccountQuery(userId, transaction);
+    if (activity) {
+      await recordSuperAdminActivity(
+        activity,
+        {
+          action: "user.delete",
+          target: { type: "user", id: userId, label: userLabel(user) },
+          details: { organizations: organizations.map((o) => o.organization_name) },
+        },
+        transaction,
+      );
+    }
     await transaction.commit();
     return { deleted: true, userId };
   } catch (error) {

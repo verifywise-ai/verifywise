@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { InviteRefusalError, inviteUserToOrganization } from "../services/invitation.service";
+import type { ActivityActor } from "../services/superAdminActivity.service";
 
 export const invite = async (
   req: Request,
@@ -17,8 +18,9 @@ export const invite = async (
    * Set only by trusted internal callers (the super-admin route, which has
    * already checked the caller is a super admin): invite into this
    * organization, without the inviter's role ceiling. Never from the body.
+   * Its activity actor records the invitation in the super admin activity log.
    */
-  trusted?: { organizationId: number },
+  trusted?: { organizationId: number; activity?: ActivityActor },
 ) => {
   const { to, name, surname } = body;
   const organizationId = trusted ? trusted.organizationId : req.organizationId;
@@ -41,6 +43,7 @@ export const invite = async (
       invitedBy: req.userId!,
       inviterRole: trusted ? null : req.role!,
       lang: req.lang,
+      activity: trusted?.activity,
     });
 
     if (!result.emailSent) {

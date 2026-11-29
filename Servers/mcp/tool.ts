@@ -29,6 +29,11 @@ export interface ToolDef {
   handler: (args: Record<string, any>, caller: McpCaller) => Promise<CallToolResult>;
 }
 
+/** The activity actor of an MCP call, for the super admin activity log. */
+export function mcpActivity(caller: McpCaller): { userId: number; channel: "mcp" } {
+  return { userId: caller.userId, channel: "mcp" };
+}
+
 export function result(payload: unknown): CallToolResult {
   return { content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }] };
 }

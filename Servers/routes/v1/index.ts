@@ -54,6 +54,7 @@ import vendorRisksRoutes from "./vendorRisks.route";
 import readinessRoutes from "./readiness.route";
 import llmKeysRoutes from "./llmKeys.route";
 import tasksRoutes from "./tasks.route";
+import superAdminRoutes from "./super-admin.route";
 
 const router = express.Router();
 
@@ -158,5 +159,7 @@ router.use("/llm-keys", llmKeysRoutes);
 // Tasks linked to an entity (incident drawer's linked tasks); the legacy
 // /api/tasks router is frozen.
 router.use("/tasks", tasksRoutes);
+// Deployment-wide super admin endpoints (activity log); super admins only.
+router.use("/super-admin", superAdminRoutes);
 
 export default router;

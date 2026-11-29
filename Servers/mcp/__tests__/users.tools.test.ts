@@ -206,7 +206,11 @@ describe("mcp/tools/users — super admin", () => {
       { organizationId: 5, userId: 12 },
       SUPER_ADMIN,
     );
-    expect(removeUserFromOrganization).toHaveBeenCalledWith(5, 12);
+    // Recorded in the super admin activity log as an MCP action.
+    expect(removeUserFromOrganization).toHaveBeenCalledWith(5, 12, undefined, {
+      userId: 7,
+      channel: "mcp",
+    });
     expect(removeUserById).not.toHaveBeenCalled();
     expect(payload(res)).toEqual({ removed: true, userId: 12, accountDeleted: false });
   });

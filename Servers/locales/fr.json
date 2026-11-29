@@ -1719,5 +1719,8 @@
   "Invalid adoption level: use 0 to 5, or leave it empty": "Niveau d'adoption non valide : utilisez 0 à 5, ou laissez vide",
   "A valid PKCE code verifier is required": "Un vérificateur de code PKCE valide est requis",
   "A valid sign-in nonce is required": "Un nonce de connexion valide est requis",
-  "The Microsoft sign-in response does not match this sign-in attempt": "La réponse de connexion Microsoft ne correspond pas à cette tentative de connexion"
+  "The Microsoft sign-in response does not match this sign-in attempt": "La réponse de connexion Microsoft ne correspond pas à cette tentative de connexion",
+  "Invalid page": "Page non valide",
+  "Page size must be between 1 and {max}": "La taille de page doit être comprise entre 1 et {max}",
+  "Invalid action": "Action non valide"
 }
