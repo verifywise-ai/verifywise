@@ -23,6 +23,11 @@ jest.mock("../../../utils/organization.utils", () => ({
   getOrganizationByIdQuery: jest.fn(),
 }));
 
+// The uploaded Settings logo; branding is covered in dataCollector.branding.spec.
+jest.mock("../../../utils/aiTrustCentre.utils", () => ({
+  getCompanyLogoQuery: jest.fn().mockResolvedValue(null),
+}));
+
 jest.mock("../../../utils/user.utils", () => ({
   getUserByIdQuery: jest.fn(),
 }));
