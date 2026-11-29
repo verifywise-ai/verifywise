@@ -36,6 +36,7 @@ const withStatus = (
   expires_at: null,
   license_id: null,
   uploaded_at: null,
+  cloud: false,
   ...access,
 });
 

@@ -155,27 +155,37 @@ const LicenseSettings: React.FC = () => {
         <Alert variant="error" body={error} isToast={false} inline onClick={() => setError(null)} />
       )}
 
-      <Typography sx={{ fontSize: 13, color: text.secondary }}>
-        {license.status === "licensed"
-          ? "This deployment is licensed. To renew or change plans, replace the file with the new one you received from VerifyWise."
-          : "Without a license, organizations may use this deployment for evaluation only, under the VerifyWise Community & Evaluation License. Add the license file you received from VerifyWise to license it for your organization."}{" "}
-        The file is checked on this server; nothing is sent to VerifyWise.
-      </Typography>
+      {license.cloud ? (
+        <Typography sx={{ fontSize: 13, color: text.secondary }} data-testid="license-cloud-note">
+          This is the VerifyWise hosted service. Its license covers every organization on it, and
+          its customers never see the license badge, even if the license expires. Only super admins
+          see this tab and the badge.
+        </Typography>
+      ) : (
+        <Typography sx={{ fontSize: 13, color: text.secondary }}>
+          {license.status === "licensed"
+            ? "This deployment is licensed. To renew or change plans, replace the file with the new one you received from VerifyWise."
+            : "Without a license, organizations may use this deployment for evaluation only, under the VerifyWise Community & Evaluation License. Add the license file you received from VerifyWise to license it for your organization."}{" "}
+          The file is checked on this server; nothing is sent to VerifyWise.
+        </Typography>
+      )}
 
-      <Typography sx={{ fontSize: 13, color: text.secondary }} data-testid="license-contact">
-        {license.status === "licensed"
-          ? "Need to renew, change plans or add seats?"
-          : "Don't have a license yet?"}{" "}
-        <Link
-          href={LICENSE_CONTACT_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          sx={{ color: brand.primary, fontWeight: 500 }}
-        >
-          Contact VerifyWise
-        </Link>
-        {license.status === "licensed" ? "." : " to get one."}
-      </Typography>
+      {!license.cloud && (
+        <Typography sx={{ fontSize: 13, color: text.secondary }} data-testid="license-contact">
+          {license.status === "licensed"
+            ? "Need to renew, change plans or add seats?"
+            : "Don't have a license yet?"}{" "}
+          <Link
+            href={LICENSE_CONTACT_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            sx={{ color: brand.primary, fontWeight: 500 }}
+          >
+            Contact VerifyWise
+          </Link>
+          {license.status === "licensed" ? "." : " to get one."}
+        </Typography>
+      )}
 
       <LicenseDetails license={license} />
 

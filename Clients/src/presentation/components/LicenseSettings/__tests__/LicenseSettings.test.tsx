@@ -28,6 +28,7 @@ const withStatus = (name: LicenseStatusName, licensee: string | null = null): Li
   uploaded_at: null,
   managed_by: "super_admin",
   can_manage: true,
+  cloud: false,
 });
 
 describe("LicenseSettings", () => {
@@ -54,6 +55,15 @@ describe("LicenseSettings", () => {
     expect(screen.getByTestId("license-contact")).toHaveTextContent(
       "Need to renew, change plans or add seats? Contact VerifyWise.",
     );
+  });
+
+  it("explains the hosted service's license and drops the contact line there", () => {
+    state.status = { ...withStatus("licensed", "VerifyWise Cloud"), cloud: true };
+    renderWithProviders(<LicenseSettings />);
+    expect(screen.getByTestId("license-cloud-note")).toHaveTextContent(
+      "Its license covers every organization on it",
+    );
+    expect(screen.queryByTestId("license-contact")).not.toBeInTheDocument();
   });
 
   it("opens the contact page in a new tab", () => {

@@ -22,4 +22,6 @@ export interface LicenseStatus {
   managed_by: LicenseManager;
   /** Whether the signed-in user may install or remove the license. */
   can_manage: boolean;
+  /** The VerifyWise-hosted service: its customers always get status "cloud" and never see the badge. */
+  cloud: boolean;
 }

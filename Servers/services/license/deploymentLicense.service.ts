@@ -5,7 +5,10 @@ import { verifyLicenseToken, type LicenseVerification } from "./licenseVerifier"
 /**
  * The license state of this deployment, as shown to every signed-in user.
  *
- * - cloud: the VerifyWise-hosted service (VERIFYWISE_CLOUD=true); no license applies.
+ * - cloud: what users who cannot manage the license see on the VerifyWise-hosted
+ *   service (VERIFYWISE_CLOUD=true). The hosted service has its own license,
+ *   uploaded by its super admin, but its customers never see a license warning,
+ *   whatever that license's state (see the controller's statusFor).
  * - unlicensed: self-hosted with no license uploaded; evaluation use only (VCEL §4).
  * - licensed: a valid, unexpired license is installed.
  * - expired: the installed license verified but its expiry has passed.
@@ -28,7 +31,7 @@ interface StoredLicense {
   uploaded_at: string;
 }
 
-const EMPTY_DETAILS = {
+export const EMPTY_LICENSE_DETAILS = {
   licensee: null,
   plan: null,
   seats: null,
@@ -37,7 +40,7 @@ const EMPTY_DETAILS = {
   uploaded_at: null,
 } as const;
 
-/** True on the VerifyWise-hosted service, where the license badge never applies. */
+/** True on the VerifyWise-hosted service, whose customers never see the license badge. */
 export const isCloudDeployment = (): boolean =>
   (process.env.VERIFYWISE_CLOUD ?? "").trim().toLowerCase() === "true";
 
@@ -71,7 +74,7 @@ export const toLicenseStatus = (
         license_id: payload.lid,
         uploaded_at: uploadedAt,
       }
-    : { ...EMPTY_DETAILS, uploaded_at: uploadedAt };
+    : { ...EMPTY_LICENSE_DETAILS, uploaded_at: uploadedAt };
 
   if (verification.valid) return { status: "licensed", ...details };
   if (verification.reason === "expired") return { status: "expired", ...details };
@@ -79,9 +82,8 @@ export const toLicenseStatus = (
 };
 
 export async function getLicenseStatus(now: Date = new Date()): Promise<LicenseStatus> {
-  if (isCloudDeployment()) return { status: "cloud", ...EMPTY_DETAILS };
   const stored = await readStoredLicense();
-  if (!stored) return { status: "unlicensed", ...EMPTY_DETAILS };
+  if (!stored) return { status: "unlicensed", ...EMPTY_LICENSE_DETAILS };
   return toLicenseStatus(verifyLicenseToken(stored.license_token, { now }), stored.uploaded_at);
 }
 

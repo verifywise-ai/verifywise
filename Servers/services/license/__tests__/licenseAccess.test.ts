@@ -31,6 +31,16 @@ describe("getLicenseManager", () => {
     await expect(getLicenseManager()).resolves.toBe("organization_admin");
   });
 
+  it("never falls back to organization admins on the hosted service", async () => {
+    process.env.VERIFYWISE_CLOUD = "true";
+    try {
+      deployment(0, 1);
+      await expect(getLicenseManager()).resolves.toBe("none");
+    } finally {
+      delete process.env.VERIFYWISE_CLOUD;
+    }
+  });
+
   it.each([0, 2, 5])(
     "leaves nobody in charge with no super admin and %i organizations",
     async (organizations) => {

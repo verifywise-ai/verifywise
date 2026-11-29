@@ -88,6 +88,7 @@ export const handlers = [
         uploaded_at: null,
         managed_by: "super_admin",
         can_manage: false,
+        cloud: false,
       },
     }),
   ),

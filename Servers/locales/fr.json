@@ -672,7 +672,6 @@
   "Invalid model inventory ID": "ID d'inventaire des modèles invalide",
   "Invalid model risk ID": "ID de risque du modèle invalide",
   "Invalid notice id": "Identifiant de notification non valide",
-  "Licenses apply to self-hosted deployments only": "Les licences s'appliquent uniquement aux déploiements auto-hébergés",
   "Add a license file": "Ajoutez un fichier de licence",
   "This is not a VerifyWise license file": "Ce fichier n'est pas une licence VerifyWise",
   "This license has expired": "Cette licence a expiré",

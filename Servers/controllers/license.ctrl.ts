@@ -3,6 +3,7 @@ import { STATUS_CODE } from "../utils/statusCode.utils";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import { translateError } from "../utils/i18n.utils";
 import {
+  EMPTY_LICENSE_DETAILS,
   getLicenseStatus,
   installLicense,
   isCloudDeployment,
@@ -18,24 +19,28 @@ const actor = (req: Request) =>
     req.organizationId ?? "none"
   }`;
 
-const refuseOnCloud = (req: Request, res: Response) =>
-  res.status(409).json(STATUS_CODE[409](req.t!("Licenses apply to self-hosted deployments only")));
-
 /** A license file is a single short token; anything far larger is not one. */
 const MAX_LICENSE_BODY_LENGTH = 16384;
 
 /**
- * The license status plus who manages it (`managed_by`, for the deployment)
- * and whether the requester may (`can_manage`), so the badge can say who to
- * ask and link only for those who can act.
+ * The license status plus who manages it (`managed_by`, for the deployment),
+ * whether the requester may (`can_manage`) and whether this is the hosted
+ * service (`cloud`), so the badge can say who to ask and link only for those
+ * who can act.
+ *
+ * On the hosted service, users who cannot manage the license always get status
+ * "cloud" and no details: customers never see a license warning, even if the
+ * service's own license lapses. Its super admins get the real status, so the
+ * badge reminds only them.
  */
 const statusFor = async (req: Request) => {
   const managed_by = await getLicenseManager();
-  return {
-    ...(await getLicenseStatus()),
-    managed_by,
-    can_manage: await canManageLicense(req, managed_by),
-  };
+  const can_manage = await canManageLicense(req, managed_by);
+  const cloud = isCloudDeployment();
+  if (cloud && !can_manage) {
+    return { status: "cloud" as const, ...EMPTY_LICENSE_DETAILS, managed_by, can_manage, cloud };
+  }
+  return { ...(await getLicenseStatus()), managed_by, can_manage, cloud };
 };
 
 /** Install and remove are for whoever manages the license (see licenseAccess.ts). */
@@ -65,7 +70,6 @@ export async function installLicenseHandler(req: Request, res: Response) {
   const fn = "installLicenseHandler";
   logStructured("processing", "installing license", fn, FILE);
 
-  if (isCloudDeployment()) return refuseOnCloud(req, res);
   const license = req.body?.license;
   if (typeof license !== "string" || !license.trim()) {
     return res.status(400).json(STATUS_CODE[400](req.t!("Add a license file")));
@@ -103,7 +107,6 @@ export async function installLicenseHandler(req: Request, res: Response) {
 /** Removes the installed license (license manager); the deployment returns to evaluation use. */
 export async function removeLicenseHandler(req: Request, res: Response) {
   const fn = "removeLicenseHandler";
-  if (isCloudDeployment()) return refuseOnCloud(req, res);
   try {
     await removeLicense();
     logStructured("successful", `license removed by ${actor(req)}`, fn, FILE);

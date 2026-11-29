@@ -38,15 +38,21 @@ The signature is Ed25519 over the payload segment. The server keeps the token as
 
 | Method | Path | Who | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/v1/license` | any signed-in user | `{ status, licensee, plan, seats, expires_at, license_id, uploaded_at, managed_by, can_manage }` |
+| GET | `/api/v1/license` | any signed-in user | `{ status, licensee, plan, seats, expires_at, license_id, uploaded_at, managed_by, can_manage, cloud }` |
 | PUT | `/api/v1/license` | license manager | body `{ license: "<file content>" }`; 400 with `reason` (`malformed`, `bad_signature`, `unsupported_version`, `expired`) when refused |
 | DELETE | `/api/v1/license` | license manager | back to evaluation use |
 
-`managed_by` is `super_admin`, `organization_admin` or `none` (see above) and `can_manage` says whether the requester may install or remove the license. `status` is one of `unlicensed`, `licensed`, `expired`, `invalid` (the stored token no longer verifies, e.g. after a key rotation) or `cloud`.
+`managed_by` is `super_admin`, `organization_admin` or `none` (see above) and `can_manage` says whether the requester may install or remove the license. `cloud` is true on the hosted service. `status` is one of `unlicensed`, `licensed`, `expired`, `invalid` (the stored token no longer verifies, e.g. after a key rotation) or `cloud` (hosted service, for users who cannot manage the license).
 
 ## The hosted service
 
-Set `VERIFYWISE_CLOUD=true` on the VerifyWise-hosted backend. The status is then `cloud`, the badge never shows and PUT returns 409.
+Set `VERIFYWISE_CLOUD=true` on the VerifyWise-hosted backend (app.verifywise.ai). The hosted service has its own license, which its super admin uploads in Super Admin → Settings → License like on any deployment. Then:
+
+- Customers (everyone who cannot manage the license) always get status `cloud` with no details, so they never see the badge, even if the hosted service's license expires or is missing.
+- Super admins get the real status, so the badge reminds only them when the license is missing or expired.
+- The organization admin fallback never applies: only super admins can manage the license, however many organizations there are.
+
+Without the variable the hosted service behaves like any self-hosted deployment: a valid license still hides the badge for everyone, but a lapsed one would show it to customers.
 
 ## Issuing a license
 

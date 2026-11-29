@@ -3,6 +3,7 @@ import { QueryTypes } from "sequelize";
 import { sequelize } from "../../database/db";
 import { countSuperAdmins } from "../../utils/superAdmin.utils";
 import { requestHasPermission } from "../../utils/rolePermissions.utils";
+import { isCloudDeployment } from "./deploymentLicense.service";
 
 /**
  * Who may install or remove the deployment license.
@@ -21,6 +22,10 @@ import { requestHasPermission } from "../../utils/rolePermissions.utils";
  * - none: no super admin and several organizations (or none). An organization
  *   admin there would change the license for every other organization, so
  *   nobody can manage it from the app; a super admin has to be set up first.
+ *
+ * On the hosted service (VERIFYWISE_CLOUD=true) only super admins manage it:
+ * the organizations there are customers, and none may touch the license that
+ * covers all of them, even if the service ever ran with a single organization.
  */
 export type LicenseManager = "super_admin" | "organization_admin" | "none";
 
@@ -34,6 +39,7 @@ const countOrganizations = async (): Promise<number> => {
 
 export async function getLicenseManager(): Promise<LicenseManager> {
   if ((await countSuperAdmins()) > 0) return "super_admin";
+  if (isCloudDeployment()) return "none";
   return (await countOrganizations()) === 1 ? "organization_admin" : "none";
 }
 
