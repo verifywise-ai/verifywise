@@ -20,9 +20,15 @@ vi.mock("../../../../application/hooks/useLicenseStatus", async (importOriginal)
 
 import { fireEvent, screen } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
-import LicenseBadge, { LICENSE_SETTINGS_PATH } from "../index";
+import LicenseBadge, { ORGANIZATION_LICENSE_PATH, SUPER_ADMIN_LICENSE_PATH } from "../index";
 
-const withStatus = (name: LicenseStatusName): LicenseStatus => ({
+const withStatus = (
+  name: LicenseStatusName,
+  access: Pick<LicenseStatus, "managed_by" | "can_manage"> = {
+    managed_by: "super_admin",
+    can_manage: false,
+  },
+): LicenseStatus => ({
   status: name,
   licensee: null,
   plan: null,
@@ -30,6 +36,7 @@ const withStatus = (name: LicenseStatusName): LicenseStatus => ({
   expires_at: null,
   license_id: null,
   uploaded_at: null,
+  ...access,
 });
 
 describe("LicenseBadge", () => {
@@ -72,18 +79,34 @@ describe("LicenseBadge", () => {
     expect(screen.queryByText("Evaluation use only")).not.toBeInTheDocument();
   });
 
-  it("takes a super admin to the License tab", () => {
+  it("takes a super admin to Super Admin settings", () => {
     isSuperAdmin = true;
-    status = withStatus("unlicensed");
+    status = withStatus("unlicensed", { managed_by: "super_admin", can_manage: true });
     renderWithProviders(<LicenseBadge collapsed={false} />);
     fireEvent.click(screen.getByTestId("license-badge"));
-    expect(navigate).toHaveBeenCalledWith(LICENSE_SETTINGS_PATH);
+    expect(navigate).toHaveBeenCalledWith(SUPER_ADMIN_LICENSE_PATH);
   });
 
-  it("does not navigate for other users", () => {
+  it("takes an organization admin to organization Settings when there is no super admin", () => {
+    status = withStatus("unlicensed", { managed_by: "organization_admin", can_manage: true });
+    renderWithProviders(<LicenseBadge collapsed={false} />);
+    fireEvent.click(screen.getByTestId("license-badge"));
+    expect(navigate).toHaveBeenCalledWith(ORGANIZATION_LICENSE_PATH);
+  });
+
+  it("does not navigate for users who cannot manage the license", () => {
     status = withStatus("unlicensed");
     renderWithProviders(<LicenseBadge collapsed={false} />);
     fireEvent.click(screen.getByTestId("license-badge"));
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["super_admin", "A super admin can add a license."],
+    ["organization_admin", "An organization admin can add a license."],
+  ] as const)("tells other users who to ask when managed by %s", (managedBy, hint) => {
+    status = withStatus("unlicensed", { managed_by: managedBy, can_manage: false });
+    renderWithProviders(<LicenseBadge collapsed={false} />);
+    expect(screen.getByTestId("license-badge").getAttribute("aria-label")).toContain(hint);
   });
 });

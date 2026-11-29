@@ -85,6 +85,7 @@ export const routeMapping: Record<string, string> = {
   "/settings/organization": "Organization",
   "/settings/preferences": "Preferences",
   "/settings/apikeys": "API keys",
+  "/settings/license": "License",
   "/organization": "Organization settings",
 
   // File management
@@ -264,6 +265,7 @@ export const routeIconMapping: Record<string, () => React.ReactNode> = {
   "/settings/organization": () => React.createElement(Building2, { size: 14, strokeWidth: 1.5 }),
   "/settings/preferences": () => React.createElement(Settings, { size: 14, strokeWidth: 1.5 }),
   "/settings/apikeys": () => React.createElement(Key, { size: 14, strokeWidth: 1.5 }),
+  "/settings/license": () => React.createElement(ShieldCheck, { size: 14, strokeWidth: 1.5 }),
   "/organization": () => React.createElement(Settings, { size: 14, strokeWidth: 1.5 }),
 
   // File management

@@ -2,16 +2,26 @@
 
 A self-hosted deployment without a license is for evaluation only (VerifyWise Community & Evaluation License, §4). The app says so with an **Evaluation use only** badge in the sidebar footer, which every signed-in user sees. A super admin removes it by uploading the license file VerifyWise issued, in **Super Admin → Settings → License**.
 
+## Who manages the license
+
+| Deployment | Who installs and removes it | Where |
+| --- | --- | --- |
+| Has a super admin (every fresh install) | Super admins | Super Admin → Settings → License |
+| Has no super admin | Holders of `organization.admin` (built-in Admin, or a custom role with it) | Settings → License |
+
+Every install method seeds a super admin on an empty database: the migration `20260326142051-add-superadmin-role.js` refuses to run without `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD` when no organization exists (Compose and `install.sh` require the password, Helm and Ansible generate it). A deployment that already had organizations when it upgraded past that migration without those variables got no super admin, and none can be granted afterwards without one. The fallback lets those deployments be licensed. The rule is in `Servers/services/license/licenseAccess.ts`; the badge tells users who cannot manage the license whom to ask.
+
 ## How it works
 
 | Piece | Where |
 | --- | --- |
 | Offline verifier (Ed25519, public key compiled in) | `Servers/services/license/licenseVerifier.ts` |
 | Status, install, remove | `Servers/services/license/deploymentLicense.service.ts` |
+| Who may manage it | `Servers/services/license/licenseAccess.ts` |
 | API | `Servers/routes/v1/license.route.ts`, `Servers/controllers/license.ctrl.ts` |
 | Storage, one row (`id = 1`) | `deployment_license`, migration `20261128213045-create-deployment-license.js` |
 | Sidebar badge | `Clients/src/presentation/components/LicenseBadge/` (mounted in `Sidebar/SidebarFooter.tsx`) |
-| License tab | `Clients/src/presentation/pages/SuperAdmin/Settings/License/` |
+| License panel (Super Admin settings and organization Settings) | `Clients/src/presentation/components/LicenseSettings/` |
 | Issuing script | `Servers/scripts/license/issueLicense.ts` (`npm run license:issue`) |
 
 A license file is one line: `<payload>.<signature>`, both base64url. The payload is JSON:
@@ -27,11 +37,11 @@ The signature is Ed25519 over the payload segment. The server keeps the token as
 
 | Method | Path | Who | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/v1/license` | any signed-in user | `{ status, licensee, plan, seats, expires_at, license_id, uploaded_at }` |
-| PUT | `/api/v1/license` | super admin | body `{ license: "<file content>" }`; 400 with `reason` (`malformed`, `bad_signature`, `unsupported_version`, `expired`) when refused |
-| DELETE | `/api/v1/license` | super admin | back to evaluation use |
+| GET | `/api/v1/license` | any signed-in user | `{ status, licensee, plan, seats, expires_at, license_id, uploaded_at, managed_by, can_manage }` |
+| PUT | `/api/v1/license` | license manager | body `{ license: "<file content>" }`; 400 with `reason` (`malformed`, `bad_signature`, `unsupported_version`, `expired`) when refused |
+| DELETE | `/api/v1/license` | license manager | back to evaluation use |
 
-`status` is one of `unlicensed`, `licensed`, `expired`, `invalid` (the stored token no longer verifies, e.g. after a key rotation) or `cloud`.
+`managed_by` is `super_admin` or `organization_admin` (see above) and `can_manage` says whether the requester may install or remove the license. `status` is one of `unlicensed`, `licensed`, `expired`, `invalid` (the stored token no longer verifies, e.g. after a key rotation) or `cloud`.
 
 ## The hosted service
 

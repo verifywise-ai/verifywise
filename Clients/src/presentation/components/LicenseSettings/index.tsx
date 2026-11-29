@@ -1,20 +1,19 @@
 import React, { useRef, useState } from "react";
-import { Box, CircularProgress, Stack, Typography, useTheme } from "@mui/material";
+import { Box, CircularProgress, Link, Stack, Typography, useTheme } from "@mui/material";
 import { Trash2 as RemoveIcon, Upload as UploadIcon } from "lucide-react";
-import { CustomizableButton } from "../../../../components/button/customizable-button";
-import Alert from "../../../../components/Alert";
-import { border, radiusPx, text } from "../../../../themes/palette";
+import { CustomizableButton } from "../button/customizable-button";
+import Alert from "../Alert";
+import { border, brand, radiusPx, text } from "../../themes/palette";
 import {
   useInstallLicense,
   useLicenseStatus,
   useRemoveLicense,
-} from "../../../../../application/hooks/useLicenseStatus";
-import type { LicenseStatus, LicenseStatusName } from "../../../../../domain/types/License";
+} from "../../../application/hooks/useLicenseStatus";
+import type { LicenseStatus, LicenseStatusName } from "../../../domain/types/License";
+import { showAlert } from "../../../infrastructure/api/customAxios";
 
-interface AlertState {
-  variant: "success" | "info" | "warning" | "error";
-  body: string;
-}
+/** Where to ask VerifyWise for a license, a renewal or more seats (the app's existing contact page). */
+export const LICENSE_CONTACT_URL = "https://verifywise.ai/contact";
 
 /** A license file is one short line; refuse anything that cannot be one before reading it. */
 const MAX_LICENSE_FILE_BYTES = 16 * 1024;
@@ -70,14 +69,17 @@ const LicenseDetails: React.FC<{ license: LicenseStatus }> = ({ license }) => (
 );
 
 /**
- * License for a self-hosted deployment. A super admin uploads the license file
- * VerifyWise issued; the server verifies its signature before storing it, and
- * the evaluation badge in the sidebar disappears once a valid one is in place.
+ * License for a self-hosted deployment, shown in Super Admin settings and, on a
+ * deployment with no super admin, in organization Settings for organization
+ * admins. The manager uploads the license file VerifyWise issued; the server
+ * verifies its signature before storing it, and the evaluation badge in the
+ * sidebar disappears once a valid one is in place.
  */
-const License: React.FC = () => {
+const LicenseSettings: React.FC = () => {
   const theme = useTheme();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [alert, setAlert] = useState<AlertState | null>(null);
+  // Refusals stay inline next to the upload button; success is a toast.
+  const [error, setError] = useState<string | null>(null);
   const { data: license, isLoading, isError } = useLicenseStatus();
   const install = useInstallLicense();
   const remove = useRemoveLicense();
@@ -87,33 +89,35 @@ const License: React.FC = () => {
     // Reset so choosing the same file again still fires a change.
     event.target.value = "";
     if (!file) return;
-    setAlert(null);
+    setError(null);
     if (file.size === 0 || file.size > MAX_LICENSE_FILE_BYTES) {
-      setAlert({ variant: "error", body: "This is not a VerifyWise license file." });
+      setError("This is not a VerifyWise license file.");
       return;
     }
     try {
       const content = await file.text();
       const status = await install.mutateAsync(content);
-      setAlert({
+      showAlert({
         variant: "success",
         body: `License added for ${status.licensee ?? "this deployment"}.`,
+        isToast: true,
       });
-    } catch (error) {
-      setAlert({ variant: "error", body: errorMessage(error) });
+    } catch (err) {
+      setError(errorMessage(err));
     }
   };
 
   const handleRemove = async () => {
-    setAlert(null);
+    setError(null);
     try {
       await remove.mutateAsync();
-      setAlert({
-        variant: "info",
+      showAlert({
+        variant: "success",
         body: "License removed. This deployment is back to evaluation use.",
+        isToast: true,
       });
-    } catch (error) {
-      setAlert({ variant: "error", body: errorMessage(error) });
+    } catch (err) {
+      setError(errorMessage(err));
     }
   };
 
@@ -147,14 +151,8 @@ const License: React.FC = () => {
 
   return (
     <Stack sx={{ pt: 4, maxWidth: 640 }} gap={theme.spacing(8)}>
-      {alert && (
-        <Alert
-          variant={alert.variant}
-          body={alert.body}
-          isToast={false}
-          inline
-          onClick={() => setAlert(null)}
-        />
+      {error && (
+        <Alert variant="error" body={error} isToast={false} inline onClick={() => setError(null)} />
       )}
 
       <Typography sx={{ fontSize: 13, color: text.secondary }}>
@@ -162,6 +160,21 @@ const License: React.FC = () => {
           ? "This deployment is licensed. To renew or change plans, replace the file with the new one you received from VerifyWise."
           : "Without a license, organizations may use this deployment for evaluation only, under the VerifyWise Community & Evaluation License. Add the license file you received from VerifyWise to license it for your organization."}{" "}
         The file is checked on this server; nothing is sent to VerifyWise.
+      </Typography>
+
+      <Typography sx={{ fontSize: 13, color: text.secondary }} data-testid="license-contact">
+        {license.status === "licensed"
+          ? "Need to renew, change plans or add seats?"
+          : "Don't have a license yet?"}{" "}
+        <Link
+          href={LICENSE_CONTACT_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          sx={{ color: brand.primary, fontWeight: 500 }}
+        >
+          Contact VerifyWise
+        </Link>
+        {license.status === "licensed" ? "." : " to get one."}
       </Typography>
 
       <LicenseDetails license={license} />
@@ -203,4 +216,4 @@ const License: React.FC = () => {
   );
 };
 
-export default License;
+export default LicenseSettings;

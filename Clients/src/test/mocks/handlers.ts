@@ -86,6 +86,8 @@ export const handlers = [
         expires_at: "2099-01-01T00:00:00.000Z",
         license_id: "test-license",
         uploaded_at: null,
+        managed_by: "super_admin",
+        can_manage: false,
       },
     }),
   ),

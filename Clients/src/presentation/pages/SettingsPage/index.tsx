@@ -36,6 +36,8 @@ import CustomFieldsTab from "./CustomFields";
 import AIApprovalRules from "./AIApprovalRules";
 import RolesTab from "./Roles";
 import GroupsTab from "./Groups";
+import LicenseSettings from "../../components/LicenseSettings";
+import { useLicenseStatus } from "../../../application/hooks/useLicenseStatus";
 import SectionSidebar, { SectionItem } from "../../components/SectionSidebar";
 import Select from "../../components/Inputs/Select";
 import { PageHeaderExtended } from "../../components/Layout/PageHeaderExtended";
@@ -63,6 +65,7 @@ const BUILT_IN_TABS = [
   "sso",
   "custom-fields",
   "roles",
+  "license",
   ...(SHOW_AI_APPROVAL_RULES ? ["ai-approval-rules"] : []),
 ];
 
@@ -91,6 +94,14 @@ export default function ProfilePage() {
   const isCustomFieldsDisabled = !useCan("customField.admin");
   // The MCP server admits organization Admins only (Servers/routes/mcp.route.ts).
   const isMcpHidden = userRoleName !== "Admin";
+  // License: here only on a deployment with no super admin, for holders of
+  // organization.admin (the server decides: can_manage). With a super admin it
+  // lives in Super Admin settings. Unknown while loading, so a direct link is
+  // not bounced before the status arrives.
+  const { data: license } = useLicenseStatus();
+  const canManageOrgLicense =
+    !!license && license.can_manage && license.managed_by === "organization_admin";
+  const isLicenseHidden = !!license && !canManageOrgLicense;
 
   const { tab } = useParams<{ tab?: string }>();
 
@@ -105,8 +116,11 @@ export default function ProfilePage() {
     if (isMcpHidden) {
       tabs = tabs.filter((t) => t !== "mcp");
     }
+    if (isLicenseHidden) {
+      tabs = tabs.filter((t) => t !== "license");
+    }
     return tabs;
-  }, [ssoFeatureEnabled, isMcpHidden]);
+  }, [ssoFeatureEnabled, isMcpHidden, isLicenseHidden]);
 
   // keep state synced with URL
   useEffect(() => {
@@ -260,6 +274,16 @@ export default function ProfilePage() {
           },
         ]
       : []),
+    ...(canManageOrgLicense
+      ? [
+          {
+            id: "license",
+            label: "License",
+            Icon: ShieldCheck,
+            tooltip: "Add the license file for this self-hosted deployment",
+          },
+        ]
+      : []),
     ...(SHOW_AI_APPROVAL_RULES && !isAuditLedgerDisabled
       ? [
           {
@@ -348,6 +372,7 @@ export default function ProfilePage() {
           {ssoFeatureEnabled && activeTab === "sso" && <EntraIdConfig />}
           {!isCustomFieldsDisabled && activeTab === "custom-fields" && <CustomFieldsTab />}
           {canManageRoles && activeTab === "roles" && <RolesTab />}
+          {canManageOrgLicense && activeTab === "license" && <LicenseSettings />}
           {SHOW_AI_APPROVAL_RULES &&
             !isAuditLedgerDisabled &&
             activeTab === "ai-approval-rules" && <AIApprovalRules />}

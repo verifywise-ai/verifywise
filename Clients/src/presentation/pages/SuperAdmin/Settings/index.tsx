@@ -11,7 +11,7 @@ import Monitoring from "./Monitoring";
 import SuperAdmins from "./SuperAdmins";
 import ApiKeys from "../../SettingsPage/ApiKeys";
 import McpConnect from "../../SettingsPage/McpConnect";
-import License from "./License";
+import LicenseSettings from "../../../components/LicenseSettings";
 
 export default function SuperAdminSettings() {
   const navigate = useNavigate();
@@ -114,7 +114,7 @@ export default function SuperAdminSettings() {
         </TabPanel>
 
         <TabPanel sx={{ p: 0 }} value="license">
-          <License />
+          <LicenseSettings />
         </TabPanel>
       </TabContext>
     </PageHeaderExtended>

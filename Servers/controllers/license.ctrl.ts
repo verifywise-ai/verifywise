@@ -1,4 +1,4 @@
-import { Request, Response } from "express";
+import { NextFunction, Request, Response } from "express";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import { translateError } from "../utils/i18n.utils";
@@ -8,18 +8,42 @@ import {
   isCloudDeployment,
   removeLicense,
 } from "../services/license/deploymentLicense.service";
+import { canManageLicense, getLicenseManager } from "../services/license/licenseAccess";
 
 const FILE = "license.ctrl.ts";
 
 /** A license file is a single short token; anything far larger is not one. */
 const MAX_LICENSE_BODY_LENGTH = 16384;
 
+/**
+ * The license status plus who manages it (`managed_by`, for the deployment)
+ * and whether the requester may (`can_manage`), so the badge can say who to
+ * ask and link only for those who can act.
+ */
+const statusFor = async (req: Request) => {
+  const managed_by = await getLicenseManager();
+  return {
+    ...(await getLicenseStatus()),
+    managed_by,
+    can_manage: await canManageLicense(req, managed_by),
+  };
+};
+
+/** Install and remove are for whoever manages the license (see licenseAccess.ts). */
+export async function requireLicenseManager(req: Request, res: Response, next: NextFunction) {
+  try {
+    if (await canManageLicense(req)) return next();
+    return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
+  } catch (error) {
+    return next(error);
+  }
+}
+
 /** The license state of the deployment. Every signed-in user may read it (it drives the badge). */
 export async function getLicenseStatusHandler(req: Request, res: Response) {
   const fn = "getLicenseStatusHandler";
   try {
-    const status = await getLicenseStatus();
-    return res.status(200).json(STATUS_CODE[200](status));
+    return res.status(200).json(STATUS_CODE[200](await statusFor(req)));
   } catch (error) {
     logStructured("error", "failed to read license status", fn, FILE);
     logger.error(`❌ Error in ${fn}:`, error);
@@ -27,7 +51,7 @@ export async function getLicenseStatusHandler(req: Request, res: Response) {
   }
 }
 
-/** Installs a license file (super admin). Body: `{ license: "<token>" }`, the file's content. */
+/** Installs a license file (license manager). Body: `{ license: "<token>" }`, the file's content. */
 export async function installLicenseHandler(req: Request, res: Response) {
   const fn = "installLicenseHandler";
   logStructured("processing", "installing license", fn, FILE);
@@ -58,7 +82,7 @@ export async function installLicenseHandler(req: Request, res: Response) {
       return res.status(400).json(STATUS_CODE[400]({ message, reason: result.reason }));
     }
     logStructured("successful", `license ${result.payload.lid} installed`, fn, FILE);
-    return res.status(200).json(STATUS_CODE[200](await getLicenseStatus()));
+    return res.status(200).json(STATUS_CODE[200](await statusFor(req)));
   } catch (error) {
     logStructured("error", "failed to install license", fn, FILE);
     logger.error(`❌ Error in ${fn}:`, error);
@@ -66,13 +90,13 @@ export async function installLicenseHandler(req: Request, res: Response) {
   }
 }
 
-/** Removes the installed license (super admin); the deployment returns to evaluation use. */
+/** Removes the installed license (license manager); the deployment returns to evaluation use. */
 export async function removeLicenseHandler(req: Request, res: Response) {
   const fn = "removeLicenseHandler";
   try {
     await removeLicense();
     logStructured("successful", "license removed", fn, FILE);
-    return res.status(200).json(STATUS_CODE[200](await getLicenseStatus()));
+    return res.status(200).json(STATUS_CODE[200](await statusFor(req)));
   } catch (error) {
     logStructured("error", "failed to remove license", fn, FILE);
     logger.error(`❌ Error in ${fn}:`, error);
