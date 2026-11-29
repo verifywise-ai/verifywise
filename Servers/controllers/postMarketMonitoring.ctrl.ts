@@ -30,6 +30,7 @@ import {
   getLatestCycleNumberQuery,
   createPMMCycleQuery,
   getAssignedStakeholderQuery,
+  markCycleInProgressQuery,
 } from "../utils/postMarketMonitoring.utils";
 import {
   IPMMConfigCreateRequest,
@@ -41,6 +42,11 @@ import {
   IPMMResponseWithQuestion,
 } from "../domain.layer/interfaces/i.postMarketMonitoring";
 import { seedDefaultQuestions } from "../services/postMarketMonitoring/defaultQuestions";
+import {
+  notifyCycleCompleted,
+  notifyFlaggedConcerns,
+} from "../services/postMarketMonitoring/pmmNotifications";
+import { findNewlyFlagged } from "../services/postMarketMonitoring/pmmNotificationContent";
 import { translateError } from "../utils/i18n.utils";
 import {
   buildPMMReportData,
@@ -147,9 +153,9 @@ export async function createConfig(req: Request, res: Response): Promise<any> {
     // Create config
     const config = await createPMMConfigQuery(configData, userId, req.organizationId!, transaction);
 
-    // Seed default questions
+    // Seed default questions, marked as system defaults (editable, not deletable)
     await seedDefaultQuestions(config.id!, req.organizationId!, (question, organizationId) =>
-      addPMMQuestionQuery(question, organizationId, transaction),
+      addPMMQuestionQuery(question, organizationId, transaction, true),
     );
 
     await transaction.commit();
@@ -772,7 +778,16 @@ export async function saveResponses(req: Request, res: Response): Promise<any> {
       );
     }
 
+    const previousResponses = await getPMMResponsesQuery(cycleId, req.organizationId!);
     const savedResponses = await savePMMResponsesQuery(cycleId, responses, req.organizationId!);
+    // The first save of answers moves a pending cycle to in progress.
+    await markCycleInProgressQuery(cycleId, req.organizationId!);
+    await notifyFlaggedConcerns({
+      cycle,
+      flagged: findNewlyFlagged(previousResponses, responses),
+      flaggedByUserId: req.userId!,
+      organizationId: req.organizationId!,
+    });
 
     await logSuccess({
       eventType: "Update",
@@ -840,6 +855,13 @@ export async function submitCycle(req: Request, res: Response): Promise<any> {
     }
 
     // Save responses if provided
+    const newlyFlagged =
+      responses && responses.length > 0
+        ? findNewlyFlagged(
+            await getPMMResponsesQuery(cycleId, req.organizationId!, transaction),
+            responses,
+          )
+        : [];
     if (responses && responses.length > 0) {
       await savePMMResponsesQuery(cycleId, responses, req.organizationId!, transaction);
     }
@@ -872,16 +894,18 @@ export async function submitCycle(req: Request, res: Response): Promise<any> {
       ? `${userResult[0][0].name} ${userResult[0][0].surname}`
       : "Unknown";
 
-    // Get organization info
-    const orgResult = (await sequelize.query(`SELECT name FROM organizations WHERE id = :orgId`, {
-      replacements: { orgId: req.organizationId },
-    })) as [Array<{ name: string }>, number];
+    // Get organization info (name and logo URL for the report cover)
+    const orgResult = (await sequelize.query(
+      `SELECT name, logo FROM organizations WHERE id = :orgId`,
+      { replacements: { orgId: req.organizationId } },
+    )) as [Array<{ name: string; logo: string | null }>, number];
     const orgName = orgResult[0][0]?.name || "Organization";
+    const orgLogo = orgResult[0][0]?.logo || undefined;
 
     // Build report data
     const reportData = buildPMMReportData(
       orgName,
-      undefined,
+      orgLogo,
       cycle.project_title || "",
       cycle.project_id?.toString() || "",
       cycle.cycle_number,
@@ -910,6 +934,22 @@ export async function submitCycle(req: Request, res: Response): Promise<any> {
     );
 
     await transaction.commit();
+
+    // Emails are queued after the commit: the submission stands even if
+    // queueing fails (the helpers log and never throw).
+    const completedCycle = { ...cycle, status: "completed" as const };
+    await notifyFlaggedConcerns({
+      cycle: completedCycle,
+      flagged: newlyFlagged,
+      flaggedByUserId: userId,
+      organizationId: req.organizationId!,
+    });
+    await notifyCycleCompleted({
+      cycle: completedCycle,
+      completedByName: userName,
+      flaggedCount: allResponses.filter((r) => r.is_flagged).length,
+      organizationId: req.organizationId!,
+    });
 
     await logSuccess({
       eventType: "Update",
@@ -974,18 +1014,30 @@ export async function flagConcern(req: Request, res: Response): Promise<any> {
       );
     }
 
-    // Check cycle exists
+    // Check cycle exists and is still open
     const cycle = await getCycleByIdQuery(cycleId, req.organizationId!);
     if (!cycle) {
       return res.status(404).json(STATUS_CODE[404]({ message: req.t!("Cycle not found") }));
     }
+    if (cycle.status === "completed") {
+      return res.status(409).json(
+        STATUS_CODE[409]({
+          message: req.t!("Cycle is already completed"),
+        }),
+      );
+    }
 
     // Save flagged response
-    await savePMMResponsesQuery(
-      cycleId,
-      [{ question_id, response_value, is_flagged: true }],
-      req.organizationId!,
-    );
+    const flaggedResponse = { question_id, response_value, is_flagged: true };
+    const previousResponses = await getPMMResponsesQuery(cycleId, req.organizationId!);
+    await savePMMResponsesQuery(cycleId, [flaggedResponse], req.organizationId!);
+    await markCycleInProgressQuery(cycleId, req.organizationId!);
+    await notifyFlaggedConcerns({
+      cycle,
+      flagged: findNewlyFlagged(previousResponses, [flaggedResponse]),
+      flaggedByUserId: req.userId!,
+      organizationId: req.organizationId!,
+    });
 
     await logSuccess({
       eventType: "Update",

@@ -93,6 +93,7 @@ export interface IPMMCycle {
   status: CycleStatus;
   started_at: Date;
   due_at: Date;
+  initial_notification_sent_at?: Date;
   reminder_sent_at?: Date;
   escalation_sent_at?: Date;
   completed_at?: Date;
@@ -110,6 +111,8 @@ export interface IPMMCycleWithDetails extends IPMMCycle {
   has_flagged_concerns?: boolean;
   responses_count?: number;
   questions_count?: number;
+  /** Open and past its due date. */
+  is_overdue?: boolean;
 }
 
 // ============================================================================
@@ -186,6 +189,8 @@ export interface IPMMContextSnapshot {
 
 export interface IPMMConfigCreateRequest {
   project_id: number;
+  /** Defaults to true: creating a configuration turns monitoring on. */
+  is_active?: boolean;
   frequency_value?: number;
   frequency_unit?: FrequencyUnit;
   start_date?: string;
@@ -243,17 +248,29 @@ export interface IPMMEscalationData extends IPMMNotificationData {
 }
 
 export interface IPMMFlaggedConcernData {
+  recipient_name: string;
+  escalation_contact_email: string;
+  /** The person who flagged the concern. */
   stakeholder_name: string;
   use_case_title: string;
   cycle_number: number;
-  flagged_questions: Array<{
-    question_text: string;
-    response: string;
-  }>;
-  recipients: Array<{
-    name: string;
-    email: string;
-  }>;
+  flagged_at: string;
+  /** Pre-escaped HTML list of the flagged questions and their answers. */
+  flagged_questions_html: string;
+  monitoring_link: string;
+  organization_name: string;
+}
+
+export interface IPMMCompletedData {
+  stakeholder_name: string;
+  stakeholder_email: string;
+  use_case_title: string;
+  cycle_number: number;
+  completed_by_name: string;
+  completed_at: string;
+  flagged_count: number;
+  report_link: string;
+  organization_name: string;
 }
 
 // ============================================================================

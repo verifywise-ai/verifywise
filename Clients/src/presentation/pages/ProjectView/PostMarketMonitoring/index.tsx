@@ -347,8 +347,10 @@ const PostMarketMonitoring: React.FC = () => {
     try {
       if (!config?.id) {
         // Create new config
+        // The first switch-on creates the configuration, active.
         const newConfig = await pmmService.createConfig({
           project_id: projectId,
+          is_active: true,
           frequency_value: frequencyValue,
           frequency_unit: frequencyUnit,
           start_date: startDate || undefined,
@@ -358,6 +360,8 @@ const PostMarketMonitoring: React.FC = () => {
           notification_hour: notificationHour,
         });
         setConfig(newConfig);
+        // Show what was saved, not what was clicked.
+        setIsActive(Boolean(newConfig.is_active));
 
         // Load default questions
         if (newConfig.id) {
@@ -365,7 +369,11 @@ const PostMarketMonitoring: React.FC = () => {
           setQuestions(questionsData);
         }
 
-        showAlert("success", "Post-market monitoring enabled");
+        if (newConfig.is_active) {
+          showAlert("success", "Post-market monitoring enabled");
+        } else {
+          showAlert("error", "Failed to update monitoring status");
+        }
       } else {
         // Update existing config
         await pmmService.updateConfig(config.id, { is_active: newActive });

@@ -11,6 +11,7 @@ import {
   addPMMQuestionQuery,
   createPMMCycleQuery,
   savePMMResponsesQuery,
+  markCycleInProgressQuery,
   getLatestCycleNumberQuery,
 } from "../../utils/postMarketMonitoring.utils";
 import type { QuestionType } from "../../domain.layer/interfaces/i.postMarketMonitoring";
@@ -421,6 +422,7 @@ const agentSubmitPmmResponses = createWriteToolFn({
         organizationId,
         transaction,
       );
+      await markCycleInProgressQuery(cycleId, organizationId, transaction);
       await transaction.commit();
       return {
         cycle_id: cycleId,

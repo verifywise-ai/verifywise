@@ -195,9 +195,26 @@ describe("PostMarketMonitoring", () => {
     fireEvent.click(screen.getByRole("switch"));
 
     await waitFor(() => {
-      expect(mockCreateConfig).toHaveBeenCalled();
+      expect(mockCreateConfig).toHaveBeenCalledWith(
+        expect.objectContaining({ project_id: 1, is_active: true }),
+      );
     });
     expect(await screen.findByText("Post-market monitoring enabled")).toBeInTheDocument();
+    expect(screen.getByRole("switch")).toBeChecked();
+  });
+
+  it("shows the saved state when the created config comes back inactive", async () => {
+    mockGetConfigByProjectId.mockResolvedValue({ ...baseConfig, id: undefined, is_active: false });
+    mockCreateConfig.mockResolvedValue({ ...baseConfig, id: 99, is_active: false });
+    mockGetQuestions.mockResolvedValue(questions);
+    renderWithProviders(<PostMarketMonitoring />);
+
+    await waitFor(() => expect(mockGetConfigByProjectId).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("switch"));
+
+    expect(await screen.findByText("Failed to update monitoring status")).toBeInTheDocument();
+    expect(screen.getByRole("switch")).not.toBeChecked();
+    expect(screen.queryByText("Post-market monitoring enabled")).not.toBeInTheDocument();
   });
 
   it("deletes a question when the delete control is activated", async () => {

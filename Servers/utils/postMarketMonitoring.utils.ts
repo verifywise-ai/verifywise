@@ -23,6 +23,16 @@ import {
 // Configuration Queries
 // ============================================================================
 
+/**
+ * Rows affected by a raw DELETE. Sequelize returns [results, metadata], and
+ * with Postgres the metadata is the driver's result object, not a number, so
+ * `metadata > 0` is always false and a successful delete read as "not found".
+ */
+const affectedRows = (metadata: unknown): number =>
+  typeof metadata === "number"
+    ? metadata
+    : ((metadata as { rowCount?: number } | null)?.rowCount ?? 0);
+
 export const getPMMConfigByProjectIdQuery = async (
   projectId: number,
   organizationId: number,
@@ -62,11 +72,11 @@ export const createPMMConfigQuery = async (
 ): Promise<IPMMConfig> => {
   const result = (await sequelize.query(
     `INSERT INTO post_market_monitoring_configs (
-      organization_id, project_id, frequency_value, frequency_unit, start_date,
+      organization_id, project_id, is_active, frequency_value, frequency_unit, start_date,
       reminder_days, escalation_days, escalation_contact_id,
       notification_hour, created_by
     ) VALUES (
-      :organizationId, :project_id, :frequency_value, :frequency_unit, :start_date,
+      :organizationId, :project_id, :is_active, :frequency_value, :frequency_unit, :start_date,
       :reminder_days, :escalation_days, :escalation_contact_id,
       :notification_hour, :created_by
     ) RETURNING *;`,
@@ -74,6 +84,11 @@ export const createPMMConfigQuery = async (
       replacements: {
         organizationId,
         project_id: configData.project_id,
+        // Creating a configuration is how monitoring is turned on (the toggle
+        // on the Monitoring tab), so it is active unless the caller says not.
+        // The column defaults to FALSE, and the scheduler only reads active
+        // configurations, so leaving it out left monitoring off.
+        is_active: configData.is_active ?? true,
         frequency_value: configData.frequency_value || 30,
         frequency_unit: configData.frequency_unit || "days",
         start_date: configData.start_date || null,
@@ -159,11 +174,11 @@ export const deletePMMConfigQuery = async (
   organizationId: number,
   transaction?: Transaction,
 ): Promise<boolean> => {
-  const result = await sequelize.query(
+  const [, metadata] = await sequelize.query(
     `DELETE FROM post_market_monitoring_configs WHERE organization_id = :organizationId AND id = :configId;`,
     { replacements: { configId, organizationId }, transaction },
   );
-  return (result as any)[1] > 0;
+  return affectedRows(metadata) > 0;
 };
 
 export const getActiveConfigsForNotificationHourQuery = async (
@@ -206,10 +221,15 @@ export const getPMMQuestionsQuery = async (
   return result[0];
 };
 
+/**
+ * `isSystemDefault` is set only when seeding the default questions, never
+ * from a request body, so a user cannot add a question that cannot be deleted.
+ */
 export const addPMMQuestionQuery = async (
   questionData: IPMMQuestionCreate,
   organizationId: number,
   transaction?: Transaction,
+  isSystemDefault = false,
 ): Promise<IPMMQuestion> => {
   // Get next display order
   const orderResult = (await sequelize.query(
@@ -224,11 +244,11 @@ export const addPMMQuestionQuery = async (
   const result = (await sequelize.query(
     `INSERT INTO post_market_monitoring_questions (
       organization_id, config_id, question_text, question_type, options,
-      suggestion_text, is_required, allows_flag_for_concern,
+      suggestion_text, is_required, is_system_default, allows_flag_for_concern,
       display_order, eu_ai_act_article
     ) VALUES (
       :organizationId, :config_id, :question_text, :question_type, :options,
-      :suggestion_text, :is_required, :allows_flag_for_concern,
+      :suggestion_text, :is_required, :is_system_default, :allows_flag_for_concern,
       :display_order, :eu_ai_act_article
     ) RETURNING *;`,
     {
@@ -240,6 +260,7 @@ export const addPMMQuestionQuery = async (
         options: JSON.stringify(questionData.options || []),
         suggestion_text: questionData.suggestion_text || null,
         is_required: questionData.is_required ?? true,
+        is_system_default: isSystemDefault,
         allows_flag_for_concern: questionData.allows_flag_for_concern ?? true,
         display_order: nextOrder,
         eu_ai_act_article: questionData.eu_ai_act_article || null,
@@ -317,12 +338,12 @@ export const deletePMMQuestionQuery = async (
   organizationId: number,
   transaction?: Transaction,
 ): Promise<boolean> => {
-  const result = await sequelize.query(
+  const [, metadata] = await sequelize.query(
     `DELETE FROM post_market_monitoring_questions
      WHERE organization_id = :organizationId AND id = :questionId AND is_system_default = false;`,
     { replacements: { questionId, organizationId }, transaction },
   );
-  return (result as any)[1] > 0;
+  return affectedRows(metadata) > 0;
 };
 
 export const reorderPMMQuestionsQuery = async (
@@ -390,7 +411,8 @@ export const getActiveCycleByConfigIdQuery = async (
       cu.name as completed_by_name,
       (SELECT COUNT(*) FROM post_market_monitoring_responses r WHERE r.organization_id = :organizationId AND r.cycle_id = c.id AND r.is_flagged = true) > 0 as has_flagged_concerns,
       (SELECT COUNT(*) FROM post_market_monitoring_responses r WHERE r.organization_id = :organizationId AND r.cycle_id = c.id) as responses_count,
-      (SELECT COUNT(*) FROM post_market_monitoring_questions q WHERE q.organization_id = :organizationId AND q.config_id = c.config_id) as questions_count
+      (SELECT COUNT(*) FROM post_market_monitoring_questions q WHERE q.organization_id = :organizationId AND q.config_id = c.config_id) as questions_count,
+      (c.status <> 'completed' AND c.due_at < NOW()) as is_overdue
     FROM post_market_monitoring_cycles c
     LEFT JOIN post_market_monitoring_configs cfg ON c.config_id = cfg.id AND cfg.organization_id = :organizationId
     LEFT JOIN projects p ON cfg.project_id = p.id AND p.organization_id = :organizationId
@@ -417,7 +439,8 @@ export const getActiveCycleByProjectIdQuery = async (
       u.name as stakeholder_name,
       u.email as stakeholder_email,
       (SELECT COUNT(*) FROM post_market_monitoring_responses r WHERE r.organization_id = :organizationId AND r.cycle_id = c.id) as responses_count,
-      (SELECT COUNT(*) FROM post_market_monitoring_questions q WHERE q.organization_id = :organizationId AND q.config_id = c.config_id) as questions_count
+      (SELECT COUNT(*) FROM post_market_monitoring_questions q WHERE q.organization_id = :organizationId AND q.config_id = c.config_id) as questions_count,
+      (c.status <> 'completed' AND c.due_at < NOW()) as is_overdue
     FROM post_market_monitoring_cycles c
     LEFT JOIN post_market_monitoring_configs cfg ON c.config_id = cfg.id AND cfg.organization_id = :organizationId
     LEFT JOIN projects p ON cfg.project_id = p.id AND p.organization_id = :organizationId
@@ -445,7 +468,8 @@ export const getCycleByIdQuery = async (
       cu.name as completed_by_name,
       (SELECT COUNT(*) FROM post_market_monitoring_responses r WHERE r.organization_id = :organizationId AND r.cycle_id = c.id AND r.is_flagged = true) > 0 as has_flagged_concerns,
       (SELECT COUNT(*) FROM post_market_monitoring_responses r WHERE r.organization_id = :organizationId AND r.cycle_id = c.id) as responses_count,
-      (SELECT COUNT(*) FROM post_market_monitoring_questions q WHERE q.organization_id = :organizationId AND q.config_id = c.config_id) as questions_count
+      (SELECT COUNT(*) FROM post_market_monitoring_questions q WHERE q.organization_id = :organizationId AND q.config_id = c.config_id) as questions_count,
+      (c.status <> 'completed' AND c.due_at < NOW()) as is_overdue
     FROM post_market_monitoring_cycles c
     LEFT JOIN post_market_monitoring_configs cfg ON c.config_id = cfg.id AND cfg.organization_id = :organizationId
     LEFT JOIN projects p ON cfg.project_id = p.id AND p.organization_id = :organizationId
@@ -486,17 +510,35 @@ export const getPendingCyclesForProcessingQuery = async (
   return result[0];
 };
 
-export const updateCycleStatusQuery = async (
+/**
+ * A pending cycle becomes in progress when answers are first saved. Only a
+ * pending cycle moves: an escalated cycle stays escalated and a completed
+ * one stays completed.
+ */
+export const markCycleInProgressQuery = async (
   cycleId: number,
-  status: string,
   organizationId: number,
   transaction?: Transaction,
 ): Promise<void> => {
   await sequelize.query(
     `UPDATE post_market_monitoring_cycles
-     SET status = :status
+     SET status = 'in_progress'
+     WHERE organization_id = :organizationId AND id = :cycleId AND status = 'pending';`,
+    { replacements: { cycleId, organizationId }, transaction },
+  );
+};
+
+/** Records that the cycle's initial email was queued, so it is sent once. */
+export const markCycleInitialNotificationSentQuery = async (
+  cycleId: number,
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `UPDATE post_market_monitoring_cycles
+     SET initial_notification_sent_at = NOW()
      WHERE organization_id = :organizationId AND id = :cycleId;`,
-    { replacements: { cycleId, status, organizationId }, transaction },
+    { replacements: { cycleId, organizationId }, transaction },
   );
 };
 
@@ -1012,4 +1054,51 @@ export const cancelPendingCyclesForConfigQuery = async (
      WHERE organization_id = :organizationId AND config_id = :configId AND status IN ('pending', 'in_progress');`,
     { replacements: { configId, organizationId }, transaction },
   );
+};
+
+// ============================================================================
+// Notification Lookups
+// ============================================================================
+
+/**
+ * The configuration's escalation contact, who receives the escalation and
+ * flagged-concern emails. Null when none is set, or when that user is no
+ * longer a member of the organization.
+ */
+export const getPMMEscalationContactQuery = async (
+  configId: number,
+  organizationId: number,
+): Promise<{ id: number; name: string; surname: string; email: string } | null> => {
+  const result = (await sequelize.query(
+    `SELECT u.id, u.name, u.surname, u.email
+     FROM post_market_monitoring_configs c
+     JOIN users u ON u.id = c.escalation_contact_id
+     JOIN organization_members om ON om.user_id = u.id AND om.organization_id = :organizationId
+     WHERE c.organization_id = :organizationId AND c.id = :configId;`,
+    { replacements: { configId, organizationId } },
+  )) as [{ id: number; name: string; surname: string; email: string }[], number];
+
+  return result[0][0] || null;
+};
+
+/** Text and type of the given questions of one organization. */
+export const getPMMQuestionsByIdsQuery = async (
+  questionIds: number[],
+  organizationId: number,
+): Promise<
+  Array<Pick<IPMMQuestion, "id" | "question_text" | "question_type" | "display_order">>
+> => {
+  if (questionIds.length === 0) return [];
+  const result = (await sequelize.query(
+    `SELECT id, question_text, question_type, display_order
+     FROM post_market_monitoring_questions
+     WHERE organization_id = :organizationId AND id IN (:questionIds)
+     ORDER BY display_order ASC;`,
+    { replacements: { questionIds, organizationId } },
+  )) as [
+    Array<Pick<IPMMQuestion, "id" | "question_text" | "question_type" | "display_order">>,
+    number,
+  ];
+
+  return result[0];
 };
