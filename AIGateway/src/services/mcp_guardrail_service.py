@@ -14,6 +14,7 @@ from sqlalchemy import text
 from database.db import get_db
 from services.guardrail_service import (
     REDOS_SCAN_CAP,
+    GuardrailScanError,
     ScanResult,
     detect_text,
     mask_text,
@@ -42,10 +43,15 @@ INJECTION_PATTERNS = [
 ]
 
 
-def _check_prompt_injection(input_text: str) -> list[str]:
-    """Check text for common prompt injection patterns. Returns list of matched pattern names."""
+def _check_prompt_injection(input_text: str, strict: bool = False) -> list[str]:
+    """Check text for common prompt injection patterns. Returns list of matched pattern names.
+
+    strict: raise GuardrailScanError instead of checking only the first
+    REDOS_SCAN_CAP characters, and let a pattern error propagate."""
     if not input_text:
         return []
+    if strict and len(input_text) > REDOS_SCAN_CAP:
+        raise GuardrailScanError(f"text longer than {REDOS_SCAN_CAP} characters")
     # Limit scan length to prevent ReDoS (shared cap, same as the other matchers).
     scan_text_str = input_text[:REDOS_SCAN_CAP] if len(input_text) > REDOS_SCAN_CAP else input_text
     matched: list[str] = []
@@ -54,7 +60,8 @@ def _check_prompt_injection(input_text: str) -> list[str]:
             if pattern.search(scan_text_str):
                 matched.append(name)
         except Exception:
-            pass
+            if strict:
+                raise
     return matched
 
 
@@ -137,12 +144,17 @@ async def scan_tool_input(
 
 
 def _flatten_arguments(arguments: dict) -> str:
-    """The text a scan reads: top-level strings as they are, nested objects and
-    lists as JSON, one per line. Other top-level values are not scanned."""
+    """The text a scan reads: top-level strings as they are, top-level numbers
+    in their string form, nested objects and lists as JSON (numbers included),
+    one per line. Booleans and nulls are not scanned."""
     text_parts: list[str] = []
     for value in arguments.values():
         if isinstance(value, str):
             text_parts.append(value)
+        elif isinstance(value, bool) or value is None:
+            continue
+        elif isinstance(value, (int, float)):
+            text_parts.append(str(value))
         elif isinstance(value, (dict, list)):
             text_parts.append(json.dumps(value))
     return "\n".join(text_parts)
@@ -223,12 +235,29 @@ def _injection_rule(mcp_rules: list[dict]) -> Optional[dict]:
     )
 
 
+def _can_mask(rule: dict) -> bool:
+    """Whether a rule can produce a mask match: a mask rule, or a PII rule with
+    an entity set to mask."""
+    if rule.get("action") == "mask":
+        return True
+    entities = (rule.get("config") or {}).get("entities")
+    return (
+        rule.get("rule_type") == "pii"
+        and isinstance(entities, dict)
+        and "mask" in entities.values()
+    )
+
+
 def _mask_leaves(value, rules: list[dict], settings: dict, mask_injection: bool):
     """value with every string inside it masked, at any depth. Object keys and
-    non-string values are kept as they are."""
+    non-string values are kept as they are (the re-scan in _mask_arguments_sync
+    catches a match left in them). A string that cannot be checked raises
+    GuardrailScanError; no value is skipped."""
     if isinstance(value, str):
         masked = mask_text(value, rules, settings) if rules else value
         if mask_injection:
+            if len(masked) > REDOS_SCAN_CAP:
+                raise GuardrailScanError(f"text longer than {REDOS_SCAN_CAP} characters")
             replacement = settings.get("content_filter_replacement") or "[REDACTED]"
             for _name, pattern in INJECTION_PATTERNS:
                 masked = pattern.sub(replacement, masked)
@@ -247,13 +276,18 @@ def _mask_arguments_sync(
     masking is complete only when that scan finds no mask-action match left
     (one spanning two values, inside an object key or a number, or found only
     with the context of another value). Returns the masked arguments and the
-    id of a rule whose match is left (None when the masking is complete)."""
+    id of a rule whose match is left (None when the masking is complete).
+
+    Fails closed: both the masking and the re-scan are strict, so a rule that
+    could not be checked raises GuardrailScanError instead of passing."""
     masked = _mask_leaves(arguments, rules, settings, injection_rule is not None)
     flat = _flatten_arguments(masked)
-    leftover = next((d for d in detect_text(flat, rules, settings) if d.action == "mask"), None)
+    leftover = next(
+        (d for d in detect_text(flat, rules, settings, strict=True) if d.action == "mask"), None
+    )
     if leftover is not None:
         return masked, leftover.guardrail_id
-    if injection_rule is not None and _check_prompt_injection(flat):
+    if injection_rule is not None and _check_prompt_injection(flat, strict=True):
         return masked, injection_rule["id"]
     return masked, None
 
@@ -277,8 +311,13 @@ async def mask_tool_arguments(
     rule's id is returned so the caller can record it.
 
     Block-action matches are left in place: whether the call is blocked is
-    decided by scan_tool_input's result, not here."""
+    decided by scan_tool_input's result, not here. When no rule can mask, the
+    arguments are returned unchanged without a scan.
+
+    Raises GuardrailScanError when a rule could not be checked (fail closed)."""
     mcp_rules, guardrail_settings = await _load_input_rules(org_id, tool_name, agent_key_id)
+    if not any(_can_mask(r) for r in mcp_rules):
+        return arguments, None
     injection_rule = _injection_rule(mcp_rules)
     if injection_rule and injection_rule.get("action", "block") != "mask":
         injection_rule = None

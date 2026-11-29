@@ -504,10 +504,28 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
   `INCOMPLETE_MASK_REASON`, the audit row naming that rule. The call is forwarded with the masked
   arguments, for a monitor key too (masking stops nothing; an incomplete mask is recorded as
   `would_block` and the masked arguments are forwarded). The audit row stores the masked
-  arguments, also when the call is blocked. A masking error is -32603 with nothing forwarded and
-  `arguments` stored as null. Block-action matches are left to `scan_tool_input`'s result.
-  `scan_text`'s `masked_text` is not used here: it masks the arguments flattened to one text,
-  which cannot be mapped back onto the JSON.
+  arguments, also when the call is blocked. Block-action matches are left to
+  `scan_tool_input`'s result. `scan_text`'s `masked_text` is not used here: it masks the
+  arguments flattened to one text, which cannot be mapped back onto the JSON.
+  - **Fails closed.** The masking and the re-scan are strict (`detect_text(strict=True)`):
+    whatever `pii_on_error` / `content_filter_on_error` say, a rule that could not be checked
+    (Presidio unavailable or raising, an invalid pattern, a regex error, a value or the
+    flattened arguments longer than `REDOS_SCAN_CAP`) raises `GuardrailScanError`. The proxy
+    then answers -32603, forwards nothing and stores `arguments` as null. Error detections carry
+    `Detection.error = True`.
+  - **What is scanned.** `_flatten_arguments` (shared with `scan_tool_input`, so the hook too)
+    reads top-level strings, top-level numbers in their string form, and nested objects and
+    lists as JSON; booleans and nulls are skipped. A number cannot be masked, so a mask match
+    in one is caught by the re-scan and blocks the call.
+  - **No mask rule, no scan.** When no rule can mask (`action = 'mask'`, or a PII entity set to
+    `mask`), `mask_tool_arguments` returns the arguments unchanged without scanning.
+  - **Approval requests.** On a tool flagged `requires_approval` the approval runs before the
+    guardrails, so the approval request and its `approval_required` audit row are written before
+    the scan. They store `_arguments_for_storage`: the arguments masked by the org's mask rules,
+    or null (the approval CRUD writes `{}`) when they could not be fully masked or masking
+    failed; the approval flow carries on either way. `arguments_hash` stays on the original
+    arguments, so the approved re-call matches, and is then scanned and masked before forwarding
+    like any call.
 - **Stored result:** the result text the audit summary keeps is masked with `scan_result_blob`
   (first `RESULT_SUMMARY_MASK_CHARS` = 2000 characters, then cut to 500), as the hook stores
   results. The agent gets the upstream result unchanged.

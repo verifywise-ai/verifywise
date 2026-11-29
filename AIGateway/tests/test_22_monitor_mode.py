@@ -331,6 +331,8 @@ def proxy_fakes(monkeypatch):
     monkeypatch.setattr(proxy, "get_backend_session", AsyncMock(return_value=None))
     monkeypatch.setattr(proxy, "set_backend_session", AsyncMock())
     monkeypatch.setattr(proxy, "create_approval_request", state.create_approval)
+    # Arguments stored with an approval request are masked against the DB rules; no DB here.
+    monkeypatch.setattr(proxy, "_arguments_for_storage", AsyncMock(side_effect=lambda org_id, tool, args, key_id: args))
     monkeypatch.setattr(proxy, "get_approved_request", state.get_approved)
     monkeypatch.setattr(proxy, "get_pending_request", state.get_pending)
     monkeypatch.setattr(proxy, "notify_approval_pending", state.notify)

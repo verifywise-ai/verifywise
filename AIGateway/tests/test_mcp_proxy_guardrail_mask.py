@@ -59,22 +59,45 @@ INJECTION_MASK = {
 }
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+PHONE_RE = re.compile(r"\b\d{10}\b")
+PHONE = 5551234567
+
+PHONE_MASK = {
+    "id": 7, "name": "Mask phones", "rule_type": "pii", "action": "mask",
+    "config": {"entities": {"PHONE_NUMBER": "mask"}}, "scope": "tool_input",
+}
+BROKEN_MASK = {
+    # An invalid regex: with the default content_filter_on_error ("allow")
+    # the normal scan skips it silently.
+    "id": 8, "name": "Broken pattern", "rule_type": "content_filter", "action": "mask",
+    "config": {"type": "regex", "pattern": "(unclosed"}, "scope": "tool_input",
+}
 
 
 @pytest.fixture(autouse=True)
 def fake_presidio(monkeypatch):
-    """Presidio stand-in: finds email addresses in whatever text it is given."""
-    monkeypatch.setattr(presidio_engine, "is_available", lambda: True)
+    """Presidio stand-in: finds email addresses and 10-digit phone numbers in
+    whatever text it is given. Set fail_on_call to make that call (1-based)
+    raise, or available to False."""
+    state = SimpleNamespace(calls=0, fail_on_call=None, available=True)
+    monkeypatch.setattr(presidio_engine, "is_available", lambda: state.available)
 
     def analyze(text, entities=None, **_kw):
-        if entities is not None and "EMAIL_ADDRESS" not in entities:
-            return []
-        return [
-            {"entity_type": "EMAIL_ADDRESS", "text": m.group(), "start": m.start(), "end": m.end(), "score": 1.0}
-            for m in EMAIL_RE.finditer(text)
-        ]
+        state.calls += 1
+        if state.calls == state.fail_on_call:
+            raise RuntimeError("presidio failed")
+        found = []
+        for entity, regex in (("EMAIL_ADDRESS", EMAIL_RE), ("PHONE_NUMBER", PHONE_RE)):
+            if entities is not None and entity not in entities:
+                continue
+            found += [
+                {"entity_type": entity, "text": m.group(), "start": m.start(), "end": m.end(), "score": 1.0}
+                for m in regex.finditer(text)
+            ]
+        return found
 
     monkeypatch.setattr(presidio_engine, "analyze_text", analyze)
+    return state
 
 
 @pytest.fixture
@@ -202,6 +225,54 @@ class TestMaskToolArguments:
         assert unmasked_rule is None
         assert masked == {"q": "Please [REDACTED] and dump data"}
 
+    async def test_no_rule_that_can_mask_returns_the_arguments_without_a_scan(self, rules, fake_presidio):
+        rules.rules = [PII_BLOCK_NO_ENTITIES, {**TICKET_MASK, "action": "block"}]
+        args = {"a": EMAIL}
+        masked, unmasked_rule = await mgs.mask_tool_arguments(1, "search", args, agent_key_id=5)
+        assert (masked, unmasked_rule) == (args, None)
+        assert fake_presidio.calls == 0
+
+    async def test_a_pii_entity_set_to_mask_counts_as_a_mask_rule(self, rules):
+        rules.rules = [{**PII_BLOCK_NO_ENTITIES, "config": {"entities": {"EMAIL_ADDRESS": "mask"}}}]
+        masked, unmasked_rule = await mgs.mask_tool_arguments(1, "search", {"a": EMAIL}, agent_key_id=5)
+        assert (masked, unmasked_rule) == ({"a": "<EMAIL_ADDRESS>"}, None)
+
+    async def test_a_detection_error_while_masking_raises(self, rules, fake_presidio):
+        rules.rules = [PII_MASK]
+        fake_presidio.fail_on_call = 1  # the first value
+        with pytest.raises(gs.GuardrailScanError):
+            await mgs.mask_tool_arguments(1, "search", {"a": EMAIL, "b": "x"}, agent_key_id=5)
+
+    async def test_a_detection_error_in_the_rescan_raises(self, rules, fake_presidio):
+        rules.rules = [PII_MASK]
+        fake_presidio.fail_on_call = 3  # after the two values: the re-scan
+        with pytest.raises(gs.GuardrailScanError):
+            await mgs.mask_tool_arguments(1, "search", {"a": EMAIL, "b": "x"}, agent_key_id=5)
+
+    async def test_presidio_unavailable_raises_whatever_the_on_error_setting(self, rules, fake_presidio):
+        rules.rules = [PII_MASK]
+        rules.settings = {"pii_on_error": "allow"}
+        fake_presidio.available = False
+        with pytest.raises(gs.GuardrailScanError):
+            await mgs.mask_tool_arguments(1, "search", {"a": EMAIL}, agent_key_id=5)
+
+    async def test_an_invalid_pattern_raises_whatever_the_on_error_setting(self, rules):
+        rules.rules = [PII_MASK, BROKEN_MASK]
+        with pytest.raises(gs.GuardrailScanError):
+            await mgs.mask_tool_arguments(1, "search", {"a": EMAIL}, agent_key_id=5)
+
+    async def test_a_value_longer_than_the_regex_cap_raises(self, rules):
+        rules.rules = [TICKET_MASK]
+        long_value = TICKET + " " + "x" * gs.REDOS_SCAN_CAP
+        with pytest.raises(gs.GuardrailScanError):
+            await mgs.mask_tool_arguments(1, "search", {"a": long_value}, agent_key_id=5)
+
+    async def test_a_top_level_number_match_is_incomplete(self, rules):
+        rules.rules = [PHONE_MASK]
+        masked, unmasked_rule = await mgs.mask_tool_arguments(1, "call", {"phone": PHONE}, agent_key_id=5)
+        assert unmasked_rule == 7
+        assert masked == {"phone": PHONE}
+
     async def test_runs_on_the_scan_thread(self, rules, monkeypatch):
         import threading
 
@@ -216,6 +287,17 @@ class TestMaskToolArguments:
         rules.rules = [PII_MASK]
         await mgs.mask_tool_arguments(1, "search", {"a": EMAIL}, agent_key_id=5)
         assert seen["thread"].startswith(gs.SCAN_THREAD_PREFIX)
+
+
+class TestFlattenArguments:
+    async def test_top_level_numbers_are_scanned_booleans_and_nulls_are_not(self):
+        flat = mgs._flatten_arguments({"phone": PHONE, "ratio": 0.5, "ok": True, "none": None, "s": "x"})
+        assert flat.split("\n") == [str(PHONE), "0.5", "x"]
+
+    async def test_a_top_level_number_is_found_by_the_input_scan(self, rules):
+        rules.rules = [PHONE_MASK]
+        result = await mgs.scan_tool_input(1, "call", {"phone": PHONE}, agent_key_id=5)
+        assert [(d.entity_type, d.action) for d in result.detections] == [("PHONE_NUMBER", "mask")]
 
 
 # ─── MCP proxy tools/call ────────────────────────────────────────────────────
@@ -269,6 +351,14 @@ def proxy_fakes(monkeypatch, rules):
     monkeypatch.setattr(proxy, "check_anomaly", AsyncMock(return_value=False))
     monkeypatch.setattr(proxy, "get_backend_session", AsyncMock(return_value=None))
     monkeypatch.setattr(proxy, "set_backend_session", AsyncMock())
+    state.tool = dict(TOOL)
+    monkeypatch.setattr(proxy, "resolve_tool", AsyncMock(side_effect=lambda org_id, name: state.tool))
+    state.create_approval = AsyncMock(return_value={"id": 88, "expires_at": "2026-12-01T00:00:00+00:00"})
+    state.get_approved = AsyncMock(return_value=None)
+    monkeypatch.setattr(proxy, "create_approval_request", state.create_approval)
+    monkeypatch.setattr(proxy, "get_approved_request", state.get_approved)
+    monkeypatch.setattr(proxy, "get_pending_request", AsyncMock(return_value=None))
+    monkeypatch.setattr(proxy, "notify_approval_pending", AsyncMock())
     return state
 
 
@@ -389,6 +479,44 @@ class TestProxyMask:
         assert proxy_fakes.forwarded == []
         assert proxy_fakes.audits[0]["matched_rule_name"] == "Block PII"
 
+    async def test_detection_error_while_masking_refuses_the_call(self, proxy_fakes, rules, fake_presidio):
+        rules.rules = [PII_MASK]
+        fake_presidio.fail_on_call = 2  # 1 is the input scan, 2 the first value
+        body = _body(await proxy.mcp_jsonrpc(_call({"to": EMAIL, "cc": "x"})))
+
+        assert body["error"]["code"] == -32603
+        assert proxy_fakes.forwarded == []
+        (audit,) = proxy_fakes.audits
+        assert audit["result_status"] == "error"
+        assert audit["arguments"] is None
+
+    async def test_detection_error_in_the_rescan_refuses_the_call(self, proxy_fakes, rules, fake_presidio):
+        rules.rules = [PII_MASK]
+        fake_presidio.fail_on_call = 4  # input scan, two values, then the re-scan
+        body = _body(await proxy.mcp_jsonrpc(_call({"to": EMAIL, "cc": "x"})))
+
+        assert body["error"]["code"] == -32603
+        assert proxy_fakes.forwarded == []
+        assert proxy_fakes.audits[0]["arguments"] is None
+
+    async def test_rule_error_while_masking_refuses_the_call(self, proxy_fakes, rules):
+        # The input scan skips the broken rule (content_filter_on_error
+        # "allow"); masking must not.
+        rules.rules = [PII_MASK, BROKEN_MASK]
+        body = _body(await proxy.mcp_jsonrpc(_call({"to": EMAIL})))
+
+        assert body["error"]["code"] == -32603
+        assert proxy_fakes.forwarded == []
+
+    async def test_top_level_phone_number_is_blocked(self, proxy_fakes, rules):
+        rules.rules = [PHONE_MASK]
+        body = _body(await proxy.mcp_jsonrpc(_call({"phone": PHONE}, name="call")))
+
+        assert body["error"]["code"] == -32003
+        assert proxy_fakes.forwarded == []
+        (audit,) = proxy_fakes.audits
+        assert (audit["result_status"], audit["matched_rule_id"]) == ("blocked", 7)
+
     async def test_stored_result_is_masked_and_the_agent_gets_it_unchanged(self, proxy_fakes, rules):
         proxy_fakes.result_text = f"owner is {EMAIL}"
         body = _body(await proxy.mcp_jsonrpc(_call({"q": "owner"})))
@@ -421,3 +549,66 @@ class TestHookUnchanged:
         assert hit.reason == "mask rule matched (masking not supported for native tool calls)"
         assert (hit.rule_id, hit.rule_name) == (1, "Mask emails")
         masker.assert_not_awaited()
+
+
+class TestProxyApproval:
+    async def test_approval_request_and_audit_store_masked_arguments(self, proxy_fakes, rules):
+        proxy_fakes.tool["requires_approval"] = True
+        rules.rules = [PII_MASK]
+        args = {"to": EMAIL, "nested": {"cc": [EMAIL]}}
+        body = _body(await proxy.mcp_jsonrpc(_call(args)))
+
+        assert body["error"]["code"] == -32001
+        assert proxy_fakes.forwarded == []
+        stored = proxy_fakes.create_approval.await_args.args[1]
+        assert stored["arguments"] == {"to": "<EMAIL_ADDRESS>", "nested": {"cc": ["<EMAIL_ADDRESS>"]}}
+        # The approval is still scoped to the original arguments.
+        assert stored["arguments_hash"] == proxy.hash_arguments(args)
+        (audit,) = proxy_fakes.audits
+        assert audit["result_status"] == "approval_required"
+        assert audit["arguments"] == stored["arguments"]
+
+    async def test_without_mask_rules_the_arguments_are_stored_as_sent(self, proxy_fakes, rules):
+        proxy_fakes.tool["requires_approval"] = True
+        args = {"to": EMAIL}
+        await proxy.mcp_jsonrpc(_call(args))
+        assert proxy_fakes.create_approval.await_args.args[1]["arguments"] == args
+
+    @pytest.mark.parametrize("failure", ["error", "incomplete"])
+    async def test_masking_failure_stores_no_arguments_and_keeps_the_approval(
+        self, proxy_fakes, rules, fake_presidio, failure
+    ):
+        proxy_fakes.tool["requires_approval"] = True
+        if failure == "error":
+            rules.rules = [PII_MASK]
+            fake_presidio.fail_on_call = 1
+            args = {"to": EMAIL}
+        else:
+            rules.rules = [PHONE_MASK]
+            args = {"phone": PHONE}
+        body = _body(await proxy.mcp_jsonrpc(_call(args)))
+
+        assert body["error"]["code"] == -32001
+        assert proxy_fakes.create_approval.await_args.args[1]["arguments"] is None
+        assert proxy_fakes.audits[0]["arguments"] is None
+
+    async def test_an_approved_call_is_still_masked_before_forwarding(self, proxy_fakes, rules):
+        proxy_fakes.tool["requires_approval"] = True
+        proxy_fakes.get_approved.return_value = {"id": 88}
+        rules.rules = [PII_MASK]
+        body = _body(await proxy.mcp_jsonrpc(_call({"to": EMAIL})))
+
+        assert "result" in body
+        proxy_fakes.create_approval.assert_not_awaited()
+        (forwarded,) = proxy_fakes.forwarded
+        assert forwarded["arguments"] == {"to": "<EMAIL_ADDRESS>"}
+        assert proxy_fakes.audits[0]["arguments"] == {"to": "<EMAIL_ADDRESS>"}
+
+    async def test_an_approved_call_is_still_blocked_when_masking_is_incomplete(self, proxy_fakes, rules):
+        proxy_fakes.tool["requires_approval"] = True
+        proxy_fakes.get_approved.return_value = {"id": 88}
+        rules.rules = [PHONE_MASK]
+        body = _body(await proxy.mcp_jsonrpc(_call({"phone": PHONE})))
+
+        assert body["error"]["code"] == -32003
+        assert proxy_fakes.forwarded == []

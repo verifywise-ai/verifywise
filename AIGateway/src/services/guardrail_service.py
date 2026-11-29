@@ -33,6 +33,13 @@ class Detection:
     start: int
     end: int
     score: float = 1.0
+    # True when the rule could not be checked (engine unavailable, invalid
+    # pattern, scan exception) rather than when content matched.
+    error: bool = False
+
+
+class GuardrailScanError(Exception):
+    """A strict scan (see detect_text) could not check the text."""
 
 
 @dataclass
@@ -67,12 +74,19 @@ def _get_compiled_pattern(pattern_str: str, filter_type: str) -> re.Pattern | No
 REDOS_SCAN_CAP = 50000  # max chars scanned by a single regex (ReDoS guard)
 
 
-def _run_regex_safe(compiled: re.Pattern, text: str) -> list[re.Match]:
-    """Run regex with length guard against ReDoS."""
+def _run_regex_safe(compiled: re.Pattern, text: str, strict: bool = False) -> list[re.Match]:
+    """Run regex with length guard against ReDoS.
+
+    strict: raise instead of scanning only the first REDOS_SCAN_CAP characters
+    or returning no matches when the regex fails."""
+    if strict and len(text) > REDOS_SCAN_CAP:
+        raise GuardrailScanError(f"text longer than {REDOS_SCAN_CAP} characters")
     scan_text = text[:REDOS_SCAN_CAP] if len(text) > REDOS_SCAN_CAP else text
     try:
         return list(compiled.finditer(scan_text))
     except Exception as e:
+        if strict:
+            raise
         logger.warning(f"Regex execution failed: {e}")
         return []
 
@@ -110,6 +124,7 @@ def _scan_pii(
                     matched_text="Presidio not available",
                     start=0,
                     end=0,
+                    error=True,
                 )
             ]
         return []
@@ -147,6 +162,7 @@ def _scan_pii(
                         matched_text="PII scan failed",
                         start=0,
                         end=0,
+                        error=True,
                     )
                 )
             continue
@@ -178,6 +194,7 @@ def _scan_content_filter(
     text: str,
     guardrail_rules: list[dict],
     settings: dict,
+    strict: bool = False,
 ) -> list[Detection]:
     """Run content filter (keywords + regex) scan."""
     detections = []
@@ -207,11 +224,12 @@ def _scan_content_filter(
                             matched_text=f"Invalid pattern: {pattern_str[:30]}",
                             start=0,
                             end=0,
+                            error=True,
                         )
                     )
                 continue
 
-            matches = _run_regex_safe(compiled, text)
+            matches = _run_regex_safe(compiled, text, strict=strict)
             for m in matches:
                 detections.append(
                     Detection(
@@ -237,6 +255,7 @@ def _scan_content_filter(
                         matched_text=f"Rule execution error",
                         start=0,
                         end=0,
+                        error=True,
                     )
                 )
 
@@ -288,17 +307,29 @@ def detect_text(
     text: str,
     guardrail_rules: list[dict],
     settings: dict,
+    strict: bool = False,
 ) -> list[Detection]:
-    """Every PII and content filter detection in text, block and mask alike."""
+    """Every PII and content filter detection in text, block and mask alike.
+
+    strict: raise GuardrailScanError when any rule could not be checked
+    (Presidio unavailable or failing, an invalid pattern, a regex error, text
+    longer than the regex cap), whatever the org's on-error settings say."""
     if _nothing_to_scan(text, guardrail_rules):
         return []
+    if strict:
+        # Make every failure a detection, then refuse on it below.
+        settings = {**settings, "pii_on_error": "block", "content_filter_on_error": "block"}
     detections: list[Detection] = []
     pii_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "pii"]
     if pii_rules:
         detections.extend(_scan_pii(text, pii_rules, settings))
     cf_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "content_filter"]
     if cf_rules:
-        detections.extend(_scan_content_filter(text, cf_rules, settings))
+        detections.extend(_scan_content_filter(text, cf_rules, settings, strict=strict))
+    if strict:
+        failed = next((d for d in detections if d.error), None)
+        if failed is not None:
+            raise GuardrailScanError(f"{failed.guardrail_type} rule {failed.guardrail_id}: {failed.matched_text}")
     return detections
 
 
@@ -310,8 +341,10 @@ def mask_text(
     """text with every mask-action match replaced, as scan_text masks it.
 
     Unlike scan_text, a block-action match does not stop the masking: the
-    caller decides separately whether the input is blocked."""
-    return _apply_mask(text, detect_text(text, guardrail_rules, settings), settings)
+    caller decides separately whether the input is blocked. The scan is strict:
+    a rule that could not be checked raises GuardrailScanError, so a value is
+    never returned as masked when it was not fully checked."""
+    return _apply_mask(text, detect_text(text, guardrail_rules, settings, strict=True), settings)
 
 
 def scan_text(

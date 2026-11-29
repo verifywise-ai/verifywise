@@ -111,6 +111,22 @@ def _jsonrpc_error(id, code: int, message: str, data: dict | None = None) -> dic
     return {"jsonrpc": "2.0", "id": id, "error": error}
 
 
+async def _arguments_for_storage(
+    org_id: int, tool_name: str, arguments: dict, agent_key_id: int
+) -> dict | None:
+    """Tool call arguments to store before the guardrail scan has run: masked
+    by the org's mask rules, or None when they could not be fully masked or the
+    masking failed, so a value a mask rule matches is never stored in the clear."""
+    try:
+        masked, unmasked_rule_id = await mask_tool_arguments(
+            org_id, tool_name, arguments, agent_key_id=agent_key_id
+        )
+    except Exception:
+        logger.error("MCP argument masking for storage failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
+        return None
+    return masked if unmasked_rule_id is None else None
+
+
 def _jsonrpc_result(id, result: dict) -> dict:
     return {"jsonrpc": "2.0", "id": id, "result": result}
 
@@ -276,11 +292,19 @@ async def mcp_jsonrpc(request: Request):
                         approval = pending
                     else:
                         expires_at = datetime.now(timezone.utc) + timedelta(seconds=settings.mcp_approval_expiry_seconds)
+                        # The approval request and its audit row are stored
+                        # before the guardrail scan runs, so they keep a masked
+                        # copy. The hash stays on the original arguments: the
+                        # approved re-call is matched by it, then scanned and
+                        # masked before it is forwarded.
+                        audit_arguments = await _arguments_for_storage(
+                            org_id, tool_name, arguments, agent_key["id"]
+                        )
                         approval = await create_approval_request(org_id, {
                             "agent_key_id": agent_key["id"],
                             "tool_id": tool.get("id"),
                             "tool_name": tool_name,
-                            "arguments": arguments,
+                            "arguments": audit_arguments,
                             "arguments_hash": args_hash,
                             "expires_at": expires_at,
                         })
