@@ -1,5 +1,12 @@
 # Self-hosted license
 
+> **Before this ships to app.verifywise.ai:** set `VERIFYWISE_CLOUD=true` on the hosted backend, then upload the hosted service's license as super admin (Super Admin → Settings → License).
+>
+> - Deployed **without** the variable and before the license is uploaded, **every customer on app.verifywise.ai sees the "Evaluation use only" badge**.
+> - With a license uploaded but no variable, the badge comes back for every customer the day that license expires.
+> - Where to set it: with `docker-compose.prod.yml`, add the line to `.env.prod` (the backend loads it through `env_file`). The plain `docker-compose.yml` and the Helm chart list the backend's variables one by one, so on those the variable must be added to the backend's environment explicitly or it never reaches the server.
+> - Self-hosted customers must not set it.
+
 A self-hosted deployment without a license is for evaluation only (VerifyWise Community & Evaluation License, §4). The app says so with an **Evaluation use only** badge in the sidebar footer, which every signed-in user sees. A super admin removes it by uploading the license file VerifyWise issued, in **Super Admin → Settings → License**.
 
 ## Who manages the license
