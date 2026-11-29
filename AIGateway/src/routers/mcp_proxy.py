@@ -43,7 +43,6 @@ from services.mcp_monitor import (
 from services.guardrail_service import GuardrailScanError
 from services.mcp_guardrail_service import (
     PII_UNAVAILABLE_DETAIL,
-    TOO_LARGE_REASON,
     CallMasking,
     blocking_rule,
     load_input_rules,
@@ -123,7 +122,11 @@ async def _masked_summary(org_id: int, text_in: str | None, agent_key_id: int) -
         return text_in
     try:
         return await mask_result_text(
-            org_id, text_in[:RESULT_SUMMARY_MASK_CHARS], agent_key_id=agent_key_id, max_chars=RESULT_SUMMARY_CHARS
+            org_id,
+            text_in[:RESULT_SUMMARY_MASK_CHARS],
+            agent_key_id=agent_key_id,
+            max_chars=RESULT_SUMMARY_CHARS,
+            was_cut=len(text_in) > RESULT_SUMMARY_MASK_CHARS,
         )
     except GuardrailScanError as e:
         logger.error("MCP audit summary masking failed: org=%s (%s)", org_id, e)
@@ -273,8 +276,9 @@ async def mcp_jsonrpc(request: Request):
             await _audit("error", await _masked_summary(org_id, detail, agent_key["id"]), True)
 
         async def _refuse_unmasked(outcome, for_review: bool = False) -> JSONResponse:
-            # The arguments could not be fully masked: in either mode the call
-            # is neither forwarded nor put up for approval.
+            # Enforce key: the arguments could not be fully masked (or an
+            # argument name matches a mask rule), so the call is neither
+            # forwarded nor put up for approval.
             reason = outcome.refusal_reason(for_review)
             await _audit(
                 "blocked",
@@ -397,18 +401,28 @@ async def mcp_jsonrpc(request: Request):
 
             # Whenever a rule that can mask applies (not only when the input
             # scan, which reads the first REDOS_SCAN_CAP characters, saw a
-            # match), the call is forwarded with the matches replaced, never
-            # with the original values. Masking does not stop a call, so a
-            # monitor key gets the masked arguments too. Arguments that cannot
-            # be fully masked (a match left, or a mask rule that could not be
-            # checked) refuse the call in both modes. Arguments too large to
-            # check refuse an enforce key's call; a monitor key's call goes
-            # through as sent, recorded as would_block, with no arguments stored.
+            # match), an enforce key's call is forwarded with the matches
+            # replaced, never with the original values. Arguments that cannot
+            # be fully masked (a match left, an argument name that matches, too
+            # large to check, or a mask rule that could not be checked) refuse
+            # it. A monitor key's call is never changed or refused: it goes
+            # through as sent, and what an enforce key would have met is
+            # recorded as would_block. Every stored copy is still the masked
+            # one (null when it cannot be masked).
             forward_arguments = arguments
             if input_rules.mask_rules:
                 mask_outcome = await masking.outcome()
-                if mask_outcome.status == "too_large" and monitor:
-                    outcomes.append(outcome(WOULD_BLOCK, f"Guardrail: {TOO_LARGE_REASON}", SOURCE_GUARDRAIL))
+                if monitor:
+                    problem = mask_outcome.monitor_problem()
+                    if problem:
+                        reason, rule_id = problem
+                        outcomes.append(outcome(
+                            WOULD_BLOCK,
+                            f"Guardrail: {reason}",
+                            SOURCE_GUARDRAIL,
+                            rule_id,
+                            await masking.rule_name(rule_id),
+                        ))
                 elif mask_outcome.status != "ok":
                     return await _refuse_unmasked(mask_outcome)
                 else:

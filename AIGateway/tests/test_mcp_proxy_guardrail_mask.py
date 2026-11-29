@@ -2,11 +2,14 @@
 
 The proxy forwards a tool call, so a Mask rule replaces the matched values in
 the arguments before forwarding, at any depth of the JSON. When a match is
-left, the arguments are too large to check, or a mask rule could not be
-checked, the call is refused (fail closed), for monitor-only keys too. Every
-stored copy of the arguments (audit rows and approval requests, on the proxy
-and the native hook) is the masked one, or null. Stored results and error
-summaries are masked. The native hook still turns a mask match into a deny.
+left, an argument name matches a mask rule, the arguments are too large to
+check, or a mask rule could not be checked, the call is refused (fail
+closed). A monitor-only key's call is never changed or refused: it is
+forwarded as sent and what an enforce key would have met is recorded as
+would_block. Every stored copy of the arguments (audit rows and approval
+requests, on the proxy and the native hook) is the masked one, or null.
+Stored results and error summaries are masked. The native hook still turns a
+mask match, in a value or an argument name, into a deny.
 
 No live services: rules come from a fake, Presidio is replaced by an email and
 phone regex, content filters and prompt injection patterns run for real.
@@ -149,9 +152,11 @@ def rules(monkeypatch):
 
 
 async def _mask(rules, arguments):
-    return await mgs.mask_tool_arguments(
+    """(masked arguments, id of the rule whose match is left)."""
+    masked, left, _masked_by = await mgs.mask_tool_arguments(
         arguments, mgs.InputRules([dict(r) for r in rules.rules], dict(rules.settings))
     )
+    return masked, left
 
 
 NESTED_ARGS = {
@@ -219,9 +224,11 @@ class TestZeroLengthMatches:
         assert gs.mask_text("-- --", [rule], {}) == "-- --"
 
     async def test_an_optional_pattern_rule_does_not_break_calls(self, rules):
+        # The rule matches any word, so the argument name is one it can only
+        # match with zero length (a word name would be an argument-name match).
         rules.rules = [OPTIONAL_TOKEN_MASK]
-        assert await _mask(rules, {"q": "token=abc123 -- ok"}) == ({"q": "[REDACTED] -- [REDACTED]"}, None)
-        assert await _mask(rules, {"q": "-- !"}) == ({"q": "-- !"}, None)
+        assert await _mask(rules, {"--": "token=abc123 -- ok"}) == ({"--": "[REDACTED] -- [REDACTED]"}, None)
+        assert await _mask(rules, {"--": "-- !"}) == ({"--": "-- !"}, None)
 
 
 # ─── mask_tool_arguments ─────────────────────────────────────────────────────
@@ -266,10 +273,18 @@ class TestMaskToolArguments:
         assert await _mask(rules, {"a": "x", "b": "abcdefghi"}) == ({"a": "x", "b": "abcdefghi"}, None)
         assert await _mask(rules, {"first": "John", "last": "Smith"}) == ({"first": "John", "last": "Smith"}, None)
 
-    async def test_object_keys_are_not_checked(self, rules):
-        rules.rules = [PASSWORD_KEYWORD_MASK]
-        assert await _mask(rules, {"password": "hunter2"}) == ({"password": "hunter2"}, None)
-        assert await _mask(rules, {"password": "my password"}) == ({"password": "my [REDACTED]"}, None)
+    @pytest.mark.parametrize("args", [{"password": "hunter2"}, {"user": {"password": "x"}}, {"l": [{"Password": 1}]}])
+    async def test_an_object_key_match_raises(self, rules, args):
+        rules.rules = [PII_MASK, PASSWORD_KEYWORD_MASK]
+        with pytest.raises(mgs.ArgumentNameMatch) as raised:
+            await _mask(rules, args)
+        assert raised.value.rule_id == 17
+
+    async def test_reports_the_first_rule_that_masked(self, rules):
+        rules.rules = [PII_MASK, TICKET_MASK]
+        input_rules = mgs.InputRules([dict(r) for r in rules.rules], {})
+        assert (await mgs.mask_tool_arguments({"a": "nothing"}, input_rules))[2] is None
+        assert (await mgs.mask_tool_arguments({"a": "x", "b": TICKET}, input_rules))[2] == TICKET_MASK["id"]
 
     async def test_a_number_match_is_left(self, rules):
         rules.rules = [PHONE_MASK]
@@ -421,11 +436,11 @@ def proxy_fakes(monkeypatch, rules):
             raise state.forward_error
         return {"content": [{"type": "text", "text": state.result_text}]}, None
 
-    async def mask_result(org_id, text, *, agent_key_id, max_chars=None, max_bytes=None):
+    async def mask_result(org_id, text, *, agent_key_id, max_chars=None, max_bytes=None, was_cut=False):
         state.stored_results.append(text)
         if state.result_masking_fails:
             raise gs.GuardrailScanError("presidio failed", pii_unavailable=state.result_masking_fails == "pii")
-        return mgs.clean_cut(EMAIL_RE.sub("<EMAIL_ADDRESS>", text), [], max_chars, max_bytes)
+        return mgs.clean_cut(EMAIL_RE.sub("<EMAIL_ADDRESS>", text), [], max_chars, max_bytes, was_cut)
 
     breaker = MagicMock()
     breaker.is_open = AsyncMock(return_value=False)
@@ -490,14 +505,25 @@ class TestProxyMask:
         # One rule set per call, for the scan and the masking.
         assert rules.loads == 1
 
-    async def test_monitor_key_also_forwards_masked_arguments(self, proxy_fakes, rules):
+    async def test_a_monitor_key_forwards_the_original_arguments_and_stores_them_masked(self, proxy_fakes, rules):
         proxy_fakes.key = _key("monitor")
         rules.rules = [PII_MASK]
-        await proxy.mcp_jsonrpc(_call({"to": EMAIL}))
+        body = _body(await proxy.mcp_jsonrpc(_call({"to": EMAIL})))
 
-        assert proxy_fakes.forwarded[0]["arguments"] == {"to": "<EMAIL_ADDRESS>"}
+        assert proxy_fakes.forwarded[0]["arguments"] == {"to": EMAIL}
         (audit,) = proxy_fakes.audits
-        assert (audit["result_status"], audit["arguments"]) == ("success", {"to": "<EMAIL_ADDRESS>"})
+        assert (audit["result_status"], audit["arguments"]) == ("would_block", {"to": "<EMAIL_ADDRESS>"})
+        assert audit["matched_rule_id"] == PII_MASK["id"]
+        (event,) = audit["events"]
+        assert mgs.WOULD_MASK_REASON in event["detail"]
+        assert body["result"]["_meta"][proxy.MONITORED_META_KEY]
+
+    async def test_a_monitor_key_with_nothing_to_mask_records_nothing(self, proxy_fakes, rules):
+        proxy_fakes.key = _key("monitor")
+        rules.rules = [PII_MASK]
+        await proxy.mcp_jsonrpc(_call({"to": "nobody"}))
+        (audit,) = proxy_fakes.audits
+        assert (audit["result_status"], audit["events"]) == ("success", None)
 
     async def test_without_mask_rules_the_arguments_are_forwarded_as_sent(self, proxy_fakes, rules, fake_presidio):
         rules.rules = [{**TICKET_MASK, "action": "block"}]
@@ -567,16 +593,28 @@ class TestProxyMask:
         assert proxy_fakes.forwarded[0]["arguments"] == {"q": "the [REDACTED] file"}
 
     async def test_an_optional_pattern_rule_does_not_break_calls(self, proxy_fakes, rules):
-        rules.rules = [OPTIONAL_TOKEN_MASK]
-        body = _body(await proxy.mcp_jsonrpc(_call({"q": "token=abc -- !"})))
+        rules.rules = [OPTIONAL_TOKEN_MASK]  # see TestZeroLengthMatches for the name
+        body = _body(await proxy.mcp_jsonrpc(_call({"--": "token=abc -- !"})))
         assert "result" in body
-        assert proxy_fakes.forwarded[0]["arguments"] == {"q": "[REDACTED] -- !"}
+        assert proxy_fakes.forwarded[0]["arguments"] == {"--": "[REDACTED] -- !"}
 
-    async def test_a_password_key_is_ignored_and_the_call_forwarded(self, proxy_fakes, rules):
+    async def test_an_argument_name_match_is_refused_naming_the_rule(self, proxy_fakes, rules):
         rules.rules = [PASSWORD_KEYWORD_MASK]
         body = _body(await proxy.mcp_jsonrpc(_call({"password": "hunter2"})))
+        _assert_refused(proxy_fakes, body, mgs.KEY_MATCH_REASON, rule_id=17)
+        assert '"Mask password"' in body["error"]["message"]
+        assert proxy_fakes.audits[0]["matched_rule_name"] == "Mask password"
+
+    async def test_an_argument_name_match_on_a_monitor_key_is_forwarded_and_recorded(self, proxy_fakes, rules):
+        proxy_fakes.key = _key("monitor")
+        rules.rules = [PASSWORD_KEYWORD_MASK]
+        body = _body(await proxy.mcp_jsonrpc(_call({"password": "hunter2"})))
+
         assert "result" in body
         assert proxy_fakes.forwarded[0]["arguments"] == {"password": "hunter2"}
+        (audit,) = proxy_fakes.audits
+        assert (audit["result_status"], audit["arguments"], audit["matched_rule_id"]) == ("would_block", None, 17)
+        assert mgs.KEY_MATCH_REASON in audit["events"][0]["detail"]
 
     @pytest.mark.parametrize("args", [{"a": "x", "b": "abcdefghi"}, {"first": "John", "last": "Smith"}])
     async def test_a_match_across_values_is_forwarded(self, proxy_fakes, rules, args):
@@ -585,22 +623,39 @@ class TestProxyMask:
         assert "result" in body
         assert proxy_fakes.forwarded[0]["arguments"] == args
 
-    async def test_incomplete_masking_on_a_monitor_key_refuses_the_call(self, proxy_fakes, rules):
+    async def test_incomplete_masking_on_a_monitor_key_is_forwarded_as_sent(self, proxy_fakes, rules):
         proxy_fakes.key = _key("monitor", blocked_tools=["search"])
         rules.rules = [PHONE_MASK, PII_MASK]
-        body = _body(await proxy.mcp_jsonrpc(_call({"phone": PHONE, "c": EMAIL})))
+        args = {"phone": PHONE, "c": EMAIL}
+        body = _body(await proxy.mcp_jsonrpc(_call(args)))
 
-        _assert_refused(proxy_fakes, body, mgs.INCOMPLETE_MASK_REASON, rule_id=7)
-        # What the monitor key would have hit is still recorded.
-        assert [e["type"] for e in proxy_fakes.audits[0]["events"]] == ["would_block"]
+        assert "result" in body
+        assert proxy_fakes.forwarded[0]["arguments"] == args
+        (audit,) = proxy_fakes.audits
+        # Both would-blocks are recorded (tool list, then masking); no arguments stored.
+        assert [e["type"] for e in audit["events"]] == ["would_block", "would_block"]
+        assert mgs.INCOMPLETE_MASK_REASON in audit["events"][1]["detail"]
+        assert (audit["result_status"], audit["arguments"]) == ("would_block", None)
 
-    @pytest.mark.parametrize("mode", ["enforce", "monitor"])
-    async def test_a_mask_rule_that_cannot_be_checked_refuses_the_call(self, proxy_fakes, rules, monkeypatch, mode):
-        proxy_fakes.key = _key(mode)
+    async def test_a_mask_rule_that_cannot_be_checked_refuses_the_call(self, proxy_fakes, rules, monkeypatch):
         rules.rules = [PII_MASK]
         monkeypatch.setattr(mgs, "mask_tool_arguments", AsyncMock(side_effect=gs.GuardrailScanError("down")))
         body = _body(await proxy.mcp_jsonrpc(_call({"to": EMAIL})))
         _assert_refused(proxy_fakes, body, mgs.UNCHECKED_REASON)
+
+    async def test_a_mask_rule_that_cannot_be_checked_on_a_monitor_key_is_forwarded(
+        self, proxy_fakes, rules, monkeypatch
+    ):
+        proxy_fakes.key = _key("monitor")
+        rules.rules = [PII_MASK]
+        monkeypatch.setattr(mgs, "mask_tool_arguments", AsyncMock(side_effect=gs.GuardrailScanError("down")))
+        body = _body(await proxy.mcp_jsonrpc(_call({"to": EMAIL})))
+
+        assert "result" in body
+        assert proxy_fakes.forwarded[0]["arguments"] == {"to": EMAIL}
+        (audit,) = proxy_fakes.audits
+        assert (audit["result_status"], audit["arguments"]) == ("would_block", None)
+        assert mgs.UNCHECKED_REASON in audit["events"][0]["detail"]
 
     # Presidio calls: 1 is the input scan, then the email, its re-check, "x".
     @pytest.mark.parametrize("fail_on_call", [2, 3, 4])
@@ -696,6 +751,24 @@ class TestProxyStoredRecords:
         assert (audit["result_status"], audit["result_summary"]) == ("error", None)
 
 
+# An address long enough that masking shrinks a window of them below the cap.
+LONG_EMAIL = "a" * 100 + "@example.com"
+
+
+class TestCleanCut:
+    async def test_a_text_that_fits_is_unchanged(self):
+        assert mgs.clean_cut("one two", [], max_chars=50) == "one two"
+
+    async def test_a_cut_window_is_cut_back_even_when_it_fits(self):
+        # The window ended inside a value: what follows the last space goes.
+        assert mgs.clean_cut("one two thr", [], max_chars=50, was_cut=True) == "one two "
+        assert mgs.clean_cut("one two thr", [], max_bytes=50, was_cut=True) == "one two "
+
+    async def test_a_cut_window_keeps_a_placeholder_at_its_end(self):
+        text = "x <EMAIL_ADDRESS>"
+        assert mgs.clean_cut(text, [(2, len(text))], max_chars=50, was_cut=True) == text
+
+
 class TestProxyResult:
     async def test_stored_result_is_masked_and_the_agent_gets_it_unchanged(self, proxy_fakes, rules):
         proxy_fakes.result_text = f"owner is {EMAIL}"
@@ -745,6 +818,14 @@ class TestProxyResult:
         summary = proxy_fakes.audits[0]["result_summary"]
         assert len(summary) <= proxy.RESULT_SUMMARY_CHARS
         assert "@" not in summary and "<EMAIL" not in summary and summary.endswith("w ")
+
+    async def test_a_value_cut_at_the_window_end_is_not_stored_when_the_rest_fits(self, proxy_fakes, rules):
+        # Masked, the window fits the summary, but it ends inside an address
+        # that no longer matches once cut.
+        proxy_fakes.result_text = f"{LONG_EMAIL} " * 30
+        await proxy.mcp_jsonrpc(_call({"q": "owner"}))
+        summary = proxy_fakes.audits[0]["result_summary"]
+        assert "a" not in summary and summary.endswith("<EMAIL_ADDRESS> ")
 
     async def test_an_unavailable_pii_scanner_is_noted_instead_of_the_summary(self, proxy_fakes, rules):
         proxy_fakes.result_text = f"owner is {EMAIL}"
@@ -920,6 +1001,41 @@ class TestHook:
         hook_fakes.create_approval.assert_not_awaited()
 
 
+class TestHookArgumentNames:
+    async def test_an_argument_name_match_is_a_deny(self, hook_fakes, rules):
+        rules.rules = [PASSWORD_KEYWORD_MASK]
+        body = _body(await hook.mcp_hook(_hook_call("login", {"password": "x"})))
+
+        assert body["decision"] == "deny" and mgs.KEY_MATCH_REASON in body["reason"]
+        (audit,) = hook_fakes.audits
+        assert (audit["result_status"], audit["arguments"], audit["matched_rule_id"]) == ("blocked", None, 17)
+
+    async def test_a_monitor_key_is_allowed_and_the_name_match_recorded(self, hook_fakes, rules, monkeypatch):
+        monkeypatch.setattr(hook, "extract_agent_key", AsyncMock(return_value=_key("monitor")))
+        rules.rules = [PASSWORD_KEYWORD_MASK]
+        body = _body(await hook.mcp_hook(_hook_call("login", {"password": "x"})))
+
+        assert body["decision"] == "allow" and body["monitored"]
+        (audit,) = hook_fakes.audits
+        assert (audit["result_status"], audit["arguments"], audit["matched_rule_id"]) == ("would_block", None, 17)
+
+    async def test_a_monitor_key_records_unmaskable_arguments(self, hook_fakes, rules, monkeypatch):
+        monkeypatch.setattr(hook, "extract_agent_key", AsyncMock(return_value=_key("monitor")))
+        rules.rules = [PHONE_MASK]
+        body = _body(await hook.mcp_hook(_hook_call("dial", {"to": PHONE})))
+
+        assert body["decision"] == "allow"
+        (audit,) = hook_fakes.audits
+        assert audit["result_status"] == "would_block"
+        assert any(mgs.INCOMPLETE_MASK_REASON in (e.get("detail") or "") for e in audit["events"])
+
+    async def test_a_monitor_key_with_nothing_to_mask_is_a_plain_allow(self, hook_fakes, rules, monkeypatch):
+        monkeypatch.setattr(hook, "extract_agent_key", AsyncMock(return_value=_key("monitor")))
+        rules.rules = [PHONE_MASK]
+        body = _body(await hook.mcp_hook(_hook_call("dial", {"to": "reception"})))
+        assert body == {"decision": "allow"}
+
+
 class TestHookResult:
     @pytest.fixture
     def hook_result(self, monkeypatch):
@@ -989,6 +1105,15 @@ class TestHookResult:
         assert "T" not in stored and "@" not in stored
         # Only the window around the cap was masked.
         assert all(n <= hook.MCP_RESULT_CAP_BYTES + hook.RESULT_MASK_MARGIN_CHARS for n in fake_presidio.lengths)
+
+    async def test_a_value_cut_at_the_window_end_is_not_stored_when_the_rest_fits(self, hook_result):
+        await self._report({"out": f"{LONG_EMAIL} " * 120})
+
+        kwargs = hook_result.update.await_args.kwargs
+        assert kwargs["result_truncated"] is True
+        stored = kwargs["result_response"]["_raw"]
+        assert len(stored.encode()) < hook.MCP_RESULT_CAP_BYTES  # it fit, and was still cut back
+        assert "aaa" not in stored and stored.endswith("<EMAIL_ADDRESS> ")
 
     async def test_a_card_number_across_the_cap_is_masked_before_the_cut(self, hook_result):
         hook_result.rules = [{**CARD_MASK, "guardrail_type": "content_filter", "is_active": True}]

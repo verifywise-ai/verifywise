@@ -263,7 +263,7 @@ async def mcp_hook(request: Request):
         )
 
     if is_monitor(agent_key):
-        return await _monitor_hook(agent_key, org_id, tool_name, arguments, _audit)
+        return await _monitor_hook(agent_key, org_id, tool_name, arguments, _audit, masking)
 
     # ── Policy: tool lists (opted-in keys only), guardrail (block / mask ->
     #    deny), then require_approval ──────────────────────────────────────────
@@ -285,6 +285,21 @@ async def mcp_hook(request: Request):
             matched_rule_name=hit.rule_name,
         )
         return JSONResponse(content={"decision": "deny", "reason": hit.reason, "detections": hit.detections})
+
+    # An argument name that matches a mask rule is denied like a mask match in
+    # a value: the scan does not read top-level names, and a name cannot be
+    # masked.
+    name_outcome = await masking.outcome()
+    if name_outcome.status == "key_match":
+        reason = name_outcome.refusal_reason()
+        await _audit(
+            "blocked",
+            f"Hook deny: {reason}",
+            "deny",
+            matched_rule_id=name_outcome.rule_id,
+            matched_rule_name=name_outcome.rule_name,
+        )
+        return JSONResponse(content={"decision": "deny", "reason": reason})
 
     # ── require_approval (hook-only matcher): create/reuse approval request ──
     approval_rule = hit.approval_rule if hit else None
@@ -373,17 +388,27 @@ async def mcp_hook(request: Request):
     return JSONResponse(content={"decision": "allow"})
 
 
-async def _monitor_hook(agent_key: dict, org_id: int, tool_name: str, arguments: dict, _audit):
+async def _monitor_hook(
+    agent_key: dict, org_id: int, tool_name: str, arguments: dict, _audit, masking: CallMasking
+):
     """Monitor-only key: evaluate every policy, never deny or pause the call.
 
     The key's tool lists (when it opted in with apply_tool_lists_to_hook), the
     guardrail scan and the require_approval match all run (in enforce mode the
-    first hit returns before the later checks). No approval request is
-    created, reused or notified. The rate limit is still enforced: it protects
-    the gateway rather than expressing policy.
+    first hit returns before the later checks). Arguments the mask rules
+    cannot fully mask, or whose names match one, are recorded as would_block
+    (a mask match in a value already is, through the scan). No approval
+    request is created, reused or notified. The rate limit is still enforced:
+    it protects the gateway rather than expressing policy.
     """
     hits = await evaluate_hook_policies(org_id, tool_name, arguments, agent_key=agent_key, first_only=False)
     outcomes = [h.as_outcome() for h in hits]
+    mask_outcome = await masking.outcome()
+    if mask_outcome.status != "ok":
+        reason, rule_id = mask_outcome.monitor_problem()
+        outcomes.append(outcome(
+            WOULD_BLOCK, f"Guardrail: {reason}", SOURCE_GUARDRAIL, rule_id, await masking.rule_name(rule_id)
+        ))
 
     events = outcome_events(outcomes)
 
@@ -456,6 +481,7 @@ async def mcp_hook_result(request: Request):
             serialized[:MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS],
             agent_key_id=agent_key["id"],
             max_bytes=MCP_RESULT_CAP_BYTES,
+            was_cut=len(serialized) > MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS,
         )
     except Exception as e:
         logger.error("MCP hook result masking failed: tool=%s org=%s", tool_name, org_id, exc_info=True)

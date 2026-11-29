@@ -286,6 +286,15 @@ class MaskLimitExceeded(Exception):
     """The arguments are too large to check against the mask rules."""
 
 
+class ArgumentNameMatch(Exception):
+    """An object key in the arguments matches a mask rule. A key cannot be
+    masked without breaking the tool call, so the call is not masked."""
+
+    def __init__(self, rule_id: Optional[int]):
+        super().__init__(rule_id)
+        self.rule_id = rule_id
+
+
 class _Leftover(Exception):
     def __init__(self, rule_id: Optional[int]):
         super().__init__(rule_id)
@@ -305,14 +314,16 @@ def _checked_leaf_count(value) -> int:
 
 class _MaskWalk:
     """One pass over the arguments that masks every string value and checks
-    what is left in it. Object keys are not checked (the values carry the
-    data). Raises _Leftover at the first mask match that is still there, and
-    GuardrailScanError when a rule cannot be checked."""
+    what is left in it, and checks every object key. Raises ArgumentNameMatch
+    at the first key a mask rule matches, _Leftover at the first mask match
+    that is still in a value, and GuardrailScanError when a rule cannot be
+    checked. masked_by is the first rule that replaced something."""
 
     def __init__(self, rules: list[dict], settings: dict, injection_rule: Optional[dict]):
         self.rules = rules
         self.settings = settings
         self.injection_rule = injection_rule
+        self.masked_by: Optional[int] = None
 
     def _mask_detections(self, text_in: str) -> list[Detection]:
         """Mask-action matches with content: a zero-length match (a
@@ -330,6 +341,8 @@ class _MaskWalk:
         found = self._mask_detections(value)
         masked, written = apply_mask_with_spans(value, found, self.settings)
         if written:
+            if self.masked_by is None:
+                self.masked_by = found[0].guardrail_id
             # Re-check the masked string; a match inside a placeholder this
             # masking wrote is not a leftover, any other match is.
             left = next(
@@ -347,6 +360,10 @@ class _MaskWalk:
         if isinstance(value, str):
             return self.string(value)
         if isinstance(value, dict):
+            for key in value:
+                found = self._mask_detections(str(key))
+                if found:
+                    raise ArgumentNameMatch(found[0].guardrail_id)
             return {k: self.value(v) for k, v in value.items()}
         if isinstance(value, list):
             return [self.value(v) for v in value]
@@ -361,27 +378,30 @@ class _MaskWalk:
 
 def _mask_arguments_sync(
     arguments: dict, rules: list[dict], settings: dict, injection_rule: Optional[dict]
-) -> tuple[Optional[dict], Optional[int]]:
+) -> tuple[Optional[dict], Optional[int], Optional[int]]:
     """Mask each string value of the arguments on its own and re-check it, and
-    check each number. Returns (masked arguments, None) when complete, or
-    (None, id of the rule whose match is left).
+    check each number and object key. Returns (masked arguments, None, id of
+    the first rule that masked something or None) when complete, or (None, id
+    of the rule whose match is left, None).
 
     Fails closed: every scan is strict, so a rule that could not be checked
-    raises GuardrailScanError."""
+    raises GuardrailScanError. A key match raises ArgumentNameMatch."""
+    walk = _MaskWalk(rules, settings, injection_rule)
     try:
-        return _MaskWalk(rules, settings, injection_rule).value(arguments), None
+        return walk.value(arguments), None, walk.masked_by
     except _Leftover as left:
-        return None, left.rule_id
+        return None, left.rule_id, None
 
 
 async def mask_tool_arguments(
     arguments: dict,
     input_rules: InputRules,
-) -> tuple[Optional[dict], Optional[int]]:
+) -> tuple[Optional[dict], Optional[int], Optional[int]]:
     """The tool call arguments with every mask-rule match replaced (the MCP
-    proxy forwards and stores them; the native hook stores them), and the id of
+    proxy forwards and stores them; the native hook stores them), the id of
     a mask rule whose match is still in them (then the arguments are None and
-    must be neither forwarded nor stored).
+    must be neither forwarded nor stored), and the id of the first rule that
+    replaced something (None when nothing was replaced).
 
     Only the rules that can mask (InputRules.mask_rules) take part: block-only
     rules stay with scan_tool_input and its on-error settings. When no rule can
@@ -390,10 +410,11 @@ async def mask_tool_arguments(
     is longer than MCP_MASK_MAX_CHARS, or with more than MCP_MASK_MAX_LEAVES
     strings and numbers, raise MaskLimitExceeded.
 
-    Raises GuardrailScanError when a mask rule could not be checked (fail closed)."""
+    Raises GuardrailScanError when a mask rule could not be checked (fail
+    closed), and ArgumentNameMatch when an object key matches a mask rule."""
     mask_rules = input_rules.mask_rules
     if not mask_rules:
-        return arguments, None
+        return arguments, None, None
     if _checked_leaf_count(arguments) > MCP_MASK_MAX_LEAVES:
         raise MaskLimitExceeded(f"more than {MCP_MASK_MAX_LEAVES} values")
     if len(json.dumps(arguments, ensure_ascii=False)) > MCP_MASK_MAX_CHARS:
@@ -425,6 +446,10 @@ INCOMPLETE_MASK_REASON = "mask rule matched and the arguments could not be fully
 UNREVIEWABLE_REASON = "arguments could not be masked for review"
 TOO_LARGE_REASON = "arguments too large to check against mask rules"
 UNCHECKED_REASON = "a mask rule could not be checked"
+KEY_MATCH_REASON = "an argument name matches a mask rule"
+# Monitor-only keys: the arguments are forwarded as sent, so a mask match
+# that an enforce key would have replaced is recorded instead.
+WOULD_MASK_REASON = "a mask rule matched the arguments, which an enforce key would mask"
 
 
 @dataclass
@@ -433,12 +458,16 @@ class MaskOutcome:
 
     status: "ok" (arguments holds the masked copy, or the arguments as sent
     when no rule can mask), "leftover" (rule_id names the rule whose match is
-    left), "too_large" (MaskLimitExceeded) or "unchecked" (a mask rule could
-    not be checked, or the rules could not be loaded)."""
+    left), "key_match" (rule_id names the rule an object key matches),
+    "too_large" (MaskLimitExceeded) or "unchecked" (a mask rule could not be
+    checked, or the rules could not be loaded). masked_by is the rule that
+    replaced something when the status is "ok"."""
 
     status: str
     arguments: Optional[dict] = None
     rule_id: Optional[int] = None
+    rule_name: Optional[str] = None
+    masked_by: Optional[int] = None
     # Why a mask rule could not be checked, for the audit row ("PII scanner
     # unavailable" when Presidio is not available).
     detail: Optional[str] = None
@@ -450,9 +479,19 @@ class MaskOutcome:
     def refusal_reason(self, for_review: bool = False) -> str:
         if self.status == "leftover":
             return UNREVIEWABLE_REASON if for_review else INCOMPLETE_MASK_REASON
+        if self.status == "key_match":
+            return f'{KEY_MATCH_REASON} ("{self.rule_name}")' if self.rule_name else KEY_MATCH_REASON
         if self.status == "too_large":
             return TOO_LARGE_REASON
         return UNCHECKED_REASON
+
+    def monitor_problem(self) -> Optional[tuple[str, Optional[int]]]:
+        """For a monitor-only key, whose arguments are never changed: what an
+        enforce key's call would have met (a refusal, or masking), as (reason,
+        rule id), or None when the arguments have nothing to mask."""
+        if self.status == "ok":
+            return (WOULD_MASK_REASON, self.masked_by) if self.masked_by is not None else None
+        return self.audit_reason(), self.rule_id
 
 
 class CallMasking:
@@ -480,9 +519,15 @@ class CallMasking:
     async def outcome(self) -> MaskOutcome:
         if self._outcome is None:
             try:
-                masked, rule_id = await mask_tool_arguments(self.arguments, await self.rules())
+                masked, rule_id, masked_by = await mask_tool_arguments(self.arguments, await self.rules())
                 self._outcome = (
-                    MaskOutcome("ok", masked) if rule_id is None else MaskOutcome("leftover", rule_id=rule_id)
+                    MaskOutcome("ok", masked, masked_by=masked_by)
+                    if rule_id is None
+                    else MaskOutcome("leftover", rule_id=rule_id)
+                )
+            except ArgumentNameMatch as e:
+                self._outcome = MaskOutcome(
+                    "key_match", rule_id=e.rule_id, rule_name=self._rules.rule_name(e.rule_id)
                 )
             except MaskLimitExceeded as e:
                 logger.warning("MCP arguments too large to mask: tool=%s org=%s (%s)", self.tool_name, self.org_id, e)
@@ -588,20 +633,22 @@ async def _load_result_rules(org_id: int, agent_key_id: Optional[int]) -> tuple[
 
 
 def clean_cut(text_in: str, placeholders: list[tuple[int, int]], max_chars: Optional[int] = None,
-              max_bytes: Optional[int] = None) -> str:
+              max_bytes: Optional[int] = None, was_cut: bool = False) -> str:
     """text_in cut to at most max_chars characters or max_bytes UTF-8 bytes,
     at the last whitespace or placeholder end before the limit, so no part of a
     value is stored (a value cut in half may no longer match the rule that
-    would mask it). Unchanged when it fits."""
+    would mask it). Unchanged when it fits, unless was_cut: text_in is then a
+    window cut from a longer text, its end may split a value, so it is always
+    cut back."""
     if max_bytes is not None:
         encoded = text_in.encode("utf-8")
-        if len(encoded) <= max_bytes:
-            return text_in
-        limit = len(encoded[:max_bytes].decode("utf-8", "ignore"))
+        fits = len(encoded) <= max_bytes
+        limit = len(text_in) if fits else len(encoded[:max_bytes].decode("utf-8", "ignore"))
     else:
-        if max_chars is None or len(text_in) <= max_chars:
-            return text_in
-        limit = max_chars
+        fits = max_chars is None or len(text_in) <= max_chars
+        limit = len(text_in) if fits else max_chars
+    if fits and not was_cut:
+        return text_in
     cut = next((i for i in range(limit, 0, -1) if text_in[i - 1].isspace()), 0)
     for _start, end in placeholders:
         if end <= limit:
@@ -617,18 +664,20 @@ async def mask_result_text(
     agent_key_id: Optional[int],
     max_chars: Optional[int] = None,
     max_bytes: Optional[int] = None,
+    was_cut: bool = False,
 ) -> str:
     """A tool result (or an error text) masked for storage (the native hook's
     stored result, the MCP proxy's stored summary), then cut cleanly to
     max_chars / max_bytes (see clean_cut). The caller passes only a window a
-    little longer than the limit. The rules are those of _load_result_rules,
+    little longer than the limit, with was_cut when the window is shorter than
+    the text it came from. The rules are those of _load_result_rules,
     every one set to mask: the tool has already run, so nothing is blocked.
 
     Fails closed: a rule that could not be checked raises GuardrailScanError
     (and a database error propagates), so the caller stores nothing rather
     than the raw text."""
     if not blob or not blob.strip():
-        return clean_cut(blob, [], max_chars, max_bytes) if blob else blob
+        return clean_cut(blob, [], max_chars, max_bytes, was_cut) if blob else blob
     transformed_rules, guardrail_settings = await _load_result_rules(org_id, agent_key_id)
     if transformed_rules:
         masked, placeholders = await run_on_scan_thread(
@@ -636,7 +685,7 @@ async def mask_result_text(
         )
     else:
         masked, placeholders = blob, []
-    return clean_cut(masked, placeholders, max_chars, max_bytes)
+    return clean_cut(masked, placeholders, max_chars, max_bytes, was_cut)
 
 
 # ─── Anomaly Detection ──────────────────────────────────────────────────────

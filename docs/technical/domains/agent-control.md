@@ -6,7 +6,7 @@
 > provenance and the agent activity drawer (#4320, restored after the #4265 revert);
 > per-key monitor-only enforcement mode (migration `a0014`); per-key opt-in for tool lists on
 > native calls (migration `a0015`).
-> Last updated 2026-10-15 (opt-in hook tool lists; Python SDK adapters and review fixes).
+> Last updated 2026-11-28 (MCP proxy mask rules, monitor-only keys and argument names).
 
 Agent Control gates a coding agent's tool calls through the AI Gateway's guardrails,
 human-approval and audit machinery. It covers two entry paths that share one governance
@@ -119,7 +119,9 @@ PostToolUse → POST /v1/mcp/hook/result  -- find row by (org, session_id, tool_
   masks its first `MCP_RESULT_CAP_BYTES` + `RESULT_MASK_MARGIN_CHARS` (1,000) characters with
   `mask_result_text` and cuts the masked text to `MCP_RESULT_CAP_BYTES` (default 10240) at the
   last whitespace or placeholder end (`clean_cut`), so a value straddling the cap is neither kept
-  in part nor left unmasked, then calls `update_tool_result` (synchronously, before the reply). When the
+  in part nor left unmasked. When the window is shorter than the serialized result
+  (`was_cut`), the masked text is cut back like this even when it fits the cap, since the
+  window's own end can split a value. Then it calls `update_tool_result` (synchronously, before the reply). When the
   masking fails, `result_response` is stored as JSON null and the outcome event gets
   `detail: "Result not stored: it could not be masked"` (`RESULT_NOT_STORED_DETAIL`), with
   " (PII scanner unavailable)" added when Presidio is not available. Returns `forbidden` → 403,
@@ -410,8 +412,9 @@ check branches on the mode in place rather than through one helper.
 
 **MCP proxy.** `tools/list` is not filtered by the key's `allowed_tools` / `blocked_tools`
 (the proxy does not scope tools by `allowed_server_ids` in either mode). `tools/call` evaluates
-the tool lists, the tool's `requires_approval` flag and the guardrail scan, records them, then
-forwards the call. The JSON-RPC result carries the same `monitored` object under
+the tool lists, the tool's `requires_approval` flag, the guardrail scan and the mask rules,
+records them, then forwards the call with its original arguments (see *Mask rules* under the
+proxy). The JSON-RPC result carries the same `monitored` object under
 `result._meta["verifywise.ai/monitored"]` when something matched.
 
 **Still enforced for a monitor key:** the per-key rate limit (both paths) and the circuit
@@ -531,10 +534,15 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
     (`detect_text(strict=True)` plus, for a `mask` prompt-injection rule, the injection phrases;
     `apply_mask_with_spans` records the exact spans of the placeholders it writes) and, when
     changed, re-checked; a match inside a recorded placeholder span is exempt, nothing else is.
-    The whole string is scanned, regexes included (no `REDOS_SCAN_CAP` window). Object keys are
-    not checked (the values carry the data), and there is no check across values: a rule that
-    only matches across two values (the input scan joins top-level strings with newlines) does
-    not stop the call.
+    The whole string is scanned, regexes included (no `REDOS_SCAN_CAP` window). There is no
+    check across values: a rule that only matches across two values (the input scan joins
+    top-level strings with newlines) does not stop the call. `masked_by` records the first rule
+    that replaced something.
+  - **Object keys.** Every key at any depth is checked against the mask rules. A key cannot be
+    masked without breaking the tool call, so a match raises `ArgumentNameMatch` (status
+    `key_match`) and the call is refused with `KEY_MATCH_REASON` ("an argument name matches a
+    mask rule") followed by the rule's name. The native hook denies it too (its input scan does
+    not read top-level names).
   - **Numbers.** A number cannot be masked without changing its type, so a mask match in a
     number at any depth is a leftover and refuses the call on the proxy. The input scan (both
     paths) does not read top-level numbers, as before; the hook's decision does not scan them
@@ -544,17 +552,23 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
     200,000) or with more than `MCP_MASK_MAX_LEAVES` (env, default 1,000) strings and numbers
     raise `MaskLimitExceeded`. User-written regexes still have no timeout; the length cap is the
     only bound on them, as elsewhere.
-  - **Refusals.** Arguments that cannot be fully masked are never forwarded or stored. The call
-    gets `-32003` and an audit row `blocked` with `arguments` null and the reason as summary,
-    for an enforce or a monitor-only key (a monitor row keeps its `would_*` events):
-    `INCOMPLETE_MASK_REASON` with the rule whose match is left; `UNCHECKED_REASON` ("a mask rule
-    could not be checked") when a mask rule could not be checked (strict scans raise
-    `GuardrailScanError` whatever `pii_on_error` / `content_filter_on_error` say: Presidio
-    unavailable or raising, an invalid pattern, a regex error) or the rules could not be loaded;
-    the audit summary adds "(PII scanner unavailable)" when Presidio is not available (the agent's
-    message does not). `TOO_LARGE_REASON` ("arguments too large to check against mask rules")
-    refuses an enforce key's call; a monitor-only key's call is forwarded with its original
-    arguments, recorded as `would_block` with that reason, and its arguments are stored as null.
+  - **Refusals (enforce keys).** Arguments that cannot be fully masked are never forwarded or
+    stored. The call gets `-32003` and an audit row `blocked` with `arguments` null and the
+    reason as summary: `INCOMPLETE_MASK_REASON` with the rule whose match is left;
+    `KEY_MATCH_REASON` with the rule a key matches; `TOO_LARGE_REASON` ("arguments too large to
+    check against mask rules"); `UNCHECKED_REASON` ("a mask rule could not be checked") when a
+    mask rule could not be checked (strict scans raise `GuardrailScanError` whatever
+    `pii_on_error` / `content_filter_on_error` say: Presidio unavailable or raising, an invalid
+    pattern, a regex error) or the rules could not be loaded. The audit summary adds "(PII
+    scanner unavailable)" when Presidio is not available (the agent's message does not).
+  - **Monitor-only keys** are never altered or blocked: the call is forwarded with its original
+    arguments. `MaskOutcome.monitor_problem()` names what an enforce key would have met, recorded
+    as one `would_block` outcome (source `guardrail`): any of the refusal reasons above, or
+    `WOULD_MASK_REASON` with `masked_by` when the arguments would have been masked. Nothing is
+    recorded when nothing matches. The audit row still stores the masked copy, or null when it
+    cannot be masked. On the native hook (which never forwards) a mask match in a value is
+    already a would-deny through the scan; `_monitor_hook` adds the masking problems (left
+    match, key match, too large, unchecked).
   - **Zero-length matches** are kept for every "does it match" check (require_approval rules,
     block rules, so a lookahead-only pattern such as `^(?=.*\bprod\b)(?=.*\bdelete\b)` still
     matches) and ignored by masking (`apply_mask_with_spans` and the re-check), which has nothing
