@@ -66,12 +66,16 @@ import {
 } from "./mergeSections";
 import { getOrganizationByIdQuery } from "../../utils/organization.utils";
 import { getCompanyLogoQuery } from "../../utils/aiTrustCentre.utils";
-import { imageToLogoDataUri, safeLogoDataUri } from "../../utils/pdf/logoDataUri";
+import {
+  imageToLogoDataUri,
+  logoRejectionReason,
+  safeLogoDataUri,
+} from "../../utils/pdf/logoDataUri";
 import { getUserByIdQuery } from "../../utils/user.utils";
 import { getProjectByIdQuery } from "../../utils/project.utils";
 import { getAllFrameworkByIdQuery } from "../../utils/framework.utils";
 import { sequelize } from "../../database/db";
-import logger, { logStructuredError } from "../../utils/logger/fileLogger";
+import logger, { logStructured, logStructuredError } from "../../utils/logger/fileLogger";
 import { collectMrmModelFacts } from "./collectors/mrmModelFacts";
 import { buildInventoryAppendix, buildMrmFleet } from "./e23/mrmFleet";
 import { evaluateE23Rules } from "./e23/contradictionRules";
@@ -139,6 +143,11 @@ const e23Only = (
   const frameworks = (data?.frameworks ?? []).filter((f) => f.frameworkId === E23_FRAMEWORK_ID);
   return frameworks.length > 0 ? { frameworks } : undefined;
 };
+
+const LOGO_REJECTION_TEXT = {
+  size: "larger than 5 MB",
+  type: "not a png, jpeg, gif, webp or svg image",
+} as const;
 
 export class ReportDataCollector {
   private organizationId: number;
@@ -916,9 +925,23 @@ export class ReportDataCollector {
   private async uploadedLogoDataUri(): Promise<string | undefined> {
     try {
       const logo = await getCompanyLogoQuery(this.organizationId);
-      return imageToLogoDataUri(logo?.content);
+      const reason = logoRejectionReason(logo?.content);
+      if (reason === "size" || reason === "type") {
+        logStructured(
+          "processing",
+          `report branding: uploaded logo not used (${LOGO_REJECTION_TEXT[reason]})`,
+          "collectBranding",
+          "dataCollector.ts",
+        );
+      }
+      return reason ? undefined : imageToLogoDataUri(logo?.content);
     } catch (error) {
-      logger.warn(`Report branding: organization logo not read: ${(error as Error).message}`);
+      logStructuredError(
+        "report branding: uploaded logo not read",
+        error,
+        "collectBranding",
+        "dataCollector.ts",
+      );
       return undefined;
     }
   }

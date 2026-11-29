@@ -1,10 +1,11 @@
 /**
  * @fileoverview Real Chromium: rendering a report requests nothing outside
  * the page. A local HTTP server stands in for any address the HTML could
- * reference; it must receive no request. Skipped when Chromium is not
- * installed.
+ * reference; it must receive no request. Reported as skipped when Chromium
+ * cannot be launched (the backend CI job installs none).
  */
 
+import { spawnSync } from "child_process";
 import * as http from "http";
 import type { AddressInfo } from "net";
 import { chromium, type Browser } from "playwright";
@@ -14,24 +15,31 @@ import type { ReportData } from "../../../domain.layer/interfaces/i.reportGenera
 jest.setTimeout(60000);
 
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+const LAUNCH_OPTIONS = {
+  headless: true,
+  args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+  ...(executablePath ? { executablePath } : {}),
+};
 
-async function launchOrNull(): Promise<Browser | null> {
-  try {
-    return await chromium.launch({
-      headless: true,
-      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-      ...(executablePath ? { executablePath } : {}),
-    });
-  } catch {
-    return null;
-  }
+/**
+ * Jest picks describe or describe.skip while collecting, before any async
+ * hook, so whether Chromium launches is checked here in a child process.
+ */
+function chromiumLaunches(): boolean {
+  const script =
+    `require(${JSON.stringify(require.resolve("playwright"))}).chromium` +
+    `.launch(${JSON.stringify(LAUNCH_OPTIONS)})` +
+    `.then((b) => b.close()).then(() => process.exit(0), () => process.exit(1));`;
+  return spawnSync(process.execPath, ["-e", script], { timeout: 30000 }).status === 0;
 }
 
-describe("report rendering in Chromium", () => {
+const describeWithChromium = chromiumLaunches() ? describe : describe.skip;
+
+describeWithChromium("report rendering in Chromium", () => {
   let server: http.Server;
   let requests: string[];
   let baseUrl: string;
-  let controlBrowser: Browser | null;
+  let controlBrowser: Browser;
 
   const reportData = (logo: string): ReportData => ({
     metadata: {
@@ -58,7 +66,7 @@ describe("report rendering in Chromium", () => {
   });
 
   beforeAll(async () => {
-    controlBrowser = await launchOrNull();
+    controlBrowser = await chromium.launch(LAUNCH_OPTIONS);
     requests = [];
     server = http.createServer((req, res) => {
       requests.push(req.url ?? "");
@@ -80,7 +88,6 @@ describe("report rendering in Chromium", () => {
   });
 
   it("the report HTML does reference a URL logo (control, no request filter)", async () => {
-    if (!controlBrowser) return console.warn("Chromium not installed; skipped");
     const page = await controlBrowser.newPage();
     try {
       await page.setContent(renderReportHtml(reportData(`${baseUrl}/control-logo.png`)), {
@@ -93,7 +100,6 @@ describe("report rendering in Chromium", () => {
   });
 
   it("generatePDF makes no request for a URL logo", async () => {
-    if (!controlBrowser) return console.warn("Chromium not installed; skipped");
     const result = await generatePDF(reportData(`${baseUrl}/report-logo.png`));
     expect(result.error).toBeUndefined();
     expect(result.success).toBe(true);
@@ -102,7 +108,6 @@ describe("report rendering in Chromium", () => {
   });
 
   it("screenshotChart makes no request for a referenced image or stylesheet", async () => {
-    if (!controlBrowser) return console.warn("Chromium not installed; skipped");
     const html =
       `<html><head><link rel="stylesheet" href="${baseUrl}/style.css"></head>` +
       `<body><div id="chart" style="width:40px;height:40px">` +
