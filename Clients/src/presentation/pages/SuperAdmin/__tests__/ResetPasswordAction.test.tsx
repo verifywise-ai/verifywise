@@ -67,6 +67,9 @@ import AllUsers from "../AllUsers/index";
 import Users from "../Users/index";
 
 const rowOf = async (email: string) => (await screen.findByText(email)).closest("tr")!;
+/** Opens the row's gear menu (RowActionsMenu, labelled "Actions for <name>"). */
+const openRowMenu = async (row: HTMLElement) =>
+  userEvent.click(within(row).getByRole("button", { name: /^Actions for / }));
 
 describe.each([
   ["All users", () => renderWithProviders(<AllUsers />, { route: "/super-admin/users" })],
@@ -89,7 +92,8 @@ describe.each([
     render();
     const row = await rowOf("ada@example.com");
 
-    await userEvent.click(within(row).getByRole("button", { name: "Reset password" }));
+    await openRowMenu(row);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Reset password" }));
 
     expect(screen.getByTestId("reset-modal")).toHaveTextContent("ada@example.com");
   });
@@ -98,7 +102,8 @@ describe.each([
     render();
     const row = await rowOf("self@example.com");
 
-    expect(within(row).queryByRole("button", { name: "Reset password" })).not.toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    await openRowMenu(row);
+    expect(screen.queryByRole("menuitem", { name: "Reset password" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /^Remove/ })).toBeInTheDocument();
   });
 });

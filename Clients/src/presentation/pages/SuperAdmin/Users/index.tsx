@@ -13,11 +13,15 @@ import {
 } from "@mui/material";
 import { UserPlus, Users as UsersIcon } from "lucide-react";
 import {
+  getOrganizations,
   getOrgUsers,
   getOrgInvitations,
   inviteUserToOrg,
+  unsentInviteLink,
   createUserInOrg,
   removeOrgUser,
+  resendOrgInvitation,
+  revokeOrgInvitation,
   OrgUser,
   OrgInvitation,
 } from "../../../../application/repository/superAdmin.repository";
@@ -38,8 +42,20 @@ import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import useTranslation from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import { palette, radiusPx } from "../../../themes/palette";
+import EditUserModal, { EditableMembership } from "../../../components/SuperAdmin/EditUserModal";
+import RowActionsMenu from "../../../components/SuperAdmin/RowActionsMenu";
+import InviteLinkModal from "../../../components/Modals/InviteLinkModal";
+import { showAlert } from "../../../../infrastructure/api/customAxios";
 import ResetPasswordLinkModal from "../../../components/SuperAdmin/ResetPasswordLinkModal";
 import { useAuth } from "../../../../application/hooks/useAuth";
+
+/** A link to show after inviting or resending, with why it is shown. */
+interface ShownInviteLink {
+  link: string;
+  title?: string;
+  description?: string;
+  message: string;
+}
 
 const EMPTY_USER_FORM: UserFormValues = {
   email: "",
@@ -55,6 +71,9 @@ const Users = () => {
   const { t } = useTranslation();
   const [users, setUsers] = useState<OrgUser[]>([]);
   const [invitations, setInvitations] = useState<OrgInvitation[]>([]);
+  const [organizationName, setOrganizationName] = useState("");
+  // When the lists were loaded: invitations past it show as expired.
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -72,6 +91,12 @@ const Users = () => {
   const [deleting, setDeleting] = useState(false);
   const [removeError, setRemoveError] = useState("");
 
+  const [editTarget, setEditTarget] = useState<EditableMembership | null>(null);
+  const [shownLink, setShownLink] = useState<ShownInviteLink | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<OrgInvitation | null>(null);
+  const [revoking, setRevoking] = useState(false);
+  const [revokeError, setRevokeError] = useState("");
+  const [resendingId, setResendingId] = useState<number | null>(null);
   // Reset password modal
   const [resetTarget, setResetTarget] = useState<OrgUser | null>(null);
   const { userId: currentUserId } = useAuth();
@@ -85,6 +110,7 @@ const Users = () => {
       ]);
       setUsers(((userRes.data as any)?.data ?? []) as OrgUser[]);
       setInvitations(((inviteRes.data as any)?.data ?? []) as OrgInvitation[]);
+      setLoadedAt(Date.now());
     } catch (error) {
       console.error("Failed to fetch users/invitations:", error);
     } finally {
@@ -95,6 +121,72 @@ const Users = () => {
   useEffect(() => {
     fetchUsers();
   }, [fetchUsers]);
+
+  // The page is reached by id; show the organization's name instead.
+  useEffect(() => {
+    if (!orgId) return;
+    getOrganizations()
+      .then((response) => {
+        const organizations = ((response.data as any)?.data ?? []) as {
+          id: number;
+          name: string;
+        }[];
+        setOrganizationName(organizations.find((o) => o.id === parseInt(orgId))?.name ?? "");
+      })
+      .catch(() => setOrganizationName(""));
+  }, [orgId]);
+
+  const organizationLabel = organizationName || `#${orgId ?? ""}`;
+
+  const handleResend = async (invitation: OrgInvitation) => {
+    if (!orgId) return;
+    setResendingId(invitation.id);
+    try {
+      const result = await resendOrgInvitation(parseInt(orgId), invitation.id);
+      const expires = formatDate(result.expiresAt);
+      setShownLink({
+        link: result.link,
+        title: "Invitation resent",
+        description: result.emailSent
+          ? `A new link was emailed to ${invitation.email}`
+          : "The invitation email could not be sent",
+        message: result.emailSent
+          ? `The old link no longer works. You can also send this one yourself; it works until ${expires}.`
+          : `Email isn't set up on this deployment, so send ${invitation.email} this link yourself. The old link no longer works; this one works until ${expires}.`,
+      });
+      await fetchUsers();
+    } catch (error: unknown) {
+      showAlert({
+        variant: "error",
+        body: (error as { message?: string } | null)?.message || "Failed to resend the invitation",
+        isToast: true,
+      });
+    } finally {
+      setResendingId(null);
+    }
+  };
+
+  const handleRevoke = async () => {
+    if (!orgId || !revokeTarget) return;
+    setRevoking(true);
+    setRevokeError("");
+    try {
+      await revokeOrgInvitation(parseInt(orgId), revokeTarget.id);
+      showAlert({
+        variant: "success",
+        body: `The invitation for ${revokeTarget.email} was revoked.`,
+        isToast: true,
+      });
+      setRevokeTarget(null);
+      await fetchUsers();
+    } catch (error: unknown) {
+      setRevokeError(
+        (error as { message?: string } | null)?.message || "Failed to revoke the invitation",
+      );
+    } finally {
+      setRevoking(false);
+    }
+  };
 
   const filteredUsers = useMemo(() => {
     if (!searchTerm.trim()) return users;
@@ -133,7 +225,19 @@ const Users = () => {
         roleId: userForm.roleId,
       };
       if (addMode === "invite") {
-        await inviteUserToOrg(parseInt(orgId), shared);
+        const link = unsentInviteLink(await inviteUserToOrg(parseInt(orgId), shared));
+        if (link) {
+          setShownLink({
+            link,
+            message: `The invitation for ${shared.email} was saved, but email isn't set up on this deployment. Send them this link yourself. It works until the invitation expires.`,
+          });
+        } else {
+          showAlert({
+            variant: "success",
+            body: `Invitation sent to ${shared.email}.`,
+            isToast: true,
+          });
+        }
       } else {
         await createUserInOrg(parseInt(orgId), {
           ...shared,
@@ -144,9 +248,9 @@ const Users = () => {
       setUserForm(EMPTY_USER_FORM);
       setAddMode("invite");
       await fetchUsers();
-    } catch (error: any) {
+    } catch (error: unknown) {
       setAddError(
-        error?.message ||
+        (error as { message?: string } | null)?.message ||
           (addMode === "invite" ? "Failed to invite user" : "Failed to create user"),
       );
     } finally {
@@ -163,9 +267,9 @@ const Users = () => {
       setDeleteOpen(false);
       setDeleteTarget(null);
       await fetchUsers();
-    } catch (error: any) {
+    } catch (error: unknown) {
       // Such as the organization's last Admin, which the server refuses.
-      setRemoveError(error?.message || "Failed to remove user");
+      setRemoveError((error as { message?: string } | null)?.message || "Failed to remove user");
     } finally {
       setDeleting(false);
     }
@@ -176,8 +280,15 @@ const Users = () => {
   return (
     <PageHeaderExtended
       title="Users"
-      description={fill(t("Manage users for organization #{orgId}"), { orgId: orgId ?? "" })}
-      breadcrumbItems={[{ label: "Organizations", path: "/super-admin" }, { label: "Users" }]}
+      description={
+        organizationName
+          ? `Manage the users of ${organizationName}.`
+          : fill(t("Manage users for organization #{orgId}"), { orgId: orgId ?? "" })
+      }
+      breadcrumbItems={[
+        { label: "Organizations", path: "/super-admin" },
+        { label: organizationName || "Users" },
+      ]}
       actionButton={
         <Button
           variant="contained"
@@ -245,7 +356,17 @@ const Users = () => {
                   text: palette.text.icon,
                 };
                 return (
-                  <TableRow key={user.id} sx={tableStyles.body.row}>
+                  <TableRow
+                    key={user.id}
+                    sx={{ ...tableStyles.body.row, cursor: "pointer" }}
+                    onClick={() =>
+                      setEditTarget({
+                        ...user,
+                        organization_id: parseInt(orgId ?? "0"),
+                        organization_name: organizationLabel,
+                      })
+                    }
+                  >
                     <TableCell sx={tableStyles.body.cell}>
                       <Stack direction="row" alignItems="center" gap={1}>
                         <Box
@@ -295,39 +416,32 @@ const Users = () => {
                       {user.last_login ? formatDate(user.last_login) : "Never"}
                     </TableCell>
                     <TableCell sx={{ ...tableStyles.body.cell, textAlign: "right" }}>
-                      <Stack direction="row" gap={1} justifyContent="flex-end">
-                        {/* Your own password is changed in Settings → Password. */}
-                        {user.id !== currentUserId && (
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            onClick={() => setResetTarget(user)}
-                            sx={tableStyles.body.button}
-                          >
-                            Reset password
-                          </Button>
-                        )}
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          onClick={() => {
-                            setDeleteTarget(user);
-                            setDeleteOpen(true);
-                          }}
-                          sx={{
-                            ...tableStyles.body.button,
-                            "color": palette.riskMark.critical,
-                            "borderColor": palette.status.error.border,
-                            "&:hover": {
-                              backgroundColor: palette.riskMark.critical,
-                              color: palette.background.main,
-                              border: `1px solid ${palette.riskMark.critical}`,
+                      <RowActionsMenu
+                        label={`Actions for ${user.name} ${user.surname || ""}`.trim()}
+                        actions={[
+                          {
+                            label: "Edit",
+                            onClick: () =>
+                              setEditTarget({
+                                ...user,
+                                organization_id: parseInt(orgId ?? "0"),
+                                organization_name: organizationLabel,
+                              }),
+                          },
+                          // Your own password is changed in Settings → Password.
+                          ...(user.id !== currentUserId
+                            ? [{ label: "Reset password", onClick: () => setResetTarget(user) }]
+                            : []),
+                          {
+                            label: "Remove",
+                            onClick: () => {
+                              setDeleteTarget(user);
+                              setDeleteOpen(true);
                             },
-                          }}
-                        >
-                          Remove
-                        </Button>
-                      </Stack>
+                            danger: true,
+                          },
+                        ]}
+                      />
                     </TableCell>
                   </TableRow>
                 );
@@ -352,13 +466,16 @@ const Users = () => {
                   <TableCell sx={tableStyles.header.cell}>Role</TableCell>
                   <TableCell sx={tableStyles.header.cell}>Sent</TableCell>
                   <TableCell sx={tableStyles.header.cell}>Expires</TableCell>
+                  <TableCell sx={{ ...tableStyles.header.cell, textAlign: "right" }}>
+                    Actions
+                  </TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {invitations.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={5}
+                      colSpan={6}
                       sx={{
                         ...tableStyles.body.cell,
                         textAlign: "center",
@@ -409,7 +526,33 @@ const Users = () => {
                           {formatDate(inv.created_at)}
                         </TableCell>
                         <TableCell sx={tableStyles.body.cell}>
-                          {formatDate(inv.expires_at)}
+                          {new Date(inv.expires_at).getTime() < loadedAt ? (
+                            <Typography
+                              component="span"
+                              sx={{ fontSize: 13, color: palette.status.error.text }}
+                            >
+                              Expired {formatDate(inv.expires_at)}
+                            </Typography>
+                          ) : (
+                            formatDate(inv.expires_at)
+                          )}
+                        </TableCell>
+                        <TableCell sx={{ ...tableStyles.body.cell, textAlign: "right" }}>
+                          <RowActionsMenu
+                            label={`Actions for the invitation to ${inv.email}`}
+                            actions={[
+                              {
+                                label: "Resend invite",
+                                onClick: () => handleResend(inv),
+                                disabled: resendingId === inv.id,
+                              },
+                              {
+                                label: "Revoke",
+                                onClick: () => setRevokeTarget(inv),
+                                danger: true,
+                              },
+                            ]}
+                          />
                         </TableCell>
                       </TableRow>
                     );
@@ -482,6 +625,44 @@ const Users = () => {
         </Typography>
         {removeError && (
           <Typography sx={{ fontSize: 13, color: "error.main" }}>{removeError}</Typography>
+        )}
+      </StandardModal>
+
+      <EditUserModal
+        target={editTarget}
+        onClose={() => setEditTarget(null)}
+        onUpdated={fetchUsers}
+      />
+
+      <InviteLinkModal
+        isOpen={!!shownLink}
+        onClose={() => setShownLink(null)}
+        link={shownLink?.link ?? ""}
+        message={shownLink?.message ?? ""}
+        title={shownLink?.title}
+        description={shownLink?.description}
+      />
+
+      {/* Revoke Invitation Modal */}
+      <StandardModal
+        isOpen={!!revokeTarget}
+        onClose={() => {
+          setRevokeTarget(null);
+          setRevokeError("");
+        }}
+        title="Revoke invitation"
+        description={`Revoke the invitation for ${revokeTarget?.email ?? ""}?`}
+        submitButtonText="Revoke"
+        onSubmit={handleRevoke}
+        isSubmitting={revoking}
+        submitButtonColor="error"
+        maxWidth="480px"
+      >
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          Their invitation link stops working. You can invite them again later.
+        </Typography>
+        {revokeError && (
+          <Typography sx={{ fontSize: 13, color: "error.main" }}>{revokeError}</Typography>
         )}
       </StandardModal>
     </PageHeaderExtended>

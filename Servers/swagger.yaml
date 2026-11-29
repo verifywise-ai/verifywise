@@ -30594,6 +30594,88 @@ paths:
       security:
         -
           bearerAuth: []
+  '/v1/super-admin/organizations/{id}/invitations/{invitationId}':
+    delete:
+      summary: 'Revoke an invitation'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: 'Organization ID'
+        -
+          name: invitationId
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: 'Invitation ID'
+      responses:
+        '200':
+          description: 'Revoked; the invitation link stops working'
+        '400':
+          description: 'Invalid ID'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not a super admin'
+        '404':
+          description: 'No pending invitation with that ID in this organization'
+        '409':
+          description: 'The invitation was changed by someone else'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Super Admin'
+      operationId: revokeOrgInvitation
+      security:
+        -
+          bearerAuth: []
+      description: 'Revokes a pending invitation in any organization so its link stops working. Requires role: Super Admin'
+  '/v1/super-admin/organizations/{id}/invitations/{invitationId}/resend':
+    post:
+      summary: 'Resend an invitation'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: 'Organization ID'
+        -
+          name: invitationId
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: 'Invitation ID'
+      responses:
+        '200':
+          description: 'Resent and emailed. Body data: { link, expiresAt, emailSent: true }'
+        '206':
+          description: 'Resent, but the email could not be sent (for example, email is not set up). Body data: { link, expiresAt, emailSent: false, error }'
+        '400':
+          description: 'Invalid ID, or the invitation''s role no longer exists'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not a super admin'
+        '404':
+          description: 'No pending invitation with that ID in this organization'
+        '409':
+          description: 'The invitation was changed by someone else'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Super Admin'
+      operationId: resendOrgInvitation
+      security:
+        -
+          bearerAuth: []
+      description: 'Re-issues a pending invitation''s link with a fresh expiry and emails it; the previous link stops working. The new link is always returned, so it can be handed on when email is not set up. Requires role: Super Admin'
   /v1/super-admin/activity:
     get:
       summary: 'List super admin activity'

@@ -9,7 +9,13 @@
  * strings, so the caller owns the wording and the status.
  */
 
-import { createInvitationQuery } from "../utils/invitation.utils";
+import {
+  checkedInvitation,
+  createInvitationQuery,
+  getInvitationByIdQuery,
+  revokeInvitationQuery,
+  updateInvitationExpiryQuery,
+} from "../utils/invitation.utils";
 import { sendInviteEmail } from "../utils/inviteEmail.utils";
 import { inviteRoleRefusal, pendingInvitationToReplace } from "../utils/inviteRole.utils";
 import { inviteeRefusalQuery } from "../utils/organizationMember.utils";
@@ -199,4 +205,101 @@ export async function inviteUserToOrganization(input: InviteUserInput): Promise<
     if (invitationSaved) await recordInvite(false);
     throw error;
   }
+}
+
+/**
+ * Why a revoke or resend of an existing invitation did not happen.
+ * - not_found: no pending invitation with that id (accepted, revoked or never existed)
+ * - changed: a re-invite or another resend changed it after it was checked
+ * - unknown_role / exceeds_access: as for inviting
+ */
+export type InvitationChangeRefusal = "not_found" | "changed" | "unknown_role" | "exceeds_access";
+
+/** After a guarded write matched no row: gone (not_found) or changed meanwhile. */
+const goneOrChanged = async (
+  organizationId: number,
+  id: number,
+): Promise<"not_found" | "changed"> =>
+  (await getInvitationByIdQuery(organizationId, id)) ? "changed" : "not_found";
+
+/**
+ * Revoke a pending invitation. inviterRole is the ceiling, as when inviting:
+ * a role may only withdraw invitations for roles it could grant. null (a
+ * verified super admin) lifts it. An invitation whose role no longer exists
+ * stays revocable.
+ */
+export async function revokeInvitationById(input: {
+  organizationId: number;
+  id: number;
+  inviterRole: string | null;
+}): Promise<{ revoked: true } | { revoked: false; refusal: InvitationChangeRefusal }> {
+  const { organizationId, id, inviterRole } = input;
+  const invitation = await getInvitationByIdQuery(organizationId, id);
+  if (!invitation) return { revoked: false, refusal: "not_found" };
+  if (inviterRole !== null) {
+    const refusal = await inviteRoleRefusal(organizationId, inviterRole, invitation.role_id);
+    if (refusal === "exceeds_access") return { revoked: false, refusal };
+  }
+  const deleted = await revokeInvitationQuery(organizationId, checkedInvitation(invitation));
+  if (!deleted) return { revoked: false, refusal: await goneOrChanged(organizationId, id) };
+  return { revoked: true };
+}
+
+export type ResendInvitationResult =
+  | { resent: true; emailSent: true; link: string; expiresAt: Date }
+  | { resent: true; emailSent: false; link: string; expiresAt: Date; error: string }
+  | { resent: false; refusal: InvitationChangeRefusal };
+
+/**
+ * Re-issue an invitation's link with a fresh expiry and email it. The new
+ * expiry is saved first, then the link is signed for it: a link only
+ * registers while it matches the row, so if the save fails nothing is sent
+ * and the invitee's current link keeps working. A send failure still returns
+ * the working link so it can be passed on by hand. inviterRole as for
+ * revokeInvitationById.
+ */
+export async function resendInvitationById(input: {
+  organizationId: number;
+  id: number;
+  inviterRole: string | null;
+  lang?: string;
+}): Promise<ResendInvitationResult> {
+  const { organizationId, id, inviterRole, lang } = input;
+  const invitation = await getInvitationByIdQuery(organizationId, id);
+  if (!invitation) return { resent: false, refusal: "not_found" };
+
+  // A resend re-issues a working link, so the caller must be allowed to
+  // grant the invitation's role, as when inviting.
+  const refusal = await inviteRoleRefusal(organizationId, inviterRole, invitation.role_id);
+  if (refusal === "unknown_role" || refusal === "exceeds_access") {
+    return { resent: false, refusal };
+  }
+
+  const expiresAt = new Date(Date.now() + INVITATION_LIFETIME_MS);
+  const updated = await updateInvitationExpiryQuery(
+    organizationId,
+    checkedInvitation(invitation),
+    expiresAt,
+  );
+  if (!updated) return { resent: false, refusal: await goneOrChanged(organizationId, id) };
+
+  const { link, info } = await sendInviteEmail({
+    email: updated.email,
+    name: updated.name,
+    surname: updated.surname,
+    roleId: updated.role_id,
+    organizationId,
+    lang,
+    expiresAt,
+  });
+  if (info.error) {
+    return {
+      resent: true,
+      emailSent: false,
+      link,
+      expiresAt,
+      error: `${info.error.name}: ${info.error.message}`,
+    };
+  }
+  return { resent: true, emailSent: true, link, expiresAt };
 }
