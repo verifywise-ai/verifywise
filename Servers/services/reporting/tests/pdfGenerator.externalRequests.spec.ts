@@ -1,0 +1,114 @@
+/**
+ * @fileoverview Real Chromium: rendering a report requests nothing outside
+ * the page. A local HTTP server stands in for any address the HTML could
+ * reference; it must receive no request. Skipped when Chromium is not
+ * installed.
+ */
+
+import * as http from "http";
+import type { AddressInfo } from "net";
+import { chromium, type Browser } from "playwright";
+import { closeBrowser, generatePDF, renderReportHtml, screenshotChart } from "../pdfGenerator";
+import type { ReportData } from "../../../domain.layer/interfaces/i.reportGeneration";
+
+jest.setTimeout(60000);
+
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+
+async function launchOrNull(): Promise<Browser | null> {
+  try {
+    return await chromium.launch({
+      headless: true,
+      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+      ...(executablePath ? { executablePath } : {}),
+    });
+  } catch {
+    return null;
+  }
+}
+
+describe("report rendering in Chromium", () => {
+  let server: http.Server;
+  let requests: string[];
+  let baseUrl: string;
+  let controlBrowser: Browser | null;
+
+  const reportData = (logo: string): ReportData => ({
+    metadata: {
+      projectId: 1,
+      projectTitle: "Render test",
+      projectOwner: "Owner",
+      frameworkId: 1,
+      frameworkName: "EU AI Act",
+      projectFrameworkId: 1,
+      generatedAt: new Date("2026-01-15T00:00:00Z"),
+      generatedBy: "Tester",
+      organizationId: 1,
+      isOrganizational: false,
+    },
+    branding: {
+      organizationName: "Test Org",
+      organizationLogo: logo,
+      primaryColor: "#14715B",
+      secondaryColor: "#1C2130",
+    },
+    charts: {},
+    renderedCharts: {},
+    sections: {},
+  });
+
+  beforeAll(async () => {
+    controlBrowser = await launchOrNull();
+    requests = [];
+    server = http.createServer((req, res) => {
+      requests.push(req.url ?? "");
+      res.writeHead(200, { "Content-Type": "image/png" });
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await closeBrowser();
+    await controlBrowser?.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  beforeEach(() => {
+    requests.length = 0;
+  });
+
+  it("the report HTML does reference a URL logo (control, no request filter)", async () => {
+    if (!controlBrowser) return console.warn("Chromium not installed; skipped");
+    const page = await controlBrowser.newPage();
+    try {
+      await page.setContent(renderReportHtml(reportData(`${baseUrl}/control-logo.png`)), {
+        waitUntil: "networkidle",
+      });
+    } finally {
+      await page.close();
+    }
+    expect(requests).toContain("/control-logo.png");
+  });
+
+  it("generatePDF makes no request for a URL logo", async () => {
+    if (!controlBrowser) return console.warn("Chromium not installed; skipped");
+    const result = await generatePDF(reportData(`${baseUrl}/report-logo.png`));
+    expect(result.error).toBeUndefined();
+    expect(result.success).toBe(true);
+    expect(result.content.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(requests).toEqual([]);
+  });
+
+  it("screenshotChart makes no request for a referenced image or stylesheet", async () => {
+    if (!controlBrowser) return console.warn("Chromium not installed; skipped");
+    const html =
+      `<html><head><link rel="stylesheet" href="${baseUrl}/style.css"></head>` +
+      `<body><div id="chart" style="width:40px;height:40px">` +
+      `<img src="${baseUrl}/chart.png"><img src="file:///etc/hosts"></div></body></html>`;
+    const shot = await screenshotChart(html, "#chart");
+    expect(shot).toBeInstanceOf(Buffer);
+    expect(requests).toEqual([]);
+  });
+});

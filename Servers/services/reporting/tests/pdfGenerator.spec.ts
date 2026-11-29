@@ -5,6 +5,7 @@
 
 // Mock playwright before importing
 const mockPage = {
+  route: jest.fn(),
   setContent: jest.fn(),
   waitForTimeout: jest.fn(),
   pdf: jest.fn(),
@@ -65,6 +66,15 @@ describe("PDF Generator", () => {
   });
 
   describe("generatePDF", () => {
+    it("filters the page's requests before setting its content", async () => {
+      await generatePDF(mockReportData);
+
+      expect(mockPage.route).toHaveBeenCalledWith("**/*", expect.any(Function));
+      expect(mockPage.route.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPage.setContent.mock.invocationCallOrder[0],
+      );
+    });
+
     it("should generate PDF successfully", async () => {
       const result = await generatePDF(mockReportData);
 

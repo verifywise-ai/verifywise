@@ -132,7 +132,8 @@ export const generatePDF = async (
       reportData
     );
 
-    // Load HTML into page
+    // Abort every request but data: and about:blank, then load the HTML
+    await blockExternalRequests(page);
     await page.setContent(html, { waitUntil: "networkidle" });
 
     // Generate PDF
@@ -167,6 +168,29 @@ export const generatePDFWithOptions = async (
   // Same as above with custom options
 };
 ```
+
+### No network access while rendering
+
+Report HTML is rendered on the server, so it must not make the server fetch
+anything. Every renderer installs `blockExternalRequests`
+(`Servers/utils/pdf/blockExternalRequests.ts`) on its page or browser context
+before `setContent`; it aborts every request except `data:` URIs and
+`about:blank`. Styles, charts and images are therefore inline: the report
+stylesheets are read from disk and embedded, charts are inline SVG, and the
+logo is a data URI. The policy PDF is the one exception: it passes
+`allowedHttpsHosts` for its Google Fonts stylesheet and font files.
+
+Used by `services/reporting/pdfGenerator.ts` (report, fix-it list, custom
+options, chart screenshots) and `services/policies/policyExporter.ts`.
+
+### Organization logo
+
+`collectBranding` (dataCollector) only places an inline
+`data:image/(png|jpeg|webp|gif);base64,...` URI of up to 2 MB on the cover
+(`Servers/utils/pdf/logoDataUri.ts`). `organizations.logo` is used when it is
+one; otherwise the logo uploaded in Settings (`ai_trust_center.logo`, read with
+`getCompanyLogoQuery`) is inlined, its type taken from its bytes. Anything else,
+a URL included, is dropped and the cover shows the organization name.
 
 ### Filename Generation
 
@@ -217,8 +241,8 @@ Templates are in `Servers/templates/reports/`:
 <body>
   <!-- Cover Page -->
   <div class="cover-page">
-    <% if (branding.logo) { %>
-      <img src="<%= branding.logo %>" alt="Organization Logo" />
+    <% if (branding.organizationLogo) { %>
+      <img src="<%= branding.organizationLogo %>" alt="Organization Logo" />
     <% } else { %>
       <h1 class="org-name"><%= branding.organizationName %></h1>
     <% } %>
@@ -433,10 +457,14 @@ async collectMetadata(): Promise<ReportMetadata> {
 async collectBranding(): Promise<ReportBranding> {
   const org = await getOrganizationById(this.organizationId);
 
+  // Inline data URI only; see "Organization logo" above
+  const organizationLogo =
+    safeLogoDataUri(org.logo) ?? (await this.uploadedLogoDataUri());
+
   return {
     organizationName: org.name,
-    logo: org.logo || null,
-    primaryColor: "#13715B",  // VerifyWise green
+    organizationLogo,
+    primaryColor: brand.primary,
   };
 }
 

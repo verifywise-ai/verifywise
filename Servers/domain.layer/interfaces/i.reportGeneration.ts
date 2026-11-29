@@ -9,7 +9,7 @@ export type ReportFormat = "pdf" | "docx";
 
 export interface ReportBranding {
   organizationName: string;
-  organizationLogo?: string; // Base64 encoded or URL
+  organizationLogo?: string; // Inline image data URI only (see utils/pdf/logoDataUri.ts)
   primaryColor?: string;
   secondaryColor?: string;
 }

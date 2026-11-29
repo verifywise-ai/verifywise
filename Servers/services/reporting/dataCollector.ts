@@ -65,6 +65,8 @@ import {
   SectionContribution,
 } from "./mergeSections";
 import { getOrganizationByIdQuery } from "../../utils/organization.utils";
+import { getCompanyLogoQuery } from "../../utils/aiTrustCentre.utils";
+import { imageToLogoDataUri, safeLogoDataUri } from "../../utils/pdf/logoDataUri";
 import { getUserByIdQuery } from "../../utils/user.utils";
 import { getProjectByIdQuery } from "../../utils/project.utils";
 import { getAllFrameworkByIdQuery } from "../../utils/framework.utils";
@@ -883,20 +885,23 @@ export class ReportDataCollector {
   }
 
   /**
-   * Collect organization branding
+   * Collect organization branding (the organization the report is generated
+   * in). The logo goes into the rendered HTML, so it must be an inline image:
+   * organizations.logo is kept only when it is an image data URI; otherwise
+   * the logo uploaded in Settings is read here and inlined. With neither, the
+   * cover shows the organization name.
    */
   private async collectBranding(): Promise<ReportBranding> {
-    // Branding is the organization the report is generated in.
     let organizationName = "VerifyWise";
     let organizationLogo: string | undefined;
 
     const organization = await getOrganizationByIdQuery(this.organizationId);
     if (organization) {
       organizationName = organization.name || "VerifyWise";
-      // Fetch organization logo if available
-      if (organization.logo) {
-        organizationLogo = organization.logo;
-      }
+      organizationLogo = safeLogoDataUri(organization.logo);
+    }
+    if (!organizationLogo) {
+      organizationLogo = await this.uploadedLogoDataUri();
     }
 
     return {
@@ -905,6 +910,17 @@ export class ReportDataCollector {
       primaryColor: brand.primary,
       secondaryColor: text.primary,
     };
+  }
+
+  /** The logo uploaded in Settings as a data URI; a missing or unreadable file gives none. */
+  private async uploadedLogoDataUri(): Promise<string | undefined> {
+    try {
+      const logo = await getCompanyLogoQuery(this.organizationId);
+      return imageToLogoDataUri(logo?.content);
+    } catch (error) {
+      logger.warn(`Report branding: organization logo not read: ${(error as Error).message}`);
+      return undefined;
+    }
   }
 
   /**
