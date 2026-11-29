@@ -10,7 +10,7 @@ export const mcpApprovalsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Approvals page is where you review and decide on tool execution requests that need human sign-off. When a tool is marked as "requires approval" in the Tool Catalog, every invocation pauses here until an admin approves or denies it.',
+      text: 'The Approvals page is where you review and decide on tool execution requests that need human sign-off. When a tool is marked as "requires approval" in MCP tools, or a guardrail rule requires approval for a native tool call, the call pauses here until an admin approves or denies it. Calls from a monitor only agent key never pause.',
     },
     {
       type: 'paragraph',
@@ -96,11 +96,11 @@ export const mcpApprovalsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each approval request has an expiration window. If no one approves or denies within this window, the request expires automatically and the agent receives an error.',
+      text: 'Each approval request has an expiration window. If no one approves or denies it in time, the request expires: the status endpoint reports "expired" and the Pending tab marks it "Expired".',
     },
     {
       type: 'paragraph',
-      text: 'The expiration time is configured in the gateway settings (`mcp_approval_expiry_seconds`). Expired requests are cleaned up by a scheduled job.',
+      text: 'The window is set for the whole deployment with the AI Gateway\'s `mcp_approval_expiry_seconds` setting (default 900 seconds, 15 minutes). A daily job deletes expired requests once they are older than your Agent Control log retention period.',
     },
     {
       type: 'callout',
@@ -116,20 +116,11 @@ export const mcpApprovalsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The History tab shows all decided requests (approved and denied). Each entry includes everything from the pending view, plus:',
-    },
-    {
-      type: 'bullet-list',
-      items: [
-        { bold: 'Decision status', text: 'The chip shows "approved" or "denied" instead of "pending".' },
-        { bold: 'Decided by', text: 'The name of the user who made the decision.' },
-        { bold: 'Decided at', text: 'Timestamp of the decision.' },
-        { bold: 'Decision reason', text: 'The reason entered at decision time, if any.' },
-      ],
+      text: 'The History tab shows decided requests (approved and denied) in a table, newest decision first. Each row shows the tool, a status chip ("approved" or "denied"), the agent key, a preview of the arguments, who decided and when, and the reason entered at decision time, if any. Expired requests stay in the Pending tab, marked "Expired", and do not appear in History.',
     },
     {
       type: 'paragraph',
-      text: 'History is paginated. The last 50 decisions are loaded by default.',
+      text: 'The History tab shows the 50 most recent decisions.',
     },
     {
       type: 'heading',
@@ -191,7 +182,7 @@ export const mcpApprovalsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Viewing pending requests and history is available to all authenticated users. Approving and denying requests requires the Admin role.',
+      text: 'Any signed-in user can view pending requests and history. Only users with the Admin role can approve or deny; other users see the buttons, but their decision is not saved.',
     },
     {
       type: 'article-links',

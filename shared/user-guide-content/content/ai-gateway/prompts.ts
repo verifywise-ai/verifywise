@@ -10,7 +10,7 @@ export const promptsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A prompt is a versioned list of messages (system, user, assistant) with **{{variable}}** placeholders. Bind a prompt to an endpoint and the gateway resolves the template before every request, so you can change instructions without touching application code.',
+      text: 'A prompt is a versioned list of messages (system, user, assistant) with **{{variable}}** placeholders. Bind a prompt to an endpoint and the gateway resolves the template before each Playground request. Requests sent with a virtual key do not use the template; they use the endpoint\'s system prompt.',
     },
     {
       type: 'paragraph',
@@ -93,7 +93,7 @@ export const promptsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Every **Save draft** click creates a new version. Versions are append-only, numbered v1, v2, v3, etc. Each one captures the full message list, detected variables, model and parameters.',
+      text: 'Every **Save draft** creates a new version. A dialog asks what changed; add a note and click **Save**, or click **Skip**. Versions are append-only, numbered v1, v2, v3, etc. Each one captures the full message list, detected variables, model and parameters.',
     },
     {
       type: 'bullet-list',
@@ -110,7 +110,7 @@ export const promptsContent: ArticleContent = {
       type: 'callout',
       variant: 'tip',
       title: 'Publishing',
-      text: 'When you publish a version, all other versions are automatically set back to draft. The published version is immediately used by any endpoints bound to this prompt.',
+      text: 'When you publish a version, all other versions are automatically set back to draft. The published version is immediately used for Playground requests on endpoints bound to this prompt.',
     },
     {
       type: 'heading',
@@ -135,7 +135,7 @@ export const promptsContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Test requests use real endpoints',
-      text: 'Test requests go through the real proxy flow: guardrails scan the input, rate limits apply and spend is logged. This costs real budget, same as a production request.',
+      text: 'Test requests go straight to the provider using the endpoint\'s API key. They are not scanned by guardrails, not rate limited and not counted in gateway spend or budgets, but the provider still charges for them. Model parameters set in the editor are not applied to test requests.',
     },
     {
       type: 'heading',
@@ -145,7 +145,7 @@ export const promptsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Once you\'ve published a version, you can bind the prompt to an endpoint. The gateway then resolves the published messages and prepends them to every request that goes through that endpoint.',
+      text: 'Once you\'ve published a version, you can bind the prompt to an endpoint. The gateway then resolves the published messages and prepends them to Playground requests on that endpoint.',
     },
     {
       type: 'paragraph',
@@ -154,7 +154,7 @@ export const promptsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'If the endpoint has a **prompt_id**, resolve the published version and prepend its messages (with variables substituted from request metadata).' },
+        { text: 'If the endpoint has a **prompt_id**, use the version that carries the endpoint\'s label ("production" unless you pick another), or the published version if no version has that label, and prepend its messages (with variables substituted from request metadata).' },
         { text: 'If no published version exists or resolution fails, fall back to the endpoint\'s **system prompt** field.' },
         { text: 'If neither is set, use the request messages as-is.' },
       ],
@@ -177,7 +177,7 @@ export const promptsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'All users can view prompts and their versions. Creating, editing, publishing and deleting prompts requires the **Admin** role.',
+      text: 'All users can view prompts, edit them and save new draft versions. Creating, publishing and deleting prompts requires the **Admin** role.',
     },
     {
       type: 'article-links',

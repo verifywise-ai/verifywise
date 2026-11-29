@@ -17,7 +17,7 @@ export const integrationOverviewContent: ArticleContent = {
       items: [
         { bold: 'Extensions', text: 'Built-in connections and tools that an Admin turns on from the **Extensions** page, such as Slack, MLflow and Jira Assets.' },
         { bold: 'API keys', text: 'Tokens that let your own scripts and systems call the VerifyWise API.' },
-        { bold: 'Automations', text: 'Trigger-condition-action rules that react to events in VerifyWise.' },
+        { bold: 'Automations', text: 'Rules that run an action, such as sending an email, when a trigger event happens in VerifyWise.' },
       ],
     },
     {
@@ -28,12 +28,12 @@ export const integrationOverviewContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To manage extensions, click the **Extensions** button in the top header, or open **Start here** and click the **Extensions** card. Each extension is off until an Admin enables it.',
+      text: 'To manage extensions, click the **Extensions** button in the top header, or open **Settings** > **Extensions** in the sidebar. You can also open **Home**, select the **Get started** tab and click the **Extensions** card. Each extension is off until an Admin enables it.',
     },
     {
       type: 'callout',
       variant: 'info',
-      text: 'Only Admins can open the Extensions page. Other roles see the Extensions button greyed out with the tooltip "Admin access required."',
+      text: 'Only Admins, and custom roles granted the Extensions permission, can open the Extensions page. Everyone else sees the Extensions button greyed out with the tooltip "Admin access required."',
     },
     {
       type: 'paragraph',
@@ -87,7 +87,7 @@ export const integrationOverviewContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Limit access', text: 'Only Admins can enable or configure extensions, which reduces the risk of unauthorized changes' },
+        { bold: 'Limit access', text: 'Only Admins, or custom roles granted the Extensions permission, can enable or configure extensions, which reduces the risk of unauthorized changes' },
         { bold: 'Protect credentials', text: 'Passwords and tokens entered in extension settings are stored encrypted. Share them only with the people who need them' },
         { bold: 'Review what you connect', text: 'Understand what each external service can see before you connect it' },
         { bold: 'Turn off what you don\'t use', text: 'Disable extensions you no longer need. Disabling keeps their configuration and data, so you can turn them back on later' },
@@ -128,7 +128,7 @@ export const integrationOverviewContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Only Admins can open the Extensions page and enable or configure extensions.',
+      text: 'Admins, and custom roles granted the Extensions permission, can open the Extensions page and enable or configure extensions.',
     },
     {
       type: 'heading',

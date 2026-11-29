@@ -26,8 +26,8 @@ export const reportsContent: ArticleContent = {
         { text: 'Give your report a title. The project name is pre-filled as a default.' },
         { text: 'Choose a format: **PDF** for a full document or **CSV** for raw data.' },
         { text: 'Select which completed experiments to include.' },
-        { text: 'Pick the sections you want (evaluation context, metric results, safety assessment and more).' },
-        { text: 'Click **Generate**. The report may take up to a minute to produce.' },
+        { text: 'For a PDF, pick the sections you want (evaluation context, metric results, safety assessment and more). CSV reports always contain the raw metric data.' },
+        { text: 'Click **Generate report**. The report can take a few minutes to produce.' },
       ],
     },
     {
@@ -43,7 +43,7 @@ export const reportsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The configuration modal shows a checklist of sections. Each section can be toggled on or off:',
+      text: 'For PDF reports, the configuration modal shows a checklist of sections under **Report sections**. Each section can be toggled on or off:',
     },
     {
       type: 'bullet-list',
@@ -53,10 +53,10 @@ export const reportsContent: ArticleContent = {
         { bold: 'Model under test', text: 'Provider, model ID and generation parameters' },
         { bold: 'Evaluation setup', text: 'Dataset, judge model, metrics and thresholds' },
         { bold: 'Metric results', text: 'Per-metric scores grouped by quality and safety' },
-        { bold: 'Safety and compliance', text: 'Bias, toxicity and hallucination analysis' },
+        { bold: 'Safety & compliance', text: 'Bias, toxicity and hallucination analysis' },
         { bold: 'Sample-level details', text: 'Per-sample scores table (off by default, increases file size)' },
         { bold: 'Arena comparison', text: 'Head-to-head results if you\'ve run arena battles (off by default)' },
-        { bold: 'Limitations and recommendations', text: 'Auto-generated suggestions based on failing metrics' },
+        { bold: 'Limitations & recommendations', text: 'Auto-generated suggestions based on failing metrics' },
       ],
     },
     {
@@ -71,7 +71,7 @@ export const reportsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'All generated reports appear in a history table below the generate button. The table shows the report name, type of report, project/organization, date generated and who generated it. Click any row to view a PDF or download a CSV.',
+      text: 'All generated reports appear in a history table below the generate button. It shows each report\'s name, format, number of experiments, file size and when it was generated. Click a row to view a PDF or download a CSV.',
     },
     {
       type: 'heading',
@@ -81,7 +81,7 @@ export const reportsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Click the trash icon next to any report in the history table. You\'ll be asked to confirm before the report is permanently removed.',
+      text: 'Open the actions menu at the end of a report\'s row and choose **Delete**. You\'ll be asked to confirm before the report is permanently removed.',
     },
   ],
 };

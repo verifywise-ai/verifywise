@@ -155,7 +155,7 @@ export const addingFrameworksContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'First time on the Frameworks page',
-      text: 'If your organization has no organization-level project yet, the page says "No Organizational Project Found". Open the **Create new framework** form, choose frameworks under **Applicable regulations (optional)** if you like, and click **Create framework**. After that, **Manage frameworks** is available.',
+      text: 'If your organization has no organization-level project yet, the page says "No Organizational Project Found". Click **New Project** to open the **Create new framework** form, choose frameworks under **Applicable regulations (optional)** if you like, and click **Create framework**. After that, **Manage frameworks** is available.',
     },
     {
       type: 'callout',
@@ -172,7 +172,7 @@ export const addingFrameworksContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Click **Use cases** in the sidebar and open the use case.' },
+        { text: 'In the sidebar, open **Inventory** > **Use cases** and open the use case.' },
         { text: 'Open the **Frameworks/regulations** tab.' },
         { text: 'Click **Manage frameworks/regulations**. If the use case has no frameworks yet ("No frameworks installed"), click **Add Framework** instead.' },
         { text: 'In the **AI Frameworks** dialog, click **Add** on each framework you want, then click **Done**.' },
@@ -212,7 +212,7 @@ export const addingFrameworksContent: ArticleContent = {
       type: 'callout',
       variant: 'warning',
       title: 'Removing deletes your work on that framework',
-      text: 'Removing a framework deletes all of its implementation data for that organization or use case: statuses, assignments, due dates, and links to evidence and risks. Adding it again starts from "Not started".',
+      text: 'Removing a framework deletes all of its implementation data for that organization or use case: statuses, assignments, due dates, and links to evidence and risks. For EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF, the evidence files uploaded to that framework are deleted too. Adding it again starts from "Not started".',
     },
     {
       type: 'heading',
@@ -261,9 +261,9 @@ export const addingFrameworksContent: ArticleContent = {
         { key: 'roles', label: 'Required role', width: '40%' },
       ],
       rows: [
-        { action: 'View frameworks and requirements', roles: 'Admin, Editor, Auditor' },
+        { action: 'View frameworks and requirements', roles: 'Admin, Reviewer, Editor, Auditor' },
         { action: 'Add or remove frameworks', roles: 'Admin, Editor' },
-        { action: 'Update requirements', roles: 'Admin, Editor' },
+        { action: 'Update requirements', roles: 'Admin, Editor (Auditors can add auditor feedback)' },
       ],
     },
     {

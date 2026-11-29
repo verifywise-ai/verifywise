@@ -119,10 +119,10 @@ export const assessmentsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Create a use case for your AI system' },
-        { text: 'Select the compliance framework(s) you need to address' },
-        { text: 'VerifyWise creates an assessment with all applicable requirements' },
-        { text: 'Assign owners to controls and begin implementation' },
+        { text: 'For the EU AI Act or a use case framework such as NYC Local Law 144, open the use case under **Inventory** > **Use cases** and add the framework on its **Frameworks/regulations** tab' },
+        { text: 'For ISO 42001, ISO 27001, NIST AI RMF and the other organization-level frameworks, add them on the **Frameworks** page in the sidebar. They cover your whole organization, not one use case' },
+        { text: 'VerifyWise creates the requirements for each framework you add' },
+        { text: 'Assign owners to requirements and begin implementation' },
         { text: 'Track progress and link evidence as you work' },
       ],
     },
@@ -148,7 +148,7 @@ export const assessmentsContent: ArticleContent = {
         { bold: 'Requirements', text: 'Controls, subclauses, or subcategories that define what you need to address' },
         { bold: 'Status tracking', text: 'Progress from not started through implementation to completion' },
         { bold: 'Assignments', text: 'Owner, reviewer and approver roles for accountability' },
-        { bold: 'Evidence linking', text: 'Attach documents from your Evidence Hub to demonstrate compliance' },
+        { bold: 'Evidence linking', text: 'Attach documents from **Evidence** to demonstrate compliance' },
         { bold: 'Risk linking', text: 'Connect use case risks to show how controls address identified risks' },
         { bold: 'Progress metrics', text: 'Track completion, assignments and overdue items' },
       ],

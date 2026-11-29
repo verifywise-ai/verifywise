@@ -10,7 +10,7 @@ export const configurationContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'This tab sets what type of LLM application your project evaluates. The choice determines which scorers and metrics are available when you run experiments.',
+      text: 'The **Project settings** section of the LLM Evals **Settings** page sets what type of LLM application your project evaluates. The choice determines which scorers and metrics are available when you run experiments.',
     },
     {
       type: 'heading',
@@ -53,7 +53,7 @@ export const configurationContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { text: 'In the sidebar, open **Enforce > LLM Evals**, select your project and click **Settings**.' },
-        { text: 'Select **RAG**, **Chatbot** or **Agent** from the radio buttons.' },
+        { text: 'Under **Project settings**, choose **Chatbot**, **RAG** or **Agent** in the **Use case type** dropdown.' },
         { text: 'Click **Save changes**.' },
       ],
     },
@@ -69,7 +69,7 @@ export const configurationContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'If you need to evaluate a different use case, create a new project. The configuration page shows a **Create new project** button when the use case is locked.',
+      text: 'If you need to evaluate a different use case, create a new project from the project dropdown in the sidebar (**New project**). While the use case is locked, the dropdown is disabled, **Save changes** is hidden and the settings page shows how many experiments the project has.',
     },
     {
       type: 'callout',

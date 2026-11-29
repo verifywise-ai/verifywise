@@ -144,7 +144,7 @@ export const frameworkImportContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Click **Use cases** in the sidebar and open the use case.' },
+        { text: 'In the sidebar, open **Inventory** > **Use cases** and open the use case.' },
         { text: 'Open the **Frameworks/regulations** tab.' },
         { text: 'Click **Manage frameworks/regulations** (or **Add Framework** if the use case has none yet).' },
         { text: 'In the **AI Frameworks** dialog, scroll to **Imported frameworks** and click **Add** on the framework. It shows an **Added** badge.' },
@@ -152,7 +152,7 @@ export const frameworkImportContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The framework then appears in the use case\'s framework switcher next to the built-in ones. Adding or removing one needs permission to edit use cases, which Admin and Editor have by default. Imported frameworks can be added to use cases only, not to the organizational project.',
+      text: 'The framework then appears in the use case\'s framework switcher next to the built-in ones. Adding or removing one needs permission to edit use cases and frameworks, which Admin and Editor have by default. Imported frameworks can be added to use cases only, not to the organizational project.',
     },
     {
       type: 'heading',

@@ -26,7 +26,7 @@ export const aiTrustIndexBrowseContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Category filter', text: 'Narrow to a specific app type: Assistant, Image & video, Audio, Companion, Productivity, and more.' },
-        { bold: 'Grade filter', text: 'Show only apps with a particular displayed grade (A through F).' },
+        { bold: 'Grade filter', text: 'Show only apps with a particular letter grade (A through F). The filter uses the uncapped grade, so an app capped at B by a dealbreaker flag can appear under a higher grade.' },
         { bold: 'Sort', text: 'Order the grid by best or worst score, name (A–Z or Z–A), vendor, or category using the sort dropdown.' },
       ],
     },
@@ -114,7 +114,7 @@ export const aiTrustIndexBrowseContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Check the select checkbox on each app card you want to track. You can select apps across multiple pages before applying.' },
+        { text: 'Check the select checkbox on each app card you want to track, or use the select-all checkbox next to the button to select every untracked app on the page. The selection applies to the current page only: changing the page, search, filters or sort clears it.' },
         { text: 'The **Track selected (N)** button in the filter bar shows the count of selected apps.' },
         { text: 'Click **Track selected (N)** to add all selected apps to your tracking list in one operation.' },
         { text: 'Already-tracked apps in your selection are skipped automatically, so no duplicates are created.' },
@@ -123,7 +123,7 @@ export const aiTrustIndexBrowseContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'tip',
-      text: 'Bulk tracking is capped at 200 apps per request. If you need to track more, submit in batches.',
+      text: 'Bulk tracking works one page (up to 24 apps) at a time. To track more, select and track the apps on each page in turn.',
     },
     {
       type: 'article-links',

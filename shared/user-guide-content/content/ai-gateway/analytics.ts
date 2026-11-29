@@ -10,7 +10,7 @@ export const analyticsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Analytics page shows LLM usage, costs and guardrail activity across your organization. Every request through the AI Gateway is tracked with cost, token count, latency and model.',
+      text: 'The AI Gateway dashboard (**AI Gateway > Dashboard**) shows LLM usage, costs and guardrail activity across your organization. Every request through the AI Gateway is tracked with cost, token count, latency and model.',
     },
     {
       type: 'heading',
@@ -20,7 +20,7 @@ export const analyticsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: '4 stat cards at the top show metrics for the selected time period:',
+      text: 'Four stat cards at the top show metrics for the selected time period. When response caching is in use, two more cards show the cache hit rate and the cost saved:',
     },
     {
       type: 'bullet-list',
@@ -39,7 +39,7 @@ export const analyticsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Use the dropdown in the top right to switch between Last 24 hours, 7 days, 30 days, and 90 days. Your selection is saved and persists across sessions. When "Last 24 hours" is selected, the cost chart shows hourly bars instead of a daily trend line.',
+      text: 'Use the dropdown in the top right to switch between Last 24 hours, 7 days, 30 days, and 90 days. Your selection is saved and persists across sessions. When "Last 24 hours" is selected, the cost chart shows cost per hour instead of cost per day.',
     },
     {
       type: 'heading',
@@ -49,7 +49,7 @@ export const analyticsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'For "Last 24 hours", a bar chart shows cost per hour. For longer periods (7d, 30d, 90d), a line chart shows the daily cost trend. Hover over any data point to see the exact cost.',
+      text: 'For "Last 24 hours", a bar chart titled "Cost by hour" shows cost per hour. For longer periods (7 days, 30 days, 90 days), the "Cost over time" bar chart shows cost per day. Hover over a bar to see the exact cost.',
     },
     {
       type: 'heading',
@@ -65,11 +65,11 @@ export const analyticsContent: ArticleContent = {
       type: 'heading',
       id: 'cost-by-endpoint',
       level: 2,
-      text: 'Cost by endpoint',
+      text: 'Other charts',
     },
     {
       type: 'paragraph',
-      text: 'A ranked list showing spend and request volume per endpoint. Each entry shows the endpoint name, request count and total cost.',
+      text: 'The dashboard also shows cost per request by model, the daily error rate, average tokens per request for each endpoint, cost by provider and a daily trend of guardrail detections.',
     },
     {
       type: 'heading',
@@ -89,41 +89,31 @@ export const analyticsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'This section appears when guardrail rules are active and have triggered during the selected period. It shows:',
+      text: 'This section shows what your guardrails caught during the selected period:',
     },
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Blocked', text: 'Number of requests rejected by guardrail rules' },
-        { bold: 'Masked', text: 'Number of requests where content was redacted before reaching the LLM' },
-        { text: 'A breakdown by guardrail type (PII detection vs content filter) and action taken' },
+        { bold: 'Blocked', text: 'Number of detections that blocked a request' },
+        { bold: 'Masked', text: 'Number of detections whose content was redacted before reaching the LLM' },
+        { text: 'The top detected entity types and the endpoints with the most detections. A request with several matches counts once for each match.' },
       ],
     },
     {
       type: 'heading',
       id: 'request-logs',
       level: 2,
-      text: 'Request logs',
+      text: 'Request details',
     },
     {
       type: 'paragraph',
-      text: 'Click "Load logs" at the bottom of the page to view recent requests with full details. Each row shows the endpoint, model, user, tokens, cost and status code. Click a row to expand it and see:',
-    },
-    {
-      type: 'bullet-list',
-      items: [
-        { bold: 'Request', text: 'The full message array sent to the LLM (JSON)' },
-        { bold: 'Response', text: 'The model\'s response text' },
-        { bold: 'Error', text: 'Error message if the request failed' },
-        { bold: 'Metadata', text: 'Custom tags attached to the request (e.g., department, project)' },
-        { text: 'Latency, prompt tokens and completion tokens' },
-      ],
+      text: 'To see individual requests with their prompt, response, error, metadata, latency and token counts, open **AI Gateway > Logs**. The **View all guardrail logs** link at the bottom of the dashboard opens the guardrail tab of the Logs page.',
     },
     {
       type: 'callout',
       variant: 'warning',
       title: 'Privacy note',
-      text: 'Request logs include the full prompt text. If prompts contain sensitive information, consider your organization\'s data handling policies before sharing analytics access broadly.',
+      text: 'Request logs include prompt and response text when request and response body logging is turned on in **AI Gateway > Settings > Guardrail settings**. If prompts contain sensitive information, consider your organization\'s data handling policies before turning it on.',
     },
     {
       type: 'heading',
@@ -133,13 +123,13 @@ export const analyticsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'API callers can attach metadata to requests (e.g., {"department": "engineering", "project": "chatbot"}). This metadata is stored in the spend log and visible in expanded request details. A "Cost by tag" API endpoint is available for programmatic tag-based analytics.',
+      text: 'Requests sent through the VerifyWise chat API can carry metadata (e.g., {"department": "engineering", "project": "chatbot"}). It is stored in the spend log and shown in the expanded row on the Logs page. Requests sent with a virtual key can\'t carry custom metadata yet. A cost-by-tag API endpoint is available for tag-based analytics.',
     },
     {
       type: 'callout',
       variant: 'tip',
       title: 'Compliance evidence',
-      text: 'Analytics data can be used as compliance evidence for EU AI Act Article 12 (record-keeping) and ISO 42001 Clause 9 (performance evaluation). Every request is logged with timestamps, model, cost and guardrail results.',
+      text: 'Gateway usage data can support your own record-keeping and performance evaluation work, such as for EU AI Act Article 12 and ISO 42001 Clause 9. Every request is logged with a timestamp, model and cost, and guardrail detections are logged separately.',
     },
     {
       type: 'article-links',

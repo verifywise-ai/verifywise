@@ -35,7 +35,7 @@ export const intakeFormsContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { bold: 'Build', text: 'Create a form in the drag-and-drop builder. Choose field types, set validation rules and map fields to entity properties.' },
-        { bold: 'Brand', text: 'Customize the look with your organization\'s colors, logo and typography.' },
+        { bold: 'Brand', text: 'Customize the look with your colors and typography.' },
         { bold: 'Publish', text: 'One click generates a public URL. Share it internally, embed it in a wiki, or send it via email.' },
         { bold: 'Collect', text: 'Submissions arrive with automatic risk scoring. If an LLM key is connected, the system also runs an LLM-based risk analysis on top.' },
         { bold: 'Review', text: 'Approve or reject each submission. Approvals create governed entities instantly. Rejections send the submitter a pre-filled resubmission link.' },
@@ -129,15 +129,7 @@ export const intakeFormsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Navigate to the **Intake forms** page from the sidebar and click **Create form**. You will choose:',
-    },
-    {
-      type: 'bullet-list',
-      items: [
-        { bold: 'Form name', text: 'Descriptive title shown to submitters at the top of the form' },
-        { bold: 'Description', text: 'Optional context about what the form is for' },
-        { bold: 'Entity type', text: 'Whether approved submissions create a **Use case**, an **AI app** or a **Model inventory** entry' },
-      ],
+      text: 'Open **Intake** in the sidebar and click **Create form**. Choose whether approved submissions create a **Use case**, an **AI app** or a **Model inventory** entry, then click **Continue**. In the builder, give the form a name and an optional description.',
     },
     {
       type: 'image',
@@ -165,14 +157,14 @@ export const intakeFormsContent: ArticleContent = {
         { text: 'Use case name (mapped to project title)' },
         { text: 'What does this AI system do? (mapped to description)' },
         { text: 'What business goal does this serve? (mapped to goal)' },
-        { text: 'AI risk classification (mapped to risk classification)' },
+        { text: 'Geography (mapped to geography)' },
         { text: 'Does this system make autonomous decisions?' },
-        { text: 'What type of personal data does this process?' },
+        { text: 'What type of personal data does this system process?' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'You can keep all of these, remove the ones you don\'t need, or add your own. Model inventory forms have their own set of defaults (model name, version, provider, intended use and risk level).',
+      text: 'You can keep all of these, remove the ones you don\'t need, or add your own. Model inventory forms have their own set of defaults (model name, description, model version, provider, model type and intended use).',
     },
     {
       type: 'heading',
@@ -202,15 +194,16 @@ export const intakeFormsContent: ArticleContent = {
         { key: 'example', label: 'Example use', width: '35%' },
       ],
       rows: [
-        { type: 'Text', description: 'Single-line text input', example: 'Project name, owner name' },
-        { type: 'Textarea', description: 'Multi-line text for longer responses', example: 'System description, business justification' },
+        { type: 'Short text', description: 'Single-line text input', example: 'Project name, owner name' },
+        { type: 'Long text', description: 'Multi-line text for longer responses', example: 'System description, business justification' },
         { type: 'Email', description: 'Email address with format validation', example: 'Technical contact email' },
         { type: 'URL', description: 'Web address with URL validation', example: 'Repository link, documentation URL' },
         { type: 'Number', description: 'Numeric value with min/max bounds', example: 'Number of affected users, budget' },
         { type: 'Date', description: 'Date picker', example: 'Target launch date, review date' },
-        { type: 'Select', description: 'Single-choice dropdown', example: 'Risk classification, deployment status' },
+        { type: 'Dropdown', description: 'Single-choice dropdown', example: 'Risk classification, deployment status' },
         { type: 'Multi-select', description: 'Multiple-choice list with checkboxes', example: 'Applicable regulations, data categories' },
         { type: 'Checkbox', description: 'True/false toggle', example: 'DPIA completed, Terms accepted' },
+        { type: 'Calculated', description: 'Read-only result of a formula', example: 'Annual cost from monthly cost' },
       ],
     },
     {
@@ -231,13 +224,12 @@ export const intakeFormsContent: ArticleContent = {
         { bold: 'Help text', text: 'Appears below the field label as secondary guidance' },
         { bold: 'Guidance text', text: 'Detailed instructions shown below the input field' },
         { bold: 'Required', text: 'Whether the field must be filled to submit' },
-        { bold: 'Default value', text: 'Pre-filled value when the form loads' },
         { bold: 'Entity field mapping', text: 'Which entity property this field populates on approval (e.g., project_title, description, risk_classification)' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'Text and textarea fields also support **min length**, **max length** and **regex pattern** validation. Number fields support **min** and **max** bounds. Select and multi-select fields have an **options editor** where you add label/value pairs.',
+      text: 'Text and long text fields also support **Min length** and **Max length**. Number fields support **Min value** and **Max value**. Dropdown and multi-select fields have an options editor where you add label/value pairs.',
     },
     {
       type: 'heading',
@@ -301,9 +293,9 @@ export const intakeFormsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { text: '`project_title`, use case name' },
-        { text: '`description`, system description' },
+        { text: '`description`, system description (set on the default question; not offered in the mapping list)' },
         { text: '`goal`, business justification' },
-        { text: '`owner`, responsible person' },
+        { text: '`geography`, where the system operates' },
         { text: '`start_date`, planned start date' },
         { text: '`ai_risk_classification`, risk tier' },
         { text: '`type_of_high_risk_role`, the use case\'s high-risk roles (Provider, Deployer or both). Map a select or multi-select question to it. Each selected option whose label or value is Provider or Deployer becomes a role; the review dialog lists any other selected option so you can correct the roles before approving.' },
@@ -311,7 +303,7 @@ export const intakeFormsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'For model inventory forms: `name`, `description`, `modelVersion`, `provider`, `owner`, `modelType`, `intendedUse` and `riskLevel`.',
+      text: 'For model inventory forms: `name`, `description`, `modelVersion`, `provider`, `modelType` and `intendedUse`.',
     },
     {
       type: 'paragraph',
@@ -355,11 +347,14 @@ export const intakeFormsContent: ArticleContent = {
       rows: [
         { setting: 'Format', description: 'Form width, either narrow (620px) or wide (820px)', default: 'Narrow' },
         { setting: 'Alignment', description: 'Horizontal position: left, center or right', default: 'Center' },
-        { setting: 'Color theme', description: 'Primary color used for the banner gradient, focused inputs and the submit button', default: '#13715B' },
-        { setting: 'Background color', description: 'Page background behind the form card', default: '#fafafa' },
-        { setting: 'Logo URL', description: 'Organization logo displayed on the form', default: 'None' },
-        { setting: 'Font family', description: 'Typography for all form text', default: 'Inter' },
+        { setting: 'Color theme', description: 'Primary color used for the banner gradient, focused inputs and the submit button', default: '#14715B' },
+        { setting: 'Background', description: 'Page background behind the form card', default: '#fafafa' },
+        { setting: 'Font', description: 'Typography for all form text', default: 'Inter' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'If your organization has a logo, the public form shows it in the banner.',
     },
     {
       type: 'paragraph',
@@ -481,17 +476,11 @@ export const intakeFormsContent: ArticleContent = {
       type: 'heading',
       id: 'contact-info-toggle',
       level: 3,
-      text: 'Collect contact information',
+      text: 'Contact information',
     },
     {
       type: 'paragraph',
-      text: 'Toggle **Collect contact information** to control whether submitters are asked for their name and email. When enabled, the public form shows a "Your contact information" section at the top with name (optional) and email (required). When disabled, submissions are anonymous.',
-    },
-    {
-      type: 'callout',
-      variant: 'tip',
-      title: 'When to go anonymous',
-      text: 'Disable contact collection when the form is used internally by teams who are already identified through other channels, or when you want to lower the barrier for reporting shadow AI usage.',
+      text: 'The public form always shows a "Your contact information" section at the top with name (optional) and email (required).',
     },
     {
       type: 'heading',
@@ -540,7 +529,7 @@ export const intakeFormsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The submitter fills out the required fields, optionally enters their contact information, solves a math CAPTCHA (something like "7 + 4 = ?") and clicks **Submit**. The CAPTCHA blocks automated spam but is simple enough that it won\'t slow anyone down.',
+      text: 'The submitter fills out the required fields, enters their email (and, optionally, their name), solves a math CAPTCHA (something like "7 + 4 = ?") and clicks **Submit**. The CAPTCHA blocks automated spam but is simple enough that it won\'t slow anyone down.',
     },
     {
       type: 'paragraph',
@@ -904,7 +893,7 @@ export const intakeFormsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When a form has reviewer assignment on, the review modal shows the review level and why the submission is at it, for example "Within 10 points of the threshold" or "Prohibited practice". A submission with no score yet shows "No score yet" instead of a number.',
+      text: 'When a form has reviewer assignment on, the review modal shows the review level and why the submission is at it, for example "Less than 10 points from the threshold" or "Prohibited practice". A submission with no score yet shows "No score yet" instead of a number.',
     },
     {
       type: 'bullet-list',
@@ -988,12 +977,6 @@ export const intakeFormsContent: ArticleContent = {
       ],
     },
     {
-      type: 'callout',
-      variant: 'warning',
-      title: 'Anonymous submissions',
-      text: 'When contact collection is off, there is no way to email the submitter. Approval and rejection notifications get skipped. Admin alerts still go out to configured recipients, showing "Anonymous" as the submitter.',
-    },
-    {
       type: 'heading',
       id: 'managing-forms',
       level: 2,
@@ -1001,7 +984,7 @@ export const intakeFormsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The intake forms list page shows all your forms with their status, entity type, submission count and creation date.',
+      text: 'The intake forms list shows all your forms with their entity type, status, number of fields, and creation and update dates.',
     },
     {
       type: 'heading',
@@ -1085,7 +1068,6 @@ export const intakeFormsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { text: 'Archive forms as soon as you stop accepting submissions. This prevents stale links from collecting data.' },
-        { text: 'Enable contact collection when you need to communicate decisions back to submitters. Disable it when anonymity is more important than follow-up.' },
         { text: 'The CAPTCHA and rate limiting run automatically. No configuration needed.' },
       ],
     },

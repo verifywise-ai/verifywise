@@ -48,11 +48,11 @@ export const riskScoringContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Data sovereignty', text: 'Penalized when data goes to external cloud APIs. High-risk library imports, calls to external providers and hardcoded secrets all count.' },
-        { bold: 'Transparency', text: 'Penalized when AI usage is poorly documented or hard to audit. Undocumented model references, missing licenses and low-confidence findings add up.' },
-        { bold: 'Security', text: 'Penalized by model file vulnerabilities, hardcoded credentials and security findings. Severity (Critical, High, Medium, Low) determines penalty weight.' },
+        { bold: 'Data sovereignty', text: 'Penalized when data goes to external cloud AI providers. Calls to cloud provider APIs, RAG components, and prompt injection, PII exposure and model theft findings count.' },
+        { bold: 'Transparency', text: 'Penalized when AI usage is hard to explain or audit. Model references, AI libraries, and jailbreak and overreliance findings add up.' },
+        { bold: 'Security', text: 'Penalized by hardcoded secrets, calls to AI provider APIs and LLM vulnerability findings such as prompt injection. Each finding\'s penalty depends on its type, confidence and risk level. Model file security findings are listed in the Security tab but don\'t change the score.' },
         { bold: 'Autonomy', text: 'Penalized when autonomous AI agents show up. Agent frameworks, MCP servers and tool-using agents increase this dimension\'s risk.' },
-        { bold: 'Supply chain', text: 'Penalized by external dependencies and 3rd-party AI components. Libraries with restrictive licenses, many external providers, and RAG components add to it.' },
+        { bold: 'Supply chain', text: 'Penalized by external dependencies and third-party AI components. Dependencies, libraries, API calls, and supply chain and training data poisoning findings add to it.' },
       ],
     },
     {
@@ -74,10 +74,10 @@ export const riskScoringContent: ArticleContent = {
       ],
       rows: [
         { grade: 'A', range: '90 to 100', label: 'Excellent: minimal governance risk' },
-        { grade: 'B', range: '75 to 89', label: 'Good: low governance risk' },
-        { grade: 'C', range: '60 to 74', label: 'Moderate: some areas need attention' },
-        { grade: 'D', range: '40 to 59', label: 'Poor: significant governance gaps' },
-        { grade: 'F', range: '0 to 39', label: 'Critical: immediate action needed' },
+        { grade: 'B', range: '80 to 89', label: 'Good: low governance risk' },
+        { grade: 'C', range: '70 to 79', label: 'Acceptable: some areas need attention' },
+        { grade: 'D', range: '60 to 69', label: 'Needs attention: significant governance gaps' },
+        { grade: 'F', range: '0 to 59', label: 'Critical: immediate action needed' },
       ],
     },
     {
@@ -93,7 +93,7 @@ export const riskScoringContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Vulnerability checks off', text: 'Vulnerability detection is off or hasn\'t been turned on yet, AI detection has no LLM key, or every vulnerability type is turned off. Turn it on in **AI Detection → Settings → Risk scoring**, then scan again.' },
+        { bold: 'Vulnerability checks off', text: 'Vulnerability detection is off or hasn\'t been turned on yet, AI detection has no LLM key, or every vulnerability type is turned off. Turn it on in **AI Detection → Scan settings → Risk scoring**, then scan again.' },
         { bold: 'Vulnerability checks didn\'t finish', text: 'The checks were on but the LLM analysis failed for some or all vulnerability types, for example because the key no longer works. Findings from the types that finished are still listed, but the scan wasn\'t fully checked.' },
         { bold: 'Changed files not checked for vulnerabilities', text: 'Incremental scans don\'t run the checks. Vulnerability findings for unchanged files carry over from the last full scan; changed files weren\'t checked. Run a full scan for a complete score. When vulnerability detection is off, an incremental scan is marked **vulnerability checks off** instead.' },
       ],
@@ -125,7 +125,7 @@ export const riskScoringContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When enabled in **AI Detection → Settings → Risk scoring**, the scoring engine sends anonymized finding summaries to your configured LLM. The LLM returns:',
+      text: 'When enabled in **AI Detection → Scan settings → Risk scoring**, the scoring engine sends a summary of the findings (the repository name, counts by type and the top findings with their names and providers) to your configured LLM. The LLM returns:',
     },
     {
       type: 'bullet-list',
@@ -147,7 +147,7 @@ export const riskScoringContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'LLM analysis needs an LLM key configured in **Settings → API keys**. It uses your organization\'s own API key; no scan data is stored by the LLM provider.',
+      text: 'LLM analysis needs an LLM key configured in **Settings → API keys**. It uses your organization\'s own API key, so the provider\'s data terms for that key apply.',
     },
     {
       type: 'heading',
@@ -168,7 +168,7 @@ export const riskScoringContent: ArticleContent = {
       items: [
         { bold: 'Risk name', text: 'Short title for the risk' },
         { bold: 'Risk dimension', text: 'Which AGRS dimension it relates to' },
-        { bold: 'Risk level', text: 'Likelihood and severity' },
+        { bold: 'Risk level', text: 'A risk level worked out from the suggested likelihood and severity' },
         { bold: 'Description', text: 'What the risk is and what it could affect' },
         { bold: 'Risk categories', text: 'Tags like Cybersecurity risk, Compliance risk, etc.' },
       ],
@@ -233,7 +233,7 @@ export const riskScoringContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Go to **AI Detection → Settings → Risk scoring** to adjust dimension weights. Use the sliders to shift weight between dimensions (they must total 100%). Click **Save**, then recalculate existing scores to apply the new weights.',
+      text: 'Go to **AI Detection → Scan settings → Risk scoring** to adjust dimension weights. Use the sliders to shift weight between dimensions (they must total 100%). Click **Save**, then recalculate existing scores to apply the new weights.',
     },
     {
       type: 'callout',

@@ -10,7 +10,7 @@ export const approvalWorkflowsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Approval workflows let you require sign-off before certain changes take effect. You define who needs to approve, whether all approvers or just one must agree and set an optional deadline. When someone submits a request, the designated approvers are notified and can approve or reject it.',
+      text: 'Approval workflows let you require sign-off before certain changes take effect. You define the steps, who approves each one and whether all approvers or just one must agree, and you can give a step a deadline in hours with someone to alert when it is overdue. When someone submits a request, the approvers of each step are notified in turn and can approve or reject it.',
     },
     {
       type: 'heading',
@@ -21,14 +21,12 @@ export const approvalWorkflowsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Go to **Approval workflows** from the sidebar.' },
+        { text: 'Go to **Workflows** > **Approval workflows** in the sidebar.' },
+        { text: 'Click **Add new workflow**.' },
+        { text: 'Enter a **Workflow title** and choose the **Entity** the workflow applies to, such as Use case, File / Evidence or Policy. For the Use case entity you can also set **Auto-approve up to risk level**.' },
+        { text: 'For each step, enter a **Step name**, pick the **Approvers** and set **Conditions** to **All** (every approver must approve) or **Any** (one approval is enough). Optionally set **SLA (hours)**, an **Escalation user** and a **Description**. When the SLA passes, the escalation user is told the step is overdue. Requests do not expire.' },
+        { text: 'Click **Add step** to add another step.' },
         { text: 'Click **Create workflow**.' },
-        { text: 'Give it a name and description.' },
-        { text: 'Select the entity type this workflow applies to (e.g., use cases, policies, models).' },
-        { text: 'Add one or more approvers from your organization.' },
-        { text: 'Choose whether **all approvers** must approve or just **any one** of them.' },
-        { text: 'Optionally set an expiration period for pending requests.' },
-        { text: 'Click **Save**.' },
       ],
     },
     {
@@ -43,7 +41,7 @@ export const approvalWorkflowsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When a workflow is active for an entity type, users can submit approval requests from that entity\'s page. The request includes details about what\'s being submitted and why. All designated approvers receive a notification.',
+      text: 'Use cases, files and policies can be sent for approval from their own pages when a workflow exists for them. The request includes details about what\'s being submitted. The approvers of the first step receive a notification.',
     },
     {
       type: 'paragraph',
@@ -99,7 +97,8 @@ export const approvalWorkflowsContent: ArticleContent = {
         { key: 'roles', label: 'Required role', width: '50%' },
       ],
       rows: [
-        { action: 'View workflows and requests', roles: 'Any authenticated user' },
+        { action: 'View the Approval workflows page and all requests', roles: 'Admin' },
+        { action: 'View your own requests and the requests waiting for you', roles: 'Any authenticated user' },
         { action: 'Create or edit workflows', roles: 'Admin' },
         { action: 'Submit approval requests', roles: 'Admin or Editor' },
         { action: 'Withdraw a pending request', roles: 'The person who submitted it' },

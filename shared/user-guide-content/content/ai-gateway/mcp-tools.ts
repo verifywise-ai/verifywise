@@ -10,7 +10,7 @@ export const mcpToolsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Tool Catalog shows every MCP tool discovered across your registered servers. It\'s where you see what your agents can do, assign risk levels and decide which tools need human approval before execution.',
+      text: 'The MCP tools page shows every MCP tool discovered across your registered servers. It\'s where you see what your agents can do, assign risk levels and decide which tools need human approval before execution.',
     },
     {
       type: 'paragraph',
@@ -31,9 +31,8 @@ export const mcpToolsContent: ArticleContent = {
       items: [
         { bold: 'Tool name', text: 'The name exposed by the MCP server (e.g., `search`, `run_query`, `get_weather`).' },
         { bold: 'Risk level badge', text: 'Color-coded: green for low, amber for medium, red for high.' },
-        { bold: 'Approval required chip', text: 'Shows "Approval required" in orange when the tool needs human sign-off before execution.' },
         { bold: 'Description', text: 'The tool\'s description as reported by the server.' },
-        { bold: 'Approval toggle', text: 'Quick toggle on the right side to enable or disable approval requirements.' },
+        { bold: 'Approval', text: 'A toggle that shows whether the tool needs human sign-off before it runs. Click it to turn approval on or off.' },
       ],
     },
     {
@@ -65,7 +64,7 @@ export const mcpToolsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Every tool has a risk level that you assign. It doesn\'t affect routing directly, but it drives governance decisions and shows up in the audit trail.',
+      text: 'Every tool has a risk level that you assign. It\'s a label for your own review: it doesn\'t change how calls are handled and isn\'t recorded in Activity. Use it to decide which tools should require approval.',
     },
     {
       type: 'table',
@@ -92,7 +91,7 @@ export const mcpToolsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When you enable "Requires approval" on a tool, every invocation of that tool goes through a human review step:',
+      text: 'When you enable "Requires approval" on a tool, each call to it through the gateway needs a person\'s approval first. An approval covers that exact call: the same arguments can be retried once approved, but different arguments need a new approval. Keys in monitor only mode skip this step and log the call as "Would need approval". The steps are:',
     },
     {
       type: 'ordered-list',
@@ -168,13 +167,13 @@ export const mcpToolsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'If no tools have been discovered yet, you\'ll see tips explaining how to get started:',
+      text: 'If no tools have been discovered yet, the page says so and shows two tips:',
     },
     {
       type: 'bullet-list',
       items: [
-        { text: 'Register an MCP server. Tools are discovered when you save it. If none appear, use **Discover tools** on the MCP Servers page.' },
-        { text: 'Once tools appear, assign risk levels and enable approval for sensitive operations.' },
+        { bold: 'Manage tool risk levels', text: 'Each discovered tool can be assigned a risk level (low, medium, high), and high-risk tools can require approval before execution.' },
+        { bold: 'Approval workflows', text: 'Require approval on sensitive tools so a person reviews them before the agent runs them.' },
       ],
     },
     {

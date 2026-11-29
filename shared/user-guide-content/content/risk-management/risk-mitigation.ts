@@ -59,12 +59,12 @@ export const riskMitigationContent: ArticleContent = {
       items: [
         {
           icon: 'Circle',
-          title: 'Not started',
+          title: 'Not Started',
           description: 'Mitigation has been identified but work has not begun.',
         },
         {
           icon: 'Clock',
-          title: 'In progress',
+          title: 'In Progress',
           description: 'Mitigation activities are currently underway.',
         },
         {
@@ -74,7 +74,7 @@ export const riskMitigationContent: ArticleContent = {
         },
         {
           icon: 'Pause',
-          title: 'On hold',
+          title: 'On Hold',
           description: 'Mitigation work has been temporarily paused.',
         },
         {
@@ -152,14 +152,14 @@ export const riskMitigationContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'After implementing mitigation controls, reassess the risk using:',
+      text: 'After implementing mitigation controls, reassess the risk. In the Mitigation tab, under **Calculate residual risk level**, pick:',
     },
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Likelihood after mitigation', text: 'Re-evaluate probability with controls in place' },
-        { bold: 'Risk severity', text: 'Assess the impact level after mitigation (Negligible, Minor, Moderate, Major, or Critical)' },
-        { bold: 'Final risk level', text: 'Document the residual risk' },
+        { bold: 'Likelihood', text: 'How probable the risk is with your controls in place' },
+        { bold: 'Risk severity', text: 'The impact level after mitigation (Negligible, Minor, Moderate, Major or Catastrophic)' },
+        { bold: 'Risk level', text: 'VerifyWise calculates the residual risk level from the two. You don\'t enter it by hand' },
       ],
     },
     {
@@ -181,8 +181,7 @@ export const riskMitigationContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { text: 'Upload mitigation evidence documents directly to the risk record' },
-        { text: 'Link to related evidence in the Evidence Hub' },
+        { text: 'Upload the evidence under **Evidence** in the sidebar and pick the risk in its **Mapped risks** field' },
         { text: 'Reference implementation artifacts and test results' },
       ],
     },
@@ -250,7 +249,7 @@ export const riskMitigationContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Bulk actions', text: 'Bulk actions on the risk list do not change a risk\'s approval.' },
-        { bold: 'Risk import', text: 'The Approval Status column takes the four values above. A row without an approver gets Not required. A row with an approver gets Pending, unless an Admin imports it with Approved or Rejected. Approvers named in an import are not notified.' },
+        { bold: 'Risk import', text: 'The Approval Status column takes the four values above. A row without an approver gets Not required. A row with an approver gets Pending, unless an Admin imports it with Approved or Rejected. Approvers named in an import are notified once each, with one notice listing the risks they were named on. You are not notified about risks where you named yourself.' },
         { bold: 'AI advisor', text: 'The advisor follows the same rules. It tells you when you cannot make the approval decision you asked for.' },
       ],
     },
