@@ -365,6 +365,8 @@ class TestUnsafeServerUrlOnToolCall:
         monkeypatch.setattr(proxy_router, "scan_tool_input", noop)
         monkeypatch.setattr(proxy_router, "check_anomaly", noop)
         monkeypatch.setattr(proxy_router, "log_tool_call", audit)
+        # The stored result copy is masked against the DB rules; no DB here.
+        monkeypatch.setattr(proxy_router, "scan_result_blob", AsyncMock(side_effect=lambda org_id, blob, **_kw: blob))
         monkeypatch.setattr(proxy_router, "forward_tool_call", forward)
         monkeypatch.setattr(proxy_router.CircuitBreaker, "is_open", is_open)
         monkeypatch.setattr(proxy_router.CircuitBreaker, "record_failure", record_failure)

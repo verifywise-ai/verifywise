@@ -12,7 +12,14 @@ from typing import Optional
 from sqlalchemy import text
 
 from database.db import get_db
-from services.guardrail_service import scan_text_async, ScanResult, REDOS_SCAN_CAP
+from services.guardrail_service import (
+    REDOS_SCAN_CAP,
+    ScanResult,
+    detect_text,
+    mask_text,
+    run_on_scan_thread,
+    scan_text_async,
+)
 from utils.mcp_tool_content import extract_scannable_content
 from utils.redis import get_redis, log_fail_open
 
@@ -77,20 +84,75 @@ async def scan_tool_input(
     its arguments narrowed by the file-write field map.
     """
     scannable = extract_scannable_content(tool_name, arguments) if field_aware else arguments
-    text_parts: list[str] = []
-    for value in scannable.values():
-        if isinstance(value, str):
-            text_parts.append(value)
-        elif isinstance(value, (dict, list)):
-            text_parts.append(json.dumps(value))
-    input_text = "\n".join(text_parts)
+    input_text = _flatten_arguments(scannable)
 
     if not input_text.strip():
         return ScanResult()
 
     start_time = time.time()
 
-    # Fetch active MCP guardrail rules scoped to this tool (or all tools)
+    mcp_rules, guardrail_settings = await _load_input_rules(org_id, tool_name, agent_key_id)
+    transformed_rules = _text_scan_rules(mcp_rules)
+
+    # Run existing scan_text for PII + content filter rules
+    result = await scan_text_async(
+        text=input_text,
+        guardrail_rules=transformed_rules,
+        settings=guardrail_settings,
+    )
+
+    # Check for prompt injection patterns
+    injection_rule = _injection_rule(mcp_rules)
+    if injection_rule:
+        matched_patterns = _check_prompt_injection(input_text)
+        if matched_patterns:
+            injection_action = injection_rule.get("action", "block")
+            from services.guardrail_service import Detection
+
+            for pattern_name in matched_patterns:
+                result.detections.append(
+                    Detection(
+                        guardrail_id=injection_rule.get("id"),
+                        guardrail_type="prompt_injection",
+                        entity_type=pattern_name,
+                        action=injection_action,
+                        matched_text=pattern_name,
+                        start=0,
+                        end=0,
+                        score=1.0,
+                    )
+                )
+
+            # Keep an earlier block's reason: the reason describes the first
+            # blocking detection, which is the rule blocking_rule() records.
+            if injection_action == "block" and not result.blocked:
+                result.blocked = True
+                result.block_reason = (
+                    f"prompt_injection: {matched_patterns[0]} detected"
+                )
+
+    result.rule_names = {r["id"]: r["name"] for r in mcp_rules}
+    result.execution_time_ms = int((time.time() - start_time) * 1000)
+    return result
+
+
+def _flatten_arguments(arguments: dict) -> str:
+    """The text a scan reads: top-level strings as they are, nested objects and
+    lists as JSON, one per line. Other top-level values are not scanned."""
+    text_parts: list[str] = []
+    for value in arguments.values():
+        if isinstance(value, str):
+            text_parts.append(value)
+        elif isinstance(value, (dict, list)):
+            text_parts.append(json.dumps(value))
+    return "\n".join(text_parts)
+
+
+async def _load_input_rules(
+    org_id: int, tool_name: str, agent_key_id: Optional[int]
+) -> tuple[list[dict], dict]:
+    """The org's active MCP guardrail rules for this tool and agent key, and
+    its guardrail settings."""
     async with get_db() as db:
         rules_result = await db.execute(
             text("""
@@ -127,9 +189,12 @@ async def scan_tool_input(
         )
         settings_row = settings_result.mappings().fetchone()
         guardrail_settings = dict(settings_row) if settings_row else {}
+    return mcp_rules, guardrail_settings
 
-    # Transform MCP rule format to match scan_text expectations
-    # rule_type -> guardrail_type
+
+def _text_scan_rules(mcp_rules: list[dict]) -> list[dict]:
+    """The PII and content filter rules in the shape scan_text expects
+    (rule_type -> guardrail_type)."""
     transformed_rules: list[dict] = []
     for rule in mcp_rules:
         rule_type = rule.get("rule_type", "")
@@ -143,53 +208,89 @@ async def scan_tool_input(
                 "action": rule.get("action", "block"),
                 "is_active": True,
             })
+    return transformed_rules
 
-    # Run existing scan_text for PII + content filter rules
-    result = await scan_text_async(
-        text=input_text,
-        guardrail_rules=transformed_rules,
-        settings=guardrail_settings,
+
+def _injection_rule(mcp_rules: list[dict]) -> Optional[dict]:
+    """The prompt injection rule that decides a match. The strictest one wins:
+    a block rule (for example one scoped to this agent) over an earlier mask rule."""
+    injection_rules = [r for r in mcp_rules if r.get("rule_type") == "prompt_injection"]
+    if not injection_rules:
+        return None
+    return next(
+        (r for r in injection_rules if r.get("action", "block") == "block"),
+        injection_rules[0],
     )
 
-    # Check for prompt injection patterns
-    injection_rules = [r for r in mcp_rules if r.get("rule_type") == "prompt_injection"]
-    if injection_rules:
-        matched_patterns = _check_prompt_injection(input_text)
-        if matched_patterns:
-            # The strictest matching rule decides: a block rule (for example
-            # one scoped to this agent) wins over an earlier mask rule.
-            injection_rule = next(
-                (r for r in injection_rules if r.get("action", "block") == "block"),
-                injection_rules[0],
-            )
-            injection_action = injection_rule.get("action", "block")
-            from services.guardrail_service import Detection
 
-            for pattern_name in matched_patterns:
-                result.detections.append(
-                    Detection(
-                        guardrail_id=injection_rule.get("id"),
-                        guardrail_type="prompt_injection",
-                        entity_type=pattern_name,
-                        action=injection_action,
-                        matched_text=pattern_name,
-                        start=0,
-                        end=0,
-                        score=1.0,
-                    )
-                )
+def _mask_leaves(value, rules: list[dict], settings: dict, mask_injection: bool):
+    """value with every string inside it masked, at any depth. Object keys and
+    non-string values are kept as they are."""
+    if isinstance(value, str):
+        masked = mask_text(value, rules, settings) if rules else value
+        if mask_injection:
+            replacement = settings.get("content_filter_replacement") or "[REDACTED]"
+            for _name, pattern in INJECTION_PATTERNS:
+                masked = pattern.sub(replacement, masked)
+        return masked
+    if isinstance(value, dict):
+        return {k: _mask_leaves(v, rules, settings, mask_injection) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_mask_leaves(v, rules, settings, mask_injection) for v in value]
+    return value
 
-            # Keep an earlier block's reason: the reason describes the first
-            # blocking detection, which is the rule blocking_rule() records.
-            if injection_action == "block" and not result.blocked:
-                result.blocked = True
-                result.block_reason = (
-                    f"prompt_injection: {matched_patterns[0]} detected"
-                )
 
-    result.rule_names = {r["id"]: r["name"] for r in mcp_rules}
-    result.execution_time_ms = int((time.time() - start_time) * 1000)
-    return result
+def _mask_arguments_sync(
+    arguments: dict, rules: list[dict], settings: dict, injection_rule: Optional[dict]
+) -> tuple[dict, Optional[int]]:
+    """Mask the arguments, then scan the result as scan_tool_input would. The
+    masking is complete only when that scan finds no mask-action match left
+    (one spanning two values, inside an object key or a number, or found only
+    with the context of another value). Returns the masked arguments and the
+    id of a rule whose match is left (None when the masking is complete)."""
+    masked = _mask_leaves(arguments, rules, settings, injection_rule is not None)
+    flat = _flatten_arguments(masked)
+    leftover = next((d for d in detect_text(flat, rules, settings) if d.action == "mask"), None)
+    if leftover is not None:
+        return masked, leftover.guardrail_id
+    if injection_rule is not None and _check_prompt_injection(flat):
+        return masked, injection_rule["id"]
+    return masked, None
+
+
+async def mask_tool_arguments(
+    org_id: int,
+    tool_name: str,
+    arguments: dict,
+    *,
+    agent_key_id: Optional[int],
+) -> tuple[dict, Optional[int]]:
+    """The tool call arguments with every mask-rule match replaced, for a call
+    that is forwarded (the MCP proxy), and the id of a mask rule whose match is
+    still in them (None when the masking is complete).
+
+    scan_tool_input scans all arguments as one text, so its masked_text cannot
+    be mapped back onto the JSON. Instead each string value, at any depth, is
+    masked on its own with the same rules, and the masked arguments are scanned
+    again as a whole. When a mask-action match is still found there, the
+    masking is incomplete and the caller must not forward the call; that
+    rule's id is returned so the caller can record it.
+
+    Block-action matches are left in place: whether the call is blocked is
+    decided by scan_tool_input's result, not here."""
+    mcp_rules, guardrail_settings = await _load_input_rules(org_id, tool_name, agent_key_id)
+    injection_rule = _injection_rule(mcp_rules)
+    if injection_rule and injection_rule.get("action", "block") != "mask":
+        injection_rule = None
+    # Masking runs Presidio and the regexes, so it goes on the scan thread
+    # like every other scan.
+    return await run_on_scan_thread(
+        _mask_arguments_sync,
+        arguments,
+        _text_scan_rules(mcp_rules),
+        guardrail_settings,
+        injection_rule,
+    )
 
 
 def blocking_rule(

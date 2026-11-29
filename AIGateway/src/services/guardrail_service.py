@@ -152,8 +152,10 @@ def _scan_pii(
             continue
 
         for r in results:
-            entity_action = entities_config.get(r["entity_type"], "mask")
-            # Use rule-level action as default, entity-level overrides
+            # An entity's own action ("block" or "mask") overrides the rule's;
+            # an entity the config does not list (every entity, when the rule
+            # has no entities config) takes the rule's action.
+            entity_action = entities_config.get(r["entity_type"])
             action = entity_action if entity_action in ("block", "mask") else rule.get("action", "block")
 
             detections.append(
@@ -282,6 +284,36 @@ def _nothing_to_scan(text: str, guardrail_rules: list[dict]) -> bool:
     return not text or not guardrail_rules
 
 
+def detect_text(
+    text: str,
+    guardrail_rules: list[dict],
+    settings: dict,
+) -> list[Detection]:
+    """Every PII and content filter detection in text, block and mask alike."""
+    if _nothing_to_scan(text, guardrail_rules):
+        return []
+    detections: list[Detection] = []
+    pii_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "pii"]
+    if pii_rules:
+        detections.extend(_scan_pii(text, pii_rules, settings))
+    cf_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "content_filter"]
+    if cf_rules:
+        detections.extend(_scan_content_filter(text, cf_rules, settings))
+    return detections
+
+
+def mask_text(
+    text: str,
+    guardrail_rules: list[dict],
+    settings: dict,
+) -> str:
+    """text with every mask-action match replaced, as scan_text masks it.
+
+    Unlike scan_text, a block-action match does not stop the masking: the
+    caller decides separately whether the input is blocked."""
+    return _apply_mask(text, detect_text(text, guardrail_rules, settings), settings)
+
+
 def scan_text(
     text: str,
     guardrail_rules: list[dict],
@@ -303,17 +335,7 @@ def scan_text(
     if _nothing_to_scan(text, guardrail_rules):
         return ScanResult()
 
-    all_detections: list[Detection] = []
-
-    # Run PII scan
-    pii_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "pii"]
-    if pii_rules:
-        all_detections.extend(_scan_pii(text, pii_rules, settings))
-
-    # Run content filter
-    cf_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "content_filter"]
-    if cf_rules:
-        all_detections.extend(_scan_content_filter(text, cf_rules, settings))
+    all_detections = detect_text(text, guardrail_rules, settings)
 
     # Check for BLOCK detections
     block_detections = [d for d in all_detections if d.action == "block"]
@@ -390,13 +412,18 @@ async def scan_text_async(
     if _nothing_to_scan(text, guardrail_rules):
         # Answer at once instead of queueing behind other scans.
         return ScanResult()
+    return await run_on_scan_thread(scan_text, text=text, guardrail_rules=guardrail_rules, settings=settings)
+
+
+async def run_on_scan_thread(func, /, *args, **kwargs):
+    """Run a synchronous scan function on the dedicated scan thread and await it."""
     loop = asyncio.get_running_loop()
     # run_in_executor does not carry contextvars; copy them so log lines from
     # the scan thread keep the request id.
     ctx = contextvars.copy_context()
     return await loop.run_in_executor(
         get_scan_executor(),
-        functools.partial(ctx.run, scan_text, text=text, guardrail_rules=guardrail_rules, settings=settings),
+        functools.partial(ctx.run, func, *args, **kwargs),
     )
 
 

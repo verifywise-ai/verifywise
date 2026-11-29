@@ -322,6 +322,8 @@ def proxy_fakes(monkeypatch):
     monkeypatch.setattr(proxy, "enforce_mcp_rate_limits", rate)
     monkeypatch.setattr(proxy, "scan_tool_input", scan)
     monkeypatch.setattr(proxy, "log_tool_call", log)
+    # The stored result copy is masked against the DB rules; no DB here.
+    monkeypatch.setattr(proxy, "scan_result_blob", AsyncMock(side_effect=lambda org_id, blob, **_kw: blob))
     monkeypatch.setattr(proxy, "forward_tool_call", forward)
     monkeypatch.setattr(proxy, "get_all_tools", get_all_tools)
     monkeypatch.setattr(proxy, "CircuitBreaker", breaker)

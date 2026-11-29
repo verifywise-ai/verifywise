@@ -287,7 +287,9 @@ query (`scan_tool_input`, `check_require_approval`, `scan_result_blob`) matches
 **Provenance.** `ai_gateway_mcp_audit_logs.matched_rule_id` / `matched_rule_name` (`a0009`)
 record the rule behind a block or approval. `blocking_rule()` picks the first blocking detection
 (on the hook, a mask hit counts, since the hook escalates it to a deny), and `block_reason`
-describes that same detection.
+describes that same detection. On the proxy, a call blocked because its arguments could not be
+fully masked records the mask rule whose match was left (see *Mask rules* under the proxy
+protocol).
 
 **Per-agent activity.** `GET /internal/mcp/audit/agent/{agent_key_id}?days=30` (1 to 365,
 reachable as `/ai-gateway/mcp/audit/agent/{id}`) returns `summary`, `by_tool` and the 50 most
@@ -492,6 +494,23 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
   with the secret-free reason from `describe_discovery_error`; they count against the breaker.
   The audit row records the same reason and the error type, never `str(e)` of an httpx error
   (it carries the request URL, which may hold a credential).
+- **Mask rules:** the proxy forwards the call, so a mask match is applied, not escalated to a
+  deny as on the hook. `mask_tool_arguments` (`mcp_guardrail_service.py`) masks every string
+  value of the arguments at any depth on its own (`guardrail_service.mask_text`, same rules,
+  replacement formats from the org's guardrail settings; a `mask` prompt-injection rule replaces
+  the matched phrase), on the scan thread, then scans the masked arguments again as
+  `scan_tool_input` does. A mask match still found there (in an object key or a number, across
+  two values, or found only with another value's context) is a block: `-32003` with
+  `INCOMPLETE_MASK_REASON`, the audit row naming that rule. The call is forwarded with the masked
+  arguments, for a monitor key too (masking stops nothing; an incomplete mask is recorded as
+  `would_block` and the masked arguments are forwarded). The audit row stores the masked
+  arguments, also when the call is blocked. A masking error is -32603 with nothing forwarded and
+  `arguments` stored as null. Block-action matches are left to `scan_tool_input`'s result.
+  `scan_text`'s `masked_text` is not used here: it masks the arguments flattened to one text,
+  which cannot be mapped back onto the JSON.
+- **Stored result:** the result text the audit summary keeps is masked with `scan_result_blob`
+  (first `RESULT_SUMMARY_MASK_CHARS` = 2000 characters, then cut to 500), as the hook stores
+  results. The agent gets the upstream result unchanged.
 - **Tool-reported failures:** a result with `isError: true` is audited as `error` with
   `is_error = true` (a monitor-only key keeps its would_* status and sets `is_error`). The
   upstream is healthy, so the breaker still records a success.

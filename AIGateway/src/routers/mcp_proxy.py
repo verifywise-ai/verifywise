@@ -41,6 +41,8 @@ from services.mcp_monitor import (
 )
 from services.mcp_guardrail_service import (
     blocking_rule,
+    mask_tool_arguments,
+    scan_result_blob,
     scan_tool_input,
     check_anomaly,
     CircuitBreaker,
@@ -68,6 +70,14 @@ from utils.notifications import notify_approval_pending
 logger = logging.getLogger("uvicorn")
 
 router = APIRouter()
+
+# Characters of a tool result masked for the audit summary, which keeps 500.
+# Masking more than is kept avoids cutting a value in half before it is masked.
+RESULT_SUMMARY_MASK_CHARS = 2000
+
+# Block reason when a mask rule matched but the masked arguments still hold a
+# match (see mask_tool_arguments): the call is not forwarded.
+INCOMPLETE_MASK_REASON = "mask rule matched and the arguments could not be fully masked"
 
 # JSON-RPC result _meta key carrying what a monitor-only key would have hit.
 MONITORED_META_KEY = "verifywise.ai/monitored"
@@ -208,6 +218,9 @@ async def mcp_jsonrpc(request: Request):
         # these would_* entries; they have no received / decided events.
         monitor = is_monitor(agent_key)
         outcomes: list[dict] = []
+        # What the audit row stores: the masked arguments once a mask rule has
+        # applied, so a masked value is never written in the clear.
+        audit_arguments = arguments
 
         async def _audit(
             status: str,
@@ -221,7 +234,7 @@ async def mcp_jsonrpc(request: Request):
                 agent_key_id=agent_key["id"],
                 server_id=tool.get("server_id") if tool else None,
                 tool_name=tool_name,
-                arguments=arguments,
+                arguments=audit_arguments,
                 result_status=status,
                 result_summary=summary[:500] if summary else None,
                 is_error=is_error,
@@ -290,9 +303,36 @@ async def mcp_jsonrpc(request: Request):
             scan_result = await scan_tool_input(
                 org_id, tool_name, arguments, agent_key_id=agent_key["id"]
             )
-            if scan_result and scan_result.blocked:
-                reason = scan_result.block_reason or "policy violation"
-                matched_rule_id, matched_rule_name = blocking_rule(scan_result)
+            # A mask rule matched: the call is forwarded with the matches
+            # replaced, never with the original values. For a monitor key too:
+            # masking does not stop the call, so there is nothing to only record.
+            forward_arguments = arguments
+            unmasked_rule_id = None
+            if scan_result and any(d.action == "mask" for d in scan_result.detections):
+                try:
+                    forward_arguments, unmasked_rule_id = await mask_tool_arguments(
+                        org_id, tool_name, arguments, agent_key_id=agent_key["id"]
+                    )
+                except Exception:
+                    # Without masked arguments there is nothing safe to forward
+                    # or to store, in either mode.
+                    logger.error(
+                        "MCP argument masking failed: tool=%s org=%s", tool_name, org_id, exc_info=True
+                    )
+                    audit_arguments = None
+                    await _audit("error", "Guardrail masking failed", True)
+                    return JSONResponse(content=_jsonrpc_error(msg_id, -32603, "Internal error"), status_code=200)
+                audit_arguments = forward_arguments
+
+            if (scan_result and scan_result.blocked) or unmasked_rule_id is not None:
+                if scan_result and scan_result.blocked:
+                    reason = scan_result.block_reason or "policy violation"
+                    matched_rule_id, matched_rule_name = blocking_rule(scan_result)
+                else:
+                    # Fail closed: the mask rule whose match is left acts as a block.
+                    reason = INCOMPLETE_MASK_REASON
+                    matched_rule_id = unmasked_rule_id
+                    matched_rule_name = scan_result.rule_names.get(unmasked_rule_id)
                 if monitor:
                     outcomes.append(outcome(
                         WOULD_BLOCK,
@@ -346,7 +386,7 @@ async def mcp_jsonrpc(request: Request):
                     auth_type=tool.get("auth_type", "none"),
                     auth_config=tool.get("auth_config") or {},
                     tool_name=tool_name,
-                    arguments=arguments,
+                    arguments=forward_arguments,
                     session_id=backend_session,
                     # Without a client session nobody reuses a backend
                     # session, so forward_tool_call closes it instead.
@@ -382,6 +422,13 @@ async def mcp_jsonrpc(request: Request):
             content = result.get("content")
             if isinstance(content, list) and content and isinstance(content[0], dict):
                 content_text = str(content[0].get("text", ""))
+            if content_text:
+                # The agent gets the result as the upstream sent it; the copy
+                # stored in the audit row is masked, as the native hook stores
+                # tool results.
+                content_text = await scan_result_blob(
+                    org_id, content_text[:RESULT_SUMMARY_MASK_CHARS], agent_key_id=agent_key["id"]
+                )
             # The tool ran but reported a failure (MCP's isError). The upstream
             # is healthy, so the breaker counted a success above, but Activity
             # must not show the call as successful.

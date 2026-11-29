@@ -87,7 +87,7 @@ export const mcpGuardrailsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Block', text: 'Rejects the entire tool call. The agent receives a JSON-RPC error with code `-32003` and a message explaining the guardrail violation. The call is logged as "blocked" in the audit trail.' },
-        { bold: 'Mask', text: 'Replaces the matched content with placeholders before forwarding the call to the server. The tool still executes, but with sanitized input.' },
+        { bold: 'Mask', text: 'On calls through the MCP proxy, replaces the matched content with placeholders before forwarding the call to the server, in every text value of the arguments, including nested ones. The tool still executes, but with sanitized input. If a match cannot be replaced, for example because it is in an object key, the call is blocked instead. On native tool calls such as Bash or file writes, a mask match blocks the call, because the gateway cannot rewrite a command the agent runs itself.' },
       ],
     },
     {
@@ -180,7 +180,7 @@ export const mcpGuardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Define which PII entity types to detect and how to handle each one. If no config is provided, the default detection settings are used.',
+      text: 'Define which PII entity types to detect and how to handle each one. If no config is provided, every supported entity type is detected and the rule\'s action (Block or Mask) applies to each match.',
     },
     {
       type: 'heading',
