@@ -89,6 +89,11 @@ const ApiKeys = ({ showLlmKeys = true }: ApiKeysProps) => {
   }, []);
 
   const fetchTokens = useCallback(async () => {
+    // The list needs apiKeys.admin on the server; don't call it without.
+    if (isDisabled) {
+      setTokens([]);
+      return;
+    }
     setIsLoading(true);
     try {
       const response = await getApiTokens({ routeUrl: "/tokens" });
@@ -103,7 +108,7 @@ const ApiKeys = ({ showLlmKeys = true }: ApiKeysProps) => {
     } finally {
       setIsLoading(false);
     }
-  }, [showAlert]);
+  }, [showAlert, isDisabled]);
 
   useEffect(() => {
     fetchTokens();

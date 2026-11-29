@@ -20,12 +20,15 @@ import {
   uploadAITrustCentreLogo,
   deleteAITrustCentreLogo,
 } from "../../../../application/repository/aiTrustCentre.repository";
+import { useCan } from "../../../../application/hooks/useCan";
 import { extractUserToken } from "../../../../application/tools/extractToken";
 import { getAuthToken } from "../../../../application/redux/auth/getAuthToken";
 import { useLogoFetch } from "../../../../application/hooks/useLogoFetch";
 import { brand, text, background, palette as vwPalette, radiusPx } from "../../../themes/palette";
 
 const AITrustCenterSettings: React.FC = () => {
+  // Every write under /aiTrustCentre needs organization.admin on the server.
+  const canEdit = useCan("organization.admin");
   const styles = useStyles();
   const { fetchLogoAsBlobUrl } = useLogoFetch();
   const {
@@ -377,278 +380,282 @@ const AITrustCenterSettings: React.FC = () => {
 
   return (
     <Box sx={styles.root}>
-      {/* Appearance Card */}
-      <Box sx={styles.card}>
-        <Typography sx={styles.sectionTitle}>Appearance</Typography>
-        <Box
-          sx={{
-            display: "grid",
-            gridTemplateColumns: "220px 1fr",
-            rowGap: "25px",
-            columnGap: "250px",
-            alignItems: "center",
-            mt: 2,
-          }}
-        >
-          {/* Company Logo Row */}
-          <Box>
-            <Typography sx={{ fontSize: 13, fontWeight: 500 }}>Company logo</Typography>
-            <Typography sx={{ fontSize: 12, color: vwPalette.text.accent, whiteSpace: "nowrap" }}>
-              This logo will be shown in the AI Trust Center page
-            </Typography>
-          </Box>
-          <Stack>
-            <Box gap={1} sx={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Box
-                sx={{
-                  "width": 120,
-                  "height": 60,
-                  "display": "flex",
-                  "alignItems": "center",
-                  "justifyContent": "center",
-                  "borderRadius": radiusPx.sm,
-                  "border": `2px dashed ${vwPalette.border.light}`,
-                  "backgroundColor": vwPalette.background.alt,
-                  "position": "relative",
-                  "overflow": "hidden",
-                  "&:hover": {
-                    borderColor: vwPalette.border.dark,
-                    backgroundColor: `${background.surface}`,
-                  },
-                }}
-              >
-                {logoUploading || logoLoading ? (
-                  <CircularProgress size={24} />
-                ) : selectedLogoPreview ? (
-                  <Box
-                    component="img"
-                    src={selectedLogoPreview}
-                    alt="Selected Logo Preview"
-                    onError={handleLogoError}
-                    onLoad={handleLogoLoad}
-                    sx={{
-                      maxWidth: "100%",
-                      maxHeight: "100%",
-                      objectFit: "contain",
-                      borderRadius: 1,
-                      display: logoLoadError ? "none" : "block",
-                    }}
-                  />
-                ) : formData?.info?.logo_url && !logoLoadError ? (
-                  <Box
-                    component="img"
-                    src={formData.info.logo_url}
-                    alt="Company Logo"
-                    onError={handleLogoError}
-                    onLoad={handleLogoLoad}
-                    sx={{
-                      maxWidth: "100%",
-                      maxHeight: "100%",
-                      objectFit: "contain",
-                      borderRadius: 1,
-                    }}
-                  />
-                ) : (
-                  <Box
-                    sx={{
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: 1,
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        width: 24,
-                        height: 24,
-                        borderRadius: "50%",
-                        backgroundColor: vwPalette.border.light,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <Typography
-                        sx={{ fontSize: 12, color: vwPalette.text.tertiary, fontWeight: 600 }}
-                      >
-                        L
-                      </Typography>
-                    </Box>
-                    <Typography
-                      sx={{ fontSize: 10, color: vwPalette.text.accent, textAlign: "center" }}
-                    >
-                      {logoLoadError ? "Failed to load logo" : "Logo"}
-                    </Typography>
-                  </Box>
-                )}
-              </Box>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-                <MUIButton
-                  variant="outlined"
-                  component="label"
-                  sx={styles.replaceButton}
-                  disabled={logoUploading || logoLoading}
-                >
-                  {logoUploading ? (
-                    <>
-                      <CircularProgress size={16} sx={{ mr: 1 }} />
-                      Uploading...
-                    </>
-                  ) : logoLoading ? (
-                    <>
-                      <CircularProgress size={16} sx={{ mr: 1 }} />
-                      Loading...
-                    </>
-                  ) : (
-                    "Replace"
-                  )}
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/jpg,image/gif,image/svg+xml"
-                    hidden
-                    ref={fileInputRef}
-                    onChange={handleLogoChange}
-                  />
-                </MUIButton>
-                <MUIButton
-                  variant="outlined"
-                  sx={styles.removeButton}
-                  onClick={handleRemoveLogo}
-                  disabled={
-                    logoRemoving ||
-                    logoUploading ||
-                    logoLoading ||
-                    (!selectedLogoPreview && !formData?.info?.logo_url)
-                  }
-                >
-                  {logoRemoving ? (
-                    <>
-                      <CircularProgress size={16} sx={{ mr: 1 }} />
-                      Removing...
-                    </>
-                  ) : (
-                    "Remove"
-                  )}
-                </MUIButton>
-              </Box>
-            </Box>
-            <Stack direction="row" sx={{ display: "flex", alignItems: "center", gap: 2, mt: 1 }}>
-              <Typography
-                sx={{
-                  fontSize: 11,
-                  color: vwPalette.text.tertiary,
-                  textAlign: "left",
-                  lineHeight: 1.4,
-                }}
-              >
-                Recommended: 240×120px • Max size: 5MB • Formats: PNG, JPG, GIF, SVG
-              </Typography>
-            </Stack>
-          </Stack>
-
-          {/* Header Color Row */}
-          <Box>
-            <Typography sx={{ fontSize: 13, fontWeight: 500 }}>Header color</Typography>
-            <Typography sx={{ fontSize: 12, color: vwPalette.text.accent, whiteSpace: "nowrap" }}>
-              Select or customize your top header color
-            </Typography>
-          </Box>
+      <Box component="fieldset" disabled={!canEdit} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+        {/* Appearance Card */}
+        <Box sx={styles.card}>
+          <Typography sx={styles.sectionTitle}>Appearance</Typography>
           <Box
             sx={{
-              display: "flex",
+              display: "grid",
+              gridTemplateColumns: "220px 1fr",
+              rowGap: "25px",
+              columnGap: "250px",
               alignItems: "center",
-              gap: 10,
-              position: "relative",
+              mt: 2,
             }}
           >
-            <Typography sx={styles.customColorLabel}>Custom color:</Typography>
-            <input
-              type="text"
-              value={formData?.info?.header_color}
-              onChange={(e) => handleFieldChange("info", "header_color", e.target.value)}
-              style={styles.customColorInput}
-            />
-            {/* Color picker input positioned to the right and down */}
-            <input
-              type="color"
-              value={formData?.info?.header_color || `${text.black}`}
-              onChange={(e) => handleFieldChange("info", "header_color", e.target.value)}
-              style={{
-                position: "absolute",
-                top: "40px",
-                left: "200px",
-                opacity: 0,
-                width: "1px",
-                height: "1px",
-                border: "none",
-                padding: 0,
-                margin: 0,
-                overflow: "hidden",
-                clip: "rect(0, 0, 0, 0)",
-                whiteSpace: "nowrap",
-              }}
-              id="color-picker"
-            />
-            {/* Clickable color circle that triggers color picker */}
+            {/* Company Logo Row */}
+            <Box>
+              <Typography sx={{ fontSize: 13, fontWeight: 500 }}>Company logo</Typography>
+              <Typography sx={{ fontSize: 12, color: vwPalette.text.accent, whiteSpace: "nowrap" }}>
+                This logo will be shown in the AI Trust Center page
+              </Typography>
+            </Box>
+            <Stack>
+              <Box gap={1} sx={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <Box
+                  sx={{
+                    "width": 120,
+                    "height": 60,
+                    "display": "flex",
+                    "alignItems": "center",
+                    "justifyContent": "center",
+                    "borderRadius": radiusPx.sm,
+                    "border": `2px dashed ${vwPalette.border.light}`,
+                    "backgroundColor": vwPalette.background.alt,
+                    "position": "relative",
+                    "overflow": "hidden",
+                    "&:hover": {
+                      borderColor: vwPalette.border.dark,
+                      backgroundColor: `${background.surface}`,
+                    },
+                  }}
+                >
+                  {logoUploading || logoLoading ? (
+                    <CircularProgress size={24} />
+                  ) : selectedLogoPreview ? (
+                    <Box
+                      component="img"
+                      src={selectedLogoPreview}
+                      alt="Selected Logo Preview"
+                      onError={handleLogoError}
+                      onLoad={handleLogoLoad}
+                      sx={{
+                        maxWidth: "100%",
+                        maxHeight: "100%",
+                        objectFit: "contain",
+                        borderRadius: 1,
+                        display: logoLoadError ? "none" : "block",
+                      }}
+                    />
+                  ) : formData?.info?.logo_url && !logoLoadError ? (
+                    <Box
+                      component="img"
+                      src={formData.info.logo_url}
+                      alt="Company Logo"
+                      onError={handleLogoError}
+                      onLoad={handleLogoLoad}
+                      sx={{
+                        maxWidth: "100%",
+                        maxHeight: "100%",
+                        objectFit: "contain",
+                        borderRadius: 1,
+                      }}
+                    />
+                  ) : (
+                    <Box
+                      sx={{
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: 1,
+                      }}
+                    >
+                      <Box
+                        sx={{
+                          width: 24,
+                          height: 24,
+                          borderRadius: "50%",
+                          backgroundColor: vwPalette.border.light,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Typography
+                          sx={{ fontSize: 12, color: vwPalette.text.tertiary, fontWeight: 600 }}
+                        >
+                          L
+                        </Typography>
+                      </Box>
+                      <Typography
+                        sx={{ fontSize: 10, color: vwPalette.text.accent, textAlign: "center" }}
+                      >
+                        {logoLoadError ? "Failed to load logo" : "Logo"}
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+                  <MUIButton
+                    variant="outlined"
+                    component="label"
+                    sx={styles.replaceButton}
+                    disabled={logoUploading || logoLoading}
+                  >
+                    {logoUploading ? (
+                      <>
+                        <CircularProgress size={16} sx={{ mr: 1 }} />
+                        Uploading...
+                      </>
+                    ) : logoLoading ? (
+                      <>
+                        <CircularProgress size={16} sx={{ mr: 1 }} />
+                        Loading...
+                      </>
+                    ) : (
+                      "Replace"
+                    )}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/jpg,image/gif,image/svg+xml"
+                      hidden
+                      ref={fileInputRef}
+                      onChange={handleLogoChange}
+                    />
+                  </MUIButton>
+                  <MUIButton
+                    variant="outlined"
+                    sx={styles.removeButton}
+                    onClick={handleRemoveLogo}
+                    disabled={
+                      logoRemoving ||
+                      logoUploading ||
+                      logoLoading ||
+                      (!selectedLogoPreview && !formData?.info?.logo_url)
+                    }
+                  >
+                    {logoRemoving ? (
+                      <>
+                        <CircularProgress size={16} sx={{ mr: 1 }} />
+                        Removing...
+                      </>
+                    ) : (
+                      "Remove"
+                    )}
+                  </MUIButton>
+                </Box>
+              </Box>
+              <Stack direction="row" sx={{ display: "flex", alignItems: "center", gap: 2, mt: 1 }}>
+                <Typography
+                  sx={{
+                    fontSize: 11,
+                    color: vwPalette.text.tertiary,
+                    textAlign: "left",
+                    lineHeight: 1.4,
+                  }}
+                >
+                  Recommended: 240×120px • Max size: 5MB • Formats: PNG, JPG, GIF, SVG
+                </Typography>
+              </Stack>
+            </Stack>
+
+            {/* Header Color Row */}
+            <Box>
+              <Typography sx={{ fontSize: 13, fontWeight: 500 }}>Header color</Typography>
+              <Typography sx={{ fontSize: 12, color: vwPalette.text.accent, whiteSpace: "nowrap" }}>
+                Select or customize your top header color
+              </Typography>
+            </Box>
             <Box
               sx={{
-                ...styles.customColorCircle(formData?.info?.header_color),
-                "cursor": "pointer",
-                "&:hover": {
-                  transform: "scale(1.05)",
-                  transition: "transform 0.2s ease",
-                },
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                position: "relative",
               }}
-              onClick={() => document.getElementById("color-picker")?.click()}
+            >
+              <Typography sx={styles.customColorLabel}>Custom color:</Typography>
+              <input
+                type="text"
+                value={formData?.info?.header_color}
+                onChange={(e) => handleFieldChange("info", "header_color", e.target.value)}
+                style={styles.customColorInput}
+              />
+              {/* Color picker input positioned to the right and down */}
+              <input
+                type="color"
+                value={formData?.info?.header_color || `${text.black}`}
+                onChange={(e) => handleFieldChange("info", "header_color", e.target.value)}
+                style={{
+                  position: "absolute",
+                  top: "40px",
+                  left: "200px",
+                  opacity: 0,
+                  width: "1px",
+                  height: "1px",
+                  border: "none",
+                  padding: 0,
+                  margin: 0,
+                  overflow: "hidden",
+                  clip: "rect(0, 0, 0, 0)",
+                  whiteSpace: "nowrap",
+                }}
+                id="color-picker"
+              />
+              {/* Clickable color circle that triggers color picker */}
+              <Box
+                sx={{
+                  ...styles.customColorCircle(formData?.info?.header_color),
+                  "cursor": "pointer",
+                  "&:hover": {
+                    transform: "scale(1.05)",
+                    transition: "transform 0.2s ease",
+                  },
+                }}
+                onClick={() => document.getElementById("color-picker")?.click()}
+              />
+            </Box>
+
+            {/* Trust Center Title Row */}
+            <Box>
+              <Typography sx={{ fontSize: 13, fontWeight: 500 }}>Trust center title</Typography>
+              <Typography sx={{ fontSize: 12, color: vwPalette.text.accent, whiteSpace: "nowrap" }}>
+                This title will be shown in the AI Trust Center page
+              </Typography>
+            </Box>
+            <Field
+              placeholder="Company's AI Trust Center"
+              value={formData?.info?.title}
+              onChange={(e) => handleFieldChange("info", "title", e.target.value)}
+              width={340}
             />
           </Box>
+        </Box>
 
-          {/* Trust Center Title Row */}
-          <Box>
-            <Typography sx={{ fontSize: 13, fontWeight: 500 }}>Trust center title</Typography>
-            <Typography sx={{ fontSize: 12, color: vwPalette.text.accent, whiteSpace: "nowrap" }}>
-              This title will be shown in the AI Trust Center page
-            </Typography>
+        {/* Visibility Card */}
+        <Box sx={styles.card}>
+          <Box sx={{ mb: 3 }}>
+            <Typography sx={styles.sectionTitle}>Visibility</Typography>
           </Box>
-          <Field
-            placeholder="Company's AI Trust Center"
-            value={formData?.info?.title}
-            onChange={(e) => handleFieldChange("info", "title", e.target.value)}
-            width={340}
+          <ButtonToggle
+            options={[
+              { label: "Published", value: "published" },
+              { label: "Unpublished", value: "unpublished" },
+            ]}
+            value={formData?.info?.visible ? "published" : "unpublished"}
+            onChange={(value) => handleFieldChange("info", "visible", value === "published")}
           />
         </Box>
       </Box>
 
-      {/* Visibility Card */}
-      <Box sx={styles.card}>
-        <Box sx={{ mb: 3 }}>
-          <Typography sx={styles.sectionTitle}>Visibility</Typography>
-        </Box>
-        <ButtonToggle
-          options={[
-            { label: "Published", value: "published" },
-            { label: "Unpublished", value: "unpublished" },
-          ]}
-          value={formData?.info?.visible ? "published" : "unpublished"}
-          onChange={(value) => handleFieldChange("info", "visible", value === "published")}
-        />
-      </Box>
-
       {/* Save Button Row */}
-      <Stack>
-        <CustomizableButton
-          sx={{
-            ...styles.saveButton,
-            backgroundColor: hasUnsavedChanges ? `${brand.primary}` : vwPalette.border.dark,
-            border: `1px solid ${hasUnsavedChanges ? vwPalette.brand.primary : vwPalette.border.dark}`,
-          }}
-          icon={<SaveIcon size={16} />}
-          variant="contained"
-          onClick={handleSave}
-          isDisabled={!hasUnsavedChanges}
-          text="Save"
-        />
-      </Stack>
+      {canEdit && (
+        <Stack>
+          <CustomizableButton
+            sx={{
+              ...styles.saveButton,
+              backgroundColor: hasUnsavedChanges ? `${brand.primary}` : vwPalette.border.dark,
+              border: `1px solid ${hasUnsavedChanges ? vwPalette.brand.primary : vwPalette.border.dark}`,
+            }}
+            icon={<SaveIcon size={16} />}
+            variant="contained"
+            onClick={handleSave}
+            isDisabled={!hasUnsavedChanges}
+            text="Save"
+          />
+        </Stack>
+      )}
 
       {alert && (
         <Alert

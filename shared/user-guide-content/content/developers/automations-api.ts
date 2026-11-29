@@ -48,7 +48,7 @@ export const automationsApiContent: ArticleContent = {
     { type: 'paragraph', text: 'When a matching event happens, VerifyWise queues the automation\'s actions and runs them in the background. Each run is recorded, so the history and stats endpoints show what fired, whether it succeeded and how long it took. Because runs are queued rather than immediate, an action may complete a moment after the triggering event.' },
 
     { type: 'heading', id: 'access', level: 2, text: 'Access' },
-    { type: 'paragraph', text: 'Every automations endpoint requires a valid token and is scoped to your organization. The endpoints do not check the token\'s role, so a token from any role can create, change and delete automations. You only see and manage your own organization\'s automations.' },
+    { type: 'paragraph', text: 'Every automations endpoint requires a valid token and is scoped to your organization. Any role can read automations. Creating, changing and deleting them needs the automations permission, which Admins and Editors have; other roles get 403. You only see and manage your own organization\'s automations.' },
 
     { type: 'article-links', title: 'Related articles', items: [
       { collectionId: 'developers', articleId: 'platform-rest-api', title: 'Platform REST API', description: 'Auth, base URL, response shape and limits.' },

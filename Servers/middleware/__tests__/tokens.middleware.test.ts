@@ -1,6 +1,10 @@
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import { Request, Response } from "express";
-import { validateTokenCreation, validateTokenDeletion } from "../tokens.middleware";
+import {
+  validateTokenCreation,
+  validateTokenDeletion,
+  validateTokenListing,
+} from "../tokens.middleware";
 
 jest.mock("../../utils/tokens.utils", () => ({
   getNumberOfApiTokensQuery: jest.fn(),
@@ -52,6 +56,34 @@ describe("tokens.middleware", () => {
   beforeEach(() => {
     next = jest.fn();
     jest.clearAllMocks();
+  });
+
+  describe("validateTokenListing", () => {
+    it.each(["Editor", "Reviewer", "Auditor"])("returns 403 for %s", async (role) => {
+      const req = createMockReq(role, 1) as Request;
+      const res = createMockRes();
+
+      await validateTokenListing(req, res as Response, next);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Forbidden",
+        data: "Only Admin and super admin users can view API tokens.",
+      });
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("allows an Admin", async () => {
+      const req = createMockReq("Admin", 1) as Request;
+      await validateTokenListing(req, createMockRes() as Response, next);
+      expect(next).toHaveBeenCalled();
+    });
+
+    it("allows a super admin with no organization role", async () => {
+      const req = createMockReq("SuperAdmin", undefined, true) as Request;
+      await validateTokenListing(req, createMockRes() as Response, next);
+      expect(next).toHaveBeenCalled();
+    });
   });
 
   describe("validateTokenCreation", () => {

@@ -32,6 +32,7 @@ import {
   useColumnVisibility,
   ColumnConfig,
 } from "../../../../application/hooks/useColumnVisibility";
+import { useCan } from "../../../../application/hooks/useCan";
 import { background, palette as vwPalette } from "../../../themes/palette";
 
 interface FormData {
@@ -60,11 +61,14 @@ const SubprocessorTableRow: React.FC<{
     direction: "asc" | "desc" | null;
   };
   visibleColumnIds?: Set<SubprocessorColumn>;
-}> = ({ subprocessor, onDelete, onEdit, sortConfig, visibleColumnIds }) => {
+  /** No organization.admin: no edit and no row menu. */
+  readOnly?: boolean;
+}> = ({ subprocessor, onDelete, onEdit, sortConfig, visibleColumnIds, readOnly = false }) => {
   const theme = useTheme();
   const styles = useStyles(theme);
 
   const handleRowClick = () => {
+    if (readOnly) return;
     onEdit(subprocessor.id);
   };
 
@@ -144,15 +148,17 @@ const SubprocessorTableRow: React.FC<{
           }}
         >
           <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-            <IconButtonComponent
-              id={subprocessor.id}
-              onDelete={() => onDelete(subprocessor.id)}
-              onEdit={() => onEdit(subprocessor.id)}
-              onMouseEvent={() => {}}
-              type=""
-              warningTitle={WARNING_MESSAGES.deleteTitle}
-              warningMessage={WARNING_MESSAGES.deleteMessage}
-            />
+            {!readOnly && (
+              <IconButtonComponent
+                id={subprocessor.id}
+                onDelete={() => onDelete(subprocessor.id)}
+                onEdit={() => onEdit(subprocessor.id)}
+                onMouseEvent={() => {}}
+                type=""
+                warningTitle={WARNING_MESSAGES.deleteTitle}
+                warningMessage={WARNING_MESSAGES.deleteMessage}
+              />
+            )}
           </Box>
         </TableCell>
       )}
@@ -177,6 +183,8 @@ const ModalField: React.FC<{
 );
 
 const AITrustCenterSubprocessors: React.FC = () => {
+  // Every write under /aiTrustCentre needs organization.admin on the server.
+  const canEdit = useCan("organization.admin");
   const [searchParams, setSearchParams] = useSearchParams();
   const hasProcessedUrlParam = useRef(false);
   const {
@@ -244,6 +252,7 @@ const AITrustCenterSubprocessors: React.FC = () => {
   useEffect(() => {
     const subprocessorId = searchParams.get("subprocessorId");
     if (
+      canEdit &&
       subprocessorId &&
       !hasProcessedUrlParam.current &&
       subprocessors &&
@@ -254,7 +263,7 @@ const AITrustCenterSubprocessors: React.FC = () => {
       handleEdit(parseInt(subprocessorId, 10));
       setSearchParams({}, { replace: true });
     }
-  }, [searchParams, subprocessors, setSearchParams]);
+  }, [canEdit, searchParams, subprocessors, setSearchParams]);
 
   // Handle field change and auto-save
   const handleFieldChange = (section: string, field: string, value: boolean | string) => {
@@ -499,6 +508,7 @@ const AITrustCenterSubprocessors: React.FC = () => {
                 <Typography
                   sx={{ ...styles.toggleLabel, cursor: "pointer" }}
                   onClick={() =>
+                    canEdit &&
                     handleFieldChange(
                       "info",
                       "subprocessor_visible",
@@ -513,16 +523,19 @@ const AITrustCenterSubprocessors: React.FC = () => {
                   onChange={(_, checked) =>
                     handleFieldChange("info", "subprocessor_visible", checked)
                   }
+                  disabled={!canEdit}
                 />
               </Box>
-              <CustomizableButton
-                sx={styles.addButton}
-                variant="contained"
-                onClick={handleOpenAddModal}
-                isDisabled={!formData?.info?.subprocessor_visible}
-                text="Add new subprocessor"
-                icon={<AddCircleOutlineIcon size={16} />}
-              />
+              {canEdit && (
+                <CustomizableButton
+                  sx={styles.addButton}
+                  variant="contained"
+                  onClick={handleOpenAddModal}
+                  isDisabled={!formData?.info?.subprocessor_visible}
+                  text="Add new subprocessor"
+                  icon={<AddCircleOutlineIcon size={16} />}
+                />
+              )}
             </Box>
           </Box>
         </Box>
@@ -559,6 +572,7 @@ const AITrustCenterSubprocessors: React.FC = () => {
                   subprocessor={subprocessor}
                   onDelete={handleDelete}
                   onEdit={handleEdit}
+                  readOnly={!canEdit}
                   sortConfig={sortConfig}
                   visibleColumnIds={visibleColumns}
                 />

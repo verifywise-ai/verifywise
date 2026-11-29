@@ -15,7 +15,7 @@ export const mrmMetricIngestionContent: ArticleContent = {
           text: "A model in the model inventory with an **external key**. The key identifies the model in the URL and is set on the model record.",
         },
         {
-          text: "An **ingestion token**, created under Model risk management → Settings → Metrics feed & tokens. The token is shown once at creation and only a hash is stored — keep it in your secrets manager. Tokens created in the app apply to every model in your organization. To limit a token to one model, create it through the API with POST /api/mrm/ingestion-tokens and a model_inventory_id. Tokens can be rotated or revoked at any time, and a rotated token keeps its scope. Rotation revokes the old token immediately — there is no overlap window, so switch every consumer to the new token as part of the same change.",
+          text: "An **ingestion token**, created by an Admin under Model risk management → Settings → Metrics feed & tokens. The token is shown once at creation and only a hash is stored — keep it in your secrets manager. Tokens created in the app apply to every model in your organization. To limit a token to one model, create it through the API with POST /api/mrm/ingestion-tokens and a model_inventory_id. Tokens can be rotated or revoked at any time, and a rotated token keeps its scope. Rotation revokes the old token immediately — there is no overlap window, so switch every consumer to the new token as part of the same change.",
         },
       ],
     },
