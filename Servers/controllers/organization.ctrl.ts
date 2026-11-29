@@ -28,6 +28,11 @@
  */
 
 import { Request, Response } from "express";
+import {
+  activityActorFromRequest,
+  recordSuperAdminActivity,
+  userLabel,
+} from "../services/superAdminActivity.service";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { sequelize } from "../database/db";
 import { OrganizationModel } from "../domain.layer/models/organization/organization.model";
@@ -320,6 +325,27 @@ export async function createOrganization(req: Request, res: Response): Promise<a
           organizationId: organization_id,
         },
         res,
+      );
+
+      // The route is super admin only (routes/organization.route.ts).
+      await recordSuperAdminActivity(
+        activityActorFromRequest(req),
+        {
+          action: "organization.create_with_user",
+          target: { type: "organization", id: organization_id, label: createdOrganization.name },
+          organization: { id: organization_id, name: createdOrganization.name },
+          details: {
+            mode: "direct",
+            user: userLabel({
+              name: body.userName,
+              surname: body.userSurname,
+              email: body.userEmail,
+            }),
+            role: "Admin",
+            existing_account: false,
+          },
+        },
+        transaction,
       );
 
       await transaction.commit();

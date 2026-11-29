@@ -169,6 +169,29 @@ CREATE TABLE organizations (
 
 ---
 
+### Super admin activity
+
+**Table:** `super_admin_activity` (deployment-wide, no `organization_id`). Migration `20261129023533`. Written by `recordSuperAdminActivity` (`Servers/services/superAdminActivity.service.ts`), read by `GET /api/v1/super-admin/activity` (super admins only).
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | BIGSERIAL PK | |
+| `created_at` | TIMESTAMPTZ NOT NULL | default `now()` |
+| `actor_user_id` | INTEGER NULL | who acted; no FK, so the row outlives the account |
+| `actor_email`, `actor_name` | VARCHAR(255) NULL | snapshot copied from `users` at insert |
+| `action` | VARCHAR(64) NOT NULL | e.g. `user.update`; free text, validated in code (`SUPER_ADMIN_ACTIONS`), so a new action needs no migration |
+| `target_type` | VARCHAR(32) NOT NULL | `organization`, `user` or `monitoring` |
+| `target_id` | INTEGER NULL | no FK |
+| `target_label` | VARCHAR(512) NULL | snapshot, e.g. `Jane Doe <jane@acme.com>` |
+| `target_organization_id` | INTEGER NULL | organization the action touched; informational, not tenancy; no FK |
+| `target_organization_name` | VARCHAR(255) NULL | snapshot (looked up at insert when the caller passes only the id) |
+| `details` | JSONB NOT NULL | default `{}`; what changed (role before/after, fields changed, users removed). Keys that look like secrets are dropped before insert |
+| `channel` | VARCHAR(16) NOT NULL | CHECK in (`console`, `mcp`, `api_token`) |
+
+Indexes: `(created_at DESC, id DESC)`, `(action, created_at DESC, id DESC)`, `(actor_user_id, created_at DESC, id DESC)`. Kept indefinitely (see [Data retention](../domains/data-retention.md)).
+
+---
+
 ### Roles
 
 **Table:** `roles` (verifywise schema, shared)

@@ -94,7 +94,8 @@ describe("superAdmin.ctrl inviteUserToOrg", () => {
       req,
       res,
       { to: "new@x.com", name: "New", surname: "User", roleId: 3 },
-      { organizationId: 12 },
+      // The invitation is recorded in the super admin activity log.
+      { organizationId: 12, activity: { userId: undefined, channel: "console" } },
     );
   });
 

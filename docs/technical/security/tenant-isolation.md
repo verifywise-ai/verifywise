@@ -2,7 +2,7 @@
 
 > **Scope:** VerifyWise Node/TypeScript backend (`Servers/`), plus the frontend isolation tests in `Clients/` (§6.4).  
 > **Policy owner:** Technical Lead / Security reviewer  
-> **Last updated:** 2026-10-31
+> **Last updated:** 2026-11-29
 
 ## 1. Purpose
 
@@ -41,6 +41,7 @@ These tables are intentionally global and must **not** be added to the tenant-is
 | `frameworks`              | Global framework catalog; tenant linkage is `projects_frameworks`.                                                                                                                                            |
 | `*_struct_*`              | Framework structure tables (shared reference data).                                                                                                                                                           |
 | `subscription_*`, `tiers` | Billing metadata.                                                                                                                                                                                             |
+| `super_admin_activity`    | Deployment-wide log of super admin actions (who did what, to whom, from the console, MCP or an API token). It has no `organization_id` column, so the schema-drift gate does not see it; it is listed in `sharedTables` anyway for the record. `target_organization_id` names the organization an action touched, for display and filtering only: no organization reads these rows, and the only reader is `GET /api/v1/super-admin/activity`, behind `superAdminOnly`. Rows keep name snapshots so they outlive deleted users and organizations. |
 | `vrdb_*`                  | The vendor risk database: public records copied from official lists or answered by the databases it reads through, and the state of each key it asked them by (`vrdb_sources`, `vrdb_records`, `vrdb_sync_runs`, `vrdb_lookups`: a CPE vendor token or a CIK, which name a company, never an organization). No tenant data; written only by the sync job and the run-time lookup, and shared by every organization on purpose: an answer one run stored serves the next run of any organization. |
 
 If you add a new shared table, document it in the `sharedTables` allow-list in `Servers/scripts/auditTenantIsolationCoverage.ts` with a justification comment.

@@ -348,6 +348,8 @@ describe("authenticateJWT middleware", () => {
       expect(req.userId).toBe(1);
       expect(req.role).toBe("Admin");
       expect(req.organizationId).toBe(10);
+      // A session JWT is the console (super admin activity channel).
+      expect(req.authMethod).toBe("session");
       expect(next).toHaveBeenCalled();
     });
 
@@ -402,6 +404,7 @@ describe("authenticateJWT middleware", () => {
       expect(hashArg).not.toBe("api-token-value");
       expect(typeof hashArg).toBe("string");
       expect((hashArg as string).length).toBe(64); // sha256 hex
+      expect(req.authMethod).toBe("api_token");
       expect(next).toHaveBeenCalled();
     });
 

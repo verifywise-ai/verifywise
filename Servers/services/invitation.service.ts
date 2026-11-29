@@ -16,6 +16,12 @@ import { inviteeRefusalQuery } from "../utils/organizationMember.utils";
 import { INVITATION_LIFETIME_MS } from "../utils/jwt.utils";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 import logger from "../utils/logger/fileLogger";
+import {
+  activityRoleName,
+  recordSuperAdminActivity,
+  userLabel,
+  type ActivityActor,
+} from "./superAdminActivity.service";
 
 export type InviteRefusalCode =
   /** No such role, or not one this organization can use. */
@@ -55,6 +61,8 @@ export interface InviteUserInput {
   inviterRole: string | null;
   /** Language for the invitation email. */
   lang?: string;
+  /** Set by a super admin caller: the invitation is recorded in the activity log. */
+  activity?: ActivityActor;
 }
 
 export type InviteUserResult =
@@ -71,6 +79,17 @@ export type InviteUserResult =
 export async function inviteUserToOrganization(input: InviteUserInput): Promise<InviteUserResult> {
   const { organizationId, email, name, surname, roleId, invitedBy, inviterRole, lang } = input;
   const trusted = inviterRole === null;
+  // Recorded once the invitation row is saved, whether or not the email went out.
+  let invitationSaved = false;
+  const recordInvite = async (emailSent: boolean) => {
+    if (!input.activity) return;
+    await recordSuperAdminActivity(input.activity, {
+      action: "user.invite",
+      target: { type: "user", label: userLabel({ name, surname, email }) },
+      organization: { id: organizationId },
+      details: { role: await activityRoleName(roleId), email_sent: emailSent },
+    });
+  };
 
   // Log strings are kept as the controller wrote them, so existing log
   // queries and assertions still match after the move.
@@ -123,6 +142,7 @@ export async function inviteUserToOrganization(input: InviteUserInput): Promise<
     if (!saved) {
       throw new InviteRefusalError("conflict");
     }
+    invitationSaved = true;
 
     const { link, info } = await sendInviteEmail({
       email,
@@ -146,6 +166,7 @@ export async function inviteUserToOrganization(input: InviteUserInput): Promise<
         userId: invitedBy,
         organizationId,
       });
+      await recordInvite(false);
       return { emailSent: false, link, error };
     }
 
@@ -157,6 +178,7 @@ export async function inviteUserToOrganization(input: InviteUserInput): Promise<
       userId: invitedBy,
       organizationId,
     });
+    await recordInvite(true);
     return { emailSent: true, link };
   } catch (error) {
     // A refusal is an expected outcome the caller reports; only genuine
@@ -174,6 +196,7 @@ export async function inviteUserToOrganization(input: InviteUserInput): Promise<
       userId: invitedBy,
       organizationId,
     });
+    if (invitationSaved) await recordInvite(false);
     throw error;
   }
 }
