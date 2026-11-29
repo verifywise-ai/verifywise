@@ -1,5 +1,7 @@
 # Post-Market Monitoring Domain
 
+> **Last Updated:** 2026-11-28
+
 ## Overview
 
 Post-Market Monitoring (PMM) is a systematic compliance feature that enables organizations to conduct periodic reviews of AI use cases to ensure continued compliance with EU AI Act requirements (Articles 9, 72). PMM automates recurring questionnaires, tracks responses, generates audit-ready PDF reports, and implements escalation workflows.
@@ -21,7 +23,7 @@ Post-Market Monitoring (PMM) is a systematic compliance feature that enables org
 post_market_monitoring_configs
 ├── id (PK)
 ├── project_id (FK, UNIQUE)
-├── is_active (BOOLEAN)
+├── is_active (BOOLEAN, column default FALSE; a create sets TRUE unless the body says otherwise)
 ├── frequency_value (INTEGER, default: 30)
 ├── frequency_unit (days/weeks/months)
 ├── start_date (DATE, optional)
@@ -45,7 +47,7 @@ post_market_monitoring_questions
 ├── options (JSONB, for multi_select)
 ├── suggestion_text (shown when "No")
 ├── is_required (BOOLEAN)
-├── is_system_default (BOOLEAN)
+├── is_system_default (BOOLEAN; TRUE only for the seeded defaults, which cannot be deleted)
 ├── allows_flag_for_concern (BOOLEAN)
 ├── display_order (INTEGER)
 ├── eu_ai_act_article (e.g., "Article 9")
@@ -62,6 +64,7 @@ post_market_monitoring_cycles
 ├── status (pending/in_progress/completed/escalated)
 ├── started_at
 ├── due_at
+├── initial_notification_sent_at
 ├── reminder_sent_at
 ├── escalation_sent_at
 ├── completed_at
@@ -117,6 +120,8 @@ post_market_monitoring_reports
 
 ## Default Questions
 
+Creating a configuration (`POST /pmm/config`, the Monitoring tab's toggle) seeds 7 default questions with `is_system_default = true`: they can be edited but not deleted. The flag is set only by the seeding path (`addPMMQuestionQuery(..., isSystemDefault = true)`), never from a request body. Migration `20261128204220-pmm-mark-seeded-default-questions` marked the defaults of configurations created before this (matched on exact text).
+
 PMM is seeded with 7 default questions:
 
 1. **Risk Review** (yes_no, required)
@@ -168,7 +173,7 @@ Alternative path:
 | From | To | Trigger |
 |------|-----|---------|
 | (new) | Pending | Cycle created |
-| Pending | In Progress | First response saved |
+| Pending | In Progress | First answers saved (`POST /cycles/:id/responses`, `POST /cycles/:id/flag`, advisor `agent_submit_pmm_responses`) via `markCycleInProgressQuery`, which only moves a `pending` cycle |
 | In Progress | Completed | All required answered + submit |
 | Pending/In Progress | Escalated | Overdue + escalation_days |
 
@@ -178,11 +183,18 @@ Alternative path:
 
 | Template | Trigger | Recipient | Color |
 |----------|---------|-----------|-------|
-| pmm-initial-notification | Cycle starts | Stakeholder | Green |
+| pmm-initial-notification | Once per cycle: first hourly run while the cycle is `pending` and `initial_notification_sent_at` is NULL | Stakeholder | Green |
 | pmm-reminder | Days until due ≤ reminder_days | Stakeholder | Orange |
-| pmm-escalation | Days overdue ≥ escalation_days | Admin | Red |
-| pmm-flagged-concern | Response flagged | Admin | Red |
-| pmm-completed | Cycle submitted | Stakeholder | Green |
+| pmm-escalation | Days overdue ≥ escalation_days | Escalation contact | Red |
+| pmm-flagged-concern | A newly flagged response is saved (save, flag or submit) | Escalation contact | Red |
+| pmm-completed | Cycle submitted | Assigned stakeholder | Green |
+
+The scheduler queues the first three. The controller queues the last two through `services/postMarketMonitoring/pmmNotifications.ts`, after the write (after the commit, for submit). All five are the `send_pmm_notification` job on the automation queue, rendered by `automationWorker.ts` from the MJML templates.
+
+- **Flagged concern:** "newly flagged" means flagged in this request and not flagged in the saved responses before it (`findNewlyFlagged` in `pmmNotificationContent.ts`), so a flag is emailed once per cycle, not on every draft save. One email lists all newly flagged questions with their answers (question text is escaped; `flagged_questions_html` is the only raw-HTML key). Skipped and logged when the configuration has no escalation contact, or the contact is no longer a member of the organization. The link opens the form while the cycle is open and the use case's report archive once it is submitted.
+- **Completed:** to the cycle's assigned stakeholder, whoever submitted it; skipped and logged when the cycle has no stakeholder email. Links to the use case's report archive. The PDF is not attached.
+- Queueing failures are logged and never fail the request: the answers and the submission are already saved.
+- Every lookup (escalation contact, question texts, organization, flagging user) is scoped to the cycle's organization, and the job carries `organizationId`.
 
 ### Scheduler
 
@@ -190,7 +202,9 @@ Runs hourly via BullMQ automation queue:
 - Cron pattern: `0 * * * *` (every hour)
 - Checks configs matching current notification_hour
 - Creates new cycles if none active
-- Processes pending cycles for notifications
+- Processes pending cycles for notifications (initial once, then reminder and escalation, each recorded on the cycle)
+
+Migration `20261128204219-pmm-initial-notification-sent-at` added `initial_notification_sent_at` and backfilled existing cycles with their start time, so no existing cycle gets an initial email after the upgrade. Before it, the initial email went out on every hourly run of the cycle's start day.
 
 ### Notification Data
 
@@ -218,7 +232,7 @@ interface IPMMEscalationData extends IPMMNotificationData {
 
 ### Report Contents
 
-- **Header**: Organization logo + VerifyWise branding
+- **Header**: Organization logo (`organizations.logo` URL, when set) + VerifyWise branding
 - **Metadata**: Use case, cycle number, date, submitter
 - **Context Snapshot**: Risk/model/vendor counts at report time
 - **Questions & Responses**: With flag indicators
@@ -328,7 +342,7 @@ interface IPMMContextSnapshot {
 
 ### Configuration Features
 
-- Enable/disable toggle
+- Enable/disable toggle. The first switch-on creates the configuration with `is_active: true` and the toggle shows the saved `is_active`, not the click
 - Frequency settings
 - Notification timing
 - Escalation contact picker
@@ -375,10 +389,12 @@ Displays as textarea.
 ## Flag for Concern
 
 When `allows_flag_for_concern` is true:
-- Checkbox appears next to question
-- Flagging triggers immediate notification
+- A **Flag concern** button appears on the question card; the flag is saved with the answers (Save draft or Submit)
+- Saving a newly flagged response emails the escalation contact (see Notification Workflow)
 - Report marks flagged responses
-- Admin receives alert
+- `POST /pmm/cycles/:cycleId/flag` saves one flagged response and emails the same way; it returns 409 on a completed cycle
+
+Cycle reads (`getCycleByIdQuery`, the active-cycle queries) return `is_overdue` (open and past `due_at`), which the form's status bar shows as "Overdue".
 
 ## Key Files
 
@@ -391,6 +407,8 @@ When `allows_flag_for_concern` is true:
 | `controllers/postMarketMonitoring.ctrl.ts` | Controller |
 | `utils/postMarketMonitoring.utils.ts` | Queries |
 | `services/postMarketMonitoring/pmmScheduler.ts` | Scheduler |
+| `services/postMarketMonitoring/pmmNotifications.ts` | Flagged-concern and completion emails |
+| `services/postMarketMonitoring/pmmNotificationContent.ts` | Newly-flagged detection, email formatting |
 | `services/postMarketMonitoring/pmmPdfGenerator.ts` | PDF gen |
 | `services/postMarketMonitoring/defaultQuestions.ts` | Defaults |
 | `templates/pmm-*.mjml` | Email templates |

@@ -63,7 +63,7 @@ export const postMarketMonitoringContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { text: 'Flip the toggle to enable monitoring.' },
-        { text: 'If this is the first time, VerifyWise creates a configuration and seeds it with seven default questions based on EU AI Act requirements.' },
+        { text: 'If this is the first time, VerifyWise creates an active configuration and seeds it with seven default questions based on EU AI Act requirements. Monitoring is on from that moment: the first cycle opens at the next notification time.' },
         { text: 'The schedule and questions sections appear below the toggle.' },
         { text: 'You can flip the toggle off at any time to pause monitoring without deleting your configuration or question set.' },
       ],
@@ -257,8 +257,8 @@ export const postMarketMonitoringContent: ArticleContent = {
         { key: 'meaning', label: 'Meaning', width: '80%' },
       ],
       rows: [
-        { status: 'Pending', meaning: 'Cycle is scheduled but the stakeholder hasn\'t started answering yet.' },
-        { status: 'In progress', meaning: 'The stakeholder has opened the form and started entering responses.' },
+        { status: 'Pending', meaning: 'The cycle is open and no answers have been saved yet.' },
+        { status: 'In progress', meaning: 'Answers have been saved with **Save draft**, but the cycle hasn\'t been submitted.' },
         { status: 'Completed', meaning: 'All required questions answered, form submitted, PDF report generated.' },
         { status: 'Escalated', meaning: 'The cycle wasn\'t completed by the due date and has been flagged to the escalation contact.' },
       ],
@@ -359,7 +359,7 @@ export const postMarketMonitoringContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Flagged questions appear highlighted in the PDF report. They can also trigger an immediate notification to the escalation contact so issues get attention fast.',
+      text: 'A flag is saved with your answers when you click **Save draft** or **Submit**. When a newly flagged question is saved, the escalation contact gets an email listing the flagged questions and their answers. Each flag is emailed once, so saving the draft again doesn\'t send it again. If the configuration has no escalation contact, no email is sent. Flagged questions are also highlighted in the PDF report.',
     },
 
     {
@@ -539,7 +539,7 @@ export const postMarketMonitoringContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The background scheduler handles all email notifications through the BullMQ automation queue. Five types of emails are sent during the monitoring lifecycle.',
+      text: 'Five types of emails are sent during the monitoring lifecycle, all through the BullMQ automation queue. The background scheduler sends the initial, reminder and escalation emails. The flagged-concern and completion emails go out when answers are saved or the cycle is submitted.',
     },
     {
       type: 'table',
@@ -549,22 +549,22 @@ export const postMarketMonitoringContent: ArticleContent = {
         { key: 'recipient', label: 'Who receives it', width: '40%' },
       ],
       rows: [
-        { type: 'Initial', when: 'On the start day of a new cycle, or if reminder threshold is already hit', recipient: 'The assigned stakeholder' },
+        { type: 'Initial', when: 'Once per cycle, on the first scheduler run after the cycle opens', recipient: 'The assigned stakeholder' },
         { type: 'Reminder', when: 'N days before the due date (based on your "Reminder after" setting)', recipient: 'The assigned stakeholder' },
         { type: 'Escalation', when: 'N days after the due date (based on your "Escalate after" setting)', recipient: 'The escalation contact' },
-        { type: 'Flagged concern', when: 'Immediately when a response is flagged during the cycle', recipient: 'The escalation contact' },
-        { type: 'Completion', when: 'When the cycle is fully submitted', recipient: 'The stakeholder and relevant parties' },
+        { type: 'Flagged concern', when: 'When a newly flagged question is saved, with Save draft or Submit', recipient: 'The escalation contact (none is sent if no contact is set)' },
+        { type: 'Completion', when: 'When the cycle is submitted', recipient: 'The assigned stakeholder' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'Each email includes a direct link to the monitoring form so the recipient can open it with one click. The scheduler runs every hour and checks all active configurations at their configured notification hour.',
+      text: 'The initial and reminder emails link straight to the monitoring form. The escalation email links to the use case\'s **Monitoring** tab. The flagged-concern email links to the form while the cycle is open, and to the reports archive once it\'s submitted. The completion email links to the reports archive. The scheduler runs every hour and opens new cycles at each configuration\'s notification hour.',
     },
     {
       type: 'callout',
       variant: 'tip',
       title: 'No duplicate emails',
-      text: 'The system tracks when reminders and escalations are sent. Each cycle only gets one reminder email and one escalation email.',
+      text: 'The system records when the initial email, the reminder and the escalation are sent, so each cycle gets each of them at most once. A flagged question is emailed once per cycle.',
     },
 
     // =========================================================================

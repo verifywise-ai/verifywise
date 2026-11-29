@@ -769,6 +769,7 @@ CREATE TABLE post_market_monitoring_cycles (
   status cycle_status_enum DEFAULT 'pending',
   started_at TIMESTAMP,
   due_at TIMESTAMP NOT NULL,
+  initial_notification_sent_at TIMESTAMP,
   reminder_sent_at TIMESTAMP,
   escalation_sent_at TIMESTAMP,
   completed_at TIMESTAMP,
