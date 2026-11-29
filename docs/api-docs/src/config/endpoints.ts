@@ -13334,6 +13334,45 @@ export const v1V1intakeFormReviewTimeEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/License endpoints
+export const v1V1licenseEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/license',
+    summary: "Get License Status Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/License",
+  },
+  {
+    method: 'PUT',
+    path: '/v1/license',
+    summary: "Install License Handler",
+    description: "Requires role: Super Admin",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/License",
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/license',
+    summary: "Remove License Handler",
+    description: "Requires role: Super Admin",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/License",
+  },
+];
+
 // v1: V1/Lifecycle Settings endpoints
 export const v1V1lifecycleSettingsEndpoints: Endpoint[] = [
   {
@@ -14722,6 +14761,7 @@ export const allEndpoints = {
   v1V1home: v1V1homeEndpoints,
   v1V1importedFrameworkAssessments: v1V1importedFrameworkAssessmentsEndpoints,
   v1V1intakeFormReviewTime: v1V1intakeFormReviewTimeEndpoints,
+  v1V1license: v1V1licenseEndpoints,
   v1V1lifecycleSettings: v1V1lifecycleSettingsEndpoints,
   v1V1llmKeys: v1V1llmKeysEndpoints,
   v1V1modelInventories: v1V1modelInventoriesEndpoints,

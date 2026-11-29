@@ -75,6 +75,21 @@ export const handlers = [
     }),
   ),
 
+  // Deployment license (sidebar badge): licensed, so the badge stays out of other tests.
+  http.get("/api/v1/license", () =>
+    HttpResponse.json({
+      data: {
+        status: "licensed",
+        licensee: "Test Org",
+        plan: "Enterprise",
+        seats: null,
+        expires_at: "2099-01-01T00:00:00.000Z",
+        license_id: "test-license",
+        uploaded_at: null,
+      },
+    }),
+  ),
+
   // Per-user dashboard layout: none saved, so the default layout applies.
   http.get("/api/v1/dashboard/preferences", () =>
     HttpResponse.json({ data: { layout: null, updated_at: null } }),

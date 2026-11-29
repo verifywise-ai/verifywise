@@ -53,6 +53,7 @@ import { useAuth } from "../../../application/hooks/useAuth";
 import useUsers from "../../../application/hooks/useUsers";
 import { selectPhotoRefreshCounter } from "../../../application/redux/ui/uiSlice";
 import ReadyToSubscribeBox from "../ReadyToSubscribeBox/ReadyToSubscribeBox";
+import LicenseBadge from "../LicenseBadge";
 import { useUserGuideSidebarContext } from "../UserGuide/UserGuideSidebarContext";
 
 const USER_GUIDE_URL = "https://verifywise.ai/user-guide";
@@ -928,6 +929,9 @@ const SidebarFooter: FC<SidebarFooterProps> = ({
           <ReadyToSubscribeBox />
         </Box>
       )}
+
+      {/* Self-hosted deployment without a valid license */}
+      <LicenseBadge collapsed={delayedCollapsed} />
 
       {/* Divider */}
       <Divider />

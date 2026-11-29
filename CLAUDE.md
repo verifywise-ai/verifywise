@@ -1,6 +1,6 @@
 # VerifyWise - Development Guide
 
-> **Last Updated:** 2026-11-26
+> **Last Updated:** 2026-11-28
 
 This document contains cross-cutting rules for the VerifyWise codebase. Directory-scoped guides load automatically when working in each area:
 
@@ -245,6 +245,7 @@ Read the relevant file BEFORE implementing changes in that area:
 | FRIA (Fundamental Rights Impact Assessment) | `docs/technical/domains/fria.md` |
 | Compliance frameworks | `docs/technical/domains/compliance-frameworks.md` |
 | Observability (OTel metrics + logs → Grafana/Prometheus/Loki) | `docs/technical/infrastructure/observability.md` |
+| Self-hosted license (evaluation badge, signed license files, `VERIFYWISE_CLOUD`, issuing script) | `docs/technical/infrastructure/self-hosted-license.md` |
 | Web research toolkit (page guard, search engine, research loop) | `docs/technical/infrastructure/web-research.md` |
 | Docker & deployment | `docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md` |
 | Database schema | `docs/technical/architecture/database-schema.md` |

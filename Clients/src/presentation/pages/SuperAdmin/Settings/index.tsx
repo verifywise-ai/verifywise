@@ -11,6 +11,7 @@ import Monitoring from "./Monitoring";
 import SuperAdmins from "./SuperAdmins";
 import ApiKeys from "../../SettingsPage/ApiKeys";
 import McpConnect from "../../SettingsPage/McpConnect";
+import License from "./License";
 
 export default function SuperAdminSettings() {
   const navigate = useNavigate();
@@ -77,6 +78,12 @@ export default function SuperAdminSettings() {
               icon: "KeyRound" as TabItem["icon"],
               tooltip: "Create API tokens for the super admin API",
             },
+            {
+              label: "License",
+              value: "license",
+              icon: "ShieldCheck" as TabItem["icon"],
+              tooltip: "Add the license file for this self-hosted deployment",
+            },
           ]}
           activeTab={activeTab}
           onChange={handleTabChange}
@@ -104,6 +111,10 @@ export default function SuperAdminSettings() {
 
         <TabPanel sx={{ p: 0 }} value="api-keys">
           <ApiKeys showLlmKeys={false} />
+        </TabPanel>
+
+        <TabPanel sx={{ p: 0 }} value="license">
+          <License />
         </TabPanel>
       </TabContext>
     </PageHeaderExtended>

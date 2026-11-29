@@ -54,6 +54,7 @@ import vendorRisksRoutes from "./vendorRisks.route";
 import readinessRoutes from "./readiness.route";
 import llmKeysRoutes from "./llmKeys.route";
 import tasksRoutes from "./tasks.route";
+import licenseRoutes from "./license.route";
 
 const router = express.Router();
 
@@ -158,5 +159,8 @@ router.use("/llm-keys", llmKeysRoutes);
 // Tasks linked to an entity (incident drawer's linked tasks); the legacy
 // /api/tasks router is frozen.
 router.use("/tasks", tasksRoutes);
+// Self-hosted deployment license: status for the sidebar badge, upload and
+// removal for super admins.
+router.use("/license", licenseRoutes);
 
 export default router;

@@ -8082,6 +8082,8 @@ tags:
   -
     name: 'v1: V1/Intake Form Review Time'
   -
+    name: 'v1: V1/License'
+  -
     name: 'v1: V1/Lifecycle Settings'
   -
     name: 'v1: V1/Llm Keys'
@@ -30543,3 +30545,45 @@ paths:
       security:
         -
           bearerAuth: []
+  /v1/license:
+    get:
+      summary: 'Get License Status Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/License'
+      operationId: getLicenseStatusHandler
+      security:
+        -
+          bearerAuth: []
+    put:
+      summary: 'Install License Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/License'
+      operationId: installLicenseHandler
+      security:
+        -
+          bearerAuth: []
+      description: 'Requires role: Super Admin'
+    delete:
+      summary: 'Remove License Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/License'
+      operationId: removeLicenseHandler
+      security:
+        -
+          bearerAuth: []
+      description: 'Requires role: Super Admin'
