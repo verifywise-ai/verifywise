@@ -38,6 +38,8 @@ import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import useTranslation from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import { palette, radiusPx } from "../../../themes/palette";
+import ResetPasswordLinkModal from "../../../components/SuperAdmin/ResetPasswordLinkModal";
+import { useAuth } from "../../../../application/hooks/useAuth";
 
 const EMPTY_USER_FORM: UserFormValues = {
   email: "",
@@ -69,6 +71,10 @@ const Users = () => {
   const [deleteTarget, setDeleteTarget] = useState<OrgUser | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [removeError, setRemoveError] = useState("");
+
+  // Reset password modal
+  const [resetTarget, setResetTarget] = useState<OrgUser | null>(null);
+  const { userId: currentUserId } = useAuth();
 
   const fetchUsers = useCallback(async () => {
     if (!orgId) return;
@@ -289,26 +295,39 @@ const Users = () => {
                       {user.last_login ? formatDate(user.last_login) : "Never"}
                     </TableCell>
                     <TableCell sx={{ ...tableStyles.body.cell, textAlign: "right" }}>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        onClick={() => {
-                          setDeleteTarget(user);
-                          setDeleteOpen(true);
-                        }}
-                        sx={{
-                          ...tableStyles.body.button,
-                          "color": palette.riskMark.critical,
-                          "borderColor": palette.status.error.border,
-                          "&:hover": {
-                            backgroundColor: palette.riskMark.critical,
-                            color: palette.background.main,
-                            border: `1px solid ${palette.riskMark.critical}`,
-                          },
-                        }}
-                      >
-                        Remove
-                      </Button>
+                      <Stack direction="row" gap={1} justifyContent="flex-end">
+                        {/* Your own password is changed in Settings → Password. */}
+                        {user.id !== currentUserId && (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            onClick={() => setResetTarget(user)}
+                            sx={tableStyles.body.button}
+                          >
+                            Reset password
+                          </Button>
+                        )}
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={() => {
+                            setDeleteTarget(user);
+                            setDeleteOpen(true);
+                          }}
+                          sx={{
+                            ...tableStyles.body.button,
+                            "color": palette.riskMark.critical,
+                            "borderColor": palette.status.error.border,
+                            "&:hover": {
+                              backgroundColor: palette.riskMark.critical,
+                              color: palette.background.main,
+                              border: `1px solid ${palette.riskMark.critical}`,
+                            },
+                          }}
+                        >
+                          Remove
+                        </Button>
+                      </Stack>
                     </TableCell>
                   </TableRow>
                 );
@@ -438,6 +457,8 @@ const Users = () => {
           )}
         </Stack>
       </StandardModal>
+
+      <ResetPasswordLinkModal target={resetTarget} onClose={() => setResetTarget(null)} />
 
       {/* Remove User Modal */}
       <StandardModal

@@ -1,5 +1,6 @@
 import express from "express";
 import authenticateJWT from "../middleware/auth.middleware";
+import authorize from "../middleware/accessControl.middleware";
 
 import {
   createAutomation,
@@ -33,8 +34,26 @@ router.get(
 router.get("/:id/history", authenticateJWT, validateHistoryQuery, getAutomationHistory);
 router.get("/:id/stats", authenticateJWT, validateAutomationIdParam, getAutomationStats);
 router.get("/:id", authenticateJWT, validateAutomationIdParam, getAutomationById);
-router.post("/", authenticateJWT, validateCreateAutomation, createAutomation);
-router.put("/:id", authenticateJWT, validateUpdateAutomation, updateAutomation);
-router.delete("/:id", authenticateJWT, validateAutomationIdParam, deleteAutomationById);
+router.post(
+  "/",
+  authenticateJWT,
+  authorize("automation.edit"),
+  validateCreateAutomation,
+  createAutomation,
+);
+router.put(
+  "/:id",
+  authenticateJWT,
+  authorize("automation.edit"),
+  validateUpdateAutomation,
+  updateAutomation,
+);
+router.delete(
+  "/:id",
+  authenticateJWT,
+  authorize("automation.edit"),
+  validateAutomationIdParam,
+  deleteAutomationById,
+);
 
 export default router;

@@ -150,7 +150,7 @@ Templates are stored in `Servers/templates/` as `.mjml` files.
 | Template | Purpose | Key Variables |
 |----------|---------|---------------|
 | `account-creation-email.mjml` | New account invitation | `{{link}}`, plus translated copy (`{{heading}}`, `{{greeting}}`, `{{intro}}`, `{{instruction}}`, `{{button}}`, `{{ignore}}`, `{{thanks}}`, `{{footer}}`) |
-| `password-reset-email.mjml` | Password reset | `{{name}}`, `{{email}}`, `{{url}}` |
+| `password-reset-email.mjml` | Password reset (self-service and super-admin link) | `{{name}}`, `{{url}}`, `{{introHtml}}` and `{{ignore}}`; send through `sendPasswordResetEmail` (`utils/passwordReset.utils.ts`), whose `issuedBy` picks the copy |
 | `project-created-admin.mjml` | New project notification | `{{admin_name}}`, `{{project_name}}`, `{{project_url}}` |
 | `user-added-project-admin.mjml` | Added as admin | `{{user_name}}`, `{{project_name}}`, `{{actor_name}}` |
 | `user-added-project-editor.mjml` | Added as editor | Same as above |

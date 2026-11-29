@@ -280,8 +280,11 @@ export const useModelBreaches = (
 
 // ---- Branch 2: ingestion tokens ----
 
-export const useIngestionTokens = (): UseQueryResult<IMrmIngestionToken[], Error> =>
+export const useIngestionTokens = (
+  enabled: boolean = true,
+): UseQueryResult<IMrmIngestionToken[], Error> =>
   useQuery({
+    enabled,
     queryKey: mrmQueryKeys.ingestionTokens(),
     queryFn: async ({ signal }) => await getIngestionTokens(signal),
     staleTime: STALE_TIME,

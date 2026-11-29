@@ -27,6 +27,7 @@ import { getFileById } from "../../repositories/file.repository";
 import { resolveFileContent } from "../../services/storage";
 import { JSDOM } from "jsdom";
 import { escapeHtml, sanitizeHtmlForPdf } from "../../utils/sanitization.utils";
+import { blockExternalRequests } from "../../utils/pdf/blockExternalRequests";
 
 // VerifyWise theme colors
 const COLORS = {
@@ -41,22 +42,9 @@ const COLORS = {
 let browserInstance: Browser | null = null;
 
 // The only remote hosts the PDF page may load from: the stylesheet's web font.
-const PDF_FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);
-
-/**
- * Policy HTML is user content rendered on the server, so a URL in it must not
- * make the server fetch anything: internal addresses would be reachable.
- */
-function isAllowedPdfRequest(rawUrl: string): boolean {
-  try {
-    const url = new URL(rawUrl);
-    return (
-      url.protocol === "data:" || (url.protocol === "https:" && PDF_FONT_HOSTS.has(url.hostname))
-    );
-  } catch {
-    return false;
-  }
-}
+// Policy HTML is user content rendered on the server; every other request,
+// internal addresses included, is aborted.
+const PDF_FONT_HOSTS: ReadonlySet<string> = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);
 
 /**
  * Get or create browser instance for PDF generation
@@ -307,9 +295,7 @@ export async function generatePolicyPDF(
   const context = await browser.newContext({ javaScriptEnabled: false });
 
   try {
-    await context.route("**/*", (route) =>
-      isAllowedPdfRequest(route.request().url()) ? route.continue() : route.abort(),
-    );
+    await blockExternalRequests(context, { allowedHttpsHosts: PDF_FONT_HOSTS });
     const page = await context.newPage();
     await page.setContent(fullHtml, { waitUntil: "networkidle" });
 

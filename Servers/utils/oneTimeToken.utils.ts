@@ -28,25 +28,65 @@ function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-/** Persists a newly issued one-time token (stores only the hash). */
+/**
+ * Marks every unconsumed token for `email` and `purpose` consumed, so none of
+ * them can be used any more. The email is matched case-insensitively: links
+ * are issued for the address as typed on the "Forgot password" form as well
+ * as for the stored one. Returns how many tokens it cancelled.
+ */
+export async function revokeUnconsumedOneTimeTokens(
+  email: string,
+  purpose: OneTimeTokenPurpose,
+  transaction?: Transaction,
+): Promise<number> {
+  const [rows] = (await sequelize.query(
+    `UPDATE one_time_tokens SET consumed_at = now()
+     WHERE LOWER(email) = LOWER(:email)
+       AND purpose = :purpose
+       AND consumed_at IS NULL
+     RETURNING id`,
+    { replacements: { email, purpose }, transaction },
+  )) as [{ id: number }[], unknown];
+  return rows.length;
+}
+
+/**
+ * Persists a newly issued one-time token (stores only the hash).
+ *
+ * With `replaceEarlier`, every unconsumed token for the same email and
+ * purpose is marked consumed in the same transaction as the INSERT, so only
+ * the newest link works. Only callers that are authenticated as someone
+ * entitled to replace links set it (the super-admin "Reset password"
+ * action): if the public "Forgot password" form did, anyone who knows an
+ * address could keep cancelling the link an administrator made for that
+ * person. Every outstanding link is cancelled on a successful reset anyway
+ * (resetPassword in user.ctrl).
+ */
 export async function storeOneTimeToken(params: {
   token: string;
   email: string;
   purpose: OneTimeTokenPurpose;
   expiresAt: Date;
+  replaceEarlier?: boolean;
 }): Promise<void> {
-  await sequelize.query(
-    `INSERT INTO one_time_tokens (token_hash, email, purpose, expires_at)
-     VALUES (:tokenHash, :email, :purpose, :expiresAt)`,
-    {
-      replacements: {
-        tokenHash: hashToken(params.token),
-        email: params.email,
-        purpose: params.purpose,
-        expiresAt: params.expiresAt,
+  await sequelize.transaction(async (transaction) => {
+    if (params.replaceEarlier) {
+      await revokeUnconsumedOneTimeTokens(params.email, params.purpose, transaction);
+    }
+    await sequelize.query(
+      `INSERT INTO one_time_tokens (token_hash, email, purpose, expires_at)
+       VALUES (:tokenHash, :email, :purpose, :expiresAt)`,
+      {
+        replacements: {
+          tokenHash: hashToken(params.token),
+          email: params.email,
+          purpose: params.purpose,
+          expiresAt: params.expiresAt,
+        },
+        transaction,
       },
-    },
-  );
+    );
+  });
 }
 
 /**

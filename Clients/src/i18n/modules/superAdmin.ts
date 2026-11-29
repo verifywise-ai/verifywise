@@ -107,6 +107,23 @@ export const de: Record<string, string> = {
   "Super admin (you)": "Super-Admin (Sie)",
   "The super admin manages the deployment. Each organization has its own admins and members.":
     "Der Super-Admin verwaltet die Bereitstellung. Jede Organisation hat ihre eigenen Administratoren und Mitglieder.",
+  "Generate link": "Link erstellen",
+  "Link copied": "Link kopiert",
+  "Reset link": "Link zum Zurücksetzen",
+  "Reset link created": "Link zum Zurücksetzen erstellt",
+  "Email isn't set up on this deployment, so send this link yourself.":
+    "E-Mail ist in dieser Bereitstellung nicht eingerichtet. Senden Sie diesen Link daher selbst.",
+  "Create a password reset link for {name}.":
+    "Link zum Zurücksetzen des Passworts für {name} erstellen.",
+  "this user": "diesen Benutzer",
+  "The link works once and expires after 7 days. A new link replaces any earlier one. Anyone with the link can set a new password for {email}, so share it only with them.":
+    "Der Link funktioniert einmal und läuft nach 7 Tagen ab. Ein neuer Link ersetzt alle früheren. Jeder mit dem Link kann ein neues Passwort für {email} festlegen, teilen Sie ihn daher nur mit dieser Person.",
+  "this account": "dieses Konto",
+  "Works once. Expires {date}.": "Funktioniert einmal. Läuft ab am {date}.",
+  "Also emailed to {email}.": "Auch per E-Mail an {email} gesendet.",
+  "Couldn't copy the link. Select it and copy it yourself.":
+    "Der Link konnte nicht kopiert werden. Markieren Sie ihn und kopieren Sie ihn selbst.",
+  "Failed to create the reset link": "Link zum Zurücksetzen konnte nicht erstellt werden",
 };
 
 export const fr: Record<string, string> = {
@@ -217,6 +234,23 @@ export const fr: Record<string, string> = {
   "Super admin (you)": "Super administrateur (vous)",
   "The super admin manages the deployment. Each organization has its own admins and members.":
     "Le super administrateur gère le déploiement. Chaque organisation a ses propres administrateurs et membres.",
+  "Generate link": "Générer le lien",
+  "Link copied": "Lien copié",
+  "Reset link": "Lien de réinitialisation",
+  "Reset link created": "Lien de réinitialisation créé",
+  "Email isn't set up on this deployment, so send this link yourself.":
+    "L'e-mail n'est pas configuré sur ce déploiement : envoyez ce lien vous-même.",
+  "Create a password reset link for {name}.":
+    "Créer un lien de réinitialisation du mot de passe pour {name}.",
+  "this user": "cet utilisateur",
+  "The link works once and expires after 7 days. A new link replaces any earlier one. Anyone with the link can set a new password for {email}, so share it only with them.":
+    "Le lien ne fonctionne qu'une fois et expire au bout de 7 jours. Un nouveau lien remplace les précédents. Toute personne disposant du lien peut définir un nouveau mot de passe pour {email} : ne le partagez qu'avec cette personne.",
+  "this account": "ce compte",
+  "Works once. Expires {date}.": "Fonctionne une seule fois. Expire le {date}.",
+  "Also emailed to {email}.": "Également envoyé par e-mail à {email}.",
+  "Couldn't copy the link. Select it and copy it yourself.":
+    "Impossible de copier le lien. Sélectionnez-le et copiez-le vous-même.",
+  "Failed to create the reset link": "Impossible de créer le lien de réinitialisation",
 };
 
 export const es: Record<string, string> = {
@@ -323,4 +357,21 @@ export const es: Record<string, string> = {
   "Super admin (you)": "Superadministrador (tú)",
   "The super admin manages the deployment. Each organization has its own admins and members.":
     "El superadministrador gestiona el despliegue. Cada organización tiene sus propios administradores y miembros.",
+  "Generate link": "Generar enlace",
+  "Link copied": "Enlace copiado",
+  "Reset link": "Enlace de restablecimiento",
+  "Reset link created": "Enlace de restablecimiento creado",
+  "Email isn't set up on this deployment, so send this link yourself.":
+    "El correo electrónico no está configurado en esta implementación, así que envía este enlace tú mismo.",
+  "Create a password reset link for {name}.":
+    "Crear un enlace de restablecimiento de contraseña para {name}.",
+  "this user": "este usuario",
+  "The link works once and expires after 7 days. A new link replaces any earlier one. Anyone with the link can set a new password for {email}, so share it only with them.":
+    "El enlace funciona una sola vez y caduca a los 7 días. Un enlace nuevo reemplaza a los anteriores. Cualquier persona con el enlace puede establecer una nueva contraseña para {email}, así que compártelo solo con esa persona.",
+  "this account": "esta cuenta",
+  "Works once. Expires {date}.": "Funciona una sola vez. Caduca el {date}.",
+  "Also emailed to {email}.": "También se envió por correo electrónico a {email}.",
+  "Couldn't copy the link. Select it and copy it yourself.":
+    "No se pudo copiar el enlace. Selecciónalo y cópialo tú mismo.",
+  "Failed to create the reset link": "No se pudo crear el enlace de restablecimiento",
 };

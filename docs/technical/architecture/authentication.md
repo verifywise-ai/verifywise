@@ -315,6 +315,8 @@ The client decides which controls to show from the same keys, through one hook: 
 
 **Enforced on the server since #5314:** `postMarketMonitoring.edit` (post-market monitoring config and question writes), `apiKeys.admin` (API token create, revoke and delete; any super admin is still allowed), `incident.create` (`POST /ai-incident-managements`). Existing custom roles that held any `*.edit` key were granted `postMarketMonitoring.edit` and `incident.create` by migration `20261111120001`.
 
+**Settings writes that needed only a login (2026-11-29):** `automation.edit` (new key, Admin and Editor) on `POST /automations`, `PUT /automations/:id` and `DELETE /automations/:id`; existing custom roles holding any `*.edit` key or `organization.admin` were granted it by migration `20261129120000`. `organization.admin` on every AI trust center write (overview, resources, subprocessors, logo) and on the MRM ingestion token routes (list, create, rotate, revoke). `useCase.edit` on `PUT /ceMarking/:projectId`, on top of use case access. `apiKeys.admin` (or any super admin) now also on `GET /tokens`. The client hides or disables the matching controls (`useCan`) and does not fetch the token lists without the key.
+
 **`aiTrustIndex.admin`** (`GET` and `PUT /ai-trust-index/settings`, the AI Trust Index settings page and its sidebar entries) replaced an Admin/SuperAdmin role-name check on the write; the read needed only a login, so any member could see the recipient list. SuperAdmin is dropped on purpose (`legacyRoles` builds the built-in matrix). Custom roles could never pass that check, so no grant migration was needed; an Admin grants the key to a custom role. A pure super admin has no organization and so no settings to change.
 
 **`framework.edit` and `framework.audit`** are checked by what a save changes. The framework save routes (EU AI Act controls and answers, ISO 42001 / 27001 clauses and annexes, NIST AI RMF subcategories, bundled and imported framework impl rows) run `requireFrameworkWriteAccess` (`Servers/middleware/frameworkWriteAccess.middleware.ts`) after the multipart parser. A caller holding both keys passes; anyone else gets a per-route detector (`Servers/utils/frameworkWriteAccess.utils.ts`) that compares the request with the stored row. Implementation fields, evidence files and linked risks need `framework.edit`, auditor feedback and its files need `framework.audit`, and an unchanged save passes. Anything a detector cannot read (a body it cannot parse, an id `toId` rejects) counts as a change. The comparisons are tolerant (rich text by its text, due dates within a day), so for each class the caller lacks, the detector's `restore` then rewrites the request: fields the update query skips when absent are removed, and the EU AI Act control fields, which saveControls always writes, get the stored values. A save that passes the check therefore writes that class as stored, so an Auditor cannot change implementation HTML behind equal text or move a due date by a day. An EU AI Act answer's status stays open to every role, since the assessment tracker offers it to everyone. Adding and removing frameworks, the per-project framework deletes, the NIST status route and the imported risk replace use `authorize("framework.edit")`.
@@ -639,6 +641,42 @@ the token's organization.
 // 3. Send email with reset link
 // 4. Link contains token: /reset-password?token=xxx
 ```
+
+### Super-admin reset link
+
+`POST /api/v1/super-admin/users/:id/reset-link` (`routes/v1/super-admin.route.ts`,
+super admin only through router-level `authenticateJWT` + `superAdminOnly`;
+the legacy `/api/super-admin` router is frozen) creates the same kind of link for another user, valid for
+seven days instead of one hour (`SUPER_ADMIN_RESET_LINK_LIFETIME_MS`). Both
+this and the self-service email (`POST /api/mail/reset-password`) go through
+`utils/passwordReset.utils.ts`: `issuePasswordResetLink` signs a JWT whose
+`expire` claim and the stored `one_time_tokens.expires_at` are one instant, and
+returns `${FRONTEND_URL}/set-new-password?token=...`. The reset middleware
+reads the lifetime from the token, so a seven-day link needs no change there,
+and `resetPassword` consumes the stored hash once, so a used link cannot be
+reused. A new super-admin link replaces earlier ones: `storeOneTimeToken`
+(`utils/oneTimeToken.utils.ts`, `replaceEarlier: true`) marks every unconsumed
+`password_reset` token for the same email consumed in the same transaction as
+its INSERT. A self-service request does not, so anyone who knows an address
+cannot use the public form to keep cancelling the link an administrator made.
+A successful reset cancels every other outstanding link after consuming the
+one it used, so no link (a seven-day one shared in chat, say) outlives the new
+password. Emails are matched case-insensitively.
+
+The response is `201 { link, expiresAt, emailed }`. When mail is set up the
+link is also emailed with `password-reset-email.mjml`. `sendPasswordResetEmail`
+takes `issuedBy`: `"user"` keeps the self-service sentences word for word
+("a password reset request was made for ...", "If you did not request this,
+please ignore this email"); `"administrator"` says a VerifyWise administrator
+created the link, that it works once and expires in 7 days, and that the user
+can ignore it if they weren't expecting it, in the recipient's saved language
+(en/de/fr). A missing provider or a failed send returns `emailed: false` instead
+of failing, and the super admin shares the link themselves. Refusals: `400`
+for an id that is not a positive integer, `400` for the caller's own account
+(Settings → Password asks for the current password), `404` for an unknown user,
+and `403` for another super admin, so one super admin cannot take over a peer's
+account and act under their name (a locked-out super admin uses "Forgot
+password").
 
 ### Complete Reset
 

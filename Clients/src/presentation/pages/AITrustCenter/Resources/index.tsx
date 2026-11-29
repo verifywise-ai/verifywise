@@ -47,6 +47,7 @@ import {
 } from "../../../../application/hooks/useColumnVisibility";
 import singleTheme from "../../../themes/v1SingleTheme";
 import { text, background, border as borderPalette } from "../../../themes/palette";
+import { useCan } from "../../../../application/hooks/useCan";
 import { useFormValidation } from "../../../../application/hooks/useFormValidation";
 import { checkStringValidation } from "../../../../application/validations/stringValidation";
 
@@ -71,12 +72,23 @@ const ResourceTableRow: React.FC<{
     direction: "asc" | "desc" | null;
   };
   visibleColumnIds?: Set<ResourceColumn>;
-}> = ({ resource, onDelete, onEdit, onMakeVisible, onDownload, sortConfig, visibleColumnIds }) => {
+  /** No organization.admin: no edit, visibility change or row menu. */
+  readOnly?: boolean;
+}> = ({
+  resource,
+  onDelete,
+  onEdit,
+  onMakeVisible,
+  onDownload,
+  sortConfig,
+  visibleColumnIds,
+  readOnly = false,
+}) => {
   const theme = useTheme();
   const styles = useStyles(theme);
 
   const handleRowClick = () => {
-    if (resource.visible) {
+    if (resource.visible && !readOnly) {
       onEdit(resource.id);
     }
   };
@@ -119,9 +131,9 @@ const ResourceTableRow: React.FC<{
       )}
       {(!visibleColumnIds || visibleColumnIds.has("visible")) && (
         <TableCell
-          onClick={() => onMakeVisible(resource.id)}
+          onClick={() => !readOnly && onMakeVisible(resource.id)}
           sx={{
-            cursor: resource.visible ? "pointer" : "default",
+            cursor: resource.visible && !readOnly ? "pointer" : "default",
             textTransform: "none !important",
             opacity: resource.visible ? 1 : 0.5,
             backgroundColor:
@@ -154,18 +166,20 @@ const ResourceTableRow: React.FC<{
                 : "transparent",
           }}
         >
-          <IconButtonComponent
-            id={resource.id}
-            onDelete={() => onDelete(resource.id)}
-            onEdit={() => onEdit(resource.id)}
-            onMouseEvent={() => {}}
-            onMakeVisible={() => onMakeVisible(resource.id)}
-            onDownload={() => onDownload(resource.id)}
-            isVisible={resource.visible}
-            warningTitle={WARNING_MESSAGES.deleteTitle}
-            warningMessage={WARNING_MESSAGES.deleteMessage}
-            type="Resource"
-          />
+          {!readOnly && (
+            <IconButtonComponent
+              id={resource.id}
+              onDelete={() => onDelete(resource.id)}
+              onEdit={() => onEdit(resource.id)}
+              onMouseEvent={() => {}}
+              onMakeVisible={() => onMakeVisible(resource.id)}
+              onDownload={() => onDownload(resource.id)}
+              isVisible={resource.visible}
+              warningTitle={WARNING_MESSAGES.deleteTitle}
+              warningMessage={WARNING_MESSAGES.deleteMessage}
+              type="Resource"
+            />
+          )}
         </TableCell>
       )}
     </>
@@ -173,6 +187,8 @@ const ResourceTableRow: React.FC<{
 };
 
 const TrustCenterResources: React.FC = () => {
+  // Every write under /aiTrustCentre needs organization.admin on the server.
+  const canEdit = useCan("organization.admin");
   const [searchParams, setSearchParams] = useSearchParams();
   const hasProcessedUrlParam = useRef(false);
   const {
@@ -298,13 +314,19 @@ const TrustCenterResources: React.FC = () => {
   // Handle resourceId URL param to open edit modal from Wise Search
   useEffect(() => {
     const resourceId = searchParams.get("resourceId");
-    if (resourceId && !hasProcessedUrlParam.current && resources && resources.length > 0) {
+    if (
+      canEdit &&
+      resourceId &&
+      !hasProcessedUrlParam.current &&
+      resources &&
+      resources.length > 0
+    ) {
       hasProcessedUrlParam.current = true;
       // Use existing handleEditResource function which opens the modal
       handleEditResource(parseInt(resourceId, 10));
       setSearchParams({}, { replace: true });
     }
-  }, [searchParams, resources, setSearchParams]);
+  }, [canEdit, searchParams, resources, setSearchParams]);
 
   // Handle field change and auto-save
   const handleFieldChange = (section: string, field: string, value: boolean | string) => {
@@ -580,6 +602,7 @@ const TrustCenterResources: React.FC = () => {
               <Typography
                 sx={{ ...styles.toggleLabel, cursor: "pointer" }}
                 onClick={() =>
+                  canEdit &&
                   handleFieldChange("info", "resources_visible", !formData?.info?.resources_visible)
                 }
               >
@@ -588,16 +611,19 @@ const TrustCenterResources: React.FC = () => {
               <Toggle
                 checked={formData?.info?.resources_visible ?? false}
                 onChange={(_, checked) => handleFieldChange("info", "resources_visible", checked)}
+                disabled={!canEdit}
               />
             </Box>
-            <CustomizableButton
-              sx={styles.addButton}
-              variant="contained"
-              onClick={handleOpenAddModal}
-              isDisabled={!formData?.info?.resources_visible}
-              text="Add new resource"
-              icon={<AddCircleOutlineIcon size={16} />}
-            />
+            {canEdit && (
+              <CustomizableButton
+                sx={styles.addButton}
+                variant="contained"
+                onClick={handleOpenAddModal}
+                isDisabled={!formData?.info?.resources_visible}
+                text="Add new resource"
+                icon={<AddCircleOutlineIcon size={16} />}
+              />
+            )}
           </Box>
         </Box>
 
@@ -636,6 +662,7 @@ const TrustCenterResources: React.FC = () => {
                   onEdit={handleEditResource}
                   onMakeVisible={handleMakeVisible}
                   onDownload={handleDownload}
+                  readOnly={!canEdit}
                   sortConfig={sortConfig}
                   visibleColumnIds={visibleColumns}
                 />
