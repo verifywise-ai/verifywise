@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     mcp_circuit_breaker_timeout_seconds: int = 30
     mcp_approval_expiry_seconds: int = 900
     # MCP proxy masking bounds (env MCP_MASK_MAX_CHARS / MCP_MASK_MAX_LEAVES): arguments
-    # longer than this as JSON, or with more strings, keys and numbers, are refused
+    # longer than this as JSON, or with more string and number values, are refused
     # when a mask rule applies, since the whole text is masked and re-checked.
     mcp_mask_max_chars: int = 200_000
     mcp_mask_max_leaves: int = 1000

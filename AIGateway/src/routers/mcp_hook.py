@@ -31,8 +31,9 @@ from config import settings
 from crud.mcp_approvals import create_approval_request, get_active_request
 from services.mcp_audit_service import log_tool_call, update_tool_result
 from services.mcp_approval_match import check_require_approval
+from services.guardrail_service import GuardrailScanError
 from services.mcp_guardrail_service import (
-    MCP_MASK_MAX_CHARS,
+    PII_UNAVAILABLE_DETAIL,
     CallMasking,
     blocking_rule,
     load_input_rules,
@@ -312,7 +313,7 @@ async def mcp_hook(request: Request):
                     reason = mask_outcome.refusal_reason(for_review=True)
                     await _audit(
                         "blocked",
-                        f"Hook deny: {reason}",
+                        f"Hook deny: {mask_outcome.audit_reason(for_review=True)}",
                         "deny",
                         matched_rule_id=mask_outcome.rule_id,
                         matched_rule_name=await masking.rule_name(mask_outcome.rule_id),
@@ -417,6 +418,9 @@ async def _monitor_hook(agent_key: dict, org_id: int, tool_name: str, arguments:
 
 
 MCP_RESULT_CAP_BYTES = getattr(settings, "mcp_result_cap_bytes", 10240)
+# Characters past the cap that are masked too, so a value straddling the cap
+# is recognised whole before the stored text is cut.
+RESULT_MASK_MARGIN_CHARS = 1000
 
 
 @router.post("/v1/mcp/hook/result")
@@ -440,18 +444,24 @@ async def mcp_hook_result(request: Request):
 
     serialized = json.dumps(tool_response) if tool_response is not None else "{}"
     truncated = len(serialized.encode("utf-8")) > MCP_RESULT_CAP_BYTES
-    # Masked before it is cut to MCP_RESULT_CAP_BYTES, so a value that straddles
-    # the cut is masked whole rather than stored as an unmatched fragment. The
-    # masking itself reads at most MCP_MASK_MAX_CHARS. It fails closed: when a
-    # rule cannot be checked no result is stored, never the raw one.
+    # Only a window a little longer than MCP_RESULT_CAP_BYTES is masked, then
+    # cut to the cap at the last whitespace or placeholder end, so a value that
+    # straddles the cap is neither stored in part nor left unmasked. It fails
+    # closed: when a rule cannot be checked no result is stored, never the raw one.
     masking_failed = False
+    not_stored_detail = RESULT_NOT_STORED_DETAIL
     try:
-        masked = await mask_result_text(org_id, serialized[:MCP_MASK_MAX_CHARS], agent_key_id=agent_key["id"])
-        if len(masked.encode("utf-8")) > MCP_RESULT_CAP_BYTES:
-            masked = masked.encode("utf-8")[:MCP_RESULT_CAP_BYTES].decode("utf-8", "ignore")
-    except Exception:
+        masked = await mask_result_text(
+            org_id,
+            serialized[:MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS],
+            agent_key_id=agent_key["id"],
+            max_bytes=MCP_RESULT_CAP_BYTES,
+        )
+    except Exception as e:
         logger.error("MCP hook result masking failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
         masking_failed = True
+        if isinstance(e, GuardrailScanError) and e.pii_unavailable:
+            not_stored_detail = f"{RESULT_NOT_STORED_DETAIL} ({PII_UNAVAILABLE_DETAIL})"
         stored = None
     if not masking_failed:
         try:
@@ -473,7 +483,7 @@ async def mcp_hook_result(request: Request):
     else:
         outcome = {"type": "completed", "at": now}
     if masking_failed:
-        outcome["detail"] = RESULT_NOT_STORED_DETAIL
+        outcome["detail"] = not_stored_detail
 
     status = await update_tool_result(
         organization_id=org_id,

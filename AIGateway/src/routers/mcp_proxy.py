@@ -40,7 +40,10 @@ from services.mcp_monitor import (
     outcome,
     outcome_events,
 )
+from services.guardrail_service import GuardrailScanError
 from services.mcp_guardrail_service import (
+    PII_UNAVAILABLE_DETAIL,
+    TOO_LARGE_REASON,
     CallMasking,
     blocking_rule,
     load_input_rules,
@@ -73,9 +76,11 @@ logger = logging.getLogger("uvicorn")
 
 router = APIRouter()
 
-# Characters of a tool result masked for the audit summary, which keeps 500.
-# Masking more than is kept avoids cutting a value in half before it is masked.
+# Characters of a tool result (or error text) masked for the audit summary,
+# which keeps at most RESULT_SUMMARY_CHARS, cut at a clean boundary. Masking
+# more than is kept avoids cutting a value in half before it is masked.
 RESULT_SUMMARY_MASK_CHARS = 2000
+RESULT_SUMMARY_CHARS = 500
 
 # JSON-RPC result _meta key carrying what a monitor-only key would have hit.
 MONITORED_META_KEY = "verifywise.ai/monitored"
@@ -111,11 +116,18 @@ def _jsonrpc_error(id, code: int, message: str, data: dict | None = None) -> dic
 
 async def _masked_summary(org_id: int, text_in: str | None, agent_key_id: int) -> str | None:
     """text_in (a tool result or an error message) masked for the audit
-    summary; None when it cannot be masked, never the raw text."""
+    summary and cut cleanly to RESULT_SUMMARY_CHARS. When it cannot be masked
+    the raw text is never stored: None, or a note when the PII scanner is
+    unavailable."""
     if not text_in:
         return text_in
     try:
-        return await mask_result_text(org_id, text_in[:RESULT_SUMMARY_MASK_CHARS], agent_key_id=agent_key_id)
+        return await mask_result_text(
+            org_id, text_in[:RESULT_SUMMARY_MASK_CHARS], agent_key_id=agent_key_id, max_chars=RESULT_SUMMARY_CHARS
+        )
+    except GuardrailScanError as e:
+        logger.error("MCP audit summary masking failed: org=%s (%s)", org_id, e)
+        return f"Not stored: {PII_UNAVAILABLE_DETAIL}" if e.pii_unavailable else None
     except Exception:
         logger.error("MCP audit summary masking failed: org=%s", org_id, exc_info=True)
         return None
@@ -266,7 +278,7 @@ async def mcp_jsonrpc(request: Request):
             reason = outcome.refusal_reason(for_review)
             await _audit(
                 "blocked",
-                f"Guardrail: {reason}",
+                f"Guardrail: {outcome.audit_reason(for_review)}",
                 False,
                 matched_rule_id=outcome.rule_id,
                 matched_rule_name=await masking.rule_name(outcome.rule_id),
@@ -284,13 +296,12 @@ async def mcp_jsonrpc(request: Request):
                 return
             try:
                 await asyncio.shield(update())
+                logger.debug("MCP audit summary updated: tool=%s org=%s", tool_name, org_id)
             except asyncio.CancelledError:
                 logger.warning("MCP audit summary update cancelled: tool=%s org=%s", tool_name, org_id)
                 raise
             except Exception:
                 logger.error("MCP audit summary update failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
-            finally:
-                logger.debug("MCP audit summary update done: tool=%s org=%s", tool_name, org_id)
 
         try:
             tool = await resolve_tool(org_id, tool_name)
@@ -388,15 +399,20 @@ async def mcp_jsonrpc(request: Request):
             # scan, which reads the first REDOS_SCAN_CAP characters, saw a
             # match), the call is forwarded with the matches replaced, never
             # with the original values. Masking does not stop a call, so a
-            # monitor key gets the masked arguments too; arguments that cannot
-            # be fully masked (a match left, too large, or a mask rule that
-            # could not be checked) refuse the call in both modes.
+            # monitor key gets the masked arguments too. Arguments that cannot
+            # be fully masked (a match left, or a mask rule that could not be
+            # checked) refuse the call in both modes. Arguments too large to
+            # check refuse an enforce key's call; a monitor key's call goes
+            # through as sent, recorded as would_block, with no arguments stored.
             forward_arguments = arguments
             if input_rules.mask_rules:
                 mask_outcome = await masking.outcome()
-                if mask_outcome.status != "ok":
+                if mask_outcome.status == "too_large" and monitor:
+                    outcomes.append(outcome(WOULD_BLOCK, f"Guardrail: {TOO_LARGE_REASON}", SOURCE_GUARDRAIL))
+                elif mask_outcome.status != "ok":
                     return await _refuse_unmasked(mask_outcome)
-                forward_arguments = mask_outcome.arguments
+                else:
+                    forward_arguments = mask_outcome.arguments
 
             server_id = tool["server_id"]
 

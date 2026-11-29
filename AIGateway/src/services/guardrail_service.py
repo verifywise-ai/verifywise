@@ -39,7 +39,12 @@ class Detection:
 
 
 class GuardrailScanError(Exception):
-    """A strict scan (see detect_text) could not check the text."""
+    """A strict scan (see detect_text) could not check the text.
+    pii_unavailable: the cause is that Presidio is not available."""
+
+    def __init__(self, message: str, pii_unavailable: bool = False):
+        super().__init__(message)
+        self.pii_unavailable = pii_unavailable
 
 
 @dataclass
@@ -71,6 +76,9 @@ def _get_compiled_pattern(pattern_str: str, filter_type: str) -> re.Pattern | No
     return _compiled_cache[key]
 
 
+# matched_text of the detection _scan_pii reports when Presidio is not available.
+PII_UNAVAILABLE_TEXT = "Presidio not available"
+
 REDOS_SCAN_CAP = 50000  # max chars scanned by a single regex (ReDoS guard)
 
 
@@ -83,7 +91,7 @@ class TextMatch:
 
 def _run_regex_safe(compiled: re.Pattern, text: str, strict: bool = False) -> list[TextMatch]:
     """Run regex with length guard against ReDoS. Zero-length matches are
-    dropped: they match nothing to block or mask.
+    kept (a lookahead-only pattern matches that way); masking ignores them.
 
     Default: only the first REDOS_SCAN_CAP characters are scanned and a regex
     error returns no matches. strict: the whole text is scanned (the caller
@@ -94,7 +102,6 @@ def _run_regex_safe(compiled: re.Pattern, text: str, strict: bool = False) -> li
         return [
             TextMatch(m.start(), m.end(), m.group())
             for m in compiled.finditer(scan_text)
-            if m.end() > m.start()
         ]
     except Exception as e:
         if strict:
@@ -140,7 +147,7 @@ def _scan_pii(
                     guardrail_type="pii",
                     entity_type="SYSTEM_ERROR",
                     action="block",
-                    matched_text="Presidio not available",
+                    matched_text=PII_UNAVAILABLE_TEXT,
                     start=0,
                     end=0,
                     error=True,
@@ -189,8 +196,6 @@ def _scan_pii(
         rule_action = rule.get("action", "block")
         unlisted_action = rule_action if rule.get("unlisted_entity_action") == "rule" else "mask"
         for r in results:
-            if r["end"] <= r["start"]:
-                continue
             if r["entity_type"] in entities_config:
                 entity_action = entities_config[r["entity_type"]]
                 action = entity_action if entity_action in ("block", "mask") else rule_action
@@ -365,7 +370,10 @@ def detect_text(
     if strict:
         failed = next((d for d in detections if d.error), None)
         if failed is not None:
-            raise GuardrailScanError(f"{failed.guardrail_type} rule {failed.guardrail_id}: {failed.matched_text}")
+            raise GuardrailScanError(
+                f"{failed.guardrail_type} rule {failed.guardrail_id}: {failed.matched_text}",
+                pii_unavailable=failed.matched_text == PII_UNAVAILABLE_TEXT,
+            )
     return detections
 
 
@@ -381,6 +389,16 @@ def mask_text(
     a rule that could not be checked raises GuardrailScanError, so a value is
     never returned as masked when it was not fully checked."""
     return _apply_mask(text, detect_text(text, guardrail_rules, settings, strict=True), settings)
+
+
+def mask_text_with_spans(
+    text: str,
+    guardrail_rules: list[dict],
+    settings: dict,
+) -> tuple[str, list[tuple[int, int]]]:
+    """mask_text, plus the spans of the placeholders written (see
+    apply_mask_with_spans). Strict, like mask_text."""
+    return apply_mask_with_spans(text, detect_text(text, guardrail_rules, settings, strict=True), settings)
 
 
 def scan_text(
