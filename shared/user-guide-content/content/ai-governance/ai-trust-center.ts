@@ -42,6 +42,10 @@ export const aiTrustCenterContent: ArticleContent = {
       text: 'Go to **Record > Evidence & reports > AI trust center** in the sidebar to configure your public transparency portal. You can customize what information to display and share the public page\'s link with external stakeholders. Select **Preview mode** to open it.',
     },
     {
+      type: 'paragraph',
+      text: 'Anyone in your organization can view these settings. Only Admins, and custom roles with the organization permission, can change them, including the logo, resources and subprocessors.',
+    },
+    {
       type: 'heading',
       id: 'content-sections',
       level: 2,

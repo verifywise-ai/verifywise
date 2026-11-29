@@ -49,6 +49,7 @@ jest.mock("../../utils/refreshToken.utils", () => ({
 }));
 jest.mock("../../utils/oneTimeToken.utils", () => ({
   consumeOneTimeToken: jest.fn().mockResolvedValue({ id: 1 }),
+  revokeUnconsumedOneTimeTokens: jest.fn().mockResolvedValue(0),
 }));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
@@ -282,7 +283,7 @@ import { getRoleNameById } from "../../utils/roleMap";
 import { generateUserTokens } from "../../utils/auth.utils";
 import { getTokenPayload } from "../../utils/jwt.utils";
 import { revokeAllUserTokens, revokeTokenFamily } from "../../utils/refreshToken.utils";
-import { consumeOneTimeToken } from "../../utils/oneTimeToken.utils";
+import { consumeOneTimeToken, revokeUnconsumedOneTimeTokens } from "../../utils/oneTimeToken.utils";
 import bcrypt from "bcrypt";
 import { sequelize } from "../../database/db";
 import logger, { logStructured } from "../../utils/logger/fileLogger";
@@ -313,6 +314,9 @@ const mockIsSuperAdmin = isUserSuperAdmin as jest.MockedFunction<typeof isUserSu
 const mockTokenPayload = getTokenPayload as jest.MockedFunction<typeof getTokenPayload>;
 const mockConsumeOneTimeToken = consumeOneTimeToken as jest.MockedFunction<
   typeof consumeOneTimeToken
+>;
+const mockRevokeUnconsumedOneTimeTokens = revokeUnconsumedOneTimeTokens as jest.MockedFunction<
+  typeof revokeUnconsumedOneTimeTokens
 >;
 const mockRevokeAllUserTokens = revokeAllUserTokens as jest.MockedFunction<
   typeof revokeAllUserTokens
@@ -764,6 +768,31 @@ describe("user.ctrl", () => {
       expect(transaction.rollback).not.toHaveBeenCalled();
     });
 
+    it("cancels every other outstanding reset link for the account, after consuming the used one", async () => {
+      const userMock = mockUser(buildUser({ email: "a@b.com", password_hash: "old" }));
+      mockGetByEmail.mockResolvedValue(userMock as any);
+      mockResetUser(userMock);
+      const resetMock = resetPasswordQuery as jest.MockedFunction<typeof resetPasswordQuery>;
+      resetMock.mockResolvedValue(mockUser(buildUser()) as any);
+      const req = createReq({ body: { email: "a@b.com", newPassword: "Password1!" } });
+      const res = createResetRes();
+
+      await resetPassword(req, res);
+
+      const transaction = await (sequelize.transaction as jest.Mock).mock.results[0].value;
+      expect(res.status).toHaveBeenCalledWith(202);
+      expect(mockRevokeUnconsumedOneTimeTokens).toHaveBeenCalledWith(
+        "a@b.com",
+        "password_reset",
+        transaction,
+      );
+      // The used link is consumed first, so the cancel cannot take it out
+      // from under the reset.
+      expect(mockConsumeOneTimeToken.mock.invocationCallOrder[0]).toBeLessThan(
+        mockRevokeUnconsumedOneTimeTokens.mock.invocationCallOrder[0],
+      );
+    });
+
     it("updates by the stored email, not the raw request email", async () => {
       const userMock = mockUser(buildUser({ email: "a@b.com", password_hash: "old" }));
       mockGetByEmail.mockResolvedValue(userMock as any);
@@ -796,6 +825,7 @@ describe("user.ctrl", () => {
       expect(res.status).toHaveBeenCalledWith(400);
       expect(mockConsumeOneTimeToken).not.toHaveBeenCalled();
       expect(resetMock).not.toHaveBeenCalled();
+      expect(mockRevokeUnconsumedOneTimeTokens).not.toHaveBeenCalled();
       expect(mockRevokeAllUserTokens).not.toHaveBeenCalled();
       expect(transaction.rollback).toHaveBeenCalled();
       expect(transaction.commit).not.toHaveBeenCalled();
@@ -816,6 +846,8 @@ describe("user.ctrl", () => {
       expect(res.status).toHaveBeenCalledWith(401);
       expect(resetMock).not.toHaveBeenCalled();
       expect(mockRevokeAllUserTokens).not.toHaveBeenCalled();
+      // A used or invalid link cancels nothing.
+      expect(mockRevokeUnconsumedOneTimeTokens).not.toHaveBeenCalled();
       expect(transaction.rollback).toHaveBeenCalled();
       expect(transaction.commit).not.toHaveBeenCalled();
     });

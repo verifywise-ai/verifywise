@@ -65,11 +65,17 @@ import {
   SectionContribution,
 } from "./mergeSections";
 import { getOrganizationByIdQuery } from "../../utils/organization.utils";
+import { getCompanyLogoQuery } from "../../utils/aiTrustCentre.utils";
+import {
+  imageToLogoDataUri,
+  logoRejectionReason,
+  safeLogoDataUri,
+} from "../../utils/pdf/logoDataUri";
 import { getUserByIdQuery } from "../../utils/user.utils";
 import { getProjectByIdQuery } from "../../utils/project.utils";
 import { getAllFrameworkByIdQuery } from "../../utils/framework.utils";
 import { sequelize } from "../../database/db";
-import logger, { logStructuredError } from "../../utils/logger/fileLogger";
+import logger, { logStructured, logStructuredError } from "../../utils/logger/fileLogger";
 import { collectMrmModelFacts } from "./collectors/mrmModelFacts";
 import { buildInventoryAppendix, buildMrmFleet } from "./e23/mrmFleet";
 import { evaluateE23Rules } from "./e23/contradictionRules";
@@ -137,6 +143,11 @@ const e23Only = (
   const frameworks = (data?.frameworks ?? []).filter((f) => f.frameworkId === E23_FRAMEWORK_ID);
   return frameworks.length > 0 ? { frameworks } : undefined;
 };
+
+const LOGO_REJECTION_TEXT = {
+  size: "larger than 5 MB",
+  type: "not a png, jpeg, gif, webp or svg image",
+} as const;
 
 export class ReportDataCollector {
   private organizationId: number;
@@ -883,20 +894,23 @@ export class ReportDataCollector {
   }
 
   /**
-   * Collect organization branding
+   * Collect organization branding (the organization the report is generated
+   * in). The logo goes into the rendered HTML, so it must be an inline image:
+   * organizations.logo is kept only when it is an image data URI; otherwise
+   * the logo uploaded in Settings is read here and inlined. With neither, the
+   * cover shows the organization name.
    */
   private async collectBranding(): Promise<ReportBranding> {
-    // Branding is the organization the report is generated in.
     let organizationName = "VerifyWise";
     let organizationLogo: string | undefined;
 
     const organization = await getOrganizationByIdQuery(this.organizationId);
     if (organization) {
       organizationName = organization.name || "VerifyWise";
-      // Fetch organization logo if available
-      if (organization.logo) {
-        organizationLogo = organization.logo;
-      }
+      organizationLogo = safeLogoDataUri(organization.logo);
+    }
+    if (!organizationLogo) {
+      organizationLogo = await this.uploadedLogoDataUri();
     }
 
     return {
@@ -905,6 +919,31 @@ export class ReportDataCollector {
       primaryColor: brand.primary,
       secondaryColor: text.primary,
     };
+  }
+
+  /** The logo uploaded in Settings as a data URI; a missing or unreadable file gives none. */
+  private async uploadedLogoDataUri(): Promise<string | undefined> {
+    try {
+      const logo = await getCompanyLogoQuery(this.organizationId);
+      const reason = logoRejectionReason(logo?.content);
+      if (reason === "size" || reason === "type") {
+        logStructured(
+          "processing",
+          `report branding: uploaded logo not used (${LOGO_REJECTION_TEXT[reason]})`,
+          "collectBranding",
+          "dataCollector.ts",
+        );
+      }
+      return reason ? undefined : imageToLogoDataUri(logo?.content);
+    } catch (error) {
+      logStructuredError(
+        "report branding: uploaded logo not read",
+        error,
+        "collectBranding",
+        "dataCollector.ts",
+      );
+      return undefined;
+    }
   }
 
   /**

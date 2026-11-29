@@ -55,7 +55,7 @@ export const mcpApprovalsContent: ArticleContent = {
         { field: 'Time remaining', description: 'Countdown showing how long until the request expires (e.g., "45m remaining" or "2h 15m remaining"). Shows "Expired" if the window has passed.' },
         { field: 'Agent', description: 'The name of the agent key that made the request.' },
         { field: 'Requested', description: 'Timestamp of when the request was created.' },
-        { field: 'Arguments', description: 'A preview of the tool arguments in JSON format (truncated to 200 characters). Only shown if arguments were provided.' },
+        { field: 'Arguments', description: 'A preview of the tool arguments in JSON format (truncated to 200 characters). Only shown if arguments were provided. Values matched by a Mask guardrail rule are shown masked. If they cannot be masked, no request is created and the call is blocked.' },
       ],
     },
     {

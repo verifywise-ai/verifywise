@@ -66,6 +66,7 @@ export const superAdminContent: ArticleContent = {
         { bold: 'Search and filter', text: 'Find users by name, email, organization or role, or filter the list by organization and role.' },
         { bold: 'Invite', text: 'Click "Invite user" to add someone to a specific organization with a role.' },
         { bold: 'Edit', text: 'Click a user row to change their name, email or role in that organization. Name and email apply in every organization the user belongs to.' },
+        { bold: 'Reset password', text: 'Create a password reset link for the user. See "Resetting someone\'s password" below.' },
         { bold: 'Remove', text: 'Remove the user from that row\'s organization. You can\'t remove an organization\'s last Admin.' },
       ],
     },
@@ -84,6 +85,42 @@ export const superAdminContent: ArticleContent = {
         { text: 'Choose a role: Admin, Reviewer, Editor or Auditor. The super admin role cannot be assigned here.' },
         { text: 'Click **Send invite**. The user receives an invitation to set their own password.' },
       ],
+    },
+    {
+      type: 'heading',
+      id: 'reset-password',
+      level: 3,
+      text: 'Resetting someone\'s password',
+    },
+    {
+      type: 'paragraph',
+      text: 'When a user is locked out, click **Reset password** on their row, on the Users page or on an organization\'s users page, then **Generate link**. You get a link that works once and expires after 7 days. A new link replaces any earlier one: generating another link, or the user requesting one with **Forgot password**, stops the previous link from working, and so does the user setting a new password. Click **Copy link** to copy it. If email is set up on your deployment, the link is also emailed to the user. If it isn\'t, send the link to them yourself, through a channel you trust. The user opens the link and chooses a new password, which signs them out everywhere.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'Your own account and other super admins',
+      text: 'You can\'t create a link for your own account: change your password in **Settings → Password**. You also can\'t create one for another super admin, so no super admin can take over another\'s account. A super admin who is locked out uses **Forgot password** on the login page.',
+    },
+    {
+      type: 'heading',
+      id: 'activity',
+      level: 2,
+      text: 'Activity',
+    },
+    {
+      type: 'paragraph',
+      text: 'The **Activity** page (/super-admin/activity) lists what super admins have done across the installation, newest first: organizations created, renamed and deleted; users invited, created, changed, removed and deleted; monitoring changes and monitoring tokens; and super admins elected or revoked. Each entry shows when it happened, who did it, a sentence describing the change (for example, "Changed Jane Doe\'s role in Acme from Editor to Admin") and the organization it touched.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Under each name the entry says where the action came from: **Console** for this panel, **MCP** for a client such as Claude Code connected to the deployment, or **API token** for the super admin API. Filter the list by action or by super admin.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'Kept as it was',
+      text: 'Entries keep the names they had at the time, so they stay readable after a user or organization is renamed or deleted. Passwords and tokens are never recorded. Entries are kept indefinitely; there is no setting to delete them.',
     },
     {
       type: 'heading',
@@ -108,7 +145,7 @@ export const superAdminContent: ArticleContent = {
         { key: 'scope', label: 'Scope', width: '75%' },
       ],
       rows: [
-        { role: 'Super admin', scope: 'Create and delete organizations, manage the users in every organization, elect other super admins and configure monitoring. No access to an organization\'s governance records.' },
+        { role: 'Super admin', scope: 'Create and delete organizations, manage the users in every organization, elect other super admins, configure monitoring and see the activity log of super admin actions. No access to an organization\'s governance records.' },
         { role: 'Admin', scope: 'Full access within their own organization' },
         { role: 'Reviewer', scope: 'Read access plus approve/reject actions within their organization' },
         { role: 'Editor', scope: 'Read and write access within their organization' },

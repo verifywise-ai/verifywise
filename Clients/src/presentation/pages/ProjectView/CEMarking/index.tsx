@@ -60,6 +60,7 @@ import {
   updateLinkedIncidents,
 } from "../../../../application/repository/ceMarking.repository";
 import { showAlert as showGlobalAlert } from "../../../../application/tools/alertUtils";
+import { useCan } from "../../../../application/hooks/useCan";
 import useUsers from "../../../../application/hooks/useUsers";
 import useProjectData from "../../../../application/hooks/useProjectData";
 import { FRAMEWORK_IDS } from "../../../../application/constants/frameworks";
@@ -241,6 +242,8 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
   const navigate = useNavigate();
   const { users } = useUsers();
   const { project, error: projectError, isLoading: projectLoading } = useProjectData({ projectId });
+  // PUT /ceMarking needs useCase.edit on the server; without it the tab is read-only.
+  const canEdit = useCan("useCase.edit");
 
   // Loading and error states
   const [loading, setLoading] = useState(true);
@@ -383,6 +386,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
   };
 
   const handleHighRiskChange = (event: SelectChangeEvent<string | number>) => {
+    if (!canEdit) return;
     const newValue = event.target.value === "true";
 
     // Show confirmation dialog for this critical change
@@ -413,6 +417,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
   };
 
   const handleAnnexIIICategoryChange = async (event: SelectChangeEvent<string | number>) => {
+    if (!canEdit) return;
     const newValue = String(event.target.value);
     const previousValue = annexIIICategory;
 
@@ -433,6 +438,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
   };
 
   const handleRoleInProductChange = async (event: SelectChangeEvent<string | number>) => {
+    if (!canEdit) return;
     const newValue = String(event.target.value);
     const previousValue = roleInProduct;
 
@@ -453,6 +459,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
   };
 
   const handleStepClick = (step: ConformityStep) => {
+    if (!canEdit) return;
     setSelectedStep(step);
     setStepEditForm({
       description: step.description || "",
@@ -502,6 +509,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
   };
 
   const handleDeclarationClick = () => {
+    if (!canEdit) return;
     if (data) {
       setDeclarationEditForm({
         status: data.declarationStatus,
@@ -546,6 +554,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
   };
 
   const handleRegistrationClick = () => {
+    if (!canEdit) return;
     if (data) {
       setRegistrationEditForm({
         status: data.registrationStatus,
@@ -591,6 +600,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
 
   // Policies modal handlers
   const handleOpenPoliciesModal = async () => {
+    if (!canEdit) return;
     setIsPoliciesModalOpen(true);
     setLoadingPolicies(true);
     try {
@@ -632,6 +642,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
 
   // Evidence modal handlers
   const handleOpenEvidencesModal = async () => {
+    if (!canEdit) return;
     setIsEvidencesModalOpen(true);
     setLoadingEvidences(true);
     try {
@@ -673,6 +684,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
 
   // Incidents modal handlers
   const handleOpenIncidentsModal = async () => {
+    if (!canEdit) return;
     setIsIncidentsModalOpen(true);
     setLoadingIncidents(true);
     try {
@@ -806,7 +818,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
                   value={String(isHighRiskAISystem)}
                   items={HIGH_RISK_OPTIONS}
                   onChange={handleHighRiskChange}
-                  disabled={saving}
+                  disabled={saving || !canEdit}
                   sx={{ width: "100%" }}
                 />
               </Box>
@@ -828,7 +840,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
                   value={annexIIICategory}
                   items={ANNEX_III_OPTIONS}
                   onChange={handleAnnexIIICategoryChange}
-                  disabled={saving}
+                  disabled={saving || !canEdit}
                   sx={{ width: "100%" }}
                 />
               </Box>
@@ -850,7 +862,7 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
                   value={roleInProduct}
                   items={ROLE_IN_PRODUCT_OPTIONS}
                   onChange={handleRoleInProductChange}
-                  disabled={saving}
+                  disabled={saving || !canEdit}
                   sx={{ width: "100%" }}
                 />
               </Box>
@@ -1219,24 +1231,26 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
                 )}
               </Box>
 
-              <Box sx={{ marginTop: "8px" }}>
-                <CustomizableButton
-                  variant="outlined"
-                  text="Edit declaration details"
-                  onClick={handleDeclarationClick}
-                  sx={{
-                    "width": "100%",
-                    "height": 34,
-                    "fontSize": 13,
-                    "borderColor": border.dark,
-                    "color": text.secondary,
-                    "&:hover": {
-                      borderColor: "text.disabled",
-                      backgroundColor: "background.accent",
-                    },
-                  }}
-                />
-              </Box>
+              {canEdit && (
+                <Box sx={{ marginTop: "8px" }}>
+                  <CustomizableButton
+                    variant="outlined"
+                    text="Edit declaration details"
+                    onClick={handleDeclarationClick}
+                    sx={{
+                      "width": "100%",
+                      "height": 34,
+                      "fontSize": 13,
+                      "borderColor": border.dark,
+                      "color": text.secondary,
+                      "&:hover": {
+                        borderColor: "text.disabled",
+                        backgroundColor: "background.accent",
+                      },
+                    }}
+                  />
+                </Box>
+              )}
             </Stack>
           </CardContent>
         </Card>
@@ -1338,24 +1352,26 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
                 )}
               </Box>
 
-              <Box sx={{ marginTop: "8px" }}>
-                <CustomizableButton
-                  variant="outlined"
-                  text="Edit EU registration details"
-                  onClick={handleRegistrationClick}
-                  sx={{
-                    "width": "100%",
-                    "height": 34,
-                    "fontSize": 13,
-                    "borderColor": border.dark,
-                    "color": text.secondary,
-                    "&:hover": {
-                      borderColor: "text.disabled",
-                      backgroundColor: "background.accent",
-                    },
-                  }}
-                />
-              </Box>
+              {canEdit && (
+                <Box sx={{ marginTop: "8px" }}>
+                  <CustomizableButton
+                    variant="outlined"
+                    text="Edit EU registration details"
+                    onClick={handleRegistrationClick}
+                    sx={{
+                      "width": "100%",
+                      "height": 34,
+                      "fontSize": 13,
+                      "borderColor": border.dark,
+                      "color": text.secondary,
+                      "&:hover": {
+                        borderColor: "text.disabled",
+                        backgroundColor: "background.accent",
+                      },
+                    }}
+                  />
+                </Box>
+              )}
             </Stack>
           </CardContent>
         </Card>
@@ -1393,7 +1409,9 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
                   >
                     {data.policiesLinked} policies linked to this use case.
                   </Typography>
-                  <VWLink onClick={handleOpenPoliciesModal}>Manage linked policies</VWLink>
+                  {canEdit && (
+                    <VWLink onClick={handleOpenPoliciesModal}>Manage linked policies</VWLink>
+                  )}
                 </Stack>
               </Box>
 
@@ -1415,7 +1433,9 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
                   >
                     {data.evidenceLinked} evidence items.
                   </Typography>
-                  <VWLink onClick={handleOpenEvidencesModal}>Manage linked evidence</VWLink>
+                  {canEdit && (
+                    <VWLink onClick={handleOpenEvidencesModal}>Manage linked evidence</VWLink>
+                  )}
                 </Stack>
               </Box>
             </Stack>
@@ -1456,7 +1476,9 @@ const CEMarking: React.FC<CEMarkingProps> = ({ projectId }) => {
                 </Typography>
               </Box>
 
-              <VWLink onClick={handleOpenIncidentsModal}>View incidents for this use case</VWLink>
+              {canEdit && (
+                <VWLink onClick={handleOpenIncidentsModal}>View incidents for this use case</VWLink>
+              )}
             </Stack>
           </CardContent>
         </Card>

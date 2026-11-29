@@ -208,6 +208,13 @@ export const ROLE_PERMISSIONS = {
     description: "Manage AI content",
     legacyRoles: EDITOR,
   },
+  "automation.edit": {
+    module: "Automations",
+    description: "Create, update, turn on or off and delete automations",
+    // New gate: the routes needed only a login before. Granted to existing
+    // custom roles with an editor key by 20261129120000.
+    legacyRoles: EDITOR,
+  },
   "ext.datasetBulkUpload.edit": {
     module: "Extensions",
     description: "Bulk-upload datasets",

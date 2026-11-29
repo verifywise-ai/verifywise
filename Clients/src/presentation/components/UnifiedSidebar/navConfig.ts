@@ -344,6 +344,11 @@ export const KEPT_ELSEWHERE: readonly KeptElsewhere[] = [
       "Super admin has its own layout (SuperAdminLayout + SuperAdminSidebar); the Super admin entry opens it and Users stays in that sidebar.",
   },
   {
+    path: "/super-admin/activity",
+    reason:
+      "Super admin has its own layout (SuperAdminLayout + SuperAdminSidebar); Activity stays in that sidebar, next to Organizations and Users.",
+  },
+  {
     path: "/super-admin/settings",
     reason:
       "Super admin settings stay in the SuperAdminLayout sidebar footer, which the Super admin entry opens.",

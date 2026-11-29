@@ -93,6 +93,7 @@ export interface IPMMCycle {
   status: CycleStatus;
   started_at: Date;
   due_at: Date;
+  initial_notification_sent_at?: Date;
   reminder_sent_at?: Date;
   escalation_sent_at?: Date;
   completed_at?: Date;
@@ -110,6 +111,8 @@ export interface IPMMCycleWithDetails extends IPMMCycle {
   has_flagged_concerns?: boolean;
   responses_count?: number;
   questions_count?: number;
+  /** Open and past its due date. */
+  is_overdue?: boolean;
 }
 
 // ============================================================================
@@ -122,6 +125,8 @@ export interface IPMMResponse {
   question_id: number;
   response_value: any; // boolean for yes_no, string[] for multi_select, string for text
   is_flagged: boolean;
+  /** Why the response was flagged; cleared when it is unflagged. */
+  flag_reason?: string | null;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -136,7 +141,10 @@ export interface IPMMResponseWithQuestion extends IPMMResponse {
 export interface IPMMResponseSave {
   question_id: number;
   response_value: any;
+  /** Left out: the stored flag is kept. */
   is_flagged?: boolean;
+  /** Saved with a flag; left out, the stored reason is kept. */
+  flag_reason?: string;
 }
 
 // ============================================================================
@@ -186,6 +194,8 @@ export interface IPMMContextSnapshot {
 
 export interface IPMMConfigCreateRequest {
   project_id: number;
+  /** Defaults to true: creating a configuration turns monitoring on. */
+  is_active?: boolean;
   frequency_value?: number;
   frequency_unit?: FrequencyUnit;
   start_date?: string;
@@ -243,17 +253,29 @@ export interface IPMMEscalationData extends IPMMNotificationData {
 }
 
 export interface IPMMFlaggedConcernData {
+  recipient_name: string;
+  escalation_contact_email: string;
+  /** The person who flagged the concern. */
   stakeholder_name: string;
   use_case_title: string;
   cycle_number: number;
-  flagged_questions: Array<{
-    question_text: string;
-    response: string;
-  }>;
-  recipients: Array<{
-    name: string;
-    email: string;
-  }>;
+  flagged_at: string;
+  /** Pre-escaped HTML list of the flagged questions and their answers. */
+  flagged_questions_html: string;
+  monitoring_link: string;
+  organization_name: string;
+}
+
+export interface IPMMCompletedData {
+  stakeholder_name: string;
+  stakeholder_email: string;
+  use_case_title: string;
+  cycle_number: number;
+  completed_by_name: string;
+  completed_at: string;
+  flagged_count: number;
+  report_link: string;
+  organization_name: string;
 }
 
 // ============================================================================
@@ -277,6 +299,7 @@ export interface IPMMReportData {
     question_type: QuestionType;
     response: any;
     is_flagged: boolean;
+    flag_reason?: string;
     suggestion_text?: string;
     eu_ai_act_article?: string;
   }>;

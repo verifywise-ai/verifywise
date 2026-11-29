@@ -131,6 +131,7 @@ describe("keys added for issue #5314 — same built-in roles as the lists they r
     ["incident.create", ["Admin", "Editor"]],
     ["incident.delete", ["Admin"]],
     ["readiness.admin", ["Admin"]],
+    ["automation.edit", ["Admin", "Editor"]],
   ])("%s is held by %j", (key, roles) => {
     const holders = BUILTIN_ROLES.filter((role) =>
       BUILTIN_ROLE_PERMISSIONS[role].has(key as PermissionKey),

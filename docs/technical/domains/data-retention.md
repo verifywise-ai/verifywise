@@ -13,6 +13,7 @@ Admins see and set how long each kind of record is kept in **Settings → Data r
 | Model risk metrics | `mrm_org_settings.retention_months` | `mrm_retention_prune` |
 | Evidence files | org default in `file_org_settings`, per-file `retention_policy` | never deleted (archived) |
 | Shadow AI events, daily rollups, alert history | Shadow AI settings | `shadowAiAggregation.service.ts` |
+| Super admin activity (`super_admin_activity`) | not configurable | never deleted (kept indefinitely), see below |
 | Server logs | `LOG_RETENTION_DAYS` env (default 14), see [CONFIGURATION_REFERENCE.md](../../deployment/CONFIGURATION_REFERENCE.md) | winston daily rotation |
 
 Each row saves through its feature's existing endpoint; only audit records use the new one. The tab is shown with the Audit ledger tab (`Clients/src/presentation/pages/SettingsPage/index.tsx`).
@@ -94,6 +95,10 @@ The Node job reads the opted-in orgs from `ai_gateway_guardrail_settings` (same 
 Both places that edit these settings, the Data retention tab and **AI Gateway → Settings → Guardrails**, ask for confirmation before a save that turns automatic deletion on, or shortens either period while it is on. The confirmation names both periods and says logs will be deleted permanently every day. The rule (`needsGatewayPurgeConfirmation`) and the text (`GatewayPurgeWarning`) are shared from `Clients/src/presentation/components/GatewayPurgeConfirmation`, which also holds the 1 to 3650 day limits both forms validate against.
 
 The Agent Control row's "Last cleanup" reads "Daily" when the effective period (the organization's own, or the deployment default) is above 0; when records are kept indefinitely or the gateway is unreachable it shows "—".
+
+## Super admin activity
+
+The log of super admin actions (Super Admin → Activity, `GET /api/v1/super-admin/activity`) is kept indefinitely, and nothing deletes it. It is not hooked into `data_retention_prune` on purpose: that job runs organization by organization from each organization's `data_retention_settings`, while this table is deployment-wide (no `organization_id`) and has no organization whose Admin could set its period. The volume is small (one row per super admin action), so no deployment-wide setting has been added. Rows carry name and email snapshots of the actor and the target, which stay after the account is deleted; an operator who must erase them deletes the rows directly. If a period is ever needed, add a deployment-level setting and a separate prune by `created_at` (the `(created_at DESC, id DESC)` index serves it) rather than a per-organization row.
 
 ## Tests
 

@@ -36,6 +36,7 @@ export interface PMMConfigWithDetails extends PMMConfig {
 
 export interface PMMConfigCreateRequest {
   project_id: number;
+  is_active?: boolean;
   frequency_value?: number;
   frequency_unit?: FrequencyUnit;
   start_date?: string;

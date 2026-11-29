@@ -1,4 +1,8 @@
 import { apiServices } from "../../infrastructure/api/networkServices";
+import type {
+  SuperAdminActivityPage,
+  SuperAdminActivityQuery,
+} from "../../domain/types/SuperAdminActivity";
 
 export interface Organization {
   id: number;
@@ -105,6 +109,21 @@ export async function removeOrgUser(orgId: number, userId: number) {
   >(`/super-admin/organizations/${orgId}/users/${userId}`);
 }
 
+export interface PasswordResetLink {
+  link: string;
+  /** ISO timestamp; super-admin links last seven days. */
+  expiresAt: string;
+  /** False when email isn't set up on the deployment or the send failed. */
+  emailed: boolean;
+}
+
+/** Creates a single-use password reset link for a user, emailed to them when mail is set up. */
+export async function createPasswordResetLink(userId: number) {
+  return apiServices.post<ServerResponse<PasswordResetLink>>(
+    `/v1/super-admin/users/${userId}/reset-link`,
+  );
+}
+
 export async function createOrgWithUser(data: {
   orgName: string;
   logo?: string;
@@ -201,4 +220,14 @@ export async function grantSuperAdmin(userId: number) {
 
 export async function revokeSuperAdmin(userId: number) {
   return apiServices.delete(`/super-admin/super-admins/${userId}`);
+}
+
+/** Super admin actions, newest first (GET /api/v1/super-admin/activity). */
+export async function getSuperAdminActivity(query: SuperAdminActivityQuery) {
+  return apiServices.get<ServerResponse<SuperAdminActivityPage>>("/v1/super-admin/activity", {
+    page: query.page,
+    pageSize: query.pageSize,
+    ...(query.action ? { action: query.action } : {}),
+    ...(query.actorUserId ? { actorUserId: query.actorUserId } : {}),
+  });
 }

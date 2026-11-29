@@ -88,7 +88,7 @@ export const mcpGuardrailsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Block', text: 'Rejects the entire tool call. The agent receives a JSON-RPC error with code `-32003` and a message explaining the guardrail violation. The call is logged as "blocked" in the audit trail.' },
-        { bold: 'Mask', text: 'On native tool calls such as Bash or file writes, a mask match blocks the call, because the gateway cannot rewrite a command the agent runs itself. On calls through the MCP proxy, masking is not applied yet: the call is forwarded with its original input. Use Block when matching content must not reach the server.' },
+        { bold: 'Mask', text: 'On calls through the MCP proxy, replaces the matched content with placeholders before forwarding the call to the server, in every text value of the arguments, including nested ones. The tool still executes, but with sanitized input. Numbers and argument names are checked too. If a match cannot be replaced (in a number or an argument name, say), the rule cannot be checked, or the arguments are too large to check (over 200,000 characters or 1,000 values), the call is blocked instead. Calls from a monitor-only agent key are never changed or blocked: they go through as sent and show as Would block in Activity. On native tool calls such as Bash or file writes, a mask match blocks the call, because the gateway cannot rewrite a command the agent runs itself.' },
       ],
     },
     {
@@ -181,7 +181,7 @@ export const mcpGuardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Define which PII entity types to detect and how to handle each one. If no config is provided, every supported entity type is detected and matches are masked. To block, list the entity types with "block", as in the example.',
+      text: 'Define which PII entity types to detect and how to handle each one. If no config is provided, every supported entity type is detected and the rule\'s action (Block or Mask) applies to each match.',
     },
     {
       type: 'heading',
@@ -253,7 +253,8 @@ export const mcpGuardrailsContent: ArticleContent = {
         { text: 'If the tool requires approval, the approval flow takes priority (guardrails run after approval).' },
         { text: 'All active guardrail rules that apply to this tool are evaluated against the input.' },
         { text: 'If any rule triggers a "block" action, the call is rejected immediately.' },
-        { text: 'The input is forwarded to the backend MCP server.' },
+        { text: 'If any rule triggers a "mask" action, the matched content is replaced in the arguments. If it cannot be replaced, the call is rejected.' },
+        { text: 'The input, with any masked content replaced, is forwarded to the backend MCP server.' },
       ],
     },
     {

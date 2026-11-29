@@ -207,7 +207,7 @@ export const mrmContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Manage the credentials under Settings, in **Metrics feed & tokens**. Select Create ingestion token, name it, and copy the value.',
+      text: 'Manage the credentials under Settings, in **Metrics feed & tokens**. Select Create ingestion token, name it, and copy the value. Only Admins, and custom roles with the organization permission, can see and manage ingestion tokens.',
     },
     {
       type: 'callout',
