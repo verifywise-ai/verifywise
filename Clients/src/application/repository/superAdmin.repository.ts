@@ -116,7 +116,7 @@ export interface PasswordResetLink {
 /** Creates a single-use password reset link for a user, emailed to them when mail is set up. */
 export async function createPasswordResetLink(userId: number) {
   return apiServices.post<ServerResponse<PasswordResetLink>>(
-    `/super-admin/users/${userId}/reset-link`,
+    `/v1/super-admin/users/${userId}/reset-link`,
   );
 }
 

@@ -642,8 +642,9 @@ the token's organization.
 
 ### Super-admin reset link
 
-`POST /api/super-admin/users/:id/reset-link` (super admin only, router-level
-`superAdminOnly`) creates the same kind of link for another user, valid for
+`POST /api/v1/super-admin/users/:id/reset-link` (`routes/v1/super-admin.route.ts`,
+super admin only through router-level `authenticateJWT` + `superAdminOnly`;
+the legacy `/api/super-admin` router is frozen) creates the same kind of link for another user, valid for
 seven days instead of one hour (`SUPER_ADMIN_RESET_LINK_LIFETIME_MS`). Both
 this and the self-service email (`POST /api/mail/reset-password`) go through
 `utils/passwordReset.utils.ts`: `issuePasswordResetLink` signs a JWT whose
@@ -654,8 +655,13 @@ and `resetPassword` consumes the stored hash once, so a used link cannot be
 reused. A new link does not cancel earlier ones.
 
 The response is `201 { link, expiresAt, emailed }`. When mail is set up the
-link is also emailed with `password-reset-email.mjml` (which states no validity
-period); a missing provider or a failed send returns `emailed: false` instead
+link is also emailed with `password-reset-email.mjml`. `sendPasswordResetEmail`
+takes `issuedBy`: `"user"` keeps the self-service sentences word for word
+("a password reset request was made for ...", "If you did not request this,
+please ignore this email"); `"administrator"` says a VerifyWise administrator
+created the link, that it works once and expires in 7 days, and that the user
+can ignore it if they weren't expecting it, in the recipient's saved language
+(en/de/fr). A missing provider or a failed send returns `emailed: false` instead
 of failing, and the super admin shares the link themselves. Refusals: `400`
 for an id that is not a positive integer, `400` for the caller's own account
 (Settings → Password asks for the current password), `404` for an unknown user,

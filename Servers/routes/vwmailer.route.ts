@@ -52,6 +52,7 @@ router.post("/reset-password", passwordResetEmailLimiter, async (req: Request, r
         email,
         link,
         subject: req.t!("Password reset request"),
+        issuedBy: "user",
       });
 
       console.log("Password reset email sent");

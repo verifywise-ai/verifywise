@@ -539,6 +539,8 @@ export async function createUserResetLink(req: Request, res: Response) {
         email,
         link,
         subject: translate(lang, "Password reset request"),
+        issuedBy: "administrator",
+        lang,
       })) as { error?: unknown } | undefined;
       emailed = !info?.error;
     } catch {

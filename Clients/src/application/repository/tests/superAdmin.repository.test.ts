@@ -573,7 +573,7 @@ describe("superAdmin.repository", () => {
 
       const result = await createPasswordResetLink(9);
 
-      expect(apiServices.post).toHaveBeenCalledWith("/super-admin/users/9/reset-link");
+      expect(apiServices.post).toHaveBeenCalledWith("/v1/super-admin/users/9/reset-link");
       expect(result).toEqual(mockResponse);
     });
 

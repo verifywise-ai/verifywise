@@ -15,6 +15,8 @@ import { generateInviteTokenUntil } from "./jwt.utils";
 import { storeOneTimeToken } from "./oneTimeToken.utils";
 import { frontendBaseUrl } from "./frontendUrl.utils";
 import { sendEmail } from "../services/emailService";
+import { translate } from "./i18n.utils";
+import { escapeHtml } from "./sanitization.utils";
 
 /** How long a link a super admin generates for someone else stays valid. */
 export const SUPER_ADMIN_RESET_LINK_LIFETIME_MS = 7 * 24 * 3600 * 1000;
@@ -49,10 +51,45 @@ export async function issuePasswordResetLink(params: {
 }
 
 /**
- * Sends the password reset email (templates/password-reset-email.mjml). The
- * template states no validity period, so the same wording serves both the
- * one-hour and the seven-day link. Returns the provider's result; it throws
- * when mail is not configured or the provider fails.
+ * The self-service email's own sentences, kept word for word (English, as
+ * before): the person asked for the link themselves.
+ */
+const SELF_SERVICE_COPY = {
+  intro: "You are receiving this email because a password reset request was made for {email}.",
+  ignore:
+    "If you did not request this, please ignore this email. Your password will remain unchanged.",
+};
+
+/**
+ * Who asked for the link: the user ("Forgot password") or a super admin on
+ * their behalf, which the email has to say instead of "if you did not
+ * request this".
+ */
+export type PasswordResetIssuer = "user" | "administrator";
+
+/** The intro and ignore lines of the reset email, for who asked for the link. */
+export function passwordResetEmailCopy(
+  issuedBy: PasswordResetIssuer,
+  lang?: string,
+): { intro: string; ignore: string } {
+  if (issuedBy === "user") return SELF_SERVICE_COPY;
+  return {
+    intro: translate(
+      lang,
+      "A VerifyWise administrator created a password reset link for {email}. It works once and expires in 7 days.",
+    ),
+    ignore: translate(
+      lang,
+      "If you weren't expecting this email, you can ignore it. Your password will remain unchanged.",
+    ),
+  };
+}
+
+/**
+ * Sends the password reset email (templates/password-reset-email.mjml).
+ * `issuedBy` picks the intro and ignore lines; the email address in the intro
+ * is escaped and set in bold. Returns the provider's result; it throws when
+ * mail is not configured or the provider fails.
  */
 export async function sendPasswordResetEmail(params: {
   to: string;
@@ -60,12 +97,24 @@ export async function sendPasswordResetEmail(params: {
   email: string;
   link: string;
   subject: string;
+  issuedBy: PasswordResetIssuer;
+  /** Recipient's language, for the administrator copy. */
+  lang?: string;
 }) {
   const templatePath = path.resolve(__dirname, "../templates/password-reset-email.mjml");
   const template = await fs.readFile(templatePath, "utf8");
+  const copy = passwordResetEmailCopy(params.issuedBy, params.lang);
+  // Escape the sentence first, then put the (escaped) address in: the
+  // placeholder has no characters escaping would change.
+  const introHtml = escapeHtml(copy.intro).replace(
+    "{email}",
+    `<strong>${escapeHtml(params.email)}</strong>`,
+  );
   return sendEmail(params.to, params.subject, template, {
     name: params.name,
     email: params.email,
     url: params.link,
+    introHtml,
+    ignore: copy.ignore,
   });
 }

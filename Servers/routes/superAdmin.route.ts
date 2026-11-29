@@ -17,7 +17,6 @@ import {
   emailExists,
   updateUser,
   removeUser,
-  createUserResetLink,
   getMonitoring,
   updateMonitoring,
   generateMonitoringToken,
@@ -46,7 +45,6 @@ router.post("/organizations/:id/users", createUserInOrg);
 router.delete("/organizations/:id/users/:userId", removeOrgUser);
 router.patch("/users/:id", updateUser);
 router.delete("/users/:id", removeUser);
-router.post("/users/:id/reset-link", createUserResetLink);
 
 // Observability / monitoring configuration (instance-level)
 router.get("/monitoring", getMonitoring);

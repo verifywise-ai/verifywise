@@ -71,6 +71,8 @@ describe("superAdmin.ctrl createUserResetLink", () => {
       email: "ada@example.com",
       link: LINK,
       subject: "Password reset request",
+      issuedBy: "administrator",
+      lang: "en",
     });
     expect(res.status).toHaveBeenCalledWith(201);
     expect(res.json.mock.calls[0][0].data).toEqual({
