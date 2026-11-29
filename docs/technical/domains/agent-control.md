@@ -581,9 +581,6 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
   unavailable" when Presidio is not available. Error summaries (upstream tool errors, unreadable
   replies, invalid params, unexpected errors) are masked and cut the same way before the row is
   written. The agent gets the upstream result and error unchanged.
-- **Follow-up (not addressed):** the input scan (`scan_tool_input`, both paths) still reads only
-  the first `REDOS_SCAN_CAP` characters with its regexes and prompt-injection patterns, so a
-  block rule never sees content past that point. Mask rules are not affected.
 - **Tool-reported failures:** a result with `isError: true` is audited as `error` with
   `is_error = true` (a monitor-only key keeps its would_* status and sets `is_error`). The
   upstream is healthy, so the breaker still records a success.
