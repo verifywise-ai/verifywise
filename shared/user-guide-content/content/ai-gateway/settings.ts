@@ -10,7 +10,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Settings page covers 3 areas: API keys for LLM providers, monthly budget limits and guardrail configuration. Changes take effect immediately.',
+      text: 'The Settings page has five tabs: API keys for LLM providers, Budget, Virtual keys, Guardrail settings (which also covers log retention and request body logging) and Suggested risks. Changes take effect immediately.',
     },
     {
       type: 'heading',
@@ -20,7 +20,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'API keys connect the gateway to LLM providers. Each key is encrypted at rest using AES-256-GCM and only decrypted at the moment a request is proxied to the provider. Keys are scoped to your organization and can be referenced by multiple endpoints.',
+      text: 'API keys connect the gateway to LLM providers. Each key is encrypted at rest using AES-256-GCM and is decrypted only inside the gateway, when a request is proxied, a key is verified or the masked value is shown. Keys are scoped to your organization and can be referenced by multiple endpoints.',
     },
     {
       type: 'heading',
@@ -42,7 +42,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Key security',
-      text: 'API keys are never displayed in full after creation. The key list shows a masked version (first and last few characters). Keys are never logged, even in error messages.',
+      text: 'API keys are never displayed in full after creation. The key list shows a masked version (the first four and last four characters).',
     },
     {
       type: 'heading',
@@ -69,7 +69,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
       rows: [
         { setting: 'Monthly limit', description: 'Maximum spend in USD per month. Must be a positive number.' },
         { setting: 'Alert threshold', description: 'Percentage (0-100) at which the progress bar turns red as a visual warning.' },
-        { setting: 'Hard limit', description: 'When enabled, requests are rejected once the budget would be exceeded: API requests sent with a virtual key get HTTP 402, Playground requests get HTTP 429. When disabled, requests continue but the progress bar shows the overage.' },
+        { setting: 'Hard limit', description: 'When enabled, requests are rejected once the budget would be exceeded: API requests sent with a virtual key get HTTP 402, Playground requests get HTTP 429. When disabled, requests continue past the limit; the progress bar stays full and red and the current spend shows the overage.' },
       ],
     },
     {
@@ -134,7 +134,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Guardrail detection logs record every blocked or masked request for compliance auditing (EU AI Act Art. 12). The retention period controls how long these logs are kept. Default: 90 days. Use the "Purge old logs" button to immediately delete logs older than the retention period.',
+      text: 'Guardrail detection logs record every blocked or masked request for compliance auditing. Set how long to keep them in "Retention period (days)" and how long to keep spend logs in "Spend log retention (days)"; both default to 90 days. Logs are only deleted automatically when "Delete automatically" is on, which it is not by default; when it is on, logs older than their retention period are deleted every day. Use the "Purge old logs" button to delete guardrail logs older than the retention period right away.',
     },
     {
       type: 'callout',
@@ -156,7 +156,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
           collectionId: 'ai-gateway',
           articleId: 'endpoints',
           title: 'Endpoints',
-          description: 'Endpoints reference the API keys and budgets managed in settings.',
+          description: 'Endpoints reference the API keys managed in settings.',
         },
         {
           collectionId: 'ai-gateway',

@@ -31,12 +31,12 @@ export const historyContent: ArticleContent = {
         { bold: 'Findings', text: 'Total detections: libraries, API calls, secrets, security issues' },
         { bold: 'Files scanned', text: 'Total source files analyzed' },
         { bold: 'Duration', text: 'Time taken to complete the scan' },
-        { bold: 'Triggered by', text: 'User who initiated the scan, or "Scheduled" for automated scans' },
+        { bold: 'Triggered by', text: 'The user who started the scan. Scheduled and CI/CD scans show the user who added the repository' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'Click any completed scan row to see its full results: governance score, library findings, API calls, secrets and security issues.',
+      text: 'Click a completed or failed scan row to see its details: governance score, library findings, API calls, secrets and security issues.',
     },
     {
       type: 'image',
@@ -92,7 +92,7 @@ export const historyContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Click column headers to sort. Use the filter button to narrow by status, repository, or who triggered the scan. The search box filters by repository name in real time. The table paginates if you have a lot of scans.',
+      text: 'Click column headers to sort. Use the filter button to narrow by status, repository, or who triggered the scan. The search box filters by repository name or by who triggered the scan, as you type. The table paginates if you have a lot of scans.',
     },
     {
       type: 'heading',
@@ -102,7 +102,7 @@ export const historyContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Delete a scan record by clicking the trash icon. This is permanent and removes all its findings. Export or document anything you need before deleting.',
+      text: 'Delete a finished, failed or cancelled scan by clicking the trash icon. This is permanent and removes all its findings. Export or document anything you need before deleting.',
     },
     {
       type: 'callout',
@@ -118,7 +118,7 @@ export const historyContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To rescan a repo, go to the scan results page and click **Rescan**. This creates a new scan record and keeps the original for comparison. You can also start a new scan from the Scan page or set up a scheduled scan in Repositories.',
+      text: 'To rescan a repo, click the play button (**Scan now**) next to it on the Repositories page, or start a new scan from the Scan page. Each scan creates a new record and keeps the earlier ones for comparison. You can also set up a scheduled scan in Repositories.',
     },
     {
       type: 'callout',
@@ -146,12 +146,6 @@ export const historyContent: ArticleContent = {
           articleId: 'repositories',
           title: 'Repositories',
           description: 'Register and schedule repository scans',
-        },
-        {
-          collectionId: 'reporting',
-          articleId: 'generating-reports',
-          title: 'Generating reports',
-          description: 'Include AI Detection findings in compliance reports',
         },
       ],
     },

@@ -53,7 +53,7 @@ export const integrationGuideContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Navigate to Shadow AI → Settings' },
+        { text: 'In the sidebar, open **AI Detection > Shadow AI settings**' },
         { text: 'In the "API keys" section, click "Create API key"' },
         { text: 'Enter a label that identifies the data source (e.g., "Zscaler webhook" or "Browser extension prod")' },
         { text: 'Click "Create"' },
@@ -156,9 +156,9 @@ export const integrationGuideContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Go to Shadow AI → Insights and check that the summary cards update (unique apps, AI users)' },
-        { text: 'Go to Shadow AI → AI tools and confirm the destination domain appears as a detected tool' },
-        { text: 'Go to Shadow AI → User activity and confirm the user email appears in the users list' },
+        { text: 'Go to **AI Detection > Insights** and check that the summary cards update (unique apps, AI users)' },
+        { text: 'Go to **AI Detection > AI tools** and confirm the destination domain appears as a detected tool' },
+        { text: 'Go to **AI Detection > User activity** and confirm the user email appears in the users list' },
       ],
     },
     {
@@ -221,7 +221,7 @@ export const integrationGuideContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Open Shadow AI → Settings → Syslog sources. A line above the table shows the state. When it is on, it reads "Syslog listener is on. Send to host:6514 over TLS." (or "over plain TCP"). When it is off, it reads "Syslog listener is off. Set SHADOW_AI_SYSLOG_ENABLED=true on the server to turn it on." If it is turned on but could not start, it reads "Syslog listener failed to start. Check the server log."',
+      text: 'Open **AI Detection > Shadow AI settings** and find **Syslog sources**. A line above the table shows the state. When it is on, it reads "Syslog listener is on. Send to host:6514 over TLS." (or "over plain TCP"). When it is off, it reads "Syslog listener is off. Set SHADOW_AI_SYSLOG_ENABLED=true on the server to turn it on." If it is turned on but could not start, it reads "Syslog listener failed to start. Check the server log."',
     },
     {
       type: 'paragraph',
@@ -260,7 +260,7 @@ export const integrationGuideContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Go to Shadow AI → Settings. You need the Admin role to manage syslog sources.' },
+        { text: 'In the sidebar, open **AI Detection > Shadow AI settings**. You need the Admin role to manage syslog sources.' },
         { text: 'In "Syslog sources", click "Add source".' },
         { text: 'Choose the **Parser type**: Zscaler, Netskope, Squid proxy or Generic key-value.' },
         { text: 'Optionally enter an **Allowed sender IP**. If you set one, lines from any other IP are dropped. Leave it empty to accept the key from anywhere.' },
@@ -403,9 +403,9 @@ export const integrationGuideContent: ArticleContent = {
       items: [
         { text: 'Generate some traffic through the proxy, for example by opening chat.openai.com.' },
         { text: 'Wait a few seconds. VerifyWise writes events in batches, every 2 seconds or at 500 events.' },
-        { text: 'In Shadow AI → Settings → Syslog sources, check the source\'s row. **Last received** shows the time, **Accepted** counts stored events and **Dropped** counts lines that were refused.' },
+        { text: 'Open **AI Detection > Shadow AI settings** and find **Syslog sources**. Check the source\'s row. **Last received** shows the time, **Accepted** counts stored events and **Dropped** counts lines that were refused.' },
         { text: 'If Dropped goes up, read **Last drop reason**. The reasons are listed below.' },
-        { text: 'Open Shadow AI → Insights. Only events to a destination that matches a known AI tool count as AI usage. Other events are stored but do not appear in those counts.' },
+        { text: 'Open **AI Detection > Insights**. Only events to a destination that matches a known AI tool count as AI usage. Other events are stored but do not appear in those counts.' },
       ],
     },
     {

@@ -71,7 +71,7 @@ export const homeContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Record', text: 'Intake waiting (submissions pending a first decision, shown to people who can edit intake forms), agents to review and AI on the record (use cases, models, AI apps and agents together; rejected agents are not counted).' },
-        { bold: 'Track', text: 'Risks needing attention (not started, or past their deadline and not completed or canceled) and vendor reviews due.' },
+        { bold: 'Track', text: 'Risks needing attention (not started or requiring review, or past their deadline and not completed or canceled) and vendor reviews due.' },
         { bold: 'Enforce', text: 'Policy reviews due and prompts blocked or masked by AI Gateway guardrails in the last 24 hours. The prompts count is left out when AI Gateway is not set up for your deployment.' },
       ],
     },
@@ -83,7 +83,7 @@ export const homeContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Not shown on Home yet',
-      text: 'Agent approvals, Advisor AI approvals, evidence that is about to expire, training, AI Detection and Shadow AI decisions, post-market monitoring and FRIA are not part of the list yet. Open those modules directly. Agent approvals are decided in AI Gateway.',
+      text: 'Agent approvals, Advisor AI approvals, evidence that is about to expire, training, AI Detection and Shadow AI decisions, post-market monitoring and FRIA are not part of the list yet. Open those modules directly. Agent approvals are decided in Agent controls → Approvals.',
     },
     {
       type: 'heading',

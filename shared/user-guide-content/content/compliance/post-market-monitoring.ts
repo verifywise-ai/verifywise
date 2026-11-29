@@ -20,7 +20,7 @@ export const postMarketMonitoringContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Where to find it',
-      text: 'Use cases > [your use case] > Monitoring tab. Reports archive is at /monitoring/reports in the main navigation.',
+      text: '**Inventory** > **Use cases** > [your use case] > **Monitoring** tab. To see the reports archive, click **View reports** on the Monitoring tab.',
     },
 
     // =========================================================================
@@ -35,14 +35,14 @@ export const postMarketMonitoringContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'An admin or editor enables monitoring on a use case and sets a schedule (e.g. every 30 days).' },
-        { text: 'The system creates a monitoring cycle and assigns it to the use case stakeholder.' },
+        { text: 'An Admin or Editor enables monitoring on a use case and sets a schedule (for example, 30 days to complete each cycle).' },
+        { text: 'The system creates a monitoring cycle and assigns it to the first team member of the use case, or to the use case owner if it has no team members.' },
         { text: 'The assigned stakeholder receives an email with a link to the monitoring form.' },
         { text: 'They open the form, answer each question and can flag concerns along the way.' },
         { text: 'Drafts are saved so they can come back later.' },
         { text: 'When they submit, VerifyWise captures a context snapshot (risk counts, model counts, vendor counts) and generates a PDF report.' },
         { text: 'The report is stored in the reports archive for download at any time.' },
-        { text: 'If the cycle isn\'t completed by its due date, a reminder goes out. If it stays overdue past the escalation threshold, the escalation contact gets notified.' },
+        { text: 'A reminder goes out a set number of days before the due date. If the cycle is still open the set number of days after the due date, the escalation contact is notified.' },
       ],
     },
 
@@ -63,7 +63,7 @@ export const postMarketMonitoringContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { text: 'Flip the toggle to enable monitoring.' },
-        { text: 'If this is the first time, VerifyWise creates an active configuration and seeds it with seven default questions based on EU AI Act requirements. Monitoring is on from that moment: the first cycle opens at the next notification time.' },
+        { text: 'If this is the first time, VerifyWise creates an active configuration and seeds it with seven default questions tagged with EU AI Act articles. Monitoring is on from that moment: the first cycle opens at the next notification time.' },
         { text: 'The schedule and questions sections appear below the toggle.' },
         { text: 'You can flip the toggle off at any time to pause monitoring without deleting your configuration or question set.' },
       ],
@@ -72,7 +72,7 @@ export const postMarketMonitoringContent: ArticleContent = {
       type: 'callout',
       variant: 'tip',
       title: 'Toggling off vs. deleting',
-      text: 'Turning the toggle off keeps your schedule and questions intact. It just stops new cycles from being created. Turn it back on whenever you\'re ready.',
+      text: 'Turning the toggle off keeps your schedule and questions. It stops new cycles and pauses reminders and escalations. An open cycle stays open and can still be submitted. Turn it back on whenever you\'re ready.',
     },
 
     // =========================================================================
@@ -96,9 +96,9 @@ export const postMarketMonitoringContent: ArticleContent = {
         { key: 'default', label: 'Default', width: '25%' },
       ],
       rows: [
-        { setting: 'Frequency', description: 'How often a new cycle runs. Enter a number (the unit is always days in the current UI).', default: '30 days' },
-        { setting: 'Start date', description: 'When the first cycle should begin. If left blank, the first cycle starts immediately.', default: 'None' },
-        { setting: 'Notification time', description: 'Hour of the day (00:00 through 23:00) when emails are sent. Pick a time that works for your team\'s time zone.', default: '09:00' },
+        { setting: 'Frequency', description: 'How many days the stakeholder has to complete a cycle. The due date is the start date plus this number of days, or the cycle\'s creation date plus this number when no start date is set. A new cycle opens at the next notification time after the previous one is submitted. The unit is always days.', default: '30 days' },
+        { setting: 'Start date', description: 'The earliest date the first cycle can open. If left blank, the first cycle opens at the next notification time.', default: 'None' },
+        { setting: 'Notification time', description: 'Hour of the day (00:00 through 23:00), in the server\'s time zone, when new cycles open.', default: '09:00' },
         { setting: 'Reminder after', description: 'How many days before the due date to send a reminder email to the stakeholder.', default: '3 days' },
         { setting: 'Escalate after', description: 'How many days past the due date before the escalation contact gets notified.', default: '7 days' },
         { setting: 'Escalation contact', description: 'The person who gets notified if a cycle is overdue past the escalation threshold. Dropdown lists all users in your organization.', default: 'None' },
@@ -159,7 +159,7 @@ export const postMarketMonitoringContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Default questions are tagged with a **Default** chip. They can be edited but not deleted.',
+      text: 'You can edit or delete any of these questions, including the seven that VerifyWise adds.',
     },
 
     {
@@ -202,7 +202,7 @@ export const postMarketMonitoringContent: ArticleContent = {
         { text: 'If you chose Yes/No, you can add optional **suggestion text** that shows when the answer is "No".' },
         { text: '**EU AI Act reference** (optional). Link the question to a specific article, like "Article 9" or "Article 72". This appears in the PDF report.' },
         { text: '**Required question** checkbox. When checked, the stakeholder must answer this question before submitting.' },
-        { text: '**Allow flag for concern** checkbox. When checked, the stakeholder can flag this question for immediate attention during the cycle.' },
+        { text: '**Allow flag for concern** checkbox. When checked, the stakeholder can flag this question as a concern. Flags show in the PDF report.' },
         { text: 'Click **Add** to save the question.' },
       ],
     },
@@ -219,7 +219,7 @@ export const postMarketMonitoringContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Custom questions can be deleted by clicking the trash icon. Default questions can\'t be deleted, only edited.',
+      text: 'Click the trash icon to delete a question.',
     },
 
     {
@@ -234,7 +234,7 @@ export const postMarketMonitoringContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Required questions show a **Required** chip. Default questions show a **Default** chip. Each row also displays the question type and EU AI Act reference if one is set.',
+      text: 'Required questions show a **Required** chip. Each row also shows the question type and the EU AI Act reference, if one is set.',
     },
 
     // =========================================================================
@@ -284,7 +284,7 @@ export const postMarketMonitoringContent: ArticleContent = {
         { text: 'Is there already an active cycle? If yes, skip.' },
         { text: 'Has the start date passed (or is there no start date set)? If yes, create a new cycle.' },
         { text: 'The due date is calculated by adding the frequency value to the start date (or current date if no start date).' },
-        { text: 'The cycle gets assigned to the use case\'s stakeholder.' },
+        { text: 'The cycle gets assigned to the first team member of the use case, or to the use case owner if it has no team members.' },
       ],
     },
 
@@ -296,7 +296,7 @@ export const postMarketMonitoringContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Admins can trigger a new cycle on demand through the API without waiting for the scheduler. This is useful for ad-hoc reviews or when you need to run an unscheduled check.',
+      text: 'Admins and Editors can start a new cycle on demand through the API without waiting for the scheduler. There is no button for this in the app.',
     },
 
     // =========================================================================
@@ -326,7 +326,7 @@ export const postMarketMonitoringContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Status bar', text: 'Shows the cycle status (in progress, overdue or completed), the due date and a completion percentage based on required questions answered.' },
+        { bold: 'Status bar', text: 'Shows whether the cycle is in progress or completed, the due date and a completion percentage based on required questions answered.' },
         { bold: 'Question cards', text: 'One card per question, numbered sequentially. Each card shows the question text, a required indicator (*) if applicable and the EU AI Act article reference below it.' },
         { bold: 'Action buttons', text: 'Save draft and Submit at the bottom of the page.' },
       ],
@@ -370,7 +370,7 @@ export const postMarketMonitoringContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Click **Save draft** to save your progress without submitting. All current answers and flag states are preserved. You can close the browser and come back later. The form shows a "Last saved" timestamp in the status bar after each save.',
+      text: 'Click **Save draft** to save your progress without submitting. Your answers, and the flags on answered questions, are saved. You can close the browser and come back later. The form shows a "Last saved" timestamp in the status bar after each save.',
     },
     {
       type: 'paragraph',
@@ -387,7 +387,7 @@ export const postMarketMonitoringContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { text: 'Answer all required questions (marked with *).' },
-        { text: 'Review your flags. Make sure anything that needs escalation is flagged.' },
+        { text: 'Review your flags. Make sure anything that needs follow-up is flagged.' },
         { text: 'Click **Submit**.' },
         { text: 'If any required questions are unanswered, you\'ll see an error message telling you how many are missing.' },
         { text: 'On success, the system marks the cycle as completed, captures a context snapshot and generates a PDF report.' },
@@ -398,7 +398,7 @@ export const postMarketMonitoringContent: ArticleContent = {
       type: 'callout',
       variant: 'warning',
       title: 'Submission is final',
-      text: 'Once submitted, you can\'t edit the responses. The form switches to read-only view showing the completion date and who submitted it.',
+      text: 'Once submitted, you can\'t edit the responses. The form then shows only a banner with the completion date and who submitted it. Download the PDF report from the reports archive to see the answers.',
     },
 
     // =========================================================================
@@ -458,7 +458,7 @@ export const postMarketMonitoringContent: ArticleContent = {
         { text: 'Cycle number and completion date' },
         { text: 'Name of who completed the cycle' },
         { text: 'The full context snapshot (risks, models, vendors)' },
-        { text: 'Every question with its response' },
+        { text: 'Every answered question with its response' },
         { text: 'Flagged concerns highlighted visually, with the concern text when one was given (through the AI advisor or the API)' },
         { text: 'EU AI Act article references for each question' },
         { text: 'A summary of all referenced EU AI Act articles' },
@@ -480,7 +480,7 @@ export const postMarketMonitoringContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The reports archive page is at `/monitoring/reports`. It shows a filterable, paginated table of all completed monitoring reports across your use cases.',
+      text: 'The **Monitoring reports** page opens from **View reports** on a use case\'s Monitoring tab and shows that use case\'s reports. Click **Show all use cases** to see reports for every use case you can access. The table can be filtered and paginated.',
     },
 
     {
@@ -515,7 +515,7 @@ export const postMarketMonitoringContent: ArticleContent = {
         { key: 'description', label: 'What it shows', width: '75%' },
       ],
       rows: [
-        { column: 'Use case', description: 'The name of the use case the report belongs to.' },
+        { column: 'Use case', description: 'The use case the report belongs to. Shown only when you\'re viewing all use cases.' },
         { column: 'Cycle', description: 'The cycle number (e.g. #1, #2, #3).' },
         { column: 'Completed', description: 'The date the cycle was submitted (e.g. "Apr 15, 2026").' },
         { column: 'By', description: 'The name of the person who submitted the cycle.' },
@@ -578,7 +578,7 @@ export const postMarketMonitoringContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'If the person assigned to a cycle is unavailable, an admin can reassign it to a different team member. The new stakeholder will receive future notifications for that cycle. Previous responses (if any) are preserved.',
+      text: 'If the person assigned to a cycle is unavailable, an Admin or Editor can reassign it to another team member through the API. There is no button for this in the app. The new stakeholder receives the remaining notifications for that cycle. Any saved responses are kept.',
     },
 
     // =========================================================================
@@ -597,19 +597,19 @@ export const postMarketMonitoringContent: ArticleContent = {
         { key: 'roles', label: 'Required role', width: '50%' },
       ],
       rows: [
-        { action: 'View monitoring configuration and questions', roles: 'Admin, Editor or Auditor' },
+        { action: 'View monitoring configuration and questions', roles: 'Anyone who can open the use case' },
         { action: 'Enable/disable monitoring', roles: 'Admin or Editor' },
         { action: 'Configure schedule settings', roles: 'Admin or Editor' },
         { action: 'Add, edit, delete or reorder questions', roles: 'Admin or Editor' },
-        { action: 'Answer monitoring questions and submit cycles', roles: 'Admin or Editor' },
-        { action: 'View and download reports', roles: 'Admin, Editor or Auditor' },
-        { action: 'Reassign stakeholders', roles: 'Admin' },
-        { action: 'Manually start a new cycle', roles: 'Admin' },
+        { action: 'Answer monitoring questions and submit cycles', roles: 'The assigned stakeholder, or anyone who can edit the use case' },
+        { action: 'View and download reports', roles: 'Anyone who can open the use case, and the cycle\'s assigned stakeholder' },
+        { action: 'Reassign stakeholders (API only)', roles: 'Admin or Editor' },
+        { action: 'Manually start a new cycle (API only)', roles: 'Admin or Editor' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'When a user with view-only access (Auditor) opens the monitoring tab, the schedule and question cards appear dimmed with a **View only** chip. All inputs are disabled.',
+      text: 'Users without edit rights (Reviewers and Auditors) see the schedule and question cards dimmed, with a **View only** chip. All inputs are disabled.',
     },
 
     // =========================================================================
@@ -624,9 +624,9 @@ export const postMarketMonitoringContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Start with the defaults.', text: 'The seven default questions cover the core EU AI Act requirements. Try them for a few cycles before customizing.' },
+        { bold: 'Start with the defaults.', text: 'The seven default questions are tagged with EU AI Act Article 9 or Article 72. Try them for a few cycles before customizing.' },
         { bold: 'Keep the question count manageable.', text: 'Long forms lead to rushed answers. Aim for 8-12 questions total.' },
-        { bold: 'Use the flag feature.', text: 'Flags create a fast path from observation to action. Encourage stakeholders to flag anything that needs follow-up, not just serious issues.' },
+        { bold: 'Use the flag feature.', text: 'Flagged questions stand out in the PDF report and can be filtered in the reports archive. Encourage stakeholders to flag anything that needs follow-up, not just serious issues.' },
         { bold: 'Set a realistic frequency.', text: 'High-risk systems in production might need monthly cycles. Lower-risk systems could use quarterly checks.' },
         { bold: 'Review the context snapshots.', text: 'The risk counts captured with each cycle let you spot trends. If high-risk counts are climbing, investigate before the next cycle.' },
         { bold: 'Name your escalation contact.', text: 'Without one, overdue cycles go unnoticed. Pick someone with authority to act.' },

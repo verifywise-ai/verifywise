@@ -115,7 +115,7 @@ export const intakeConditionalFieldsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Fields mapped to the use case name, the use case goal or the model name are always shown, because VerifyWise needs those values to create the use case or model. Their condition section says "This field is always shown: it fills a required field of the new entity".',
+      text: 'Fields mapped to the use case name, the use case goal, the model name or the AI app name are always shown, because VerifyWise needs those values to create the use case, model or AI app. Their condition section says "This field is always shown: it fills a required field of the new entity".',
     },
     {
       type: 'heading',

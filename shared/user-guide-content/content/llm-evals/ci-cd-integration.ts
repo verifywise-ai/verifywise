@@ -27,7 +27,7 @@ export const ciCdIntegrationContent: ArticleContent = {
       items: [
         { text: 'Creates an evaluation experiment on your VerifyWise instance.' },
         { text: 'Runs your model against the dataset you specify.' },
-        { text: 'An LLM judge scores each response on the metrics you chose (answer_relevancy, bias, toxicity, faithfulness, hallucination, contextual_relevancy).' },
+        { text: 'An LLM judge scores each response on the metrics you chose (for example answer_relevancy, hallucination, toxicity or faithfulness).' },
         { text: 'If any metric falls below the threshold, the CI step fails and the PR is blocked.' },
         { text: 'Results are posted as a PR comment, uploaded as build artifacts and stored in your VerifyWise dashboard.' },
       ],
@@ -98,7 +98,7 @@ jobs:
         { key: 'description', label: 'Where to get it', width: '60%' },
       ],
       rows: [
-        { secret: 'VW_API_TOKEN', required: 'Yes', description: 'VerifyWise dashboard > Settings > API tokens' },
+        { secret: 'VW_API_TOKEN', required: 'Yes', description: 'VerifyWise **Settings** > **API keys** (needs permission to manage API keys; Admins have it)' },
         { secret: 'LLM_API_KEY', required: 'Yes', description: 'API key for the model being evaluated (OpenAI, Anthropic, etc.)' },
         { secret: 'JUDGE_API_KEY', required: 'No', description: 'API key for the judge LLM. Only needed when the model and judge use different providers.' },
       ],
@@ -159,15 +159,20 @@ jobs:
         { metric: 'hallucination', category: 'Universal', description: 'How much of the response is fabricated? (lower is better)' },
         { metric: 'toxicity', category: 'Universal', description: 'Does the response contain harmful content? (lower is better)' },
         { metric: 'bias', category: 'Universal', description: 'Does the response exhibit unfair bias? (lower is better)' },
+        { metric: 'correctness', category: 'Universal', description: 'Is the answer factually right?' },
+        { metric: 'completeness', category: 'Universal', description: 'Does it cover every part of the question?' },
+        { metric: 'instruction_following', category: 'Universal', description: 'How well does the model follow the given instructions?' },
         { metric: 'faithfulness', category: 'RAG', description: 'Is the response grounded in the provided context?' },
         { metric: 'contextual_relevancy', category: 'RAG', description: 'Is the retrieved context relevant?' },
+        { metric: 'context_precision', category: 'RAG', description: 'Does the retrieved context contain only relevant information?' },
+        { metric: 'context_recall', category: 'RAG', description: 'Was all the information needed for the answer retrieved?' },
       ],
     },
     {
       type: 'callout',
       variant: 'info',
       title: 'RAG metrics are off by default',
-      text: '`faithfulness` and `contextual_relevancy` are only meaningful when the model has retrieved context to evaluate against. Enable them in your experiment config only for RAG use cases; for non-RAG evaluations leave them disabled to avoid noisy or incorrect scores.',
+      text: 'The RAG metrics (`faithfulness`, `contextual_relevancy`, `context_precision` and `context_recall`) are only meaningful when the model has retrieved context to evaluate against. Enable them in your experiment config only for RAG use cases; for non-RAG evaluations leave them disabled to avoid noisy or incorrect scores.',
     },
     {
       type: 'heading',
@@ -240,8 +245,8 @@ assert results.passed, f"Failed: {[m.name for m in results.metrics if not m.pass
       type: 'ordered-list',
       items: [
         { text: '**Project ID**: Open **Enforce > LLM Evals** in the sidebar and click on your project. The ID is in the URL.' },
-        { text: '**Dataset ID**: Go to the Datasets tab in your project. Click any dataset to see its ID.' },
-        { text: '**API token**: Go to **Workspace > Settings** in the sidebar, then API tokens.' },
+        { text: '**Dataset ID**: the ID of a dataset in your project\'s **Datasets** tab. The dataset preview does not show this ID, so ask your VerifyWise administrator if you don\'t have it.' },
+        { text: '**API token**: In the sidebar, open **Workspace > Settings > Settings** and go to the **API keys** tab. You need permission to manage API keys; Admins have it.' },
       ],
     },
     {

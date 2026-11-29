@@ -20,7 +20,7 @@ export const aiTrustIndexTrackedContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Tracked apps appear as the same cards used in the Browse catalog (favicon, name, vendor, displayed grade, summary, category, and score), filtered to your organisation\'s tracked apps. Use the sort dropdown to order the grid by score, name, category, or tracked status.',
+      text: 'Tracked apps appear as the same cards used in the Browse catalog (favicon, name, vendor, displayed grade, summary, category, and score), filtered to your organisation\'s tracked apps. Each card has a **Tracked** or **No longer in index** status chip. Use the category filter to narrow the list, and the sort dropdown to order the grid by score, name, category, or tracked status.',
     },
     {
       type: 'paragraph',
