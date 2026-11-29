@@ -36,6 +36,28 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'setup-guide',
+      level: 2,
+      text: 'First-run setup guide',
+    },
+    {
+      type: 'paragraph',
+      text: 'Until the deployment is set up, the Organizations page shows a **Set up this deployment** checklist. Each step ticks off by itself when the work is done, in any order:',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: '**Create your organization.** Most companies need one; add more only to keep groups fully separate.' },
+        { text: '**Add the organization\'s first admin.** Invite them or create their account. They run the organization from then on. The step ticks off once they have joined.' },
+        { text: '**Send logs and metrics to your monitoring stack.** Optional.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The checklist disappears once the first two steps are done. Close it with the × to hide it sooner; **Show setup guide** brings it back. **How this deployment is organized** explains the difference between the super admin and organization admins.',
+    },
+    {
+      type: 'heading',
       id: 'organizations',
       level: 2,
       text: 'Managing organizations',

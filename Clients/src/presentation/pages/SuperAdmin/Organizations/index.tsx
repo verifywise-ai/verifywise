@@ -27,6 +27,7 @@ import Field from "../../../components/Inputs/Field";
 import { PageHeaderExtended } from "../../../components/Layout/PageHeaderExtended";
 import SearchBox from "../../../components/Search/SearchBox";
 import { EmptyState } from "../../../components/EmptyState";
+import SuperAdminSetupGuide from "../../../components/SuperAdminSetupGuide";
 import UserFormFields, {
   UserFormMode,
   UserFormValues,
@@ -304,6 +305,12 @@ const Organizations = () => {
         </Button>
       }
     >
+      <SuperAdminSetupGuide
+        organizations={organizations}
+        organizationsLoaded={!loading}
+        onCreateOrganization={() => setCreateOpen(true)}
+      />
+
       {/* Search bar */}
       <Stack direction="row" alignItems="center" gap={1.5}>
         <SearchBox
