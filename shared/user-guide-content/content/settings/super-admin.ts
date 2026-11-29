@@ -94,7 +94,7 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When a user is locked out, click **Reset password** on their row, on the Users page or on an organization\'s users page, then **Generate link**. You get a link that works once and expires after 7 days. Click **Copy link** to copy it. If email is set up on your deployment, the link is also emailed to the user. If it isn\'t, send the link to them yourself, through a channel you trust. The user opens the link and chooses a new password, which signs them out everywhere.',
+      text: 'When a user is locked out, click **Reset password** on their row, on the Users page or on an organization\'s users page, then **Generate link**. You get a link that works once and expires after 7 days. A new link replaces any earlier one: generating another link, or the user requesting one with **Forgot password**, stops the previous link from working, and so does the user setting a new password. Click **Copy link** to copy it. If email is set up on your deployment, the link is also emailed to the user. If it isn\'t, send the link to them yourself, through a channel you trust. The user opens the link and chooses a new password, which signs them out everywhere.',
     },
     {
       type: 'callout',

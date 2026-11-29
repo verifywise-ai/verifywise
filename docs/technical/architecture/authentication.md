@@ -652,7 +652,12 @@ this and the self-service email (`POST /api/mail/reset-password`) go through
 returns `${FRONTEND_URL}/set-new-password?token=...`. The reset middleware
 reads the lifetime from the token, so a seven-day link needs no change there,
 and `resetPassword` consumes the stored hash once, so a used link cannot be
-reused. A new link does not cancel earlier ones.
+reused. A new link replaces earlier ones: `storeOneTimeToken`
+(`utils/oneTimeToken.utils.ts`) marks every unconsumed `password_reset` token
+for the same email consumed in the same transaction as its INSERT, whichever
+path issued them. A successful reset does the same after consuming the link
+it used, so no other outstanding link (a seven-day one shared in chat, say)
+outlives the new password. Emails are matched case-insensitively.
 
 The response is `201 { link, expiresAt, emailed }`. When mail is set up the
 link is also emailed with `password-reset-email.mjml`. `sendPasswordResetEmail`

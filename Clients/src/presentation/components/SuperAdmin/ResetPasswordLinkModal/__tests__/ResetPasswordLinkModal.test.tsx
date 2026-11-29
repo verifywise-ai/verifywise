@@ -48,6 +48,10 @@ describe("ResetPasswordLinkModal", () => {
     renderModal();
     expect(screen.getByText("Create a password reset link for Ada Lovelace.")).toBeInTheDocument();
     expect(screen.getByText(/expires after 7 days/)).toBeInTheDocument();
+    expect(screen.getByText(/A new link replaces any earlier one\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/set a new password for ada@example\.com, so share it/),
+    ).toBeInTheDocument();
     expect(repo.createPasswordResetLink).not.toHaveBeenCalled();
   });
 

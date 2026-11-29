@@ -7,6 +7,10 @@
  * hash is stored in one_time_tokens so `POST /users/reset-password` consumes
  * it once (resetPassword.middleware checks the signature and the `expire`
  * claim, the controller consumes the stored hash). Only the lifetime differs.
+ *
+ * A new link replaces earlier ones for the same email (storeOneTimeToken
+ * cancels them in the same transaction), and a successful reset cancels any
+ * other link still outstanding (resetPassword in user.ctrl).
  */
 
 import fs from "fs/promises";
@@ -24,6 +28,7 @@ export const SUPER_ADMIN_RESET_LINK_LIFETIME_MS = 7 * 24 * 3600 * 1000;
 /**
  * Signs a single-use reset token for `email`, stores its hash with the same
  * expiry, and returns the frontend link (`/set-new-password?token=...`).
+ * Every earlier unconsumed reset link for `email` stops working.
  * Throws if the token cannot be signed (for example JWT_SECRET is unset), so
  * no unusable link is ever handed out.
  */

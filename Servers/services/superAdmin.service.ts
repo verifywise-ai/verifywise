@@ -501,8 +501,9 @@ export interface PasswordResetLinkResult {
 /**
  * Create a single-use password reset link for another user, valid for
  * SUPER_ADMIN_RESET_LINK_LIFETIME_MS (seven days). It is the same token the
- * self-service "Forgot password" email carries, only longer lived; a new link
- * does not cancel earlier ones, and each works once.
+ * self-service "Forgot password" email carries, only longer lived. It works
+ * once, a new link (from here or from "Forgot password") replaces earlier
+ * ones, and a successful reset cancels any other link still outstanding.
  *
  * Refused for:
  * - the caller's own account: they change it in Settings → Password, which

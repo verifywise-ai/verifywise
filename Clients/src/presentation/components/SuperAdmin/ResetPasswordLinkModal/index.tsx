@@ -10,6 +10,8 @@ import {
 } from "../../../../application/repository/superAdmin.repository";
 import { showAlert } from "../../../../application/tools/alertUtils";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
+import useTranslation from "../../../../application/hooks/useTranslation";
+import { fill } from "../../../../i18n/fill";
 import { palette } from "../../../themes/palette";
 
 export interface ResetPasswordTarget {
@@ -29,9 +31,14 @@ interface ResetPasswordLinkModalProps {
  * Super admin "Reset password" action: creates a single-use reset link for a
  * user (valid seven days) and shows it to copy. The server also emails it when
  * mail is set up; when it isn't, the super admin sends the link themselves.
+ * A new link replaces any earlier one for the user (the server cancels them).
+ *
+ * Sentences with a name, email or date in them go through t() and fill(): the
+ * DOM translator only matches whole text nodes.
  */
 const ResetPasswordLinkModal = ({ target, onClose }: ResetPasswordLinkModalProps) => {
   const formatDate = useFormattedDate();
+  const { t } = useTranslation();
   const [generating, setGenerating] = useState(false);
   const [result, setResult] = useState<PasswordResetLink | null>(null);
   const [error, setError] = useState("");
@@ -50,13 +57,13 @@ const ResetPasswordLinkModal = ({ target, onClose }: ResetPasswordLinkModalProps
       const response = await createPasswordResetLink(target.id);
       const data = (response.data as { data?: PasswordResetLink } | undefined)?.data;
       if (!data?.link) {
-        throw new Error("Failed to create the reset link");
+        throw new Error(t("Failed to create the reset link"));
       }
       setResult(data);
       showAlert({ variant: "success", body: "Reset link created", isToast: true });
     } catch (err: unknown) {
       // Such as the user's being another super admin, which the server refuses.
-      setError((err as { message?: string })?.message || "Failed to create the reset link");
+      setError((err as { message?: string })?.message || t("Failed to create the reset link"));
     } finally {
       setGenerating(false);
     }
@@ -69,7 +76,7 @@ const ResetPasswordLinkModal = ({ target, onClose }: ResetPasswordLinkModalProps
       setError("");
       showAlert({ variant: "success", body: "Link copied", isToast: true });
     } catch {
-      setError("Couldn't copy the link. Select it and copy it yourself.");
+      setError(t("Couldn't copy the link. Select it and copy it yourself."));
     }
   };
 
@@ -80,7 +87,9 @@ const ResetPasswordLinkModal = ({ target, onClose }: ResetPasswordLinkModalProps
       isOpen={!!target}
       onClose={handleClose}
       title="Reset password"
-      description={`Create a password reset link for ${fullName || "this user"}.`}
+      description={fill(t("Create a password reset link for {name}."), {
+        name: fullName || t("this user"),
+      })}
       submitButtonText="Generate link"
       onSubmit={handleGenerate}
       isSubmitting={generating}
@@ -107,18 +116,24 @@ const ResetPasswordLinkModal = ({ target, onClose }: ResetPasswordLinkModalProps
               />
             </Stack>
             <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-              {`Works once. Expires ${formatDate(result.expiresAt, { includeTime: true })}.`}
+              {fill(t("Works once. Expires {date}."), {
+                date: formatDate(result.expiresAt, { includeTime: true }),
+              })}
             </Typography>
             <Typography sx={{ fontSize: 13, color: "text.primary" }}>
               {result.emailed
-                ? `Also emailed to ${target?.email}.`
+                ? fill(t("Also emailed to {email}."), { email: target?.email ?? "" })
                 : "Email isn't set up on this deployment, so send this link yourself."}
             </Typography>
           </>
         ) : (
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            The link works once and expires after 7 days. Anyone with the link can set a new
-            password for {target?.email || "this account"}, so share it only with them.
+            {fill(
+              t(
+                "The link works once and expires after 7 days. A new link replaces any earlier one. Anyone with the link can set a new password for {email}, so share it only with them.",
+              ),
+              { email: target?.email || t("this account") },
+            )}
           </Typography>
         )}
         {error && (
