@@ -1,10 +1,6 @@
 import express, { Request, Response } from "express";
-import { sendEmail } from "../services/emailService";
-import fs from "fs";
-import path from "path";
-import { generateInviteToken, ONE_HOUR_MS } from "../utils/jwt.utils";
-import { storeOneTimeToken } from "../utils/oneTimeToken.utils";
-import { frontendBaseUrl } from "../utils/frontendUrl.utils";
+import { ONE_HOUR_MS } from "../utils/jwt.utils";
+import { issuePasswordResetLink, sendPasswordResetEmail } from "../utils/passwordReset.utils";
 import { invite } from "../controllers/vwmailer.ctrl";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 import { getUserByEmailQuery } from "../utils/user.utils";
@@ -42,34 +38,22 @@ router.post("/reset-password", passwordResetEmailLimiter, async (req: Request, r
 
     // Only send email if user exists
     if (userData) {
-      // Read the MJML template file
-      const templatePath = path.resolve(__dirname, "../templates/password-reset-email.mjml");
-      const template = fs.readFileSync(templatePath, "utf8");
-
       // Password-reset links are short-lived (1h) and single-use: the
       // token hash is stored so the reset middleware can consume it.
-      const token = generateInviteToken(
-        {
-          name: name,
-          email: to,
-        },
-        ONE_HOUR_MS,
-      ) as string;
-
-      await storeOneTimeToken({
-        token,
+      const { link } = await issuePasswordResetLink({
+        name,
         email: to,
-        purpose: "password_reset",
-        expiresAt: new Date(Date.now() + ONE_HOUR_MS),
+        lifetimeMs: ONE_HOUR_MS,
       });
 
-      // Data to be replaced in the template
-      const url = `${frontendBaseUrl()}/set-new-password?${new URLSearchParams({ token }).toString()}`;
-
-      const data = { name: name, email, url };
-
-      const subject = req.t!("Password reset request");
-      await sendEmail(to, subject, template, data);
+      await sendPasswordResetEmail({
+        to,
+        name,
+        email,
+        link,
+        subject: req.t!("Password reset request"),
+        issuedBy: "user",
+      });
 
       console.log("Password reset email sent");
 

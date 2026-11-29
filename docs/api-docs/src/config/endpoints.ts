@@ -11568,6 +11568,25 @@ export const superAdminEndpoints: Endpoint[] = [
     ],
     tag: "Super Admin",
   },
+  {
+    method: 'POST',
+    path: '/v1/super-admin/users/{id}/reset-link',
+    summary: "Create a password reset link for a user",
+    description: "Creates a single-use password reset link valid for seven days and emails it to the user when mail is set up. Refused for the caller's own account and for other super admins. Requires role: Super Admin",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "User id (positive integer)" },
+    ],
+    responses: [
+      { status: 201, description: "Link created. emailed is false when mail is not set up or the send failed; the link still works." },
+      { status: 400, description: "Invalid user id, or the caller's own account" },
+      { status: 401, description: "Not signed in" },
+      { status: 403, description: "The caller is not a super admin, or the user is another super admin" },
+      { status: 404, description: "User not found" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Super Admin",
+  },
 ];
 
 // System endpoints

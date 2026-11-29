@@ -36,6 +36,8 @@ import singleTheme from "../../../themes/v1SingleTheme";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { getSelectStyles } from "../../../utils/inputStyles";
 import { palette, radiusPx } from "../../../themes/palette";
+import ResetPasswordLinkModal from "../../../components/SuperAdmin/ResetPasswordLinkModal";
+import { useAuth } from "../../../../application/hooks/useAuth";
 
 /** Removes the user from this row's organization only. */
 const RemoveUserModal = ({
@@ -364,7 +366,9 @@ const AllUsers = () => {
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [removeTarget, setRemoveTarget] = useState<GlobalUser | null>(null);
   const [editTarget, setEditTarget] = useState<GlobalUser | null>(null);
+  const [resetTarget, setResetTarget] = useState<GlobalUser | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const { userId: currentUserId } = useAuth();
 
   const fetchUsers = useCallback(async () => {
     try {
@@ -645,26 +649,42 @@ const AllUsers = () => {
                     </TableCell>
                     <TableCell sx={tableStyles.body.cell}>{formatDate(user.created_at)}</TableCell>
                     <TableCell sx={{ ...tableStyles.body.cell, textAlign: "right" }}>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setRemoveTarget(user);
-                        }}
-                        sx={{
-                          ...tableStyles.body.button,
-                          "color": palette.riskMark.critical,
-                          "borderColor": palette.status.error.border,
-                          "&:hover": {
-                            backgroundColor: palette.riskMark.critical,
-                            color: palette.background.main,
-                            border: `1px solid ${palette.riskMark.critical}`,
-                          },
-                        }}
-                      >
-                        Remove
-                      </Button>
+                      <Stack direction="row" gap={1} justifyContent="flex-end">
+                        {/* Your own password is changed in Settings → Password. */}
+                        {user.id !== currentUserId && (
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setResetTarget(user);
+                            }}
+                            sx={tableStyles.body.button}
+                          >
+                            Reset password
+                          </Button>
+                        )}
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRemoveTarget(user);
+                          }}
+                          sx={{
+                            ...tableStyles.body.button,
+                            "color": palette.riskMark.critical,
+                            "borderColor": palette.status.error.border,
+                            "&:hover": {
+                              backgroundColor: palette.riskMark.critical,
+                              color: palette.background.main,
+                              border: `1px solid ${palette.riskMark.critical}`,
+                            },
+                          }}
+                        >
+                          Remove
+                        </Button>
+                      </Stack>
                     </TableCell>
                   </TableRow>
                 );
@@ -679,6 +699,7 @@ const AllUsers = () => {
         onClose={() => setRemoveTarget(null)}
         onRemoved={fetchUsers}
       />
+      <ResetPasswordLinkModal target={resetTarget} onClose={() => setResetTarget(null)} />
       <EditUserModal
         target={editTarget}
         onClose={() => setEditTarget(null)}
