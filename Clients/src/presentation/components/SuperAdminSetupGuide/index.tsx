@@ -2,16 +2,10 @@ import { FC, ReactNode, useState } from "react";
 import { Box, ButtonBase, Collapse, Stack, Typography, useTheme } from "@mui/material";
 import { CheckCircle2, ChevronDown, ChevronRight, Circle, X } from "lucide-react";
 import { useNavigate } from "react-router";
-import { useQuery } from "@tanstack/react-query";
 import { CustomizableButton } from "../button/customizable-button";
 import { background, border, brand, icon, radiusPx, text } from "../../themes/palette";
 import { useAuth } from "../../../application/hooks/useAuth";
-import {
-  getMonitoringConfig,
-  type Organization,
-} from "../../../application/repository/superAdmin.repository";
-
-const SUPER_ADMIN_MONITORING_PATH = "/super-admin/settings/monitoring";
+import type { Organization } from "../../../application/repository/superAdmin.repository";
 
 /** Per user, so another super admin on the same browser still sees the guide. */
 const hiddenKey = (userId: number | null | undefined) =>
@@ -39,7 +33,6 @@ interface SetupStep {
   title: string;
   description: string;
   done: boolean;
-  optional?: boolean;
   action: { label: string; onClick: () => void; disabled?: boolean };
 }
 
@@ -144,11 +137,6 @@ const StepRow: FC<{ step: SetupStep; isNext: boolean }> = ({ step, isNext }) => 
           }}
         >
           {step.title}
-          {step.optional && (
-            <Typography component="span" sx={{ fontSize: 12, color: text.tertiary, ml: 2 }}>
-              Optional
-            </Typography>
-          )}
           <Box component="span" sx={visuallyHidden}>
             {step.done ? " (done)" : " (to do)"}
           </Box>
@@ -211,9 +199,9 @@ const Disclosure: FC<{ title: string; defaultOpen: boolean; children: ReactNode 
 
 /**
  * First-run checklist for a super admin, on the Organizations page. Each step
- * ticks off from real data (organizations, their users, the monitoring
- * config), so it stays accurate whatever order things are done in.
- * It hides once the required steps are done or the super admin dismisses it;
+ * ticks off from real data (organizations and their users), so it stays
+ * accurate whatever order things are done in. It hides once every step is
+ * done or the super admin dismisses it;
  * "Show setup guide" brings it back.
  */
 const SuperAdminSetupGuide: FC<SuperAdminSetupGuideProps> = ({
@@ -225,14 +213,8 @@ const SuperAdminSetupGuide: FC<SuperAdminSetupGuideProps> = ({
   const navigate = useNavigate();
   const { userId } = useAuth();
   const [hidden, setHidden] = useState(() => readHidden(userId));
-  const { data: monitoringEnabled, isFetched: monitoringFetched } = useQuery({
-    queryKey: ["super-admin", "monitoring-config"],
-    queryFn: async () => Boolean((await getMonitoringConfig()).data?.data?.enabled),
-    retry: false,
-    staleTime: 60 * 1000,
-  });
 
-  if (!organizationsLoaded || !monitoringFetched) return null;
+  if (!organizationsLoaded) return null;
 
   const firstOrganization = organizations[0];
   const organizationWithoutUsers = organizations.find((o) => (o.user_count ?? 0) === 0);
@@ -260,19 +242,10 @@ const SuperAdminSetupGuide: FC<SuperAdminSetupGuideProps> = ({
         },
       },
     },
-    {
-      id: "monitoring",
-      title: "Send logs and metrics to your monitoring stack",
-      description: "Point this deployment at a central Grafana, Prometheus or Loki setup.",
-      done: Boolean(monitoringEnabled),
-      optional: true,
-      action: { label: "Set up monitoring", onClick: () => navigate(SUPER_ADMIN_MONITORING_PATH) },
-    },
   ];
 
-  const required = steps.filter((s) => !s.optional);
-  const requiredDone = required.filter((s) => s.done).length;
-  const complete = requiredDone === required.length;
+  const doneCount = steps.filter((s) => s.done).length;
+  const complete = doneCount === steps.length;
   const nextStepId = steps.find((s) => !s.done)?.id;
 
   if (complete) return null;
@@ -287,7 +260,7 @@ const SuperAdminSetupGuide: FC<SuperAdminSetupGuideProps> = ({
         sx={{ alignSelf: "flex-start", fontSize: 13, color: brand.primary, fontWeight: 500 }}
         data-testid="setup-guide-show"
       >
-        Show setup guide ({requiredDone} of {required.length} done)
+        Show setup guide ({doneCount} of {steps.length} done)
       </ButtonBase>
     );
   }
@@ -314,8 +287,8 @@ const SuperAdminSetupGuide: FC<SuperAdminSetupGuideProps> = ({
             Set up this deployment
           </Typography>
           <Typography sx={{ fontSize: 13, color: text.secondary, mt: 1 }}>
-            You're the super admin: you run the deployment, not the work inside it. {requiredDone}{" "}
-            of {required.length} steps done.
+            You're the super admin: you run the deployment, not the work inside it. {doneCount} of{" "}
+            {steps.length} steps done.
           </Typography>
         </Box>
         <ButtonBase

@@ -1,20 +1,13 @@
 import { vi } from "vitest";
 import type { Organization } from "../../../../application/repository/superAdmin.repository";
 
-const { navigate, state } = vi.hoisted(() => ({
-  navigate: vi.fn(),
-  state: { monitoringEnabled: false },
-}));
+const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
 
 vi.mock("react-router", () => ({
   MemoryRouter: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   useNavigate: () => navigate,
 }));
 vi.mock("../../../../application/hooks/useAuth", () => ({ useAuth: () => ({ userId: 7 }) }));
-vi.mock("../../../../application/repository/superAdmin.repository", () => ({
-  getMonitoringConfig: () =>
-    Promise.resolve({ data: { data: { enabled: state.monitoringEnabled } } }),
-}));
 
 import { fireEvent, screen } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
@@ -44,7 +37,6 @@ describe("SuperAdminSetupGuide", () => {
   beforeEach(() => {
     navigate.mockReset();
     localStorage.clear();
-    state.monitoringEnabled = false;
   });
 
   it("starts with nothing done on a fresh deployment and opens the explainer", async () => {
@@ -72,13 +64,7 @@ describe("SuperAdminSetupGuide", () => {
     expect(navigate).toHaveBeenCalledWith("/super-admin/organizations/4/users");
   });
 
-  it("links 'Set up monitoring' to the Monitoring tab", async () => {
-    renderGuide([org(1, 0)]);
-    fireEvent.click(await screen.findByRole("button", { name: "Set up monitoring" }));
-    expect(navigate).toHaveBeenCalledWith("/super-admin/settings/monitoring");
-  });
-
-  it("hides itself once the required steps are done, even without monitoring", async () => {
+  it("hides itself once both steps are done", async () => {
     renderGuide([org(1, 1)]);
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByTestId("setup-guide")).not.toBeInTheDocument();
