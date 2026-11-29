@@ -924,6 +924,7 @@
   "Only admin and creator can update due_date and priority": "Seuls l'administrateur et le créateur peuvent mettre à jour due_date et priority",
   "Only Admin and super admin users can create API tokens.": "Seuls les administrateurs et les super-administrateurs peuvent créer des jetons API.",
   "Only Admin and super admin users can delete API tokens.": "Seuls les administrateurs et les super-administrateurs peuvent supprimer des jetons API.",
+  "Only Admin and super admin users can view API tokens.": "Seuls les administrateurs et les super-administrateurs peuvent consulter les jetons API.",
   "Only administrators can update user roles": "Seuls les administrateurs peuvent mettre à jour les rôles des utilisateurs",
   "Only admins can change retention periods": "Seuls les administrateurs peuvent modifier les durées de conservation",
   "Only admins can change risk assessment mode": "Seuls les administrateurs peuvent modifier le mode d'évaluation des risques",

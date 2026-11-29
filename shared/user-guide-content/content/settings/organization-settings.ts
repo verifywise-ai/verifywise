@@ -32,7 +32,7 @@ export const organizationSettingsContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'Only Admins, or custom roles with the organization permission, can change the organization name and the defaults on this page. Other users can see them but can\'t make changes.',
+      text: 'Only Admins, or custom roles with the organization permission, can change the organization name, the logo and the defaults on this page. Other users can see them but can\'t make changes.',
     },
     {
       type: 'heading',
@@ -286,7 +286,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Admins, and custom roles with the organization permission, can change the organization name and the defaults on this page. Other users can view them but can\'t make changes. If you need to update settings but don\'t have permission, contact your organization\'s administrator.',
+      text: 'Admins, and custom roles with the organization permission, can change the organization name, the logo and the defaults on this page. Other users can view them but can\'t make changes. If you need to update settings but don\'t have permission, contact your organization\'s administrator.',
     },
     {
       type: 'article-links',

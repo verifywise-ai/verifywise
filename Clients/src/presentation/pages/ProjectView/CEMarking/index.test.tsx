@@ -43,6 +43,11 @@ vi.mock("../../../../application/hooks/useProjectData", () => ({
   default: (...args: any[]) => mockUseProjectData(...args),
 }));
 
+let mockCanEdit = true;
+vi.mock("../../../../application/hooks/useCan", () => ({
+  useCan: () => mockCanEdit,
+}));
+
 import CEMarking from "./index";
 
 const baseData = {
@@ -85,6 +90,7 @@ const baseData = {
 describe("CEMarking", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCanEdit = true;
     mockGetCEMarking.mockResolvedValue(baseData);
     mockUseProjectData.mockReturnValue({
       project: {
@@ -99,6 +105,19 @@ describe("CEMarking", () => {
     mockGetAllIncidents.mockResolvedValue([
       { id: 3, type: "Bias", severity: "High", status: "Open" },
     ]);
+  });
+
+  it("hides the write controls without useCase.edit", async () => {
+    mockCanEdit = false;
+    renderWithProviders(<CEMarking projectId="1" />);
+    await screen.findByText("Declaration of conformity");
+
+    expect(screen.queryByRole("button", { name: "Edit declaration details" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit EU registration details" })).toBeNull();
+    expect(screen.queryByText("Manage linked policies")).toBeNull();
+    screen.getAllByRole("combobox").forEach((box) => {
+      expect(box).toHaveAttribute("aria-disabled", "true");
+    });
   });
 
   it("shows a loading spinner while data loads", () => {

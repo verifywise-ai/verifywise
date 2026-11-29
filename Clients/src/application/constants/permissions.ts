@@ -34,6 +34,7 @@ export const BUILTIN_UI_PERMISSIONS = {
   "training.edit": EDITOR,
   "training.admin": ADMIN,
   "readiness.admin": ADMIN,
+  "automation.edit": EDITOR,
   "organization.admin": ADMIN,
   "llmKeys.admin": ADMIN,
   "apiKeys.admin": ADMIN,

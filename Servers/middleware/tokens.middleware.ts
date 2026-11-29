@@ -14,6 +14,20 @@ async function canManageApiTokens(req: Request): Promise<boolean> {
   return requestHasPermission(req, "apiKeys.admin");
 }
 
+/** Listing API tokens (their names, owners and dates) needs the same right as managing them. */
+export const validateTokenListing = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void | Response> => {
+  if (!(await canManageApiTokens(req))) {
+    return res
+      .status(403)
+      .json(STATUS_CODE[403](req.t!("Only Admin and super admin users can view API tokens.")));
+  }
+  next();
+};
+
 export const validateTokenCreation = async (
   req: Request,
   res: Response,

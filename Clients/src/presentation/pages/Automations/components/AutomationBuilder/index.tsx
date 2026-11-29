@@ -93,6 +93,8 @@ interface AutomationBuilderProps {
   onSave: () => void;
   isSaving: boolean;
   isSaveDisabled?: boolean;
+  /** Hides every write control for users without automation.edit. */
+  readOnly?: boolean;
 }
 
 const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
@@ -108,6 +110,7 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   onSave,
   isSaving,
   isSaveDisabled = false,
+  readOnly = false,
 }) => {
   const theme = useTheme();
   const [triggerMenuAnchor, setTriggerMenuAnchor] = React.useState<null | HTMLElement>(null);
@@ -134,6 +137,7 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   };
 
   const handleTriggerMenuOpen = (event: React.MouseEvent<HTMLElement>) => {
+    if (readOnly) return;
     setTriggerMenuAnchor(event.currentTarget);
   };
 
@@ -147,6 +151,7 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
   };
 
   const handleActionMenuOpen = (event: React.MouseEvent<HTMLElement>) => {
+    if (readOnly) return;
     setActionMenuAnchor(event.currentTarget);
   };
 
@@ -188,27 +193,29 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
         <Mail size={16} strokeWidth={1.5} color={theme.palette.primary.main} />
         <Typography sx={{ fontSize: "13px", fontWeight: 500 }}>{action.name}</Typography>
       </Stack>
-      <IconButton
-        size="small"
-        onClick={(e) => {
-          e.stopPropagation();
-          onDeleteAction(action.id);
-        }}
-        sx={{
-          "position": "absolute",
-          "top": -8,
-          "right": -8,
-          "backgroundColor": theme.palette.background.paper,
-          "color": theme.palette.error.main,
-          "boxShadow": theme.shadows[2],
-          "&:hover": {
-            backgroundColor: theme.palette.error.light,
-            color: "white",
-          },
-        }}
-      >
-        <Trash2 size={16} />
-      </IconButton>
+      {!readOnly && (
+        <IconButton
+          size="small"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDeleteAction(action.id);
+          }}
+          sx={{
+            "position": "absolute",
+            "top": -8,
+            "right": -8,
+            "backgroundColor": theme.palette.background.paper,
+            "color": theme.palette.error.main,
+            "boxShadow": theme.shadows[2],
+            "&:hover": {
+              backgroundColor: theme.palette.error.light,
+              color: "white",
+            },
+          }}
+        >
+          <Trash2 size={16} />
+        </IconButton>
+      )}
     </Box>
   );
 
@@ -456,7 +463,7 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
               )}
             </Stack>
             {/* Delete button for trigger when no actions exist */}
-            {automation.trigger && automation.actions.length === 0 && (
+            {!readOnly && automation.trigger && automation.actions.length === 0 && (
               <IconButton
                 size="small"
                 onClick={(e) => {
@@ -592,7 +599,7 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 );
 
                 // Only render the button if there are actions remaining
-                return remainingActions.length > 0 ? (
+                return remainingActions.length > 0 && !readOnly ? (
                   <Button
                     variant="outlined"
                     startIcon={<Plus size={16} strokeWidth={1.5} />}
@@ -749,24 +756,26 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
             </Stack>
 
             {/* Save Button */}
-            <Box
-              sx={{
-                display: "flex",
-                justifyContent: "center",
-                pt: 2,
-              }}
-            >
-              <CustomizableButton
-                variant="contained"
-                startIcon={isSaving ? undefined : <Check size={16} />}
-                onClick={onSave}
-                isDisabled={isSaveDisabled}
-                loading={isSaving}
-                sx={{ minWidth: 200 }}
+            {!readOnly && (
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "center",
+                  pt: 2,
+                }}
               >
-                {"Save this automation"}
-              </CustomizableButton>
-            </Box>
+                <CustomizableButton
+                  variant="contained"
+                  startIcon={isSaving ? undefined : <Check size={16} />}
+                  onClick={onSave}
+                  isDisabled={isSaveDisabled}
+                  loading={isSaving}
+                  sx={{ minWidth: 200 }}
+                >
+                  {"Save this automation"}
+                </CustomizableButton>
+              </Box>
+            )}
           </>
         )}
       </Stack>

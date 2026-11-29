@@ -87,8 +87,8 @@ export const automationsContent: ArticleContent = {
       ],
       rows: [
         { action: 'View automations', roles: 'Any signed-in user' },
-        { action: 'Create, edit or delete automations', roles: 'Any signed-in user' },
-        { action: 'Turn automations on or off', roles: 'Any signed-in user' },
+        { action: 'Create, edit or delete automations', roles: 'Admins and Editors, and custom roles with the automations permission' },
+        { action: 'Turn automations on or off', roles: 'Admins and Editors, and custom roles with the automations permission' },
       ],
     },
   ],

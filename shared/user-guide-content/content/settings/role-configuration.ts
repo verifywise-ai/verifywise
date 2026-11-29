@@ -385,6 +385,8 @@ export const roleConfigurationContent: ArticleContent = {
         { feature: 'Team management', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
         { feature: 'Custom roles', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
         { feature: 'Organization settings', admin: 'Full access', reviewer: 'View only', editor: 'View only', auditor: 'View only' },
+        { feature: 'AI trust center', admin: 'Full access', reviewer: 'View only', editor: 'View only', auditor: 'View only' },
+        { feature: 'Automations', admin: 'Full access', reviewer: 'View only', editor: 'Full access', auditor: 'View only' },
         { feature: 'Audit ledger and data retention', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
         { feature: 'Integrations', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
         { feature: 'API keys', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
