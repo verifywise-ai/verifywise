@@ -46,6 +46,16 @@ import dayjs, { Dayjs } from "dayjs";
 import PMMQuestionEditor from "./QuestionEditor";
 import { AlertState } from "../../../../application/interfaces/appStates";
 import { brand, radiusPx } from "../../../themes/palette";
+import { getAxiosClientErrorReason } from "../../../../application/utils/apiErrorReason";
+
+/**
+ * A days input's value as a whole number of days, 0 or more (0 = on the due
+ * date). Text that is not a number keeps the previous value.
+ */
+const toWholeDays = (value: string, previous: number): number => {
+  const days = parseInt(value, 10);
+  return Number.isNaN(days) ? previous : Math.max(0, days);
+};
 
 // Notification hour dropdown items (0-23)
 const notificationHourItems = Array.from({ length: 24 }, (_, i) => ({
@@ -420,7 +430,8 @@ const PostMarketMonitoring: React.FC = () => {
       showAlert("success", "Configuration saved successfully");
     } catch (error) {
       console.error("Error saving config:", error);
-      showAlert("error", "Failed to save configuration");
+      // A rejected value (400) says what is wrong; anything else stays generic.
+      showAlert("error", getAxiosClientErrorReason(error) ?? "Failed to save configuration");
     } finally {
       setIsSaving(false);
     }
@@ -668,7 +679,7 @@ const PostMarketMonitoring: React.FC = () => {
                 label=""
                 type="number"
                 value={reminderDays.toString()}
-                onChange={(e) => setReminderDays(parseInt(e.target.value, 10) || 1)}
+                onChange={(e) => setReminderDays((prev) => toWholeDays(e.target.value, prev))}
                 width={180}
                 sx={{ ...fieldStyle, minWidth: "unset" }}
                 disabled={!isActive || !canEdit}
@@ -691,7 +702,7 @@ const PostMarketMonitoring: React.FC = () => {
                 label=""
                 type="number"
                 value={escalationDays.toString()}
-                onChange={(e) => setEscalationDays(parseInt(e.target.value, 10) || 1)}
+                onChange={(e) => setEscalationDays((prev) => toWholeDays(e.target.value, prev))}
                 width={180}
                 sx={{ ...fieldStyle, minWidth: "unset" }}
                 disabled={!isActive || !canEdit}

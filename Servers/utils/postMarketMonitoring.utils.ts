@@ -511,6 +511,28 @@ export const getPendingCyclesForProcessingQuery = async (
 };
 
 /**
+ * Lock the cycle row for the rest of the transaction, so concurrent saves,
+ * flags and submits of one cycle run one after the other: the
+ * read-compare-save that decides whether a flag is new (and is emailed)
+ * cannot interleave. Returns the cycle's status, or null when it is not
+ * this organization's.
+ */
+export const lockCycleForUpdateQuery = async (
+  cycleId: number,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<{ id: number; status: string } | null> => {
+  const result = (await sequelize.query(
+    `SELECT id, status FROM post_market_monitoring_cycles
+     WHERE organization_id = :organizationId AND id = :cycleId
+     FOR UPDATE;`,
+    { replacements: { cycleId, organizationId }, transaction },
+  )) as [{ id: number; status: string }[], number];
+
+  return result[0][0] || null;
+};
+
+/**
  * A pending cycle becomes in progress when answers are first saved. Only a
  * pending cycle moves: an escalated cycle stays escalated and a completed
  * one stays completed.
@@ -614,6 +636,9 @@ export const getLatestCycleNumberQuery = async (
 // Response Queries
 // ============================================================================
 
+/** Longest concern text kept with a flag. */
+export const MAX_FLAG_REASON_LENGTH = 2000;
+
 export const savePMMResponseQuery = async (
   cycleId: number,
   responseData: IPMMResponseSave,
@@ -622,9 +647,10 @@ export const savePMMResponseQuery = async (
 ): Promise<IPMMResponse> => {
   const result = (await sequelize.query(
     `INSERT INTO post_market_monitoring_responses (
-      organization_id, cycle_id, question_id, response_value, is_flagged
+      organization_id, cycle_id, question_id, response_value, is_flagged, flag_reason
     )
-    SELECT :organizationId, c.id, q.id, :response_value, :is_flagged
+    SELECT :organizationId, c.id, q.id, :response_value, COALESCE(:is_flagged, false),
+      CASE WHEN COALESCE(:is_flagged, false) THEN :flag_reason ELSE NULL END
     FROM post_market_monitoring_cycles c
     JOIN post_market_monitoring_questions q
       ON q.id = :question_id
@@ -634,7 +660,13 @@ export const savePMMResponseQuery = async (
     ON CONFLICT (cycle_id, question_id)
     DO UPDATE SET
       response_value = :response_value,
-      is_flagged = :is_flagged,
+      -- A save that leaves the flag out keeps the stored flag (and its reason).
+      is_flagged = COALESCE(:is_flagged, post_market_monitoring_responses.is_flagged),
+      -- Unflagging clears the reason; a flag without a new reason keeps the old one.
+      flag_reason = CASE
+        WHEN :is_flagged IS NOT NULL AND NOT :is_flagged THEN NULL
+        ELSE COALESCE(:flag_reason, post_market_monitoring_responses.flag_reason)
+      END,
       updated_at = NOW()
     WHERE post_market_monitoring_responses.organization_id = :organizationId
     RETURNING *;`,
@@ -644,7 +676,10 @@ export const savePMMResponseQuery = async (
         cycle_id: cycleId,
         question_id: responseData.question_id,
         response_value: JSON.stringify(responseData.response_value),
-        is_flagged: responseData.is_flagged ?? false,
+        // null, not false: an omitted flag keeps the stored one (COALESCE above).
+        is_flagged: responseData.is_flagged ?? null,
+        // Capped as a backstop; the flag path rejects longer text with a 400.
+        flag_reason: responseData.flag_reason?.trim().slice(0, MAX_FLAG_REASON_LENGTH) || null,
       },
       transaction,
     },

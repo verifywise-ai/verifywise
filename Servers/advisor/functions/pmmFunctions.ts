@@ -6,12 +6,12 @@ import {
   getCycleByIdQuery,
   getPMMResponsesQuery,
   getPMMReportsQuery,
-  createPMMConfigQuery,
   updatePMMConfigQuery,
   addPMMQuestionQuery,
   createPMMCycleQuery,
   savePMMResponsesQuery,
   markCycleInProgressQuery,
+  lockCycleForUpdateQuery,
   getLatestCycleNumberQuery,
 } from "../../utils/postMarketMonitoring.utils";
 import type { QuestionType } from "../../domain.layer/interfaces/i.postMarketMonitoring";
@@ -19,6 +19,7 @@ import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { questionsBelongToPmmCycleQuery } from "../../utils/pmmUseCaseAccess.utils";
 import { sequelize } from "../../database/db";
 import { flagPMMConcern } from "../../services/postMarketMonitoring/pmmFlagConcern";
+import { createPMMConfigWithDefaults } from "../../services/postMarketMonitoring/pmmConfigCreate";
 import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
 import logger from "../../utils/logger/fileLogger";
 
@@ -261,35 +262,38 @@ const agentCreatePmmConfig = createWriteToolFn({
   descriptionFn: (params) =>
     `Create PMM configuration for project #${params.project_id}${params.frequency ? ` with frequency ${params.frequency}` : ""}`,
   executeFn: async (params, organizationId) => {
-    const transaction = await sequelize.transaction();
-    try {
-      const frequencyValue = params.frequency
-        ? parseInt(String(params.frequency).replace(/\D/g, ""), 10) || 30
-        : 30;
-      const frequencyUnit =
-        params.frequency && String(params.frequency).includes("day") ? "days" : "days";
+    const frequencyValue = params.frequency
+      ? parseInt(String(params.frequency).replace(/\D/g, ""), 10) || 30
+      : 30;
+    const frequencyUnit = "days" as const;
 
-      const config = await createPMMConfigQuery(
-        {
-          project_id: params.project_id as number,
-          frequency_value: frequencyValue,
-          frequency_unit: frequencyUnit,
-          escalation_contact_id: (params.stakeholder_id as number) || undefined,
-        },
-        (params._userId as number) || 0,
-        organizationId,
-        transaction,
-      );
-      await transaction.commit();
+    // Same path as POST /api/pmm/config: the config is active, so its
+    // default questions are seeded with it, in one transaction.
+    const result = await createPMMConfigWithDefaults(
+      {
+        project_id: params.project_id as number,
+        frequency_value: frequencyValue,
+        frequency_unit: frequencyUnit,
+        escalation_contact_id: (params.stakeholder_id as number) || undefined,
+      },
+      (params._userId as number) || 0,
+      organizationId,
+    );
+    if (result.status === "exists") {
       return {
-        id: config.id,
-        project_id: params.project_id,
-        message: "PMM configuration created successfully",
+        success: false,
+        message: `Project #${params.project_id} already has a PMM configuration`,
       };
-    } catch (error) {
-      await transaction.rollback();
-      throw error;
     }
+    if (result.status === "invalid") {
+      return { success: false, message: result.message };
+    }
+    return {
+      id: result.config.id,
+      project_id: params.project_id,
+      questions_count: Number(result.config.questions_count ?? 0),
+      message: "PMM configuration created with the default questions",
+    };
   },
 });
 
@@ -415,6 +419,18 @@ const agentSubmitPmmResponses = createWriteToolFn({
     }
     const transaction = await sequelize.transaction();
     try {
+      // As the REST route: a completed cycle takes no more answers. The row
+      // lock keeps a concurrent submit from completing it in between.
+      const locked = await lockCycleForUpdateQuery(cycleId, organizationId, transaction);
+      if (!locked || locked.status === "completed") {
+        await transaction.rollback();
+        return {
+          success: false,
+          message: locked
+            ? `PMM cycle ${cycleId} is already completed`
+            : `PMM cycle ${cycleId} not found`,
+        };
+      }
       await savePMMResponsesQuery(
         cycleId,
         responses.map((r) => ({
@@ -475,12 +491,25 @@ const agentFlagPmmConcern = createWriteToolFn({
     if (result.status === "cycle_completed") {
       return { success: false, message: `PMM cycle ${cycleId} is already completed` };
     }
+    if (result.status === "reason_too_long") {
+      return { success: false, message: "The concern text must be 2,000 characters or fewer" };
+    }
+    // The concern text is saved with the flag either way; say whether anyone
+    // was emailed, and why not.
+    const saved = concernText?.trim() ? " The concern text is saved with the flag." : "";
+    const emailNote: Record<typeof result.email, string> = {
+      queued: "The escalation contact has been emailed.",
+      nothing_new: "The question was already flagged in this cycle, so no new email was sent.",
+      no_contact: "No email was sent: the configuration has no escalation contact.",
+      failed: "The email to the escalation contact could not be queued.",
+    };
     return {
       cycle_id: cycleId,
       question_id: questionId,
       flagged: true,
-      notified: result.newlyFlagged,
-      message: "PMM concern flagged successfully",
+      newly_flagged: result.newlyFlagged,
+      email: result.email,
+      message: `PMM concern flagged.${saved} ${emailNote[result.email]}`,
     };
   },
 });

@@ -125,6 +125,8 @@ export interface IPMMResponse {
   question_id: number;
   response_value: any; // boolean for yes_no, string[] for multi_select, string for text
   is_flagged: boolean;
+  /** Why the response was flagged; cleared when it is unflagged. */
+  flag_reason?: string | null;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -139,7 +141,10 @@ export interface IPMMResponseWithQuestion extends IPMMResponse {
 export interface IPMMResponseSave {
   question_id: number;
   response_value: any;
+  /** Left out: the stored flag is kept. */
   is_flagged?: boolean;
+  /** Saved with a flag; left out, the stored reason is kept. */
+  flag_reason?: string;
 }
 
 // ============================================================================
@@ -294,6 +299,7 @@ export interface IPMMReportData {
     question_type: QuestionType;
     response: any;
     is_flagged: boolean;
+    flag_reason?: string;
     suggestion_text?: string;
     eu_ai_act_article?: string;
   }>;

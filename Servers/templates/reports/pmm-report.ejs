@@ -330,6 +330,12 @@
             <strong>Suggestion:</strong> <%= item.suggestion_text %>
           </div>
         <% } %>
+
+        <% if (item.is_flagged && item.flag_reason) { %>
+          <div class="suggestion-box">
+            <strong>Concern:</strong> <%= item.flag_reason %>
+          </div>
+        <% } %>
       </div>
     <% }); %>
 

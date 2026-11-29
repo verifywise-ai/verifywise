@@ -97,13 +97,16 @@ describe("notifyFlaggedConcerns", () => {
   });
 
   it("queues one flagged email to the escalation contact, scoped to the organization", async () => {
-    await notifyFlaggedConcerns({
+    const outcome = await notifyFlaggedConcerns({
       cycle,
-      flagged: [{ question_id: 7, response_value: true, is_flagged: true }],
+      flagged: [
+        { question_id: 7, response_value: true, is_flagged: true, flag_reason: "<b>Drift</b>" },
+      ],
       flaggedByUserId: 9,
       organizationId: 3,
     });
 
+    expect(outcome).toBe("queued");
     expect(mockContact).toHaveBeenCalledWith(4, 3);
     expect(mockQuestions).toHaveBeenCalledWith([7], 3);
     expect(mockUser).toHaveBeenCalledWith(9, null, 3);
@@ -125,6 +128,7 @@ describe("notifyFlaggedConcerns", () => {
     });
     expect(job.data.flagged_questions_html).toContain("Any incidents?");
     expect(job.data.flagged_questions_html).toContain("Answer: Yes");
+    expect(job.data.flagged_questions_html).toContain("Concern: &lt;b&gt;Drift&lt;/b&gt;");
   });
 
   it("links a submitted cycle's concern to the use case's report archive", async () => {
@@ -140,19 +144,22 @@ describe("notifyFlaggedConcerns", () => {
   });
 
   it("does nothing when nothing is newly flagged", async () => {
-    await notifyFlaggedConcerns({ cycle, flagged: [], flaggedByUserId: 9, organizationId: 3 });
+    expect(
+      await notifyFlaggedConcerns({ cycle, flagged: [], flaggedByUserId: 9, organizationId: 3 }),
+    ).toBe("nothing_new");
     expect(mockContact).not.toHaveBeenCalled();
     expect(mockEnqueue).not.toHaveBeenCalled();
   });
 
   it("skips the email when no escalation contact is set", async () => {
     mockContact.mockResolvedValue(null);
-    await notifyFlaggedConcerns({
+    const outcome = await notifyFlaggedConcerns({
       cycle,
       flagged: [{ question_id: 7, response_value: true, is_flagged: true }],
       flaggedByUserId: 9,
       organizationId: 3,
     });
+    expect(outcome).toBe("no_contact");
     expect(mockEnqueue).not.toHaveBeenCalled();
   });
 
@@ -165,7 +172,7 @@ describe("notifyFlaggedConcerns", () => {
         flaggedByUserId: 9,
         organizationId: 3,
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe("failed");
   });
 });
 

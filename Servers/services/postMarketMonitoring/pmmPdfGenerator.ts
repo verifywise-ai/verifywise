@@ -205,6 +205,7 @@ export function buildPMMReportData(
       question_type: r.question_type,
       response: r.response_value,
       is_flagged: r.is_flagged,
+      flag_reason: r.is_flagged ? (r.flag_reason ?? undefined) : undefined,
       suggestion_text: r.suggestion_text,
       eu_ai_act_article: r.eu_ai_act_article,
     })),

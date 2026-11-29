@@ -23,6 +23,8 @@ jest.mock("../../utils/postMarketMonitoring.utils", () => ({
   createPMMCycleQuery: jest.fn(),
   getAssignedStakeholderQuery: jest.fn(),
   markCycleInProgressQuery: jest.fn(),
+  lockCycleForUpdateQuery: jest.fn(),
+  MAX_FLAG_REASON_LENGTH: 2000,
 }));
 jest.mock("../../services/postMarketMonitoring/pmmNotifications", () => ({
   notifyFlaggedConcerns: jest.fn(),
@@ -82,6 +84,7 @@ import {
   getAssignedStakeholderQuery,
   getContextSnapshotQuery,
   markCycleInProgressQuery,
+  lockCycleForUpdateQuery,
   getCycleByIdQuery,
   getLatestCycleNumberQuery,
   getPMMConfigByProjectIdQuery,
@@ -141,6 +144,7 @@ const mockGenerateReport = generateAndUploadPMMReport as jest.MockedFunction<any
 const mockSequelizeQuery = sequelize.query as jest.MockedFunction<any>;
 const mockTransaction = sequelize.transaction as jest.MockedFunction<any>;
 const mockMarkInProgress = markCycleInProgressQuery as jest.MockedFunction<any>;
+const mockLockCycle = lockCycleForUpdateQuery as jest.MockedFunction<any>;
 const mockNotifyFlagged = notifyFlaggedConcerns as jest.MockedFunction<any>;
 const mockNotifyCompleted = notifyCycleCompleted as jest.MockedFunction<any>;
 
@@ -172,8 +176,9 @@ function createRes(): any {
 describe("postMarketMonitoring.ctrl", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // No answers saved yet unless a test says otherwise.
+    // No answers saved yet, and an open cycle, unless a test says otherwise.
     mockGetResponses.mockResolvedValue([]);
+    mockLockCycle.mockResolvedValue({ id: 1, status: "pending" });
   });
   afterEach(() => {
     jest.restoreAllMocks();
@@ -726,14 +731,34 @@ describe("postMarketMonitoring.ctrl", () => {
       });
       const res = createRes();
       await saveResponses(req, res);
+      // Read, save and status change run in one transaction with the cycle locked.
+      const transaction = await mockTransaction.mock.results[0].value;
+      expect(mockLockCycle).toHaveBeenCalledWith(1, 1, transaction);
+      expect(mockGetResponses).toHaveBeenCalledWith(1, 1, transaction);
       expect(mockSaveResponses).toHaveBeenCalledWith(
         1,
         [{ question_id: 1, response_value: "Yes" }],
         1,
+        transaction,
       );
-      expect(mockMarkInProgress).toHaveBeenCalledWith(1, 1);
+      expect(mockMarkInProgress).toHaveBeenCalledWith(1, 1, transaction);
+      expect(transaction.commit).toHaveBeenCalled();
       expect(mockNotifyFlagged).toHaveBeenCalledWith(expect.objectContaining({ flagged: [] }));
       expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("refuses a save when the cycle was completed in the meantime", async () => {
+      mockGetCycleById.mockResolvedValue({ id: 1, status: "pending" });
+      mockLockCycle.mockResolvedValue({ id: 1, status: "completed" });
+      const req = createReq({
+        params: { cycleId: "1" },
+        body: { responses: [{ question_id: 1, response_value: "Yes" }] },
+      });
+      const res = createRes();
+      await saveResponses(req, res);
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(mockSaveResponses).not.toHaveBeenCalled();
+      expect(mockNotifyFlagged).not.toHaveBeenCalled();
     });
 
     it("emails the escalation contact for a newly flagged answer only", async () => {
@@ -883,6 +908,17 @@ describe("postMarketMonitoring.ctrl", () => {
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
+    it("refuses a second submit that waited on the lock", async () => {
+      mockGetCycleById.mockResolvedValue({ id: 1, status: "pending", project_id: 1 });
+      mockLockCycle.mockResolvedValue({ id: 1, status: "completed" });
+      const req = createReq({ params: { cycleId: "1" }, body: {} });
+      const res = createRes();
+      await submitCycle(req, res);
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(mockCompleteCycle).not.toHaveBeenCalled();
+      expect(mockNotifyCompleted).not.toHaveBeenCalled();
+    });
+
     it("sends no email when the submit fails", async () => {
       mockGetCycleById.mockResolvedValue({ id: 1, status: "pending", project_id: 1 });
       mockCompleteCycle.mockRejectedValueOnce(new Error("DB error"));
@@ -944,7 +980,7 @@ describe("postMarketMonitoring.ctrl", () => {
     });
 
     it("should return 404 when cycle not found", async () => {
-      mockGetCycleById.mockResolvedValue(null);
+      mockLockCycle.mockResolvedValue(null);
       const req = createReq({
         params: { cycleId: "999" },
         body: { question_id: 1, response_value: "No" },
@@ -963,12 +999,14 @@ describe("postMarketMonitoring.ctrl", () => {
       });
       const res = createRes();
       await flagConcern(req, res);
+      const transaction = await mockTransaction.mock.results[0].value;
       expect(mockSaveResponses).toHaveBeenCalledWith(
         1,
         [{ question_id: 1, response_value: "No", is_flagged: true }],
         1,
+        transaction,
       );
-      expect(mockMarkInProgress).toHaveBeenCalledWith(1, 1);
+      expect(mockMarkInProgress).toHaveBeenCalledWith(1, 1, transaction);
       expect(mockNotifyFlagged).toHaveBeenCalledWith({
         cycle,
         flagged: [{ question_id: 1, response_value: "No", is_flagged: true }],
@@ -976,6 +1014,41 @@ describe("postMarketMonitoring.ctrl", () => {
         organizationId: 1,
       });
       expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("saves the concern text with the flag", async () => {
+      mockGetCycleById.mockResolvedValue({ id: 1, status: "pending" });
+      const req = createReq({
+        params: { cycleId: "1" },
+        body: { question_id: 1, response_value: "No", concern_text: "  Drift seen  " },
+      });
+      const res = createRes();
+      await flagConcern(req, res);
+      expect(mockSaveResponses.mock.calls[0][1]).toEqual([
+        { question_id: 1, response_value: "No", is_flagged: true, flag_reason: "Drift seen" },
+      ]);
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("rejects concern text over 2,000 characters with 400", async () => {
+      const req = createReq({
+        params: { cycleId: "1" },
+        body: { question_id: 1, concern_text: "x".repeat(2001) },
+      });
+      const res = createRes();
+      await flagConcern(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(mockSaveResponses).not.toHaveBeenCalled();
+    });
+
+    it("rejects concern text that is not a string with 400", async () => {
+      const req = createReq({
+        params: { cycleId: "1" },
+        body: { question_id: 1, concern_text: { a: 1 } },
+      });
+      const res = createRes();
+      await flagConcern(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
     });
 
     it("does not email again for a question that is already flagged", async () => {
@@ -991,7 +1064,7 @@ describe("postMarketMonitoring.ctrl", () => {
     });
 
     it("returns 409 and saves nothing on a completed cycle", async () => {
-      mockGetCycleById.mockResolvedValue({ id: 1, status: "completed" });
+      mockLockCycle.mockResolvedValue({ id: 1, status: "completed" });
       const req = createReq({
         params: { cycleId: "1" },
         body: { question_id: 1, response_value: "No" },

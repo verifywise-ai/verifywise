@@ -11,7 +11,6 @@ import { sequelize } from "../database/db";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import {
   getPMMConfigByProjectIdQuery,
-  createPMMConfigQuery,
   updatePMMConfigQuery,
   deletePMMConfigQuery,
   getPMMQuestionsQuery,
@@ -31,6 +30,7 @@ import {
   createPMMCycleQuery,
   getAssignedStakeholderQuery,
   markCycleInProgressQuery,
+  lockCycleForUpdateQuery,
 } from "../utils/postMarketMonitoring.utils";
 import {
   IPMMConfigCreateRequest,
@@ -41,7 +41,6 @@ import {
   IPMMReportsFilterRequest,
   IPMMResponseWithQuestion,
 } from "../domain.layer/interfaces/i.postMarketMonitoring";
-import { seedDefaultQuestions } from "../services/postMarketMonitoring/defaultQuestions";
 import {
   notifyCycleCompleted,
   notifyFlaggedConcerns,
@@ -49,6 +48,7 @@ import {
 import { findNewlyFlagged } from "../services/postMarketMonitoring/pmmNotificationContent";
 import { flagPMMConcern } from "../services/postMarketMonitoring/pmmFlagConcern";
 import { validatePMMConfigInput } from "../services/postMarketMonitoring/pmmConfigValidation";
+import { createPMMConfigWithDefaults } from "../services/postMarketMonitoring/pmmConfigCreate";
 import { translateError } from "../utils/i18n.utils";
 import {
   buildPMMReportData,
@@ -119,8 +119,6 @@ export async function getConfigByProjectId(req: Request, res: Response): Promise
 }
 
 export async function createConfig(req: Request, res: Response): Promise<any> {
-  const transaction = await sequelize.transaction();
-
   logProcessing({
     description: "Creating PMM config",
     functionName: "createConfig",
@@ -131,48 +129,24 @@ export async function createConfig(req: Request, res: Response): Promise<any> {
 
   try {
     const configData = req.body as IPMMConfigCreateRequest;
-    const userId = req.userId!;
 
     if (!configData.project_id) {
-      await transaction.rollback();
       return res.status(400).json(STATUS_CODE[400]({ message: req.t!("Project ID is required") }));
     }
 
-    const invalid = validatePMMConfigInput(configData as unknown as Record<string, unknown>);
-    if (invalid) {
-      await transaction.rollback();
-      return res.status(400).json(STATUS_CODE[400]({ message: req.t!(invalid) }));
+    // Validates, then writes the config and its default questions in one
+    // transaction (shared with the advisor's create tool).
+    const result = await createPMMConfigWithDefaults(configData, req.userId!, req.organizationId!);
+    if (result.status === "invalid") {
+      return res.status(400).json(STATUS_CODE[400]({ message: req.t!(result.message) }));
     }
-
-    // Check if config already exists
-    const existingConfig = await getPMMConfigByProjectIdQuery(
-      configData.project_id,
-      req.organizationId!,
-    );
-    if (existingConfig) {
-      await transaction.rollback();
+    if (result.status === "exists") {
       return res.status(409).json(
         STATUS_CODE[409]({
           message: req.t!("Configuration already exists for this project"),
         }),
       );
     }
-
-    // Create config
-    const config = await createPMMConfigQuery(configData, userId, req.organizationId!, transaction);
-
-    // Seed default questions, marked as system defaults (editable, not deletable)
-    await seedDefaultQuestions(config.id!, req.organizationId!, (question, organizationId) =>
-      addPMMQuestionQuery(question, organizationId, transaction, true),
-    );
-
-    await transaction.commit();
-
-    // Fetch complete config with questions count
-    const completeConfig = await getPMMConfigByProjectIdQuery(
-      configData.project_id,
-      req.organizationId!,
-    );
 
     await logSuccess({
       eventType: "Create",
@@ -182,9 +156,8 @@ export async function createConfig(req: Request, res: Response): Promise<any> {
       userId: req.userId!,
       organizationId: req.organizationId!,
     });
-    return res.status(201).json(STATUS_CODE[201](completeConfig));
+    return res.status(201).json(STATUS_CODE[201](result.config));
   } catch (error) {
-    await transaction.rollback();
     await logFailure({
       eventType: "Create",
       description: "Failed to create PMM config",
@@ -792,13 +765,45 @@ export async function saveResponses(req: Request, res: Response): Promise<any> {
       );
     }
 
-    const previousResponses = await getPMMResponsesQuery(cycleId, req.organizationId!);
-    const savedResponses = await savePMMResponsesQuery(cycleId, responses, req.organizationId!);
-    // The first save of answers moves a pending cycle to in progress.
-    await markCycleInProgressQuery(cycleId, req.organizationId!);
+    // Read, compare and save with the cycle row locked, so two concurrent
+    // saves cannot both see a flag as new (and email it twice), and a save
+    // cannot land after a submit.
+    const transaction = await sequelize.transaction();
+    let savedResponses;
+    let newlyFlagged;
+    try {
+      const locked = await lockCycleForUpdateQuery(cycleId, req.organizationId!, transaction);
+      if (!locked || locked.status === "completed") {
+        await transaction.rollback();
+        return locked
+          ? res
+              .status(409)
+              .json(STATUS_CODE[409]({ message: req.t!("Cycle is already completed") }))
+          : res.status(404).json(STATUS_CODE[404]({ message: req.t!("Cycle not found") }));
+      }
+      const previousResponses = await getPMMResponsesQuery(
+        cycleId,
+        req.organizationId!,
+        transaction,
+      );
+      savedResponses = await savePMMResponsesQuery(
+        cycleId,
+        responses,
+        req.organizationId!,
+        transaction,
+      );
+      // The first save of answers moves a pending cycle to in progress.
+      await markCycleInProgressQuery(cycleId, req.organizationId!, transaction);
+      newlyFlagged = findNewlyFlagged(previousResponses, responses);
+      await transaction.commit();
+    } catch (error) {
+      await transaction.rollback();
+      throw error;
+    }
+
     await notifyFlaggedConcerns({
       cycle,
-      flagged: findNewlyFlagged(previousResponses, responses),
+      flagged: newlyFlagged,
       flaggedByUserId: req.userId!,
       organizationId: req.organizationId!,
     });
@@ -868,6 +873,16 @@ export async function submitCycle(req: Request, res: Response): Promise<any> {
       );
     }
 
+    // Lock the cycle row: a concurrent save or second submit waits, and a
+    // cycle completed meanwhile is refused.
+    const locked = await lockCycleForUpdateQuery(cycleId, req.organizationId!, transaction);
+    if (!locked || locked.status === "completed") {
+      await transaction.rollback();
+      return locked
+        ? res.status(409).json(STATUS_CODE[409]({ message: req.t!("Cycle is already completed") }))
+        : res.status(404).json(STATUS_CODE[404]({ message: req.t!("Cycle not found") }));
+    }
+
     // Save responses if provided
     const newlyFlagged =
       responses && responses.length > 0
@@ -908,7 +923,10 @@ export async function submitCycle(req: Request, res: Response): Promise<any> {
       ? `${userResult[0][0].name} ${userResult[0][0].surname}`
       : "Unknown";
 
-    // Get organization info (name and logo URL for the report cover)
+    // Organization name and logo for the report cover. buildPMMReportData
+    // keeps the logo only when it is an embedded data:image URI: a logo given
+    // as a URL is dropped by design (the server-side renderer would fetch it,
+    // an SSRF), until logos are stored as embedded images.
     const orgResult = (await sequelize.query(
       `SELECT name, logo FROM organizations WHERE id = :orgId`,
       { replacements: { orgId: req.organizationId } },
@@ -1018,7 +1036,7 @@ export async function flagConcern(req: Request, res: Response): Promise<any> {
   }
 
   try {
-    const { question_id, response_value } = req.body;
+    const { question_id, response_value, concern_text } = req.body;
 
     if (!question_id) {
       return res.status(400).json(
@@ -1029,13 +1047,27 @@ export async function flagConcern(req: Request, res: Response): Promise<any> {
     }
 
     // Save the flag, move the cycle to in progress and email a new flag
+    if (concern_text !== undefined && concern_text !== null && typeof concern_text !== "string") {
+      return res
+        .status(400)
+        .json(STATUS_CODE[400]({ message: req.t!("Concern text must be text") }));
+    }
+
     const result = await flagPMMConcern({
       cycleId,
       questionId: question_id,
       responseValue: response_value,
+      concernText: concern_text ?? undefined,
       userId: req.userId!,
       organizationId: req.organizationId!,
     });
+    if (result.status === "reason_too_long") {
+      return res.status(400).json(
+        STATUS_CODE[400]({
+          message: req.t!("Concern text must be 2,000 characters or fewer"),
+        }),
+      );
+    }
     if (result.status === "cycle_not_found") {
       return res.status(404).json(STATUS_CODE[404]({ message: req.t!("Cycle not found") }));
     }

@@ -29,7 +29,7 @@ describe("agent_flag_pmm_concern", () => {
   });
 
   it("flags through the API's flag path, scoped to the organization", async () => {
-    flag.mockResolvedValue({ status: "flagged", newlyFlagged: true });
+    flag.mockResolvedValue({ status: "flagged", newlyFlagged: true, email: "queued" });
 
     const result = (await execute(params, 4)) as any;
 
@@ -40,9 +40,27 @@ describe("agent_flag_pmm_concern", () => {
       userId: 9,
       organizationId: 4,
     });
-    expect(result).toMatchObject({ flagged: true, notified: true });
+    expect(result).toMatchObject({
+      flagged: true,
+      newly_flagged: true,
+      email: "queued",
+      message:
+        "PMM concern flagged. The concern text is saved with the flag. The escalation contact has been emailed.",
+    });
     // No direct SQL: the old UPDATE named columns the table does not have.
     expect(sequelize.query).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["nothing_new", "The question was already flagged in this cycle, so no new email was sent."],
+    ["no_contact", "No email was sent: the configuration has no escalation contact."],
+    ["failed", "The email to the escalation contact could not be queued."],
+  ])("says the concern was saved when the email outcome is %s", async (email, note) => {
+    flag.mockResolvedValue({ status: "flagged", newlyFlagged: email !== "nothing_new", email });
+    const result = (await execute(params, 4)) as any;
+    expect(result.message).toBe(
+      `PMM concern flagged. The concern text is saved with the flag. ${note}`,
+    );
   });
 
   it("reports a missing or completed cycle", async () => {

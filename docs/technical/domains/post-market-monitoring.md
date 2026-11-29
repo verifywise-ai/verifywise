@@ -82,6 +82,7 @@ post_market_monitoring_responses
 ├── question_id (FK)
 ├── response_value (JSONB)
 ├── is_flagged (BOOLEAN)
+├── flag_reason (TEXT, nullable; why it was flagged, cleared on unflag)
 ├── created_at
 ├── updated_at
 └── UNIQUE(cycle_id, question_id)
@@ -122,7 +123,7 @@ Create and update reject out-of-range values with 400 (`services/postMarketMonit
 
 ## Default Questions
 
-Creating a configuration (`POST /pmm/config`, the Monitoring tab's toggle) seeds 7 default questions with `is_system_default = true`: they can be edited but not deleted. The flag is set only by the seeding path (`addPMMQuestionQuery(..., isSystemDefault = true)`), never from a request body. Migration `20261128204220-pmm-mark-seeded-default-questions` marked the defaults of configurations created before this (matched on exact text).
+Creating a configuration goes through one path, `createPMMConfigWithDefaults` (`services/postMarketMonitoring/pmmConfigCreate.ts`), used by `POST /pmm/config` (the Monitoring tab's toggle) and the advisor's `agent_create_pmm_config`. It validates, refuses a second config for the use case, and writes the config and its defaults in one transaction, so an active config never exists without questions. It seeds 7 default questions with `is_system_default = true`: they can be edited but not deleted. The flag is set only by the seeding path (`addPMMQuestionQuery(..., isSystemDefault = true)`), never from a request body. Migration `20261128204220-pmm-mark-seeded-default-questions` marked the defaults of configurations created before this (matched on exact text).
 
 PMM is seeded with 7 default questions:
 
@@ -193,6 +194,7 @@ Alternative path:
 
 The scheduler queues the first three. The controller queues the last two through `services/postMarketMonitoring/pmmNotifications.ts`, after the write (after the commit, for submit). All five are the `send_pmm_notification` job on the automation queue, rendered by `automationWorker.ts` from the MJML templates.
 
+- **Saving responses:** a response saved without `is_flagged` keeps its stored flag and reason (`COALESCE` in the upsert); `is_flagged: false` unflags and clears `flag_reason`; a flag without a new reason keeps the old one. Saves, flags and submits of one cycle lock the cycle row (`lockCycleForUpdateQuery`, `SELECT ... FOR UPDATE`) and read, compare and save in one transaction, so concurrent saves cannot both treat a flag as new, and nothing is written to a cycle completed meanwhile (409). The advisor's `agent_submit_pmm_responses` refuses a completed cycle the same way.
 - **Flagged concern:** "newly flagged" means flagged in this request and not flagged in the saved responses before it (`findNewlyFlagged` in `pmmNotificationContent.ts`), so a flag is emailed once per cycle, not on every draft save. One email lists all newly flagged questions with their answers (question text is escaped; `flagged_questions_html` is the only raw-HTML key). Skipped and logged when the configuration has no escalation contact, or the contact is no longer a member of the organization. The link opens the form while the cycle is open and the use case's report archive once it is submitted.
 - **Completed:** to the cycle's assigned stakeholder, whoever submitted it; skipped and logged when the cycle has no stakeholder email. Links to the use case's report archive. The PDF is not attached.
 - Queueing failures are logged and never fail the request: the answers and the submission are already saved.
@@ -394,7 +396,7 @@ When `allows_flag_for_concern` is true:
 - A **Flag concern** button appears on the question card; the flag is saved with the answers (Save draft or Submit)
 - Saving a newly flagged response emails the escalation contact (see Notification Workflow)
 - Report marks flagged responses
-- `POST /pmm/cycles/:cycleId/flag` and the advisor's `agent_flag_pmm_concern` tool share one path, `flagPMMConcern` (`services/postMarketMonitoring/pmmFlagConcern.ts`): it saves the flagged response (keeping the saved answer when none is given), moves a pending cycle to in progress and emails the escalation contact once per flag per cycle. It refuses a completed cycle (409 on the API) and a question that is not the cycle's. The advisor's concern text goes in the email; it is not stored
+- `POST /pmm/cycles/:cycleId/flag` and the advisor's `agent_flag_pmm_concern` tool share one path, `flagPMMConcern` (`services/postMarketMonitoring/pmmFlagConcern.ts`): it saves the flagged response (keeping the saved answer when none is given), moves a pending cycle to in progress and emails the escalation contact once per flag per cycle. It refuses a completed cycle (409 on the API) and a question that is not the cycle's. The concern text (`concern_text` on the API, ≤ 2,000 characters, else 400) is saved as `flag_reason` and shown in the email and under the question in the PDF. `notifyFlaggedConcerns` returns `queued`, `no_contact`, `nothing_new` or `failed`, and the advisor tool's message says which
 
 Cycle reads (`getCycleByIdQuery`, the active-cycle queries) return `is_overdue` (open and past `due_at`), which the form's status bar shows as "Overdue".
 

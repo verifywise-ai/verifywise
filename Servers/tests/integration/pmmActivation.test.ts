@@ -26,8 +26,10 @@ import {
   getPMMEscalationContactQuery,
   markCycleInitialNotificationSentQuery,
   markCycleInProgressQuery,
+  savePMMResponsesQuery,
 } from "../../utils/postMarketMonitoring.utils";
 import { flagPMMConcern } from "../../services/postMarketMonitoring/pmmFlagConcern";
+import { createPMMConfigWithDefaults } from "../../services/postMarketMonitoring/pmmConfigCreate";
 
 afterEach(async () => {
   await cleanupDatabase();
@@ -214,14 +216,103 @@ describe("post-market monitoring activation", () => {
       organizationId: owner.orgId,
     });
 
-    expect(first).toEqual({ status: "flagged", newlyFlagged: true });
-    expect(again).toEqual({ status: "flagged", newlyFlagged: false });
-    const rows = await sequelize.query<{ response_value: unknown; is_flagged: boolean }>(
-      `SELECT response_value, is_flagged FROM post_market_monitoring_responses WHERE cycle_id = :cycleId`,
+    // No escalation contact is set, so nothing is emailed; the reason is still kept.
+    expect(first).toEqual({ status: "flagged", newlyFlagged: true, email: "no_contact" });
+    expect(again).toEqual({ status: "flagged", newlyFlagged: false, email: "nothing_new" });
+    const rows = await sequelize.query<{
+      response_value: unknown;
+      is_flagged: boolean;
+      flag_reason: string | null;
+    }>(
+      `SELECT response_value, is_flagged, flag_reason FROM post_market_monitoring_responses WHERE cycle_id = :cycleId`,
       { replacements: { cycleId }, type: QueryTypes.SELECT },
     );
-    expect(rows).toEqual([{ response_value: true, is_flagged: true }]);
+    // The second flag gave no reason, so the first one is kept.
+    expect(rows).toEqual([{ response_value: true, is_flagged: true, flag_reason: "Drift" }]);
     expect(await cycleStatus(cycleId)).toBe("in_progress");
+  });
+
+  it("emails a flag once when two flags of the same question race", async () => {
+    const { owner } = await seedTwoTenantContexts();
+    const projectId = await createTestProject(owner.orgId, owner.userId);
+    const config = await createPMMConfigQuery({ project_id: projectId }, owner.userId, owner.orgId);
+    const question = await addPMMQuestionQuery(
+      { config_id: config.id!, question_type: "yes_no", question_text: "Race?" },
+      owner.orgId,
+    );
+    const cycleId = await insertCycle(owner.orgId, config.id!, "pending", "7 days");
+
+    const results = await Promise.all(
+      [1, 2, 3].map(() =>
+        flagPMMConcern({
+          cycleId,
+          questionId: question.id!,
+          userId: owner.userId,
+          organizationId: owner.orgId,
+        }),
+      ),
+    );
+
+    const newly = results.filter((r) => r.status === "flagged" && r.newlyFlagged);
+    expect(newly).toHaveLength(1);
+  });
+
+  it("keeps a stored flag when a save leaves it out, and clears flag and reason on unflag", async () => {
+    const { owner } = await seedTwoTenantContexts();
+    const projectId = await createTestProject(owner.orgId, owner.userId);
+    const config = await createPMMConfigQuery({ project_id: projectId }, owner.userId, owner.orgId);
+    const question = await addPMMQuestionQuery(
+      { config_id: config.id!, question_type: "yes_no", question_text: "Kept?" },
+      owner.orgId,
+    );
+    const cycleId = await insertCycle(owner.orgId, config.id!, "pending", "7 days");
+    const stored = async () =>
+      (
+        await sequelize.query<{ is_flagged: boolean; flag_reason: string | null }>(
+          `SELECT is_flagged, flag_reason FROM post_market_monitoring_responses WHERE cycle_id = :cycleId`,
+          { replacements: { cycleId }, type: QueryTypes.SELECT },
+        )
+      )[0];
+
+    await savePMMResponsesQuery(
+      cycleId,
+      [{ question_id: question.id!, response_value: false, is_flagged: true, flag_reason: "Why" }],
+      owner.orgId,
+    );
+    await savePMMResponsesQuery(
+      cycleId,
+      [{ question_id: question.id!, response_value: true }],
+      owner.orgId,
+    );
+    expect(await stored()).toEqual({ is_flagged: true, flag_reason: "Why" });
+
+    await savePMMResponsesQuery(
+      cycleId,
+      [{ question_id: question.id!, response_value: true, is_flagged: false }],
+      owner.orgId,
+    );
+    expect(await stored()).toEqual({ is_flagged: false, flag_reason: null });
+  });
+
+  it("creates a config with its seven default questions through the shared path", async () => {
+    const { owner } = await seedTwoTenantContexts();
+    const projectId = await createTestProject(owner.orgId, owner.userId);
+
+    const result = await createPMMConfigWithDefaults(
+      { project_id: projectId },
+      owner.userId,
+      owner.orgId,
+    );
+
+    expect(result.status).toBe("created");
+    const config = (result as { config: { id: number; is_active: boolean } }).config;
+    expect(config.is_active).toBe(true);
+    const rows = await sequelize.query<{ is_system_default: boolean }>(
+      `SELECT is_system_default FROM post_market_monitoring_questions WHERE config_id = :configId`,
+      { replacements: { configId: config.id }, type: QueryTypes.SELECT },
+    );
+    expect(rows).toHaveLength(7);
+    expect(rows.every((r) => r.is_system_default)).toBe(true);
   });
 
   it("finds the escalation contact only when they belong to the organization", async () => {

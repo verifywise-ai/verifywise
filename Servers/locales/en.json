@@ -1715,5 +1715,7 @@
   "Frequency unit must be days, weeks or months": "Frequency unit must be days, weeks or months",
   "Reminder days must be a whole number of 0 or more": "Reminder days must be a whole number of 0 or more",
   "Escalation days must be a whole number of 0 or more": "Escalation days must be a whole number of 0 or more",
-  "Notification hour must be a whole number from 0 to 23": "Notification hour must be a whole number from 0 to 23"
+  "Notification hour must be a whole number from 0 to 23": "Notification hour must be a whole number from 0 to 23",
+  "Concern text must be text": "Concern text must be text",
+  "Concern text must be 2,000 characters or fewer": "Concern text must be 2,000 characters or fewer"
 }

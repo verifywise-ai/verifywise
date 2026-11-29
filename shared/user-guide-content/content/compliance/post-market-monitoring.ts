@@ -459,7 +459,7 @@ export const postMarketMonitoringContent: ArticleContent = {
         { text: 'Name of who completed the cycle' },
         { text: 'The full context snapshot (risks, models, vendors)' },
         { text: 'Every question with its response' },
-        { text: 'Flagged concerns highlighted visually' },
+        { text: 'Flagged concerns highlighted visually, with the concern text when one was given (through the AI advisor or the API)' },
         { text: 'EU AI Act article references for each question' },
         { text: 'A summary of all referenced EU AI Act articles' },
       ],

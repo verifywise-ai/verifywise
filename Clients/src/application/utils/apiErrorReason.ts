@@ -164,3 +164,25 @@ export function getApiValidationMessage(
   }
   return getClientErrorReason(error);
 }
+
+/**
+ * The server's reason for a rejected request (4xx) made with CustomAxios
+ * directly, which rejects with the axios error rather than a
+ * CustomException. Server envelopes carry it as `data.message` (or `data`
+ * when it is a string). Null for anything but a 4xx: a 5xx reason can carry
+ * internal details, so it is never surfaced.
+ */
+export function getAxiosClientErrorReason(error: unknown): string | null {
+  const response = (error as { response?: { status?: unknown; data?: { data?: unknown } } } | null)
+    ?.response;
+  const status = response?.status;
+  if (typeof status !== "number" || status < 400 || status >= 500) return null;
+  const data = response?.data?.data;
+  const reason =
+    typeof data === "string"
+      ? data
+      : typeof (data as { message?: unknown } | undefined)?.message === "string"
+        ? (data as { message: string }).message
+        : "";
+  return reason.trim() || null;
+}

@@ -23,6 +23,8 @@ import {
   getCycleByIdQuery,
   markCycleInitialNotificationSentQuery,
   markCycleInProgressQuery,
+  lockCycleForUpdateQuery,
+  savePMMResponsesQuery,
 } from "../postMarketMonitoring.utils";
 
 const mockQuery = sequelize.query as jest.Mock;
@@ -104,6 +106,58 @@ describe("post-market monitoring writes", () => {
     it("marks a seeded default question", async () => {
       await addPMMQuestionQuery(question, 3, undefined, true);
       expect(lastReplacements()).toMatchObject({ is_system_default: true });
+    });
+  });
+
+  describe("savePMMResponsesQuery", () => {
+    beforeEach(() => {
+      mockQuery.mockResolvedValue([[{ id: 1 }], 1]);
+    });
+
+    it("keeps the stored flag when a save leaves it out", async () => {
+      await savePMMResponsesQuery(7, [{ question_id: 4, response_value: true }], 3);
+      expect(lastSql()).toContain(
+        "is_flagged = COALESCE(:is_flagged, post_market_monitoring_responses.is_flagged)",
+      );
+      expect(lastReplacements()).toMatchObject({ is_flagged: null, flag_reason: null });
+    });
+
+    it("writes an explicit unflag, which clears the reason", async () => {
+      await savePMMResponsesQuery(
+        7,
+        [{ question_id: 4, response_value: true, is_flagged: false }],
+        3,
+      );
+      expect(lastSql()).toContain("WHEN :is_flagged IS NOT NULL AND NOT :is_flagged THEN NULL");
+      expect(lastReplacements()).toMatchObject({ is_flagged: false });
+    });
+
+    it("saves a trimmed, capped reason with a flag", async () => {
+      await savePMMResponsesQuery(
+        7,
+        [
+          {
+            question_id: 4,
+            response_value: false,
+            is_flagged: true,
+            flag_reason: ` ${"x".repeat(2100)} `,
+          },
+        ],
+        3,
+      );
+      expect(lastReplacements()).toMatchObject({ is_flagged: true });
+      expect((lastReplacements().flag_reason as string).length).toBe(2000);
+    });
+  });
+
+  describe("lockCycleForUpdateQuery", () => {
+    it("locks the organization's cycle row", async () => {
+      mockQuery.mockResolvedValue([[{ id: 7, status: "pending" }], 1]);
+      const tx = {} as any;
+      expect(await lockCycleForUpdateQuery(7, 3, tx)).toEqual({ id: 7, status: "pending" });
+      expect(lastSql()).toContain("FOR UPDATE");
+      expect(lastSql()).toContain("organization_id = :organizationId");
+      expect(lastCall()[1].transaction).toBe(tx);
     });
   });
 

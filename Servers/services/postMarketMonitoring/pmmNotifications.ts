@@ -49,6 +49,9 @@ async function organizationName(organizationId: number): Promise<string> {
   return organization?.name || "Organization";
 }
 
+/** What happened to a flagged-concern email, for callers that report it. */
+export type FlaggedEmailOutcome = "queued" | "no_contact" | "nothing_new" | "failed";
+
 /**
  * Queue the flagged-concern email for responses that were newly flagged.
  * Skipped (and logged) when the configuration has no escalation contact.
@@ -58,11 +61,9 @@ export async function notifyFlaggedConcerns(params: {
   flagged: IPMMResponseSave[];
   flaggedByUserId: number;
   organizationId: number;
-  /** What the person flagging wrote, when they wrote something. */
-  concernText?: string;
-}): Promise<void> {
-  const { cycle, flagged, flaggedByUserId, organizationId, concernText } = params;
-  if (flagged.length === 0) return;
+}): Promise<FlaggedEmailOutcome> {
+  const { cycle, flagged, flaggedByUserId, organizationId } = params;
+  if (flagged.length === 0) return "nothing_new";
 
   try {
     const contact = await getPMMEscalationContactQuery(cycle.config_id, organizationId);
@@ -70,19 +71,20 @@ export async function notifyFlaggedConcerns(params: {
       logger.warn(
         `No escalation contact for PMM config ${cycle.config_id}, skipping flagged-concern email for cycle ${cycle.id}`,
       );
-      return;
+      return "no_contact";
     }
 
     const questions = await getPMMQuestionsByIdsQuery(
       flagged.map((r) => r.question_id),
       organizationId,
     );
-    const valueByQuestion = new Map(flagged.map((r) => [r.question_id, r.response_value]));
+    const flaggedByQuestion = new Map(flagged.map((r) => [r.question_id, r]));
     const items = questions.map((q) => ({
       question_text: q.question_text,
-      response: formatResponseValue(valueByQuestion.get(q.id!)),
+      response: formatResponseValue(flaggedByQuestion.get(q.id!)?.response_value),
+      reason: flaggedByQuestion.get(q.id!)?.flag_reason,
     }));
-    if (items.length === 0) return;
+    if (items.length === 0) return "nothing_new";
 
     // While the cycle is open the form shows the answers; once it is
     // submitted they are in the report, so link to the report archive.
@@ -98,7 +100,7 @@ export async function notifyFlaggedConcerns(params: {
       use_case_title: cycle.project_title || "Unknown use case",
       cycle_number: cycle.cycle_number,
       flagged_at: formatDate(new Date()),
-      flagged_questions_html: buildFlaggedQuestionsHtml(items, concernText),
+      flagged_questions_html: buildFlaggedQuestionsHtml(items),
       monitoring_link: monitoringLink,
       organization_name: await organizationName(organizationId),
     };
@@ -111,8 +113,10 @@ export async function notifyFlaggedConcerns(params: {
     logger.info(
       `Queued PMM flagged-concern email for cycle ${cycle.id} (${items.length} question(s))`,
     );
+    return "queued";
   } catch (error) {
     logger.error(`Failed to queue PMM flagged-concern email for cycle ${cycle.id}:`, error);
+    return "failed";
   }
 }
 

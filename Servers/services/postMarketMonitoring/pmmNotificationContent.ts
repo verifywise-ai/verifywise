@@ -40,20 +40,18 @@ export function formatResponseValue(value: unknown): string {
 
 /**
  * Escaped HTML list of flagged questions; question text, answers and the
- * optional concern text are user-entered.
+ * reasons given for the flags are user-entered.
  */
 export function buildFlaggedQuestionsHtml(
-  items: Array<{ question_text: string; response: string }>,
-  concernText?: string,
+  items: Array<{ question_text: string; response: string; reason?: string | null }>,
 ): string {
-  const list = items
-    .map(
-      (item) =>
+  return items
+    .map((item) => {
+      const reason = item.reason?.trim() ? `<br />Concern: ${escapeHtml(item.reason.trim())}` : "";
+      return (
         `<p style="margin: 0 0 12px 0;"><strong>${escapeHtml(item.question_text)}</strong><br />` +
-        `Answer: ${escapeHtml(item.response)}</p>`,
-    )
+        `Answer: ${escapeHtml(item.response)}${reason}</p>`
+      );
+    })
     .join("");
-  return concernText?.trim()
-    ? `${list}<p style="margin: 0;"><strong>Concern:</strong> ${escapeHtml(concernText.trim())}</p>`
-    : list;
 }
