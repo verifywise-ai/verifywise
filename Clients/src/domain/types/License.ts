@@ -4,8 +4,12 @@
  */
 export type LicenseStatusName = "cloud" | "unlicensed" | "licensed" | "expired" | "invalid";
 
-/** Who installs and removes the license: super admins, or organization admins on a deployment without one. */
-export type LicenseManager = "super_admin" | "organization_admin";
+/**
+ * Who installs and removes the license: super admins; organization admins on a
+ * deployment with no super admin and one organization; nobody ("none") on a
+ * deployment with no super admin and several organizations.
+ */
+export type LicenseManager = "super_admin" | "organization_admin" | "none";
 
 export interface LicenseStatus {
   status: LicenseStatusName;

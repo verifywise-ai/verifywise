@@ -7,9 +7,10 @@ A self-hosted deployment without a license is for evaluation only (VerifyWise Co
 | Deployment | Who installs and removes it | Where |
 | --- | --- | --- |
 | Has a super admin (every fresh install) | Super admins | Super Admin → Settings → License |
-| Has no super admin | Holders of `organization.admin` (built-in Admin, or a custom role with it) | Settings → License |
+| No super admin, one organization | Holders of `organization.admin` (built-in Admin, or a custom role with it) | Settings → License |
+| No super admin, several organizations | Nobody: a super admin has to be set up first, since an organization admin would change the license for every other organization | — |
 
-Every install method seeds a super admin on an empty database: the migration `20260326142051-add-superadmin-role.js` refuses to run without `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD` when no organization exists (Compose and `install.sh` require the password, Helm and Ansible generate it). A deployment that already had organizations when it upgraded past that migration without those variables got no super admin, and none can be granted afterwards without one. The fallback lets those deployments be licensed. The rule is in `Servers/services/license/licenseAccess.ts`; the badge tells users who cannot manage the license whom to ask.
+Every install method seeds a super admin on an empty database: the migration `20260326142051-add-superadmin-role.js` refuses to run without `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD` when no organization exists (Compose and `install.sh` require the password, Helm and Ansible generate it). A deployment that already had organizations when it upgraded past that migration without those variables got no super admin, and none can be granted afterwards without one. The fallback lets those deployments be licensed. It is limited to one organization because, before that migration, the `MULTI_TENANCY_ENABLED` gate allowed only one organization per self-hosted install, and on a shared deployment one tenant must not change the license for the others. Install and remove are logged with the acting user and organization. The rule is in `Servers/services/license/licenseAccess.ts`; the badge tells users who cannot manage the license whom to ask.
 
 ## How it works
 
@@ -41,7 +42,7 @@ The signature is Ed25519 over the payload segment. The server keeps the token as
 | PUT | `/api/v1/license` | license manager | body `{ license: "<file content>" }`; 400 with `reason` (`malformed`, `bad_signature`, `unsupported_version`, `expired`) when refused |
 | DELETE | `/api/v1/license` | license manager | back to evaluation use |
 
-`managed_by` is `super_admin` or `organization_admin` (see above) and `can_manage` says whether the requester may install or remove the license. `status` is one of `unlicensed`, `licensed`, `expired`, `invalid` (the stored token no longer verifies, e.g. after a key rotation) or `cloud`.
+`managed_by` is `super_admin`, `organization_admin` or `none` (see above) and `can_manage` says whether the requester may install or remove the license. `status` is one of `unlicensed`, `licensed`, `expired`, `invalid` (the stored token no longer verifies, e.g. after a key rotation) or `cloud`.
 
 ## The hosted service
 

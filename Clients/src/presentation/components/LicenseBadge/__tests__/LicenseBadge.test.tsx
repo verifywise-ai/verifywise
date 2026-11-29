@@ -104,6 +104,7 @@ describe("LicenseBadge", () => {
   it.each([
     ["super_admin", "A super admin can add a license."],
     ["organization_admin", "An organization admin can add a license."],
+    ["none", "A super admin has to be set up before a license can be added."],
   ] as const)("tells other users who to ask when managed by %s", (managedBy, hint) => {
     status = withStatus("unlicensed", { managed_by: managedBy, can_manage: false });
     renderWithProviders(<LicenseBadge collapsed={false} />);

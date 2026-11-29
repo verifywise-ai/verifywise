@@ -12,6 +12,15 @@ import { canManageLicense, getLicenseManager } from "../services/license/license
 
 const FILE = "license.ctrl.ts";
 
+/** Who acted, for the log: installing or removing the license changes it for the whole deployment. */
+const actor = (req: Request) =>
+  `user ${req.userId ?? "unknown"}${req.isSuperAdmin ? " (super admin)" : ""}, organization ${
+    req.organizationId ?? "none"
+  }`;
+
+const refuseOnCloud = (req: Request, res: Response) =>
+  res.status(409).json(STATUS_CODE[409](req.t!("Licenses apply to self-hosted deployments only")));
+
 /** A license file is a single short token; anything far larger is not one. */
 const MAX_LICENSE_BODY_LENGTH = 16384;
 
@@ -56,11 +65,7 @@ export async function installLicenseHandler(req: Request, res: Response) {
   const fn = "installLicenseHandler";
   logStructured("processing", "installing license", fn, FILE);
 
-  if (isCloudDeployment()) {
-    return res
-      .status(409)
-      .json(STATUS_CODE[409](req.t!("Licenses apply to self-hosted deployments only")));
-  }
+  if (isCloudDeployment()) return refuseOnCloud(req, res);
   const license = req.body?.license;
   if (typeof license !== "string" || !license.trim()) {
     return res.status(400).json(STATUS_CODE[400](req.t!("Add a license file")));
@@ -78,10 +83,15 @@ export async function installLicenseHandler(req: Request, res: Response) {
           : result.reason === "unsupported_version"
             ? req.t!("This license needs a newer version of VerifyWise")
             : req.t!("This is not a VerifyWise license file");
-      logStructured("error", `license refused: ${result.reason}`, fn, FILE);
+      logStructured("error", `license refused (${result.reason}) for ${actor(req)}`, fn, FILE);
       return res.status(400).json(STATUS_CODE[400]({ message, reason: result.reason }));
     }
-    logStructured("successful", `license ${result.payload.lid} installed`, fn, FILE);
+    logStructured(
+      "successful",
+      `license ${result.payload.lid} installed by ${actor(req)}`,
+      fn,
+      FILE,
+    );
     return res.status(200).json(STATUS_CODE[200](await statusFor(req)));
   } catch (error) {
     logStructured("error", "failed to install license", fn, FILE);
@@ -93,9 +103,10 @@ export async function installLicenseHandler(req: Request, res: Response) {
 /** Removes the installed license (license manager); the deployment returns to evaluation use. */
 export async function removeLicenseHandler(req: Request, res: Response) {
   const fn = "removeLicenseHandler";
+  if (isCloudDeployment()) return refuseOnCloud(req, res);
   try {
     await removeLicense();
-    logStructured("successful", "license removed", fn, FILE);
+    logStructured("successful", `license removed by ${actor(req)}`, fn, FILE);
     return res.status(200).json(STATUS_CODE[200](await statusFor(req)));
   } catch (error) {
     logStructured("error", "failed to remove license", fn, FILE);

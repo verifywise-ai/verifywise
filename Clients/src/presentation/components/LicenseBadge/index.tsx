@@ -52,7 +52,9 @@ const LicenseBadge: FC<LicenseBadgeProps> = ({ collapsed }) => {
     ? "Click to add a license."
     : data.managed_by === "super_admin"
       ? "A super admin can add a license."
-      : "An organization admin can add a license.";
+      : data.managed_by === "organization_admin"
+        ? "An organization admin can add a license."
+        : "A super admin has to be set up before a license can be added.";
   const tooltip = `${DESCRIPTIONS[status]} ${nextStep}`;
 
   return (
