@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useCan } from "../../../../application/hooks/useCan";
 import {
   Box,
   FormControlLabel,
@@ -41,6 +42,7 @@ interface AlertsSectionProps {
 const AlertsSection = ({ users, onError, onSuccess }: AlertsSectionProps) => {
   const { data: settings } = useMrmSettings();
   const updateSettings = useUpdateMrmSettings();
+  const canEdit = useCan("model.edit");
   const [emailEnabled, setEmailEnabled] = useState(false);
   const [autoOpenFinding, setAutoOpenFinding] = useState(false);
   const [recipientIds, setRecipientIds] = useState<string[]>([]);
@@ -103,7 +105,11 @@ const AlertsSection = ({ users, onError, onSuccess }: AlertsSectionProps) => {
         <Box sx={{ marginBottom: "16px" }}>
           <FormControlLabel
             control={
-              <Toggle checked={emailEnabled} onChange={(e) => setEmailEnabled(e.target.checked)} />
+              <Toggle
+                checked={emailEnabled}
+                disabled={!canEdit}
+                onChange={(e) => setEmailEnabled(e.target.checked)}
+              />
             }
             label={<Typography sx={{ fontSize: "13px" }}>Send email alerts</Typography>}
           />
@@ -117,6 +123,7 @@ const AlertsSection = ({ users, onError, onSuccess }: AlertsSectionProps) => {
             control={
               <Toggle
                 checked={autoOpenFinding}
+                disabled={!canEdit}
                 onChange={(e) => setAutoOpenFinding(e.target.checked)}
               />
             }
@@ -131,7 +138,7 @@ const AlertsSection = ({ users, onError, onSuccess }: AlertsSectionProps) => {
           </Typography>
         </Box>
 
-        <Box sx={{ marginBottom: "16px" }}>
+        <Box sx={{ marginBottom: "16px" }} inert={!canEdit}>
           <Typography sx={{ fontSize: "13px", fontWeight: 500, marginBottom: "4px" }}>
             Additional recipients
           </Typography>
@@ -146,13 +153,15 @@ const AlertsSection = ({ users, onError, onSuccess }: AlertsSectionProps) => {
           </Typography>
         </Box>
 
-        <CustomizableButton
-          variant="contained"
-          text="Save alert settings"
-          onClick={handleSave}
-          isDisabled={updateSettings.isPending}
-          testId="mrm-save-alerts-btn"
-        />
+        {canEdit && (
+          <CustomizableButton
+            variant="contained"
+            text="Save alert settings"
+            onClick={handleSave}
+            isDisabled={updateSettings.isPending}
+            testId="mrm-save-alerts-btn"
+          />
+        )}
       </Box>
 
       <Box sx={{ maxWidth: "360px", marginBottom: "24px" }}>

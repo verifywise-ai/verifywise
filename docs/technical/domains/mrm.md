@@ -1,6 +1,6 @@
 # Model Risk Management (MRM)
 
-> **Last Updated:** 2026-11-22
+> **Last Updated:** 2026-11-29
 > **Status:** Merged (PR #4228, 2026-07-04). Metric retention added on `feat/mrm-retention`.
 > Alert email delivery + configuration added on `feat/mrm-alerts` (stacked; merges after retention).
 
@@ -70,6 +70,8 @@ monitoring data → CASCADE with the model; user FKs → SET NULL (preserve audi
 monitoring/attestation; the ingestion route `POST /api/mrm/models/:externalModelKey/metrics`
 is **token-authed** (separate `mrmIngestionAuth` middleware + dedicated rate limiter keyed by
 token, not IP — uses `express-rate-limit`'s `ipKeyGenerator` for the fallback).
+
+**Permissions** — reads need only a login. Writes need `model.edit` (Admin, Editor); `POST /validations/:id/signoff` needs `mrm.signoff` (Admin, Reviewer, Editor); ingestion tokens need `organization.admin`. `PUT /settings` needs `model.edit` for alert fields and `organization.admin` for retention. Validator independence is checked when model roles are saved, not at sign-off. Gates are in `routes/mrm.route.ts`, tested by `routes/__tests__/mrmRoutes.permissions.test.ts` (which also fails if a write route has no gate).
 
 **Threshold evaluation** (`utils/mrmMonitoring.utils.ts`) — the examiner-critical core. Pure,
 deterministic, unit-tested (28 tests). **Most-conservative-wins selection**: if any matching

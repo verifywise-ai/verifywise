@@ -5,6 +5,13 @@ import { MrmModelRole, MrmTier } from "../../../../domain/enums/mrm.enum";
 import { IMrmFleetRow, IMrmModelRole, IMrmOrgSettings } from "../../../../domain/interfaces/i.mrm";
 import { MrmUser } from "./types";
 
+// Built-in Admin: holds model.edit and mrm.signoff. Tests narrow the set.
+let mockGranted = new Set<string>(["model.edit", "mrm.signoff"]);
+vi.mock("../../../../application/hooks/useCan", () => {
+  const useCan = (key: string) => mockGranted.has(key);
+  return { useCan, useCanCheck: () => useCan, usePermissionsSettled: () => true };
+});
+
 const mockUseMrmSettings = vi.fn();
 const mockUseUpdateMrmSettings = vi.fn();
 const mockMutateAsync = vi.fn();
@@ -55,6 +62,7 @@ describe("AlertsSection", () => {
   const onSuccess = vi.fn();
 
   beforeEach(() => {
+    mockGranted = new Set(["model.edit", "mrm.signoff"]);
     vi.clearAllMocks();
     mockUseMrmSettings.mockReturnValue({ data: settings });
     mockUseUpdateMrmSettings.mockReturnValue({ mutateAsync: mockMutateAsync, isPending: false });

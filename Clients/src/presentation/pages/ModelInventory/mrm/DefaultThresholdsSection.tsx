@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useCan } from "../../../../application/hooks/useCan";
 import {
   Box,
   Stack,
@@ -81,6 +82,7 @@ const DefaultThresholdsSection = ({ onError, onSuccess }: DefaultThresholdsSecti
   const createThreshold = useCreateThreshold();
   const updateThreshold = useUpdateThreshold();
   const deleteThreshold = useDeleteThreshold();
+  const canEdit = useCan("model.edit");
 
   const [isOpen, setOpen] = useState(false);
   const [editing, setEditing] = useState<IMrmThreshold | null>(null);
@@ -192,14 +194,16 @@ const DefaultThresholdsSection = ({ onError, onSuccess }: DefaultThresholdsSecti
         can also flag the model for revalidation.
       </Typography>
 
-      <Box sx={{ display: "flex", justifyContent: "flex-end", marginBottom: "16px" }}>
-        <CustomizableButton
-          variant="contained"
-          text="Add threshold"
-          onClick={openCreate}
-          testId="mrm-add-threshold-btn"
-        />
-      </Box>
+      {canEdit && (
+        <Box sx={{ display: "flex", justifyContent: "flex-end", marginBottom: "16px" }}>
+          <CustomizableButton
+            variant="contained"
+            text="Add threshold"
+            onClick={openCreate}
+            testId="mrm-add-threshold-btn"
+          />
+        </Box>
+      )}
 
       {thresholds.length === 0 ? (
         <EmptyState message="No thresholds defined yet. Add one so ingested metrics can be evaluated." />
@@ -214,9 +218,11 @@ const DefaultThresholdsSection = ({ onError, onSuccess }: DefaultThresholdsSecti
                 <TableCell sx={mrmTableHeadCellStyle}>Threshold</TableCell>
                 <TableCell sx={mrmTableHeadCellStyle}>Severity</TableCell>
                 <TableCell sx={mrmTableHeadCellStyle}>On breach</TableCell>
-                <TableCell sx={mrmTableHeadCellStyle} align="right">
-                  Actions
-                </TableCell>
+                {canEdit && (
+                  <TableCell sx={mrmTableHeadCellStyle} align="right">
+                    Actions
+                  </TableCell>
+                )}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -236,25 +242,27 @@ const DefaultThresholdsSection = ({ onError, onSuccess }: DefaultThresholdsSecti
                     />
                   </TableCell>
                   <TableCell sx={mrmTableCellStyle}>{breachActionLabel(t.breach_action)}</TableCell>
-                  <TableCell sx={mrmTableCellStyle} align="right">
-                    <Stack direction="row" sx={{ gap: "8px", justifyContent: "flex-end" }}>
-                      <CustomizableButton
-                        variant="outlined"
-                        size="small"
-                        text="Edit"
-                        onClick={() => openEdit(t)}
-                        testId="mrm-edit-threshold-btn"
-                      />
-                      <CustomizableButton
-                        variant="outlined"
-                        size="small"
-                        text="Delete"
-                        onClick={() => handleDelete(t)}
-                        isDisabled={deleteThreshold.isPending}
-                        testId="mrm-delete-threshold-btn"
-                      />
-                    </Stack>
-                  </TableCell>
+                  {canEdit && (
+                    <TableCell sx={mrmTableCellStyle} align="right">
+                      <Stack direction="row" sx={{ gap: "8px", justifyContent: "flex-end" }}>
+                        <CustomizableButton
+                          variant="outlined"
+                          size="small"
+                          text="Edit"
+                          onClick={() => openEdit(t)}
+                          testId="mrm-edit-threshold-btn"
+                        />
+                        <CustomizableButton
+                          variant="outlined"
+                          size="small"
+                          text="Delete"
+                          onClick={() => handleDelete(t)}
+                          isDisabled={deleteThreshold.isPending}
+                          testId="mrm-delete-threshold-btn"
+                        />
+                      </Stack>
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
             </TableBody>

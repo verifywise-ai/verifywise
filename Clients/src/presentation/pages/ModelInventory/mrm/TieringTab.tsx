@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useCan } from "../../../../application/hooks/useCan";
 import {
   Box,
   Stack,
@@ -49,6 +50,7 @@ const TieringTab = ({ onError, onSuccess }: TieringTabProps) => {
   const formatDate = useFormattedDate();
   const { data: fleet = [], isLoading } = useFleetTiering();
   const assignTier = useAssignModelTier();
+  const canEdit = useCan("model.edit");
 
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedModel, setSelectedModel] = useState<IMrmFleetRow | null>(null);
@@ -148,13 +150,15 @@ const TieringTab = ({ onError, onSuccess }: TieringTabProps) => {
                     {row.status ? <Chip label={row.status} uppercase={false} /> : "—"}
                   </TableCell>
                   <TableCell sx={mrmTableCellStyle} align="right">
-                    <CustomizableButton
-                      variant="outlined"
-                      size="small"
-                      text="Assign tier"
-                      onClick={() => openAssign(row)}
-                      testId="mrm-assign-tier-btn"
-                    />
+                    {canEdit && (
+                      <CustomizableButton
+                        variant="outlined"
+                        size="small"
+                        text="Assign tier"
+                        onClick={() => openAssign(row)}
+                        testId="mrm-assign-tier-btn"
+                      />
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

@@ -927,6 +927,7 @@
   "Only Admin and super admin users can view API tokens.": "Nur Admins und Super-Admins können API-Tokens ansehen.",
   "Only administrators can update user roles": "Nur Administratoren können Benutzerrollen aktualisieren",
   "Only admins can change retention periods": "Nur Administratoren können Aufbewahrungsfristen ändern",
+  "Only roles that can edit models can change alert settings": "Nur Rollen, die Modelle bearbeiten dürfen, können Alarmeinstellungen ändern",
   "Only admins can change risk assessment mode": "Nur Administratoren können den Risikobewertungsmodus ändern",
   "Only admins can manage API keys": "Nur Administratoren können API-Schlüssel verwalten",
   "Only admins can manage feature settings": "Nur Administratoren können Funktionseinstellungen verwalten",

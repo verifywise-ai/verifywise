@@ -8,6 +8,7 @@ import StandardModal from "../../../components/Modals/StandardModal";
 import { MrmValidationOutcome, MrmValidationStage } from "../../../../domain/enums/mrm.enum";
 import { IMrmValidation, IMrmValidationReport } from "../../../../domain/interfaces/i.mrm";
 import { useSignoffValidation, useUpdateValidation } from "../../../../application/hooks/useMrm";
+import { useCan } from "../../../../application/hooks/useCan";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import {
   mrmErrorMessage,
@@ -59,6 +60,8 @@ const ValidationReportDrawer = ({
   const formatDate = useFormattedDate();
   const updateValidation = useUpdateValidation();
   const signoff = useSignoffValidation();
+  const canEdit = useCan("model.edit");
+  const canSignoff = useCan("mrm.signoff");
 
   const [sections, setSections] = useState<SectionText>(emptySections());
   const [stage, setStage] = useState<MrmValidationStage>(MrmValidationStage.IN_VALIDATION);
@@ -76,7 +79,8 @@ const ValidationReportDrawer = ({
 
   const isSignedOff = validation?.stage === MrmValidationStage.VALIDATED;
   const isNotStarted = validation?.stage === MrmValidationStage.NOT_STARTED;
-  const reportReadOnly = isSignedOff || isNotStarted;
+  const reportReadOnly = isSignedOff || isNotStarted || !canEdit;
+  const canSave = canEdit && !isSignedOff;
 
   /** Dated reasons this validation was triggered (Branch 3), newest first. */
   const revalidationTriggers = useMemo(
@@ -139,10 +143,10 @@ const ValidationReportDrawer = ({
         onClose={onClose}
         title="Validation report"
         description={modelName}
-        onSubmit={isSignedOff ? undefined : handleSave}
+        onSubmit={canSave ? handleSave : undefined}
         submitButtonText="Save report"
         isSubmitting={updateValidation.isPending}
-        hideSubmitButton={isSignedOff}
+        hideSubmitButton={!canSave}
         maxWidth="820px"
         headerActions={
           validation ? (
@@ -155,7 +159,7 @@ const ValidationReportDrawer = ({
         }
       >
         <Stack sx={{ gap: "48px" }}>
-          {!isSignedOff && (
+          {canSave && (
             <Select
               id="mrm-validation-stage"
               label="Stage"
@@ -190,7 +194,7 @@ const ValidationReportDrawer = ({
             </Box>
           )}
 
-          {isNotStarted && (
+          {isNotStarted && canEdit && (
             <Box
               sx={{
                 padding: "8px 12px",
@@ -246,7 +250,7 @@ const ValidationReportDrawer = ({
             </Box>
           ))}
 
-          {!isSignedOff && validation?.stage !== MrmValidationStage.NOT_STARTED && (
+          {canSignoff && !isSignedOff && !isNotStarted && (
             <Box>
               <Divider sx={{ marginBottom: "16px" }} />
               <CustomizableButton
