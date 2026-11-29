@@ -10,7 +10,7 @@ export const evalsSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'This is where you manage API keys for the LLM providers your organization uses. Keys are shared across all projects. Without at least one key configured, you can\'t run experiments or arena comparisons.',
+      text: 'This is where you manage API keys for the LLM providers your organization uses. Keys are shared across all projects. Experiments and Arena battles against a cloud provider need that provider\'s key. You can add it here or enter it in the New experiment wizard, where it is saved for later runs. Models on Ollama or another local endpoint need no key.',
     },
     {
       type: 'heading',
@@ -26,10 +26,16 @@ export const evalsSettingsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'OpenRouter', text: 'Routes to multiple providers through one key' },
-        { bold: 'OpenAI', text: 'GPT-4o, GPT-4 and other OpenAI models' },
+        { bold: 'OpenAI', text: 'GPT models' },
         { bold: 'Anthropic', text: 'Claude model family' },
-        { bold: 'Custom', text: 'Any OpenAI-compatible endpoint (bring your own base URL)' },
+        { bold: 'Gemini', text: 'Google\'s Gemini models' },
+        { bold: 'xAI', text: 'Grok models' },
+        { bold: 'Mistral', text: 'Mistral models' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'To run models on your own machine, add an Ollama or local endpoint under **Local providers** instead. Local providers are only available on self-hosted deployments.',
     },
     {
       type: 'heading',
@@ -49,7 +55,7 @@ export const evalsSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Keys are encrypted before storage. The settings page only shows a masked version (e.g., `sk-...abc123`).',
+      text: 'Keys are encrypted before storage. The settings page only shows a masked version with the first and last four characters (e.g., `sk-p...c123`).',
     },
     {
       type: 'heading',
@@ -59,7 +65,7 @@ export const evalsSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each provider can have one active key at a time. To update a key, click the edit icon next to the provider card and enter the new key. To remove a key entirely, click the delete icon and confirm.',
+      text: 'LLM Evals uses the newest key saved for each provider. To replace a key, click the edit icon next to the provider and enter the new key; the previous key stays in AI Gateway settings until an Admin removes it there. To remove a key, click the delete icon and confirm.',
     },
     {
       type: 'callout',
@@ -88,7 +94,7 @@ export const evalsSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Only users with the **Admin** role can add, edit or delete API keys. Other roles can see which providers are configured but can\'t view or modify the keys themselves.',
+      text: 'Only Admins, and custom roles with the LLM keys permission, can add, edit or delete keys on this page. Editors can also save a key by entering it in the New experiment wizard. Other users see which providers are configured and a masked key, never the key itself.',
     },
   ],
 };

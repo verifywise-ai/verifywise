@@ -62,7 +62,7 @@ export const playgroundContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Guardrail errors',
-      text: 'When a guardrail blocks a request, the Playground shows the reason (e.g., "Blocked by guardrail: content_filter: confidential detected"). Good way to verify rules work before going to production.',
+      text: 'When a guardrail blocks a request, the Playground shows an error instead of a reply. To see which rule fired, open **AI Gateway > Logs** and select the **Guardrail logs** tab. Good way to verify rules work before going to production.',
     },
     {
       type: 'heading',
@@ -72,7 +72,7 @@ export const playgroundContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Every Playground message is logged in Analytics with cost and token tracking. If a conversation costs $0.02 per exchange, multiply by your expected daily volume to estimate monthly spend.',
+      text: 'Every Playground message is logged with its cost and token count. Open **AI Gateway > Logs** and filter by source Playground to see what each exchange cost. If a conversation costs $0.02 per exchange, multiply by your expected daily volume to estimate monthly spend.',
     },
     {
       type: 'article-links',
@@ -92,9 +92,9 @@ export const playgroundContent: ArticleContent = {
         },
         {
           collectionId: 'ai-gateway',
-          articleId: 'prompts',
-          title: 'Prompts',
-          description: 'Build versioned prompt templates and test them in the editor chat.',
+          articleId: 'logs',
+          title: 'Logs',
+          description: 'See the cost, tokens and full details of each Playground request.',
         },
       ],
     },

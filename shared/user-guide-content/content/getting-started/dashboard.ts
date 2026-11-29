@@ -63,7 +63,7 @@ export const dashboardContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The ring chart in the executive view summarizes your governance posture as a single number from 0 to 100. It rolls up five areas into one weighted score, so leadership can see at a glance where the program is strong and where attention is needed. Each area is also shown next to the ring with its own 0–100% score.',
+      text: 'The AI governance score card summarizes your governance posture as a single number from 0 to 100. It appears in both views. It rolls up five areas into one weighted score, so leadership can see at a glance where the program is strong and where attention is needed. Each area is also shown next to the ring with its own 0–100% score.',
     },
     {
       type: 'paragraph',
@@ -95,7 +95,7 @@ export const dashboardContent: ArticleContent = {
         {
           icon: 'ScrollText',
           title: 'Policy & documentation — 5%',
-          description: 'Share of policies at status Published, with a penalty for any overdue (past next review date and not yet Published).',
+          description: 'Share of policies at status Published, with a penalty for policies whose next review date has passed (archived and deprecated policies are not counted).',
         },
       ],
     },
@@ -109,7 +109,7 @@ export const dashboardContent: ArticleContent = {
         { bold: 'Risk management', text: 'Set Mitigation status = Completed on risks as they are remediated. Lower or close any unmitigated Very high risk items first — they carry the steepest penalty.' },
         { bold: 'Vendor management', text: 'Mark vendors as Reviewed once their assessment is finished. Bring a vendor’s risk score below 70 to remove the high-risk penalty.' },
         { bold: 'Project governance', text: 'Move use cases to Completed when finished, and attach at least one compliance framework to each.' },
-        { bold: 'Model lifecycle', text: 'Promote vetted models from Pending to Approved. Avoid leaving models in Blocked status — each one removes 25 points from this area.' },
+        { bold: 'Model lifecycle', text: 'Promote vetted models from Pending to Approved. Avoid leaving models in Blocked status — each one lowers this area\'s score by 10 points.' },
         { bold: 'Policy & documentation', text: 'Move policies to Published status once they are released, and keep the next review date up to date so policies don’t become overdue.' },
       ],
     },
@@ -117,7 +117,7 @@ export const dashboardContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Why a category may show 0%',
-      text: 'The score measures workflow completion, not inventory size. If you have items registered (risks, vendors, models, etc.) but none of them have been moved into a “completed” state (Mitigated, Reviewed, Approved, Published), that category reads as 0% governed. An empty category — no items at all — also shows 0%, not 100%, by design.',
+      text: 'The score measures workflow completion, not inventory size. If you have items registered (risks, vendors, models, etc.) but none of them have been moved into a “completed” state (Completed, Reviewed, Approved, Published), that category reads as 0% governed. An empty category — no items at all — also shows 0%, not 100%, by design.',
     },
     {
       type: 'heading',
@@ -127,7 +127,7 @@ export const dashboardContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The row of cards at the top shows counts across your key registries. Each card is clickable and takes you to the full page for that area.',
+      text: 'The row of cards at the top shows counts across your key registries. Each card except Trainings is clickable and takes you to the full page for that area.',
     },
     {
       type: 'grid-cards',
@@ -173,7 +173,7 @@ export const dashboardContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'ISO 42001 and ISO 27001', text: 'Arrow buttons in the card header toggle between clauses and annexes progress.' },
-        { bold: 'NIST AI RMF', text: 'Shows control implementation status broken down by function (Govern, Map, Measure, Manage).' },
+        { bold: 'NIST AI RMF', text: 'Shows how many subcategories are at each status, from Not started to Implemented.' },
       ],
     },
     {
@@ -188,14 +188,14 @@ export const dashboardContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Risk cards display donut charts showing how your risks distribute across severity levels (critical, high, medium, low). There are 3 separate cards:',
+      text: 'Risk cards display donut charts showing how your risks distribute across risk levels. Each card uses the levels of its own register. There are 3 separate cards:',
     },
     {
       type: 'grid-cards',
       items: [
         {
           icon: 'AlertTriangle',
-          title: 'Use case and framework risks',
+          title: 'Use case & framework risks',
           description: 'Risks attached to your AI use cases and their compliance assessments.',
         },
         {
@@ -247,7 +247,7 @@ export const dashboardContent: ArticleContent = {
       items: [
         {
           icon: 'GraduationCap',
-          title: 'Training completion',
+          title: 'Training status',
           description: 'Planned, in-progress and completed training sessions.',
         },
         {
@@ -258,7 +258,7 @@ export const dashboardContent: ArticleContent = {
         {
           icon: 'AlertCircle',
           title: 'Incident status',
-          description: 'Incidents grouped by status: open, investigating, mitigated, closed.',
+          description: 'Incidents grouped by status: open, investigating, mitigated, closed, suspended and emergency action.',
         },
         {
           icon: 'FileCheck',
@@ -270,6 +270,21 @@ export const dashboardContent: ArticleContent = {
           title: 'Model lifecycle',
           description: 'Models grouped by approval status: approved, pending, restricted, blocked.',
         },
+        {
+          icon: 'Clock',
+          title: 'Recent activity',
+          description: 'The latest changes across use cases, risks and other records.',
+        },
+        {
+          icon: 'FolderTree',
+          title: 'Use case lifecycle',
+          description: 'Use cases by lifecycle stage.',
+        },
+        {
+          icon: 'BarChart3',
+          title: 'Quantitative risk portfolio',
+          description: 'Portfolio exposure, its 90-day trend and loss categories, shown once you have quantitative risk data.',
+        },
       ],
     },
     {
@@ -280,13 +295,12 @@ export const dashboardContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'At the bottom of the dashboard, a table lists your most recently updated AI use cases with these columns:',
+      text: 'The Recent use cases card lists your five newest AI use cases with these columns:',
     },
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Use case name', text: 'The name you gave the use case when creating it.' },
-        { bold: 'Framework', text: 'Which compliance framework(s) are attached.' },
+        { bold: 'Name', text: 'The name you gave the use case when creating it.' },
         { bold: 'Progress', text: 'Percentage of sub-controls completed.' },
         { bold: 'Status', text: 'Current use case status.' },
         { bold: 'Updated', text: 'Last modification timestamp.' },
@@ -308,7 +322,7 @@ export const dashboardContent: ArticleContent = {
         {
           icon: 'LayoutDashboard',
           title: 'Top items',
-          description: 'Home, Dashboard, Workflows, Incidents, and Tasks (with open count badge). Home is the Start here page.',
+          description: 'Home, Dashboard, Workflows, Incidents, and Tasks (with open count badge). Home shows what needs you today, and its Get started tab holds the former Start here content.',
         },
         {
           icon: 'FolderTree',
@@ -343,7 +357,7 @@ export const dashboardContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The "Add new" dropdown in the dashboard header lets you create records without navigating away:',
+      text: 'The "Add new" dropdown in the dashboard header takes you to the right page with the create form already open:',
     },
     {
       type: 'bullet-list',

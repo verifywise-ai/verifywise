@@ -51,7 +51,7 @@ export const mcpRunsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Runs page lists one row per run, most recent first. Each row shows:',
+      text: 'The Runs page lists one row per run, with the most recently active run first. It shows the 50 most recent runs. Each row shows:',
     },
     {
       type: 'table',
@@ -65,7 +65,7 @@ export const mcpRunsContent: ArticleContent = {
         { field: 'Started', description: 'When the run began (the earliest call in it).' },
         { field: 'Model calls', description: 'How many model (conversation) calls the run made.' },
         { field: 'Tool calls', description: 'How many tool (action) calls the run made.' },
-        { field: 'Denied', description: 'How many tool calls were blocked by a guardrail. Shows a dash when none were denied.' },
+        { field: 'Denied', description: 'How many tool calls were blocked, by a guardrail or by the agent key\'s tool lists. Shows a dash when none were denied.' },
         { field: 'Would block', description: 'How many tool calls from a monitor only agent key would have been blocked. The calls went through. Shows a dash when there were none.' },
         { field: 'Would need approval', description: 'How many tool calls from a monitor only agent key would have needed approval. The calls went through and no approval request was created. Shows a dash when there were none.' },
       ],
@@ -88,7 +88,7 @@ export const mcpRunsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Model call', text: 'Shows the prompt sent and the response received, plus the model used and timing.' },
-        { bold: 'Tool call', text: 'Shows the tool name, its arguments and a summary of the result.' },
+        { bold: 'Tool call', text: 'Shows the tool name and its arguments. Open the call in Activity to see its result summary.' },
       ],
     },
     {
@@ -99,20 +99,20 @@ export const mcpRunsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Prompt and response content is only stored when body logging is turned on for your organization, via the guardrail settings flags **Log request body** and **Log response body**. Both default to off.',
+      text: 'Prompt and response content is only stored when body logging is turned on for your organization, with the **Log request body (prompts)** and **Log response body (LLM output)** settings in AI Gateway settings. Both default to off.',
     },
     {
       type: 'bullet-list',
       items: [
-        { text: 'When the flags are on, the prompt and response shown are the post-guardrail (scanned and masked) versions, never the raw unmasked text.' },
-        { text: 'When the flags are off, model entries show "(body logging disabled)" instead of content. The run, its counts, timing and tool activity are still recorded.' },
+        { text: 'When the flags are on, the stored prompt is the post-guardrail version, with masked entities still masked. The stored response is the model\'s output as returned; guardrails do not scan responses.' },
+        { text: 'When the flags are off, model entries show "(no content captured)" instead of content. The run, its counts, timing and tool activity are still recorded.' },
       ],
     },
     {
       type: 'callout',
       variant: 'info',
       title: 'Privacy first',
-      text: 'Because stored prompts and responses can contain sensitive data, body logging is opt-in and stored content is always passed through your guardrails first, so masked entities stay masked in the run view.',
+      text: 'Because stored prompts and responses can contain sensitive data, body logging is opt-in. Stored prompts pass through your guardrails first, so masked entities stay masked; responses are stored as the model returned them.',
     },
     {
       type: 'heading',

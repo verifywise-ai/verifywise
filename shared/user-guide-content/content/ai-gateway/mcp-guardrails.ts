@@ -10,7 +10,7 @@ export const mcpGuardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'MCP Guardrails scan tool inputs before the gateway forwards them to the backend server. They catch PII, prohibited content and prompt injection attempts before they reach your tools.',
+      text: 'Agent Control guardrails scan the inputs of agent tool calls, both MCP tool calls before the gateway forwards them and native tool calls such as Bash or file writes reported by the Agent Control hook. For file-write tools, only the written content is scanned. They catch PII, prohibited content and prompt injection attempts before they reach your tools.',
     },
     {
       type: 'paragraph',
@@ -18,7 +18,7 @@ export const mcpGuardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'These guardrails are separate from the AI Gateway\'s LLM guardrails. LLM guardrails scan chat completion requests to LLM providers, while MCP guardrails scan the tool invocation inputs agents send to MCP servers.',
+      text: 'These guardrails are separate from the AI Gateway\'s LLM guardrails. LLM guardrails scan chat completion requests to LLM providers, while these guardrails scan the inputs of the tool calls agents make, through MCP servers or natively.',
     },
     {
       type: 'heading',
@@ -38,12 +38,12 @@ export const mcpGuardrailsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Name', text: 'The name you gave the rule.' },
-        { bold: 'Rule type chip', text: 'Shows "PII", "Content filter" or "Prompt injection" with a color-coded badge.' },
-        { bold: 'Action chip', text: 'Shows "Block" or "Mask".' },
+        { bold: 'Type', text: 'A chip showing PII, Content filter, Prompt injection or Require approval.' },
+        { bold: 'Action', text: 'Block or Mask (a dash for Require approval rules).' },
         { bold: 'Scope', text: 'Where the rule applies (currently "tool_input").' },
-        { bold: 'Tool scope', text: 'Either "Applies to all tools" or a list of specific tool names.' },
-        { bold: 'Tool chips', text: 'When scoped to specific tools, small chips show each tool name.' },
-        { bold: 'Active toggle', text: 'Turn the rule on or off without deleting it.' },
+        { bold: 'Tools', text: 'All tools, or chips with each tool name.' },
+        { bold: 'Agents', text: 'All agents, or chips with each agent key name ("No agents" when every listed key is gone).' },
+        { bold: 'Active', text: 'Turn the rule on or off without deleting it.' },
       ],
     },
     {
@@ -58,7 +58,7 @@ export const mcpGuardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Three types of guardrail rules are available:',
+      text: 'Four types of guardrail rules are available:',
     },
     {
       type: 'table',
@@ -69,8 +69,9 @@ export const mcpGuardrailsContent: ArticleContent = {
       ],
       rows: [
         { type: 'PII detection', chip: 'Blue (info)', description: 'Scans tool inputs for personal identifiable information: email addresses, phone numbers, credit card numbers, SSNs, etc. Uses Presidio-based detection.' },
-        { type: 'Content filter', chip: 'Amber (warning)', description: 'Checks tool inputs against a list of keywords or regex patterns that you define. Useful for blocking profanity, competitor names or domain-specific terms.' },
+        { type: 'Content filter', chip: 'Amber (warning)', description: 'Checks tool inputs against a keyword or regex pattern that you define (one per rule). Useful for blocking profanity, competitor names or domain-specific terms.' },
         { type: 'Prompt injection', chip: 'Green (success)', description: 'Detects attempts to manipulate the tool\'s behavior through injected instructions in the input data.' },
+        { type: 'Require approval', chip: 'Red (error)', description: 'Pauses matching tool calls and sends them to a human approver in Approvals before they run. It has no Block or Mask action. It applies to native tool calls made through the Agent Control hook.' },
       ],
     },
     {
@@ -91,12 +92,6 @@ export const mcpGuardrailsContent: ArticleContent = {
       ],
     },
     {
-      type: 'callout',
-      variant: 'warning',
-      title: 'Masking affects tool results',
-      text: 'When you mask, the tool receives modified input, so it may produce less relevant results. For example, masking an email address in a search query means the tool won\'t find results for that address.',
-    },
-    {
       type: 'heading',
       id: 'creating-a-rule',
       level: 2,
@@ -115,13 +110,19 @@ export const mcpGuardrailsContent: ArticleContent = {
       ],
       rows: [
         { field: 'Name', required: 'Yes', description: 'A descriptive name for the rule (e.g., "Block PII in database queries"). Max 255 characters.' },
-        { field: 'Rule type', required: 'Yes', description: 'Select PII detection, Content filter or Prompt injection.' },
-        { field: 'Action', required: 'Yes', description: 'Select Block or Mask.' },
+        { field: 'Rule type', required: 'Yes', description: 'Select PII detection, Content filter, Prompt injection or Require approval.' },
+        { field: 'Action', required: 'Yes', description: 'Select Block or Mask. Not shown for Require approval rules.' },
         { field: 'Scope', required: 'Yes', description: 'Where to apply the rule. Currently only "Tool input" is available.' },
         { field: 'Applies to tools', required: 'No', description: 'Comma-separated tool names. Leave empty to apply to all MCP tools.' },
+        { field: 'Applies to agents', required: 'Yes', description: 'All agents, or Selected agents to check calls from specific agent keys only.' },
+        { field: 'Agents', required: 'When Selected agents', description: 'The agent keys the rule checks. Revoked keys are not listed.' },
         { field: 'Config (JSON)', required: 'No', description: 'Optional JSON object for advanced rule settings. Format depends on the rule type.' },
         { field: 'Active', required: 'Yes', description: 'Toggle to enable or disable the rule immediately.' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Click **Create guardrail** to save.',
     },
     {
       type: 'heading',
@@ -192,13 +193,13 @@ export const mcpGuardrailsContent: ArticleContent = {
       type: 'code',
       language: 'json',
       code: `{
-  "keywords": ["password", "secret", "confidential"],
-  "patterns": ["\\\\b\\\\d{3}-\\\\d{2}-\\\\d{4}\\\\b"]
+  "type": "keyword",
+  "pattern": "confidential"
 }`,
     },
     {
       type: 'paragraph',
-      text: 'Define keywords (exact match) and regex patterns to flag in tool inputs.',
+      text: 'Each content filter rule checks one pattern. Set "type" to "keyword" to match a word or phrase (case-insensitive, whole word), or to "regex" to match a regular expression, for example { "type": "regex", "pattern": "\\\\b\\\\d{3}-\\\\d{2}-\\\\d{4}\\\\b" }. Create one rule per keyword or pattern. A content filter rule without a pattern never matches.',
     },
     {
       type: 'heading',
@@ -228,7 +229,7 @@ export const mcpGuardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Click the trash icon on a rule row. A confirmation modal appears: "This action takes effect immediately. MCP tool invocations will no longer be checked against this rule."',
+      text: 'Click the trash icon on a rule row. A confirmation modal, Remove guardrail rule, appears: "This action takes effect immediately. Agent tool calls will no longer be checked against this rule." Click **Remove rule** to confirm.',
     },
     {
       type: 'paragraph',
@@ -242,7 +243,7 @@ export const mcpGuardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When an agent calls a tool through the gateway, the guardrail evaluation happens in this order:',
+      text: 'When an agent calls a tool through the MCP proxy, the evaluation happens in this order:',
     },
     {
       type: 'ordered-list',
@@ -252,8 +253,8 @@ export const mcpGuardrailsContent: ArticleContent = {
         { text: 'If the tool requires approval, the approval flow takes priority (guardrails run after approval).' },
         { text: 'All active guardrail rules that apply to this tool are evaluated against the input.' },
         { text: 'If any rule triggers a "block" action, the call is rejected immediately.' },
-        { text: 'If any rule triggers a "mask" action, the matched content is replaced before forwarding.' },
-        { text: 'The (possibly modified) input is forwarded to the backend MCP server.' },
+        { text: 'If any rule triggers a "mask" action, the matched content is replaced in the arguments. If it cannot be replaced, the call is rejected.' },
+        { text: 'The input, with any masked content replaced, is forwarded to the backend MCP server.' },
       ],
     },
     {
@@ -297,7 +298,7 @@ export const mcpGuardrailsContent: ArticleContent = {
         {
           collectionId: 'ai-gateway',
           articleId: 'mcp-tools',
-          title: 'MCP Tools',
+          title: 'MCP tools',
           description: 'View which tools your guardrails apply to.',
         },
         {

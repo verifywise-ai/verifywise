@@ -10,13 +10,13 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The super admin panel is a separate interface for managing the entire VerifyWise installation. It\'s only visible to super admin users and is accessed at /super-admin/settings after login.',
+      text: 'The super admin panel is a separate interface for managing organizations and users across the whole VerifyWise installation. Only super admins see it. It opens at /super-admin. A super admin who also belongs to an organization reaches it from the sidebar under **Settings → Super admin**.',
     },
     {
       type: 'callout',
       variant: 'warning',
       title: 'Super admin only',
-      text: 'This section only applies to super admins. Regular users (Admin, Reviewer, Editor, Auditor) don\'t have access to this panel.',
+      text: 'This section only applies to super admins. Other users don\'t have access to this panel unless a super admin elects them.',
     },
     {
       type: 'heading',
@@ -26,13 +26,13 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'There is no sign-up for the super admin. The account is created once, when the installation is first set up, from two environment variables: SUPERADMIN_EMAIL and SUPERADMIN_PASSWORD. The password must be at least 8 characters. On first run these seed the single super admin account, and you log in with those credentials.',
+      text: 'There is no sign-up for the super admin. The account is created once, when the installation is first set up, from two environment variables: SUPERADMIN_EMAIL and SUPERADMIN_PASSWORD. The password must be at least 8 characters. On first run these seed the first super admin account, and you log in with those credentials.',
     },
     {
       type: 'callout',
       variant: 'info',
-      title: 'There is only one super admin',
-      text: 'An installation has exactly one super admin account, enforced at the database level. You cannot create a second one, and the super admin role cannot be assigned through the invite flow.',
+      title: 'Adding more super admins',
+      text: 'The first super admin is created at installation. After that, a super admin can make other existing users super admins from **Settings → Super Admins** with **Elect Super Admin**, and revoke them there. An elected super admin keeps their roles in their own organizations. You can\'t revoke yourself or the last super admin, and the super admin role can\'t be given through an invitation.',
     },
     {
       type: 'heading',
@@ -42,13 +42,13 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Organizations page lists all organizations in the system. For each one, you can see the name, number of users and creation date. Click "View users" to see everyone in that organization.',
+      text: 'The Organizations page lists all organizations in the system. For each one, you can see the name, number of users and creation date. Click "View users" to see everyone in that organization. Click **Create Organization** to add one, optionally with its first user, or **Delete** to remove an organization.',
     },
     {
       type: 'callout',
       variant: 'info',
-      title: 'Read-only inside an organization',
-      text: 'When the super admin views an organization\'s data, access is read-only. You can see everything but cannot change an organization\'s records from inside it. Managing organizations and users is done from the super admin panel itself, where these actions are allowed.',
+      title: 'No access to an organization\'s records',
+      text: 'The super admin panel manages organizations and their users. It doesn\'t open an organization\'s use cases, risks or other records. A super admin who is also a member of an organization works in it with the role they hold there.',
     },
     {
       type: 'heading',
@@ -58,15 +58,15 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The All users page shows every user across all organizations. You can:',
+      text: 'The **Users** page shows every user across all organizations. You can:',
     },
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Search', text: 'Find users by name or email.' },
+        { bold: 'Search and filter', text: 'Find users by name, email, organization or role, or filter the list by organization and role.' },
         { bold: 'Invite', text: 'Click "Invite user" to add someone to a specific organization with a role.' },
-        { bold: 'Edit', text: 'Click any user row to change their name, email, role or organization.' },
-        { bold: 'Remove', text: 'Remove a user from the system.' },
+        { bold: 'Edit', text: 'Click a user row to change their name, email or role in that organization. Name and email apply in every organization the user belongs to.' },
+        { bold: 'Remove', text: 'Remove the user from that row\'s organization. You can\'t remove an organization\'s last Admin.' },
       ],
     },
     {
@@ -82,7 +82,7 @@ export const superAdminContent: ArticleContent = {
         { text: 'Enter the user\'s name, surname and email.' },
         { text: 'Select the organization they belong to.' },
         { text: 'Choose a role: Admin, Reviewer, Editor or Auditor. The super admin role cannot be assigned here.' },
-        { text: 'Click **Invite**. The user receives an invitation to set their own password.' },
+        { text: 'Click **Send invite**. The user receives an invitation to set their own password.' },
       ],
     },
     {
@@ -93,7 +93,7 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Settings page at /super-admin/settings lets the super admin update their own profile and password. It uses the same layout as the regular settings page but is scoped to the super admin account.',
+      text: 'The Settings page (/super-admin/settings) has six tabs: Profile and Password for your own account, Monitoring to send logs and metrics to a central observability stack, Super Admins to elect or revoke super admins, MCP to connect Claude Code to the deployment, and API keys to create tokens for the super admin API.',
     },
     {
       type: 'heading',
@@ -108,7 +108,7 @@ export const superAdminContent: ArticleContent = {
         { key: 'scope', label: 'Scope', width: '75%' },
       ],
       rows: [
-        { role: 'Super admin', scope: 'Full access to all organizations, users and system settings' },
+        { role: 'Super admin', scope: 'Create and delete organizations, manage the users in every organization, elect other super admins and configure monitoring. No access to an organization\'s governance records.' },
         { role: 'Admin', scope: 'Full access within their own organization' },
         { role: 'Reviewer', scope: 'Read access plus approve/reject actions within their organization' },
         { role: 'Editor', scope: 'Read and write access within their organization' },

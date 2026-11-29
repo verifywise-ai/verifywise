@@ -26,7 +26,7 @@ export const automationsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Trigger', text: 'What event starts the automation: a vendor, model, project, task, risk, training, policy or incident is added, updated or deleted; a vendor review date is approaching; a scheduled report is due; or an AI Detection scan finishes, finds new high-risk findings, or fails.' },
-        { bold: 'Action', text: 'What happens when the trigger fires. Today the available action is Send email, which emails the recipients you choose. For update triggers, the email can include a summary of the fields that changed.' },
+        { bold: 'Action', text: 'What happens when the trigger fires. Today the only action is **Send Email Notification**, which emails the recipients you choose. For update triggers, the email can include a summary of the fields that changed.' },
       ],
     },
     {
@@ -38,13 +38,13 @@ export const automationsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Go to **Automations** from the sidebar.' },
-        { text: 'Click **New automation**.' },
-        { text: 'Give it a name and description.' },
-        { text: 'Select a trigger event from the dropdown.' },
+        { text: 'In the sidebar, open **Workflows** > **Automations**.' },
+        { text: 'Click **Create new automation**.' },
+        { text: 'Enter a name under **Automation name**. If you leave the default name, VerifyWise renames it after the trigger you pick.' },
+        { text: 'Click **Add trigger** and pick the event.' },
         { text: 'Configure the trigger if it has settings, for example how many days before a vendor review date to notify, or the schedule and scope of a scheduled report.' },
-        { text: 'Choose the action and configure its parameters.' },
-        { text: 'Toggle the automation **Active** and click **Save**.' },
+        { text: 'Click **Add action**, pick **Send Email Notification** and fill in the recipients, subject and body.' },
+        { text: 'Click **Save this automation**. The automation is active as soon as it is saved. Use its switch in the list to turn it off.' },
       ],
     },
     {
@@ -55,7 +55,7 @@ export const automationsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The automations list shows all your rules with their name, trigger, status (active or inactive) and last run time. You can toggle automations on and off without deleting them, edit their configuration or remove them entirely.',
+      text: 'The automations list shows each automation\'s name and an on/off switch. Click an automation to edit it, **View history** to see its past runs, or **Delete automation** to remove it. Turning an automation off keeps it without deleting it.',
     },
     {
       type: 'heading',
@@ -86,9 +86,9 @@ export const automationsContent: ArticleContent = {
         { key: 'roles', label: 'Required role', width: '50%' },
       ],
       rows: [
-        { action: 'View automations', roles: 'Any authenticated user' },
-        { action: 'Create, edit or delete automations', roles: 'Admin' },
-        { action: 'Toggle automations on/off', roles: 'Admin' },
+        { action: 'View automations', roles: 'Any signed-in user' },
+        { action: 'Create, edit or delete automations', roles: 'Any signed-in user' },
+        { action: 'Turn automations on or off', roles: 'Any signed-in user' },
       ],
     },
   ],

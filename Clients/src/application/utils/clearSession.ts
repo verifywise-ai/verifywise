@@ -4,11 +4,13 @@ import { resetQueryCache } from "../config/queryClient";
 import { persistor } from "../redux/store";
 import { clearNoticeSessionState } from "../../presentation/components/ChangeNotice/viewDecision";
 import { clearInflightGets } from "../../infrastructure/api/inflightGet";
+import { storageService } from "../../infrastructure/storage";
 
 /**
  * Ends the local session: clears the auth state, then every cached server
- * response, so nothing from this session is shown to whoever signs in next
- * in the same tab. Every logout path (manual or forced) goes through here.
+ * response (in memory and in localStorage), so nothing from this session is
+ * shown to whoever signs in next in the same browser. Every logout path
+ * (manual or forced) goes through here.
  *
  * Auth is cleared first so that anything refetching after the cache is
  * emptied has no token to send. Clearing also cancels in-flight fetches
@@ -21,6 +23,7 @@ export const clearSession = (dispatch: Dispatch) => {
   resetQueryCache();
   clearInflightGets();
   clearNoticeSessionState();
+  storageService.clearSessionData();
 };
 
 /**
@@ -55,15 +58,18 @@ export const reloadSession = async () => {
 };
 
 /**
- * Starts a session with a new token: empties the query cache first, so no
- * response cached in this tab before (an earlier session that was never
- * logged out, or another user) is shown to the user signing in. Every
- * sign-in path (password, Microsoft, registration) goes through here.
+ * Starts a session with a new token: empties the query cache and the
+ * localStorage session data first, so nothing cached before (an earlier
+ * session that was never logged out, another user, or the same user in
+ * another organization) is shown to the user signing in. Every sign-in path
+ * (password, organization choice, Microsoft, registration) goes through here,
+ * and so does a session another tab moved to another user or organization.
  */
 export const startSession = (dispatch: Dispatch, token: string) => {
   resetQueryCache();
   clearInflightGets();
   clearNoticeSessionState();
+  storageService.clearSessionData();
   dispatch(setAuthToken(token));
 };
 
@@ -76,5 +82,6 @@ export const discardToken = (dispatch: Dispatch) => {
   resetQueryCache();
   clearInflightGets();
   clearNoticeSessionState();
+  storageService.clearSessionData();
   dispatch(setAuthToken(""));
 };

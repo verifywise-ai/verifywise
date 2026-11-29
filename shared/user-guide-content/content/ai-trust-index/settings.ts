@@ -30,8 +30,8 @@ export const aiTrustIndexSettingsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Organisation users', text: 'Select one or more members of your organisation from the user multi-select. Their email addresses are resolved from their accounts at the time each digest is sent, so they stay current even if a user changes their email.' },
-        { bold: 'External email addresses', text: 'Type or paste email addresses directly into the email chip input. Use this for stakeholders who are not VerifyWise users (for example, a privacy officer or external auditor). Each address must be a valid email format.' },
+        { bold: 'Organisation users', text: 'Select one or more members of your organisation in the **Recipients** field. Their email addresses are resolved from their accounts at the time each digest is sent, so they stay current even if a user changes their email.' },
+        { bold: 'External email addresses', text: 'Type an email address into the **Additional emails** field and press Enter. Use this for stakeholders who are not VerifyWise users (for example, a privacy officer or external auditor). Each address must be a valid email format.' },
       ],
     },
     {
@@ -65,7 +65,7 @@ export const aiTrustIndexSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each app in the digest is listed by its name, and changed apps describe what changed (for example, "Paxton AI — grade B → C, policy updated") so recipients can see at a glance what moved. Grade changes use the displayed grade, the same governance grade shown throughout the module.',
+      text: 'Each app in the digest is listed by its name. Changed apps are shown in a table with the grade and score as old → new (for example, a grade of B → C) and short notes under the name, such as "Policy updated", so recipients can see at a glance what moved. Grade changes use the displayed grade, the same governance grade shown throughout the module.',
     },
     {
       type: 'table',
@@ -74,8 +74,8 @@ export const aiTrustIndexSettingsContent: ArticleContent = {
         { key: 'email', label: 'Digest email?', width: '50%' },
       ],
       rows: [
-        { trigger: 'Score, grade, or dealbreaker flag changed on a tracked app', email: 'Yes, in the "Changed apps" section' },
-        { trigger: 'Policy date or biometrics status changed on a tracked app', email: 'Yes, in the "Changed apps" section' },
+        { trigger: 'Score, grade, or dealbreaker flag changed on a tracked app', email: 'Yes, in the "Changed" section' },
+        { trigger: 'Policy date or biometrics status changed on a tracked app', email: 'Yes, in the "Changed" section' },
         { trigger: 'Tracked app removed from the public index (first time)', email: 'Yes, in the "No longer assessed" section' },
         { trigger: 'Tracked app still absent in a later week', email: 'No, the notice is sent only once' },
         { trigger: 'Editorial rewording of summary or highlights only', email: 'No' },

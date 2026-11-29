@@ -20,7 +20,7 @@ export const extensionsContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Admin only',
-      text: 'Only Admins can open the Extensions page and enable, configure or disable extensions. Other roles see the Extensions button greyed out with the tooltip "Admin access required."',
+      text: 'Only Admins, and custom roles that have been given the extensions permission, can open the Extensions page and enable, configure or disable extensions. Other users see the Extensions button and the **Settings** > **Extensions** sidebar item greyed out, with the tooltip "Admin access required."',
     },
     {
       type: 'callout',
@@ -36,13 +36,14 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'There are two ways to open the **Extensions** page:',
+      text: 'There are three ways to open the **Extensions** page:',
     },
     {
       type: 'bullet-list',
       items: [
         { bold: 'Header', text: 'Click the **Extensions** button (package icon) in the top header. Its tooltip reads "Enable or disable extensions for your organization."' },
-        { bold: 'Start here', text: 'Open **Start here** in the sidebar and click the **Extensions** card.' },
+        { bold: 'Sidebar', text: 'Open **Settings** > **Extensions**.' },
+        { bold: 'Home', text: 'Open **Home**, go to the **Get started** tab and click the **Extensions** card.' },
       ],
     },
     {
@@ -199,7 +200,7 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: '**Where it shows up:** an **MLflow** tab in **Model inventory**. Admins and Editors can click **Sync** there to pull the latest models. Syncing is manual; nothing syncs on a schedule.',
+      text: '**Where it shows up:** an **MLflow** tab on the **Models** page (**Inventory** > **Models**). Admins and Editors can click **Sync** there to pull the latest models. Syncing is manual; nothing syncs on a schedule.',
     },
     {
       type: 'heading',
@@ -235,7 +236,7 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: '**Where it shows up:** an **Azure AI Foundry** tab in **Model inventory**. Admins and Editors can click **Sync** there to refresh the deployments.',
+      text: '**Where it shows up:** an **Azure AI Foundry** tab on the **Models** page (**Inventory** > **Models**). Admins and Editors can click **Sync** there to refresh the deployments.',
     },
     {
       type: 'heading',
@@ -263,7 +264,7 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: '**Where it shows up:** each row in **Model inventory** gets an icon button with the tooltip **View lifecycle**, which opens the model\'s lifecycle page. While the extension is disabled, the button is hidden and a link to a lifecycle page opens the model in **Model inventory** instead. If a change to a phase, item or answer does not save, the page says "Not saved. Try again." and keeps what you typed.',
+      text: '**Where it shows up:** each row on the **Models** page (**Inventory** > **Models**) gets an icon button with the tooltip **View lifecycle**, which opens the model\'s lifecycle page. While the extension is disabled, the button is hidden and a link to a lifecycle page opens the model on the **Models** page instead. If a change to a phase, item or answer does not save, the page says "Not saved. Try again." and keeps what you typed.',
     },
     {
       type: 'paragraph',
@@ -281,7 +282,7 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: '**Where it shows up:** in **Risk management**, click **Add new risk** and choose **Import from Excel**. The **Import risks from Excel** dialog walks you through three steps:',
+      text: '**Where it shows up:** in **AI risks**, click **Add new risk** and choose **Import from Excel**. The **Import risks from Excel** dialog walks you through three steps:',
     },
     {
       type: 'ordered-list',
@@ -293,7 +294,7 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Columns marked with * in the template are required: Risk Name, Risk Owner, AI Lifecycle Phase, Risk Description, Likelihood and Severity. A row is rejected when a required value is missing, when a value is not in the allowed list (risk category included), when a date is not valid, or when its risk name already exists in your organization or appears twice in the file. The import is all or nothing. If any row has a problem, nothing is imported and the dialog lists the error for every row, with its row number as it appears in your sheet. Fix the file and upload it again. A file can have up to 5,000 rows. The template keeps the list of users for the owner and approval dropdowns on a hidden sheet, so you do not need to touch it. Each imported risk gets a creation entry in its change history, under your name. Admins and Editors can import risks.',
+      text: 'Columns marked with * in the template are required: Risk Name, Risk Owner, AI Lifecycle Phase, Risk Description, Likelihood and Severity. A row is rejected when a required value is missing, when a value is not in the allowed list (risk category included), when a date is not valid, or when its risk name already exists in your organization or appears twice in the file. The import is all or nothing. If any row has a problem, nothing is imported. The dialog lists the errors with their row numbers as they appear in your sheet, up to the first 10, and says how many there are in total. Fix the file and upload it again. A file can have up to 5,000 rows. The template keeps the list of users for the owner and approval dropdowns on a hidden sheet, so you do not need to touch it. Each imported risk gets a creation entry in its change history, under your name. Admins and Editors can import risks.',
     },
     {
       type: 'paragraph',
@@ -451,9 +452,9 @@ export const extensionsContent: ArticleContent = {
         { key: 'roles', label: 'Required role', width: '40%' },
       ],
       rows: [
-        { action: 'Open the Extensions page', roles: 'Admin' },
-        { action: 'Enable, configure or disable an extension', roles: 'Admin' },
-        { action: 'See, add, route, turn off or remove Slack connections (Slack)', roles: 'Admin' },
+        { action: 'Open the Extensions page', roles: 'Admin, or a custom role with the extensions permission' },
+        { action: 'Enable, configure or disable an extension', roles: 'Admin, or a custom role with the extensions permission' },
+        { action: 'See, add, route, turn off or remove Slack connections (Slack)', roles: 'Admin, or a custom role with the extensions permission' },
         { action: 'Import risks from Excel (Risk import)', roles: 'Admin, Editor' },
         { action: 'Bulk upload datasets (Dataset bulk upload)', roles: 'Admin, Editor' },
         { action: 'Sync models from MLflow or Azure AI Foundry', roles: 'Admin, Editor' },

@@ -25,7 +25,7 @@ export const modelInventoryContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Regulatory requirement', text: 'The EU AI Act (Article 60) and ISO 42001 both require documented records of AI systems in use, especially high-risk ones' },
+        { bold: 'Regulatory requirement', text: 'The EU AI Act and ISO 42001 both expect organizations to keep documented records of the AI systems they use, especially high-risk ones' },
         { bold: 'Risk visibility', text: 'You can\'t assess risks for models you don\'t know about. The inventory surfaces everything for review.' },
         { bold: 'Accountability', text: 'Every model has an owner. When something goes wrong, there\'s a clear person responsible.' },
         { bold: 'Audit readiness', text: 'Auditors ask "show me all your AI systems." With an inventory, you can answer in seconds instead of weeks.' },
@@ -60,15 +60,16 @@ export const modelInventoryContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To add a new AI model to your inventory, click the **Add model** button and provide the required information:',
+      text: 'To add a new AI model to your inventory, click the **Add new model** button and provide the required information:',
     },
     {
       type: 'ordered-list',
       items: [
         { bold: 'Provider', text: '— The organization or service that provides the model (e.g., OpenAI, Anthropic, internal team)' },
-        { bold: 'Model name', text: '— The specific model identifier (e.g., GPT-4, Claude 3, custom-classifier-v2)' },
+        { bold: 'Model', text: '— The specific model identifier (e.g., GPT-4, Claude 3, custom-classifier-v2)' },
         { bold: 'Version', text: '— The version number or release identifier' },
-        { bold: 'Approver', text: '— The person responsible for approving this model for use. It must be a member of your organization.' },
+        { bold: 'Status and Status date', text: '— The model\'s approval status and when it was set' },
+        { bold: 'Approver (optional)', text: '— The person responsible for approving this model for use. It must be a member of your organization.' },
       ],
     },
     {
@@ -92,7 +93,7 @@ export const modelInventoryContent: ArticleContent = {
       columns: 2,
       items: [
         { icon: 'Brain', title: 'Capabilities', description: 'Document what the model can do — text generation, classification, image analysis, etc.' },
-        { icon: 'AlertTriangle', title: 'Known biases', description: 'Record any identified biases or fairness concerns with the model' },
+        { icon: 'AlertTriangle', title: 'Biases', description: 'Record any identified biases or fairness concerns with the model' },
         { icon: 'Info', title: 'Limitations', description: 'Document constraints and scenarios where the model should not be used' },
         { icon: 'Server', title: 'Hosting provider', description: 'Where the model is hosted — cloud provider, on-premises, or hybrid' },
       ],
@@ -114,7 +115,7 @@ export const modelInventoryContent: ArticleContent = {
         { bold: 'Approved', text: 'Model has been reviewed and authorized for production use' },
         { bold: 'Restricted', text: 'Model is approved for limited use cases or specific projects only' },
         { bold: 'Blocked', text: 'Model is not authorized for use in the organization' },
-        { bold: 'Rejected', text: 'Model was reviewed and turned down' },
+        { bold: 'Rejected', text: 'Model was reviewed and turned down. This status can only be set through the API; the form does not offer it.' },
         { bold: 'Retired', text: 'Model has been decommissioned and is no longer in use' },
       ],
     },
@@ -310,7 +311,7 @@ export const modelInventoryContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { bold: 'Name', text: '— A descriptive name for the dataset' },
+        { bold: 'Dataset name', text: '— A descriptive name for the dataset' },
         { bold: 'Description', text: '— Detailed explanation of what the dataset contains and its intended use' },
         { bold: 'Version', text: '— The version identifier for tracking dataset iterations' },
         { bold: 'Owner', text: '— The person or team responsible for maintaining the dataset' },

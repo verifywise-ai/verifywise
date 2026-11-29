@@ -10,7 +10,7 @@ export const watchtowerContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Event Tracker gives you a live window into VerifyWise. It records every user action and system event, then lets you look at the raw logs for troubleshooting. Use it to see who did what, spot patterns and keep things running smoothly.',
+      text: 'Event Tracker gives you a window into VerifyWise. It lists the user actions and system events VerifyWise records, and lets Admins look at the raw server logs for troubleshooting. Use it to see who did what, spot patterns and keep things running smoothly.',
     },
     {
       type: 'paragraph',
@@ -42,7 +42,7 @@ export const watchtowerContent: ArticleContent = {
         { bold: 'ID', text: 'Internal event identifier' },
         { bold: 'Event type', text: 'The category of action that occurred' },
         { bold: 'Description', text: 'A short description of the event' },
-        { bold: 'User', text: 'Who performed the action (user ID)' },
+        { bold: 'User', text: 'Who performed the action, by name and user ID' },
         { bold: 'Timestamp', text: 'When the event happened' },
       ],
     },
@@ -63,7 +63,8 @@ export const watchtowerContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Line numbers', text: 'Each log entry is numbered for easy reference' },
+        { bold: 'Log table', text: 'Each entry shows its number, timestamp, level, description, function and file' },
+        { bold: 'Search and filter', text: 'Search the logs or filter them by level' },
         { bold: 'Recent first', text: 'Logs are sorted with the most recent entries at the top' },
         { bold: 'Refresh', text: 'Click the refresh button to fetch the latest logs' },
       ],

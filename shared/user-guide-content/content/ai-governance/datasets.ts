@@ -24,11 +24,11 @@ export const datasetsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The main page shows all datasets in a table with columns for name, description, status, type, classification, owner and source. Above the table, summary cards show how many datasets are in each status (Draft, Active, Deprecated, Archived).',
+      text: 'The main page shows all datasets in a table with columns for name, version, type, source, classification, PII, status, owner and last update. Above the table, summary cards show the total and how many datasets are in each status (Draft, Active, Deprecated, Archived).',
     },
     {
       type: 'paragraph',
-      text: 'You can search by name or description, filter by status, type or classification and group datasets by any of those fields to organize them into collapsible sections.',
+      text: 'You can search by name, description, source or owner, and filter by name, description, status, type, classification, owner or source. Click a summary card to show only the datasets in that status.',
     },
     {
       type: 'heading',
@@ -39,12 +39,12 @@ export const datasetsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Click **Add dataset** in the top right.' },
-        { text: 'Fill in the basic fields: name, description, version and owner.' },
+        { text: 'Click **Add new dataset** in the top right.' },
+        { text: 'Fill in the required fields: dataset name, version, description, type, classification, status, owner, status date, source and function.' },
         { text: 'Set the type (Training, Validation, Testing, Production, or Reference) and classification (Public, Internal, Confidential, or Restricted).' },
-        { text: 'If the dataset contains personal data, check **Contains PII** and list the PII types present.' },
+        { text: 'If the dataset contains personal data, turn on **Dataset contains personally identifiable information (PII)** and list the PII types present.' },
         { text: 'Document any known biases and mitigation steps.' },
-        { text: 'Link the dataset to relevant models and projects.' },
+        { text: 'Link the dataset to models in **Used in models** and to use cases in **Used in use cases**.' },
         { text: 'Click **Save**.' },
       ],
     },
@@ -67,6 +67,9 @@ export const datasetsContent: ArticleContent = {
         { field: 'Owner', purpose: 'Person or team responsible for the dataset' },
         { field: 'Type', purpose: 'Training, Validation, Testing, Production, or Reference' },
         { field: 'Classification', purpose: 'Public, Internal, Confidential, or Restricted' },
+        { field: 'Status', purpose: 'Draft, Active, Deprecated or Archived' },
+        { field: 'Status date', purpose: 'When the dataset entered its current status' },
+        { field: 'Function', purpose: 'The dataset\'s role in developing the AI model' },
         { field: 'Source', purpose: 'Where the data came from' },
         { field: 'Format', purpose: 'File format (CSV, JSON, Parquet, etc.)' },
         { field: 'License', purpose: 'Data license or usage terms' },
@@ -75,7 +78,7 @@ export const datasetsContent: ArticleContent = {
         { field: 'Known biases', purpose: 'Documented bias issues in the data' },
         { field: 'Bias mitigation', purpose: 'Steps taken to address identified biases' },
         { field: 'Collection method', purpose: 'How the data was gathered' },
-        { field: 'Preprocessing', purpose: 'Cleaning or transformation steps applied' },
+        { field: 'Preprocessing steps', purpose: 'Cleaning or transformation steps applied' },
       ],
     },
     {
@@ -121,7 +124,7 @@ export const datasetsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Set these links when creating or editing a dataset. You can also view all datasets linked to a specific model from the model inventory page.',
+      text: 'Set these links when creating or editing a dataset, in the **Used in models** and **Used in use cases** fields.',
     },
     {
       type: 'heading',
@@ -167,7 +170,7 @@ export const datasetsContent: ArticleContent = {
       rows: [
         { action: 'View datasets', roles: 'Any authenticated user' },
         { action: 'Add or edit datasets', roles: 'Admin or Editor' },
-        { action: 'Bulk upload', roles: 'Admin or Editor' },
+        { action: 'Bulk upload (when the extension is enabled)', roles: 'Admin or Editor' },
         { action: 'Delete datasets', roles: 'Admin or Editor' },
       ],
     },

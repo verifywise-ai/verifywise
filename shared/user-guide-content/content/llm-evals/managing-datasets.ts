@@ -34,14 +34,15 @@ export const managingDatasetsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'For conversational AI evaluation:',
+      text: 'For conversational AI evaluation. Basic Chatbot, Coding Helper and Customer Support (single-turn) are single-turn; General Assistant, Customer Support and Tech Support are multi-turn:',
     },
     {
       type: 'bullet-list',
       items: [
         { bold: 'Basic Chatbot', text: 'General-purpose prompts covering conversation, coding, math, knowledge, creative writing and reasoning. Single-turn format, great for getting started.' },
         { bold: 'Coding Helper', text: 'Programming assistance scenarios testing code generation, debugging and technical explanations.' },
-        { bold: 'Customer Support', text: 'Customer service interactions for support chatbot evaluation. Tests helpfulness, accuracy and appropriate responses to common support queries.' },
+        { bold: 'Customer Support', text: 'Customer service interactions for support chatbot evaluation. Tests helpfulness, accuracy and appropriate responses to common support queries. Comes as a single-turn and a multi-turn dataset.' },
+        { bold: 'General Assistant and Tech Support', text: 'Multi-turn conversations for general assistant and technical support chatbots.' },
       ],
     },
     {
@@ -76,9 +77,17 @@ export const managingDatasetsContent: ArticleContent = {
       text: 'For agentic AI assistants. Agent datasets are conversation-based multi-turn evaluations that exercise planning, tool selection and follow-through over several turns; they are not isolated single-call examples.',
     },
     {
+      type: 'bullet-list',
+      items: [
+        { text: 'Planning & Coordination (multi-turn)' },
+        { text: 'Task Execution (multi-turn)' },
+        { text: 'Workflow Automation (multi-turn)' },
+      ],
+    },
+    {
       type: 'callout',
       variant: 'tip',
-      text: 'Each dataset card shows its type (single-turn or multi-turn) and use case. Filter by use case to find datasets that match your application.',
+      text: 'Built-in datasets are on the **Templates** tab. Each row shows its type (single-turn, multi-turn or simulated) and use case. Filter by category (Chatbot, RAG or Agent) to find datasets that match your application.',
     },
     {
       type: 'heading',
@@ -111,7 +120,7 @@ export const managingDatasetsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Navigate to the **Datasets** tab and click **Upload dataset**. Select a JSON file from your computer. Once uploaded, the dataset becomes available for all experiments in your project.',
+      text: 'Navigate to the **Datasets** tab, click **Upload dataset**, choose the format (single-turn or multi-turn) and select a JSON file. Once uploaded, the dataset is available to every project in your organization.',
     },
     {
       type: 'paragraph',
@@ -152,8 +161,8 @@ export const managingDatasetsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'id', text: '(required) A unique identifier for the test case. Use something descriptive like "billing-refund-001" rather than just numbers.' },
-        { bold: 'category', text: '(required) A grouping label. Use this to organize test cases by topic, feature, or difficulty. You can filter by category when running experiments.' },
+        { bold: 'id', text: '(recommended) A unique identifier for the test case. Use something descriptive like "billing-refund-001" rather than just numbers.' },
+        { bold: 'category', text: '(recommended) A grouping label. Use this to organize test cases by topic, feature or difficulty and to read results by group.' },
         { bold: 'prompt', text: '(required) The input that will be sent to your model. For conversational datasets, this is the user\'s current message.' },
         { bold: 'expected_output', text: '(required) What a good response looks like. The judge uses this to evaluate answer quality. Be specific enough to enable meaningful comparison.' },
         { bold: 'expected_keywords', text: '(optional) Key terms that should appear in a good response. Useful for checking that models mention specific products, procedures, or concepts.' },
@@ -184,23 +193,23 @@ export const managingDatasetsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Multi-turn datasets use a conversation array format where each item represents one turn in the conversation:',
+      text: 'Multi-turn datasets are a JSON array of conversations. Each conversation has a scenario, an expected_outcome and a turns array with one item per message:',
     },
     {
       type: 'code',
       language: 'json',
-      code: `{
-  "id": "support-conv-001",
-  "category": "customer-support",
-  "conversation": [
-    { "role": "user", "content": "Hi, I need help with my order" },
-    { "role": "assistant", "content": "" },
-    { "role": "user", "content": "Order #12345 hasn't arrived yet" },
-    { "role": "assistant", "content": "" },
-    { "role": "user", "content": "Can you check where it is?" },
-    { "role": "assistant", "content": "" }
-  ]
-}`,
+      code: `[
+  {
+    "scenario": "Customer asks about a late order",
+    "expected_outcome": "The assistant finds the order and explains where it is",
+    "turns": [
+      { "role": "user", "content": "Hi, I need help with my order" },
+      { "role": "assistant", "content": "" },
+      { "role": "user", "content": "Order #12345 hasn't arrived yet" },
+      { "role": "assistant", "content": "" }
+    ]
+  }
+]`,
     },
     {
       type: 'paragraph',
@@ -279,7 +288,7 @@ export const managingDatasetsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Datasets tab shows all available datasets, both built-in and custom. Each card displays the dataset name, type (built-in or custom) and the number of prompts it contains.',
+      text: 'The Datasets page has two tabs: **My datasets** for the datasets you uploaded or created, and **Templates** for the built-in ones. Each row shows the dataset name, type (single-turn, multi-turn or simulated), use case, number of prompts, difficulty and date. On **Templates**, filter by category to find datasets for your use case.',
     },
     {
       type: 'paragraph',
@@ -293,7 +302,7 @@ export const managingDatasetsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Want to tweak an existing dataset? Click the action menu on any dataset and select **Open in editor**. This loads all prompts into an editable view where you can:',
+      text: 'Want to tweak one of your datasets? On **My datasets**, click the action menu on the dataset and select **Open in editor**. This loads all prompts into an editable view where you can:',
     },
     {
       type: 'bullet-list',
@@ -306,7 +315,7 @@ export const managingDatasetsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When you\'re done, click **Save copy** to create a new custom dataset with your changes. The original dataset stays unchanged, so this is non-destructive editing.',
+      text: 'When you\'re done, click **Save**. Your changes replace the dataset; download it first if you want to keep the original.',
     },
     {
       type: 'heading',
@@ -320,12 +329,12 @@ export const managingDatasetsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'In the editor, you can add new turns to existing conversations, modify message content, or rearrange the conversation flow. The visual format helps you maintain realistic dialogue patterns while editing.',
+      text: 'In the editor, you can add turns to the end of a conversation, change any message and delete prompts you don\'t need. The visual format helps you maintain realistic dialogue patterns while editing.',
     },
     {
       type: 'callout',
       variant: 'warning',
-      text: 'Built-in datasets can\'t be modified directly. Use "Save copy" to create an editable version that you can customize for your needs.',
+      text: 'Built-in templates can\'t be modified directly. Open one on the **Templates** tab and click **Copy to my datasets** to get an editable version.',
     },
     {
       type: 'heading',
@@ -362,7 +371,7 @@ export const managingDatasetsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Use clear names', text: 'Include the purpose, version or date in the name. "Customer Support v2 - Dec 2024" is better than "test_data_final".' },
-        { bold: 'Delete obsolete versions', text: 'Click the action menu and select "Remove" to delete datasets you no longer need. This keeps your list manageable.' },
+        { bold: 'Delete obsolete versions', text: 'Click the action menu and select **Delete** to remove datasets you no longer need. This keeps your list manageable.' },
         { bold: 'Document your datasets', text: 'Keep notes (even externally) about what each dataset covers, when it was last updated and any known limitations.' },
       ],
     },

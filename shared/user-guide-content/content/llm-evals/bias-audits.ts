@@ -71,14 +71,16 @@ export const biasAuditsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Pick the law or standard that applies to your situation. Each framework card shows the jurisdiction and a short description of what it requires. Frameworks are grouped by audit mode:',
+      text: 'Pick the law or standard that applies to your situation. Each framework card shows its jurisdiction, a short description and its audit mode:',
     },
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Quantitative audit', text: 'Computes selection rates and impact ratios with statistical flagging. Used by NYC LL144, EEOC guidelines and California FEHA.' },
+        { bold: 'Quantitative audit', text: 'Computes selection rates and impact ratios with statistical flagging. Used by NYC LL144, EEOC guidelines, California FEHA and Colorado SB 21-169 (insurance).' },
         { bold: 'Impact assessment', text: 'Structured assessment with optional quantitative supplement. Used by Colorado SB 205, EU AI Act and South Korea.' },
-        { bold: 'Compliance checklist', text: 'Checklist-based evaluation with recommended quantitative analysis. Used by Illinois HB 3773, New Jersey, Texas TRAIGA and others.' },
+        { bold: 'Compliance checklist', text: 'Checklist-based evaluation with recommended quantitative analysis. Used by Illinois HB 3773, New Jersey, Texas TRAIGA, the UK, Singapore and Brazil.' },
+        { bold: 'Framework assessment', text: 'Assessment against a voluntary AI management framework. Used by NIST AI RMF and ISO 42001.' },
+        { bold: 'Custom', text: 'Start from scratch and configure everything yourself.' },
       ],
     },
     {
@@ -308,7 +310,7 @@ export const biasAuditsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The cover page also shows the auditor\'s declared independence level. Self-declared audits carry a warning box so readers know the tool vendor or system owner produced the report without third-party oversight. Plenty of legitimate audits are self-declared, but it\'s the first thing a reviewer should see.',
+      text: 'The cover page lists the auditor and their independence level. The New bias audit wizard has no field for these, so audits created in the app show them as "Not declared". When an audit is submitted through the API as self-declared, the cover carries a warning box so readers know the tool vendor or system owner produced the report without third-party oversight.',
     },
     {
       type: 'callout',
@@ -333,18 +335,19 @@ export const biasAuditsContent: ArticleContent = {
         { framework: 'NYC Local Law 144', jurisdiction: 'New York City', mode: 'Quantitative audit', threshold: '0.80' },
         { framework: 'EEOC guidelines', jurisdiction: 'United States', mode: 'Quantitative audit', threshold: '0.80' },
         { framework: 'California FEHA', jurisdiction: 'California', mode: 'Quantitative audit', threshold: '0.80' },
+        { framework: 'Colorado SB 21-169 (insurance)', jurisdiction: 'Colorado', mode: 'Quantitative audit', threshold: '0.95' },
         { framework: 'Colorado SB 205', jurisdiction: 'Colorado', mode: 'Impact assessment', threshold: '0.80' },
         { framework: 'EU AI Act', jurisdiction: 'European Union', mode: 'Impact assessment', threshold: '0.80' },
         { framework: 'South Korea AI Act', jurisdiction: 'South Korea', mode: 'Impact assessment', threshold: '0.80' },
         { framework: 'Illinois HB 3773', jurisdiction: 'Illinois', mode: 'Compliance checklist', threshold: '0.80' },
-        { framework: 'New Jersey AI guidance', jurisdiction: 'New Jersey', mode: 'Compliance checklist', threshold: '—' },
-        { framework: 'Texas TRAIGA', jurisdiction: 'Texas', mode: 'Compliance checklist', threshold: '—' },
+        { framework: 'New Jersey AI guidance', jurisdiction: 'New Jersey', mode: 'Compliance checklist', threshold: '0.80' },
+        { framework: 'Texas TRAIGA', jurisdiction: 'Texas', mode: 'Compliance checklist', threshold: '0.80' },
         { framework: 'UK GDPR & Equality Act', jurisdiction: 'United Kingdom', mode: 'Compliance checklist', threshold: '0.80' },
-        { framework: 'Singapore WFA', jurisdiction: 'Singapore', mode: 'Compliance checklist', threshold: '—' },
-        { framework: 'Brazil Bill 2338', jurisdiction: 'Brazil', mode: 'Compliance checklist', threshold: '—' },
-        { framework: 'NIST AI RMF', jurisdiction: 'International', mode: 'Impact assessment', threshold: '0.80' },
-        { framework: 'ISO 42001', jurisdiction: 'International', mode: 'Impact assessment', threshold: '0.80' },
-        { framework: 'Custom', jurisdiction: '—', mode: 'Quantitative audit', threshold: 'User-defined' },
+        { framework: 'Singapore WFA', jurisdiction: 'Singapore', mode: 'Compliance checklist', threshold: '0.80' },
+        { framework: 'Brazil Bill 2338', jurisdiction: 'Brazil', mode: 'Compliance checklist', threshold: '0.80' },
+        { framework: 'NIST AI RMF', jurisdiction: 'United States (voluntary)', mode: 'Framework assessment', threshold: '0.80' },
+        { framework: 'ISO 42001', jurisdiction: 'International', mode: 'Framework assessment', threshold: '0.80' },
+        { framework: 'Custom', jurisdiction: '—', mode: 'Custom', threshold: '0.80 (editable)' },
       ],
     },
     {
@@ -477,7 +480,7 @@ export const biasAuditsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Groups that make up less than the small sample exclusion percentage (default 2%) are excluded from the calculation entirely. Small samples produce unreliable ratios and including them can mask real patterns with noise. Excluded groups appear in the results with a grey "N/A" status so it\'s obvious they were present in the data but set aside.',
+      text: 'Groups that make up less than the small sample exclusion percentage are excluded from the calculation entirely. NYC LL144 sets it to 2%; for other frameworks it is empty (no exclusion) unless you enter a value in step 4. Small samples produce unreliable ratios and including them can mask real patterns with noise. Excluded groups appear in the results with a grey "N/A" status so it\'s obvious they were present in the data but set aside.',
     },
     {
       type: 'article-links',

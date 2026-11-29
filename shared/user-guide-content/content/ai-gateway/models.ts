@@ -32,7 +32,7 @@ export const aiGatewayModelsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The page header shows the total number of models and providers available. This count updates based on the LiteLLM model registry bundled with your AI Gateway installation.',
+      text: 'The page header shows the total number of models and providers available, taken from the LiteLLM model registry the AI Gateway loads at startup.',
     },
     {
       type: 'heading',
@@ -85,7 +85,7 @@ export const aiGatewayModelsContent: ArticleContent = {
       items: [
         { bold: 'Search', text: 'Type in the search field to filter by model name or provider. Results update as you type.' },
         { bold: 'Provider dropdown', text: 'Select a specific provider to show only their models. Defaults to "All providers".' },
-        { bold: 'Mode dropdown', text: 'Filter by model type: Chat, Embedding, Image generation, Audio transcription or Completion.' },
+        { bold: 'Mode dropdown', text: 'Filter by model type: Chat, Embedding, Image generation, Audio transcription, Completion or Responses.' },
         { bold: 'Feature toggles', text: 'Click the Vision, Tools, PDF or Caching buttons to show only models that support those features. Active filters show a green border.' },
       ],
     },
@@ -105,7 +105,7 @@ export const aiGatewayModelsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each row in the model table has an **Add** button on the right side. Clicking it takes you to the Endpoints page with the model and provider pre-filled, so you can quickly create a new endpoint for that model.',
+      text: 'Each row in the model table has an **Add** button on the right side. Clicking it opens the Endpoints page, where you create an endpoint and pick that provider and model.',
     },
     {
       type: 'callout',
@@ -130,7 +130,7 @@ export const aiGatewayModelsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The cost calculator helps you estimate monthly spend across models based on your expected usage patterns. Only chat models with known pricing appear in the results.',
+      text: 'The cost calculator helps you estimate monthly spend across models based on your expected usage patterns. Only chat, completion and responses models with known pricing appear in the results. Filters set on the All models tab also apply here.',
     },
     {
       type: 'heading',
@@ -210,7 +210,7 @@ export const aiGatewayModelsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Popular models', text: 'Click any of the pre-populated model buttons (GPT-4o, Claude Sonnet, Gemini Flash, Mistral Large, Grok and others). Selected models show a green border.' },
+        { bold: 'Popular models', text: 'Click any of the pre-populated model buttons (GPT-4o, GPT-4o mini, Claude Sonnet 4, Claude Haiku 4.5, Gemini 2.0 Flash, Gemini 2.5 Pro, Mistral Large and Grok 3). Selected models show a green border.' },
         { bold: 'Search', text: 'Type in the search field to find any model by name. Click a result to add it to the comparison. Up to 5 models can be compared at once.' },
       ],
     },
@@ -278,7 +278,7 @@ export const aiGatewayModelsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The AI Gateway supports models from all providers in the LiteLLM registry. The catalog is bundled with the gateway, so it doesn\'t require any API keys to browse. Common providers include:',
+      text: 'The AI Gateway supports models from all providers in the LiteLLM registry. The catalog comes from the LiteLLM registry loaded by the gateway, so it doesn\'t require any API keys to browse. Common providers include:',
     },
     {
       type: 'grid-cards',
@@ -298,7 +298,7 @@ export const aiGatewayModelsContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'Browsing the model catalog doesn\'t require provider API keys. Keys are only needed when you create an endpoint and start routing requests through the gateway.',
+      text: 'Browsing the model catalog doesn\'t require provider API keys. Keys are only needed when you create an endpoint and start routing requests through the gateway. Some providers in the catalog, such as Azure OpenAI and Amazon Bedrock, can\'t be used for endpoints yet because they need more than an API key.',
     },
     {
       type: 'heading',
@@ -318,6 +318,7 @@ export const aiGatewayModelsContent: ArticleContent = {
         { bold: 'Image generation', text: 'Models that create images from text prompts (DALL-E, Stable Diffusion, etc.).' },
         { bold: 'Audio transcription', text: 'Models that convert spoken audio into text (Whisper, etc.).' },
         { bold: 'Completion', text: 'Legacy text completion models that predict the next tokens in a sequence.' },
+        { bold: 'Responses', text: 'Models served through OpenAI\'s Responses API.' },
       ],
     },
     {
@@ -360,7 +361,7 @@ export const aiGatewayModelsContent: ArticleContent = {
         { bold: 'Browse the catalog', text: 'Use filters to find models that match your requirements (chat mode, vision support, etc.)' },
         { bold: 'Compare candidates', text: 'Switch to the Feature comparison tab to evaluate your shortlist side by side' },
         { bold: 'Estimate costs', text: 'Use the Cost calculator to project monthly spend based on your expected usage' },
-        { bold: 'Add to endpoints', text: 'Click the Add button on your chosen model to create a gateway endpoint for it' },
+        { bold: 'Add to endpoints', text: 'Click the Add button on your chosen model to go to the Endpoints page and create a gateway endpoint for it' },
         { bold: 'Test in playground', text: 'Use the AI Gateway Playground to test the endpoint before routing production traffic' },
       ],
     },
