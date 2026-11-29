@@ -36,14 +36,14 @@ export const quantitativeRiskAssessmentContent: ArticleContent = {
       items: [
         { text: 'In the sidebar, open **Workspace > Settings**' },
         { text: 'Open the Features section' },
-        { text: 'Toggle "Quantitative risk assessment" on' },
+        { text: 'Turn on "Quantitative Risk Assessment"' },
         { text: 'A Quantitative tab now appears whenever you create or edit a risk' },
       ],
     },
     {
       type: 'callout',
       variant: 'warning',
-      text: 'Only admins can change this setting. Other roles can see the toggle but can\'t switch it.',
+      text: 'Only Admins can change this setting. Other roles see the Features tab greyed out and can\'t open it.',
     },
     {
       type: 'heading',
@@ -199,15 +199,15 @@ export const quantitativeRiskAssessmentContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Putting numbers to risk isn\'t just good practice. Several frameworks require or strongly encourage it:',
+      text: 'Putting numbers to risk can support the risk work several frameworks ask for, though none of them requires a monetary estimate. VerifyWise does not link quantitative fields to framework controls.',
     },
     {
       type: 'bullet-list',
       items: [
-        { bold: 'EU AI Act', text: 'Articles 9, 14, 15, and 99 call for documented risk management, human oversight, robustness testing, and proportionate penalties. Financial quantification strengthens every one of those requirements for high-risk systems.' },
-        { bold: 'ISO 42001', text: 'Clause 8.2 asks organizations to assess the likelihood and consequences of AI risks. FAIR-based estimates give you a structured, defensible way to meet that.' },
-        { bold: 'NIST AI RMF', text: 'The Map and Measure functions expect you to characterize risks and track their impacts over time. ALE and residual ALE give you the numbers to do that.' },
-        { bold: 'GDPR', text: 'Data protection impact assessments are sharper when you can attach a financial estimate to a potential breach, especially for risks involving training data.' },
+        { bold: 'EU AI Act', text: 'Article 9 asks for a risk management system for high-risk AI systems. Cost estimates can help you decide which risks to treat first.' },
+        { bold: 'ISO 42001', text: 'Clause 8.2 covers AI risk assessment. FAIR-based estimates are one structured way to express the consequences you assess.' },
+        { bold: 'NIST AI RMF', text: 'The Map and Measure functions cover characterizing risks and tracking their impacts. ALE and residual ALE can feed that work.' },
+        { bold: 'GDPR', text: 'A financial estimate of a potential breach can add context to a data protection impact assessment, especially for risks involving training data.' },
       ],
     },
     {

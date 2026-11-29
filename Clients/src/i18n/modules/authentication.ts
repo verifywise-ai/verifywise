@@ -2,6 +2,17 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "This sign-in could not be verified. Please start it again.":
+    "Diese Anmeldung konnte nicht überprüft werden. Bitte starten Sie sie erneut.",
+  "Sign-in was cancelled.": "Die Anmeldung wurde abgebrochen.",
+  "Microsoft sign-in is temporarily unavailable. Please try again later.":
+    "Die Microsoft-Anmeldung ist vorübergehend nicht verfügbar. Bitte versuchen Sie es später erneut.",
+  "Microsoft sign-in is not set up correctly for this organization. Contact your administrator.":
+    "Die Microsoft-Anmeldung ist für diese Organisation nicht richtig eingerichtet. Wenden Sie sich an Ihren Administrator.",
+  "Microsoft sign-in failed. Please try again.":
+    "Die Microsoft-Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+  "Microsoft sign-in could not start in this browser. Please try again.":
+    "Die Microsoft-Anmeldung konnte in diesem Browser nicht gestartet werden. Bitte versuchen Sie es erneut.",
   "Close banner": "Banner schließen",
   "Confirm password": "Passwort bestätigen",
   "Confirm your password": "Passwort bestätigen",
@@ -66,6 +77,17 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "This sign-in could not be verified. Please start it again.":
+    "Cette connexion n'a pas pu être vérifiée. Veuillez la recommencer.",
+  "Sign-in was cancelled.": "La connexion a été annulée.",
+  "Microsoft sign-in is temporarily unavailable. Please try again later.":
+    "La connexion Microsoft est temporairement indisponible. Veuillez réessayer plus tard.",
+  "Microsoft sign-in is not set up correctly for this organization. Contact your administrator.":
+    "La connexion Microsoft n'est pas correctement configurée pour cette organisation. Contactez votre administrateur.",
+  "Microsoft sign-in failed. Please try again.":
+    "La connexion Microsoft a échoué. Veuillez réessayer.",
+  "Microsoft sign-in could not start in this browser. Please try again.":
+    "La connexion Microsoft n'a pas pu démarrer dans ce navigateur. Veuillez réessayer.",
   "Close banner": "Fermer la bannière",
   "Confirm password": "Confirmer le mot de passe",
   "Confirm your password": "Confirmez votre mot de passe",
@@ -130,6 +152,17 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "This sign-in could not be verified. Please start it again.":
+    "No se pudo verificar este inicio de sesión. Vuelva a iniciarlo.",
+  "Sign-in was cancelled.": "Se canceló el inicio de sesión.",
+  "Microsoft sign-in is temporarily unavailable. Please try again later.":
+    "El inicio de sesión con Microsoft no está disponible temporalmente. Inténtelo de nuevo más tarde.",
+  "Microsoft sign-in is not set up correctly for this organization. Contact your administrator.":
+    "El inicio de sesión con Microsoft no está configurado correctamente para esta organización. Póngase en contacto con su administrador.",
+  "Microsoft sign-in failed. Please try again.":
+    "Error al iniciar sesión con Microsoft. Inténtelo de nuevo.",
+  "Microsoft sign-in could not start in this browser. Please try again.":
+    "No se pudo iniciar sesión con Microsoft en este navegador. Inténtelo de nuevo.",
   "Close banner": "Cerrar banner",
   "Confirm password": "Confirmar contraseña",
   "Confirm your password": "Confirme su contraseña",

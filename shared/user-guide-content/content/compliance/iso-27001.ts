@@ -124,12 +124,16 @@ export const iso27001Content: ArticleContent = {
     },
     {
       type: 'paragraph',
+      text: 'ISO 27001 is an organization-level framework. Add it on the **Frameworks** page (**Track** > **Frameworks** in the sidebar). It covers your whole organization, not a single use case.',
+    },
+    {
+      type: 'paragraph',
       text: 'VerifyWise helps you extend your ISO 27001 ISMS to cover AI systems:',
     },
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Control mapping', text: 'Map AI governance controls to ISO 27001 requirements' },
+        { bold: 'Framework tracking', text: 'Add ISO 27001 to your organization on the Frameworks page and track its clauses and Annex A controls, with owners, status and evidence' },
         { bold: 'Risk register integration', text: 'Track AI security risks alongside other information security risks' },
         { bold: 'Evidence collection', text: 'Gather AI-specific security evidence for integrated audits' },
         { bold: 'Vendor assessment', text: 'Evaluate AI vendors against security requirements' },

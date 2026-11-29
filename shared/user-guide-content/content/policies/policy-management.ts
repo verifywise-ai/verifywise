@@ -90,7 +90,7 @@ export const policyManagementContent: ArticleContent = {
     {
       type: 'image',
       src: '/images/user-guide/policy-manager.png',
-      alt: 'Policy manager page showing status cards for Draft, Under Review, Approved, Published, Archived, and Deprecated policies, along with a table listing organizational policies with their status, tags, next review date, and author',
+      alt: 'Policy manager page showing status cards for Draft, Under review, Approved, Published, Archived, and Deprecated policies, along with a table listing organizational policies with their status, next review date, author and last update',
       caption: 'The policy manager shows all organizational policies and their current status.',
     },
     {
@@ -106,22 +106,22 @@ export const policyManagementContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Click "Add new policy" in the organizational policies tab' },
+        { text: 'Click **Add new policy** in the organizational policies tab. The **New policy** page opens' },
         { text: 'Enter a title that clearly describes the policy\'s purpose' },
-        { text: 'Assign a policy owner who is accountable for the policy' },
+        { text: 'Optionally assign a policy owner who is accountable for the policy' },
         { text: 'Write or paste the policy content using the rich text editor' },
-        { text: 'Select relevant tags to categorize the policy' },
+        { text: 'Select at least one tag to categorize the policy' },
         { text: 'Leave the status as Draft, or choose Archived or Deprecated' },
         { text: 'Optionally add team members as reviewers' },
-        { text: 'Optionally set a next review date' },
+        { text: 'Set a next review date (required)' },
         { text: 'Save the policy' },
       ],
     },
     {
       type: 'image',
       src: '/images/user-guide/create-policy.png',
-      alt: 'Create new policy modal with fields for policy title, next review date, status, team members, tags, and a rich text editor for policy content',
-      caption: 'The policy creation form allows you to write or paste policy content with rich text formatting.',
+      alt: 'New policy page with fields for policy owner, next review date, status, team members, tags, and a rich text editor for policy content',
+      caption: 'The New policy page allows you to write or paste policy content with rich text formatting.',
     },
     {
       type: 'heading',

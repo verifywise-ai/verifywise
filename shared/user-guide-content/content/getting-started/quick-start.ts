@@ -41,8 +41,8 @@ export const quickStartContent: ArticleContent = {
       items: [
         { bold: '', text: 'From the dashboard, open the **"Add new"** dropdown and select **"Use case"**' },
         { bold: '', text: 'Fill in the name (e.g., "Customer Support Chatbot"), owner, start date and geography' },
-        { bold: '', text: 'Select the applicable regulations and AI risk classification' },
-        { bold: '', text: 'Add a brief goal and description, then click **"Create"**' },
+        { bold: '', text: 'Optionally select the applicable regulations, then pick the AI risk classification' },
+        { bold: '', text: 'Add a brief goal and description, then click **"Create use case"**' },
       ],
     },
     {
@@ -106,7 +106,7 @@ export const quickStartContent: ArticleContent = {
         { bold: '', text: 'Stay on the **"Frameworks/regulations"** tab in your use case' },
         { bold: '', text: 'Click into any framework to see its controls grouped by category' },
         { bold: '', text: 'Click a control to expand its sub-controls and detailed requirements' },
-        { bold: '', text: 'Update status as you work (Not started → In progress → Implemented)' },
+        { bold: '', text: 'Update the status as you work. For the EU AI Act the statuses are Waiting, In progress and Done; other frameworks use Not started, In progress and Implemented.' },
       ],
     },
     {
@@ -123,10 +123,10 @@ export const quickStartContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { bold: '', text: 'In the sidebar, go to **Record → Evidence & reports → Evidence**' },
-        { bold: '', text: 'Click **"Upload evidence"**' },
-        { bold: '', text: 'Select a file (PDF, DOCX, images, etc.) and give it a title' },
-        { bold: '', text: 'Add a description of what this file demonstrates' },
-        { bold: '', text: 'Link it to the relevant control(s) and click **"Save"**' },
+        { bold: '', text: 'Click **"Upload file"**' },
+        { bold: '', text: 'Drop or select one or more files (PDF, DOCX, images, etc.)' },
+        { bold: '', text: 'Optionally pick an approval workflow, then click **"Upload"**' },
+        { bold: '', text: 'To link the file to a control, open the control in your use case\'s **"Frameworks/regulations"** tab and attach the evidence there' },
       ],
     },
     {
@@ -176,9 +176,9 @@ export const quickStartContent: ArticleContent = {
       items: [
         { bold: 'Link models', text: 'Go to the "Linked models" tab in your use case to associate specific AI models' },
         { bold: 'Add risks', text: 'Use the "Use case risks" tab to document what could go wrong and how you plan to handle it' },
-        { bold: 'Invite your team', text: 'Go to Settings → User management to add colleagues with appropriate roles' },
-        { bold: 'Track vendors', text: 'If you use third-party AI services, register them under Governance → Vendors' },
-        { bold: 'Write policies', text: 'Document your internal AI policies under Governance → Policy manager' },
+        { bold: 'Invite your team', text: 'Go to Settings → Team to add colleagues with appropriate roles' },
+        { bold: 'Track vendors', text: 'If you use third-party AI services, register them under Track → Vendors' },
+        { bold: 'Write policies', text: 'Document your internal AI policies under Enforce → Policy → Policy manager' },
       ],
     },
     {

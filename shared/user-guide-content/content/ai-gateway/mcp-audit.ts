@@ -10,7 +10,7 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Audit Log records every tool call that flows through the MCP Gateway. It\'s your compliance trail for agent activity, covering what was called, who called it, whether it succeeded and how long it took.',
+      text: 'The Activity page records every tool call your AI agents make, both MCP tool calls through the gateway and native tool calls such as Bash reported by the Agent Control hook. It\'s your compliance trail for agent activity, covering what was called, who called it, whether it succeeded and how long it took.',
     },
     {
       type: 'paragraph',
@@ -79,7 +79,7 @@ export const mcpAuditContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Top 10 tools by calls', text: 'Shows the most frequently invoked tools, ranked by total call count. Hover over a bar to see the exact number.' },
-        { bold: 'Avg latency for top 10 tools', text: 'Shows average round-trip time per tool. Helps identify slow or bottlenecked tools. Values are in milliseconds.' },
+        { bold: 'Avg latency, top 10 tools', text: 'Shows average round-trip time per tool. Helps identify slow or bottlenecked tools. Values are in milliseconds.' },
       ],
     },
     {
@@ -103,12 +103,12 @@ export const mcpAuditContent: ArticleContent = {
         { key: 'description', label: 'Description', width: '80%' },
       ],
       rows: [
-        { field: 'Tool name', description: 'The name of the tool that was called, in monospace font.' },
-        { field: 'Status', description: 'Color-coded chip showing the outcome: success, error, blocked, rate_limited, approval_required, Would block or Would need approval.' },
+        { field: 'Tool', description: 'The name of the tool that was called, in monospace font.' },
+        { field: 'Status', description: 'Color-coded chip showing the outcome: success, error, blocked, rate limited, approval required, Would block or Would need approval.' },
         { field: 'Latency', description: 'Round-trip time in milliseconds.' },
-        { field: 'Result summary', description: 'A truncated summary of the tool\'s response (up to 500 characters). Shows a dash if no summary is available.' },
+        { field: 'Summary', description: 'A truncated summary of the tool\'s response (up to 500 characters). Shows a dash if no summary is available.' },
         { field: 'Agent key', description: 'The name of the agent key that made the call.' },
-        { field: 'Timestamp', description: 'When the call happened.' },
+        { field: 'Time', description: 'When the call happened.' },
       ],
     },
     {
@@ -127,15 +127,15 @@ export const mcpAuditContent: ArticleContent = {
         { bold: 'success', text: 'The tool was called and returned a result without reporting an error.' },
         { bold: 'error', text: 'The tool call failed: the MCP server could not be reached or answered with an error, or the tool ran and reported a failure in its result (for example, an unknown record). The result summary shows the message.' },
         { bold: 'blocked', text: 'A guardrail rule blocked the call before it reached the server.' },
-        { bold: 'rate_limited', text: 'The agent key exceeded its requests-per-minute limit.' },
-        { bold: 'approval_required', text: 'The tool requires approval. An approval request was created.' },
-        { bold: 'Would block', text: 'A monitor only agent key made the call, and a guardrail, or for a call through the MCP proxy the key\'s tool lists, would have blocked it. The call went through.' },
+        { bold: 'rate limited', text: 'The agent key exceeded its requests-per-minute limit.' },
+        { bold: 'approval required', text: 'The tool requires approval. An approval request was created.' },
+        { bold: 'Would block', text: 'A monitor only agent key made the call, and a guardrail or the key\'s tool lists would have blocked it. The call went through.' },
         { bold: 'Would need approval', text: 'A monitor only agent key made the call, and it would have needed approval. The call went through and no approval request was created.' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'Open a Would block or Would need approval entry to see the rule behind it, for example "Would have been blocked by No emails". When there is no rule, the drawer names the reason the gateway recorded: the key\'s tool list or the tool\'s own approval setting (both only for calls through the MCP proxy). Otherwise it says the call would have been blocked by a guardrail, or would have needed approval. Every match is also listed in the entry\'s events, labelled Would block or Would need approval, with the time it was checked.',
+      text: 'Open a Would block or Would need approval entry to see the rule behind it, for example "Would have been blocked by No emails". When there is no rule, the drawer names the reason the gateway recorded: the key\'s tool list, or the tool\'s own approval setting (only for calls through the MCP proxy). Otherwise it says the call would have been blocked by a guardrail, or would have needed approval. Every match is also listed in the entry\'s events, labelled Would block or Would need approval, with the time it was checked.',
     },
     {
       type: 'heading',
@@ -183,7 +183,7 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The audit log exposes several API endpoints for programmatic access:',
+      text: 'The audit log exposes these endpoints for programmatic access. Call them through the VerifyWise API at /api/ai-gateway, for example GET /api/ai-gateway/mcp/audit/logs, with a signed-in user\'s token. The two cleanup endpoints are called by a daily scheduled job.',
     },
     {
       type: 'table',
@@ -193,6 +193,8 @@ export const mcpAuditContent: ArticleContent = {
       ],
       rows: [
         { endpoint: 'GET /mcp/audit/logs', description: 'List log entries with pagination and filters (agent_key_id, tool_name, result_status, start_date, end_date).' },
+        { endpoint: 'GET /mcp/audit/logs/{id}', description: 'One log entry with its arguments and events.' },
+        { endpoint: 'GET /mcp/audit/agent/{agent_key_id}', description: 'Summary, per-tool counts and recent calls for one agent key.' },
         { endpoint: 'GET /mcp/audit/stats', description: 'Get summary statistics (total calls, error count, avg latency, unique tools, unique agents) for a given number of days.' },
         { endpoint: 'GET /mcp/audit/stats/by-tool', description: 'Get call count and average latency broken down by tool name.' },
         { endpoint: 'GET /mcp/audit/stats/by-agent', description: 'Get call count and average latency broken down by agent key.' },
@@ -234,7 +236,7 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The audit log directly supports EU AI Act Article 12 (record-keeping requirements for high-risk AI systems). Every tool invocation is recorded with:',
+      text: 'The audit log can help you meet record-keeping duties such as EU AI Act Article 12 (record-keeping for high-risk AI systems). Every tool invocation is recorded with:',
     },
     {
       type: 'bullet-list',

@@ -24,7 +24,7 @@ export const entityGraphContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'You can open the entity graph through the **View relationships** button, available on:',
+      text: 'You can open the entity graph with the **View relationships** icon (hover it to see the label), available on:',
     },
     {
       type: 'bullet-list',
@@ -33,11 +33,12 @@ export const entityGraphContent: ArticleContent = {
         { text: 'Vendor rows' },
         { text: 'Risk rows' },
         { text: 'Use case rows' },
+        { text: 'Use case cards' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'When you click this button, the graph opens in a full-screen modal, automatically centered on the selected entity.',
+      text: 'When you click this button, the graph opens in a large modal, centered on the selected entity.',
     },
     {
       type: 'heading',
@@ -47,17 +48,17 @@ export const entityGraphContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The graph displays six types of entities, each with a distinct color:',
+      text: 'The graph displays six types of entities, each with its own color:',
     },
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Use cases', text: '(green): your AI projects and initiatives' },
-        { bold: 'Models', text: '(blue): AI/ML models in your inventory' },
-        { bold: 'Vendors', text: '(purple): third-party AI service providers' },
-        { bold: 'Risks', text: '(red): identified project and vendor risks' },
-        { bold: 'Evidence', text: '(orange): supporting documentation and files' },
-        { bold: 'Frameworks', text: '(blue grey): compliance frameworks (EU AI Act, ISO, etc.)' },
+        { bold: 'Use cases', text: 'Your AI projects and initiatives' },
+        { bold: 'Models', text: 'AI/ML models in your inventory' },
+        { bold: 'Vendors', text: 'Third-party AI service providers' },
+        { bold: 'Risks', text: 'Identified project and vendor risks' },
+        { bold: 'Evidence', text: 'Supporting documentation and files' },
+        { bold: 'Frameworks', text: 'Compliance frameworks (EU AI Act, ISO, etc.)' },
       ],
     },
     {
@@ -88,15 +89,7 @@ export const entityGraphContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Enable **Show problems only** to display only entities with issues:',
-    },
-    {
-      type: 'bullet-list',
-      items: [
-        { text: 'High-risk items' },
-        { text: 'Entities with compliance gaps' },
-        { text: 'Items requiring attention' },
-      ],
+      text: 'Turn on **Show problems only** to keep only high and critical risks and the use cases, models and vendors linked to one. Evidence and frameworks are hidden while it is on.',
     },
     {
       type: 'paragraph',
@@ -150,10 +143,10 @@ export const entityGraphContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Model ← Use case', text: 'Edge labeled "used by"; the model is used by this use case' },
-        { bold: 'Use case → Vendor', text: 'The vendor provides services for this use case' },
-        { bold: 'Entity → Risk', text: 'A risk is associated with this entity' },
-        { bold: 'Model → Framework', text: 'The model complies with this framework' },
+        { bold: 'Model → Use case', text: 'Labeled "used by"; the model is used by this use case' },
+        { bold: 'Vendor → Use case', text: 'Labeled "supplies"; the vendor supplies this use case' },
+        { bold: 'Risk → Entity', text: 'Labeled "affects"; the risk affects this use case, model or vendor' },
+        { bold: 'Model → Framework', text: 'Labeled "complies with"; the model complies with this framework' },
       ],
     },
     {

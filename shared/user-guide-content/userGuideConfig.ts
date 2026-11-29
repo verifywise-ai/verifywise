@@ -215,7 +215,7 @@ export const collections: Collection[] = [
       {
         id: 'share-links',
         title: 'Share links',
-        description: 'Share read-only views of resources with external stakeholders via expiring links.',
+        description: 'Share read-only views of resources with external stakeholders through a link.',
         keywords: ['share', 'link', 'external', 'read-only', 'token', 'expiration', 'public'],
       },
       {
@@ -640,7 +640,7 @@ export const collections: Collection[] = [
       },
       {
         id: 'analytics',
-        title: 'Analytics',
+        title: 'AI Gateway dashboard',
         description: 'Monitor LLM usage, costs, and guardrail activity across all providers.',
         keywords: ['analytics', 'cost', 'spend', 'tokens', 'latency', 'usage', 'dashboard', 'chart'],
       },

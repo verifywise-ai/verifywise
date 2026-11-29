@@ -15,7 +15,7 @@ export const mrmMetricIngestionContent: ArticleContent = {
           text: "A model in the model inventory with an **external key**. The key identifies the model in the URL and is set on the model record.",
         },
         {
-          text: "An **ingestion token**, created under Model risk management → Settings → Metrics feed & tokens. The token is shown once at creation and only a hash is stored — keep it in your secrets manager. Tokens are org-wide or scoped to a single model, and can be rotated or revoked at any time. Rotation revokes the old token immediately — there is no overlap window, so switch every consumer to the new token as part of the same change.",
+          text: "An **ingestion token**, created under Model risk management → Settings → Metrics feed & tokens. The token is shown once at creation and only a hash is stored — keep it in your secrets manager. Tokens created in the app apply to every model in your organization. To limit a token to one model, create it through the API with POST /api/mrm/ingestion-tokens and a model_inventory_id. Tokens can be rotated or revoked at any time, and a rotated token keeps its scope. Rotation revokes the old token immediately — there is no overlap window, so switch every consumer to the new token as part of the same change.",
         },
       ],
     },
@@ -27,7 +27,7 @@ export const mrmMetricIngestionContent: ArticleContent = {
     },
     {
       type: "paragraph",
-      text: "`externalModelKey` is your model’s external key, matched within your organization. An unknown key returns 404.",
+      text: "`externalModelKey` is your model’s external key, matched within your organization. An unknown key returns 404. The endpoint is also described in the OpenAPI file Servers/swagger.yaml in the VerifyWise repository.",
     },
     { type: "heading", id: "auth", level: 2, text: "Authentication" },
     {
@@ -83,12 +83,12 @@ export const mrmMetricIngestionContent: ArticleContent = {
         {
           field: "window",
           required: "No",
-          desc: 'Aggregation window label, e.g. "daily". Defaults to none.',
+          desc: 'Aggregation window label, e.g. "daily". Defaults to none. Keep it to 50 characters or fewer; a longer value is not stored and the request fails.',
         },
         {
           field: "segment",
           required: "No",
-          desc: 'Population segment, e.g. "subprime". Defaults to "overall".',
+          desc: 'Population segment, e.g. "subprime". Defaults to "overall". Keep it to 100 characters or fewer; a longer value is not stored and the request fails.',
         },
         {
           field: "context",
@@ -114,7 +114,7 @@ export const mrmMetricIngestionContent: ArticleContent = {
           text: "Validation is all-or-nothing: if any point is invalid, the whole request is rejected with 422 and per-index errors, and nothing is written.",
         },
         {
-          text: "There is no fixed cap on batch size; the per-token rate limit (5000 requests per 15 minutes in production) is the volume guard. Keep batches modest so a validation error is easy to locate.",
+          text: "There is no fixed cap on the number of points in a batch, but the request body can be at most 10 MB. Each token can send 5000 requests per 15 minutes in production, and all API traffic from one IP address is also limited to 600 requests per minute. Keep batches modest so a validation error is easy to locate.",
         },
       ],
     },
@@ -155,7 +155,7 @@ export const mrmMetricIngestionContent: ArticleContent = {
         {
           status: "duplicate",
           meaning:
-            "An identical point already exists. Nothing new is stored or evaluated.",
+            "A point with the same metric, segment, window and timestamp (to the second) already exists, even if the value differs. Nothing new is stored or evaluated.",
         },
       ],
     },
@@ -181,7 +181,7 @@ export const mrmMetricIngestionContent: ArticleContent = {
     { type: "heading", id: "errors", level: 2, text: "Errors" },
     {
       type: "paragraph",
-      text: "Error bodies vary by status: validation errors (422) return { message, data: { message, errors } } with per-point errors by index; the authentication 401s return { message, data: { message } }; other errors (400, 403, 404) return { message, data } where data is the reason as a plain string. The rate-limit response (429) is flat: { message, statusCode }.",
+      text: "Error bodies vary by status: validation errors (422) return { message, data: { message, errors } } with per-point errors by index; the authentication 401s return { message, data: { message } }; other errors (400, 403, 404) return { message, data } where data is the reason as a plain string. The rate-limit response (429) returns { message, data } where message is \"Too Many Requests\" and data is the reason as a plain string.",
     },
     {
       type: "table",
@@ -193,7 +193,7 @@ export const mrmMetricIngestionContent: ArticleContent = {
       rows: [
         {
           code: "400",
-          when: "Blank model key in the path.",
+          when: "Model key in the path is only whitespace.",
           message: "A model key is required",
         },
         {
@@ -227,6 +227,11 @@ export const mrmMetricIngestionContent: ArticleContent = {
           message:
             "Too many metric ingestion requests for this token, please slow down and retry",
         },
+        {
+          code: "429",
+          when: "More than 600 requests a minute from your IP address in production, across all API calls.",
+          message: "Too many requests from this IP, please slow down and retry",
+        },
       ],
     },
     { type: "heading", id: "retries", level: 2, text: "Retry guidance" },
@@ -252,7 +257,7 @@ export const mrmMetricIngestionContent: ArticleContent = {
     },
     {
       type: "paragraph",
-      text: "Every newly stored point gets an immutable evaluation with a frozen copy of the threshold it was judged against — the audit record examiners see. A warn or breach notifies the people assigned to the model’s MRM roles plus any additional recipients configured in alert settings, in-app and — when your organization enables it — by email. A hard breach can also open a finding automatically when that setting is on, and a threshold set to notify and flag for revalidation opens or annotates a revalidation task for the model. These steps run after the response is computed and never change it.",
+      text: "Every newly stored point gets an evaluation that is never edited, with a frozen copy of the threshold it was judged against: the audit record examiners see. Points that never warned or breached are deleted once they are older than your MRM retention period (25 months by default); warn and breach points are always kept. A warn or breach notifies the people assigned to the model’s MRM roles plus any additional recipients configured in alert settings, in-app and — when your organization enables it — by email. A hard breach can also open a finding automatically when that setting is on, and a threshold set to notify and flag for revalidation opens or annotates a revalidation task for the model. These steps run after the points are committed and before the response is sent. They are best-effort: a failure in any of them never changes the response or undoes the stored points.",
     },
     {
       type: "article-links",

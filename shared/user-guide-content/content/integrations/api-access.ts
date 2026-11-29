@@ -29,7 +29,7 @@ export const apiAccessContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'In the sidebar, open **Workspace > Settings**' },
+        { text: 'In the sidebar, under Workspace, open **Settings > Settings**' },
         { text: 'Select the API keys section' },
         { text: 'View your existing keys or create new ones' },
       ],
@@ -54,6 +54,7 @@ export const apiAccessContent: ArticleContent = {
       items: [
         { text: 'Click "Create new key" or "Create API key"' },
         { text: 'Enter a descriptive name for the key (e.g., "Production API key", "CI/CD pipeline")' },
+        { text: 'Choose an expiration: 7 days, 30 days, 60 days, 90 days, 180 days or 1 year. The default is 30 days.' },
         { text: 'Click Create' },
         { text: 'Copy the generated key right away' },
         { text: 'Click "I copied the key" to close the dialog' },
@@ -91,7 +92,7 @@ export const apiAccessContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Key names must be between 3 and 50 characters. Each name has to be unique within your organization.',
+      text: 'Key names must be between 3 and 50 characters. Each key that isn\'t revoked needs a unique name within your organization.',
     },
     {
       type: 'heading',
@@ -188,7 +189,7 @@ export const apiAccessContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'For the base URL, the response shape, the full list of endpoints and the current limits, see the Platform REST API article in the developer guide. You can also browse the live endpoint reference in your browser at /api/docs.',
+      text: 'For the base URL, the response shape, the full list of endpoints and the current limits, see the Platform REST API article in the developer guide. The full endpoint reference is the OpenAPI file Servers/swagger.yaml in the VerifyWise GitHub repository. Development installs also serve it in the browser at /api/docs; production installs don\'t.',
     },
     {
       type: 'heading',
@@ -215,7 +216,7 @@ export const apiAccessContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'API keys have an expiration date set at creation. Keep an eye on your keys and create new ones before existing keys expire to avoid interruptions.',
+      text: 'API keys have an expiration date, chosen when you create the key. Keep an eye on your keys and create new ones before existing keys expire to avoid interruptions.',
     },
     {
       type: 'paragraph',
@@ -239,15 +240,15 @@ export const apiAccessContent: ArticleContent = {
       type: 'heading',
       id: 'troubleshoot-401',
       level: 3,
-      text: 'Receiving 401 Unauthorized errors',
+      text: 'Receiving 400, 401, 403 or 406 errors',
     },
     {
       type: 'bullet-list',
       items: [
-        { text: 'Check that the API key is correct and complete' },
-        { text: 'Verify the key hasn\'t expired' },
-        { text: 'Make sure the Authorization header is formatted properly' },
-        { text: 'Confirm the key hasn\'t been revoked or deleted' },
+        { bold: '400 Token not found', text: 'The request has no Authorization header, or the header has no token after Bearer.' },
+        { bold: '401 Unauthorized', text: 'The key is incomplete or mistyped, or it has been revoked or deleted.' },
+        { bold: '403 Not allowed to access', text: 'The role of the person who created the key has changed, or they have left the organization. Create a new key.' },
+        { bold: '406 Token expired', text: 'The key has passed its expiry date. Create a new key.' },
       ],
     },
     {
@@ -274,7 +275,7 @@ export const apiAccessContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each organization can have up to 10 API keys at a time. If you hit the maximum, delete unused keys before creating new ones.',
+      text: 'Each organization can have up to 10 active API keys at a time. Revoked and expired keys don\'t count toward the limit. If you hit the maximum, revoke or delete keys you no longer use before creating new ones.',
     },
     {
       type: 'heading',
@@ -284,7 +285,7 @@ export const apiAccessContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each API key needs a unique name within your organization. If a key with that name already exists, pick a different name or delete the existing key first.',
+      text: 'Each API key that isn\'t revoked needs a unique name within your organization. If a key with that name already exists, pick a different name, or revoke or delete the existing key first.',
     },
     {
       type: 'heading',
@@ -294,7 +295,7 @@ export const apiAccessContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A key carries the role of the Admin who created it and is scoped to your organization, so it can only read and write your own organization\'s data. The endpoints and operations available are listed in the Platform REST API article and the live reference at /api/docs.',
+      text: 'A key carries the role of the person who created it and is scoped to your organization, so it can only read and write your own organization\'s data. If that person\'s role changes or they leave the organization, the key stops working and you need to create a new one. The endpoints and operations available are listed in the Platform REST API article and in Servers/swagger.yaml.',
     },
     {
       type: 'heading',
@@ -304,7 +305,7 @@ export const apiAccessContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Some route groups, such as login and file uploads, are rate-limited, but the main data (CRUD) endpoints currently are not. Keep your request volume reasonable anyway, since limits may be added later. The Platform REST API article covers this in more detail.',
+      text: 'Yes. In production every API request counts toward a limit of 600 requests per minute per IP address, and some route groups, such as login and file uploads, have stricter limits of their own. A request over the limit gets a 429 Too Many Requests response with RateLimit headers that say when you can retry. The Platform REST API article covers this in more detail.',
     },
     {
       type: 'article-links',

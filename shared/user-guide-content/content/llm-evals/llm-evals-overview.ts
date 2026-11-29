@@ -53,7 +53,7 @@ export const llmEvalsOverviewContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Projects', text: 'Your workspace for a specific application or use case. A customer support bot would be one project; an internal knowledge assistant would be another. Each project has its own experiments, datasets and configuration.' },
+        { bold: 'Projects', text: 'Your workspace for a specific application or use case. A customer support bot would be one project; an internal knowledge assistant would be another. Each project has its own experiments and use case. Datasets, models and API keys are shared by all projects in your organization.' },
         { bold: 'Use cases', text: 'The type of application you\'re building: Chatbot (conversational AI), RAG (retrieval-augmented generation) or Agent (tool-using assistants). The use case determines which metrics are available and how evaluations are structured.' },
         { bold: 'Experiments', text: 'A single evaluation run. Each experiment tests a specific model configuration against a dataset and produces scores. Run experiments whenever you change prompts, switch models or want to compare approaches.' },
         { bold: 'Datasets', text: 'Collections of test cases. Single-turn datasets have isolated prompts with expected outputs. Multi-turn datasets contain conversations where the model generates responses at each turn. See [[Managing datasets]](llm-evals/managing-datasets) for details.' },
@@ -118,8 +118,8 @@ export const llmEvalsOverviewContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { bold: 'Create a project', text: 'Click the project dropdown and select "Create new project." Give it a descriptive name like "Customer Support Bot" or "Document Q&A."' },
-        { bold: 'Add your API keys', text: 'Go to **Settings** and add API keys for the model you\'re testing and the judge model. You\'ll need at least one of each.' },
+        { bold: 'Create a project', text: 'Click the project dropdown and select **New project**. Give it a descriptive name like "Customer Support Bot" or "Document Q&A", choose its LLM use case (RAG, Chatbot or Agent) and click **Create project**.' },
+        { bold: 'Add your API keys', text: 'Add API keys for the provider of the model you\'re testing and for the judge\'s provider. An Admin can add them under **Settings**, or you can enter a key in the New experiment wizard and it is saved for later runs. Local models through Ollama need no key.' },
         { bold: 'Start a new experiment', text: 'Click "New experiment" and follow the wizard. Select your model, pick a built-in dataset to start, choose your judge and select which metrics to evaluate.' },
         { bold: 'Review results', text: 'Once the experiment completes, click into it to see per-metric scores and drill down into individual test cases.' },
       ],

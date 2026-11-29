@@ -36,7 +36,7 @@ export const policyApprovalContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'Every organization starts with a workflow called "Policy Approval" that has a step but no approvers. Until an Admin adds an approver to it, it is ignored and Admins approve policies directly.',
+      text: 'Older organizations may have a workflow called "Policy Approval" that has a step but no approvers. Until an Admin adds an approver to it, it is ignored and Admins approve policies directly.',
     },
     {
       type: 'paragraph',
@@ -52,7 +52,7 @@ export const policyApprovalContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { text: 'Open the policy and save any changes. You can\'t submit while the policy has unsaved changes, or before a new policy is saved.' },
-        { text: 'In the **Approval** section of the sidebar, click **Submit for approval**.' },
+        { text: 'In the **Approval** section above the policy content, click **Submit for approval**.' },
         { text: 'If asked, choose the approval workflow, then click **Submit**.' },
       ],
     },

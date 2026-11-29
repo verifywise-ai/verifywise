@@ -10,7 +10,11 @@ export const aiDetectionSettingsContent: ArticleContent = {
     },
     {
       type: "paragraph",
-      text: "The Settings page has 2 tabs: **GitHub integration** for repository access tokens, and **Risk scoring** for LLM-enhanced analysis, dimension weights and vulnerability detection types.",
+      text: "Open **AI Detection → Scan settings**. The page has 3 tabs: **GitHub integration** for repository access tokens, **Risk scoring** for LLM-enhanced analysis, dimension weights and vulnerability detection types, and **Suppression rules** for rules that hide matching findings on future scans.",
+    },
+    {
+      type: "paragraph",
+      text: "Only users whose role can configure AI Detection (Admins by default) can change these settings.",
     },
     {
       type: "heading",
@@ -87,7 +91,7 @@ export const aiDetectionSettingsContent: ArticleContent = {
     },
     {
       type: "paragraph",
-      text: "Toggle **LLM-enhanced analysis** on to enable AI-powered scoring. The risk scoring engine will send anonymized finding summaries to your configured LLM, which produces a written analysis, recommendations and suggested risks.",
+      text: "Toggle **LLM-enhanced analysis** on to enable AI-powered scoring. The risk scoring engine sends a summary of the findings, including the repository name and the top findings, to your configured LLM, which produces a written analysis, recommendations and suggested risks.",
     },
     {
       type: "paragraph",
@@ -164,7 +168,7 @@ export const aiDetectionSettingsContent: ArticleContent = {
           text: "Detect missing token limits and timeouts",
         },
         {
-          bold: "Supply chain (LLM05)",
+          bold: "Supply chain vulnerabilities (LLM05)",
           text: "Detect unpinned versions and untrusted model URLs",
         },
         {
@@ -191,7 +195,7 @@ export const aiDetectionSettingsContent: ArticleContent = {
     },
     {
       type: "paragraph",
-      text: "Disabled types are skipped during LLM analysis, which cuts scan time and API costs. The regex pre-filter still runs for all types regardless.",
+      text: "Disabled types are skipped during LLM analysis, which cuts scan time and API costs.",
     },
     {
       type: "callout",

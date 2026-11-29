@@ -506,6 +506,63 @@ the Graph `id`) can do that. The address alone proves nothing, since the
 organization's admins configure its tenant. A pure super admin never joins.
 On later sign-ins the IdP role claim is synced onto the membership.
 
+## Microsoft sign-in (Entra ID)
+
+The browser runs the authorization code flow in a popup and the backend
+redeems the code as a confidential client (msal-node, with the organization's
+client secret). Three values bind the code to the browser that started the
+sign-in, so a code from another sign-in (login CSRF, code injection) is
+refused:
+
+| Value | Sent in the authorize request | Checked by |
+|-------|-------------------------------|------------|
+| `state` | as is | the callback page, before anything is redeemed |
+| `nonce` | as is; Microsoft puts it in the id token | the server, after redeeming the code |
+| PKCE `code_verifier` | only its S256 `code_challenge` | Microsoft, when the server redeems the code with the verifier |
+
+```
+MicrosoftSignIn (click)
+  state, nonce, code_verifier = 32 random bytes each, base64url
+  → sessionStorage (with sso_organization_id), then window.open("about:blank", "_blank")
+  → popup sent to /authorize?...&state&nonce&code_challenge&code_challenge_method=S256
+MicrosoftCallback (popup, /auth/microsoft/callback?code&state)
+  read the stored values and remove them (one use, whatever the outcome)
+  returned state ≠ stored state → refused, nothing sent
+POST /api/users/login-microsoft { code, organizationId, redirectUri, codeVerifier, nonce }
+  codeVerifier: 43–128 chars of [A-Za-z0-9-._~], nonce: 16–128 → else 400
+  acquireTokenByCode({ code, redirectUri, scopes, codeVerifier, nonce })
+    wrong verifier → Microsoft invalid_grant (ServerError) → 401
+    id token nonce missing or different → msal nonce_mismatch → 401
+  idTokenClaims.nonce checked again in the controller → 401 if different
+```
+
+The values cross into the popup through sessionStorage: a window opened with
+`window.open` (without `noopener`) starts with a copy of the opener's
+sessionStorage, taken when it opens. So they are written before the call, and
+the popup is opened on `about:blank` inside the click (popup blockers allow it)
+and sent to Microsoft once the SHA-256 challenge is ready. It opens as
+`_blank`, never a named window, since reusing an open window would keep that
+window's older copy. When the popup cannot reach its opener it finishes the
+sign-in in itself; it reads the same copy.
+
+The button checks `popup.closed` every 500 ms and, 1.5 s after it reads true
+with no result message, resets its submitting state and clears this tab's
+copy of the attempt, without an error. The reset is silent because `closed`
+also reads true (Chromium and WebKit) for a popup that is still open but cut
+off from its opener by a Cross-Origin-Opener-Policy page; such a popup keeps
+its own copy and finishes the sign-in by itself. Polling stops on a result
+message and on unmount.
+
+msal-node 7 compares the nonce itself when `nonce` is passed to
+`acquireTokenByCode` (the claim must be present and equal, otherwise
+`ClientAuthError` `nonce_mismatch`); it also rejects an id token that carries a
+nonce when none is passed. The controller's own comparison only keeps the
+check from depending on that library default.
+
+The server requires `codeVerifier` and `nonce`, so a tab still running a
+frontend from before this check (the old bundle) cannot finish a Microsoft
+sign-in against an updated backend: reloading the page fixes it.
+
 ## Invitations to an existing account
 
 The invitation email is chosen when it is sent (`sendInviteEmail`): a new
@@ -809,6 +866,41 @@ auth state.
 
 Do not dispatch `clearAuthState()` directly for a logout; call `clearSession`.
 
+`clearSession`, `startSession` and `discardToken` also call
+`storageService.clearSessionData()` (`infrastructure/storage`), which removes
+the localStorage keys that hold one session's server data or ids: the
+registry keys marked `sessionScoped: true` in `storageKeys.ts` (dashboard
+metrics cache, last Evals project, with their legacy keys) and
+`SESSION_SCOPED_RAW_KEYS` (Evals current organization, Advisor LLM key id,
+the new organization's name kept for the rename modal). Raw key names live in
+`RAW_KEYS`; never type them as literals.
+
+The rule for a key that holds organization data (names, counts, ids of an
+organization's records):
+
+- Stamp it with the session when it should be kept for the same user in the
+  same organization across logins: store it with `storageService.setScoped` /
+  `setScopedRaw` and read it with `getScoped` / `getScopedRaw`, passing
+  `getSessionScope()` (`application/utils/sessionScope.ts`). The value is
+  stored as `{ userId, organizationId, entries }`; a read in any other session,
+  or of an unstamped older value, removes it and returns nothing, and nothing
+  is read or written when signed out. Wise Search recent queries and the Evals
+  recent projects and experiments work this way.
+- Otherwise mark it `sessionScoped` (registry) or add it to
+  `SESSION_SCOPED_RAW_KEYS` (raw), so it is removed whenever a session starts
+  or ends.
+- A per-user value whose key contains the user id (deadline snoozes, tips,
+  risk analysis drafts) needs neither: no other user reads that key. Risk
+  analysis drafts (`application/utils/riskAnalysisDraft.ts`) also expire 30
+  days after their last change.
+
+A stamped cache that outlives a request, like the dashboard metrics, should
+also skip a write when the session has changed since the request started,
+because another tab can change the session without this one ending it.
+
+UI preferences (theme, language, table sorting, column widths, dismissed
+tips) are not organization data and are kept.
+
 ### Starting a session
 
 Every sign-in path stores its token through `startSession(dispatch, token)`
@@ -833,6 +925,7 @@ password login (`Login`), Microsoft sign-in (`MicrosoftSignIn`,
 | **HTTPS Enforcement** | secure cookie flag (production) |
 | **CSRF Protection** | SameSite cookie attribute |
 | **Rate Limiting** | 5 login attempts/minute |
+| **Microsoft sign-in binding** | `state` (callback), `nonce` (id token) and PKCE S256 (code redemption) |
 | **Multi-tenant Isolation** | organization_id in queries |
 | **Role Verification** | Real-time DB check |
 
@@ -849,6 +942,7 @@ password login (`Login`), Microsoft sign-in (`MicrosoftSignIn`,
 | `Servers/domain.layer/models/role/role.model.ts` | Role model |
 | `Servers/domain.layer/validations/password.valid.ts` | Password validation rules |
 | `Clients/src/application/redux/auth/authSlice.ts` | Frontend auth state |
+| `Clients/src/application/utils/microsoftSso.ts` | Microsoft sign-in state, nonce and PKCE values |
 | `Clients/src/infrastructure/api/customAxios.ts` | Axios interceptors |
 
 ## Related Documentation

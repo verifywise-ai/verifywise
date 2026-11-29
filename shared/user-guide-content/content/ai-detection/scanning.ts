@@ -10,11 +10,11 @@ export const scanningContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'AI Detection scans GitHub repositories (public, or private with a token in Settings) for AI libraries, models, API calls, agents, secrets and LLM vulnerabilities. Each scan lists what it found and the files it found it in, so you can see where AI is used across your repositories.',
+      text: 'AI Detection scans GitHub repositories (public, or private with a token in Scan settings) for AI libraries, models, API calls, agents, secrets and LLM vulnerabilities. Each scan lists what it found and the files it found it in, so you can see where AI is used across your repositories.',
     },
     {
       type: 'paragraph',
-      text: 'The scanner checks source files, dependency manifests, CI/CD workflows, container definitions and model files against 80+ AI/ML patterns (OpenAI, TensorFlow, PyTorch, LangChain, etc.). A 2-phase LLM vulnerability pipeline also checks for the 10 OWASP LLM Top 10 vulnerability types. All results are stored and can be reviewed from the scan results page.',
+      text: 'The scanner checks source files, dependency manifests, CI/CD workflows, container definitions and model files against 280+ AI/ML patterns (OpenAI, TensorFlow, PyTorch, LangChain, etc.). A 2-phase LLM vulnerability pipeline also checks for the 10 OWASP LLM Top 10 vulnerability types. All results are stored and can be reviewed from the scan results page.',
     },
     {
       type: 'heading',
@@ -29,7 +29,7 @@ export const scanningContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'By default, only public repositories can be scanned. To scan private repositories, configure a GitHub Personal Access Token in **AI Detection → Settings**.',
+      text: 'By default, only public repositories can be scanned. To scan private repositories, configure a GitHub Personal Access Token in **AI Detection → Scan settings**.',
     },
     {
       type: 'image',
@@ -89,7 +89,7 @@ export const scanningContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'Statistics are only displayed after you have completed at least one scan. The dashboard automatically updates as new scans are completed.',
+      text: 'The cards show zeros until you run your first scan, and update as new scans complete.',
     },
     {
       type: 'heading',
@@ -233,7 +233,7 @@ export const scanningContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'Vulnerability checks need LLM-enhanced analysis with a key in **AI Detection → Settings → Risk scoring**, and an admin has to turn them on there, because they send code snippets to your LLM provider. When they\'re off, there\'s no key or every vulnerability type is turned off, the tab says **Vulnerability checks didn\'t run for this scan** and its badge shows a dash instead of 0. When the LLM analysis fails for some or all types, the tab says **Vulnerability checks didn\'t finish for this scan** and lists findings from the types that finished. Incremental scans don\'t check changed files: the tab says **Changed files weren\'t checked for vulnerabilities** and lists findings carried over from the last full scan. In all of these cases the governance score is marked partial.',
+      text: 'Vulnerability checks need LLM-enhanced analysis with a key in **AI Detection → Scan settings → Risk scoring**, and an admin has to turn them on there, because they send code snippets to your LLM provider. When they\'re off, there\'s no key or every vulnerability type is turned off, the tab says **Vulnerability checks didn\'t run for this scan** and its badge shows a dash instead of 0. When the LLM analysis fails for some or all types, the tab says **Vulnerability checks didn\'t finish for this scan** and lists findings from the types that finished. Incremental scans don\'t check changed files: the tab says **Changed files weren\'t checked for vulnerabilities** and lists findings carried over from the last full scan. In all of these cases the governance score is marked partial.',
     },
     {
       type: 'heading',
@@ -409,6 +409,9 @@ export const scanningContent: ArticleContent = {
         { bold: 'Documentation', text: 'Technical documentation and record-keeping obligations' },
         { bold: 'Human oversight', text: 'Requirements for human supervision of AI systems' },
         { bold: 'Security', text: 'Cybersecurity and resilience requirements' },
+        { bold: 'Risk management', text: 'Requirements for identifying and managing AI risks' },
+        { bold: 'Monitoring', text: 'Requirements for monitoring AI systems after deployment' },
+        { bold: 'Accountability', text: 'Requirements for assigning responsibility for AI systems' },
       ],
     },
     {
@@ -458,7 +461,7 @@ export const scanningContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The scanner picks up Model Context Protocol (MCP) config files like mcp.json and claude_desktop_config.json. These define MCP servers that give AI assistants access to external tools and data, so they\'re flagged as agent-type findings.',
+      text: 'The scanner picks up Model Context Protocol (MCP) config files like mcp.json and claude_desktop_config.json. These define MCP servers that give AI assistants access to external tools and data, and they show up in the Libraries tab. MCP server code (for example `McpServer(...)`) shows up in the Agents tab.',
     },
     {
       type: 'heading',
@@ -475,7 +478,7 @@ export const scanningContent: ArticleContent = {
       items: [
         { bold: 'Governance score', text: 'Review the governance score (AGRS) across 5 risk dimensions, calculated automatically when the scan finishes. You can also enable LLM-enhanced analysis for written summaries, recommendations and suggested risks to add to your risk register.' },
         { bold: 'View graph', text: 'Open an interactive dependency graph. Nodes are findings, edges are inferred dependencies based on shared files and providers.' },
-        { bold: 'Export AI-BOM', text: 'Download scan results as an AI Bill of Materials (AI-BOM) in JSON. The format is CycloneDX-inspired and includes all detected components, providers, risk levels and file locations.' },
+        { bold: 'Export AI-BOM', text: 'Download scan results as an AI Bill of Materials (AI-BOM) in JSON. The format is CycloneDX-inspired and includes the detected libraries, API calls, models, RAG components, agents and vulnerability findings with their providers, risk levels and file locations. Secrets and model file security findings are left out.' },
       ],
     },
     {
@@ -509,7 +512,7 @@ export const scanningContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To scan private repositories, you must configure a GitHub Personal Access Token (PAT) with the `repo` scope. Navigate to **AI Detection → Settings** to add your token. The token is encrypted at rest and used only for git clone operations.',
+      text: 'To scan private repositories, you must configure a GitHub Personal Access Token (PAT) with the `repo` scope. Navigate to **AI Detection → Scan settings** to add your token. The token is encrypted at rest. VerifyWise uses it to clone repositories and, for CI/CD scans, to post status checks and pull request comments to GitHub.',
     },
     {
       type: 'paragraph',
@@ -580,7 +583,7 @@ export const scanningContent: ArticleContent = {
           collectionId: 'compliance',
           articleId: 'eu-ai-act',
           title: 'EU AI Act compliance',
-          description: 'How AI Detection supports regulatory requirements',
+          description: 'Track EU AI Act compliance for your use cases',
         },
       ],
     },

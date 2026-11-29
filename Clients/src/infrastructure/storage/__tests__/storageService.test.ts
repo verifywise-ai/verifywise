@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { StorageService } from "../storageService";
-import { KEYS, NAMESPACE, dynamicKeys } from "../storageKeys";
+import {
+  KEYS,
+  NAMESPACE,
+  RAW_KEYS,
+  SESSION_SCOPED_RAW_KEYS,
+  dynamicKeyPrefixes,
+  dynamicKeys,
+} from "../storageKeys";
 
 describe("StorageService", () => {
   beforeEach(() => {
@@ -112,9 +119,11 @@ describe("StorageService", () => {
     it("round-trips Evals dashboard typed keys", () => {
       const svc = new StorageService();
       const experiments = [{ id: "1", name: "Exp", projectId: "p1" }];
-      svc.set("evalsRecentExperiments", experiments);
+      svc.setScoped("evalsRecentExperiments", { userId: 1, organizationId: 1 }, experiments);
       svc.set("evalsLastProjectId", "p1");
-      expect(svc.get("evalsRecentExperiments", [])).toEqual(experiments);
+      expect(svc.getScoped("evalsRecentExperiments", { userId: 1, organizationId: 1 })).toEqual(
+        experiments,
+      );
       expect(localStorage.getItem("verifywise_evals_last_project_id")).toBe("p1");
     });
 
@@ -155,12 +164,18 @@ describe("StorageService", () => {
   });
 
   describe("legacy-key migration", () => {
+    const blob = (data: number) => ({
+      userId: 1,
+      organizationId: 1,
+      entries: { riskMetrics: { data, timestamp: 99 } },
+    });
+
     it("migrates a legacy value to the canonical key once, then removes the legacy key", () => {
-      const legacy = { riskMetrics: { data: 1, timestamp: 99 } };
+      const legacy = blob(1);
       localStorage.setItem("dashboard_metrics_cache", JSON.stringify(legacy));
 
       const svc = new StorageService();
-      expect(svc.get("dashboardMetricsCache", {})).toEqual(legacy);
+      expect(svc.get("dashboardMetricsCache", null)).toEqual(legacy);
 
       // Copied to canonical key; legacy key dropped.
       expect(localStorage.getItem("verifywise_dashboard_metrics_cache")).toBe(
@@ -172,19 +187,146 @@ describe("StorageService", () => {
     it("ignores the legacy key when the canonical key already exists", () => {
       localStorage.setItem("dashboard_metrics_cache", JSON.stringify({ stale: true }));
       const svc = new StorageService();
-      svc.set("dashboardMetricsCache", { riskMetrics: { data: 5, timestamp: 1 } });
+      svc.set("dashboardMetricsCache", blob(5));
 
-      expect(svc.get("dashboardMetricsCache", {})).toEqual({
-        riskMetrics: { data: 5, timestamp: 1 },
-      });
+      expect(svc.get("dashboardMetricsCache", null)).toEqual(blob(5));
       // Legacy key is left untouched (canonical already present, no migration).
       expect(localStorage.getItem("dashboard_metrics_cache")).toBe(JSON.stringify({ stale: true }));
     });
 
     it("returns the fallback when neither the canonical nor the legacy key exists", () => {
       const svc = new StorageService();
-      expect(svc.get("dashboardMetricsCache", {})).toEqual({});
+      expect(svc.get("dashboardMetricsCache", null)).toBeNull();
       expect(localStorage.getItem("verifywise_dashboard_metrics_cache")).toBeNull();
+    });
+  });
+
+  describe("session-scoped values (getScoped / setScoped)", () => {
+    const A1 = { userId: 1, organizationId: 1 };
+    const projects = [{ id: "p1", name: "Fraud model" }];
+
+    it("returns entries to the same user in the same organization", () => {
+      const svc = new StorageService();
+      svc.setScoped("evalsRecentProjects", A1, projects);
+      expect(JSON.parse(localStorage.getItem(KEYS.evalsRecentProjects.key)!)).toEqual({
+        userId: 1,
+        organizationId: 1,
+        entries: projects,
+      });
+      expect(svc.getScoped("evalsRecentProjects", A1)).toEqual(projects);
+    });
+
+    it.each([
+      ["another user", { userId: 2, organizationId: 1 }],
+      ["another organization", { userId: 1, organizationId: 2 }],
+    ])("never returns them to %s, and removes them", (_label, other) => {
+      const svc = new StorageService();
+      svc.setScoped("evalsRecentProjects", A1, projects);
+      expect(svc.getScoped("evalsRecentProjects", other)).toBeNull();
+      expect(localStorage.getItem(KEYS.evalsRecentProjects.key)).toBeNull();
+    });
+
+    it("drops an unstamped value in the older format, including a migrated legacy key", () => {
+      localStorage.setItem("evals_recent_projects", JSON.stringify(projects));
+      const svc = new StorageService();
+      expect(svc.getScoped("evalsRecentProjects", A1)).toBeNull();
+      expect(localStorage.getItem("evals_recent_projects")).toBeNull();
+      expect(localStorage.getItem(KEYS.evalsRecentProjects.key)).toBeNull();
+    });
+
+    it("neither reads nor writes without a session", () => {
+      const svc = new StorageService();
+      svc.setScoped("evalsRecentProjects", A1, projects);
+      expect(svc.getScoped("evalsRecentProjects", null)).toBeNull();
+      // Reading without a session leaves the owner's value alone.
+      expect(svc.getScoped("evalsRecentProjects", A1)).toEqual(projects);
+
+      localStorage.clear();
+      svc.setScoped("evalsRecentProjects", null, projects);
+      expect(localStorage.getItem(KEYS.evalsRecentProjects.key)).toBeNull();
+    });
+
+    it("works the same for raw keys", () => {
+      const svc = new StorageService();
+      svc.setScopedRaw(RAW_KEYS.recentSearches, A1, [{ query: "fraud" }]);
+      expect(svc.getScopedRaw(RAW_KEYS.recentSearches, A1)).toEqual([{ query: "fraud" }]);
+      expect(
+        svc.getScopedRaw(RAW_KEYS.recentSearches, { userId: 2, organizationId: 1 }),
+      ).toBeNull();
+      expect(localStorage.getItem(RAW_KEYS.recentSearches)).toBeNull();
+    });
+  });
+
+  describe("keysWithPrefix", () => {
+    it("lists only keys starting with the prefix", () => {
+      localStorage.setItem(dynamicKeys.riskAnalysisDraft(1, "12"), "{}");
+      localStorage.setItem(dynamicKeys.riskAnalysisDraft(1, "13"), "{}");
+      localStorage.setItem(dynamicKeys.riskAnalysisDraft(12, "5"), "{}");
+      const svc = new StorageService();
+      expect(svc.keysWithPrefix(dynamicKeyPrefixes.riskAnalysisDrafts(1)).sort()).toEqual([
+        dynamicKeys.riskAnalysisDraft(1, "12"),
+        dynamicKeys.riskAnalysisDraft(1, "13"),
+      ]);
+    });
+  });
+
+  describe("clearSessionData", () => {
+    it("removes every session-scoped key, its legacy key and the raw session keys", () => {
+      const svc = new StorageService();
+      svc.set("dashboardMetricsCache", {
+        userId: 1,
+        organizationId: 1,
+        entries: { riskMetrics: { data: 1, timestamp: 1 } },
+      });
+      svc.set("evalsLastProjectId", "p1");
+      localStorage.setItem("dashboard_metrics_cache", "{}");
+      localStorage.setItem("evals_last_project_id", "p0");
+      SESSION_SCOPED_RAW_KEYS.forEach((key) => localStorage.setItem(key, "x"));
+
+      svc.clearSessionData();
+
+      expect(localStorage.getItem(KEYS.dashboardMetricsCache.key)).toBeNull();
+      expect(localStorage.getItem(KEYS.evalsLastProjectId.key)).toBeNull();
+      expect(localStorage.getItem("dashboard_metrics_cache")).toBeNull();
+      expect(localStorage.getItem("evals_last_project_id")).toBeNull();
+      SESSION_SCOPED_RAW_KEYS.forEach((key) => expect(localStorage.getItem(key)).toBeNull());
+      expect(SESSION_SCOPED_RAW_KEYS).toEqual(
+        expect.arrayContaining([RAW_KEYS.evalsCurrentOrg, RAW_KEYS.advisorLlmKey]),
+      );
+    });
+
+    it("keeps values stamped with their session, UI preferences, auth and redux-persist", () => {
+      const svc = new StorageService();
+      const A1 = { userId: 1, organizationId: 1 };
+      svc.setScoped("evalsRecentProjects", A1, [{ id: "p1", name: "Fraud model" }]);
+      svc.setScopedRaw(RAW_KEYS.recentSearches, A1, [{ query: "fraud" }]);
+      svc.set("preferences", { date_format: "DD-MM-YYYY" });
+      svc.set("darkMode", true);
+      svc.set("language", "de");
+      svc.set("tasksViewTab", "deadline");
+      svc.setRaw(dynamicKeys.columns("risks"), ["name"]);
+      svc.setRaw(dynamicKeys.riskAnalysisDraft(1, "12"), { savedAt: 1, answers: {} });
+      localStorage.setItem("persist:root", "{}");
+
+      svc.clearSessionData();
+
+      expect(svc.getScoped("evalsRecentProjects", A1)).toEqual([{ id: "p1", name: "Fraud model" }]);
+      expect(svc.getScopedRaw(RAW_KEYS.recentSearches, A1)).toEqual([{ query: "fraud" }]);
+      expect(svc.get("preferences", {})).toEqual({ date_format: "DD-MM-YYYY" });
+      expect(svc.get("darkMode", false)).toBe(true);
+      expect(svc.get("language", "en")).toBe("de");
+      expect(svc.get("tasksViewTab", "list")).toBe("deadline");
+      expect(svc.getRaw(dynamicKeys.columns("risks"), null)).toEqual(["name"]);
+      expect(localStorage.getItem(dynamicKeys.riskAnalysisDraft(1, "12"))).not.toBeNull();
+      expect(localStorage.getItem("persist:root")).toBe("{}");
+    });
+
+    it("marks only session data keys as session-scoped", () => {
+      const scoped = Object.entries(KEYS)
+        .filter(([, config]) => "sessionScoped" in config && config.sessionScoped)
+        .map(([name]) => name)
+        .sort();
+      expect(scoped).toEqual(["dashboardMetricsCache", "evalsLastProjectId"]);
     });
   });
 

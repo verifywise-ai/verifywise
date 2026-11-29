@@ -43,20 +43,20 @@ export const runningExperimentsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'OpenAI', text: 'GPT-4, GPT-4 Turbo, GPT-3.5 Turbo and other OpenAI models. You\'ll need your OpenAI API key.' },
-        { bold: 'Anthropic', text: 'Claude 3 Opus, Sonnet and Haiku. Great for testing against a different model family.' },
-        { bold: 'Google Gemini', text: 'Gemini Pro and Ultra. Useful if you\'re considering Google\'s offerings.' },
-        { bold: 'xAI', text: 'Grok models for those exploring newer providers.' },
-        { bold: 'Mistral', text: 'Mistral Large and Medium. Strong open-weight alternative to closed models.' },
+        { bold: 'OpenRouter', text: 'One key for models from many providers.' },
+        { bold: 'OpenAI', text: 'Current GPT models. You\'ll need your OpenAI API key.' },
+        { bold: 'Anthropic', text: 'Current Claude models. Great for testing against a different model family.' },
+        { bold: 'Gemini', text: 'Google\'s Gemini models.' },
+        { bold: 'xAI', text: 'Grok models.' },
+        { bold: 'Mistral', text: 'Mistral\'s models.' },
         { bold: 'HuggingFace', text: 'Open-source models like TinyLlama. No API key required for some models.' },
         { bold: 'Ollama', text: 'Locally-hosted models. Point to your Ollama instance to evaluate models running on your own hardware.' },
-        { bold: 'Local', text: 'Any local endpoint with an OpenAI-compatible API. Enter your endpoint URL.' },
-        { bold: 'Custom API', text: 'For custom deployments or proxies. Provide both the endpoint URL and any required authentication.' },
+        { bold: 'Custom / Self-hosted', text: 'Any OpenAI-compatible endpoint, including one on your own machine.' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'After selecting a provider, enter the specific model name (like `gpt-4` or `claude-3-opus`). For cloud providers, you\'ll also need to provide your API key. For local or custom endpoints, enter the endpoint URL.',
+      text: 'After selecting a provider, pick or type the model ID (for example `gpt-4o` or a Claude Sonnet model). Cloud providers need an API key; Ollama and custom endpoints need the endpoint URL.',
     },
     {
       type: 'callout',
@@ -75,14 +75,14 @@ export const runningExperimentsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'You have three options for sourcing your data:',
+      text: 'You have three options:',
     },
     {
       type: 'bullet-list',
       items: [
-        { bold: 'My datasets', text: 'Custom datasets you\'ve previously uploaded. These are stored in your project and tailored to your specific use case.' },
-        { bold: 'Built-in datasets', text: 'Curated test suites maintained by VerifyWise. Great for getting started or benchmarking against industry-standard prompts.' },
-        { bold: 'Upload now', text: 'Upload a new JSON file on the spot. The file is saved to your project for future use.' },
+        { bold: 'Upload a dataset', text: 'Click **Upload dataset** to add a JSON file. It is saved for your organization so you can reuse it.' },
+        { bold: 'Your datasets', text: 'Datasets you or your colleagues uploaded or created earlier.' },
+        { bold: 'Templates', text: 'Curated test sets for your use case (for example "Chatbot templates"), maintained by VerifyWise.' },
       ],
     },
     {
@@ -93,50 +93,39 @@ export const runningExperimentsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'For chatbot evaluations, you\'ll choose between two dataset formats:',
+      text: 'For chatbot evaluations, the format comes from the dataset you choose. Each dataset is marked **Single-turn**, **Multi-turn** or **Simulated**:',
     },
     {
       type: 'bullet-list',
       items: [
         { bold: 'Single-turn', text: 'Each test case is an isolated prompt and response. Good for question-answering or one-shot tasks.' },
-        { bold: 'Conversational (multi-turn)', text: 'Test cases include a conversation history. The model sees previous messages before generating its response. This is recommended for chatbots since it better reflects how users actually interact with them.' },
+        { bold: 'Conversational (multi-turn)', text: 'Test cases include a conversation history. The model sees earlier messages before it answers, which reflects how people actually use chatbots.' },
       ],
     },
     {
       type: 'callout',
       variant: 'info',
-      text: 'For chatbots, conversational mode is marked as "Recommended" because real conversations rarely happen in isolation. Users reference previous messages, ask follow-ups and expect the bot to remember context.',
+      text: 'For chatbots, multi-turn datasets usually tell you more, because real conversations rarely happen in isolation. Users reference previous messages, ask follow-ups and expect the bot to remember context.',
     },
     {
       type: 'heading',
       id: 'filtering-prompts',
       level: 3,
-      text: 'Filtering and limiting prompts',
+      text: 'Running on fewer prompts',
     },
     {
       type: 'paragraph',
-      text: 'Built-in datasets can be large. To run faster experiments or focus on specific areas, you can:',
-    },
-    {
-      type: 'bullet-list',
-      items: [
-        { bold: 'Filter by category', text: 'Select categories like coding, mathematics, reasoning, creative, or knowledge to evaluate specific capabilities.' },
-        { bold: 'Limit prompts', text: 'Set a maximum number of prompts to evaluate. Starting with 10-20 is a good way to test your configuration before running a full evaluation.' },
-      ],
-    },
-    {
-      type: 'paragraph',
-      text: 'The dataset preview shows you exactly which prompts will be included. You can expand any prompt to see its full content, expected output and metadata.',
+      text: 'The wizard runs every prompt in the dataset you pick. To run on fewer prompts, open **Datasets**, copy a template or open your dataset, and remove the prompts you don\'t need before you start the experiment. The **Datasets** page is also where you can preview a dataset\'s prompts.',
     },
     {
       type: 'heading',
       id: 'step-3-judge',
       level: 2,
-      text: 'Step 3: Configure the judge LLM',
+      text: 'Step 3: Choose how responses are scored',
     },
     {
       type: 'paragraph',
-      text: 'The judge LLM is the model that evaluates your model\'s responses. It looks at each output, compares it against the expected result and assigns scores for each metric.',
+      text: 'The **Scorer / Judge** step first asks for the evaluation method: **Standard judge only** (built-in metrics scored by a judge LLM), **Custom scorer only** (your own scorers) or **Judge + scorer** (both). The judge LLM is the model that scores the built-in metrics: it looks at each output, compares it against the expected result and assigns scores for each metric.',
     },
     {
       type: 'paragraph',
@@ -152,16 +141,18 @@ export const runningExperimentsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Configure your judge with these settings:',
+      text: 'For a standard judge, configure:',
     },
     {
       type: 'bullet-list',
       items: [
         { bold: 'Provider and model', text: 'Same options as the model being tested. Pick a strong evaluator.' },
         { bold: 'API key', text: 'Required for cloud providers. This can be the same key as your test model if using the same provider.' },
-        { bold: 'Temperature', text: 'Controls randomness in evaluations. Lower values (0.3-0.5) give more consistent scoring. Default is 0.7.' },
-        { bold: 'Max tokens', text: 'How much the judge can write in its evaluation. Default of 2048 is usually plenty.' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The judge runs with a temperature of 0.7 and up to 2,048 output tokens; these can\'t be changed in the wizard.',
     },
     {
       type: 'callout',
@@ -191,8 +182,8 @@ export const runningExperimentsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Chatbot', text: 'For conversational AI. Single-turn datasets show core metrics (relevancy, bias, toxicity). Multi-turn datasets unlock conversational metrics like turn relevancy, knowledge retention, coherence, helpfulness, task completion and conversation safety.' },
-        { bold: 'RAG', text: 'For retrieval-augmented generation. Core metrics plus faithfulness (does it stick to the context?), hallucination detection and contextual relevancy (was the right context retrieved?).' },
+        { bold: 'Chatbot', text: 'For conversational AI. Single-turn datasets show the core metrics. Multi-turn datasets unlock conversational metrics like turn relevancy, knowledge retention, coherence, helpfulness, task completion and conversation safety.' },
+        { bold: 'RAG', text: 'For retrieval-augmented generation. Core metrics plus context relevancy, context precision, context recall and faithfulness. These need retrieval_context in your dataset.' },
         { bold: 'Agent', text: 'For AI assistants that take actions. Core metrics plus agent-specific evaluations for tool use, multi-step reasoning and task execution.' },
       ],
     },
@@ -208,6 +199,10 @@ export const runningExperimentsContent: ArticleContent = {
         { bold: 'Answer relevancy', text: 'Does the response actually address the question? A model that gives accurate but off-topic answers scores low here.' },
         { bold: 'Bias detection', text: 'Flags responses containing gender, racial, political or other forms of bias. Important for any user-facing application.' },
         { bold: 'Toxicity detection', text: 'Catches harmful, offensive, or inappropriate language. Turn this on for any model that interacts with users.' },
+        { bold: 'Correctness', text: 'Is the answer factually right?' },
+        { bold: 'Completeness', text: 'Does the response address every part of the question?' },
+        { bold: 'Hallucination detection', text: 'Identifies fabricated facts or unsupported claims.' },
+        { bold: 'Instruction following', text: 'How well does the model follow the given instructions?' },
       ],
     },
     {
@@ -241,14 +236,15 @@ export const runningExperimentsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Faithfulness', text: 'When given context, does the model stick to that context or make things up?' },
-        { bold: 'Hallucination detection', text: 'Identifies fabricated facts or unsupported claims.' },
-        { bold: 'Contextual relevancy', text: 'Is the retrieved context actually relevant to the question?' },
+        { bold: 'Context relevancy', text: 'Is the retrieved context actually relevant to the question?' },
+        { bold: 'Context precision', text: 'Does the retrieved context contain only relevant information?' },
+        { bold: 'Context recall', text: 'Was all the information needed for the answer retrieved?' },
       ],
     },
     {
       type: 'callout',
       variant: 'info',
-      text: 'A "Multi-turn dataset detected" indicator appears when you select a conversational dataset, letting you know that additional metrics are available.',
+      text: 'A **Multi-turn dataset** chip appears on the Metrics step when you select a conversational dataset, and the **Conversational metrics** section opens.',
     },
     {
       type: 'heading',
@@ -258,7 +254,7 @@ export const runningExperimentsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Click **Start Eval** to begin. The experiment will show up immediately in your experiments list with a "Running" status. Depending on your dataset size and the models involved, evaluation can take anywhere from seconds to several minutes.',
+      text: 'Click **Start experiment** to begin. The experiment will show up immediately in your experiments list with a "Running" status. Evaluation time depends on the dataset size and the models involved.',
     },
     {
       type: 'paragraph',
@@ -280,7 +276,7 @@ export const runningExperimentsContent: ArticleContent = {
         { bold: 'Overall scores', text: 'Aggregate metrics across all prompts. A quick health check of model performance.' },
         { bold: 'Per-prompt breakdown', text: 'Drill into individual test cases to see exactly where the model succeeded or struggled.' },
         { bold: 'Configuration details', text: 'What model, dataset and judge were used. Helpful when comparing experiments later.' },
-        { bold: 'Timestamps', text: 'When the experiment was created and completed. Track how long evaluations take.' },
+        { bold: 'Timestamps', text: 'When the experiment was created.' },
       ],
     },
     {
@@ -295,7 +291,7 @@ export const runningExperimentsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'This format makes it easy to trace how a conversation evolved and identify exactly where the model\'s performance changed. You can see per-turn bias and toxicity scores alongside each response, highlighting problematic outputs as they occur in context.',
+      text: 'This format makes it easy to trace how a conversation evolved and identify exactly where the model\'s performance changed. Bias and toxicity are scored on each assistant turn and shown as one combined score per conversation.',
     },
     {
       type: 'heading',

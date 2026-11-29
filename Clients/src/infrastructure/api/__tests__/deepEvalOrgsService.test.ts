@@ -3,6 +3,7 @@ import { server } from "../../../test/mocks/server";
 import { http, HttpResponse } from "msw/http";
 
 import { deepEvalOrgsService } from "../deepEvalOrgsService";
+import { RAW_KEYS } from "../../storage/storageKeys";
 
 describe("deepEvalOrgsService", () => {
   beforeEach(() => {
@@ -58,9 +59,9 @@ describe("deepEvalOrgsService", () => {
 
   it("deleteOrg calls DELETE and clears current if matching", async () => {
     server.use(http.delete("/api/deepeval/orgs/:id", () => HttpResponse.json({})));
-    localStorage.setItem("vw_evals_current_org", "org-1");
+    localStorage.setItem(RAW_KEYS.evalsCurrentOrg, "org-1");
     await deepEvalOrgsService.deleteOrg("org-1");
-    expect(localStorage.getItem("vw_evals_current_org")).toBeNull();
+    expect(localStorage.getItem(RAW_KEYS.evalsCurrentOrg)).toBeNull();
   });
 
   it("getProjectsForOrg fetches project IDs", async () => {
@@ -85,8 +86,8 @@ describe("deepEvalOrgsService", () => {
   });
 
   it("clearCurrentOrg removes from localStorage", async () => {
-    localStorage.setItem("vw_evals_current_org", "org-1");
+    localStorage.setItem(RAW_KEYS.evalsCurrentOrg, "org-1");
     await deepEvalOrgsService.clearCurrentOrg();
-    expect(localStorage.getItem("vw_evals_current_org")).toBeNull();
+    expect(localStorage.getItem(RAW_KEYS.evalsCurrentOrg)).toBeNull();
   });
 });

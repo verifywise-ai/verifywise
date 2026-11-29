@@ -65,7 +65,7 @@ export const slackIntegrationContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Self-hosted installations',
-      text: 'On a self-hosted installation, **Add to Slack** only works once a Slack app is configured: set `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` and `SLACK_API_URL` on the server, and `VITE_SLACK_CLIENT_ID` and `VITE_SLACK_URL` on the client.',
+      text: 'On a self-hosted installation, **Add to Slack** only works once you register your own Slack app with the redirect URL `<your VerifyWise address>/extensions/slack/settings`. Set `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` and `SLACK_API_URL` (`https://slack.com/api/oauth.v2.access`) on the server, set `FRONTEND_URL` to the address you open VerifyWise at, and set `VITE_SLACK_CLIENT_ID` to your app\'s client ID on the client. `VITE_SLACK_URL` defaults to Slack\'s authorize page.',
     },
     {
       type: 'heading',
@@ -109,7 +109,7 @@ export const slackIntegrationContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Slack connections belong to the organization. Only Admins manage them, and every Admin sees the same list on the Slack settings page:',
+      text: 'Slack connections belong to the organization. Admins, and custom roles granted the Extensions permission, manage them, and they all see the same list on the Slack settings page:',
     },
     {
       type: 'ordered-list',
@@ -246,7 +246,7 @@ export const slackIntegrationContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'tip',
-      text: 'To stop notifications, turn off or remove the connections in the table before you disable the Slack extension. Disabling the extension hides the Slack settings page but keeps your connections.',
+      text: 'Disabling the Slack extension stops all Slack notifications for your organization and hides the Slack settings page. Your connections and their routing are kept, so notifications resume when you enable Slack again. To stop notifications to one channel only, turn off or remove that connection instead.',
     },
     {
       type: 'heading',
@@ -260,7 +260,7 @@ export const slackIntegrationContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'If you added any of them, the Slack settings page lists them under **Unlinked connections**, below the main table. Only you see your own. You can\'t link one to an organization: click **Remove**, confirm, and then add the channel again with **Add to Slack** if you need it again.',
+      text: 'If you added any of them, the Slack settings page lists them under **Unlinked connections**, below the main table. Only you see your own, and only while you are an Admin of an organization where Slack is enabled. You can\'t link one to an organization: click **Remove**, confirm, and then add the channel again with **Add to Slack** if you need it again.',
     },
     {
       type: 'paragraph',
@@ -285,7 +285,7 @@ export const slackIntegrationContent: ArticleContent = {
         { text: 'Check that the connection\'s routing includes the notification type. A new connection receives nothing until you set its routing' },
         { text: 'If the connection says it posts only its owner\'s events, save its routing' },
         { text: 'Make sure the VerifyWise app hasn\'t been removed from your Slack workspace' },
-        { text: 'Confirm the target channel still exists' },
+        { text: 'Confirm the target channel still exists. If it was deleted or archived, VerifyWise turns the connection off and its status shows Inactive: remove it and add the channel again with **Add to Slack**' },
       ],
     },
     {
@@ -302,6 +302,7 @@ export const slackIntegrationContent: ArticleContent = {
         { text: '"Slack did not accept the authorization code" means the sign-in expired or was already used. Click **Add to Slack** again' },
         { text: '"Slack did not grant the permissions VerifyWise needs" means Slack returned without the permissions listed above. Click **Add to Slack** again and allow every permission' },
         { text: '"Slack rejected the return address" means the server setting `FRONTEND_URL` differs from the address you open VerifyWise at. Ask the person who runs your VerifyWise server to correct it' },
+        { text: 'Connecting a workspace is limited to 10 attempts an hour from one IP address. If you go over it, the server answers 429 Too Many Requests: wait for the hour to pass and try again' },
         { text: 'Contact your Slack workspace administrator if restrictions are in place' },
       ],
     },

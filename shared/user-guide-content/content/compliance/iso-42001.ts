@@ -130,8 +130,8 @@ export const iso42001Content: ArticleContent = {
       items: [
         { bold: 'Model inventory', text: 'Maintain the AI system inventory required by the standard' },
         { bold: 'Risk management', text: 'Document and track AI-specific risks and treatments' },
-        { bold: 'Control framework', text: 'Map your controls to ISO 42001 requirements' },
-        { bold: 'Evidence hub', text: 'Collect and organize evidence for certification audits' },
+        { bold: 'Control framework', text: 'Track each ISO 42001 clause and Annex A control with status, owners, evidence and linked risks' },
+        { bold: 'Evidence', text: 'Collect and organize evidence for certification audits' },
         { bold: 'Policy management', text: 'Create and maintain required AI policies' },
         { bold: 'Incident tracking', text: 'Document and learn from AI-related incidents' },
       ],
@@ -191,19 +191,19 @@ export const iso42001Content: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When you select ISO 42001 for a use case, VerifyWise creates an assessment with two distinct sections that mirror the structure of the standard:',
+      text: 'ISO 42001 is an organization-level framework, so you track it once for the whole organization rather than per use case. An Admin or Editor adds it on the **Frameworks** page (**Track** > **Frameworks** in the sidebar) with **Manage frameworks** > **Add/remove frameworks**. Its **Requirements and Controls** tab then has two tabs that mirror the structure of the standard:',
     },
     {
       type: 'icon-cards',
       items: [
         {
           icon: 'FileText',
-          title: 'Management system clauses',
+          title: 'Clauses',
           description: 'The core requirements from Clauses 4-10 that define what your AI management system must include.',
         },
         {
           icon: 'Shield',
-          title: 'Reference controls (Annex A)',
+          title: 'Annexes (Annex A)',
           description: 'Specific AI controls that organizations can select and implement based on their risk assessment.',
         },
       ],
@@ -216,16 +216,16 @@ export const iso42001Content: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The management system clauses screen displays the seven core clauses required by ISO 42001. Each clause contains subclauses that define specific requirements:',
+      text: 'The **Clauses** tab displays the seven core clauses required by ISO 42001. Each clause contains subclauses that define specific requirements:',
     },
     {
       type: 'checklist',
       items: [
         'Clause 4: Context of the organization, covering your environment, stakeholders and AIMS scope',
         'Clause 5: Leadership, covering management commitment, AI policy and organizational roles',
-        'Clause 6: Planning, covering risk assessment, objectives and change planning',
+        'Clause 6: Planning, covering risk assessment and treatment, AI system impact assessment, objectives and change planning',
         'Clause 7: Support, covering resources, competence, awareness and documentation',
-        'Clause 8: Operation, covering AI lifecycle implementation and impact assessments',
+        'Clause 8: Operation, covering operational planning, AI risk assessment and treatment, and the AI system lifecycle',
         'Clause 9: Performance evaluation, covering monitoring, internal audit and management review',
         'Clause 10: Improvement, covering nonconformity handling and continual improvement',
       ],
@@ -238,16 +238,16 @@ export const iso42001Content: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each clause contains subclauses that represent specific requirements. Click on a subclause to open its detail view where you can:',
+      text: 'Each clause contains subclauses that represent specific requirements. Click on a subclause to open its drawer, where you can:',
     },
     {
       type: 'ordered-list',
       items: [
         { bold: 'Review the summary', text: 'Understand what the subclause requires' },
-        { bold: 'Answer guiding questions', text: 'Use provided questions to assess your compliance' },
+        { bold: 'Review the key questions', text: 'Use them to assess your compliance' },
         { bold: 'Document implementation', text: 'Describe how your organization addresses the requirement' },
         { bold: 'Review evidence examples', text: 'See what evidence typically supports compliance' },
-        { bold: 'Link evidence', text: 'Attach documents from your Evidence Hub' },
+        { bold: 'Link evidence', text: 'Attach files from Evidence or upload new ones' },
         { bold: 'Assign responsibility', text: 'Set owner, reviewer and approver' },
         { bold: 'Update status', text: 'Track progress from Not started through Implemented' },
       ],
@@ -265,7 +265,7 @@ export const iso42001Content: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Status', text: 'Not started, In progress, or Implemented' },
+        { bold: 'Status', text: 'Not started, Draft, In progress, Awaiting review, Awaiting approval, Implemented or Needs rework' },
         { bold: 'Implementation description', text: 'Your documentation of how the requirement is addressed' },
         { bold: 'Evidence links', text: 'Supporting documents and artifacts' },
         { bold: 'Owner', text: 'Person responsible for implementation' },
@@ -273,14 +273,14 @@ export const iso42001Content: ArticleContent = {
         { bold: 'Approver', text: 'Person who gives final sign-off' },
         { bold: 'Due date', text: 'Target completion date' },
         { bold: 'Auditor feedback', text: 'Notes from internal or external auditors' },
-        { bold: 'Linked risks', text: 'Use case risks associated with this subclause' },
+        { bold: 'Linked risks', text: 'Risks from your risk register that this subclause addresses' },
       ],
     },
     {
       type: 'image',
       src: '/images/user-guide/control-details.png',
-      alt: 'Control detail modal showing subcontrol tabs, Overview/Evidence/Auditor Feedback sections and fields for status, approver, risk review, owner, reviewer, due date and implementation details',
-      caption: 'The control detail view lets you track implementation status, assign responsibilities and document compliance.',
+      alt: 'An EU AI Act control modal with subcontrol tabs and fields for status, approver, risk review, owner, reviewer, due date and implementation details',
+      caption: 'This screenshot shows an EU AI Act control. ISO 42001 subclauses open in a drawer with Details, Evidence, Cross mappings and Notes tabs, with the same owner, reviewer, approver, due date and status fields and no risk review.',
     },
     {
       type: 'heading',
@@ -290,7 +290,7 @@ export const iso42001Content: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The reference controls screen displays ISO 42001 Annex A, which contains specific AI controls organized into seven categories:',
+      text: 'The **Annexes** tab displays ISO 42001 Annex A, which contains specific AI controls organized into nine categories:',
     },
     {
       type: 'checklist',
@@ -302,6 +302,8 @@ export const iso42001Content: ArticleContent = {
         'A.9: Data for AI systems',
         'A.10: Information and communication technology (ICT)',
         'A.11: Third-party relationships',
+        'A.12: Interested parties',
+        'A.13: Use of AI systems',
       ],
     },
     {
@@ -341,10 +343,10 @@ export const iso42001Content: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Applicability', text: 'Whether this control applies to your organization' },
-        { bold: 'Justification for exclusion', text: 'Required explanation if marking as not applicable' },
+        { bold: 'Justification for exclusion', text: 'Your explanation when you mark the control as not applicable. VerifyWise does not block saving without it, so fill it in for your Statement of Applicability' },
         { bold: 'Implementation description', text: 'How your organization implements this control' },
         { bold: 'Evidence links', text: 'Supporting documentation' },
-        { bold: 'Status', text: 'Not started, In progress, or Implemented' },
+        { bold: 'Status', text: 'Not started, Draft, In progress, Awaiting review, Awaiting approval, Implemented or Needs rework' },
         { bold: 'Assignments', text: 'Owner, reviewer and approver' },
         { bold: 'Due date', text: 'Target completion date' },
         { bold: 'Auditor feedback', text: 'Notes from auditors' },
@@ -358,7 +360,7 @@ export const iso42001Content: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Both subclauses and annex controls follow the same status workflow:',
+      text: 'Both subclauses and annex controls use the same seven statuses: Not started, Draft, In progress, Awaiting review, Awaiting approval, Implemented and Needs rework.',
     },
     {
       type: 'icon-cards',
@@ -366,17 +368,27 @@ export const iso42001Content: ArticleContent = {
         {
           icon: 'Circle',
           title: 'Not started',
-          description: 'Work has not begun on this requirement. Initial state for all items.',
+          description: 'Work has not begun on this requirement. Every item starts here.',
         },
         {
           icon: 'Clock',
-          title: 'In progress',
-          description: 'Implementation is underway but not yet complete.',
+          title: 'Draft, In progress',
+          description: 'Implementation is being written up or is underway.',
+        },
+        {
+          icon: 'Eye',
+          title: 'Awaiting review, Awaiting approval',
+          description: 'The work is waiting for the reviewer or approver.',
         },
         {
           icon: 'CheckCircle',
           title: 'Implemented',
-          description: 'The requirement has been fully addressed with evidence documented.',
+          description: 'You consider the requirement fully addressed.',
+        },
+        {
+          icon: 'RefreshCw',
+          title: 'Needs rework',
+          description: 'The work needs changes before it can be accepted.',
         },
       ],
     },
@@ -394,10 +406,9 @@ export const iso42001Content: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Subclause completion', text: 'Progress across all management system subclauses' },
-        { bold: 'Annex control completion', text: 'Progress across applicable reference controls' },
+        { bold: 'Annex control completion', text: 'Progress across all Annex A controls, counting Implemented ones as done' },
         { bold: 'Assignment coverage', text: 'How many items have owners assigned' },
         { bold: 'Status breakdown', text: 'Distribution of items by status' },
-        { bold: 'Overdue items', text: 'Subclauses and controls past their due date' },
       ],
     },
     {
@@ -413,10 +424,10 @@ export const iso42001Content: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Open the subclause or annex control detail view' },
-        { text: 'Navigate to the evidence section' },
-        { text: 'Select existing evidence from your Evidence Hub or upload new documents' },
-        { text: 'Add implementation notes explaining how the evidence supports compliance' },
+        { text: 'Open the subclause or annex control drawer' },
+        { text: 'Go to the **Evidence** tab' },
+        { text: 'Click **Attach existing files** to pick files from Evidence, or **Upload new files**' },
+        { text: 'On the **Details** tab, describe in **Implementation description** how the evidence supports compliance, then save' },
       ],
     },
     {
@@ -433,7 +444,7 @@ export const iso42001Content: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'ISO 42001 puts risk-based decision making front and center. You can link use case risks to both subclauses and annex controls to show how your control implementation addresses identified risks. This creates traceability between your risk assessment and what you\'ve actually done about it.',
+      text: 'ISO 42001 puts risk-based decision making front and center. In the **Cross mappings** tab of a subclause or annex control, click **Add/remove risks** to link any active risk from your risk register and show how your control implementation addresses it. This creates traceability between your risk assessment and what you\'ve actually done about it.',
     },
     {
       type: 'heading',

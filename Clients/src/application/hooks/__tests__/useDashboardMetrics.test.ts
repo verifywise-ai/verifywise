@@ -1,5 +1,9 @@
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { hasDashboardCache, useDashboardMetrics, CACHE_KEY } from "../useDashboardMetrics";
+import { signInAs, signOut } from "../../../test/mocks/crossOrgGuard";
+import { clearSession } from "../../utils/clearSession";
+import { store } from "../../redux/store";
+import { storageService } from "../../../infrastructure/storage";
 
 // Mock the entity repository
 vi.mock("../../repository/entity.repository", () => ({
@@ -12,9 +16,30 @@ import { getAllEntities, getEntityById } from "../../repository/entity.repositor
 const mockGetAllEntities = vi.mocked(getAllEntities);
 const mockGetEntityById = vi.mocked(getEntityById);
 
+const USER_A = 1;
+const USER_B = 2;
+const ORG_1 = 1;
+const ORG_2 = 2;
+
+/** Writes a cache blob the way the hook does, stamped with its owner. */
+const seedCache = (
+  entries: Record<string, unknown>,
+  userId = USER_A,
+  organizationId = ORG_1,
+): void => {
+  localStorage.setItem(CACHE_KEY, JSON.stringify({ userId, organizationId, entries }));
+};
+
+const readStoredCache = () => JSON.parse(localStorage.getItem(CACHE_KEY)!);
+
 describe("hasDashboardCache", () => {
   beforeEach(() => {
     localStorage.clear();
+    signInAs(ORG_1, USER_A);
+  });
+
+  afterEach(() => {
+    signOut();
   });
 
   it("should return false when localStorage is empty", () => {
@@ -22,15 +47,12 @@ describe("hasDashboardCache", () => {
   });
 
   it("should return true when cache has entries", () => {
-    localStorage.setItem(
-      CACHE_KEY,
-      JSON.stringify({ riskMetrics: { data: { total: 5 }, timestamp: Date.now() } }),
-    );
+    seedCache({ riskMetrics: { data: { total: 5 }, timestamp: Date.now() } });
     expect(hasDashboardCache()).toBe(true);
   });
 
   it("should return false when cache is an empty object", () => {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({}));
+    seedCache({});
     expect(hasDashboardCache()).toBe(false);
   });
 
@@ -48,6 +70,7 @@ describe("useDashboardMetrics", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    signInAs(ORG_1, USER_A);
     // Default: all API calls resolve with empty data
     mockGetAllEntities.mockResolvedValue({ data: [] });
     mockGetEntityById.mockResolvedValue({ data: {} });
@@ -55,6 +78,7 @@ describe("useDashboardMetrics", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    signOut();
   });
 
   it("should set loading=false after all groups complete", async () => {
@@ -155,7 +179,7 @@ describe("useDashboardMetrics", () => {
       data: { total: 10, distribution: { high: 5, medium: 3, low: 2, resolved: 0 }, recent: [] },
       timestamp: freshTimestamp,
     };
-    localStorage.setItem(CACHE_KEY, JSON.stringify(cacheData));
+    seedCache(cacheData);
 
     const { result } = renderHook(() => useDashboardMetrics());
 
@@ -255,9 +279,11 @@ describe("useDashboardMetrics", () => {
       expect(result.current.loading).toBe(false);
     });
 
-    const cached = JSON.parse(localStorage.getItem(CACHE_KEY)!);
-    expect(cached.taskMetrics).toBeDefined();
-    expect(cached.taskMetrics.data.total).toBe(1);
+    const cached = readStoredCache();
+    expect(cached.userId).toBe(USER_A);
+    expect(cached.organizationId).toBe(ORG_1);
+    expect(cached.entries.taskMetrics).toBeDefined();
+    expect(cached.entries.taskMetrics.data.total).toBe(1);
   });
 
   it("should call individual fetch function and update state", async () => {
@@ -595,7 +621,7 @@ describe("useDashboardMetrics", () => {
     criticalKeys.forEach((key) => {
       cacheData[key] = { data: { total: 1 }, timestamp: staleTimestamp };
     });
-    localStorage.setItem(CACHE_KEY, JSON.stringify(cacheData));
+    seedCache(cacheData);
 
     const { result } = renderHook(() => useDashboardMetrics());
 
@@ -648,5 +674,131 @@ describe("useDashboardMetrics", () => {
       "high",
       "low",
     ]);
+  });
+});
+
+describe("dashboard cache scope", () => {
+  const riskEntry = {
+    riskMetrics: {
+      data: {
+        total: 7,
+        distribution: { high: 7, medium: 0, low: 0, resolved: 0 },
+        recent: [{ id: 1, title: "Org 1 secret risk", severity: "high", project_name: "X" }],
+      },
+      timestamp: Date.now(),
+    },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockGetAllEntities.mockResolvedValue({ data: [] });
+    mockGetEntityById.mockResolvedValue({ data: {} });
+  });
+
+  afterEach(() => {
+    signOut();
+  });
+
+  it("returns the cache to the user and organization that wrote it", () => {
+    seedCache(riskEntry, USER_A, ORG_1);
+    signInAs(ORG_1, USER_A);
+
+    expect(hasDashboardCache()).toBe(true);
+    const { result } = renderHook(() => useDashboardMetrics());
+    expect(result.current.riskMetrics?.total).toBe(7);
+  });
+
+  it("does not return user A's cache to user B in the same organization, and removes it", () => {
+    seedCache(riskEntry, USER_A, ORG_1);
+    signInAs(ORG_1, USER_B);
+
+    const { result } = renderHook(() => useDashboardMetrics());
+    expect(result.current.riskMetrics).toBeNull();
+    expect(hasDashboardCache()).toBe(false);
+    expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+  });
+
+  it("does not return organization 1's cache to the same user in organization 2", () => {
+    seedCache(riskEntry, USER_A, ORG_1);
+    signInAs(ORG_2, USER_A);
+
+    const { result } = renderHook(() => useDashboardMetrics());
+    expect(result.current.riskMetrics).toBeNull();
+    expect(hasDashboardCache()).toBe(false);
+  });
+
+  it("ignores a blob in the unscoped format older builds wrote", () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(riskEntry));
+    signInAs(ORG_1, USER_A);
+
+    const { result } = renderHook(() => useDashboardMetrics());
+    expect(result.current.riskMetrics).toBeNull();
+    expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+  });
+
+  it("neither reads nor writes the cache without a session", async () => {
+    seedCache(riskEntry, USER_A, ORG_1);
+
+    expect(hasDashboardCache()).toBe(false);
+    const { result } = renderHook(() => useDashboardMetrics());
+    expect(result.current.riskMetrics).toBeNull();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    localStorage.clear();
+    await act(async () => {
+      await result.current.fetchRiskMetrics();
+    });
+    expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+  });
+
+  it("drops writes that land after the session moved to another organization", async () => {
+    signInAs(ORG_1, USER_A);
+    // Hold every request until the session has moved on.
+    const pending: Array<() => void> = [];
+    mockGetAllEntities.mockImplementation(
+      ({ routeUrl }: { routeUrl: string }) =>
+        new Promise((resolve) => {
+          pending.push(() =>
+            resolve(
+              routeUrl === "/projectRisks"
+                ? { data: [{ id: 1, risk_name: "Org 1 risk" }] }
+                : { data: [] },
+            ),
+          );
+        }) as never,
+    );
+    const { result } = renderHook(() => useDashboardMetrics());
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0));
+
+    // Another tab signs in to organization 2 before org 1's responses land.
+    signInAs(ORG_2, USER_A);
+    await act(async () => {
+      while (pending.length) pending.shift()!();
+    });
+    await waitFor(() => {
+      while (pending.length) pending.shift()!();
+      expect(result.current.loading).toBe(false);
+      expect(result.current.isRevalidating).toBe(false);
+    });
+
+    // The org 1 data reached the screen of the tab it was fetched for...
+    expect(result.current.riskMetrics?.total).toBe(1);
+    // ...but was never stored where organization 2's session would read it.
+    expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+  });
+
+  it("is removed on logout, while preferences survive", async () => {
+    signInAs(ORG_1, USER_A);
+    seedCache(riskEntry, USER_A, ORG_1);
+    storageService.set("darkMode", true);
+    storageService.set("tasksViewTab", "deadline");
+
+    clearSession(store.dispatch);
+
+    expect(store.getState().auth.authToken).toBeFalsy();
+    expect(localStorage.getItem(CACHE_KEY)).toBeNull();
+    expect(storageService.get("darkMode", false)).toBe(true);
+    expect(storageService.get("tasksViewTab", "list")).toBe("deadline");
   });
 });

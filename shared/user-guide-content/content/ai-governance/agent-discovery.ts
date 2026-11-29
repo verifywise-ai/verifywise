@@ -10,7 +10,7 @@ export const agentDiscoveryContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The **AI agents** page (under Inventory in the sidebar) helps you find and track service accounts, technical users and system identities across your connected source systems. These "agents" are non-human identities that interact with your AI systems. Knowing what they are, who is accountable for them and what they can access is a basic governance requirement.',
+      text: 'The **AI agents** page (**Inventory** > **Agents** in the sidebar) helps you find and track service accounts, technical users and system identities across your connected source systems. These "agents" are non-human identities that interact with your AI systems. Knowing what they are, who is accountable for them and what they can access is a basic governance requirement.',
     },
     {
       type: 'heading',
@@ -107,7 +107,7 @@ export const agentDiscoveryContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To review an agent, open the row\'s action menu and choose **Review**, or click **Review** on the agent\'s detail page. The review panel shows the agent\'s details, where you can confirm or reject it and link it to a use case and a model.',
+      text: 'To review an agent, open the row\'s action menu and choose **Review**, or click **Review** on the agent\'s detail page. Users who are not Admins see **Details** in both places instead. The review panel shows the agent\'s details, where you can confirm or reject it and link it to a use case and a model.',
     },
     {
       type: 'heading',
@@ -140,7 +140,7 @@ export const agentDiscoveryContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { text: '**Review**: opens the review panel. Available to everyone; only Admins can change the review status, the linked use case or the linked model.' },
+        { text: '**Review**: opens the review panel. Admins see **Review** and can change the review status, the linked use case or the linked model. Other users see **Details**, which opens the same panel read-only.' },
         { text: '**Edit**: changes the name, type, description, owners, linked use case, linked model and notes. Only for manually added agents, because auto-discovered agents come from their source system. Admin only.' },
         { text: '**Delete**: removes the agent and its data. This cannot be undone. Admin only.' },
       ],
@@ -153,7 +153,7 @@ export const agentDiscoveryContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The table supports searching by name and filtering by review status, source system, agent type and staleness. Stale agents are those with no activity for 30 days or more, which may indicate they should be decommissioned.',
+      text: 'The table supports searching by name, source, type, owner or external ID, and filtering by review status, source system, agent type and staleness. Stale agents are those with no activity for 30 days or more, which may indicate they should be decommissioned.',
     },
     {
       type: 'heading',
