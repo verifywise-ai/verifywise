@@ -30740,7 +30740,7 @@ paths:
       security:
         -
           bearerAuth: []
-      description: 'Actions super admins took from the console, over MCP or with an API token: organizations created, renamed and deleted, users invited, created, changed, removed and deleted, monitoring changes, and super admin grants and revocations. Deployment-wide. Requires role: Super Admin'
+      description: 'Actions super admins took from the console, over MCP or with an API token: organizations created, renamed and deleted, users invited, created, changed, removed and deleted, invitations resent and revoked, password reset links created, monitoring changes, and super admin grants and revocations. Deployment-wide. Requires role: Super Admin'
   '/v1/super-admin/users/{id}/reset-link':
     post:
       summary: 'Create a password reset link for a user'

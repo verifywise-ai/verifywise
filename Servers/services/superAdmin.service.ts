@@ -712,6 +712,8 @@ export interface PasswordResetLinkResult {
   /** The account's stored email and name, for the email the caller may send. */
   email: string;
   name: string;
+  /** For the activity log's label. */
+  surname: string | null;
 }
 
 /**
@@ -755,5 +757,5 @@ export async function createPasswordResetLink(
     lifetimeMs: SUPER_ADMIN_RESET_LINK_LIFETIME_MS,
     replaceEarlier: true,
   });
-  return { link, expiresAt, email: user.email, name: user.name };
+  return { link, expiresAt, email: user.email, name: user.name, surname: user.surname };
 }

@@ -36,6 +36,27 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'setup-guide',
+      level: 2,
+      text: 'First-run setup guide',
+    },
+    {
+      type: 'paragraph',
+      text: 'Until the deployment is set up, the Organizations page shows a **Set up this deployment** checklist. Each step ticks off by itself when the work is done, in any order:',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: '**Create your organization.** Most companies need one; add more only to keep groups fully separate.' },
+        { text: '**Add the organization\'s first admin.** Invite them or create their account. They run the organization from then on. The step ticks off once they have joined.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The checklist disappears once both steps are done. Close it with the × to hide it sooner; **Show setup guide** brings it back. **How this deployment is organized** explains the difference between the super admin and organization admins.',
+    },
+    {
+      type: 'heading',
       id: 'organizations',
       level: 2,
       text: 'Managing organizations',
@@ -132,7 +153,7 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The **Activity** page (/super-admin/activity) lists what super admins have done across the installation, newest first: organizations created, renamed and deleted; users invited, created, changed, removed and deleted; monitoring changes and monitoring tokens; and super admins elected or revoked. Each entry shows when it happened, who did it, a sentence describing the change (for example, "Changed Jane Doe\'s role in Acme from Editor to Admin") and the organization it touched.',
+      text: 'The **Activity** page (/super-admin/activity) lists what super admins have done across the installation, newest first: organizations created, renamed and deleted; users invited, created, changed, removed and deleted; invitations resent and revoked; password reset links created; monitoring changes and monitoring tokens; and super admins elected or revoked. Each entry shows when it happened, who did it, a sentence describing the change (for example, "Changed Jane Doe\'s role in Acme from Editor to Admin") and the organization it touched.',
     },
     {
       type: 'paragraph',

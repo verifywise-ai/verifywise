@@ -25,7 +25,9 @@ const createReq = (params: Record<string, string>): any => ({
   params,
   lang: "en",
   t: (s: string) => s,
+  userId: 1,
 });
+const actor = { userId: 1, channel: "console" };
 
 describe("superAdmin.ctrl revokeOrgInvitation", () => {
   beforeEach(() => jest.clearAllMocks());
@@ -34,7 +36,12 @@ describe("superAdmin.ctrl revokeOrgInvitation", () => {
     mockRevoke.mockResolvedValue({ revoked: true });
     const res = createRes();
     await revokeOrgInvitation(createReq({ id: "4", invitationId: "17" }), res);
-    expect(mockRevoke).toHaveBeenCalledWith({ organizationId: 4, id: 17, inviterRole: null });
+    expect(mockRevoke).toHaveBeenCalledWith({
+      organizationId: 4,
+      id: 17,
+      inviterRole: null,
+      activity: actor,
+    });
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
@@ -84,6 +91,7 @@ describe("superAdmin.ctrl resendOrgInvitation", () => {
       id: 17,
       inviterRole: null,
       lang: "en",
+      activity: actor,
     });
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json.mock.calls[0][0].data).toEqual({

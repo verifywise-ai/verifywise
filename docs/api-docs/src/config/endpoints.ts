@@ -11615,7 +11615,7 @@ export const superAdminEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/v1/super-admin/activity',
     summary: "List super admin activity",
-    description: "Actions super admins took from the console, over MCP or with an API token: organizations created, renamed and deleted, users invited, created, changed, removed and deleted, monitoring changes, and super admin grants and revocations. Deployment-wide. Requires role: Super Admin",
+    description: "Actions super admins took from the console, over MCP or with an API token: organizations created, renamed and deleted, users invited, created, changed, removed and deleted, invitations resent and revoked, password reset links created, monitoring changes, and super admin grants and revocations. Deployment-wide. Requires role: Super Admin",
     requiresAuth: true,
     parameters: [
       { name: 'action', in: 'query', type: 'string', required: false, description: "Only this action, for example user.update or organization.delete." },
