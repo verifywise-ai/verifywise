@@ -9,6 +9,13 @@ import {
 } from "../../../../domain/enums/mrm.enum";
 import { IMrmFleetRow, IMrmThreshold } from "../../../../domain/interfaces/i.mrm";
 
+// Built-in Admin: holds model.edit and mrm.signoff. Tests narrow the set.
+let mockGranted = new Set<string>(["model.edit", "mrm.signoff"]);
+vi.mock("../../../../application/hooks/useCan", () => {
+  const useCan = (key: string) => mockGranted.has(key);
+  return { useCan, useCanCheck: () => useCan, usePermissionsSettled: () => true };
+});
+
 const mockUseFleetTiering = vi.fn();
 const mockUseThresholds = vi.fn();
 const mockUseCreateThreshold = vi.fn();
@@ -60,6 +67,7 @@ describe("DefaultThresholdsSection", () => {
   const onSuccess = vi.fn();
 
   beforeEach(() => {
+    mockGranted = new Set(["model.edit", "mrm.signoff"]);
     vi.clearAllMocks();
     mockUseFleetTiering.mockReturnValue({ data: fleet });
     mockUseCreateThreshold.mockReturnValue({
@@ -88,6 +96,16 @@ describe("DefaultThresholdsSection", () => {
     expect(screen.getByText("psi")).toBeInTheDocument();
     expect(screen.getByText("≥ 0.2")).toBeInTheDocument();
     expect(screen.getByText("Warning")).toBeInTheDocument();
+  });
+
+  it("hides add, edit and delete without model.edit", () => {
+    mockGranted = new Set();
+    mockUseThresholds.mockReturnValue({ data: [threshold] });
+    renderWithProviders(<DefaultThresholdsSection onError={onError} onSuccess={onSuccess} />);
+    expect(screen.getByText("psi")).toBeInTheDocument();
+    expect(screen.queryByTestId("mrm-add-threshold-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mrm-edit-threshold-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mrm-delete-threshold-btn")).not.toBeInTheDocument();
   });
 
   it("validates required fields before creating a threshold", async () => {

@@ -6,6 +6,8 @@ import { sequelize } from "../database/db";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { createOrganizationQuery } from "../utils/organization.utils";
 import { invite } from "./vwmailer.ctrl";
+import { invitationRefusalResponse } from "./invitation.ctrl";
+import { resendInvitationById, revokeInvitationById } from "../services/invitation.service";
 import { OrganizationModel } from "../domain.layer/models/organization/organization.model";
 import { getMonitoringConfig, upsertMonitoringConfig } from "../utils/monitoringConfig.utils";
 import {
@@ -412,6 +414,72 @@ export async function listOrgInvitations(req: Request, res: Response) {
   }
 }
 
+/** The organization and invitation ids from /organizations/:id/invitations/:invitationId, or null. */
+const invitationParams = (req: Request): { orgId: number; invitationId: number } | null => {
+  const orgId = parseInt(String(req.params.id), 10);
+  const invitationId = parseInt(String(req.params.invitationId), 10);
+  return Number.isInteger(orgId) && Number.isInteger(invitationId) ? { orgId, invitationId } : null;
+};
+
+/**
+ * Revoke a pending invitation in any organization. No role ceiling: the
+ * caller is a verified super admin.
+ */
+export async function revokeOrgInvitation(req: Request, res: Response) {
+  const params = invitationParams(req);
+  if (!params) {
+    return res.status(400).json(STATUS_CODE[400]({ message: req.t!("Invalid invitation ID") }));
+  }
+  try {
+    const result = await revokeInvitationById({
+      organizationId: params.orgId,
+      id: params.invitationId,
+      inviterRole: null,
+      activity: activityActorFromRequest(req),
+    });
+    if (!result.revoked) {
+      return invitationRefusalResponse(req, res, result.refusal, "revoke");
+    }
+    return res.status(200).json(STATUS_CODE[200]({ revoked: true }));
+  } catch (error) {
+    return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
+  }
+}
+
+/**
+ * Re-issue an invitation's link in any organization, with a fresh expiry.
+ * Always returns the link, so it can be copied whether or not email is set
+ * up: 200 when the email went out, 206 when it did not.
+ */
+export async function resendOrgInvitation(req: Request, res: Response) {
+  const params = invitationParams(req);
+  if (!params) {
+    return res.status(400).json(STATUS_CODE[400]({ message: req.t!("Invalid invitation ID") }));
+  }
+  try {
+    const result = await resendInvitationById({
+      organizationId: params.orgId,
+      id: params.invitationId,
+      inviterRole: null,
+      lang: req.lang,
+      activity: activityActorFromRequest(req),
+    });
+    if (!result.resent) {
+      return invitationRefusalResponse(req, res, result.refusal, "resend");
+    }
+    const body = {
+      link: result.link,
+      expiresAt: result.expiresAt.toISOString(),
+      emailSent: result.emailSent,
+    };
+    return result.emailSent
+      ? res.status(200).json(STATUS_CODE[200](body))
+      : res.status(206).json(STATUS_CODE[206]({ ...body, error: result.error }));
+  } catch (error) {
+    return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
+  }
+}
+
 /**
  * Invite a user to an organization (reuses existing invite flow)
  */
@@ -591,7 +659,7 @@ export async function createUserResetLink(req: Request, res: Response) {
   }
 
   try {
-    const { link, expiresAt, email, name } = await createPasswordResetLink(
+    const { link, expiresAt, email, name, surname } = await createPasswordResetLink(
       userId,
       req.userId!,
       req.t!,
@@ -615,6 +683,12 @@ export async function createUserResetLink(req: Request, res: Response) {
       // No mail provider, or it refused: the link is still valid.
       emailed = false;
     }
+
+    await recordSuperAdminActivity(activityActorFromRequest(req), {
+      action: "user.reset_link",
+      target: { type: "user", id: userId, label: userLabel({ name, surname, email }) },
+      details: { email_sent: emailed },
+    });
 
     return res
       .status(201)

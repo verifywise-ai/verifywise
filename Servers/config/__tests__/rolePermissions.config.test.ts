@@ -126,6 +126,7 @@ describe("keys added for issue #5314 — same built-in roles as the lists they r
     ["framework.audit", ["Admin", "Auditor", "Editor"]],
     ["postMarketMonitoring.edit", ["Admin", "Editor"]],
     ["evals.edit", ["Admin", "Editor"]],
+    ["mrm.signoff", ["Admin", "Editor", "Reviewer"]],
     ["apiKeys.admin", ["Admin"]],
     ["incident.create", ["Admin", "Editor"]],
     ["incident.delete", ["Admin"]],

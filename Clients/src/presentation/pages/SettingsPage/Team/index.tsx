@@ -53,7 +53,7 @@ interface AlertState {
 }
 import Alert from "../../../components/Alert";
 import { pageOfLabel } from "../../../components/Table/pageOfLabel";
-import InviteLinkModal from "./InviteLinkModal";
+import InviteLinkModal from "../../../components/Modals/InviteLinkModal";
 import { palette } from "../../../themes/palette";
 
 interface FallbackLinkState {

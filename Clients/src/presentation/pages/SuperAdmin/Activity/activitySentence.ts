@@ -29,10 +29,13 @@ export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
   "organization.update": "Organization changed",
   "organization.delete": "Organization deleted",
   "user.invite": "User invited",
+  "user.invite_resend": "Invitation resent",
+  "user.invite_revoke": "Invitation revoked",
   "user.create": "User created",
   "user.update": "User changed",
   "user.remove_from_organization": "User removed from organization",
   "user.delete": "User deleted",
+  "user.reset_link": "Reset link created",
   "monitoring.update": "Monitoring settings changed",
   "monitoring.token_generate": "Monitoring token generated",
   "super_admin.grant": "Super admin granted",
@@ -209,6 +212,12 @@ export function activitySentence(entry: SuperAdminActivityEntry, t: Translate = 
       );
       return details.email_sent === false ? `${invited} ${t("(email not sent)")}` : invited;
     }
+    case "user.invite_resend": {
+      const resent = say("Resent {user}'s invitation to {org}", { user: who, org });
+      return details.email_sent === false ? `${resent} ${t("(email not sent)")}` : resent;
+    }
+    case "user.invite_revoke":
+      return say("Revoked {user}'s invitation to {org}", { user: who, org });
     case "user.create":
       return details.existing_account
         ? withRole(
@@ -231,6 +240,10 @@ export function activitySentence(entry: SuperAdminActivityEntry, t: Translate = 
         : say("Removed {user} from {org}", { user: who, org });
     case "user.delete":
       return say("Deleted the account of {user}", { user: who });
+    case "user.reset_link": {
+      const created = say("Created a password reset link for {user}", { user: who });
+      return details.email_sent === false ? `${created} ${t("(email not sent)")}` : created;
+    }
     case "monitoring.update":
       return monitoringSentence(entry, t);
     case "monitoring.token_generate":

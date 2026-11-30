@@ -107,6 +107,15 @@ export const de: Record<string, string> = {
   "Super admin (you)": "Super-Admin (Sie)",
   "The super admin manages the deployment. Each organization has its own admins and members.":
     "Der Super-Admin verwaltet die Bereitstellung. Jede Organisation hat ihre eigenen Administratoren und Mitglieder.",
+  "Admins": "Administratoren",
+  "Delete organization": "Organisation löschen",
+  "Invitation resent": "Einladung erneut gesendet",
+  "No admin yet": "Noch kein Administrator",
+  "Remove from organization": "Aus der Organisation entfernen",
+  "Rename organization": "Organisation umbenennen",
+  "Resend invite": "Einladung erneut senden",
+  "Their invitation link stops working. You can invite them again later.":
+    "Der Einladungslink funktioniert dann nicht mehr. Sie können die Person später erneut einladen.",
   "Actions super admins took across the deployment, from the console, over MCP or with an API token. Newest first.":
     "Aktionen, die Super Admins in der gesamten Bereitstellung ausgeführt haben, über die Konsole, über MCP oder mit einem API-Token. Neueste zuerst.",
   "Activity could not be loaded.": "Die Aktivität konnte nicht geladen werden.",
@@ -176,6 +185,11 @@ export const de: Record<string, string> = {
   "Invited {user} to {org}": "{user} zu {org} eingeladen",
   "Invited {user} to {org} as {role}": "{user} als {role} zu {org} eingeladen",
   "(email not sent)": "(E-Mail nicht gesendet)",
+  "Invitation revoked": "Einladung widerrufen",
+  "Resent {user}'s invitation to {org}": "Einladung von {user} zu {org} erneut gesendet",
+  "Revoked {user}'s invitation to {org}": "Einladung von {user} zu {org} widerrufen",
+  "Created a password reset link for {user}":
+    "Link zum Zurücksetzen des Passworts für {user} erstellt",
   "Added {user} to {org}": "{user} zu {org} hinzugefügt",
   "Added {user} to {org} as {role}": "{user} als {role} zu {org} hinzugefügt",
   "Created user {user} in {org}": "Benutzer {user} in {org} erstellt",
@@ -315,6 +329,15 @@ export const fr: Record<string, string> = {
   "Super admin (you)": "Super administrateur (vous)",
   "The super admin manages the deployment. Each organization has its own admins and members.":
     "Le super administrateur gère le déploiement. Chaque organisation a ses propres administrateurs et membres.",
+  "Admins": "Administrateurs",
+  "Delete organization": "Supprimer l'organisation",
+  "Invitation resent": "Invitation renvoyée",
+  "No admin yet": "Pas encore d'administrateur",
+  "Remove from organization": "Retirer de l'organisation",
+  "Rename organization": "Renommer l'organisation",
+  "Resend invite": "Renvoyer l'invitation",
+  "Their invitation link stops working. You can invite them again later.":
+    "Son lien d'invitation cessera de fonctionner. Vous pourrez l'inviter à nouveau plus tard.",
   "Actions super admins took across the deployment, from the console, over MCP or with an API token. Newest first.":
     "Actions effectuées par les Super Admins sur l'ensemble du déploiement, depuis la console, via MCP ou avec un jeton d'API. Les plus récentes en premier.",
   "Activity could not be loaded.": "Impossible de charger l'activité.",
@@ -382,6 +405,11 @@ export const fr: Record<string, string> = {
   "Invited {user} to {org}": "{user} invité dans {org}",
   "Invited {user} to {org} as {role}": "{user} invité dans {org} en tant que {role}",
   "(email not sent)": "(e-mail non envoyé)",
+  "Invitation revoked": "Invitation révoquée",
+  "Resent {user}'s invitation to {org}": "Invitation de {user} à {org} renvoyée",
+  "Revoked {user}'s invitation to {org}": "Invitation de {user} à {org} révoquée",
+  "Created a password reset link for {user}":
+    "Lien de réinitialisation du mot de passe créé pour {user}",
   "Added {user} to {org}": "{user} ajouté à {org}",
   "Added {user} to {org} as {role}": "{user} ajouté à {org} en tant que {role}",
   "Created user {user} in {org}": "Utilisateur {user} créé dans {org}",
@@ -517,6 +545,15 @@ export const es: Record<string, string> = {
   "Super admin (you)": "Superadministrador (tú)",
   "The super admin manages the deployment. Each organization has its own admins and members.":
     "El superadministrador gestiona el despliegue. Cada organización tiene sus propios administradores y miembros.",
+  "Admins": "Administradores",
+  "Delete organization": "Eliminar organización",
+  "Invitation resent": "Invitación reenviada",
+  "No admin yet": "Aún no hay administrador",
+  "Remove from organization": "Quitar de la organización",
+  "Rename organization": "Cambiar el nombre de la organización",
+  "Resend invite": "Reenviar invitación",
+  "Their invitation link stops working. You can invite them again later.":
+    "Su enlace de invitación dejará de funcionar. Puede volver a invitarle más adelante.",
   "Actions super admins took across the deployment, from the console, over MCP or with an API token. Newest first.":
     "Acciones que los Super Admins realizaron en todo el despliegue, desde la consola, a través de MCP o con un token de API. Las más recientes primero.",
   "Activity could not be loaded.": "No se pudo cargar la actividad.",
@@ -584,6 +621,11 @@ export const es: Record<string, string> = {
   "Invited {user} to {org}": "{user} invitado a {org}",
   "Invited {user} to {org} as {role}": "{user} invitado a {org} como {role}",
   "(email not sent)": "(correo electrónico no enviado)",
+  "Invitation revoked": "Invitación revocada",
+  "Resent {user}'s invitation to {org}": "Invitación de {user} a {org} reenviada",
+  "Revoked {user}'s invitation to {org}": "Invitación de {user} a {org} revocada",
+  "Created a password reset link for {user}":
+    "Enlace de restablecimiento de contraseña creado para {user}",
   "Added {user} to {org}": "{user} añadido a {org}",
   "Added {user} to {org} as {role}": "{user} añadido a {org} como {role}",
   "Created user {user} in {org}": "Usuario {user} creado en {org}",

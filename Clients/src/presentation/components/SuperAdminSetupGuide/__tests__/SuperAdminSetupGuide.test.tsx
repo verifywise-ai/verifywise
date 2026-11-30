@@ -20,6 +20,8 @@ const org = (id: number, user_count: number): Organization => ({
   created_at: "2026-11-01T00:00:00Z",
   onboarding_status: "completed",
   user_count,
+  admins: [],
+  pending_invitation_count: 0,
 });
 
 const renderGuide = (organizations: Organization[], onCreateOrganization = vi.fn()) =>

@@ -5,6 +5,13 @@ import TieringTab from "./TieringTab";
 import { MrmTier } from "../../../../domain/enums/mrm.enum";
 import { IMrmFleetRow } from "../../../../domain/interfaces/i.mrm";
 
+// Built-in Admin: holds model.edit and mrm.signoff. Tests narrow the set.
+let mockGranted = new Set<string>(["model.edit", "mrm.signoff"]);
+vi.mock("../../../../application/hooks/useCan", () => {
+  const useCan = (key: string) => mockGranted.has(key);
+  return { useCan, useCanCheck: () => useCan, usePermissionsSettled: () => true };
+});
+
 const mockUseFleetTiering = vi.fn();
 const mockMutateAsync = vi.fn();
 const mockUseAssignModelTier = vi.fn();
@@ -46,6 +53,7 @@ describe("TieringTab", () => {
   const onSuccess = vi.fn();
 
   beforeEach(() => {
+    mockGranted = new Set(["model.edit", "mrm.signoff"]);
     vi.clearAllMocks();
     mockUseAssignModelTier.mockReturnValue({ mutateAsync: mockMutateAsync, isPending: false });
   });
@@ -70,6 +78,14 @@ describe("TieringTab", () => {
     expect(screen.getByText("Tier 1")).toBeInTheDocument();
     expect(screen.getByText("Anthropic · Claude")).toBeInTheDocument();
     expect(screen.getByText("Untiered")).toBeInTheDocument();
+  });
+
+  it("hides Assign tier without model.edit", () => {
+    mockGranted = new Set();
+    mockUseFleetTiering.mockReturnValue({ data: fleet, isLoading: false });
+    renderWithProviders(<TieringTab onError={onError} onSuccess={onSuccess} />);
+    expect(screen.getByText("OpenAI · GPT-4 (v1.0)")).toBeInTheDocument();
+    expect(screen.queryByTestId("mrm-assign-tier-btn")).not.toBeInTheDocument();
   });
 
   it("filters models by the search term", async () => {

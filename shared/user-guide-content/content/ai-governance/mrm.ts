@@ -71,6 +71,10 @@ export const mrmContent: ArticleContent = {
       ],
     },
     {
+      type: 'paragraph',
+      text: 'Every role can view MRM. Admins and Editors can change it: assign tiers, start and edit validations, raise and update findings, set thresholds, assign model roles and change alert settings. Admins, Editors and Reviewers can sign off a validation. For custom roles, an Admin grants "Create, update and delete models and model risks" to change MRM records and "Sign off model validations" to sign off.',
+    },
+    {
       type: 'heading',
       id: 'tiering',
       level: 2,

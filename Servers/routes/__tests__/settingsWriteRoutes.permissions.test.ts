@@ -14,6 +14,11 @@ jest.mock("../../middleware/accessControl.middleware", () => ({
     mw.permissionKey = permission;
     return mw;
   }),
+  authorizeAny: jest.fn((...permissions: string[]) => {
+    const mw: any = (_req: any, _res: any, next: any) => next();
+    mw.permissionKey = permissions.join(" | ");
+    return mw;
+  }),
 }));
 
 import automationRouter from "../automation.route";

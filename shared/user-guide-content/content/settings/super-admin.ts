@@ -63,7 +63,14 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Organizations page lists all organizations in the system. For each one, you can see the name, number of users and creation date. Click "View users" to see everyone in that organization. Click **Create Organization** to add one, optionally with its first user, or **Delete** to remove an organization.',
+      text: 'The Organizations page lists all organizations in the system. For each one, you can see its name, its admins (the people to contact about it), its number of users with any pending invitations, and its creation date. "No admin yet" means nobody runs the organization. Search finds an organization by its name or by an admin\'s name or email. Click "View users" to see everyone in that organization, and **Create Organization** to add one, optionally with its first user.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Rename', text: 'Open the row\'s gear menu and choose **Rename**. Its members see the new name right away. The organization\'s own admins set its logo in Settings.' },
+        { bold: 'Delete', text: 'Open the row\'s gear menu and choose **Delete**, then type the organization\'s name to confirm. This deletes every record in the organization; members with no other organization lose their account. It can\'t be undone.' },
+      ],
     },
     {
       type: 'callout',
@@ -86,9 +93,10 @@ export const superAdminContent: ArticleContent = {
       items: [
         { bold: 'Search and filter', text: 'Find users by name, email, organization or role, or filter the list by organization and role.' },
         { bold: 'Invite', text: 'Click "Invite user" to add someone to a specific organization with a role.' },
-        { bold: 'Edit', text: 'Click a user row to change their name, email or role in that organization. Name and email apply in every organization the user belongs to.' },
-        { bold: 'Reset password', text: 'Create a password reset link for the user. See "Resetting someone\'s password" below.' },
-        { bold: 'Remove', text: 'Remove the user from that row\'s organization. You can\'t remove an organization\'s last Admin.' },
+        { bold: 'Edit', text: 'Click a user row, or choose **Edit** in its gear menu, to change their name, email or role in that organization. Name and email apply in every organization the user belongs to. You can also edit a user from an organization\'s own users page.' },
+        { bold: 'Reset password', text: 'Choose **Reset password** in the gear menu to create a password reset link for the user. See "Resetting someone\'s password" below.' },
+        { bold: 'Remove from organization', text: 'Remove the user from that row\'s organization. If it is their only organization, their account is deleted too. You can\'t remove an organization\'s last Admin.' },
+        { bold: 'Delete account', text: 'Delete the account itself: the person leaves every organization they belong to and can no longer sign in. You can\'t delete a super admin, or an organization\'s last Admin.' },
       ],
     },
     {
@@ -108,6 +116,20 @@ export const superAdminContent: ArticleContent = {
       ],
     },
     {
+      type: 'paragraph',
+      text: 'If email isn\'t set up on this deployment, the invitation is still saved and VerifyWise shows its link instead. Copy it and send it to the person yourself.',
+    },
+    {
+      type: 'heading',
+      id: 'pending-invitations',
+      level: 3,
+      text: 'Pending invitations',
+    },
+    {
+      type: 'paragraph',
+      text: 'An organization\'s users page lists its pending invitations with their expiry dates; expired ones are marked. From an invitation\'s gear menu, **Resend invite** issues a new link with a fresh expiry and emails it (the old link stops working), and always shows the new link so you can copy it. **Revoke** cancels the invitation so its link stops working.',
+    },
+    {
       type: 'heading',
       id: 'reset-password',
       level: 3,
@@ -115,7 +137,7 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When a user is locked out, click **Reset password** on their row, on the Users page or on an organization\'s users page, then **Generate link**. You get a link that works once and expires after 7 days. A new link replaces any earlier one: generating another link, or the user requesting one with **Forgot password**, stops the previous link from working, and so does the user setting a new password. Click **Copy link** to copy it. If email is set up on your deployment, the link is also emailed to the user. If it isn\'t, send the link to them yourself, through a channel you trust. The user opens the link and chooses a new password, which signs them out everywhere.',
+      text: 'When a user is locked out, choose **Reset password** in the gear menu of their row, on the Users page or on an organization\'s users page, then **Generate link**. You get a link that works once and expires after 7 days. A new link replaces any earlier one: generating another link, or the user requesting one with **Forgot password**, stops the previous link from working, and so does the user setting a new password. Click **Copy link** to copy it. If email is set up on your deployment, the link is also emailed to the user. If it isn\'t, send the link to them yourself, through a channel you trust. The user opens the link and chooses a new password, which signs them out everywhere.',
     },
     {
       type: 'callout',
@@ -131,7 +153,7 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The **Activity** page (/super-admin/activity) lists what super admins have done across the installation, newest first: organizations created, renamed and deleted; users invited, created, changed, removed and deleted; monitoring changes and monitoring tokens; and super admins elected or revoked. Each entry shows when it happened, who did it, a sentence describing the change (for example, "Changed Jane Doe\'s role in Acme from Editor to Admin") and the organization it touched.',
+      text: 'The **Activity** page (/super-admin/activity) lists what super admins have done across the installation, newest first: organizations created, renamed and deleted; users invited, created, changed, removed and deleted; invitations resent and revoked; password reset links created; monitoring changes and monitoring tokens; and super admins elected or revoked. Each entry shows when it happened, who did it, a sentence describing the change (for example, "Changed Jane Doe\'s role in Acme from Editor to Admin") and the organization it touched.',
     },
     {
       type: 'paragraph',

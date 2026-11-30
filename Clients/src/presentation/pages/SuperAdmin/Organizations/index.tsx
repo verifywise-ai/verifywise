@@ -19,6 +19,8 @@ import {
   createOrganization,
   createOrgWithUser,
   deleteOrganization,
+  updateOrganization,
+  unsentInviteLink,
   Organization,
 } from "../../../../application/repository/superAdmin.repository";
 import { useNavigate } from "react-router";
@@ -37,6 +39,9 @@ import { EmailAvailabilityStatus } from "../../../../application/hooks/useEmailA
 import singleTheme from "../../../themes/v1SingleTheme";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { palette, radiusPx } from "../../../themes/palette";
+import RowActionsMenu from "../../../components/SuperAdmin/RowActionsMenu";
+import InviteLinkModal from "../../../components/Modals/InviteLinkModal";
+import { showAlert } from "../../../../infrastructure/api/customAxios";
 
 const EMPTY_USER_FORM: UserFormValues = {
   email: "",
@@ -58,7 +63,16 @@ const CreateOrgModal = ({
 }: {
   isOpen: boolean;
   onClose: () => void;
-  onCreated: () => void;
+  /**
+   * inviteEmailFailed: the first user's invitation was saved but its email was
+   * not sent; inviteLink is the link to hand on, when the server could make one.
+   */
+  onCreated: (result: {
+    name: string;
+    invitedEmail?: string;
+    inviteEmailFailed?: boolean;
+    inviteLink?: string;
+  }) => void;
 }) => {
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -98,9 +112,10 @@ const CreateOrgModal = ({
     setCreating(true);
     setError("");
     try {
+      const orgName = name.trim();
       if (addUser) {
-        await createOrgWithUser({
-          orgName: name.trim(),
+        const response = await createOrgWithUser({
+          orgName,
           mode: userMode,
           user: {
             email: userForm.email.trim(),
@@ -112,14 +127,23 @@ const CreateOrgModal = ({
               : {}),
           },
         });
-      } else {
-        await createOrganization({ name: name.trim() });
+        const invitedEmail = userMode === "invite" ? userForm.email.trim() : undefined;
+        reset();
+        onClose();
+        onCreated({
+          name: orgName,
+          invitedEmail,
+          inviteEmailFailed: !!invitedEmail && response.status === 206,
+          inviteLink: unsentInviteLink(response),
+        });
+        return;
       }
+      await createOrganization({ name: orgName });
       reset();
       onClose();
-      onCreated();
-    } catch (err: any) {
-      setError(err?.message || "Failed to create organization");
+      onCreated({ name: orgName });
+    } catch (err: unknown) {
+      setError((err as { message?: string } | null)?.message || "Failed to create organization");
     } finally {
       setCreating(false);
     }
@@ -177,7 +201,14 @@ const CreateOrgModal = ({
   );
 };
 
-/** Isolated delete modal */
+/** The name to type before deleting: the organization's own, trimmed. */
+const confirmationMatches = (typed: string, organizationName: string | undefined) =>
+  !!organizationName && typed.trim() === organizationName.trim();
+
+/**
+ * Deleting an organization removes everything in it and can't be undone, so the
+ * super admin types its name first.
+ */
 const DeleteOrgModal = ({
   target,
   onClose,
@@ -188,18 +219,104 @@ const DeleteOrgModal = ({
   onDeleted: () => void;
 }) => {
   const [deleting, setDeleting] = useState(false);
+  // Remounted per organization (key below), so this starts empty each time.
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState("");
+
+  const canDelete = confirmationMatches(typed, target?.name);
 
   const handleSubmit = async () => {
-    if (!target) return;
+    if (!target || !canDelete) return;
     setDeleting(true);
+    setError("");
     try {
       await deleteOrganization(target.id);
+      showAlert({ variant: "success", body: `${target.name} was deleted.`, isToast: true });
       onClose();
       onDeleted();
-    } catch (error) {
-      console.error("Failed to delete organization:", error);
+    } catch (err: unknown) {
+      setError(
+        (err as { message?: string } | null)?.message || "Failed to delete the organization",
+      );
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const userCount = Number(target?.user_count ?? 0);
+
+  return (
+    <StandardModal
+      isOpen={!!target}
+      onClose={onClose}
+      title="Delete organization"
+      description={`Delete "${target?.name ?? ""}" and everything in it?`}
+      submitButtonText="Delete organization"
+      onSubmit={handleSubmit}
+      isSubmitting={deleting}
+      isSubmitDisabled={!canDelete}
+      submitButtonColor="error"
+      maxWidth="480px"
+    >
+      <Stack spacing={2}>
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          {userCount === 1 ? "Its 1 member loses" : `Its ${userCount} members lose`} access, and
+          people with no other organization lose their account. Its use cases, risks, policies,
+          files and every other record are deleted. This can't be undone.
+        </Typography>
+        <Field
+          id="delete-organization-confirm"
+          label={`Type "${target?.name ?? ""}" to confirm`}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          autoComplete="off"
+          sx={{ width: "100%" }}
+        />
+        {error && (
+          <Typography sx={{ fontSize: 13, color: palette.status.error.text }}>{error}</Typography>
+        )}
+      </Stack>
+    </StandardModal>
+  );
+};
+
+/** Renames an organization. Its logo is set by its own admins in Settings → Organization. */
+const RenameOrgModal = ({
+  target,
+  onClose,
+  onRenamed,
+}: {
+  target: Organization | null;
+  onClose: () => void;
+  onRenamed: () => void;
+}) => {
+  // Remounted per organization (key below), so this starts from its name.
+  const [name, setName] = useState(target?.name ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const trimmed = name.trim();
+  const canSave = !!target && trimmed.length > 0 && trimmed !== target.name;
+
+  const handleSubmit = async () => {
+    if (!target || !canSave) return;
+    setSaving(true);
+    setError("");
+    try {
+      await updateOrganization(target.id, { name: trimmed });
+      showAlert({
+        variant: "success",
+        body: `${target.name} is now called ${trimmed}.`,
+        isToast: true,
+      });
+      onClose();
+      onRenamed();
+    } catch (err: unknown) {
+      setError(
+        (err as { message?: string } | null)?.message || "Failed to rename the organization",
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -207,18 +324,31 @@ const DeleteOrgModal = ({
     <StandardModal
       isOpen={!!target}
       onClose={onClose}
-      title="Delete Organization"
-      description={`Are you sure you want to delete "${target?.name}"?`}
-      submitButtonText="Delete"
+      title="Rename organization"
+      description={`Give "${target?.name ?? ""}" a new name`}
+      submitButtonText="Save"
       onSubmit={handleSubmit}
-      isSubmitting={deleting}
-      submitButtonColor="error"
+      isSubmitting={saving}
+      isSubmitDisabled={!canSave}
       maxWidth="480px"
     >
-      <Typography variant="body2" sx={{ color: "text.secondary" }}>
-        This will permanently delete the organization and all its users, projects, and data. This
-        action cannot be undone.
-      </Typography>
+      <Stack spacing={2}>
+        <Field
+          id="rename-organization"
+          label="Organization name"
+          isRequired
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          sx={{ width: "100%" }}
+        />
+        <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
+          Its members see the new name right away. The organization's admins set its logo in
+          Settings.
+        </Typography>
+        {error && (
+          <Typography sx={{ fontSize: 13, color: palette.status.error.text }}>{error}</Typography>
+        )}
+      </Stack>
     </StandardModal>
   );
 };
@@ -234,6 +364,8 @@ const Organizations = () => {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Organization | null>(null);
+  const [renameTarget, setRenameTarget] = useState<Organization | null>(null);
+  const [unsentInvite, setUnsentInvite] = useState<{ email: string; link: string } | null>(null);
 
   const fetchOrganizations = useCallback(async () => {
     try {
@@ -264,7 +396,13 @@ const Organizations = () => {
     let list = organizations;
     if (searchTerm.trim()) {
       const term = searchTerm.toLowerCase();
-      list = list.filter((org) => org.name.toLowerCase().includes(term));
+      list = list.filter(
+        (org) =>
+          org.name.toLowerCase().includes(term) ||
+          (org.admins ?? []).some((a) =>
+            `${a.name} ${a.surname} ${a.email}`.toLowerCase().includes(term),
+          ),
+      );
     }
 
     return [...list].sort((a, b) => {
@@ -348,9 +486,17 @@ const Organizations = () => {
               <TableRow sx={tableStyles.header.row}>
                 {[
                   { field: "name" as const, label: "Organization" },
+                  { field: "admins" as const, label: "Admins" },
                   { field: "user_count" as const, label: "Users" },
                   { field: "created_at" as const, label: "Created" },
                 ].map(({ field, label }) => {
+                  if (field === "admins") {
+                    return (
+                      <TableCell key={field} sx={tableStyles.header.cell}>
+                        {label}
+                      </TableCell>
+                    );
+                  }
                   const isActive = sortField === field;
                   const SortIcon = isActive && sortDirection === "desc" ? ArrowDown : ArrowUp;
                   return (
@@ -378,14 +524,49 @@ const Organizations = () => {
             </TableHead>
             <TableBody>
               {filteredOrganizations.map((org) => (
-                <TableRow key={org.id} sx={tableStyles.body.row}>
+                <TableRow
+                  key={org.id}
+                  sx={{ ...tableStyles.body.row, cursor: "pointer" }}
+                  onClick={() => navigate(`/super-admin/organizations/${org.id}/users`)}
+                >
                   <TableCell sx={tableStyles.body.cell}>
                     <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
                       {org.name} (org:{org.id})
                     </Typography>
                   </TableCell>
                   <TableCell sx={tableStyles.body.cell}>
-                    <Typography sx={{ fontSize: 13 }}>{org.user_count ?? 0}</Typography>
+                    {(org.admins ?? []).length === 0 ? (
+                      <Typography sx={{ fontSize: 13, color: palette.status.error.text }}>
+                        No admin yet
+                      </Typography>
+                    ) : (
+                      <Stack>
+                        {(org.admins ?? []).map((admin) => (
+                          <Typography key={admin.id} sx={{ fontSize: 13 }} title={admin.email}>
+                            {`${admin.name} ${admin.surname ?? ""}`.trim()}
+                            <Typography
+                              component="span"
+                              sx={{ fontSize: 12, color: "text.secondary", ml: 1 }}
+                            >
+                              {admin.email}
+                            </Typography>
+                          </Typography>
+                        ))}
+                      </Stack>
+                    )}
+                  </TableCell>
+                  <TableCell sx={tableStyles.body.cell}>
+                    <Typography sx={{ fontSize: 13 }}>
+                      {org.user_count ?? 0}
+                      {Number(org.pending_invitation_count ?? 0) > 0 && (
+                        <Typography
+                          component="span"
+                          sx={{ fontSize: 12, color: "text.secondary", ml: 1 }}
+                        >
+                          {`+${org.pending_invitation_count} invited`}
+                        </Typography>
+                      )}
+                    </Typography>
                   </TableCell>
                   <TableCell sx={tableStyles.body.cell}>{formatDate(org.created_at)}</TableCell>
                   <TableCell sx={{ ...tableStyles.body.cell, textAlign: "right" }}>
@@ -393,28 +574,21 @@ const Organizations = () => {
                       <Button
                         size="small"
                         variant="outlined"
-                        onClick={() => navigate(`/super-admin/organizations/${org.id}/users`)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/super-admin/organizations/${org.id}/users`);
+                        }}
                         sx={tableStyles.body.button}
                       >
                         View users
                       </Button>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        onClick={() => setDeleteTarget(org)}
-                        sx={{
-                          ...tableStyles.body.button,
-                          "color": palette.riskMark.critical,
-                          "borderColor": palette.status.error.border,
-                          "&:hover": {
-                            backgroundColor: palette.riskMark.critical,
-                            color: palette.background.main,
-                            border: `1px solid ${palette.riskMark.critical}`,
-                          },
-                        }}
-                      >
-                        Delete
-                      </Button>
+                      <RowActionsMenu
+                        label={`Actions for ${org.name}`}
+                        actions={[
+                          { label: "Rename", onClick: () => setRenameTarget(org) },
+                          { label: "Delete", onClick: () => setDeleteTarget(org), danger: true },
+                        ]}
+                      />
                     </Stack>
                   </TableCell>
                 </TableRow>
@@ -427,9 +601,41 @@ const Organizations = () => {
       <CreateOrgModal
         isOpen={createOpen}
         onClose={() => setCreateOpen(false)}
-        onCreated={fetchOrganizations}
+        onCreated={({ name, invitedEmail, inviteEmailFailed, inviteLink }) => {
+          if (invitedEmail && inviteLink) {
+            setUnsentInvite({ email: invitedEmail, link: inviteLink });
+          } else if (inviteEmailFailed) {
+            showAlert({
+              variant: "warning",
+              body: `${name} was created, but the invitation email to ${invitedEmail} could not be sent. Open its users and use Resend invite to get a link.`,
+              isToast: true,
+            });
+          } else {
+            showAlert({
+              variant: "success",
+              body: invitedEmail
+                ? `${name} was created and ${invitedEmail} was invited.`
+                : `${name} was created.`,
+              isToast: true,
+            });
+          }
+          fetchOrganizations();
+        }}
+      />
+      <RenameOrgModal
+        key={`rename-${renameTarget?.id ?? "none"}`}
+        target={renameTarget}
+        onClose={() => setRenameTarget(null)}
+        onRenamed={fetchOrganizations}
+      />
+      <InviteLinkModal
+        isOpen={!!unsentInvite}
+        onClose={() => setUnsentInvite(null)}
+        link={unsentInvite?.link ?? ""}
+        message={`The organization was created and ${unsentInvite?.email ?? ""} was invited, but email isn't set up on this deployment. Send them this link yourself. It works until the invitation expires.`}
       />
       <DeleteOrgModal
+        key={`delete-${deleteTarget?.id ?? "none"}`}
         target={deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onDeleted={fetchOrganizations}
