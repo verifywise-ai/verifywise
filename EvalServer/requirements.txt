@@ -70,7 +70,7 @@ pydantic-settings==2.11.0
 pydantic_core==2.50.0
 Pygments==2.20.0
 pyparsing==3.3.3
-python-dateutil==2.9.0.post0
+python-dateutil==4.0.0
 python-dotenv==1.2.4
 python-multipart==0.0.32
 pytz==2026.5
