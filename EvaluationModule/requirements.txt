@@ -20,7 +20,7 @@ sentence-transformers>=6.3.0
 # supports click>=8.4.0. This still blocks datasets 5.1+ and transformers 5.19+
 # (they need huggingface-hub>=1.31.0), so dependabot PRs #5394 and #5397 are held
 # until deepeval ships a click>=8.4.2-compatible release.
-huggingface-hub>=1.16.1,<1.16.3
+huggingface-hub>=2.5.0,<2.5.1
 
 # Data handling
 datasets>=5.0.1
