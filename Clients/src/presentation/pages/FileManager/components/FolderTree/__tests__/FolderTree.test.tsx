@@ -5,7 +5,14 @@ import { FolderTree } from "../index";
 import type { IFolderTreeNode } from "../../../../../../domain/interfaces/i.virtualFolder";
 
 const node = (id: number, name: string, fileCount: number, children: IFolderTreeNode[] = []) =>
-  ({ id, name, file_count: fileCount, created_by: 1, children, path: [name] }) as IFolderTreeNode;
+  ({
+    id,
+    name,
+    file_count: fileCount,
+    created_by: 1,
+    children,
+    path: [name],
+  }) as IFolderTreeNode;
 
 const folders = [node(1, "Security", 7, [node(2, "Access", 3)]), node(3, "HR", 5)];
 

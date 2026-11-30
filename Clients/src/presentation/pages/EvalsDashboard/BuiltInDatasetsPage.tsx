@@ -354,9 +354,12 @@ export default function BuiltInDatasetsPage(_props: BuiltInEmbedProps) {
           />
           <Stack
             direction="row"
-            alignItems="center"
-            justifyContent="space-between"
-            sx={{ mb: "4px", mt: "-4px" }}
+            sx={{
+              alignItems: "center",
+              justifyContent: "space-between",
+              mb: "4px",
+              mt: "-4px",
+            }}
           />
         </>
       )}
@@ -460,7 +463,14 @@ export default function BuiltInDatasetsPage(_props: BuiltInEmbedProps) {
 
       {/* Title with back button when embedded */}
       {embed ? (
-        <Stack direction="row" alignItems="center" spacing="2px" sx={{ mb: "4px" }}>
+        <Stack
+          direction="row"
+          spacing="2px"
+          sx={{
+            alignItems: "center",
+            mb: "4px",
+          }}
+        >
           <IconButton
             size="small"
             onClick={() => (_props.onBack ? _props.onBack() : window.history.back())}
@@ -486,9 +496,11 @@ export default function BuiltInDatasetsPage(_props: BuiltInEmbedProps) {
           <Box sx={{ mb: "6px" }}>
             <Stack
               direction="row"
-              alignItems="center"
-              justifyContent="space-between"
-              sx={{ mb: "2px" }}
+              sx={{
+                alignItems: "center",
+                justifyContent: "space-between",
+                mb: "2px",
+              }}
             >
               <Typography variant="h6" sx={{ fontWeight: 600, fontSize: "16px" }}>
                 Datasets
@@ -501,7 +513,13 @@ export default function BuiltInDatasetsPage(_props: BuiltInEmbedProps) {
                 text={uploading ? "Uploading..." : "Upload JSON"}
               />
             </Stack>
-            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "13px" }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                fontSize: "13px",
+              }}
+            >
               Use pre-built datasets for chatbot, RAG, and agent evaluations, or upload your own
               custom datasets in JSON format.
             </Typography>
@@ -516,7 +534,13 @@ export default function BuiltInDatasetsPage(_props: BuiltInEmbedProps) {
             <Typography variant="h6" sx={{ fontWeight: 600, fontSize: "16px", mb: "2px" }}>
               Standard benchmarks
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "13px" }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                fontSize: "13px",
+              }}
+            >
               Industry-standard benchmarks powered by DeepEval for comprehensive LLM evaluation.
             </Typography>
           </Box>
@@ -545,7 +569,13 @@ export default function BuiltInDatasetsPage(_props: BuiltInEmbedProps) {
                 }}
                 onClick={() => navigate(`/evals/${projectId}?benchmark=${benchmark.id}`)}
               >
-                <Stack direction="row" alignItems="flex-start" justifyContent="space-between">
+                <Stack
+                  direction="row"
+                  sx={{
+                    alignItems: "flex-start",
+                    justifyContent: "space-between",
+                  }}
+                >
                   <Box>
                     <Typography
                       sx={{ fontWeight: 700, fontSize: "16px", color: palette.text.primary }}
@@ -705,7 +735,13 @@ export default function BuiltInDatasetsPage(_props: BuiltInEmbedProps) {
             <Box sx={{ flex: 1 }}>
               {loadingPreview ? (
                 <Paper variant="outlined" sx={{ p: "4px", height: "70vh", overflow: "auto" }}>
-                  <Stack alignItems="center" justifyContent="center" sx={{ height: "100%" }}>
+                  <Stack
+                    sx={{
+                      alignItems: "center",
+                      justifyContent: "center",
+                      height: "100%",
+                    }}
+                  >
                     <CircularProgress size={24} />
                   </Stack>
                 </Paper>
@@ -714,9 +750,11 @@ export default function BuiltInDatasetsPage(_props: BuiltInEmbedProps) {
                   <Box ref={viewerTopRef} />
                   <Stack
                     direction="row"
-                    alignItems="center"
-                    justifyContent="space-between"
-                    sx={{ mb: "2px" }}
+                    sx={{
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      mb: "2px",
+                    }}
                   >
                     <Typography sx={{ fontWeight: 700, fontSize: "13px" }}>
                       {selected.name}
@@ -745,9 +783,11 @@ export default function BuiltInDatasetsPage(_props: BuiltInEmbedProps) {
                           <Paper key={stp.id} variant="outlined" sx={{ p: "2.5px" }}>
                             <Stack
                               direction="row"
-                              alignItems="center"
-                              justifyContent="space-between"
-                              sx={{ mb: "1px" }}
+                              sx={{
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                mb: "1px",
+                              }}
                             >
                               <Typography
                                 sx={{ fontWeight: 700, fontSize: "12px" }}
@@ -812,9 +852,11 @@ export default function BuiltInDatasetsPage(_props: BuiltInEmbedProps) {
                           <Paper key={conv.id || idx} variant="outlined" sx={{ p: "2.5px" }}>
                             <Stack
                               direction="row"
-                              alignItems="center"
-                              justifyContent="space-between"
-                              sx={{ mb: "1px" }}
+                              sx={{
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                mb: "1px",
+                              }}
                             >
                               <Typography
                                 sx={{ fontWeight: 700, fontSize: "12px" }}

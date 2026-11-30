@@ -19,7 +19,12 @@ const v2 = (finalScore: number | null, rulesOnly = false) => ({
   scoredAt: "y",
 });
 const submission = (overrides: Partial<IntakeSubmission>) =>
-  ({ id: 1, riskTier: null, riskAssessment: null, ...overrides }) as IntakeSubmission;
+  ({
+    id: 1,
+    riskTier: null,
+    riskAssessment: null,
+    ...overrides,
+  }) as IntakeSubmission;
 
 describe("RiskTierChip", () => {
   it("shows the v2 score next to its band", () => {

@@ -546,7 +546,12 @@ const FrameworkDashboard = ({ organizationalProject, filteredFrameworks }: Dashb
           border: `1px solid ${borderPalette.dark}`,
         }}
       >
-        <Typography variant="body1" color="text.secondary">
+        <Typography
+          variant="body1"
+          sx={{
+            color: "text.secondary",
+          }}
+        >
           No frameworks enabled for this organization.
         </Typography>
       </Box>

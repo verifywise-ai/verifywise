@@ -139,7 +139,13 @@ export default function ProviderModelFields({
                 border: `1px solid ${palette.status.success.border}`,
               }}
             >
-              <Stack direction="row" alignItems="center" spacing="6px">
+              <Stack
+                direction="row"
+                spacing="6px"
+                sx={{
+                  alignItems: "center",
+                }}
+              >
                 <Check size={14} color={palette.status.success.text} />
                 <Typography sx={{ fontSize: "12px", color: palette.status.success.text }}>
                   Uses your saved API key

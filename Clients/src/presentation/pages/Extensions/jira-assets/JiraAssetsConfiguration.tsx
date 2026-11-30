@@ -73,7 +73,14 @@ function MessageBody({ message }: { message: PanelMessage }) {
 /** "Importing objects 101–200 / 250" while a batched run is going. */
 function BatchProgressLine({ label, progress }: { label: string; progress: BatchProgress }) {
   return (
-    <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: "2px" }}>
+    <Typography
+      variant="caption"
+      sx={{
+        color: "text.secondary",
+        display: "block",
+        mt: "2px",
+      }}
+    >
       <span>{label}</span>{" "}
       <span>
         {progress.from}–{progress.to} / {progress.total}
@@ -701,12 +708,26 @@ export const JiraAssetsConfiguration: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="body2" color="text.secondary" fontSize={13} sx={{ mb: "6px" }}>
+      <Typography
+        variant="body2"
+        sx={{
+          color: "text.secondary",
+          fontSize: 13,
+          mb: "6px",
+        }}
+      >
         Connect to your Jira Service Management Assets to import AI systems as use cases.
       </Typography>
 
       {/* Step 1: Connection settings */}
-      <Typography variant="subtitle2" fontWeight={600} sx={{ mb: "4px", color: "text.secondary" }}>
+      <Typography
+        variant="subtitle2"
+        sx={{
+          fontWeight: 600,
+          mb: "4px",
+          color: "text.secondary",
+        }}
+      >
         Step 1: Connection settings
       </Typography>
 
@@ -723,7 +744,14 @@ export const JiraAssetsConfiguration: React.FC = () => {
               { _id: "datacenter", name: "Jira Data Center / Server (self-hosted)" },
             ]}
           />
-          <Typography variant="caption" color="text.secondary" sx={{ mt: "1px", display: "block" }}>
+          <Typography
+            variant="caption"
+            sx={{
+              color: "text.secondary",
+              mt: "1px",
+              display: "block",
+            }}
+          >
             Select Cloud for *.atlassian.net, or Data Center for self-hosted Jira
           </Typography>
         </Box>
@@ -760,7 +788,14 @@ export const JiraAssetsConfiguration: React.FC = () => {
             value={localConfig.workspace_id || ""}
             onChange={(e) => handleChange("workspace_id", e.target.value)}
           />
-          <Typography variant="caption" color="text.secondary" sx={{ mt: "1px", display: "block" }}>
+          <Typography
+            variant="caption"
+            sx={{
+              color: "text.secondary",
+              mt: "1px",
+              display: "block",
+            }}
+          >
             {localConfig.deployment_type === "datacenter"
               ? "For Data Center: Use object schema ID from Insight settings"
               : "Found in Assets settings or the URL when viewing Assets"}
@@ -799,7 +834,14 @@ export const JiraAssetsConfiguration: React.FC = () => {
             value={localConfig.api_token || ""}
             onChange={(e) => handleChange("api_token", e.target.value)}
           />
-          <Typography variant="caption" color="text.secondary" sx={{ mt: "1px", display: "block" }}>
+          <Typography
+            variant="caption"
+            sx={{
+              color: "text.secondary",
+              mt: "1px",
+              display: "block",
+            }}
+          >
             {localConfig.has_api_token && !localConfig.api_token
               ? "API token is saved. Leave empty to keep current token, or enter a new value to update."
               : localConfig.deployment_type === "datacenter"
@@ -873,7 +915,14 @@ export const JiraAssetsConfiguration: React.FC = () => {
       <Divider sx={{ my: "6px" }} />
 
       {/* Step 2: Schema & Object Type Selection */}
-      <Typography variant="subtitle2" fontWeight={600} sx={{ mb: "4px", color: "text.secondary" }}>
+      <Typography
+        variant="subtitle2"
+        sx={{
+          fontWeight: 600,
+          mb: "4px",
+          color: "text.secondary",
+        }}
+      >
         Step 2: Select schema & object type
       </Typography>
 
@@ -915,7 +964,14 @@ export const JiraAssetsConfiguration: React.FC = () => {
       <Divider sx={{ my: "6px" }} />
 
       {/* Step 3: Sync Settings */}
-      <Typography variant="subtitle2" fontWeight={600} sx={{ mb: "4px", color: "text.secondary" }}>
+      <Typography
+        variant="subtitle2"
+        sx={{
+          fontWeight: 600,
+          mb: "4px",
+          color: "text.secondary",
+        }}
+      >
         Step 3: Sync settings
       </Typography>
 
@@ -951,10 +1007,22 @@ export const JiraAssetsConfiguration: React.FC = () => {
           {/* Import & sync */}
           <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <Box>
-              <Typography variant="subtitle2" fontWeight={600} sx={{ color: "text.secondary" }}>
+              <Typography
+                variant="subtitle2"
+                sx={{
+                  fontWeight: 600,
+                  color: "text.secondary",
+                }}
+              >
                 Import & sync
               </Typography>
-              <Typography variant="body2" fontSize={12} color="text.secondary">
+              <Typography
+                variant="body2"
+                sx={{
+                  fontSize: 12,
+                  color: "text.secondary",
+                }}
+              >
                 {fill(
                   t(
                     pluralKey(
@@ -1033,7 +1101,12 @@ export const JiraAssetsConfiguration: React.FC = () => {
                     />
                   }
                   label={
-                    <Typography variant="body2" fontSize={13}>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        fontSize: 13,
+                      }}
+                    >
                       {fill(t("Select all ({count} available)"), { count: jiraObjects.length })}
                     </Typography>
                   }
@@ -1107,7 +1180,12 @@ export const JiraAssetsConfiguration: React.FC = () => {
                 gap: "8px",
               }}
             >
-              <Typography variant="caption" color="text.secondary">
+              <Typography
+                variant="caption"
+                sx={{
+                  color: "text.secondary",
+                }}
+              >
                 More objects exist in Jira than are shown here.
               </Typography>
               <CustomizableButton
@@ -1132,7 +1210,13 @@ export const JiraAssetsConfiguration: React.FC = () => {
                   mb: "2px",
                 }}
               >
-                <Typography variant="subtitle2" fontWeight={600} sx={{ color: "text.secondary" }}>
+                <Typography
+                  variant="subtitle2"
+                  sx={{
+                    fontWeight: 600,
+                    color: "text.secondary",
+                  }}
+                >
                   <span>Missing in Jira</span> <span>({missingUseCases.length})</span>
                 </Typography>
                 <CustomizableButton
@@ -1160,9 +1244,12 @@ export const JiraAssetsConfiguration: React.FC = () => {
               </Box>
               <Typography
                 variant="body2"
-                fontSize={12}
-                color="text.secondary"
-                sx={{ mb: "3px", display: "block" }}
+                sx={{
+                  fontSize: 12,
+                  color: "text.secondary",
+                  mb: "3px",
+                  display: "block",
+                }}
               >
                 {MISSING_EXPLAINER}
               </Typography>
@@ -1271,13 +1358,25 @@ export const JiraAssetsConfiguration: React.FC = () => {
             fitContent
           >
             <Stack spacing="2px">
-              <Typography variant="body2" fontSize={13} fontWeight={600}>
+              <Typography
+                variant="body2"
+                sx={{
+                  fontSize: 13,
+                  fontWeight: 600,
+                }}
+              >
                 <span>Use cases to remove:</span> <span>{selectedMissing.length}</span>
               </Typography>
               {selectedMissing.map((uc) => {
                 const data = typeof uc.data === "string" ? JSON.parse(uc.data) : uc.data;
                 return (
-                  <Typography key={uc.id} variant="body2" fontSize={13}>
+                  <Typography
+                    key={uc.id}
+                    variant="body2"
+                    sx={{
+                      fontSize: 13,
+                    }}
+                  >
                     {data?.objectKey ? `${data.objectKey} · ` : ""}
                     {uc.name || data?.label || "-"}
                   </Typography>
@@ -1291,8 +1390,11 @@ export const JiraAssetsConfiguration: React.FC = () => {
             <Box sx={{ mt: "6px" }}>
               <Typography
                 variant="subtitle2"
-                fontWeight={600}
-                sx={{ mb: "3px", color: "text.secondary" }}
+                sx={{
+                  fontWeight: 600,
+                  mb: "3px",
+                  color: "text.secondary",
+                }}
               >
                 Imported use cases
               </Typography>

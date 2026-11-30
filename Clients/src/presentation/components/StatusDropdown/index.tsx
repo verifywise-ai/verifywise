@@ -75,7 +75,13 @@ const StatusDropdown: React.FC<IStatusDropdownProps> = ({
       : "Not started";
 
     return (
-      <Stack direction="row" alignItems="center" gap={0.5}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          gap: 0.5,
+        }}
+      >
         {isUpdating && (
           <CircularProgress
             size={size === "small" ? 10 : 12}

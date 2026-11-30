@@ -54,7 +54,13 @@ export function AssessorName({ name }: { name?: string | null }) {
   if (!name) return <Typography sx={{ fontSize: 13 }}>—</Typography>;
   const [firstname, ...rest] = name.trim().split(/\s+/);
   return (
-    <Stack direction="row" alignItems="center" gap="8px">
+    <Stack
+      direction="row"
+      sx={{
+        alignItems: "center",
+        gap: "8px",
+      }}
+    >
       <VWAvatar user={{ firstname, lastname: rest.join(" ") }} size="small" />
       <Typography sx={{ fontSize: 13 }}>{name}</Typography>
     </Stack>
@@ -89,12 +95,22 @@ export function AssessmentAnswers({
   answers?: Record<string, number> | null;
 }) {
   return (
-    <Stack gap="12px">
+    <Stack
+      sx={{
+        gap: "12px",
+      }}
+    >
       {questions.map((question) => {
         const rating = RISK_SCORE_OPTIONS.find((o) => o._id === answers?.[question.key]);
         return (
           <Box key={question.key}>
-            <Stack direction="row" justifyContent="space-between" gap="16px">
+            <Stack
+              direction="row"
+              sx={{
+                justifyContent: "space-between",
+                gap: "16px",
+              }}
+            >
               <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{question.label}</Typography>
               <Typography sx={{ fontSize: 13, whiteSpace: "nowrap" }}>
                 {rating?.name ?? "—"}
@@ -127,7 +143,13 @@ export function CountSummary({
   }>;
 }) {
   return (
-    <Stack direction="row" gap="16px" flexWrap="wrap">
+    <Stack
+      direction="row"
+      sx={{
+        gap: "16px",
+        flexWrap: "wrap",
+      }}
+    >
       {items.map((item) => {
         const isError = item.tone === "error";
         return (
@@ -206,7 +228,14 @@ export function RowIssuesTable({
 
   return (
     <Box>
-      <Stack direction="row" alignItems="center" gap="4px" sx={{ mb: "8px" }}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          gap: "4px",
+          mb: "8px",
+        }}
+      >
         <AlertCircle
           size={14}
           strokeWidth={2}

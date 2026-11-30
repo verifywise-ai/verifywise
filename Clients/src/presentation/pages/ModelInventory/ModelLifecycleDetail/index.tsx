@@ -25,7 +25,13 @@ function ModelLifecycleDetailPage() {
 
   if (!loaded) {
     return (
-      <Box display="flex" justifyContent="center" py="48px">
+      <Box
+        sx={{
+          display: "flex",
+          justifyContent: "center",
+          py: "48px",
+        }}
+      >
         <CircularProgress size={24} sx={{ color: theme.palette.primary.main }} />
       </Box>
     );
@@ -33,7 +39,13 @@ function ModelLifecycleDetailPage() {
 
   if (error && extensions.length === 0) {
     return (
-      <Stack spacing="12px" alignItems="flex-start" sx={{ py: "24px" }}>
+      <Stack
+        spacing="12px"
+        sx={{
+          alignItems: "flex-start",
+          py: "24px",
+        }}
+      >
         <Typography
           role="alert"
           sx={{ fontSize: 13, color: theme.palette.status.error?.text ?? status.error.text }}

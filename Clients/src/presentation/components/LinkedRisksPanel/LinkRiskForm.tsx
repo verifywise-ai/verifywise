@@ -313,8 +313,11 @@ export default function LinkRiskForm({ riskId, existingLinks, onClose }: LinkRis
               <Stack
                 direction="row"
                 spacing="8px"
-                alignItems="center"
-                sx={{ width: "100%", justifyContent: "space-between" }}
+                sx={{
+                  alignItems: "center",
+                  width: "100%",
+                  justifyContent: "space-between",
+                }}
               >
                 <span>{option.risk_name}</span>
                 {shared && <SameProjectChip projects={shared} />}

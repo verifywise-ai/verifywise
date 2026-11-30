@@ -325,7 +325,12 @@ const VWProjectOverview = ({
             border: `1px solid ${approvalNotice.palette.border}`,
           }}
         >
-          <Typography color={approvalNotice.palette.text} fontSize={13}>
+          <Typography
+            color={approvalNotice.palette.text}
+            sx={{
+              fontSize: 13,
+            }}
+          >
             {approvalNotice.message}
           </Typography>
         </Alert>

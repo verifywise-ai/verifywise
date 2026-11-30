@@ -177,8 +177,8 @@ export default function FileDropZone({ files, onFilesChange }: FileDropZoneProps
             <Stack
               key={file.name}
               direction="row"
-              alignItems="center"
               sx={{
+                alignItems: "center",
                 p: "8px 12px",
                 borderRadius: radiusPx.md,
                 backgroundColor: "background.accent",

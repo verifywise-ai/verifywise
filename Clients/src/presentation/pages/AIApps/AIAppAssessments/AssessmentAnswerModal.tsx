@@ -57,7 +57,14 @@ export default function AssessmentAnswerModal({
       title={assessment.ai_app_name ?? t("Assessment")}
       description="Rate every question from 1 to 5. Saved answers cannot be changed."
       customFooter={
-        <Stack direction="row" justifyContent="flex-end" gap="8px" sx={{ width: "100%" }}>
+        <Stack
+          direction="row"
+          sx={{
+            justifyContent: "flex-end",
+            gap: "8px",
+            width: "100%",
+          }}
+        >
           <CustomizableButton
             text="Cancel"
             variant="outlined"
@@ -83,7 +90,11 @@ export default function AssessmentAnswerModal({
         </Stack>
       }
     >
-      <Stack gap="16px">
+      <Stack
+        sx={{
+          gap: "16px",
+        }}
+      >
         {questions.length === 0 && (
           <Alert
             variant="warning"

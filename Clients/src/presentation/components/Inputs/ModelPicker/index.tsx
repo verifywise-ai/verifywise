@@ -108,10 +108,12 @@ export default function ModelPicker({
           <Box component="li" key={key} {...rest}>
             <Stack
               direction="row"
-              justifyContent="space-between"
-              alignItems="center"
-              gap="12px"
-              sx={{ width: "100%" }}
+              sx={{
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "12px",
+                width: "100%",
+              }}
             >
               <Box sx={{ minWidth: 0 }}>
                 <Typography sx={{ fontSize: "13px" }} noWrap>

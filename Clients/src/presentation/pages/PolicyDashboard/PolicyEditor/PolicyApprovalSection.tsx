@@ -97,7 +97,13 @@ export function PolicyApprovalSection({
       <Typography sx={{ fontSize: "13px", fontWeight: 600, color: "text.primary", mb: "8px" }}>
         {t("Approval")}
       </Typography>
-      <Stack gap="8px">{children}</Stack>
+      <Stack
+        sx={{
+          gap: "8px",
+        }}
+      >
+        {children}
+      </Stack>
     </Box>
   );
 
@@ -223,7 +229,12 @@ export function PolicyApprovalSection({
       {container(
         <>
           {pending && (
-            <Stack gap="4px" data-testid="policy-approval-pending">
+            <Stack
+              data-testid="policy-approval-pending"
+              sx={{
+                gap: "4px",
+              }}
+            >
               <Typography sx={{ ...textSx, color: "text.primary" }}>
                 {fill(t("Waiting for approval in {workflow}"), {
                   workflow: pending.workflow_title,
@@ -247,7 +258,12 @@ export function PolicyApprovalSection({
           )}
 
           {decisionLine && (
-            <Stack gap="4px" data-testid="policy-approval-decision">
+            <Stack
+              data-testid="policy-approval-decision"
+              sx={{
+                gap: "4px",
+              }}
+            >
               <Typography sx={{ ...textSx, color: "text.primary" }}>{decisionLine}</Typography>
               {data.review_comment && (
                 <Typography sx={{ ...textSx, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
@@ -266,7 +282,13 @@ export function PolicyApprovalSection({
           )}
 
           {(hasActions || data.can_withdraw) && (
-            <Stack direction="row" gap="8px" flexWrap="wrap">
+            <Stack
+              direction="row"
+              sx={{
+                gap: "8px",
+                flexWrap: "wrap",
+              }}
+            >
               {data.can_submit && (
                 <CustomizableButton
                   variant="contained"
@@ -327,7 +349,11 @@ export function PolicyApprovalSection({
         maxWidth="480px"
         fitContent
       >
-        <Stack gap="16px">
+        <Stack
+          sx={{
+            gap: "16px",
+          }}
+        >
           {usable.length > 1 && (
             <Select
               id="policy-approval-workflow"
@@ -360,7 +386,11 @@ export function PolicyApprovalSection({
         maxWidth="480px"
         fitContent
       >
-        <Stack gap="16px">
+        <Stack
+          sx={{
+            gap: "16px",
+          }}
+        >
           <Field
             id="policy-approve-comment"
             label={t("Comment")}

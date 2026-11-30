@@ -12,10 +12,14 @@ const SuperAdminLayout = () => {
 
   return (
     <Stack
-      maxWidth="100%"
-      flexDirection="row"
-      gap={0}
-      sx={{ backgroundColor: palette.background.main, height: "100vh", overflow: "hidden" }}
+      sx={{
+        maxWidth: "100%",
+        flexDirection: "row",
+        gap: 0,
+        backgroundColor: palette.background.main,
+        height: "100vh",
+        overflow: "hidden",
+      }}
     >
       <AppSwitcher
         activeModule={activeModule}

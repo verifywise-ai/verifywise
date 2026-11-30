@@ -51,7 +51,14 @@ export default function MyDatasetsSection({
 
   return (
     <Box>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: "8px" }}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          justifyContent: "space-between",
+          mb: "8px",
+        }}
+      >
         <SectionLabel noMargin>Your datasets</SectionLabel>
         <CustomizableButton
           size="small"

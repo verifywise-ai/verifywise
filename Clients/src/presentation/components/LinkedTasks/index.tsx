@@ -89,7 +89,15 @@ const LinkedTasks: FC<LinkedTasksProps> = ({ entityType, entityId, emptyMessage 
   }
 
   return (
-    <Stack component="ul" gap="8px" sx={{ listStyle: "none", m: 0, p: 0 }}>
+    <Stack
+      component="ul"
+      sx={{
+        gap: "8px",
+        listStyle: "none",
+        m: 0,
+        p: 0,
+      }}
+    >
       {tasks.map((task) => {
         const assignees = assigneeNames(task);
         return (
@@ -101,7 +109,12 @@ const LinkedTasks: FC<LinkedTasksProps> = ({ entityType, entityId, emptyMessage 
               onClick={() => navigate(`/tasks?taskId=${task.id}`)}
               sx={rowSx}
             >
-              <Stack gap="2px" minWidth={0}>
+              <Stack
+                sx={{
+                  gap: "2px",
+                  minWidth: 0,
+                }}
+              >
                 <Typography
                   data-vw-no-translate="true"
                   sx={{
@@ -115,7 +128,13 @@ const LinkedTasks: FC<LinkedTasksProps> = ({ entityType, entityId, emptyMessage 
                 >
                   {task.title}
                 </Typography>
-                <Stack direction="row" gap="8px" flexWrap="wrap">
+                <Stack
+                  direction="row"
+                  sx={{
+                    gap: "8px",
+                    flexWrap: "wrap",
+                  }}
+                >
                   <Typography
                     component="span"
                     sx={{ fontSize: 12, color: text.tertiary }}

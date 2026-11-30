@@ -177,8 +177,10 @@ export default function AssessmentsTable({
                 <TableCell sx={cellSx} align="right">
                   <Stack
                     direction="row"
-                    justifyContent="flex-end"
                     onClick={(e) => e.stopPropagation()}
+                    sx={{
+                      justifyContent: "flex-end",
+                    }}
                   >
                     {assessment.status === "completed" ? (
                       <Tooltip title="View answers">

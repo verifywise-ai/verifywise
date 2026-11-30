@@ -104,8 +104,11 @@ export default function LinkChildRiskForm({
             <Stack
               direction="row"
               spacing="8px"
-              alignItems="center"
-              sx={{ width: "100%", justifyContent: "space-between" }}
+              sx={{
+                alignItems: "center",
+                width: "100%",
+                justifyContent: "space-between",
+              }}
             >
               <span>{option.risk_name}</span>
               <SameProjectChip projects={sharedByCandidate.get(option.id) ?? []} />

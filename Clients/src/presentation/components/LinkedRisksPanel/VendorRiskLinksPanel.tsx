@@ -166,8 +166,20 @@ export default function VendorRiskLinksPanel({ vendorRiskId }: VendorRiskLinksPa
 
   return (
     <Stack spacing="16px" sx={{ py: "16px" }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="center">
-        <Stack direction="row" spacing="8px" alignItems="center">
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: "space-between",
+          alignItems: "center",
+        }}
+      >
+        <Stack
+          direction="row"
+          spacing="8px"
+          sx={{
+            alignItems: "center",
+          }}
+        >
           {/*
             Each form has its own Cancel, so these buttons only open a form, and
             stay in place (disabled while theirs is open) so nothing shifts
@@ -246,7 +258,12 @@ export default function VendorRiskLinksPanel({ vendorRiskId }: VendorRiskLinksPa
       {isLoading && <CircularProgress size={20} />}
 
       {!isLoading && links.length === 0 && (
-        <Stack spacing="8px" alignItems="center">
+        <Stack
+          spacing="8px"
+          sx={{
+            alignItems: "center",
+          }}
+        >
           <EmptyState icon={Network} message="No linked risks yet." showBorder={false} />
           {canEdit && (
             <Typography sx={{ ...textStyles.caption, color: "text.accent" }}>
@@ -277,7 +294,13 @@ export default function VendorRiskLinksPanel({ vendorRiskId }: VendorRiskLinksPa
         if (group.length === 0) return null;
         return (
           <Box key={title}>
-            <Stack direction="row" spacing="8px" alignItems="baseline">
+            <Stack
+              direction="row"
+              spacing="8px"
+              sx={{
+                alignItems: "baseline",
+              }}
+            >
               <Typography sx={{ ...textStyles.subsectionTitle, color: "text.primary" }}>
                 {title}
               </Typography>

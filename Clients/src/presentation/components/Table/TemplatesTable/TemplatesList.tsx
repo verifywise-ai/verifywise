@@ -108,7 +108,13 @@ const TemplatesList: React.FC<TemplatesListProps> = ({
           },
         }}
       >
-        <Stack direction="row" alignItems="center" spacing="3px">
+        <Stack
+          direction="row"
+          spacing="3px"
+          sx={{
+            alignItems: "center",
+          }}
+        >
           <Box
             sx={{
               width: compact ? 28 : 32,
@@ -153,7 +159,14 @@ const TemplatesList: React.FC<TemplatesListProps> = ({
               </Typography>
             )}
           </Box>
-          <Stack direction="row" alignItems="center" spacing="1px" sx={{ flexShrink: 0 }}>
+          <Stack
+            direction="row"
+            spacing="1px"
+            sx={{
+              alignItems: "center",
+              flexShrink: 0,
+            }}
+          >
             <Chip
               label={
                 template.category === "rag"
@@ -222,7 +235,14 @@ const TemplatesList: React.FC<TemplatesListProps> = ({
           {/* Multi-turn templates */}
           {multiTurn.length > 0 && (
             <Box>
-              <Stack direction="row" alignItems="center" spacing="2px" sx={{ mb: "2px" }}>
+              <Stack
+                direction="row"
+                spacing="2px"
+                sx={{
+                  alignItems: "center",
+                  mb: "2px",
+                }}
+              >
                 <Typography
                   sx={{
                     fontSize: "11px",
@@ -257,7 +277,14 @@ const TemplatesList: React.FC<TemplatesListProps> = ({
           {singleTurn.length > 0 && (
             <Box>
               {multiTurn.length > 0 && <Divider sx={{ mb: "4px" }} />}
-              <Stack direction="row" alignItems="center" spacing="2px" sx={{ mb: "2px" }}>
+              <Stack
+                direction="row"
+                spacing="2px"
+                sx={{
+                  alignItems: "center",
+                  mb: "2px",
+                }}
+              >
                 <Typography
                   sx={{
                     fontSize: "11px",
@@ -292,7 +319,14 @@ const TemplatesList: React.FC<TemplatesListProps> = ({
           {simulated.length > 0 && (
             <Box>
               {(multiTurn.length > 0 || singleTurn.length > 0) && <Divider sx={{ mb: "4px" }} />}
-              <Stack direction="row" alignItems="center" spacing="2px" sx={{ mb: "2px" }}>
+              <Stack
+                direction="row"
+                spacing="2px"
+                sx={{
+                  alignItems: "center",
+                  mb: "2px",
+                }}
+              >
                 <Typography
                   sx={{
                     fontSize: "11px",

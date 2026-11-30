@@ -2,7 +2,11 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { loadRecent, saveRecent } from "../evalsRecents";
 import { signInAs, signOut } from "../../../test/mocks/crossOrgGuard";
 
-const project = (id: string) => ({ id, name: `Project ${id}` }) as never;
+const project = (id: string) =>
+  ({
+    id,
+    name: `Project ${id}`,
+  }) as never;
 
 describe("evalsRecents", () => {
   beforeEach(() => localStorage.clear());

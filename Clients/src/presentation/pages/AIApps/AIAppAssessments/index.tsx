@@ -191,7 +191,11 @@ export default function AIAppAssessments() {
       confirm: {
         title: t("Cancel pending assessments"),
         body: (
-          <Typography fontSize={13}>
+          <Typography
+            sx={{
+              fontSize: 13,
+            }}
+          >
             {count === 1
               ? t("This removes 1 pending assessment. It can't be undone.")
               : fill(t("This removes {count} pending assessments. It can't be undone."), {

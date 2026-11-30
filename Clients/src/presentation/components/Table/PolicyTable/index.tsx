@@ -324,9 +324,9 @@ const CustomizablePolicyTable = ({
     <>
       {!sortedData.length ? (
         <Stack
-          alignItems="center"
-          justifyContent="center"
           sx={{
+            alignItems: "center",
+            justifyContent: "center",
             border: `1px solid ${border.light}`,
             borderRadius: radiusPx.sm,
             padding: theme.spacing(15, 5),

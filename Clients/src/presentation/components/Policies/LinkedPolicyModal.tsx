@@ -208,7 +208,12 @@ const LinkedPolicyModal: React.FC<LinkedPolicyModalProps> = ({ onClose, policyId
       <Stack spacing={3}>
         {/* ---------- ADD BUTTON ---------- */}
         {canEditPolicies && (
-          <Box display="flex" justifyContent="flex-end">
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "flex-end",
+            }}
+          >
             <CustomizableButton
               variant="contained"
               sx={addNewModelButtonStyle}
@@ -288,7 +293,11 @@ const LinkedPolicyModal: React.FC<LinkedPolicyModalProps> = ({ onClose, policyId
 
       {alert && (
         <Fade in={showAlert} timeout={300} style={toastFadeStyle}>
-          <Box mb={2}>
+          <Box
+            sx={{
+              mb: 2,
+            }}
+          >
             <Alert
               variant={alert.variant}
               title={alert.title}

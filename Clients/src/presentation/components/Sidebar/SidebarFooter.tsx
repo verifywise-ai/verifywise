@@ -935,13 +935,15 @@ const SidebarFooter: FC<SidebarFooterProps> = ({
       {/* User Profile Section */}
       <Stack
         direction="row"
-        height="50px"
-        alignItems="center"
-        py={theme.spacing(4)}
-        px={theme.spacing(8)}
-        gap={theme.spacing(2)}
-        borderRadius={theme.shape.borderRadius}
-        sx={{ flexShrink: 0 }}
+        sx={{
+          height: "50px",
+          alignItems: "center",
+          py: theme.spacing(4),
+          px: theme.spacing(8),
+          gap: theme.spacing(2),
+          borderRadius: theme.shape.borderRadius,
+          flexShrink: 0,
+        }}
       >
         {delayedCollapsed ? (
           <Tooltip
@@ -970,8 +972,17 @@ const SidebarFooter: FC<SidebarFooterProps> = ({
         ) : (
           <>
             <Avatar user={userAvator} size="small" sx={{ ml: theme.spacing(2) }} />
-            <Box ml={theme.spacing(2)}>
-              <Typography component="span" fontWeight={500}>
+            <Box
+              sx={{
+                ml: theme.spacing(2),
+              }}
+            >
+              <Typography
+                component="span"
+                sx={{
+                  fontWeight: 500,
+                }}
+              >
                 {user.name} {user.surname}
               </Typography>
               <Typography sx={{ textTransform: "capitalize" }}>{roleLabel}</Typography>

@@ -334,7 +334,12 @@ const DatasetTable: React.FC<DatasetTableProps> = ({
                   }),
                 }}
               >
-                <Stack direction="row" alignItems="center">
+                <Stack
+                  direction="row"
+                  sx={{
+                    alignItems: "center",
+                  }}
+                >
                   {column.label}
                   {column.sortable && getSortIcon(column.id)}
                 </Stack>
@@ -411,7 +416,13 @@ const DatasetTable: React.FC<DatasetTableProps> = ({
                 )}
                 {isVisible("actions") && (
                   <TableCell onClick={(e) => e.stopPropagation()}>
-                    <Stack direction="row" alignItems="center" gap={0.5}>
+                    <Stack
+                      direction="row"
+                      sx={{
+                        alignItems: "center",
+                        gap: 0.5,
+                      }}
+                    >
                       {(hasEditPermission || hasDeletePermission) && onEdit && onDelete && (
                         <CustomIconButton
                           id={dataset.id || 0}

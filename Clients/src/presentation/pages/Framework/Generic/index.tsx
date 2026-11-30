@@ -128,9 +128,12 @@ const STATUS_OPTIONS = [
 const RetiredMarker = () => (
   <Typography
     component="span"
-    fontSize={12}
-    sx={{ color: "text.secondary", marginLeft: "8px" }}
     title="Removed from the imported file. Kept because it has assessment data."
+    sx={{
+      fontSize: 12,
+      color: "text.secondary",
+      marginLeft: "8px",
+    }}
   >
     Retired
   </Typography>
@@ -466,7 +469,11 @@ const GenericFramework = ({
                   padding: "16px 16px 16px 40px",
                 }}
               >
-                <Typography fontSize={13}>
+                <Typography
+                  sx={{
+                    fontSize: 13,
+                  }}
+                >
                   {getPositionPrefix(data?.framework.framework_type, row.label)}
                   {row.node.title}
                   {row.node.retired && <RetiredMarker />}
@@ -486,12 +493,22 @@ const GenericFramework = ({
               onClick={() => handleRowClick("l2", row.node)}
               sx={styles.subClauseRow(isLast, flashingRowId === row.node.impl_id)}
             >
-              <Typography fontSize={13}>
+              <Typography
+                sx={{
+                  fontSize: 13,
+                }}
+              >
                 {getPositionPrefix(data?.framework.framework_type, row.label)}
                 {row.node.title}
                 {row.node.retired && <RetiredMarker />}
               </Typography>
-              <Stack direction="row" alignItems="center" gap="8px">
+              <Stack
+                direction="row"
+                sx={{
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
                 {adoptionLevelRowLabel(row.node.adoption_level) && (
                   <StatusBadge
                     label={adoptionLevelRowLabel(row.node.adoption_level)!}

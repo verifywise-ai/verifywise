@@ -33,7 +33,14 @@ export default function AIAppAssessmentHistory({ appId }: { appId: number }) {
 
   return (
     <Box sx={{ mt: "32px" }}>
-      <Stack direction="row" alignItems="center" gap="8px" sx={{ mb: "16px" }}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          gap: "8px",
+          mb: "16px",
+        }}
+      >
         <History size={16} strokeWidth={1.5} color={palette.text.secondary} />
         <Typography sx={{ fontSize: 15, fontWeight: 600 }}>Assessment history</Typography>
       </Stack>
@@ -59,10 +66,12 @@ export default function AIAppAssessmentHistory({ appId }: { appId: number }) {
               >
                 <Stack
                   direction="row"
-                  alignItems="center"
-                  gap="12px"
-                  flexWrap="wrap"
-                  sx={{ p: "8px 12px" }}
+                  sx={{
+                    alignItems: "center",
+                    gap: "12px",
+                    flexWrap: "wrap",
+                    p: "8px 12px",
+                  }}
                 >
                   {isCompleted ? (
                     <IconButton

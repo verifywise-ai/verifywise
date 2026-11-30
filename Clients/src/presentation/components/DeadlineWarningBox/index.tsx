@@ -70,19 +70,28 @@ const DeadlineWarningBox = () => {
     <Stack
       data-testid="deadline-warning-banner"
       direction={{ xs: "column", sm: "row" }}
-      alignItems={{ xs: "flex-start", sm: "center" }}
-      justifyContent="space-between"
-      gap="8px"
       role="alert"
       sx={{
+        alignItems: { xs: "flex-start", sm: "center" },
+        justifyContent: "space-between",
+        gap: "8px",
+
         // Same frame as the InfoBox note: 10px 12px padding, 18px icon, 8px gap.
         padding: "10px 12px",
+
         backgroundColor: palette.bg,
         border: `1px solid ${palette.border}`,
         borderRadius: radiusPx.sm,
       }}
     >
-      <Stack direction="row" alignItems="center" gap="8px" sx={{ minWidth: 0 }}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          gap: "8px",
+          minWidth: 0,
+        }}
+      >
         {isCritical ? (
           <AlertTriangle size={18} strokeWidth={2} color={palette.text} style={{ flexShrink: 0 }} />
         ) : (

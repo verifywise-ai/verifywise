@@ -114,7 +114,12 @@ const EditUserModal = ({
           Name and email apply in every organization the user belongs to.
         </Typography>
         <Stack spacing={0.5}>
-          <Typography variant="body2" fontWeight={500}>
+          <Typography
+            variant="body2"
+            sx={{
+              fontWeight: 500,
+            }}
+          >
             Organization
           </Typography>
           <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
@@ -131,7 +136,12 @@ const EditUserModal = ({
           sx={{ width: "100%" }}
         />
         <Stack spacing={0.5}>
-          <Typography variant="body2" fontWeight={500}>
+          <Typography
+            variant="body2"
+            sx={{
+              fontWeight: 500,
+            }}
+          >
             Joined
           </Typography>
           <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
@@ -139,7 +149,12 @@ const EditUserModal = ({
           </Typography>
         </Stack>
         <Stack spacing={0.5}>
-          <Typography variant="body2" fontWeight={500}>
+          <Typography
+            variant="body2"
+            sx={{
+              fontWeight: 500,
+            }}
+          >
             Last login
           </Typography>
           <Typography sx={{ fontSize: 13, color: "text.secondary" }}>

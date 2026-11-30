@@ -128,7 +128,11 @@ export default function WorksheetUploadModal({
       cancelButtonText={result ? "Close" : "Cancel"}
       fitContent
     >
-      <Stack gap="16px">
+      <Stack
+        sx={{
+          gap: "16px",
+        }}
+      >
         {result ? (
           <CountSummary
             items={[
@@ -138,7 +142,14 @@ export default function WorksheetUploadModal({
             ]}
           />
         ) : (
-          <Stack direction="row" gap="8px" alignItems="center" flexWrap="wrap">
+          <Stack
+            direction="row"
+            sx={{
+              gap: "8px",
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
             <CustomizableButton
               text="Choose file"
               variant="outlined"

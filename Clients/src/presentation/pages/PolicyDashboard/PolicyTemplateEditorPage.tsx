@@ -105,7 +105,11 @@ export default function PolicyTemplateEditorPage() {
 
   if (templateId === undefined || isError || (!isLoading && !template)) {
     return (
-      <Stack gap="16px">
+      <Stack
+        sx={{
+          gap: "16px",
+        }}
+      >
         <Box
           sx={{
             p: "32px",
@@ -130,7 +134,11 @@ export default function PolicyTemplateEditorPage() {
 
   if (isLoading || !template) {
     return (
-      <Stack gap="16px">
+      <Stack
+        sx={{
+          gap: "16px",
+        }}
+      >
         <Skeleton variant="rectangular" height={32} width={300} />
         <Skeleton variant="rectangular" height={400} />
       </Stack>
@@ -143,8 +151,8 @@ export default function PolicyTemplateEditorPage() {
     <>
       <Stack
         className="vwhome"
-        gap="16px"
         sx={{
+          gap: "16px",
           height: "100%",
           maxHeight: "calc(100vh - 100px)",
           display: "flex",
@@ -154,9 +162,11 @@ export default function PolicyTemplateEditorPage() {
       >
         <Stack
           direction="row"
-          justifyContent="space-between"
-          alignItems="center"
-          sx={{ flexShrink: 0 }}
+          sx={{
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexShrink: 0,
+          }}
         >
           <PolicyEditorTitleArea
             pageTitle={template.name}

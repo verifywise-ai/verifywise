@@ -45,7 +45,14 @@ const toItems = (values: readonly string[]) => values.map((v) => ({ _id: v, name
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <Box>
-      <Typography variant="subtitle2" fontWeight={600} color="text.primary" sx={{ mb: "16px" }}>
+      <Typography
+        variant="subtitle2"
+        sx={{
+          fontWeight: 600,
+          color: "text.primary",
+          mb: "16px",
+        }}
+      >
         {title}
       </Typography>
       <Stack sx={{ gap: "16px" }}>{children}</Stack>
@@ -55,7 +62,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function Caption({ children }: { children: React.ReactNode }) {
   return (
-    <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+    <Typography
+      variant="caption"
+      sx={{
+        color: "text.secondary",
+        display: "block",
+      }}
+    >
       {children}
     </Typography>
   );
@@ -449,7 +462,13 @@ export function JiraIncidentsConfiguration() {
           <Caption>Choose a project and issue type to map statuses.</Caption>
         ) : (
           <>
-            <Typography variant="body2" fontWeight={500} fontSize={13}>
+            <Typography
+              variant="body2"
+              sx={{
+                fontWeight: 500,
+                fontSize: 13,
+              }}
+            >
               Jira to VerifyWise
             </Typography>
             <MappingTable
@@ -464,7 +483,13 @@ export function JiraIncidentsConfiguration() {
               }
               error={errors.status_map_in}
             />
-            <Typography variant="body2" fontWeight={500} fontSize={13}>
+            <Typography
+              variant="body2"
+              sx={{
+                fontWeight: 500,
+                fontSize: 13,
+              }}
+            >
               VerifyWise to Jira
             </Typography>
             <MappingTable

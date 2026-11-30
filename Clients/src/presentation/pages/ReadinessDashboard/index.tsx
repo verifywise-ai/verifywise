@@ -252,11 +252,21 @@ export default function ReadinessDashboard({
             >
               <Stack
                 direction="row"
-                alignItems="center"
-                justifyContent="space-between"
-                sx={{ gap: "8px", mb: "8px", minHeight: "24px" }}
+                sx={{
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  mb: "8px",
+                  minHeight: "24px",
+                }}
               >
-                <Stack direction="row" alignItems="center" sx={{ gap: "6px" }}>
+                <Stack
+                  direction="row"
+                  sx={{
+                    alignItems: "center",
+                    gap: "6px",
+                  }}
+                >
                   <Typography sx={{ fontSize: 13, color: textColors.secondary, fontWeight: 500 }}>
                     {formatFrameworkName(fw.framework_type)}
                   </Typography>
@@ -264,8 +274,11 @@ export default function ReadinessDashboard({
                     <VWTooltip content="Only you can see this calculation" placement="top">
                       <Stack
                         direction="row"
-                        alignItems="center"
-                        sx={{ gap: "4px", color: textColors.secondary }}
+                        sx={{
+                          alignItems: "center",
+                          gap: "4px",
+                          color: textColors.secondary,
+                        }}
                       >
                         <Lock size={12} />
                         <Typography sx={{ fontSize: 13 }}>Private</Typography>
@@ -292,7 +305,13 @@ export default function ReadinessDashboard({
                   </VWTooltip>
                 )}
               </Stack>
-              <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+              <Stack
+                direction="row"
+                sx={{
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
                 <Typography
                   sx={{
                     fontSize: 24,
@@ -350,9 +369,13 @@ export default function ReadinessDashboard({
       {/* Header — the controls share this row with the summary cards when scoped. */}
       <Stack
         direction="row"
-        justifyContent="space-between"
-        alignItems={isScoped ? "flex-start" : "center"}
-        sx={{ gap: "16px", flexWrap: "wrap", mb: "16px" }}
+        sx={{
+          justifyContent: "space-between",
+          alignItems: isScoped ? "flex-start" : "center",
+          gap: "16px",
+          flexWrap: "wrap",
+          mb: "16px",
+        }}
       >
         {isScoped ? (
           summaryCards
@@ -374,7 +397,14 @@ export default function ReadinessDashboard({
             </Typography>
           </Box>
         )}
-        <Stack direction="row" alignItems="center" sx={{ gap: "8px", flexShrink: 0 }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "8px",
+            flexShrink: 0,
+          }}
+        >
           <VisibilityChips value={visFilter} onChange={setVisFilter} hints={VISIBILITY_HINTS} />
           <CustomizableButton
             variant="contained"
@@ -454,7 +484,12 @@ export default function ReadinessDashboard({
         isOpen={pendingDelete !== null}
         title="Delete this calculation?"
         body={
-          <Typography fontSize={13} color={textColors.secondary}>
+          <Typography
+            color={textColors.secondary}
+            sx={{
+              fontSize: 13,
+            }}
+          >
             The {pendingDelete?.name} readiness score, its control scores and its history points are
             removed. Calculate again to get a new score.
           </Typography>

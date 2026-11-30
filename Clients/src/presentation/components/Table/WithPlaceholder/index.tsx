@@ -413,7 +413,13 @@ const TableWithPlaceholder: React.FC<ITableWithPlaceholderProps> = ({
                         sortConfig.key === "scorecard" ? "background.surface" : "inherit",
                     }}
                   >
-                    <Box display="flex" alignItems="center" gap="2px">
+                    <Box
+                      sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "2px",
+                      }}
+                    >
                       {(() => {
                         // The server computes risk_score; null means no scorecard answer.
                         const riskScore = row.risk_score;
@@ -488,7 +494,13 @@ const TableWithPlaceholder: React.FC<ITableWithPlaceholderProps> = ({
                   }}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <Stack direction="row" alignItems="center" gap="1px">
+                  <Stack
+                    direction="row"
+                    sx={{
+                      alignItems: "center",
+                      gap: "1px",
+                    }}
+                  >
                     {onNotify && typeof row.id === "number" && (
                       <VendorResearchButton
                         // The rows are keyed by position: a request in flight must stay with its vendor.

@@ -107,12 +107,20 @@ export default function AIAppLinkedUseCases({ appId }: { appId: number }) {
     <Box data-testid="ai-app-linked-use-cases">
       <Stack
         direction="row"
-        alignItems="center"
-        justifyContent="space-between"
-        gap="12px"
-        sx={{ mb: "16px" }}
+        sx={{
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          mb: "16px",
+        }}
       >
-        <Stack direction="row" alignItems="center" gap="8px">
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
           <FolderTree size={16} strokeWidth={1.5} color={palette.text.secondary} />
           <Typography sx={{ fontSize: 15, fontWeight: 600 }}>Linked use cases</Typography>
         </Stack>
@@ -132,9 +140,22 @@ export default function AIAppLinkedUseCases({ appId }: { appId: number }) {
       </Stack>
 
       {useCases.length > 0 && (
-        <Stack direction="row" gap="8px" sx={{ flexWrap: "wrap" }}>
+        <Stack
+          direction="row"
+          sx={{
+            gap: "8px",
+            flexWrap: "wrap",
+          }}
+        >
           {useCases.map((useCase) => (
-            <Stack key={useCase.id} direction="row" alignItems="center" gap="2px">
+            <Stack
+              key={useCase.id}
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "2px",
+              }}
+            >
               <Box
                 component={Link}
                 to={`/project-view?projectId=${useCase.id}`}

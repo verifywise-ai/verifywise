@@ -38,8 +38,10 @@ const BottomChip: React.FC<BottomChipProps> = ({ children, role, ariaLabel, sx }
         role={role}
         aria-label={ariaLabel}
         direction="row"
-        alignItems="center"
         sx={[
+          {
+            alignItems: "center",
+          },
           {
             backgroundColor: accent.primary.bg,
             border: `1px solid ${accent.primary.border}`,

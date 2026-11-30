@@ -942,7 +942,13 @@ const ProjectSettings = React.memo(
           <CustomizableSkeleton variant="rectangular" width="50%" height={200} />
         ) : (
           <Box sx={styles.root}>
-            <Stack component="form" onSubmit={handleSubmit} rowGap="15px">
+            <Stack
+              component="form"
+              onSubmit={handleSubmit}
+              sx={{
+                rowGap: "15px",
+              }}
+            >
               {/* Use Case Overview Card */}
               <Box sx={styles.card}>
                 <Typography sx={styles.sectionTitle}>Use Case Overview</Typography>
@@ -1100,7 +1106,11 @@ const ProjectSettings = React.memo(
                     <ConfirmationModal
                       title="Confirm owner change"
                       body={
-                        <Typography fontSize={13}>
+                        <Typography
+                          sx={{
+                            fontSize: 13,
+                          }}
+                        >
                           You are setting ownership
                           {pendingOwnerChange.from && (
                             <>
@@ -1620,7 +1630,11 @@ const ProjectSettings = React.memo(
                           </Typography>
                         )}
                       </Box>
-                      <Stack gap={1}>
+                      <Stack
+                        sx={{
+                          gap: 1,
+                        }}
+                      >
                         <Select
                           id="risk-classification-input"
                           label=""
@@ -1846,7 +1860,11 @@ const ProjectSettings = React.memo(
           <ConfirmationModal
             title="Confirm framework removal"
             body={
-              <Typography fontSize={13}>
+              <Typography
+                sx={{
+                  fontSize: 13,
+                }}
+              >
                 Are you sure you want to remove {frameworkToRemove?.name} from the use case?
               </Typography>
             }

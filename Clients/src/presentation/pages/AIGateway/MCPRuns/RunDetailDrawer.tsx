@@ -84,7 +84,14 @@ export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps
                 p: "12px",
               }}
             >
-              <Stack direction="row" alignItems="center" sx={{ gap: "8px", mb: "6px" }}>
+              <Stack
+                direction="row"
+                sx={{
+                  alignItems: "center",
+                  gap: "8px",
+                  mb: "6px",
+                }}
+              >
                 <Chip
                   label={e.kind === "model" ? "Model call" : "Tool call"}
                   variant={e.kind === "model" ? "success" : "info"}
@@ -97,7 +104,12 @@ export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps
               </Stack>
               {e.kind === "model" ? (
                 <>
-                  <Typography variant="caption" color="text.secondary">
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      color: "text.secondary",
+                    }}
+                  >
                     Prompt
                   </Typography>
                   <Box component="pre" sx={codeBlockSx}>
@@ -106,7 +118,12 @@ export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps
                       : "(no content captured)"}
                   </Box>
                   <Divider sx={{ my: "6px" }} />
-                  <Typography variant="caption" color="text.secondary">
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      color: "text.secondary",
+                    }}
+                  >
                     Response
                   </Typography>
                   <Box component="pre" sx={codeBlockSx}>

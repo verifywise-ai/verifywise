@@ -206,7 +206,13 @@ export const FilePickerModal: FC<FilePickerModalProps> = ({
         />
 
         {/* Header row with select all and count */}
-        <Stack direction="row" justifyContent="space-between" alignItems="center">
+        <Stack
+          direction="row"
+          sx={{
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
           {multiSelect && filteredFiles.length > 0 ? (
             <Typography
               onClick={handleSelectAll}
@@ -223,7 +229,13 @@ export const FilePickerModal: FC<FilePickerModalProps> = ({
           ) : (
             <Box />
           )}
-          <Stack direction="row" alignItems="center" spacing={1}>
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              alignItems: "center",
+            }}
+          >
             {selectedIds.size > 0 && (
               <Chip
                 label={`${selectedIds.size} selected`}
@@ -255,11 +267,25 @@ export const FilePickerModal: FC<FilePickerModalProps> = ({
           }}
         >
           {loading ? (
-            <Box display="flex" justifyContent="center" alignItems="center" py={5}>
+            <Box
+              sx={{
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "center",
+                py: 5,
+              }}
+            >
               <CircularProgress size={24} sx={{ color: palette.status.info.text }} />
             </Box>
           ) : error ? (
-            <Box display="flex" justifyContent="center" alignItems="center" py={4}>
+            <Box
+              sx={{
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "center",
+                py: 4,
+              }}
+            >
               <Typography
                 sx={{ fontSize: theme.typography.fontSize, color: theme.palette.status.error.text }}
               >
@@ -339,7 +365,14 @@ export const FilePickerModal: FC<FilePickerModalProps> = ({
                   </Box>
 
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      sx={{
+                        alignItems: "center",
+                        minWidth: 0,
+                      }}
+                    >
                       <Typography
                         sx={{
                           fontSize: theme.typography.fontSize,
@@ -357,7 +390,14 @@ export const FilePickerModal: FC<FilePickerModalProps> = ({
                       </Typography>
                       <FileExpiryChip expiryDate={file.expiry_date} />
                     </Stack>
-                    <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 0.25 }}>
+                    <Stack
+                      direction="row"
+                      spacing={0.5}
+                      sx={{
+                        alignItems: "center",
+                        mt: 0.25,
+                      }}
+                    >
                       {file.size && (
                         <Typography sx={{ fontSize: 11, color: theme.palette.other.icon }}>
                           {formatFileSize(file.size)}

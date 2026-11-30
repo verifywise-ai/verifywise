@@ -157,9 +157,21 @@ const StepperModal: React.FC<StepperModalProps> = ({
             zIndex: 0,
           }}
         >
-          <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+          <Stack
+            direction="row"
+            sx={{
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+            }}
+          >
             <Stack spacing={0.5}>
-              <Stack direction="row" alignItems="center" spacing={1.5}>
+              <Stack
+                direction="row"
+                spacing={1.5}
+                sx={{
+                  alignItems: "center",
+                }}
+              >
                 <Typography
                   id={titleId}
                   sx={{
@@ -185,7 +197,13 @@ const StepperModal: React.FC<StepperModalProps> = ({
               </Typography>
             </Stack>
 
-            <Stack direction="row" alignItems="center" gap="8px">
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
               {headerAction}
               <Box
                 component="span"
@@ -270,9 +288,9 @@ const StepperModal: React.FC<StepperModalProps> = ({
         {/* Footer Section with Division Line - Compact */}
         <Stack
           direction="row"
-          justifyContent="space-between"
           spacing={6}
           sx={{
+            justifyContent: "space-between",
             background: `linear-gradient(180deg, ${vwPalette.background.hover} 0%, ${vwPalette.background.alt} 100%)`,
             borderTop: `1px solid ${border.light}`,
             padding: "12px 24px",

@@ -141,7 +141,13 @@ export default function MCPServerAuthFields({
           }
           isRequired
         />
-        <Stack direction="row" alignItems="center" gap="8px">
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
           <VWLink
             onClick={(e) => {
               // A link-styled button inside the modal's form would submit it.

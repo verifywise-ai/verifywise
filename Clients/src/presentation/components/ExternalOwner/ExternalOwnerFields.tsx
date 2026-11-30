@@ -21,7 +21,12 @@ const ExternalOwnerFields = ({
   onEmailChange,
   width = "100%",
 }: ExternalOwnerFieldsProps) => (
-  <Stack gap="8px" sx={{ width }}>
+  <Stack
+    sx={{
+      gap: "8px",
+      width,
+    }}
+  >
     <Field
       id="external-owner-name-input"
       label="Name"

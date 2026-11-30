@@ -295,7 +295,12 @@ const RiskInheritanceGraphInner: React.FC = () => {
   } else if (!shown || shown.nodes.length === 0) {
     // A vendor link from the Vendors page can name a vendor with nothing on the map.
     graphArea = (
-      <Stack spacing={4} alignItems="center">
+      <Stack
+        spacing={4}
+        sx={{
+          alignItems: "center",
+        }}
+      >
         <EmptyState
           icon={Network}
           message="This vendor has no risks on the map yet."
@@ -391,7 +396,13 @@ const RiskInheritanceGraphInner: React.FC = () => {
   return (
     <Box sx={pageContainerSx}>
       {vendorItems.length > 0 && (
-        <Stack direction="row" spacing={4} alignItems="center">
+        <Stack
+          direction="row"
+          spacing={4}
+          sx={{
+            alignItems: "center",
+          }}
+        >
           <Typography sx={legendLabelSx}>Vendor</Typography>
           <Select
             id="risk-inheritance-vendor-filter"

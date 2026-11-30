@@ -209,11 +209,20 @@ export default function DatasetEditorPage() {
       {/* Header with back button and save */}
       <Stack
         direction="row"
-        alignItems="center"
-        justifyContent="space-between"
-        sx={{ mb: "6px", mt: "4px" }}
+        sx={{
+          alignItems: "center",
+          justifyContent: "space-between",
+          mb: "6px",
+          mt: "4px",
+        }}
       >
-        <Stack direction="row" alignItems="center" spacing="2px">
+        <Stack
+          direction="row"
+          spacing="2px"
+          sx={{
+            alignItems: "center",
+          }}
+        >
           <IconButton size="small" onClick={handleBack} aria-label="Back">
             <ArrowLeft size={18} />
           </IconButton>
@@ -277,7 +286,13 @@ export default function DatasetEditorPage() {
               borderColor: palette.border.dark,
             }}
           >
-            <Typography variant="body2" color="text.secondary" sx={{ mb: "4px" }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                mb: "4px",
+              }}
+            >
               No prompts in this dataset yet.
             </Typography>
             <CustomizableButton
@@ -304,9 +319,12 @@ export default function DatasetEditorPage() {
                 <AccordionSummary expandIcon={<ChevronDown size={16} />}>
                   <Stack
                     direction="row"
-                    alignItems="center"
                     spacing="2px"
-                    sx={{ flex: 1, mr: "2px" }}
+                    sx={{
+                      alignItems: "center",
+                      flex: 1,
+                      mr: "2px",
+                    }}
                   >
                     <Typography
                       sx={{ fontWeight: 700, fontSize: "13px" }}

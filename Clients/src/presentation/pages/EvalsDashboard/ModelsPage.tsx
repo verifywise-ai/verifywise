@@ -337,12 +337,20 @@ export default function ModelsPage({ orgId, openAddModal, onAddModalConsumed }: 
       {/* Controls row */}
       <Stack
         direction="row"
-        justifyContent="space-between"
-        alignItems="center"
-        sx={{ marginBottom: "18px" }}
-        gap={2}
+        sx={{
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 2,
+          marginBottom: "18px",
+        }}
       >
-        <Stack direction="row" alignItems="center" gap={2}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: 2,
+          }}
+        >
           <TableFilter
             columns={filterColumns}
             onFilterChange={handleFilterChange}
@@ -374,7 +382,11 @@ export default function ModelsPage({ orgId, openAddModal, onAddModalConsumed }: 
       </Stack>
 
       {/* Models table */}
-      <Box mb={4}>
+      <Box
+        sx={{
+          mb: 4,
+        }}
+      >
         <ModelsTable
           rows={modelRows}
           onDelete={canDeleteModel ? handleDelete : undefined}
@@ -593,7 +605,13 @@ export default function ModelsPage({ orgId, openAddModal, onAddModalConsumed }: 
                     border: `1px solid ${palette.status.success.border}`,
                   }}
                 >
-                  <Stack direction="row" alignItems="center" spacing={1}>
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    sx={{
+                      alignItems: "center",
+                    }}
+                  >
                     <Check size={16} color={palette.status.success.text} />
                     <Typography sx={{ fontSize: "12px", color: palette.status.success.text }}>
                       API key configured — will be used for this model

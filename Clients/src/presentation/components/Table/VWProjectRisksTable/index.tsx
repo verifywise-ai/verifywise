@@ -627,7 +627,11 @@ const VWProjectRisksTable = ({
           isOpen
           title={`Set owner on ${selectionCount} project risk${selectionCount === 1 ? "" : "s"}`}
           body={
-            <Stack gap={2}>
+            <Stack
+              sx={{
+                gap: 2,
+              }}
+            >
               <VWSelect
                 id="bulk-set-owner"
                 placeholder="Choose an owner…"
@@ -665,7 +669,11 @@ const VWProjectRisksTable = ({
             selectionCount === 1 ? "" : "s"
           }`}
           body={
-            <Stack gap={2}>
+            <Stack
+              sx={{
+                gap: 2,
+              }}
+            >
               <Typography variant="body2" sx={{ color: "text.secondary", fontSize: 12 }}>
                 Replaces existing categories. Leave empty to clear.
               </Typography>

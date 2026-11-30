@@ -300,7 +300,13 @@ const UseCaseLifecyclePanel = ({
           <>
             <Stack sx={{ gap: "4px" }}>
               <Typography sx={lifecycleLabelSx}>Department</Typography>
-              <Stack direction="row" alignItems="center" sx={{ gap: "4px" }}>
+              <Stack
+                direction="row"
+                sx={{
+                  alignItems: "center",
+                  gap: "4px",
+                }}
+              >
                 <Typography sx={lifecycleValueSx}>{project.department || "Not set"}</Typography>
                 {canManage && (
                   <Box
@@ -329,7 +335,14 @@ const UseCaseLifecyclePanel = ({
             </Stack>
             <Stack sx={{ gap: "4px" }} data-testid="lifecycle-approval-workflow">
               <Typography sx={lifecycleLabelSx}>Approval workflow</Typography>
-              <Stack direction="row" alignItems="center" flexWrap="wrap" sx={{ gap: "8px" }}>
+              <Stack
+                direction="row"
+                sx={{
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                }}
+              >
                 <Typography
                   sx={lifecycleValueSx}
                   data-testid="lifecycle-workflow-title"

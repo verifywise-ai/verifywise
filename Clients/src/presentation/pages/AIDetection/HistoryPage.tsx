@@ -740,7 +740,14 @@ export default function HistoryPage() {
       }
     >
       {/* Toolbar with filter and search */}
-      <Stack direction="row" gap={2} alignItems="center" sx={{ mb: 2 }}>
+      <Stack
+        direction="row"
+        sx={{
+          gap: 2,
+          alignItems: "center",
+          mb: 2,
+        }}
+      >
         <TableFilter
           columns={FILTER_COLUMNS}
           onFilterChange={handleFilterChange}
@@ -879,7 +886,12 @@ export default function HistoryPage() {
           isOpen={deleteModalOpen}
           title="Delete scan?"
           body={
-            <Typography fontSize={13} color={palette.text.secondary}>
+            <Typography
+              color={palette.text.secondary}
+              sx={{
+                fontSize: 13,
+              }}
+            >
               Are you sure you want to delete the scan for{" "}
               <strong>
                 {scanToDelete.repository_owner}/{scanToDelete.repository_name}

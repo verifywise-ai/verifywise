@@ -65,17 +65,27 @@ const AssessmentQuestions = ({
   return (
     <>
       {assessmentsValues[activeTab]?.subtopics.map((subtopic) => (
-        <Stack key={subtopic.id} mb={15}>
+        <Stack
+          key={subtopic.id}
+          sx={{
+            mb: 15,
+          }}
+        >
           <Typography sx={{ fontSize: 16, color: `${text.secondary}` }}>{subtopic.name}</Typography>
           {subtopic.questions.map((question) => (
-            <Box key={question.id} mt={10}>
+            <Box
+              key={question.id}
+              sx={{
+                mt: 10,
+              }}
+            >
               <Box
                 className={"tiptap-header"}
-                p={5}
-                display="flex"
-                alignItems="center"
-                bgcolor={vwPalette.background.alt}
                 sx={{
+                  p: 5,
+                  display: "flex",
+                  alignItems: "center",
+                  bgcolor: vwPalette.background.alt,
                   border: `1px solid ${borderPalette.dark}`,
                   borderBottom: "none",
                   borderRadius: `${radiusPx.sm} ${radiusPx.sm} 0 0`,
@@ -86,7 +96,12 @@ const AssessmentQuestions = ({
                 <Typography sx={{ fontSize: 13, color: `${text.secondary}` }}>
                   {question.questionText}
                   {question.hint && (
-                    <Box component="span" ml={2}>
+                    <Box
+                      component="span"
+                      sx={{
+                        ml: 2,
+                      }}
+                    >
                       <Tooltip
                         title={question.hint}
                         sx={{ fontSize: 13 }}

@@ -100,7 +100,13 @@ const ResetPasswordLinkModal = ({ target, onClose }: ResetPasswordLinkModalProps
       <Stack spacing={2}>
         {result ? (
           <>
-            <Stack direction="row" spacing={1} alignItems="flex-end">
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{
+                alignItems: "flex-end",
+              }}
+            >
               <Field
                 id="reset-password-link"
                 label="Reset link"

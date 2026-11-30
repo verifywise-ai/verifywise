@@ -74,10 +74,11 @@ const Alert: React.FC<AlertProps> = ({
       aria-atomic="true"
       className="alert row-stack"
       direction={"row"}
-      justifyContent={"flex-start"}
-      alignItems={"center"}
-      gap={theme.spacing(8)}
       sx={{
+        justifyContent: "flex-start",
+        alignItems: "center",
+        gap: theme.spacing(8),
+
         ...(inline
           ? { position: "static" }
           : {
@@ -86,6 +87,7 @@ const Alert: React.FC<AlertProps> = ({
               right: theme.spacing(5),
               zIndex: 9999,
             }),
+
         padding: hasIcon ? theme.spacing(8) : `${theme.spacing(4)} ${theme.spacing(8)}`,
         backgroundColor: bg,
         border: `1px solid ${text}`,
@@ -99,7 +101,13 @@ const Alert: React.FC<AlertProps> = ({
           {icon}{" "}
         </Box>
       )}
-      <Stack direction={"column"} gap={"2px"} sx={{ flex: 1 }}>
+      <Stack
+        direction={"column"}
+        sx={{
+          gap: "2px",
+          flex: 1,
+        }}
+      >
         {title && <Typography sx={{ fontWeight: 700, color: text }}>{title}</Typography>}
         {body && <AlertBody body={body} textColor={text} />}
         {action && (

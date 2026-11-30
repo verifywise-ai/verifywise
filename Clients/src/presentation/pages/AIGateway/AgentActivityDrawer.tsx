@@ -124,7 +124,14 @@ export default function AgentActivityDrawer({
   return (
     <Drawer anchor="right" open={open} onClose={onClose}>
       <Box sx={{ width: 520, maxWidth: "100vw", p: "24px" }}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" mb="4px">
+        <Stack
+          direction="row"
+          sx={{
+            justifyContent: "space-between",
+            alignItems: "center",
+            mb: "4px",
+          }}
+        >
           <Typography sx={{ fontSize: 16, fontWeight: 600 }}>Agent activity</Typography>
           <IconButton size="small" onClick={onClose} aria-label="Close">
             <X size={16} />
@@ -144,7 +151,11 @@ export default function AgentActivityDrawer({
         ) : !s || s.total_calls === 0 ? (
           <EmptyState icon={X} message="No activity recorded for this agent yet" />
         ) : (
-          <Stack gap="24px">
+          <Stack
+            sx={{
+              gap: "24px",
+            }}
+          >
             {/* Summary */}
             <Box
               sx={{
@@ -190,14 +201,18 @@ export default function AgentActivityDrawer({
             {/* Per-tool breakdown */}
             <Box>
               <Typography sx={labelSx}>Tools used</Typography>
-              <Stack gap="6px">
+              <Stack
+                sx={{
+                  gap: "6px",
+                }}
+              >
                 {data!.by_tool.map((t) => (
                   <Stack
                     key={t.tool_name}
                     direction="row"
-                    justifyContent="space-between"
-                    alignItems="center"
                     sx={{
+                      justifyContent: "space-between",
+                      alignItems: "center",
                       p: "8px 12px",
                       borderRadius: radiusPx.sm,
                       border: `1px solid ${palette.border.light}`,
@@ -206,7 +221,13 @@ export default function AgentActivityDrawer({
                     <Typography sx={{ fontSize: 13, fontFamily: "monospace" }}>
                       {t.tool_name}
                     </Typography>
-                    <Stack direction="row" gap="8px" alignItems="center">
+                    <Stack
+                      direction="row"
+                      sx={{
+                        gap: "8px",
+                        alignItems: "center",
+                      }}
+                    >
                       <Typography
                         sx={{
                           fontSize: 13,
@@ -254,7 +275,11 @@ export default function AgentActivityDrawer({
             {/* Recent calls with provenance */}
             <Box>
               <Typography sx={labelSx}>Recent activity</Typography>
-              <Stack gap="6px">
+              <Stack
+                sx={{
+                  gap: "6px",
+                }}
+              >
                 {data!.recent.map((r) => {
                   const colors = MCP_STATUS_COLORS[r.result_status] || MCP_STATUS_FALLBACK;
                   return (
@@ -268,9 +293,11 @@ export default function AgentActivityDrawer({
                     >
                       <Stack
                         direction="row"
-                        justifyContent="space-between"
-                        alignItems="center"
-                        gap="8px"
+                        sx={{
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "8px",
+                        }}
                       >
                         <Typography sx={{ fontSize: 13, fontFamily: "monospace" }}>
                           {r.tool_name}
@@ -283,9 +310,11 @@ export default function AgentActivityDrawer({
                       </Stack>
                       <Stack
                         direction="row"
-                        justifyContent="space-between"
-                        alignItems="center"
-                        mt="2px"
+                        sx={{
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          mt: "2px",
+                        }}
                       >
                         <Typography sx={{ fontSize: 11, color: palette.text.tertiary }}>
                           {formatDate(r.created_at)}

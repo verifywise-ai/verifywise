@@ -115,11 +115,9 @@ const Field = forwardRef(
         htmlFor={fieldId}
         variant="body1"
         color={theme.palette.text.secondary}
-        fontWeight={500}
-        fontSize={"13px"}
-        // Beside an adornment the label may wrap (long translations), so it
-        // only keeps the 22px as a minimum.
         sx={{
+          fontWeight: 500,
+          fontSize: "13px",
           margin: 0,
           display: "block",
           ...(labelAdornment ? { minHeight: "22px" } : { height: "22px" }),
@@ -129,8 +127,10 @@ const Field = forwardRef(
         {isRequired && (
           <Typography
             component="span"
-            ml={theme.spacing(1)}
             color={theme.palette.status.error.text}
+            sx={{
+              ml: theme.spacing(1),
+            }}
           >
             *
           </Typography>
@@ -138,10 +138,12 @@ const Field = forwardRef(
         {isOptional && (
           <Typography
             component="span"
-            fontSize="inherit"
-            fontWeight={400}
-            ml={theme.spacing(2)}
-            sx={{ opacity: 0.6 }}
+            sx={{
+              fontSize: "inherit",
+              fontWeight: 400,
+              ml: theme.spacing(2),
+              opacity: 0.6,
+            }}
           >
             {optionalLabel || "(optional)"}
           </Typography>
@@ -152,9 +154,9 @@ const Field = forwardRef(
     return (
       <Stack
         data-testid={dataTestId}
-        gap={theme.spacing(2)}
         className={`field field-${type}${borderless ? " field-borderless" : ""}`}
         sx={{
+          gap: theme.spacing(2),
           ...getInputStyles(theme, { hasError: !!error }),
           width: width,
           ...(rootSx || {}),
@@ -162,7 +164,13 @@ const Field = forwardRef(
       >
         {labelElement &&
           (labelAdornment ? (
-            <Stack direction="row" alignItems="center" sx={{ gap: "4px" }}>
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "4px",
+              }}
+            >
               {labelElement}
               {labelAdornment}
             </Stack>
@@ -216,9 +224,9 @@ const Field = forwardRef(
               (type === "url" && (
                 <Stack
                   direction="row"
-                  alignItems="center"
-                  height="100%"
                   sx={{
+                    alignItems: "center",
+                    height: "100%",
                     borderRight: `solid 1px ${theme.palette.border.dark}`,
                     backgroundColor: theme.palette.background.accent,
                     pl: theme.spacing(6),
@@ -263,8 +271,8 @@ const Field = forwardRef(
             role="alert"
             className="input-error"
             color={theme.palette.status.error.text}
-            mt={theme.spacing(2)}
             sx={{
+              mt: theme.spacing(2),
               opacity: 0.8,
               fontSize: 11,
             }}

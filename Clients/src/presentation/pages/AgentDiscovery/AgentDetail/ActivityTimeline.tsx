@@ -24,7 +24,12 @@ const ActivityTimeline: React.FC<ActivityTimelineProps> = ({ entries, formatUser
   const { t } = useTranslation();
   if (!entries.length) {
     return (
-      <Typography fontSize={13} color="text.secondary">
+      <Typography
+        sx={{
+          fontSize: 13,
+          color: "text.secondary",
+        }}
+      >
         No activity recorded yet.
       </Typography>
     );
@@ -38,7 +43,12 @@ const ActivityTimeline: React.FC<ActivityTimelineProps> = ({ entries, formatUser
         return (
           <Stack key={entry.id} direction="row" spacing={1.5}>
             {/* Icon + connector rail */}
-            <Stack alignItems="center" sx={{ flexShrink: 0 }}>
+            <Stack
+              sx={{
+                alignItems: "center",
+                flexShrink: 0,
+              }}
+            >
               <Box sx={{ mt: "2px" }}>{actionIcon(entry.action)}</Box>
               {!isLast && (
                 <Box
@@ -55,10 +65,20 @@ const ActivityTimeline: React.FC<ActivityTimelineProps> = ({ entries, formatUser
 
             {/* Content */}
             <Box sx={{ pb: isLast ? 0 : "16px" }}>
-              <Typography fontSize={13} sx={{ color: palette.text.primary }}>
+              <Typography
+                sx={{
+                  fontSize: 13,
+                  color: palette.text.primary,
+                }}
+              >
                 {describeAction(entry, formatUser, t)}
               </Typography>
-              <Typography fontSize={12} color="text.secondary">
+              <Typography
+                sx={{
+                  fontSize: 12,
+                  color: "text.secondary",
+                }}
+              >
                 {actor} · {formatUserDate(entry.created_at, { includeTime: true })}
               </Typography>
             </Box>

@@ -547,7 +547,14 @@ export default function ArenaPage({ orgId }: ArenaPageProps) {
         /* Empty state when no battles at all */
         <>
           {/* New battle button row */}
-          <Box display="flex" justifyContent="flex-end" alignItems="center" mb="6px">
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "flex-end",
+              alignItems: "center",
+              mb: "6px",
+            }}
+          >
             <CustomizableButton
               variant="contained"
               text="New battle"
@@ -637,12 +644,20 @@ export default function ArenaPage({ orgId }: ArenaPageProps) {
           {/* Controls row */}
           <Stack
             direction="row"
-            justifyContent="space-between"
-            alignItems="center"
-            sx={{ marginBottom: "18px" }}
-            gap="4px"
+            sx={{
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "4px",
+              marginBottom: "18px",
+            }}
           >
-            <Stack direction="row" alignItems="center" gap="4px">
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "4px",
+              }}
+            >
               <TableFilter
                 columns={filterColumns}
                 defaultConditions={filterConditions}
@@ -745,7 +760,14 @@ export default function ArenaPage({ orgId }: ArenaPageProps) {
 
             {/* Evaluation Criteria */}
             <Box>
-              <Stack direction="row" alignItems="center" spacing="1.5px" mb="3px">
+              <Stack
+                direction="row"
+                spacing="1.5px"
+                sx={{
+                  alignItems: "center",
+                  mb: "3px",
+                }}
+              >
                 <Typography sx={{ fontSize: 13, fontWeight: 600, color: palette.text.secondary }}>
                   Evaluation criteria
                 </Typography>
@@ -842,7 +864,14 @@ export default function ArenaPage({ orgId }: ArenaPageProps) {
 
             {/* Dataset selector */}
             <Box>
-              <Stack direction="row" alignItems="center" spacing="2px" mb="1.5px">
+              <Stack
+                direction="row"
+                spacing="2px"
+                sx={{
+                  alignItems: "center",
+                  mb: "1.5px",
+                }}
+              >
                 <Typography sx={{ fontSize: 13, fontWeight: 600, color: palette.text.secondary }}>
                   Dataset
                 </Typography>
@@ -889,8 +918,21 @@ export default function ArenaPage({ orgId }: ArenaPageProps) {
         ) : (
           /* Step 2: Contestants */
           <Box>
-            <Stack direction="row" alignItems="center" justifyContent="space-between" mb="6px">
-              <Stack direction="row" alignItems="center" spacing="3px">
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                justifyContent: "space-between",
+                mb: "6px",
+              }}
+            >
+              <Stack
+                direction="row"
+                spacing="3px"
+                sx={{
+                  alignItems: "center",
+                }}
+              >
                 <Typography sx={{ fontSize: 14, fontWeight: 600, color: palette.text.secondary }}>
                   Contestants
                 </Typography>
@@ -966,9 +1008,11 @@ export default function ArenaPage({ orgId }: ArenaPageProps) {
                     {/* Header with badge and remove button */}
                     <Stack
                       direction="row"
-                      justifyContent="space-between"
-                      alignItems="center"
-                      mb="5px"
+                      sx={{
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        mb: "5px",
+                      }}
                     >
                       <Box
                         sx={{

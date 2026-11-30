@@ -307,7 +307,13 @@ const Users = () => {
       }
     >
       {/* Search bar */}
-      <Stack direction="row" alignItems="center" gap={1.5}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          gap: 1.5,
+        }}
+      >
         <SearchBox
           placeholder="Search users..."
           value={searchTerm}
@@ -368,7 +374,13 @@ const Users = () => {
                     }
                   >
                     <TableCell sx={tableStyles.body.cell}>
-                      <Stack direction="row" alignItems="center" gap={1}>
+                      <Stack
+                        direction="row"
+                        sx={{
+                          alignItems: "center",
+                          gap: 1,
+                        }}
+                      >
                         <Box
                           sx={{
                             width: 28,

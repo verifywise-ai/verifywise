@@ -117,7 +117,14 @@ function Select({
     }
 
     return (
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{
+          alignItems: "center",
+          minWidth: 0,
+        }}
+      >
         {selectedItem?.icon && <selectedItem.icon color={selectedItem.color} size={16} />}
         <span
           data-vw-no-translate={selectedItem?.noTranslate ? "true" : undefined}
@@ -139,9 +146,13 @@ function Select({
   return (
     <Stack
       data-testid={dataTestId}
-      gap={theme.spacing(2)}
       className="select-wrapper"
-      sx={extractedLayoutProps}
+      sx={[
+        {
+          gap: theme.spacing(2),
+        },
+        ...(Array.isArray(extractedLayoutProps) ? extractedLayoutProps : [extractedLayoutProps]),
+      ]}
     >
       {label && (
         <Typography
@@ -149,9 +160,9 @@ function Select({
           htmlFor={selectId}
           variant="body1"
           color={theme.palette.text.secondary}
-          fontWeight={500}
-          fontSize={"13px"}
           sx={{
+            fontWeight: 500,
+            fontSize: "13px",
             margin: 0,
             height: "22px",
             display: "flex",
@@ -162,8 +173,10 @@ function Select({
           {isRequired && (
             <Typography
               component="span"
-              ml={theme.spacing(1)}
               color={theme.palette.status.error.text}
+              sx={{
+                ml: theme.spacing(1),
+              }}
             >
               *
             </Typography>
@@ -171,10 +184,12 @@ function Select({
           {isOptional && (
             <Typography
               component="span"
-              fontSize="inherit"
-              fontWeight={400}
-              ml={theme.spacing(2)}
-              sx={{ opacity: 0.6 }}
+              sx={{
+                fontSize: "inherit",
+                fontWeight: 400,
+                ml: theme.spacing(2),
+                opacity: 0.6,
+              }}
             >
               {optionalLabel || "(optional)"}
             </Typography>
@@ -289,7 +304,13 @@ function Select({
                   flexDirection: "row",
                 }}
               >
-                <Stack direction="row" alignItems="center" spacing={1}>
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  sx={{
+                    alignItems: "center",
+                  }}
+                >
                   {item.icon && <item.icon color={item.color} size={16} />}
                   <span data-vw-no-translate={item.noTranslate ? "true" : undefined}>
                     {`${item.name} ${item.surname ? item.surname : ""}`}
@@ -364,8 +385,8 @@ function Select({
           role="alert"
           className="input-error"
           color={theme.palette.status.error.text}
-          mt={theme.spacing(2)}
           sx={{
+            mt: theme.spacing(2),
             opacity: 0.8,
             fontSize: 11,
           }}

@@ -575,10 +575,21 @@ const Framework = () => {
             border: "1px solid status.default.border",
           }}
         >
-          <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
+          <Typography
+            variant="body1"
+            sx={{
+              color: "text.secondary",
+              mb: 2,
+            }}
+          >
             No organizational frameworks assigned yet.
           </Typography>
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            sx={{
+              color: "text.secondary",
+            }}
+          >
             Use the "Manage Frameworks" button to add frameworks to your organizational project.
           </Typography>
         </Box>

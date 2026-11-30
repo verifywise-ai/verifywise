@@ -77,11 +77,20 @@ const EditLayoutModal = ({
       isSubmitting={saving}
       maxWidth="600px"
     >
-      <Stack gap="8px">
+      <Stack
+        sx={{
+          gap: "8px",
+        }}
+      >
         {saveFailed && (
           <Alert variant="error" body="Could not save your layout. Try again." inline />
         )}
-        <Stack direction="row" justifyContent="flex-end">
+        <Stack
+          direction="row"
+          sx={{
+            justifyContent: "flex-end",
+          }}
+        >
           <CustomizableButton
             text="Reset to default"
             variant="outlined"
@@ -97,9 +106,9 @@ const EditLayoutModal = ({
                 key={widget.key}
                 role="listitem"
                 direction="row"
-                alignItems="center"
-                gap="8px"
                 sx={{
+                  "alignItems": "center",
+                  "gap": "8px",
                   "py": "8px",
                   "borderBottom": `1px solid ${border.dark}`,
                   "&:last-of-type": { borderBottom: "none" },

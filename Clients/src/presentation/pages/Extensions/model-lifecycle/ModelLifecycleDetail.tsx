@@ -63,7 +63,13 @@ export default function ModelLifecycleDetail({ modelId }: ModelLifecycleDetailPr
 
   if (loading) {
     return (
-      <Stack alignItems="center" justifyContent="center" sx={{ py: "64px" }}>
+      <Stack
+        sx={{
+          alignItems: "center",
+          justifyContent: "center",
+          py: "64px",
+        }}
+      >
         <CircularProgress />
       </Stack>
     );
@@ -71,7 +77,13 @@ export default function ModelLifecycleDetail({ modelId }: ModelLifecycleDetailPr
 
   if (!model) {
     return (
-      <Stack alignItems="center" justifyContent="center" sx={{ py: "64px" }}>
+      <Stack
+        sx={{
+          alignItems: "center",
+          justifyContent: "center",
+          py: "64px",
+        }}
+      >
         <Typography>Model not found</Typography>
       </Stack>
     );
@@ -113,10 +125,12 @@ export default function ModelLifecycleDetail({ modelId }: ModelLifecycleDetailPr
 
           <Stack
             direction="row"
-            alignItems="center"
-            justifyContent="space-between"
-            flexWrap="wrap"
-            sx={{ gap: "16px" }}
+            sx={{
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: "16px",
+            }}
           >
             <Stack sx={{ gap: "6px" }}>
               <Typography
@@ -174,7 +188,13 @@ export default function ModelLifecycleDetail({ modelId }: ModelLifecycleDetailPr
       </Box>
 
       {/* Lifecycle content + change history sidebar (issue #4977) */}
-      <Stack direction="row" alignItems="flex-start" sx={{ gap: "16px" }}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "flex-start",
+          gap: "16px",
+        }}
+      >
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <ModelLifecycleTab modelId={modelId} />
         </Box>

@@ -186,7 +186,14 @@ const SuperAdminActivity = () => {
         "Actions super admins took across the deployment, from the console, over MCP or with an API token. Newest first.",
       )}
     >
-      <Stack direction="row" alignItems="center" gap="8px" flexWrap="wrap">
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          gap: "8px",
+          flexWrap: "wrap",
+        }}
+      >
         <Select
           id="activity-filter-action"
           ariaLabel={t("Filter by action")}

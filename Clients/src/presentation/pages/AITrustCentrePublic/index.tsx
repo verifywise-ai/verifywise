@@ -57,8 +57,8 @@ const AITrustCentrePublic: React.FC = () => {
 
   return (
     <Stack
-      overflow={"hidden"}
       sx={{
+        overflow: "hidden",
         backgroundColor: palette.background.main,
         minHeight: "100vh",
         display: "flex",
@@ -90,7 +90,13 @@ const AITrustCentrePublic: React.FC = () => {
         </Box>
       </Box>
       {/* Tabs */}
-      <Stack alignItems="start" sx={{ mt: 16, width: "80%" }}>
+      <Stack
+        sx={{
+          alignItems: "start",
+          mt: 16,
+          width: "80%",
+        }}
+      >
         <TabContext value={tabValue}>
           <Box
             sx={{

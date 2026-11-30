@@ -613,7 +613,13 @@ const ProjectTableView: React.FC<IProjectTableViewProps> = ({
                     }}
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <Stack direction="row" alignItems="center" gap={0.5}>
+                    <Stack
+                      direction="row"
+                      sx={{
+                        alignItems: "center",
+                        gap: 0.5,
+                      }}
+                    >
                       <ViewRelationshipsButton
                         entityId={project.id}
                         entityType="useCase"

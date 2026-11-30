@@ -1407,9 +1407,11 @@ export default function NewExperimentModal({
                   <Box>
                     <Stack
                       direction="row"
-                      alignItems="center"
-                      justifyContent="space-between"
-                      sx={{ mb: "8px" }}
+                      sx={{
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        mb: "8px",
+                      }}
                     >
                       <SectionLabel noMargin>Your scorers</SectionLabel>
                       <Stack direction="row" spacing="4px">
@@ -1778,7 +1780,13 @@ export default function NewExperimentModal({
                               border: `1px solid ${palette.status.success.border}`,
                             }}
                           >
-                            <Stack direction="row" alignItems="center" spacing="6px">
+                            <Stack
+                              direction="row"
+                              spacing="6px"
+                              sx={{
+                                alignItems: "center",
+                              }}
+                            >
                               <Check size={14} color={palette.status.success.text} />
                               <Typography
                                 sx={{ fontSize: "12px", color: palette.status.success.text }}
@@ -1840,8 +1848,11 @@ export default function NewExperimentModal({
                 </Typography>
                 <Typography
                   variant="body2"
-                  color="text.secondary"
-                  sx={{ maxWidth: 400, mx: "auto" }}
+                  sx={{
+                    color: "text.secondary",
+                    maxWidth: 400,
+                    mx: "auto",
+                  }}
                 >
                   Standard metrics require a Judge LLM.
                   <br /> Your custom scorer will be used instead.
@@ -1890,7 +1901,12 @@ export default function NewExperimentModal({
         return (
           <Stack spacing="16px">
             <Box>
-              <Typography variant="body2" color="text.secondary">
+              <Typography
+                variant="body2"
+                sx={{
+                  color: "text.secondary",
+                }}
+              >
                 {isMultiTurnDataset
                   ? "Select metrics for your multi-turn conversation evaluation."
                   : "Select metrics for your evaluation. Universal core metrics run for all use cases."}
@@ -1991,8 +2007,8 @@ export default function NewExperimentModal({
                         />
                         <Typography
                           variant="caption"
-                          color="text.secondary"
                           sx={{
+                            color: "text.secondary",
                             ml: "7px",
                             mt: "1px",
                             pr: "4px",
@@ -2103,8 +2119,11 @@ export default function NewExperimentModal({
                     </Typography>
                     <Typography
                       variant="caption"
-                      color="text.secondary"
-                      sx={{ mt: "1px", display: "block" }}
+                      sx={{
+                        color: "text.secondary",
+                        mt: "1px",
+                        display: "block",
+                      }}
                     >
                       Runs for every use case (Chatbot, RAG, Agent)
                     </Typography>
@@ -2161,8 +2180,8 @@ export default function NewExperimentModal({
                         />
                         <Typography
                           variant="caption"
-                          color="text.secondary"
                           sx={{
+                            color: "text.secondary",
                             ml: "7px",
                             mt: "1px",
                             pr: "4px",
@@ -2195,8 +2214,11 @@ export default function NewExperimentModal({
                 </Typography>
                 <Typography
                   variant="caption"
-                  color="text.secondary"
-                  sx={{ display: "block", mb: "4px" }}
+                  sx={{
+                    color: "text.secondary",
+                    display: "block",
+                    mb: "4px",
+                  }}
                 >
                   Requires retrieval_context in your dataset
                 </Typography>
@@ -2238,8 +2260,13 @@ export default function NewExperimentModal({
                       />
                       <Typography
                         variant="caption"
-                        color="text.secondary"
-                        sx={{ ml: "8px", pr: "4px", display: "block", fontSize: "12px" }}
+                        sx={{
+                          color: "text.secondary",
+                          ml: "8px",
+                          pr: "4px",
+                          display: "block",
+                          fontSize: "12px",
+                        }}
                       >
                         {(meta as { desc: string }).desc}
                       </Typography>
@@ -2264,8 +2291,11 @@ export default function NewExperimentModal({
                 </Typography>
                 <Typography
                   variant="caption"
-                  color="text.secondary"
-                  sx={{ display: "block", mb: "4px" }}
+                  sx={{
+                    color: "text.secondary",
+                    display: "block",
+                    mb: "4px",
+                  }}
                 >
                   Comprehensive agent evaluation based on{" "}
                   <a
@@ -2320,8 +2350,13 @@ export default function NewExperimentModal({
                       />
                       <Typography
                         variant="caption"
-                        color="text.secondary"
-                        sx={{ ml: "8px", pr: "4px", display: "block", fontSize: "12px" }}
+                        sx={{
+                          color: "text.secondary",
+                          ml: "8px",
+                          pr: "4px",
+                          display: "block",
+                          fontSize: "12px",
+                        }}
                       >
                         {(meta as { desc: string }).desc}
                       </Typography>
@@ -2375,8 +2410,13 @@ export default function NewExperimentModal({
                       />
                       <Typography
                         variant="caption"
-                        color="text.secondary"
-                        sx={{ ml: "8px", pr: "4px", display: "block", fontSize: "12px" }}
+                        sx={{
+                          color: "text.secondary",
+                          ml: "8px",
+                          pr: "4px",
+                          display: "block",
+                          fontSize: "12px",
+                        }}
                       >
                         {(meta as { desc: string }).desc}
                       </Typography>
@@ -2430,8 +2470,13 @@ export default function NewExperimentModal({
                       />
                       <Typography
                         variant="caption"
-                        color="text.secondary"
-                        sx={{ ml: "8px", pr: "4px", display: "block", fontSize: "12px" }}
+                        sx={{
+                          color: "text.secondary",
+                          ml: "8px",
+                          pr: "4px",
+                          display: "block",
+                          fontSize: "12px",
+                        }}
                       >
                         {(meta as { desc: string }).desc}
                       </Typography>

@@ -403,7 +403,13 @@ const NotificationBell: React.FC<NotificationBellProps> = ({ sx }) => {
             borderBottom: `1px solid ${vwPalette.border.light}`,
           }}
         >
-          <Stack direction="row" alignItems="baseline" spacing={1}>
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              alignItems: "baseline",
+            }}
+          >
             <Typography
               sx={{
                 fontSize: "14px",

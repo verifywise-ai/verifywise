@@ -418,7 +418,13 @@ const RiskTable: React.FC<IRiskTableProps> = ({
                   }}
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <Stack direction="row" alignItems="center" gap="1px">
+                  <Stack
+                    direction="row"
+                    sx={{
+                      alignItems: "center",
+                      gap: "1px",
+                    }}
+                  >
                     <ViewRelationshipsButton
                       entityId={(row.risk_id || 0) + 200000}
                       entityType="risk"

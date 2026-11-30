@@ -16,7 +16,13 @@ interface LifecycleStepperProps {
  */
 const LifecycleStepper: React.FC<LifecycleStepperProps> = ({ steps }) => {
   return (
-    <Stack direction="row" alignItems="flex-start" sx={{ width: "100%" }}>
+    <Stack
+      direction="row"
+      sx={{
+        alignItems: "flex-start",
+        width: "100%",
+      }}
+    >
       {steps.map((step, idx) => {
         const isLast = idx === steps.length - 1;
         const { circleColor, iconColor } = nodeVisual(step.state);
@@ -24,7 +30,14 @@ const LifecycleStepper: React.FC<LifecycleStepperProps> = ({ steps }) => {
 
         return (
           <React.Fragment key={step.key}>
-            <Stack alignItems="center" spacing={0.75} sx={{ flexShrink: 0, minWidth: 96 }}>
+            <Stack
+              spacing={0.75}
+              sx={{
+                alignItems: "center",
+                flexShrink: 0,
+                minWidth: 96,
+              }}
+            >
               <Box
                 sx={{
                   width: 32,
@@ -55,19 +68,31 @@ const LifecycleStepper: React.FC<LifecycleStepperProps> = ({ steps }) => {
                 {step.label}
               </Typography>
               {(step.owner || step.timestamp) && (
-                <Stack alignItems="center" spacing={0}>
+                <Stack
+                  spacing={0}
+                  sx={{
+                    alignItems: "center",
+                  }}
+                >
                   {step.owner && (
                     <Typography
-                      sx={{ fontSize: 11, fontWeight: 500, color: palette.text.secondary }}
-                      textAlign="center"
+                      sx={{
+                        textAlign: "center",
+                        fontSize: 11,
+                        fontWeight: 500,
+                        color: palette.text.secondary,
+                      }}
                     >
                       {step.owner}
                     </Typography>
                   )}
                   {step.timestamp && (
                     <Typography
-                      sx={{ fontSize: 11, color: palette.text.accent }}
-                      textAlign="center"
+                      sx={{
+                        textAlign: "center",
+                        fontSize: 11,
+                        color: palette.text.accent,
+                      }}
                     >
                       {step.timestamp}
                     </Typography>

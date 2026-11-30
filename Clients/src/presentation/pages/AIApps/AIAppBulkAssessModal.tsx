@@ -78,7 +78,11 @@ export default function AIAppBulkAssessModal({
       cancelButtonText={result ? "Close" : "Cancel"}
       fitContent
     >
-      <Stack gap="16px">
+      <Stack
+        sx={{
+          gap: "16px",
+        }}
+      >
         {result ? (
           <>
             <CountSummary
@@ -116,7 +120,11 @@ export default function AIAppBulkAssessModal({
               disabled={isLoading}
               dataTestId="ai-apps-bulk-assess-questionnaire"
             />
-            <Stack gap="4px">
+            <Stack
+              sx={{
+                gap: "4px",
+              }}
+            >
               <Checkbox
                 id="ai-apps-bulk-assess-notify"
                 label="Notify app owners"

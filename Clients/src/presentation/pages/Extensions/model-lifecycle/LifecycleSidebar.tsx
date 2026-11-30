@@ -76,18 +76,20 @@ export default function LifecycleSidebar({
             <Stack
               key={phase.id}
               direction="row"
-              alignItems="center"
               onClick={() => handleClick(phase.id)}
               sx={{
+                "alignItems": "center",
                 "px": "20px",
                 "py": "8px",
                 "gap": "12px",
                 "cursor": "pointer",
                 "borderLeft": isActive ? `3px solid ${brand.primary}` : "3px solid transparent",
                 "backgroundColor": isActive ? background.selected : "transparent",
+
                 "&:hover": {
                   backgroundColor: isActive ? background.selected : background.alt,
                 },
+
                 "transition": "background-color 0.15s ease",
               }}
             >

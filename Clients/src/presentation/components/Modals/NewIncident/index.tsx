@@ -755,7 +755,14 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
         : "Create new incident";
 
   const sectionHeading = (title: string, hint: string) => (
-    <Stack direction="row" gap="8px" alignItems="baseline" flexWrap="wrap">
+    <Stack
+      direction="row"
+      sx={{
+        gap: "8px",
+        alignItems: "baseline",
+        flexWrap: "wrap",
+      }}
+    >
       <Typography component="h3" sx={{ ...sectionTitleSx, color: theme.palette.text.primary }}>
         {title}
       </Typography>
@@ -798,26 +805,40 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
         {/* Header, in every mode */}
         <Stack
           direction="row"
-          justifyContent="space-between"
-          alignItems="center"
-          gap="8px"
-          mb="6px"
+          sx={{
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "8px",
+            mb: "6px",
+          }}
         >
-          <Stack direction="row" alignItems="center" gap="8px" flexWrap="wrap" minWidth={0}>
+          <Stack
+            direction="row"
+            sx={{
+              alignItems: "center",
+              gap: "8px",
+              flexWrap: "wrap",
+              minWidth: 0,
+            }}
+          >
             <Typography
               id={DRAWER_TITLE_ID}
               component="h2"
-              fontWeight={600}
               color={theme.palette.text.primary}
+              sx={{
+                fontWeight: 600,
+              }}
             >
               {drawerTitle}
             </Typography>
             {isEdit && values.incident_id && (
               <Typography
                 component="span"
-                fontSize={14}
                 color={theme.palette.text.secondary}
                 data-vw-no-translate="true"
+                sx={{
+                  fontSize: 14,
+                }}
               >
                 {fill(t("(Incident ID: {id})"), { id: values.incident_id })}
               </Typography>
@@ -867,13 +888,28 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
           </Box>
         ) : (
           <form onSubmit={handleSaveIncident}>
-            <Stack gap="8px" width="100%">
+            <Stack
+              sx={{
+                gap: "8px",
+                width: "100%",
+              }}
+            >
               {/* Section 1: incident information */}
-              <Stack gap="8px">
+              <Stack
+                sx={{
+                  gap: "8px",
+                }}
+              >
                 {sectionHeading("Incident information", "Basic incident details")}
 
                 {/* Row: use case + incident type */}
-                <Stack direction={fieldRowDirection} gap="16px" sx={{ mt: "4px" }}>
+                <Stack
+                  direction={fieldRowDirection}
+                  sx={{
+                    gap: "16px",
+                    mt: "4px",
+                  }}
+                >
                   <Stack sx={halfFieldSx}>
                     <SelectComponent
                       id="ai_project"
@@ -905,7 +941,13 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
                 </Stack>
 
                 {/* Row: severity + status */}
-                <Stack direction={fieldRowDirection} gap="16px" sx={{ mt: "4px" }}>
+                <Stack
+                  direction={fieldRowDirection}
+                  sx={{
+                    gap: "16px",
+                    mt: "4px",
+                  }}
+                >
                   <Stack sx={halfFieldSx}>
                     <SelectComponent
                       id="severity"
@@ -936,7 +978,13 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
                 </Stack>
 
                 {/* Row: affected model + owner (issue #4583 FK pickers) */}
-                <Stack direction={fieldRowDirection} gap="16px" sx={{ mt: "4px" }}>
+                <Stack
+                  direction={fieldRowDirection}
+                  sx={{
+                    gap: "16px",
+                    mt: "4px",
+                  }}
+                >
                   <Stack sx={halfFieldSx}>
                     <SelectComponent
                       id="model_inventory_id"
@@ -966,7 +1014,13 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
                 </Stack>
 
                 {/* Row: occurred date + detected date */}
-                <Stack direction={fieldRowDirection} gap="16px" sx={{ mt: "4px" }}>
+                <Stack
+                  direction={fieldRowDirection}
+                  sx={{
+                    gap: "16px",
+                    mt: "4px",
+                  }}
+                >
                   <Suspense fallback={<div>Loading...</div>}>
                     <Stack sx={halfFieldSx}>
                       <DatePicker
@@ -994,7 +1048,13 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
                 </Stack>
 
                 {/* Row: reporter + model/system version */}
-                <Stack direction={fieldRowDirection} gap="16px" sx={{ mt: "4px" }}>
+                <Stack
+                  direction={fieldRowDirection}
+                  sx={{
+                    gap: "16px",
+                    mt: "4px",
+                  }}
+                >
                   <Stack sx={halfFieldSx}>
                     <SelectComponent
                       id="reporter"
@@ -1027,7 +1087,11 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
               {sectionDivider}
 
               {/* Section 2: impact assessment */}
-              <Stack gap="8px">
+              <Stack
+                sx={{
+                  gap: "8px",
+                }}
+              >
                 {sectionHeading("Impact assessment", "What was affected")}
 
                 {/* Categories of harm */}
@@ -1101,7 +1165,11 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
               {sectionDivider}
 
               {/* Section 3: response and actions */}
-              <Stack gap="8px">
+              <Stack
+                sx={{
+                  gap: "8px",
+                }}
+              >
                 {sectionHeading("Response and actions", "What was or will be done")}
 
                 <Field
@@ -1127,11 +1195,21 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
               {sectionDivider}
 
               {/* Section 4: approval and reporting */}
-              <Stack gap="8px">
+              <Stack
+                sx={{
+                  gap: "8px",
+                }}
+              >
                 {sectionHeading("Approval and reporting", "Approval workflow")}
 
                 {/* Row: approval status + approved by */}
-                <Stack direction={fieldRowDirection} gap="16px" sx={{ mt: "4px" }}>
+                <Stack
+                  direction={fieldRowDirection}
+                  sx={{
+                    gap: "16px",
+                    mt: "4px",
+                  }}
+                >
                   <Stack sx={halfFieldSx}>
                     <SelectComponent
                       id="approval_status"
@@ -1158,7 +1236,13 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
                 </Stack>
 
                 {/* Row: approval date (read-only, set by the server) */}
-                <Stack direction={fieldRowDirection} gap="16px" sx={{ mt: "4px" }}>
+                <Stack
+                  direction={fieldRowDirection}
+                  sx={{
+                    gap: "16px",
+                    mt: "4px",
+                  }}
+                >
                   <Stack sx={halfFieldSx}>
                     <Field
                       id="approval_date"
@@ -1202,7 +1286,14 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
             </Stack>
 
             {/* Buttons */}
-            <Stack direction="row" gap="8px" mt="12px" justifyContent="flex-end">
+            <Stack
+              direction="row"
+              sx={{
+                gap: "8px",
+                mt: "12px",
+                justifyContent: "flex-end",
+              }}
+            >
               {isViewMode ? (
                 <CustomizableButton variant="contained" text="Close" onClick={handleClose} />
               ) : (

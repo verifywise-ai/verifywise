@@ -158,9 +158,9 @@ const AutomationHistory: React.FC<AutomationHistoryProps> = ({ automationId }) =
   if (loading && logs.length === 0) {
     return (
       <Stack
-        alignItems="center"
-        justifyContent="center"
         sx={{
+          alignItems: "center",
+          justifyContent: "center",
           border: `1px solid ${vwPalette.border.light}`,
           borderRadius: radiusPx.sm,
           padding: theme.spacing(15, 5),
@@ -176,7 +176,14 @@ const AutomationHistory: React.FC<AutomationHistoryProps> = ({ automationId }) =
     <Box>
       {/* Stats Summary */}
       {stats && (
-        <Stack direction="row" spacing={4} mb={4} flexWrap="wrap">
+        <Stack
+          direction="row"
+          spacing={4}
+          sx={{
+            mb: 4,
+            flexWrap: "wrap",
+          }}
+        >
           <Box
             sx={{
               border: `1px solid ${vwPalette.border.light}`,
@@ -376,7 +383,13 @@ const AutomationHistory: React.FC<AutomationHistoryProps> = ({ automationId }) =
                         </IconButton>
                       </TableCell>
                       <TableCell sx={singleTheme.tableStyles.primary.body.cell}>
-                        <Stack direction="row" spacing={1} alignItems="center">
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          sx={{
+                            alignItems: "center",
+                          }}
+                        >
                           <Clock size={14} color={vwPalette.text.accent} />
                           <Typography sx={{ fontSize: 13 }}>
                             {formatDate(new Date(log.triggered_at), { includeTime: true })}
@@ -397,7 +410,13 @@ const AutomationHistory: React.FC<AutomationHistoryProps> = ({ automationId }) =
                         </Typography>
                       </TableCell>
                       <TableCell sx={singleTheme.tableStyles.primary.body.cell}>
-                        <Stack direction="row" spacing={1} alignItems="center">
+                        <Stack
+                          direction="row"
+                          spacing={1}
+                          sx={{
+                            alignItems: "center",
+                          }}
+                        >
                           <Timer size={14} color={vwPalette.text.accent} />
                           <Typography sx={{ fontSize: 13 }}>
                             {formatExecutionTime(log.execution_time_ms)}
@@ -423,7 +442,11 @@ const AutomationHistory: React.FC<AutomationHistoryProps> = ({ automationId }) =
 
                               {/* Trigger Data */}
                               {log.trigger_data && Object.keys(log.trigger_data).length > 0 && (
-                                <Box mb={2}>
+                                <Box
+                                  sx={{
+                                    mb: 2,
+                                  }}
+                                >
                                   <Box
                                     sx={{
                                       display: "grid",
@@ -507,7 +530,11 @@ const AutomationHistory: React.FC<AutomationHistoryProps> = ({ automationId }) =
 
                               {/* Actions Results - Step-by-Step Timeline */}
                               {log.actions && log.actions.length > 0 && (
-                                <Box mt={2}>
+                                <Box
+                                  sx={{
+                                    mt: 2,
+                                  }}
+                                >
                                   <Typography variant="subtitle2" gutterBottom sx={{ mb: 2 }}>
                                     Execution Flow ({log.actions.length}{" "}
                                     {log.actions.length === 1 ? "step" : "steps"})
@@ -542,7 +569,9 @@ const AutomationHistory: React.FC<AutomationHistoryProps> = ({ automationId }) =
                                           <Stack
                                             direction="row"
                                             spacing={2}
-                                            alignItems="flex-start"
+                                            sx={{
+                                              alignItems: "flex-start",
+                                            }}
                                           >
                                             {/* Step Number with Icon */}
                                             <Box
@@ -584,14 +613,18 @@ const AutomationHistory: React.FC<AutomationHistoryProps> = ({ automationId }) =
                                               {/* Step Header */}
                                               <Stack
                                                 direction="row"
-                                                alignItems="center"
-                                                justifyContent="space-between"
-                                                mb={1}
+                                                sx={{
+                                                  alignItems: "center",
+                                                  justifyContent: "space-between",
+                                                  mb: 1,
+                                                }}
                                               >
                                                 <Stack
                                                   direction="row"
-                                                  alignItems="center"
                                                   spacing={1}
+                                                  sx={{
+                                                    alignItems: "center",
+                                                  }}
                                                 >
                                                   <Typography
                                                     sx={{
@@ -631,8 +664,10 @@ const AutomationHistory: React.FC<AutomationHistoryProps> = ({ automationId }) =
                                                 {action.executed_at && (
                                                   <Stack
                                                     direction="row"
-                                                    alignItems="center"
                                                     spacing={1}
+                                                    sx={{
+                                                      alignItems: "center",
+                                                    }}
                                                   >
                                                     <Clock
                                                       size={12}
@@ -716,7 +751,13 @@ const AutomationHistory: React.FC<AutomationHistoryProps> = ({ automationId }) =
                                         border: `1px solid ${log.status === "success" ? vwPalette.status.success.text : log.status === "failure" ? vwPalette.status.error.text : chartTheme.pendingLabelText}`,
                                       }}
                                     >
-                                      <Stack direction="row" alignItems="center" spacing={2}>
+                                      <Stack
+                                        direction="row"
+                                        spacing={2}
+                                        sx={{
+                                          alignItems: "center",
+                                        }}
+                                      >
                                         {log.status === "success" ? (
                                           <CheckCircle size={20} color={status.success.text} />
                                         ) : log.status === "failure" ? (
@@ -778,7 +819,11 @@ const AutomationHistory: React.FC<AutomationHistoryProps> = ({ automationId }) =
 
                               {/* Error Message */}
                               {log.error_message && (
-                                <Box mt={2}>
+                                <Box
+                                  sx={{
+                                    mt: 2,
+                                  }}
+                                >
                                   <Typography variant="caption" color="error">
                                     Error: {log.error_message}
                                   </Typography>

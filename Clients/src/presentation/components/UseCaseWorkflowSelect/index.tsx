@@ -107,7 +107,14 @@ const UseCaseWorkflowSelect = ({
         </Typography>
       )}
       {canManageWorkflows && (
-        <Stack direction="row" alignItems="center" flexWrap="wrap" sx={{ gap: "16px" }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "16px",
+          }}
+        >
           <VWLink testId="use-case-workflow-create" onClick={() => setIsCreateOpen(true)}>
             Create workflow
           </VWLink>

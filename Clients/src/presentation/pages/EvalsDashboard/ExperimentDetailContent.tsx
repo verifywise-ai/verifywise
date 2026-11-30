@@ -408,7 +408,14 @@ export default function ExperimentDetailContent({
 
   if (loading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
+      <Box
+        sx={{
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          minHeight: "400px",
+        }}
+      >
         <CircularProgress />
       </Box>
     );
@@ -416,7 +423,11 @@ export default function ExperimentDetailContent({
 
   if (!experiment) {
     return (
-      <Box p="8px">
+      <Box
+        sx={{
+          p: "8px",
+        }}
+      >
         <Typography>Experiment not found</Typography>
       </Box>
     );
@@ -598,7 +609,14 @@ export default function ExperimentDetailContent({
         </Box>
 
         {/* Action buttons */}
-        <Stack direction="row" spacing="2px" alignItems="center" sx={{ mb: "6px" }}>
+        <Stack
+          direction="row"
+          spacing="2px"
+          sx={{
+            alignItems: "center",
+            mb: "6px",
+          }}
+        >
           <VWTooltip
             content={EXPERIMENT_ACTION_TOOLTIPS.downloadFull}
             placement="bottom"
@@ -719,13 +737,23 @@ export default function ExperimentDetailContent({
           mb: "6px",
         }}
       >
-        <Stack direction="row" alignItems="center" justifyContent="space-between">
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
           {/* Status Section */}
           <Stack
             direction="row"
-            alignItems="center"
             spacing="4px"
-            sx={failureReason ? { flex: 1, minWidth: 0, mr: "24px" } : undefined}
+            sx={[
+              {
+                alignItems: "center",
+              },
+              failureReason ? { flex: 1, minWidth: 0, mr: "24px" } : undefined,
+            ]}
           >
             <Box sx={failureReason ? { minWidth: 0 } : undefined}>
               <Typography
@@ -871,7 +899,13 @@ export default function ExperimentDetailContent({
           </Stack>
 
           {/* Info Section */}
-          <Stack direction="row" spacing="10px" alignItems="flex-start">
+          <Stack
+            direction="row"
+            spacing="10px"
+            sx={{
+              alignItems: "flex-start",
+            }}
+          >
             <Box sx={{ textAlign: "center" }}>
               <Typography
                 sx={{
@@ -2135,9 +2169,11 @@ export default function ExperimentDetailContent({
                                     >
                                       <Stack
                                         direction="row"
-                                        justifyContent="space-between"
-                                        alignItems="center"
-                                        sx={{ mb: "1.5px" }}
+                                        sx={{
+                                          justifyContent: "space-between",
+                                          alignItems: "center",
+                                          mb: "1.5px",
+                                        }}
                                       >
                                         <Typography
                                           sx={{

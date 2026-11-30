@@ -75,7 +75,14 @@ export default function PlaygroundPage() {
     >
       <Box sx={{ display: "flex", flexDirection: "column", minHeight: "calc(100vh - 280px)" }}>
         {/* Controls */}
-        <Stack direction="row" gap="8px" mb="8px" alignItems="center">
+        <Stack
+          direction="row"
+          sx={{
+            gap: "8px",
+            mb: "8px",
+            alignItems: "center",
+          }}
+        >
           <Box sx={{ minWidth: 320, maxWidth: 420 }}>
             <Select
               id="endpoint"
@@ -129,7 +136,11 @@ export default function PlaygroundPage() {
           fitContent
           maxWidth="400px"
         >
-          <Stack gap="16px">
+          <Stack
+            sx={{
+              gap: "16px",
+            }}
+          >
             <Box>
               <Typography sx={{ fontSize: 13, fontWeight: 500, mb: 0.5 }}>
                 Temperature: {tempTemperature}
@@ -198,10 +209,22 @@ export default function PlaygroundPage() {
                     style={{ flexShrink: 0, marginTop: 1 }}
                   />
                   <Box>
-                    <Typography fontSize={13} fontWeight={500} color={vwPalette.risk.high.text}>
+                    <Typography
+                      color={vwPalette.risk.high.text}
+                      sx={{
+                        fontSize: 13,
+                        fontWeight: 500,
+                      }}
+                    >
                       Setup required
                     </Typography>
-                    <Typography fontSize={12} color={vwPalette.status.warning.text} mt="2px">
+                    <Typography
+                      color={vwPalette.status.warning.text}
+                      sx={{
+                        fontSize: 12,
+                        mt: "2px",
+                      }}
+                    >
                       The playground needs at least one active endpoint.{" "}
                       <Link
                         to="/ai-gateway/settings"

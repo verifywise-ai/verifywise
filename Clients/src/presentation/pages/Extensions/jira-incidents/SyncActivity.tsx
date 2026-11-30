@@ -72,7 +72,13 @@ export function SyncActivity({ events, loadFailed }: SyncActivityProps) {
   }
   if (events.length === 0) {
     return (
-      <Typography variant="body2" color="text.secondary" fontSize={13}>
+      <Typography
+        variant="body2"
+        sx={{
+          color: "text.secondary",
+          fontSize: 13,
+        }}
+      >
         No sync activity yet
       </Typography>
     );

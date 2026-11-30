@@ -150,7 +150,13 @@ const OrganizationalFrameworksWidget = ({
             actionPosition="center"
             action={
               views.length > 1 ? (
-                <Stack direction="row" alignItems="center" gap="4px">
+                <Stack
+                  direction="row"
+                  sx={{
+                    alignItems: "center",
+                    gap: "4px",
+                  }}
+                >
                   <IconButton
                     size="small"
                     onClick={(e) => {
@@ -226,7 +232,12 @@ const RecentActivityWidget = ({ metrics }: { metrics: DashboardWidgetData["metri
         <EmptyStateMessage message="No recent activity" />
       ) : (
         // ActivityItem carries role="listitem", which is only valid inside a list.
-        <Stack gap="0px" role="list">
+        <Stack
+          role="list"
+          sx={{
+            gap: "0px",
+          }}
+        >
           {sortedActivities.map((activity, index) => (
             <ActivityItem
               key={activity.id}

@@ -357,10 +357,13 @@ export default function ReportPage({
       {/* Controls row */}
       <Stack
         direction="row"
-        justifyContent="space-between"
-        alignItems="center"
-        sx={{ mt: "18px", marginBottom: "18px" }}
-        gap="4px"
+        sx={{
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "4px",
+          mt: "18px",
+          marginBottom: "18px",
+        }}
       >
         <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
           {fill(
@@ -409,8 +412,8 @@ export default function ReportPage({
       {isGenerating && (
         <Stack
           spacing="4px"
-          alignItems="center"
           sx={{
+            alignItems: "center",
             mb: "18px",
             py: "24px",
             px: "16px",
@@ -460,13 +463,25 @@ export default function ReportPage({
               backgroundColor: palette.background.accent,
             }}
           >
-            <Stack direction="row" alignItems="center" gap="3px">
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "3px",
+              }}
+            >
               <Eye size={16} color={palette.brand.primary} />
               <Typography sx={{ fontSize: 13, fontWeight: 600, color: palette.text.primary }}>
                 {pdfTitle}
               </Typography>
             </Stack>
-            <Stack direction="row" alignItems="center" gap="1px">
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "1px",
+              }}
+            >
               <IconButton size="small" onClick={handleDownloadCurrent} title="Download PDF">
                 <Download size={16} color={palette.text.secondary} />
               </IconButton>
@@ -567,7 +582,13 @@ export default function ReportPage({
                   }}
                 >
                   <TableCell sx={singleTheme.tableStyles.primary.body.cell}>
-                    <Stack direction="row" alignItems="center" gap="2px">
+                    <Stack
+                      direction="row"
+                      sx={{
+                        alignItems: "center",
+                        gap: "2px",
+                      }}
+                    >
                       <FileText size={14} strokeWidth={1.5} color={palette.brand.primary} />
                       <Typography
                         sx={{ fontSize: 13, color: theme.palette.text.primary, fontWeight: 500 }}

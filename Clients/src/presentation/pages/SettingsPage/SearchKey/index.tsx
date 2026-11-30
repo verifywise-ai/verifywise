@@ -268,7 +268,11 @@ const SearchKey = () => {
         <ConfirmationModal
           title={t("Remove the Brave search key?")}
           body={
-            <Typography fontSize={13}>
+            <Typography
+              sx={{
+                fontSize: 13,
+              }}
+            >
               {t("Vendor research will search the news with the GDELT Project instead.")}
             </Typography>
           }

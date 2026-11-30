@@ -9,7 +9,15 @@ interface ExternalOwnerNameProps {
 
 /** An external owner's name marked as external, with a mail icon by default. */
 const ExternalOwnerName = ({ name, showIcon = true }: ExternalOwnerNameProps) => (
-  <Stack component="span" direction="row" alignItems="center" gap="4px" display="inline-flex">
+  <Stack
+    component="span"
+    direction="row"
+    sx={{
+      alignItems: "center",
+      gap: "4px",
+      display: "inline-flex",
+    }}
+  >
     {showIcon && <Mail size={14} strokeWidth={1.5} aria-hidden="true" />}
     <span>{name}</span>
     <span>(external)</span>

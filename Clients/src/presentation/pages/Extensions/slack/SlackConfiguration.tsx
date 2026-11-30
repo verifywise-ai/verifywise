@@ -315,7 +315,13 @@ export default function SlackConfiguration() {
         </Alert>
       )}
 
-      <Stack direction="row" justifyContent="flex-end" sx={{ mb: "16px" }}>
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: "flex-end",
+          mb: "16px",
+        }}
+      >
         <ButtonBase
           onClick={handleAddToSlack}
           disabled={connecting}

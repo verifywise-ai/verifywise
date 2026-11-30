@@ -395,7 +395,12 @@ export default function ModelLifecycleConfig() {
       <Stack sx={{ gap: "16px" }}>
         {/* Phases summary */}
         {loading ? (
-          <Stack alignItems="center" sx={{ py: "4px" }}>
+          <Stack
+            sx={{
+              alignItems: "center",
+              py: "4px",
+            }}
+          >
             <CircularProgress size={24} sx={{ color: brand.primary }} />
           </Stack>
         ) : phases.length === 0 ? (
@@ -517,7 +522,12 @@ export default function ModelLifecycleConfig() {
             </Typography>
           )}
           {loading && phases.length === 0 ? (
-            <Stack alignItems="center" sx={{ py: "8px" }}>
+            <Stack
+              sx={{
+                alignItems: "center",
+                py: "8px",
+              }}
+            >
               <CircularProgress sx={{ color: brand.primary }} />
             </Stack>
           ) : (
@@ -545,9 +555,13 @@ export default function ModelLifecycleConfig() {
                     {editingPhaseId === phase.id ? (
                       <Stack
                         direction="row"
-                        alignItems="center"
-                        sx={{ flex: 1, gap: "4px", mr: "8px" }}
                         onClick={(e) => e.stopPropagation()}
+                        sx={{
+                          alignItems: "center",
+                          flex: 1,
+                          gap: "4px",
+                          mr: "8px",
+                        }}
                       >
                         <TextField
                           value={editingPhaseName}
@@ -582,8 +596,8 @@ export default function ModelLifecycleConfig() {
                     ) : (
                       <Stack
                         direction="row"
-                        alignItems="center"
                         sx={{
+                          "alignItems": "center",
                           "flex": 1,
                           "gap": "8px",
                           "&:hover .phase-edit-icon": { opacity: 1 },
@@ -692,8 +706,8 @@ export default function ModelLifecycleConfig() {
                         <Stack
                           key={item.id}
                           direction="row"
-                          alignItems="center"
                           sx={{
+                            alignItems: "center",
                             gap: "12px",
                             py: "8px",
                             borderBottom: `1px solid ${border.light}`,
@@ -738,8 +752,8 @@ export default function ModelLifecycleConfig() {
                           />
                           <Stack
                             direction="row"
-                            alignItems="center"
                             sx={{
+                              alignItems: "center",
                               gap: "4px",
                               pl: "12px",
                               borderLeft: `1px solid ${border.light}`,
@@ -786,7 +800,14 @@ export default function ModelLifecycleConfig() {
                       ))}
 
                       {addingItemForPhase === phase.id ? (
-                        <Stack direction="row" sx={{ gap: "8px", pt: "12px" }} alignItems="center">
+                        <Stack
+                          direction="row"
+                          sx={{
+                            alignItems: "center",
+                            gap: "8px",
+                            pt: "12px",
+                          }}
+                        >
                           <TextField
                             placeholder="Item name"
                             value={newItemName}

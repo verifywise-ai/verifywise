@@ -86,7 +86,13 @@ describe("useUsers", () => {
   });
 
   it("keeps the same users array after a refetch that returns the same rows", async () => {
-    mockGetAll.mockImplementation(async () => ({ status: 200, data: [apiRow()] }) as any);
+    mockGetAll.mockImplementation(
+      async () =>
+        ({
+          status: 200,
+          data: [apiRow()],
+        }) as any,
+    );
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { result } = renderHook(() => useUsers(), { wrapper: createWrapper(client) });
     await waitFor(() => expect(result.current.users).toHaveLength(1));
@@ -117,7 +123,13 @@ describe("useUsers", () => {
   it("does not refetch in a loop from an effect keyed on users that refreshes them", async () => {
     // The Home page pattern: an effect that refreshes users and lists them
     // (directly or through a parent re-render) among its dependencies.
-    mockGetAll.mockImplementation(async () => ({ status: 200, data: [apiRow()] }) as any);
+    mockGetAll.mockImplementation(
+      async () =>
+        ({
+          status: 200,
+          data: [apiRow()],
+        }) as any,
+    );
     const { unmount } = renderHook(
       () => {
         const { users, refreshUsers } = useUsers();

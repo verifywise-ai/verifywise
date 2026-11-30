@@ -33,9 +33,11 @@ export const styles = {
       "cursor": "pointer",
       "fontSize": fontSize.base,
       "animation": isFlashing ? `${flashAnimation} 2s ease-in-out` : "none",
+
       "&:hover": {
         backgroundColor: isFlashing ? "transparent" : "background.surface",
       },
+
       "alignItems": "center",
     }) as SxProps<Theme>,
 

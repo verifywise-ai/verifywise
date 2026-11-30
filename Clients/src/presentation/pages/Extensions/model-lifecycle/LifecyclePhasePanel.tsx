@@ -82,7 +82,14 @@ export default function LifecyclePhasePanel({
           },
         }}
       >
-        <Stack direction="row" alignItems="center" sx={{ width: "100%", gap: "12px" }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            width: "100%",
+            gap: "12px",
+          }}
+        >
           <Stack sx={{ flex: 1 }}>
             <Typography sx={{ ...textStyles.cardTitle, color: text.secondary }}>
               {phase.name}
@@ -106,7 +113,13 @@ export default function LifecyclePhasePanel({
         <Stack spacing={0} divider={<Box sx={{ borderTop: `1px solid ${border.light}` }} />}>
           {items.map((item) => (
             <Stack key={item.id} sx={{ px: "16px", py: "16px", gap: "8px" }}>
-              <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+              <Stack
+                direction="row"
+                sx={{
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
                 <Typography sx={{ ...textStyles.formLabel, color: text.secondary }}>
                   {item.name}
                 </Typography>

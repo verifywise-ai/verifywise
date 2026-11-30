@@ -31,10 +31,20 @@ const StructInfoPanels: React.FC<StructInfoPanelsProps> = ({
             borderRadius: radiusPx.sm,
           }}
         >
-          <Typography fontSize={13} sx={{ marginBottom: "8px" }}>
+          <Typography
+            sx={{
+              fontSize: 13,
+              marginBottom: "8px",
+            }}
+          >
             <strong>{summaryLabel}:</strong>
           </Typography>
-          <Typography fontSize={13} color={vwPalette.text.tertiary}>
+          <Typography
+            color={vwPalette.text.tertiary}
+            sx={{
+              fontSize: 13,
+            }}
+          >
             {summary}
           </Typography>
         </Stack>
@@ -49,16 +59,25 @@ const StructInfoPanels: React.FC<StructInfoPanelsProps> = ({
             borderRadius: radiusPx.sm,
           }}
         >
-          <Typography fontSize={13} sx={{ marginBottom: "8px", fontWeight: 600 }}>
+          <Typography
+            sx={{
+              fontSize: 13,
+              marginBottom: "8px",
+              fontWeight: 600,
+            }}
+          >
             Key Questions:
           </Typography>
           <Stack spacing={1}>
             {questions.map((q, idx) => (
               <Typography
                 key={idx}
-                fontSize={12}
                 color={vwPalette.text.tertiary}
-                sx={{ pl: 1, position: "relative" }}
+                sx={{
+                  fontSize: 12,
+                  pl: 1,
+                  position: "relative",
+                }}
               >
                 • {q}
               </Typography>
@@ -76,16 +95,25 @@ const StructInfoPanels: React.FC<StructInfoPanelsProps> = ({
             borderRadius: radiusPx.sm,
           }}
         >
-          <Typography fontSize={13} sx={{ marginBottom: "8px", fontWeight: 600 }}>
+          <Typography
+            sx={{
+              fontSize: 13,
+              marginBottom: "8px",
+              fontWeight: 600,
+            }}
+          >
             Evidence Examples:
           </Typography>
           <Stack spacing={1}>
             {evidenceExamples.map((ex, idx) => (
               <Typography
                 key={idx}
-                fontSize={12}
                 color={vwPalette.text.tertiary}
-                sx={{ pl: 1, position: "relative" }}
+                sx={{
+                  fontSize: 12,
+                  pl: 1,
+                  position: "relative",
+                }}
               >
                 • {ex}
               </Typography>

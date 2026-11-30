@@ -270,7 +270,13 @@ const RisksView = ({
             mb: 10,
           }}
         >
-          <Stack direction="row" justifyContent="space-between" alignItems="center">
+          <Stack
+            direction="row"
+            sx={{
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
             <Typography sx={{ fontSize: 16, fontWeight: 600, color: "text.primary" }}>
               {title}
             </Typography>
@@ -285,7 +291,12 @@ const RisksView = ({
                 backgroundColor: "action.hover",
               }}
             >
-              <Typography variant="body2" color="text.secondary">
+              <Typography
+                variant="body2"
+                sx={{
+                  color: "text.secondary",
+                }}
+              >
                 New risks can be added here. To edit or delete an existing risk, go to the{" "}
                 <Typography
                   component="a"

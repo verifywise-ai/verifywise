@@ -355,7 +355,13 @@ describe("useVendorRiskFindingPages, the filter it asks with", () => {
 
 describe("useVendorRiskFindingPages", () => {
   const rowsFrom = (first: number, count: number) =>
-    Array.from({ length: count }, (_, index) => ({ id: first + index }) as VendorRiskFinding);
+    Array.from(
+      { length: count },
+      (_, index) =>
+        ({
+          id: first + index,
+        }) as VendorRiskFinding,
+    );
 
   it("reads the first page as a plain list, and the next one from where it ended", async () => {
     mockList
@@ -393,7 +399,12 @@ describe("useVendorRiskFindingPages", () => {
       const offset = filter.offset ?? 0;
       const limit = filter.limit ?? 50;
       return {
-        rows: list.ids.slice(offset, offset + limit).map((id) => ({ id }) as VendorRiskFinding),
+        rows: list.ids.slice(offset, offset + limit).map(
+          (id) =>
+            ({
+              id,
+            }) as VendorRiskFinding,
+        ),
         total: list.ids.length,
       };
     });
@@ -475,7 +486,12 @@ describe("useVendorRiskFindingPages", () => {
       const ids = [...idsFrom(1000 + calls, 1), ...idsFrom(1, 3)];
       const offset = filter.offset ?? 0;
       return {
-        rows: ids.slice(offset, offset + 2).map((id) => ({ id }) as VendorRiskFinding),
+        rows: ids.slice(offset, offset + 2).map(
+          (id) =>
+            ({
+              id,
+            }) as VendorRiskFinding,
+        ),
         total: ids.length + calls,
       };
     });

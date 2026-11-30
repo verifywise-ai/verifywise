@@ -141,7 +141,14 @@ const ImportedFrameworksSection: React.FC<ImportedFrameworksSectionProps> = ({
             const subtopicCount = fw.topics.reduce((acc, t) => acc + t.subtopics.length, 0);
             return (
               <Box key={fw.id} sx={frameworkCardStyle}>
-                <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb="8px">
+                <Box
+                  sx={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    mb: "8px",
+                  }}
+                >
                   <Box sx={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
                     <Box
                       sx={{
@@ -169,7 +176,13 @@ const ImportedFrameworksSection: React.FC<ImportedFrameworksSectionProps> = ({
                 <Typography sx={frameworkCardDescriptionStyle}>
                   {fw.description || `${fw.topics.length} topic(s) · ${subtopicCount} subtopic(s)`}
                 </Typography>
-                <Box display="flex" justifyContent="flex-end" mt="16px">
+                <Box
+                  sx={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    mt: "16px",
+                  }}
+                >
                   {linkId !== undefined ? (
                     <CustomizableButton
                       variant="outlined"
@@ -200,7 +213,11 @@ const ImportedFrameworksSection: React.FC<ImportedFrameworksSectionProps> = ({
         <ConfirmationModal
           title="Remove imported framework"
           body={
-            <Typography fontSize={13}>
+            <Typography
+              sx={{
+                fontSize: 13,
+              }}
+            >
               Remove {toRemove.name} from this use case? Its assessment in this use case is deleted:
               statuses, descriptions, owners, due dates, and evidence and risk links. This cannot be
               undone.

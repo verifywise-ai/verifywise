@@ -68,7 +68,11 @@ describe("ComplianceTracker", () => {
 
   it("reloads when the roles change, not when the same roles come back", async () => {
     const project = (roles: string[]) =>
-      ({ ...mockProject, ai_risk_classification: "High risk", high_risk_roles: roles }) as any;
+      ({
+        ...mockProject,
+        ai_risk_classification: "High risk",
+        high_risk_roles: roles,
+      }) as any;
     const { rerender } = renderWithProviders(<ComplianceTracker project={project(["Provider"])} />);
     await waitFor(() => expect(vi.mocked(getComplianceProgress)).toHaveBeenCalledTimes(1));
 

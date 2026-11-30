@@ -232,7 +232,13 @@ const StandardModal: React.FC<StandardModalProps> = ({
             zIndex: 0,
           }}
         >
-          <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+          <Stack
+            direction="row"
+            sx={{
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+            }}
+          >
             <Stack spacing={0.5}>
               <Typography
                 id={titleId}
@@ -261,7 +267,13 @@ const StandardModal: React.FC<StandardModalProps> = ({
                 {description}
               </Typography>
             </Stack>
-            <Stack direction="row" spacing={1} alignItems="center">
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{
+                alignItems: "center",
+              }}
+            >
               {headerActions}
               {showCancelButton && (
                 <IconButton
@@ -340,12 +352,14 @@ const StandardModal: React.FC<StandardModalProps> = ({
         {!hideFooter && (
           <Stack
             direction="row"
-            justifyContent={customFooter ? "space-between" : "flex-end"}
             spacing={6}
             sx={{
+              justifyContent: customFooter ? "space-between" : "flex-end",
+
               background: compact
                 ? "none"
                 : `linear-gradient(180deg, ${vwPalette.background.hover} 0%, ${vwPalette.background.alt} 100%)`,
+
               borderTop: framed ? `1px solid ${border.light}` : "none",
               padding: compact ? "8px 24px 20px" : "12px 24px",
               paddingTop: framed ? "32px" : compact ? "8px" : "12px",

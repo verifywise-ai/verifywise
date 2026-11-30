@@ -175,7 +175,11 @@ export default function QuestionnaireManagerModal({ onClose }: { onClose: () => 
         hideSubmitButton={!draft}
         cancelButtonText={draft ? "Back" : "Close"}
       >
-        <Stack gap="16px">
+        <Stack
+          sx={{
+            gap: "16px",
+          }}
+        >
           {error && <Alert variant="error" body={error} inline />}
 
           {draft ? (
@@ -206,12 +210,27 @@ export default function QuestionnaireManagerModal({ onClose }: { onClose: () => 
                     borderRadius: radiusPx.sm,
                   }}
                 >
-                  <Stack gap="8px">
-                    <Stack direction="row" alignItems="center" justifyContent="space-between">
+                  <Stack
+                    sx={{
+                      gap: "8px",
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      sx={{
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                      }}
+                    >
                       <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
                         {fill(t("Question {number}"), { number: index + 1 })}
                       </Typography>
-                      <Stack direction="row" gap="4px">
+                      <Stack
+                        direction="row"
+                        sx={{
+                          gap: "4px",
+                        }}
+                      >
                         <IconButton
                           size="small"
                           disabled={index === 0}
@@ -242,7 +261,13 @@ export default function QuestionnaireManagerModal({ onClose }: { onClose: () => 
                         </IconButton>
                       </Stack>
                     </Stack>
-                    <Stack direction="row" gap="8px" alignItems="flex-start">
+                    <Stack
+                      direction="row"
+                      sx={{
+                        gap: "8px",
+                        alignItems: "flex-start",
+                      }}
+                    >
                       <Box sx={{ flex: 1 }}>
                         <Field
                           id={`ai-app-question-label-${question.draftId}`}
@@ -309,16 +334,22 @@ export default function QuestionnaireManagerModal({ onClose }: { onClose: () => 
                   <Stack
                     key={questionnaire.id}
                     direction="row"
-                    alignItems="center"
-                    justifyContent="space-between"
-                    gap="12px"
                     sx={{
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "12px",
                       p: "8px 12px",
                       borderTop: index === 0 ? "none" : `1px solid ${palette.border.dark}`,
                     }}
                   >
                     <Box sx={{ minWidth: 0 }}>
-                      <Stack direction="row" alignItems="center" gap="8px">
+                      <Stack
+                        direction="row"
+                        sx={{
+                          alignItems: "center",
+                          gap: "8px",
+                        }}
+                      >
                         <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
                           {questionnaire.name}
                         </Typography>
@@ -334,7 +365,12 @@ export default function QuestionnaireManagerModal({ onClose }: { onClose: () => 
                             })}
                       </Typography>
                     </Box>
-                    <Stack direction="row" gap="4px">
+                    <Stack
+                      direction="row"
+                      sx={{
+                        gap: "4px",
+                      }}
+                    >
                       <Tooltip title="Edit">
                         <IconButton
                           size="small"
@@ -383,7 +419,11 @@ export default function QuestionnaireManagerModal({ onClose }: { onClose: () => 
           isOpen
           title="Delete questionnaire"
           body={
-            <Typography fontSize={13}>
+            <Typography
+              sx={{
+                fontSize: 13,
+              }}
+            >
               {fill(t("Delete {name}? This can't be undone."), { name: pendingDelete.name })}
             </Typography>
           }

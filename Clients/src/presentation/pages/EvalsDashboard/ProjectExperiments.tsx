@@ -685,17 +685,38 @@ export default function ProjectExperiments({
       )}
 
       {/* Header + description */}
-      <Stack spacing="4px" mb="16px">
-        <Box display="flex" alignItems="center" gap="4px">
-          <Typography variant="h6" fontSize={15} fontWeight="600" color={palette.text.primary}>
+      <Stack
+        spacing="4px"
+        sx={{
+          mb: "16px",
+        }}
+      >
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: "4px",
+          }}
+        >
+          <Typography
+            variant="h6"
+            color={palette.text.primary}
+            sx={{
+              fontSize: 15,
+              fontWeight: "600",
+            }}
+          >
             Experiments
           </Typography>
           <HelperIcon articlePath="llm-evals/running-experiments" />
         </Box>
         <Typography
           variant="body2"
-          color="text.secondary"
-          sx={{ lineHeight: 1.6, fontSize: "14px" }}
+          sx={{
+            color: "text.secondary",
+            lineHeight: 1.6,
+            fontSize: "14px",
+          }}
         >
           Experiments run evaluations on your models using datasets and scorers. Track performance
           metrics over time and compare different model configurations.
@@ -713,7 +734,11 @@ export default function ProjectExperiments({
         }}
       >
         <CardContent sx={{ "p": "16px", "&:last-child": { pb: "16px" } }}>
-          <Box mb="4px">
+          <Box
+            sx={{
+              mb: "4px",
+            }}
+          >
             <Typography variant="h6" sx={{ fontSize: "14px", fontWeight: 600 }}>
               Performance tracking
             </Typography>
@@ -726,7 +751,13 @@ export default function ProjectExperiments({
               mb: "12px",
             }}
           >
-            <Typography variant="body2" color="text.secondary" sx={{ fontSize: "13px" }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.secondary",
+                fontSize: "13px",
+              }}
+            >
               Track metric scores across eval runs
             </Typography>
             <Select
@@ -787,12 +818,20 @@ export default function ProjectExperiments({
       {/* Filters + Search directly above the table */}
       <Stack
         direction="row"
-        justifyContent="space-between"
-        alignItems="center"
-        sx={{ marginBottom: "18px" }}
-        gap="4px"
+        sx={{
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "4px",
+          marginBottom: "18px",
+        }}
       >
-        <Stack direction="row" alignItems="center" gap="4px">
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "4px",
+          }}
+        >
           <TableFilter
             columns={experimentFilterColumns}
             onFilterChange={handleFilterChange}
@@ -820,7 +859,11 @@ export default function ProjectExperiments({
       </Stack>
 
       {/* Experiments Table with Pagination */}
-      <Box mb="8px">
+      <Box
+        sx={{
+          mb: "8px",
+        }}
+      >
         <ExperimentTable
           rows={tableRows}
           onRowClick={handleViewExperiment}

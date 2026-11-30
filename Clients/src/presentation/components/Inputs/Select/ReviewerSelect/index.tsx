@@ -46,8 +46,9 @@ function ReviewerMultiSelect({
   return (
     <Stack
       className="vw-multi-select"
-      gap={theme.spacing(2)}
       sx={{
+        "gap": theme.spacing(2),
+
         ".MuiOutlinedInput-notchedOutline": {
           border: error
             ? `1px solid ${theme.palette.status.error.border}!important`
@@ -154,8 +155,8 @@ function ReviewerMultiSelect({
         <Typography
           className="input-error"
           color={theme.palette.status.error.text}
-          mt={theme.spacing(2)}
           sx={{
+            mt: theme.spacing(2),
             opacity: 0.8,
             fontSize: 11,
           }}

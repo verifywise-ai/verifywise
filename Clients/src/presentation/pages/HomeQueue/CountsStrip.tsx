@@ -102,9 +102,9 @@ const CountsStrip = ({ counts }: CountsStripProps) => {
                     component={RouterLink}
                     to={count.path}
                     direction="row"
-                    justifyContent="space-between"
-                    alignItems="baseline"
                     sx={{
+                      "justifyContent": "space-between",
+                      "alignItems": "baseline",
                       "gap": "12px",
                       "padding": "6px 0",
                       "textDecoration": "none",

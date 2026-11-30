@@ -426,8 +426,11 @@ const NewModelRisk: FC<NewModelRiskProps> = ({
         direction="row"
         spacing={6}
         useFlexGap
-        flexWrap="wrap"
-        sx={{ "rowGap": "16px", "& > *": { minWidth: SELECT_MIN_WIDTH } }}
+        sx={{
+          "flexWrap": "wrap",
+          "rowGap": "16px",
+          "& > *": { minWidth: SELECT_MIN_WIDTH },
+        }}
       >
         <Box sx={{ flex: 1 }}>
           <SelectComponent

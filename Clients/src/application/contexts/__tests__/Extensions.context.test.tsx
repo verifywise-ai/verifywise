@@ -29,7 +29,11 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-const ext = (key: string, enabled: boolean) => ({ key, enabled }) as never;
+const ext = (key: string, enabled: boolean) =>
+  ({
+    key,
+    enabled,
+  }) as never;
 
 describe("ExtensionsProvider loaded state", () => {
   beforeEach(() => {

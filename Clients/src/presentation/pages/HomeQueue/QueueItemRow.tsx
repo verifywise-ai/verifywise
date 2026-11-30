@@ -24,9 +24,9 @@ const QueueItemRow = ({ item }: QueueItemRowProps) => {
   return (
     <Stack
       direction="row"
-      alignItems="center"
       data-testid={`home-queue-item-${item.id}`}
       sx={{
+        "alignItems": "center",
         "gap": "12px",
         "padding": "12px 16px",
         "borderTop": `1px solid ${border.light}`,
@@ -45,7 +45,14 @@ const QueueItemRow = ({ item }: QueueItemRowProps) => {
         }}
       />
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Stack direction="row" alignItems="center" sx={{ gap: "8px", minWidth: 0 }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "8px",
+            minWidth: 0,
+          }}
+        >
           <Typography
             component={RouterLink}
             to={item.url}

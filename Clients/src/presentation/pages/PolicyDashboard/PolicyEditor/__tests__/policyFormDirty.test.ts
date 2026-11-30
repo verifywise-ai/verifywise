@@ -76,7 +76,10 @@ describe("isPolicyFormDirty", () => {
 
 describe("policyOwnerIdToSave", () => {
   const withOwner = (id: number | null) =>
-    ({ ...policy, policy_owner_id: id }) as PolicyManagerModel;
+    ({
+      ...policy,
+      policy_owner_id: id,
+    }) as PolicyManagerModel;
 
   it("sends the picked owner", () => {
     expect(policyOwnerIdToSave({ policy: withOwner(77), formOwnerId: 3, knownUserIds })).toBe(3);

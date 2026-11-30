@@ -126,7 +126,14 @@ describe("public form live checks", () => {
 
   it("colors the field red for prohibited and amber for regulation or contradiction", () => {
     const hint = (kind: LiveCheckHint["kind"]) =>
-      ({ id: kind, kind, source: "rule", questionId: "q", title: "", text: "" }) as LiveCheckHint;
+      ({
+        id: kind,
+        kind,
+        source: "rule",
+        questionId: "q",
+        title: "",
+        text: "",
+      }) as LiveCheckHint;
     expect(fieldToneFor([hint("vague"), hint("prohibited")])).toBe("error");
     expect(fieldToneFor([hint("contradiction")])).toBe("warning");
     expect(fieldToneFor([hint("regulation")])).toBe("warning");

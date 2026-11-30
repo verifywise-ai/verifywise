@@ -327,7 +327,13 @@ const AgentTable: React.FC<AgentTableProps> = ({
           )}
           {isColVisible("source_system") && (
             <TableCell sx={cellStyle}>
-              <Stack direction="row" alignItems="center" spacing={0.75}>
+              <Stack
+                direction="row"
+                spacing={0.75}
+                sx={{
+                  alignItems: "center",
+                }}
+              >
                 {agent.is_manual ? (
                   <UserPen size={14} strokeWidth={1.5} color={palette.text.icon} />
                 ) : (
@@ -342,7 +348,14 @@ const AgentTable: React.FC<AgentTableProps> = ({
           )}
           {isColVisible("permissions") && (
             <TableCell sx={cellStyle}>
-              <Stack direction="row" spacing={0.5} flexWrap="wrap" gap={0.5}>
+              <Stack
+                direction="row"
+                spacing={0.5}
+                sx={{
+                  flexWrap: "wrap",
+                  gap: 0.5,
+                }}
+              >
                 {(agent.permission_categories || []).slice(0, 3).map((cat) => (
                   <MuiChip key={cat} label={cat} size="small" sx={permissionChip} />
                 ))}
@@ -363,7 +376,13 @@ const AgentTable: React.FC<AgentTableProps> = ({
             <TableCell sx={cellStyle}>
               {/* Staleness sits next to the review status it qualifies, rather
                   than in its own mostly empty column. */}
-              <Stack direction="row" alignItems="center" gap="8px">
+              <Stack
+                direction="row"
+                sx={{
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
                 {(() => {
                   const s = getReviewStatusDisplay(agent.review_status);
                   return <Chip label={s.label} variant={s.variant} />;

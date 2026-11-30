@@ -207,7 +207,15 @@ export function FilterChips<T>({
   const hasSelection = Object.keys(selections).length > 0;
 
   return (
-    <Stack direction="row" alignItems="center" flexWrap="wrap" gap="8px" data-testid="filter-chips">
+    <Stack
+      direction="row"
+      data-testid="filter-chips"
+      sx={{
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: "8px",
+      }}
+    >
       {chipColumns.map((column) => {
         const selection = selections[column.id];
         const valueLabel = selection

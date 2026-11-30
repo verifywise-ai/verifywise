@@ -290,7 +290,13 @@ const GroupsPage: React.FC = () => {
                   </TableCell>
                   <TableCell sx={singleTheme.tableStyles.primary.body.cell} align="right">
                     {canManageGroups && (
-                      <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                      <Stack
+                        direction="row"
+                        spacing={0.5}
+                        sx={{
+                          justifyContent: "flex-end",
+                        }}
+                      >
                         <Tooltip title="Edit group">
                           <IconButton
                             size="small"

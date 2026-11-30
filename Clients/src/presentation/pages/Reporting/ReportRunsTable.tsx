@@ -246,7 +246,13 @@ export default function ReportRunsTable({ variant }: { variant: "live" | "archiv
             {rows.map((r) => (
               <TableRow key={r.id} sx={singleTheme.tableStyles.primary.body.row}>
                 <TableCell sx={{ ...bodyCell, color: textColors.primary }}>
-                  <Stack direction="row" alignItems="center" gap="8px">
+                  <Stack
+                    direction="row"
+                    sx={{
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
                     <span>{reportName(r)}</span>
                     {versionChip(r)}
                   </Stack>
@@ -358,10 +364,10 @@ export default function ReportRunsTable({ variant }: { variant: "live" | "archiv
       >
         <Stack
           direction="row"
-          alignItems="flex-start"
-          justifyContent="space-between"
           spacing="16px"
           sx={{
+            alignItems: "flex-start",
+            justifyContent: "space-between",
             p: "16px 20px",
             flexShrink: 0,
             borderBottom: `1px solid ${theme.palette.border.light}`,

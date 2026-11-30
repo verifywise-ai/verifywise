@@ -79,7 +79,13 @@ export function VisibilityChips({ value, onChange, hints }: VisibilityChipsProps
           {/* On the label, not the button: ToggleButtonGroup must see its
               ToggleButtons as direct children to mark the selected one. */}
           <VWTooltip content={hints?.[opt.value] ?? opt.hint} placement="top" maxWidth={240}>
-            <Stack direction="row" alignItems="center" spacing={0.75}>
+            <Stack
+              direction="row"
+              spacing={0.75}
+              sx={{
+                alignItems: "center",
+              }}
+            >
               <opt.Icon size={14} />
               <span>{opt.label}</span>
             </Stack>

@@ -29,7 +29,13 @@ export default function LifecycleProgressBar({
 
   return (
     <Stack sx={{ gap: "12px" }}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between">
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
         <Typography sx={{ ...textStyles.cardTitle, color: text.secondary }}>
           Lifecycle progress
         </Typography>

@@ -197,11 +197,11 @@ const Dashboard: FC<DashboardProps> = ({ reloadTrigger }) => {
           <AIGatewaySidebarProvider>
             <AITrustIndexSidebarProvider>
               <Stack
-                maxWidth="100%"
                 className="home-layout"
-                flexDirection="row"
-                gap={0}
                 sx={{
+                  maxWidth: "100%",
+                  flexDirection: "row",
+                  gap: 0,
                   backgroundColor: vwPalette.background.main,
                   height: "100vh",
                   overflow: "hidden",

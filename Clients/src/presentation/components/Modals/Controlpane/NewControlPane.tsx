@@ -1090,7 +1090,13 @@ const NewControlPane = ({
             borderBottom: `1px solid ${border.light}`,
           }}
         >
-          <Stack direction="row" gap="16px" flexWrap="wrap">
+          <Stack
+            direction="row"
+            sx={{
+              gap: "16px",
+              flexWrap: "wrap",
+            }}
+          >
             <Select
               id="control-owner"
               label="Owner:"
@@ -1268,10 +1274,20 @@ const NewControlPane = ({
 
                 {/* TAB 1: DETAILS */}
                 <TabPanel value="details" sx={{ padding: 0 }}>
-                  <Stack padding="15px 0" gap="15px">
+                  <Stack
+                    sx={{
+                      padding: "15px 0",
+                      gap: "15px",
+                    }}
+                  >
                     {/* Implementation Details */}
                     <Stack>
-                      <Typography fontSize={13} sx={{ marginBottom: "5px" }}>
+                      <Typography
+                        sx={{
+                          fontSize: 13,
+                          marginBottom: "5px",
+                        }}
+                      >
                         Implementation description:
                       </Typography>
                       <RichTextEditor
@@ -1290,7 +1306,11 @@ const NewControlPane = ({
                       />
                     </Stack>
 
-                    <Stack gap="24px">
+                    <Stack
+                      sx={{
+                        gap: "24px",
+                      }}
+                    >
                       <Select
                         id={`status-${currentSubcontrol.id}`}
                         label="Status:"
@@ -1315,7 +1335,12 @@ const NewControlPane = ({
 
                     {/* Evidence Description */}
                     <Stack>
-                      <Typography fontSize={13} sx={{ marginBottom: "5px" }}>
+                      <Typography
+                        sx={{
+                          fontSize: 13,
+                          marginBottom: "5px",
+                        }}
+                      >
                         Evidence:
                       </Typography>
                       <RichTextEditor
@@ -1336,7 +1361,12 @@ const NewControlPane = ({
 
                     {/* Auditor Feedback Description */}
                     <Stack>
-                      <Typography fontSize={13} sx={{ marginBottom: "5px" }}>
+                      <Typography
+                        sx={{
+                          fontSize: 13,
+                          marginBottom: "5px",
+                        }}
+                      >
                         Auditor feedback:
                       </Typography>
                       <RichTextEditor
@@ -2128,7 +2158,13 @@ const NewControlPane = ({
                       this subcontrol.
                     </Typography>
 
-                    <Stack direction="row" spacing={2} alignItems="center">
+                    <Stack
+                      direction="row"
+                      spacing={2}
+                      sx={{
+                        alignItems: "center",
+                      }}
+                    >
                       <Button
                         variant="contained"
                         sx={{
@@ -2326,9 +2362,22 @@ const NewControlPane = ({
 
                 {/* TAB 5: ACTIVITY - subcontrol edits, then the control-level fields */}
                 <TabPanel value="activity" sx={{ padding: "15px 0" }}>
-                  <Stack gap="16px">
-                    <Stack gap="8px">
-                      <Typography fontSize={13} fontWeight={600}>
+                  <Stack
+                    sx={{
+                      gap: "16px",
+                    }}
+                  >
+                    <Stack
+                      sx={{
+                        gap: "8px",
+                      }}
+                    >
+                      <Typography
+                        sx={{
+                          fontSize: 13,
+                          fontWeight: 600,
+                        }}
+                      >
                         This subcontrol
                       </Typography>
                       <HistorySidebar
@@ -2338,8 +2387,17 @@ const NewControlPane = ({
                         entityId={currentSubcontrol.id}
                       />
                     </Stack>
-                    <Stack gap="8px">
-                      <Typography fontSize={13} fontWeight={600}>
+                    <Stack
+                      sx={{
+                        gap: "8px",
+                      }}
+                    >
+                      <Typography
+                        sx={{
+                          fontSize: 13,
+                          fontWeight: 600,
+                        }}
+                      >
                         Control
                       </Typography>
                       <HistorySidebar

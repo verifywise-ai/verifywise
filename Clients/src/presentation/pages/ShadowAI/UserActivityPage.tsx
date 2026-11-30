@@ -302,7 +302,13 @@ export default function UserActivityPage() {
   if (selectedEmail) {
     return (
       <PageHeaderExtended title="User activity" description={selectedEmail}>
-        <Stack direction="row" alignItems="center" gap="8px">
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
           <IconButton onClick={handleBack} size="small">
             <ArrowLeft size={16} strokeWidth={1.5} />
           </IconButton>
@@ -310,12 +316,20 @@ export default function UserActivityPage() {
         </Stack>
 
         {detailLoading ? (
-          <Stack gap="16px">
+          <Stack
+            sx={{
+              gap: "16px",
+            }}
+          >
             <Skeleton height={80} />
             <Skeleton height={200} />
           </Stack>
         ) : userDetail ? (
-          <Stack gap="16px">
+          <Stack
+            sx={{
+              gap: "16px",
+            }}
+          >
             <Box
               sx={{
                 "display": "flex",

@@ -271,11 +271,18 @@ const ManualAgentModal: React.FC<ManualAgentModalProps> = ({
       {/* Header */}
       <Stack
         direction="row"
-        justifyContent="space-between"
-        alignItems="center"
-        sx={{ p: "16px 24px" }}
+        sx={{
+          justifyContent: "space-between",
+          alignItems: "center",
+          p: "16px 24px",
+        }}
       >
-        <Typography fontSize={16} fontWeight={600}>
+        <Typography
+          sx={{
+            fontSize: 16,
+            fontWeight: 600,
+          }}
+        >
           {isEditMode ? "Edit agent" : "Add agent manually"}
         </Typography>
         <IconButton onClick={handleClose} size="small">
@@ -351,10 +358,13 @@ const ManualAgentModal: React.FC<ManualAgentModalProps> = ({
         />
         {legacyTextOwner && (
           <Typography
-            fontSize={12}
             color={palette.text.secondary}
             data-testid="agent-legacy-owner-note"
-            sx={{ mt: "-12px", overflowWrap: "anywhere" }}
+            sx={{
+              fontSize: 12,
+              mt: "-12px",
+              overflowWrap: "anywhere",
+            }}
           >
             {fill(
               t('Current owner "{owner}" is not a VerifyWise user. Choosing owners replaces it.'),
@@ -364,10 +374,12 @@ const ManualAgentModal: React.FC<ManualAgentModalProps> = ({
         )}
         {unknownOwnerIds.length > 0 && (
           <Typography
-            fontSize={12}
             color={palette.text.secondary}
             data-testid="agent-dropped-owners-note"
-            sx={{ mt: "-12px" }}
+            sx={{
+              fontSize: 12,
+              mt: "-12px",
+            }}
           >
             Some owners are no longer in your organization. They will be removed if you change the
             owners.
@@ -415,7 +427,14 @@ const ManualAgentModal: React.FC<ManualAgentModalProps> = ({
 
       {/* Footer */}
       <Divider />
-      <Stack direction="row" justifyContent="flex-end" gap={1} sx={{ p: "16px 24px" }}>
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: "flex-end",
+          gap: 1,
+          p: "16px 24px",
+        }}
+      >
         <CustomizableButton
           variant="outlined"
           sx={{ border: `1px solid ${palette.border.dark}` }}

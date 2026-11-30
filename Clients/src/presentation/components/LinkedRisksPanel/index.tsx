@@ -190,7 +190,12 @@ export default function LinkedRisksPanel({ riskId }: LinkedRisksPanelProps) {
         to keep it, or dismiss it.
       </Typography>
 
-      <Stack direction="row" justifyContent="space-between">
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: "space-between",
+        }}
+      >
         <Stack direction="row" spacing="8px">
           {/*
             The form has its own Cancel, so this button only opens it. It stays
@@ -267,7 +272,12 @@ export default function LinkedRisksPanel({ riskId }: LinkedRisksPanelProps) {
       {isLoading && <CircularProgress size={20} />}
 
       {!isLoading && links.length === 0 && (
-        <Stack spacing="8px" alignItems="center">
+        <Stack
+          spacing="8px"
+          sx={{
+            alignItems: "center",
+          }}
+        >
           {/* showBorder={false}: this list lives inside a tab panel, not a table. */}
           <EmptyState icon={Network} message="No linked risks yet." showBorder={false} />
           {isAdmin ? (

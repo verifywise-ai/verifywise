@@ -100,15 +100,29 @@ const LinkedAiAppsCard = ({ project }: { project: Project }) => {
     <Stack sx={{ ...infoCardStyle, mb: "20px", width: "auto" }} data-testid="linked-ai-apps-card">
       <Stack
         direction="row"
-        alignItems="flex-start"
-        justifyContent="space-between"
-        gap="12px"
-        sx={{ flexWrap: "wrap" }}
+        sx={{
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: "12px",
+          flexWrap: "wrap",
+        }}
       >
-        <Stack gap="4px" sx={{ flex: 1, minWidth: 0 }}>
+        <Stack
+          sx={{
+            gap: "4px",
+            flex: 1,
+            minWidth: 0,
+          }}
+        >
           <Typography sx={infoCardTitleStyle}>Linked AI apps</Typography>
           {aiApps.length > 0 ? (
-            <Stack direction="row" gap="8px" sx={{ flexWrap: "wrap" }}>
+            <Stack
+              direction="row"
+              sx={{
+                gap: "8px",
+                flexWrap: "wrap",
+              }}
+            >
               {aiApps.map((app) => (
                 <Box
                   key={app.id}
@@ -148,7 +162,11 @@ const LinkedAiAppsCard = ({ project }: { project: Project }) => {
         isSubmitting={createMutation.isPending}
         maxWidth="480px"
       >
-        <Stack gap="16px">
+        <Stack
+          sx={{
+            gap: "16px",
+          }}
+        >
           <Field
             id="ai-app-name"
             label="AI app name"
@@ -162,7 +180,13 @@ const LinkedAiAppsCard = ({ project }: { project: Project }) => {
             disabled={createMutation.isPending}
             dataTestId="create-ai-app-name"
           />
-          <Stack direction="row" gap="8px" alignItems="flex-start">
+          <Stack
+            direction="row"
+            sx={{
+              gap: "8px",
+              alignItems: "flex-start",
+            }}
+          >
             <Bot size={16} strokeWidth={1.5} color={palette.text.secondary} />
             <Typography sx={{ fontSize: 13, color: palette.text.secondary }}>
               {copiedLine()}

@@ -84,14 +84,27 @@ const ActivityItem: React.FC<ActivityItemProps> = memo(
         to={link.to}
         state={link.state}
         direction="row"
-        alignItems="center"
-        justifyContent="space-between"
-        sx={rowSx}
+        sx={[
+          {
+            alignItems: "center",
+            justifyContent: "space-between",
+          },
+          ...(Array.isArray(rowSx) ? rowSx : [rowSx]),
+        ]}
       >
         {content}
       </Stack>
     ) : (
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={rowSx}>
+      <Stack
+        direction="row"
+        sx={[
+          {
+            alignItems: "center",
+            justifyContent: "space-between",
+          },
+          ...(Array.isArray(rowSx) ? rowSx : [rowSx]),
+        ]}
+      >
         {content}
       </Stack>
     );

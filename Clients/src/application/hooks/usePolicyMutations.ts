@@ -31,7 +31,10 @@ export function useUpdatePolicy() {
     updateItem:
       ({ input }) =>
       (policy) =>
-        ({ ...policy, ...input }) as PolicyManagerModel,
+        ({
+          ...policy,
+          ...input,
+        }) as PolicyManagerModel,
     // The history sidebar reads ["changeHistory", "policy", id]; a save adds entries to it.
     invalidateKeys: ({ id }) => [
       [...policyQueryKeys.list()],

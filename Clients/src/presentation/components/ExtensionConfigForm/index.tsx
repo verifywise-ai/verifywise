@@ -328,7 +328,14 @@ function SecretFieldRow({ field, value, onChange, disabled, isStored }: SecretFi
         helperText={field.helpText ?? undefined}
       />
       {isStored && !field.isRequired && (
-        <Stack direction="row" alignItems="center" spacing="8px" sx={{ mt: "4px" }}>
+        <Stack
+          direction="row"
+          spacing="8px"
+          sx={{
+            alignItems: "center",
+            mt: "4px",
+          }}
+        >
           {isCleared && (
             <Typography sx={{ fontSize: 12, color: theme.palette.text.tertiary }}>
               Will be removed when you save.

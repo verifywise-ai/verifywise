@@ -432,7 +432,14 @@ const AllUsers = () => {
         </Button>
       }
     >
-      <Stack direction="row" alignItems="center" gap="8px" flexWrap="wrap">
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          gap: "8px",
+          flexWrap: "wrap",
+        }}
+      >
         <SearchBox
           placeholder="Search users..."
           value={searchTerm}
@@ -529,7 +536,13 @@ const AllUsers = () => {
                       }}
                       onClick={() => handleSort(field)}
                     >
-                      <Stack direction="row" alignItems="center" gap={0.5}>
+                      <Stack
+                        direction="row"
+                        sx={{
+                          alignItems: "center",
+                          gap: 0.5,
+                        }}
+                      >
                         {label}
                         <SortIcon size={12} style={{ opacity: isActive ? 1 : 0.3 }} />
                       </Stack>
@@ -554,7 +567,13 @@ const AllUsers = () => {
                     onClick={() => setEditTarget(user)}
                   >
                     <TableCell sx={tableStyles.body.cell}>
-                      <Stack direction="row" alignItems="center" gap={1}>
+                      <Stack
+                        direction="row"
+                        sx={{
+                          alignItems: "center",
+                          gap: 1,
+                        }}
+                      >
                         <Box
                           sx={{
                             width: 28,

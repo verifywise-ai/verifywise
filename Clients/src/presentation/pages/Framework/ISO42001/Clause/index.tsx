@@ -377,9 +377,9 @@ const ISO42001Clause = ({
                   }}
                 >
                   <Typography
-                    fontSize={11}
-                    fontWeight={600}
                     sx={{
+                      fontSize: 11,
+                      fontWeight: 600,
                       color: vwPalette.text.tertiary,
                       textTransform: "uppercase",
                       letterSpacing: "0.04em",
@@ -417,7 +417,11 @@ const ISO42001Clause = ({
                     : {}),
                 }}
               >
-                <Typography fontSize={13}>
+                <Typography
+                  sx={{
+                    fontSize: 13,
+                  }}
+                >
                   {subClause.subclause_id ?? `${clause.clause_no}.${index + 1}`}{" "}
                   {subClause.title ?? "Untitled"}
                 </Typography>

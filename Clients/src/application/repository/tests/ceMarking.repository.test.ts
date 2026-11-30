@@ -189,7 +189,13 @@ describe("Test CE Marking Repository", () => {
 
   describe("filterLinkableIncidents", () => {
     const incident = (id: number, extra: Record<string, unknown>) =>
-      ({ id, type: "Malfunction", severity: "Minor", status: "Open", ...extra }) as any;
+      ({
+        id,
+        type: "Malfunction",
+        severity: "Minor",
+        status: "Open",
+        ...extra,
+      }) as any;
 
     it("keeps this use case's non-archived incidents only", () => {
       const result = filterLinkableIncidents(

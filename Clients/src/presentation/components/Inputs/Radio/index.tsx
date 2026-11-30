@@ -87,7 +87,13 @@ function Radio({
       onChange={(event) => onChange(event as ChangeEvent<HTMLInputElement>)}
       label={
         <>
-          <Typography id={`${refId}-title`} fontSize={13} color="text.tertiary">
+          <Typography
+            id={`${refId}-title`}
+            sx={{
+              fontSize: 13,
+              color: "text.tertiary",
+            }}
+          >
             {title}
           </Typography>
           {desc && (
@@ -96,9 +102,11 @@ function Radio({
               // Inside a <label>, so phrasing content: a heading here would put
               // every option's description in the page's heading outline.
               component="span"
-              display="block"
-              mt={theme.spacing(1)}
               color={theme.palette.text.secondary}
+              sx={{
+                display: "block",
+                mt: theme.spacing(1),
+              }}
             >
               {desc}
             </Typography>

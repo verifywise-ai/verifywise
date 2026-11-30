@@ -220,10 +220,13 @@ export default function BiasAuditsList({ orgId, onViewAudit }: BiasAuditsListPro
       {/* Controls row */}
       <Stack
         direction="row"
-        justifyContent="space-between"
-        alignItems="center"
-        sx={{ mt: "18px", marginBottom: "18px" }}
-        gap="4px"
+        sx={{
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "4px",
+          mt: "18px",
+          marginBottom: "18px",
+        }}
       >
         <SearchBox
           placeholder="Search audits..."

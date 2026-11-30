@@ -42,7 +42,14 @@ const Risks: FC<RiskData & { sx?: SxProps<Theme> | undefined }> = ({
   };
 
   return (
-    <Stack direction="row" justifyContent="space-between" sx={{ ...styles.stack, ...sx }}>
+    <Stack
+      direction="row"
+      sx={{
+        justifyContent: "space-between",
+        ...styles.stack,
+        ...sx,
+      }}
+    >
       <Stack sx={styles.stackItem}>
         <Typography sx={{ color: palette.risk.critical.text, ...styles.stackItemText }}>
           Very high risks

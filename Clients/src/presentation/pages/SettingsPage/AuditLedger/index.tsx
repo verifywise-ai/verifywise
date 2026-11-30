@@ -234,9 +234,9 @@ export default function AuditLedger() {
           {/* Verification banner */}
           <Stack
             direction="row"
-            alignItems="center"
-            justifyContent="space-between"
             sx={{
+              alignItems: "center",
+              justifyContent: "space-between",
               px: "16px",
               py: "12px",
               borderRadius: radiusPx.sm,
@@ -244,7 +244,13 @@ export default function AuditLedger() {
               backgroundColor: verifyBanner.bg,
             }}
           >
-            <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
               <Box sx={{ color: verifyBanner.color, display: "flex" }}>{verifyBanner.icon}</Box>
               <Typography
                 sx={{
@@ -285,8 +291,20 @@ export default function AuditLedger() {
           </Stack>
 
           {/* Filters row */}
-          <Stack direction="row" justifyContent="space-between" alignItems="center">
-            <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+          <Stack
+            direction="row"
+            sx={{
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
               <Select
                 id="audit-entity-type"
                 placeholder="All entity types"
@@ -318,7 +336,12 @@ export default function AuditLedger() {
 
           {/* Table */}
           {isLoading ? (
-            <Stack alignItems="center" sx={{ py: "64px" }}>
+            <Stack
+              sx={{
+                alignItems: "center",
+                py: "64px",
+              }}
+            >
               <CircularProgress size={28} />
             </Stack>
           ) : entries.length === 0 ? (

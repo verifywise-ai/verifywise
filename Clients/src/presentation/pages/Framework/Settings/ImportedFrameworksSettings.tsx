@@ -51,7 +51,14 @@ const ImportedFrameworksSettings = () => {
 
   return (
     <Box>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: "8px" }}>
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: "space-between",
+          alignItems: "center",
+          mb: "8px",
+        }}
+      >
         <Typography sx={{ ...textStyles.cardTitle, color: text.primary }}>
           Imported frameworks
         </Typography>
@@ -87,9 +94,9 @@ const ImportedFrameworksSettings = () => {
             <Stack
               key={fw.id}
               direction="row"
-              justifyContent="space-between"
-              alignItems="center"
               sx={{
+                justifyContent: "space-between",
+                alignItems: "center",
                 background: `linear-gradient(135deg, ${background.main} 0%, ${background.gradientStop} 100%)`,
                 border: `1px solid ${borderPalette.dark}`,
                 borderRadius: radiusPx.sm,

@@ -259,7 +259,13 @@ export default function AIToolsPage() {
     const cfg = STATUS_CONFIG[selectedTool.status];
     return (
       <PageHeaderExtended title={selectedTool.name} description="AI tool details">
-        <Stack direction="row" alignItems="center" gap="8px">
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
           <IconButton onClick={handleBack} size="small">
             <ArrowLeft size={16} strokeWidth={1.5} />
           </IconButton>
@@ -277,7 +283,11 @@ export default function AIToolsPage() {
         {detailLoading ? (
           <Skeleton height={300} />
         ) : (
-          <Stack gap="16px">
+          <Stack
+            sx={{
+              gap: "16px",
+            }}
+          >
             {/* Summary cards */}
             <Box
               sx={{
@@ -334,7 +344,13 @@ export default function AIToolsPage() {
             </Box>
 
             {/* Status change */}
-            <Stack direction="row" alignItems="center" gap="8px">
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
               <Typography sx={{ fontSize: 13, fontWeight: 500, color: palette.text.secondary }}>
                 Status:
               </Typography>
@@ -407,7 +423,12 @@ export default function AIToolsPage() {
             />
 
             {/* Departments & Top users side by side */}
-            <Stack direction="row" gap="16px">
+            <Stack
+              direction="row"
+              sx={{
+                gap: "16px",
+              }}
+            >
               {selectedTool.departments && selectedTool.departments.length > 0 && (
                 <Stack sx={{ flex: 1 }}>
                   <Typography sx={{ fontSize: 15, fontWeight: 600, mb: 1 }}>Departments</Typography>
@@ -500,7 +521,12 @@ export default function AIToolsPage() {
       helpArticlePath="shadow-ai/ai-tools"
       tipBoxEntity="shadow-ai-tools"
     >
-      <Stack direction="row" justifyContent="flex-end">
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: "flex-end",
+        }}
+      >
         <Select
           id="tools-status-filter"
           value={statusFilter}
@@ -556,7 +582,13 @@ export default function AIToolsPage() {
                     onClick={() => handleToolClick(t)}
                   >
                     <TableCell sx={singleTheme.tableStyles.primary.body.cell}>
-                      <Stack direction="row" alignItems="center" gap="6px">
+                      <Stack
+                        direction="row"
+                        sx={{
+                          alignItems: "center",
+                          gap: "6px",
+                        }}
+                      >
                         <ToolIcon vendor={t.vendor} />
                         {t.name}
                       </Stack>

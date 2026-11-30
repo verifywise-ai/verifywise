@@ -567,9 +567,11 @@ export function IntakeFormsListPage() {
           {/* Search + Create form button */}
           <Stack
             direction="row"
-            justifyContent="space-between"
-            alignItems="center"
-            sx={{ mb: "8px" }}
+            sx={{
+              justifyContent: "space-between",
+              alignItems: "center",
+              mb: "8px",
+            }}
           >
             <SearchBox
               placeholder="Search forms..."
@@ -776,11 +778,18 @@ export function IntakeFormsListPage() {
           {/* Filter + Search */}
           <Stack
             direction="row"
-            justifyContent="space-between"
-            alignItems="center"
-            sx={{ mb: "8px" }}
+            sx={{
+              justifyContent: "space-between",
+              alignItems: "center",
+              mb: "8px",
+            }}
           >
-            <Stack direction="row" gap="8px">
+            <Stack
+              direction="row"
+              sx={{
+                gap: "8px",
+              }}
+            >
               <Select
                 id="submission-status-filter"
                 value={submissionStatusFilter}
@@ -916,7 +925,13 @@ export function IntakeFormsListPage() {
                           </Typography>
                         </TableCell>
                         <TableCell sx={singleTheme.tableStyles.primary.body.cell}>
-                          <Stack direction="row" alignItems="center" gap="8px">
+                          <Stack
+                            direction="row"
+                            sx={{
+                              alignItems: "center",
+                              gap: "8px",
+                            }}
+                          >
                             <Chip label={submission.status} />
                             {submission.resubmissionCount > 0 &&
                               submission.status !== "superseded" && <Chip label="resubmitted" />}
@@ -1039,7 +1054,11 @@ export function IntakeFormsListPage() {
         maxWidth="440px"
         fitContent
       >
-        <Stack gap="12px">
+        <Stack
+          sx={{
+            gap: "12px",
+          }}
+        >
           {[
             {
               type: IntakeEntityType.USE_CASE,

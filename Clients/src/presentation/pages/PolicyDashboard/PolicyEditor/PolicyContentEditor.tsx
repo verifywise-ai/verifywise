@@ -80,10 +80,14 @@ export function PolicyContentEditor({
       {lockedNote && (
         <Stack
           direction="row"
-          alignItems="center"
-          gap="8px"
           data-testid="policy-content-locked-note"
-          sx={{ mb: "8px", color: "text.secondary", flexShrink: 0 }}
+          sx={{
+            alignItems: "center",
+            gap: "8px",
+            mb: "8px",
+            color: "text.secondary",
+            flexShrink: 0,
+          }}
         >
           <Lock size={14} strokeWidth={1.5} />
           <Typography sx={{ fontSize: "13px", color: "text.secondary" }}>{lockedNote}</Typography>

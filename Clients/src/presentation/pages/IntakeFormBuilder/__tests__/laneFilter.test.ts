@@ -1,7 +1,10 @@
 import { matchesLaneFilter } from "../routing/laneFilter";
 import type { SubmissionRouting } from "../types";
 
-const lane = (l: "senior" | "standard") => ({ lane: l }) as SubmissionRouting;
+const lane = (l: "senior" | "standard") =>
+  ({
+    lane: l,
+  }) as SubmissionRouting;
 
 describe("matchesLaneFilter", () => {
   const senior = { routingEnabled: true, routing: lane("senior"), laneReviewerIds: [1] };

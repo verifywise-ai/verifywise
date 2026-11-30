@@ -18,7 +18,12 @@ interface JiraUseCaseMonitoringProps {
 export const JiraUseCaseMonitoring: React.FC<JiraUseCaseMonitoringProps> = () => {
   return (
     <Box sx={{ p: "8px" }}>
-      <Stack alignItems="center" spacing="6px">
+      <Stack
+        spacing="6px"
+        sx={{
+          alignItems: "center",
+        }}
+      >
         <Box
           sx={{
             width: 80,

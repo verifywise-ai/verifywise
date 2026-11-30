@@ -343,7 +343,13 @@ export default function RiskImportModal({ open, onClose, onImportComplete }: Ris
                 </Table>
               </TableContainer>
               {importResult.errors.length > 10 && (
-                <Typography variant="caption" color="text.secondary" sx={{ mt: "2px" }}>
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color: "text.secondary",
+                    mt: "2px",
+                  }}
+                >
                   {fill(t("Showing the first 10 of {count} errors"), {
                     count: importResult.errors.length,
                   })}
@@ -359,7 +365,13 @@ export default function RiskImportModal({ open, onClose, onImportComplete }: Ris
           <Typography variant="h6" sx={{ mb: "4px" }}>
             Step 1: Download the Excel template
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: "4px" }}>
+          <Typography
+            variant="body2"
+            sx={{
+              color: "text.secondary",
+              mb: "4px",
+            }}
+          >
             Download the Excel template with dropdown menus for enum fields and sample data.
           </Typography>
           <CustomizableButton
@@ -378,7 +390,13 @@ export default function RiskImportModal({ open, onClose, onImportComplete }: Ris
           <Typography variant="h6" sx={{ mb: "4px" }}>
             Step 2: Upload the filled Excel file
           </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: "4px" }}>
+          <Typography
+            variant="body2"
+            sx={{
+              color: "text.secondary",
+              mb: "4px",
+            }}
+          >
             Upload your Excel file with risk data.
           </Typography>
 
@@ -456,8 +474,11 @@ export default function RiskImportModal({ open, onClose, onImportComplete }: Ris
               {excelData.length > 5 && (
                 <Typography
                   variant="caption"
-                  color="text.secondary"
-                  sx={{ mt: "2px", display: "block" }}
+                  sx={{
+                    color: "text.secondary",
+                    mt: "2px",
+                    display: "block",
+                  }}
                 >
                   {fill(t("Showing the first 5 of {count} risks"), { count: excelData.length })}
                 </Typography>

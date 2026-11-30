@@ -172,7 +172,15 @@ const ArenaTableBody: React.FC<ArenaTableBodyProps> = ({
               textTransform: "none",
             }}
           >
-            <Stack direction="row" spacing="1px" justifyContent="center" flexWrap="wrap" gap="1px">
+            <Stack
+              direction="row"
+              spacing="1px"
+              sx={{
+                justifyContent: "center",
+                flexWrap: "wrap",
+                gap: "1px",
+              }}
+            >
               {row.contestants?.slice(0, 4).map((contestant, idx) => {
                 const name = getContestantName(contestant, idx);
                 return (

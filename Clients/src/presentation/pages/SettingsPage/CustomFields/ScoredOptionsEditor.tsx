@@ -56,7 +56,14 @@ const ScoredOptionsEditor: React.FC<ScoredOptionsEditorProps> = ({ rows, onChang
       {rows.map((row, index) => {
         const used = row.id ? (usage?.[row.id] ?? 0) : 0;
         return (
-          <Stack key={row.key} direction="row" alignItems="center" sx={{ gap: "8px" }}>
+          <Stack
+            key={row.key}
+            direction="row"
+            sx={{
+              alignItems: "center",
+              gap: "8px",
+            }}
+          >
             <Field
               id={`cf-option-label-${index}`}
               value={row.label}

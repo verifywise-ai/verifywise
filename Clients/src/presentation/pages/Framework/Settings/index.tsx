@@ -314,7 +314,14 @@ const FrameworkSettings: React.FC<FrameworkSettingsProps> = ({
                   minHeight: "150px",
                 }}
               >
-                <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb={2}>
+                <Box
+                  sx={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    mb: 2,
+                  }}
+                >
                   <Typography sx={{ fontSize: 13, fontWeight: 500, color: "text.black" }}>
                     {fw.name}
                   </Typography>
@@ -343,7 +350,13 @@ const FrameworkSettings: React.FC<FrameworkSettingsProps> = ({
                   {fw.description}
                 </Typography>
 
-                <Box display="flex" justifyContent="flex-end" mt={2}>
+                <Box
+                  sx={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    mt: 2,
+                  }}
+                >
                   {isAdded ? (
                     <CustomizableButton
                       variant="outlined"
@@ -437,7 +450,11 @@ const FrameworkSettings: React.FC<FrameworkSettingsProps> = ({
         <ConfirmationModal
           title="Confirm framework removal"
           body={
-            <Typography fontSize={fontSize.base}>
+            <Typography
+              sx={{
+                fontSize: fontSize.base,
+              }}
+            >
               Are you sure you want to remove {frameworkToRemove.name} from the framework?
             </Typography>
           }

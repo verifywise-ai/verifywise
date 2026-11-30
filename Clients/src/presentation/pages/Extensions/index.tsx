@@ -112,8 +112,23 @@ function ExtensionCard({
         p: "16px",
       }}
     >
-      <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap="8px">
-        <Stack direction="row" spacing="3px" alignItems="center" sx={{ minWidth: 0, flex: 1 }}>
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          gap: "8px",
+        }}
+      >
+        <Stack
+          direction="row"
+          spacing="3px"
+          sx={{
+            alignItems: "center",
+            minWidth: 0,
+            flex: 1,
+          }}
+        >
           {extension.iconPath && (
             <Box
               component="img"
@@ -294,11 +309,22 @@ export default function ExtensionsPage() {
       helpArticlePath="integrations/extensions"
     >
       {loading ? (
-        <Box display="flex" justifyContent="center" py="12px">
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "center",
+            py: "12px",
+          }}
+        >
           <CircularProgress size={24} sx={{ color: theme.palette.primary.main }} />
         </Box>
       ) : error ? (
-        <Stack spacing="12px" alignItems="flex-start">
+        <Stack
+          spacing="12px"
+          sx={{
+            alignItems: "flex-start",
+          }}
+        >
           <Typography
             role="alert"
             sx={{ fontSize: 13, color: theme.palette.status.error?.text ?? status.error.text }}
@@ -311,13 +337,17 @@ export default function ExtensionsPage() {
         </Stack>
       ) : (
         <Box
-          display="grid"
-          gridTemplateColumns={{
-            xs: "1fr",
-            sm: "repeat(2, 1fr)",
-            lg: "repeat(3, 1fr)",
+          sx={{
+            display: "grid",
+
+            gridTemplateColumns: {
+              xs: "1fr",
+              sm: "repeat(2, 1fr)",
+              lg: "repeat(3, 1fr)",
+            },
+
+            gap: "16px",
           }}
-          gap="16px"
         >
           {extensions.map((ext) => (
             <ExtensionCard

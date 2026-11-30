@@ -586,7 +586,11 @@ const AddNewRisk: React.FC<AddNewRiskProps> = ({
   const risksPanel = (
     <Stack spacing="16px">
       <Stack direction="row" spacing="12px">
-        <Box flex={1}>
+        <Box
+          sx={{
+            flex: 1,
+          }}
+        >
           <Select
             items={VENDOR_OPTIONS}
             label="Vendor"
@@ -603,7 +607,11 @@ const AddNewRisk: React.FC<AddNewRiskProps> = ({
             disabled={isEditingDisabled || draft !== null}
           />
         </Box>
-        <Box flex={1}>
+        <Box
+          sx={{
+            flex: 1,
+          }}
+        >
           <Select
             items={formattedUsers}
             label="Action owner"
@@ -637,7 +645,11 @@ const AddNewRisk: React.FC<AddNewRiskProps> = ({
       />
 
       <Stack direction="row" spacing="12px">
-        <Box flex={1}>
+        <Box
+          sx={{
+            flex: 1,
+          }}
+        >
           <Field
             id="vendor-risk-impact-description-input"
             label="Impact description"
@@ -653,7 +665,11 @@ const AddNewRisk: React.FC<AddNewRiskProps> = ({
             placeholder="Explain the potential consequences if this risk occurs (e.g., financial, reputational, regulatory)."
           />
         </Box>
-        <Box flex={1}>
+        <Box
+          sx={{
+            flex: 1,
+          }}
+        >
           <Field
             id="vendor-risk-action-plan-input"
             label="Action plan"

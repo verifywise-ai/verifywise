@@ -145,7 +145,11 @@ export default function AIAppImportModal({ onClose }: AIAppImportModalProps) {
       hideSubmitButton={!!outcome}
       cancelButtonText={outcome ? "Close" : "Cancel"}
     >
-      <Stack gap="16px">
+      <Stack
+        sx={{
+          gap: "16px",
+        }}
+      >
         {outcome ? (
           <>
             <Alert
@@ -167,7 +171,15 @@ export default function AIAppImportModal({ onClose }: AIAppImportModalProps) {
           </>
         ) : (
           <>
-            <Stack direction="row" gap="8px" alignItems="center" flexWrap="wrap" mb="8px">
+            <Stack
+              direction="row"
+              sx={{
+                gap: "8px",
+                alignItems: "center",
+                flexWrap: "wrap",
+                mb: "8px",
+              }}
+            >
               <CustomizableButton
                 text="Download template"
                 variant="outlined"

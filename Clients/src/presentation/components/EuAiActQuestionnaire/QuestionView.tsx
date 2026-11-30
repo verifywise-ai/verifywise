@@ -37,16 +37,33 @@ const QuestionView = ({ question, answers, onSelect }: QuestionViewProps) => {
 
   return (
     <Stack sx={{ gap: "8px" }}>
-      <Typography id={headingId} fontSize={15} fontWeight={600} color="text.primary">
+      <Typography
+        id={headingId}
+        sx={{
+          fontSize: 15,
+          fontWeight: 600,
+          color: "text.primary",
+        }}
+      >
         {question.text}
       </Typography>
       {question.help && (
-        <Typography fontSize={13} color="text.secondary">
+        <Typography
+          sx={{
+            fontSize: 13,
+            color: "text.secondary",
+          }}
+        >
           {question.help}
         </Typography>
       )}
       {question.articleRef && (
-        <Typography fontSize={12} color="text.tertiary">
+        <Typography
+          sx={{
+            fontSize: 12,
+            color: "text.tertiary",
+          }}
+        >
           {question.articleRef}
         </Typography>
       )}
@@ -87,7 +104,14 @@ const QuestionView = ({ question, answers, onSelect }: QuestionViewProps) => {
                     }}
                   />
                   {option.description && (
-                    <Typography fontSize={12} color="text.secondary" sx={{ pl: "36px", pb: "8px" }}>
+                    <Typography
+                      sx={{
+                        fontSize: 12,
+                        color: "text.secondary",
+                        pl: "36px",
+                        pb: "8px",
+                      }}
+                    >
                       {option.description}
                     </Typography>
                   )}

@@ -34,7 +34,13 @@ export default function LifecyclePhaseContent({
         <Stack spacing={0} divider={<Box sx={{ borderTop: `1px solid ${border.light}` }} />}>
           {items.map((item) => (
             <Stack key={item.id} sx={{ py: "16px", gap: "8px" }}>
-              <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+              <Stack
+                direction="row"
+                sx={{
+                  alignItems: "center",
+                  gap: "8px",
+                }}
+              >
                 <Typography sx={{ ...textStyles.formLabel, color: text.secondary }}>
                   {item.name}
                 </Typography>

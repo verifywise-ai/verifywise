@@ -353,10 +353,22 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
                   style={{ flexShrink: 0, marginTop: 1 }}
                 />
                 <Box>
-                  <Typography fontSize={13} fontWeight={500} color={vwPalette.risk.high.text}>
+                  <Typography
+                    color={vwPalette.risk.high.text}
+                    sx={{
+                      fontSize: 13,
+                      fontWeight: 500,
+                    }}
+                  >
                     No endpoints configured
                   </Typography>
-                  <Typography fontSize={12} color={vwPalette.status.warning.text} mt="2px">
+                  <Typography
+                    color={vwPalette.status.warning.text}
+                    sx={{
+                      fontSize: 12,
+                      mt: "2px",
+                    }}
+                  >
                     Virtual keys route requests through endpoints. You need at least one active
                     endpoint before creating a virtual key.{" "}
                     <Link
@@ -385,7 +397,11 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
       )}
 
       {!loading && keys.length > 0 && (
-        <Stack gap="8px">
+        <Stack
+          sx={{
+            gap: "8px",
+          }}
+        >
           {keys.map((key) => {
             const status = getStatusLabel(key);
             const budgetPct =
@@ -397,18 +413,37 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
               <Stack
                 key={key.id}
                 direction="row"
-                justifyContent="space-between"
-                alignItems="center"
                 sx={{
+                  justifyContent: "space-between",
+                  alignItems: "center",
                   p: "12px 16px",
                   border: `1px solid ${palette.border.dark}`,
                   borderRadius: radiusPx.sm,
                 }}
               >
-                <Stack direction="row" alignItems="center" gap="12px" flex={1} minWidth={0}>
+                <Stack
+                  direction="row"
+                  sx={{
+                    alignItems: "center",
+                    gap: "12px",
+                    flex: 1,
+                    minWidth: 0,
+                  }}
+                >
                   <KeyRound size={16} strokeWidth={1.5} color={palette.text.tertiary} />
-                  <Box flex={1} minWidth={0}>
-                    <Stack direction="row" alignItems="center" gap="8px">
+                  <Box
+                    sx={{
+                      flex: 1,
+                      minWidth: 0,
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      sx={{
+                        alignItems: "center",
+                        gap: "8px",
+                      }}
+                    >
                       <Typography sx={{ fontSize: 13, fontWeight: 500, overflowWrap: "anywhere" }}>
                         {key.name}
                       </Typography>
@@ -422,11 +457,13 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
                     </Stack>
                     <Stack
                       direction="row"
-                      flexWrap="wrap"
-                      columnGap="12px"
-                      rowGap="4px"
-                      alignItems="center"
-                      mt="2px"
+                      sx={{
+                        flexWrap: "wrap",
+                        columnGap: "12px",
+                        rowGap: "4px",
+                        alignItems: "center",
+                        mt: "2px",
+                      }}
                     >
                       <Typography
                         sx={{
@@ -499,7 +536,13 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
                   </Box>
                 </Stack>
 
-                <Stack direction="row" alignItems="center" gap="4px">
+                <Stack
+                  direction="row"
+                  sx={{
+                    alignItems: "center",
+                    gap: "4px",
+                  }}
+                >
                   {key.is_active && !key.revoked_at && (
                     <IconButton
                       size="small"
@@ -538,7 +581,11 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
         isSubmitting={createSubmitting}
         maxWidth="480px"
       >
-        <Stack gap="16px">
+        <Stack
+          sx={{
+            gap: "16px",
+          }}
+        >
           <Field
             label="Name"
             placeholder="e.g., Backend production key"
@@ -611,7 +658,11 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
         hideSubmitButton
         cancelButtonText="I copied, continue"
       >
-        <Stack gap="16px">
+        <Stack
+          sx={{
+            gap: "16px",
+          }}
+        >
           <Box
             sx={{
               p: "12px 16px",
@@ -703,8 +754,18 @@ response = client.chat.completions.create(
   if (embedded) {
     return (
       <Box sx={cardSx}>
-        <Stack gap="12px">
-          <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+        <Stack
+          sx={{
+            gap: "12px",
+          }}
+        >
+          <Stack
+            direction="row"
+            sx={{
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+            }}
+          >
             <Box>
               <Typography sx={sectionTitleSx}>Virtual keys</Typography>
               <Typography sx={{ fontSize: 13, color: palette.text.tertiary, mt: "4px" }}>

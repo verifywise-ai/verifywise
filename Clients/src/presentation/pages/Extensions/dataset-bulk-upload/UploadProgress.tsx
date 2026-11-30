@@ -37,7 +37,13 @@ export default function UploadProgress({ results, totalFiles }: UploadProgressPr
     <Stack spacing="4px">
       {/* Overall progress */}
       <Box>
-        <Stack direction="row" justifyContent="space-between" sx={{ mb: "1px" }}>
+        <Stack
+          direction="row"
+          sx={{
+            justifyContent: "space-between",
+            mb: "1px",
+          }}
+        >
           <Typography sx={{ fontSize: 13, fontWeight: 500, color: "text.secondary" }}>
             {/* The counter on the right shows the numbers. */}
             {isComplete ? "Upload complete" : "Uploading files..."}
@@ -112,11 +118,12 @@ export default function UploadProgress({ results, totalFiles }: UploadProgressPr
           <Stack
             key={result.fileName}
             direction="row"
-            alignItems="center"
             spacing="2px"
             sx={{
+              alignItems: "center",
               p: "10px 12px",
               borderRadius: radiusPx.md,
+
               backgroundColor:
                 result.status === "error"
                   ? vwPalette.accent.red.bg
@@ -143,7 +150,13 @@ export default function UploadProgress({ results, totalFiles }: UploadProgressPr
               <CheckCircle2 size={16} color={vwPalette.status.success.text} />
             )}
             {result.status === "error" && (
-              <Stack direction="row" alignItems="center" spacing="1px">
+              <Stack
+                direction="row"
+                spacing="1px"
+                sx={{
+                  alignItems: "center",
+                }}
+              >
                 <XCircle size={16} color={vwPalette.status.error.text} />
                 <Typography sx={{ fontSize: 12, color: vwPalette.status.error.text }}>
                   {result.error || "Failed"}

@@ -42,7 +42,13 @@ export default function InlineFormCard({ title, description, children }: InlineF
  */
 export function InlineFormActions({ children }: { children: ReactNode }) {
   return (
-    <Stack direction="row" spacing="8px" justifyContent="flex-end">
+    <Stack
+      direction="row"
+      spacing="8px"
+      sx={{
+        justifyContent: "flex-end",
+      }}
+    >
       {children}
     </Stack>
   );

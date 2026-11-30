@@ -281,7 +281,15 @@ const PolicyTemplates: React.FC<PolicyTemplatesProps> = ({
         </Box>
       </TabContext>
 
-      <Stack direction="row" alignItems="center" flexWrap="wrap" sx={{ gap: "8px", mb: "16px" }}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "8px",
+          mb: "16px",
+        }}
+      >
         {/* FilterBy */}
         <div data-joyride-id="policy-status-filter">
           <TableFilter
@@ -404,7 +412,13 @@ const PolicyTemplates: React.FC<PolicyTemplatesProps> = ({
                       : "inherit",
                   }}
                 >
-                  <Stack direction="row" flexWrap="wrap" sx={{ gap: "2px" }}>
+                  <Stack
+                    direction="row"
+                    sx={{
+                      flexWrap: "wrap",
+                      gap: "2px",
+                    }}
+                  >
                     {policy.tags.map((tag: string, index: number) => (
                       <TagChip key={`${tag}-${index}`} tag={tag} />
                     ))}
@@ -429,9 +443,11 @@ const PolicyTemplates: React.FC<PolicyTemplatesProps> = ({
               <TableCell sx={{ ...cellStyle }} align="right">
                 <Stack
                   direction="row"
-                  justifyContent="flex-end"
-                  sx={{ gap: "2px" }}
                   onClick={(e) => e.stopPropagation()}
+                  sx={{
+                    justifyContent: "flex-end",
+                    gap: "2px",
+                  }}
                 >
                   {policy.origin === "system"
                     ? canManageTemplates && (

@@ -203,7 +203,14 @@ const IncidentTable: React.FC<IncidentTableProps> = ({
                       }}
                     >
                       {jiraLinks?.get(incident.id) || incident.archived ? (
-                        <Stack direction="row" alignItems="center" flexWrap="wrap" gap="8px">
+                        <Stack
+                          direction="row"
+                          sx={{
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: "8px",
+                          }}
+                        >
                           <span>{incident.incident_id}</span>
                           {jiraLinks?.get(incident.id) && (
                             <JiraIssueChip link={jiraLinks.get(incident.id)!} />
@@ -314,7 +321,12 @@ const IncidentTable: React.FC<IncidentTableProps> = ({
                         ...cellStyle,
                       }}
                     >
-                      <Stack direction="row" gap="2px">
+                      <Stack
+                        direction="row"
+                        sx={{
+                          gap: "2px",
+                        }}
+                      >
                         <CustomIconButton
                           id={incident.id}
                           type="Incident"
@@ -402,7 +414,11 @@ const IncidentTable: React.FC<IncidentTableProps> = ({
       <TableEmptyStateLayout header={emptyHeader}>
         <EmptyState icon={SearchX} message="No incidents match these filters.">
           {onClearFilters && (
-            <Stack alignItems="center">
+            <Stack
+              sx={{
+                alignItems: "center",
+              }}
+            >
               <CustomizableButton
                 variant="outlined"
                 text="Clear filters"

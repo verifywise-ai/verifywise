@@ -181,9 +181,21 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
             padding: "32px 32px 28px",
           }}
         >
-          <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+          <Stack
+            direction="row"
+            sx={{
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+            }}
+          >
             <Stack spacing={0}>
-              <Stack direction="row" alignItems="center" spacing={1}>
+              <Stack
+                direction="row"
+                spacing={1}
+                sx={{
+                  alignItems: "center",
+                }}
+              >
                 <BadgeIcon
                   size={18}
                   color={isDark ? vwPalette.accent.pink.text : vwPalette.status.success.strong}
@@ -363,8 +375,8 @@ const OnboardingWizard: React.FC<OnboardingWizardProps> = ({
         {/* ── Footer ── */}
         <Stack
           direction="row"
-          justifyContent="space-between"
           sx={{
+            justifyContent: "space-between",
             bgcolor: vwPalette.background.alt,
             borderTop: `1px solid ${vwPalette.border.light}`,
             padding: "14px 32px",

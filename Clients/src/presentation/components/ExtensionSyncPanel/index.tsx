@@ -155,7 +155,13 @@ export function ExtensionSyncPanel({
   return (
     <Box data-testid={`extension-sync-panel-${extensionKey}`}>
       <Stack spacing="20px">
-        <Stack direction="row" alignItems="flex-start" gap="12px">
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "flex-start",
+            gap: "12px",
+          }}
+        >
           <Box sx={{ pt: "1px" }}>
             <Toggle
               id={autoSyncId}
@@ -175,20 +181,22 @@ export function ExtensionSyncPanel({
               component="label"
               htmlFor={autoSyncId}
               sx={{
+                color: "text.primary",
                 display: "block",
                 fontSize: "13px",
                 fontWeight: 500,
                 cursor: scheduleLocked ? "default" : "pointer",
               }}
-              color="text.primary"
             >
               Enable automatic sync
             </Typography>
             {scheduleDescription && (
               <Typography
                 id={autoSyncDescriptionId}
-                sx={{ fontSize: "12px" }}
-                color="text.tertiary"
+                sx={{
+                  color: "text.tertiary",
+                  fontSize: "12px",
+                }}
               >
                 {scheduleDescription}
               </Typography>
@@ -209,8 +217,11 @@ export function ExtensionSyncPanel({
             {scheduleHelp && (
               <Typography
                 variant="caption"
-                color="text.secondary"
-                sx={{ mt: "4px", display: "block" }}
+                sx={{
+                  color: "text.secondary",
+                  mt: "4px",
+                  display: "block",
+                }}
               >
                 {scheduleHelp}
               </Typography>

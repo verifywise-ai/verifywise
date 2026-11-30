@@ -116,7 +116,11 @@ const Resources = ({
     return <Typography>No resources available.</Typography>;
 
   return (
-    <Box width="100%">
+    <Box
+      sx={{
+        width: "100%",
+      }}
+    >
       <Typography variant="subtitle2" color={brand.primary} sx={{ fontWeight: 600, mb: 2 }}>
         Resources
       </Typography>
@@ -190,7 +194,13 @@ const Resources = ({
                         : vwPalette.background.alt,
                   }}
                 >
-                  <Box display="flex" alignItems="center" gap={1}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 1,
+                    }}
+                  >
                     <CheckCircleOutlineIcon
                       size={24}
                       style={{ color: vwPalette.status.success.strong }}

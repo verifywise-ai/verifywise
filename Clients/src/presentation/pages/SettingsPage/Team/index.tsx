@@ -811,7 +811,11 @@ const TeamManagement: React.FC = (): JSX.Element => {
                 <ConfirmationModal
                   title="Confirm delete"
                   body={
-                    <Typography fontSize={13}>
+                    <Typography
+                      sx={{
+                        fontSize: 13,
+                      }}
+                    >
                       Are you sure you want to delete your account? This action is permanent and
                       cannot be undone.
                     </Typography>

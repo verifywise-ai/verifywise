@@ -74,12 +74,15 @@ function CountRows({
           key={row.key}
           role="listitem"
           direction="row"
-          alignItems="center"
-          sx={{ gap: "12px", cursor: onRowClick ? "pointer" : "default" }}
           onClick={(event) => {
             if (!onRowClick) return;
             event.stopPropagation();
             onRowClick(row.key);
+          }}
+          sx={{
+            alignItems: "center",
+            gap: "12px",
+            cursor: onRowClick ? "pointer" : "default",
           }}
         >
           <Typography sx={{ ...rowTextSx, width: "140px", flexShrink: 0 }} noWrap title={row.label}>
@@ -97,9 +100,21 @@ function CountRows({
 
 function ReviewTimeRow({ label, days }: { label: string; days: number | null }) {
   return (
-    <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+    <Stack
+      direction="row"
+      sx={{
+        justifyContent: "space-between",
+        alignItems: "baseline",
+      }}
+    >
       <Typography sx={mutedSx}>{label}</Typography>
-      <Stack direction="row" alignItems="baseline" sx={{ gap: "4px" }}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "baseline",
+          gap: "4px",
+        }}
+      >
         <Typography sx={{ fontSize: 20, fontWeight: 600, color: "text.primary" }}>
           {days ?? "-"}
         </Typography>
@@ -124,12 +139,15 @@ function ItemList({
           key={item.id}
           role="listitem"
           direction="row"
-          alignItems="center"
-          justifyContent="space-between"
-          sx={{ gap: "8px", cursor: "pointer" }}
           onClick={(event) => {
             event.stopPropagation();
             onOpen(item.id);
+          }}
+          sx={{
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            cursor: "pointer",
           }}
         >
           <Typography sx={rowTextSx} noWrap>
@@ -208,7 +226,12 @@ const UseCaseLifecycleWidgets = () => {
           <Stack sx={{ gap: "12px" }} data-testid="use-case-review-time">
             <ReviewTimeRow label="Median" days={data.review_time.median_days} />
             <ReviewTimeRow label="Average" days={data.review_time.average_days} />
-            <Stack direction="row" justifyContent="space-between">
+            <Stack
+              direction="row"
+              sx={{
+                justifyContent: "space-between",
+              }}
+            >
               <Typography sx={mutedSx}>Approved in the last 12 months</Typography>
               <Typography sx={{ ...rowTextSx, fontWeight: 600 }}>
                 {data.review_time.approved}

@@ -146,7 +146,12 @@ export function OversightTab({
   ];
 
   const filters = (
-    <Stack direction="row" gap="8px">
+    <Stack
+      direction="row"
+      sx={{
+        gap: "8px",
+      }}
+    >
       <Select
         id="oversight-period"
         value={String(weeks)}
@@ -338,17 +343,30 @@ export function OversightTab({
   const attention = (d: IntakeOversight) =>
     d.needsAttention.length > 0 && (
       <Box sx={cardSx}>
-        <Stack direction="row" alignItems="center" gap="6px" sx={{ mb: "12px" }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "6px",
+            mb: "12px",
+          }}
+        >
           <AlertTriangle size={16} strokeWidth={1.5} color={palette.status.warning.text} />
           <Typography sx={{ fontWeight: 600, fontSize: 16 }}>Needs attention</Typography>
         </Stack>
-        <Stack gap="8px">
+        <Stack
+          sx={{
+            gap: "8px",
+          }}
+        >
           {d.needsAttention.map((item) => (
             <Stack
               key={`${item.kind}-${item.submissionId ?? "f"}-${item.formId}`}
               direction="row"
-              alignItems="center"
-              gap="12px"
+              sx={{
+                alignItems: "center",
+                gap: "12px",
+              }}
             >
               <Chip label={ATTENTION_LABELS[item.kind]} variant="warning" uppercase={false} />
               <Typography
@@ -382,7 +400,12 @@ export function OversightTab({
     );
 
   return (
-    <Stack gap="16px" sx={{ mt: "16px" }}>
+    <Stack
+      sx={{
+        gap: "16px",
+        mt: "16px",
+      }}
+    >
       {filters}
       {hasError && <Alert severity="error">Failed to load the oversight figures.</Alert>}
       {isLoading && !data && (

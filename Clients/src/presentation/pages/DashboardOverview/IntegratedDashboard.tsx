@@ -327,7 +327,14 @@ const IntegratedDashboard: React.FC = () => {
         )}
 
         {/* Header */}
-        <Stack direction="row" justifyContent="space-between" alignItems="center" mb="16px">
+        <Stack
+          direction="row"
+          sx={{
+            justifyContent: "space-between",
+            alignItems: "center",
+            mb: "16px",
+          }}
+        >
           <Typography
             variant="h5"
             sx={{
@@ -339,7 +346,13 @@ const IntegratedDashboard: React.FC = () => {
             Dashboard
           </Typography>
 
-          <Stack direction="row" alignItems="center" gap="16px">
+          <Stack
+            direction="row"
+            sx={{
+              alignItems: "center",
+              gap: "16px",
+            }}
+          >
             {dashboardTab === "overview" && (
               <CustomizableButton
                 text="Edit layout"

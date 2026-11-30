@@ -113,7 +113,13 @@ function NativeToolListsToggle({
 }) {
   return (
     <Box>
-      <Stack direction="row" alignItems="center" gap="8px">
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: "center",
+          gap: "8px",
+        }}
+      >
         <Toggle
           checked={checked}
           onChange={(_e, value) => onChange(value)}
@@ -441,7 +447,13 @@ export default function MCPAgentKeysPage() {
               const since = monitored ? monitorSinceText(key) : null;
               return [
                 <Box>
-                  <Stack direction="row" alignItems="center" gap="8px">
+                  <Stack
+                    direction="row"
+                    sx={{
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
                     <KeyRound size={14} strokeWidth={1.5} color={palette.text.tertiary} />
                     <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{key.name}</Typography>
                   </Stack>
@@ -456,7 +468,13 @@ export default function MCPAgentKeysPage() {
                     </Typography>
                   )}
                 </Box>,
-                <Stack direction="row" gap="6px" flexWrap="wrap">
+                <Stack
+                  direction="row"
+                  sx={{
+                    gap: "6px",
+                    flexWrap: "wrap",
+                  }}
+                >
                   <Chip label={status} size="small" uppercase={false} />
                   {monitored && (
                     <Chip
@@ -476,7 +494,13 @@ export default function MCPAgentKeysPage() {
                 <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
                   {key.rate_limit_rpm ? `${key.rate_limit_rpm} RPM` : "—"}
                 </Typography>,
-                <Stack direction="row" gap="6px" flexWrap="wrap">
+                <Stack
+                  direction="row"
+                  sx={{
+                    gap: "6px",
+                    flexWrap: "wrap",
+                  }}
+                >
                   {key.allowed_tools?.length > 0 && (
                     <Chip
                       label={`${key.allowed_tools.length} allowed`}
@@ -503,7 +527,14 @@ export default function MCPAgentKeysPage() {
                 <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
                   by {key.created_by_name} &middot; {formatDate(key.created_at)}
                 </Typography>,
-                <Stack direction="row" alignItems="center" justifyContent="flex-end" gap="4px">
+                <Stack
+                  direction="row"
+                  sx={{
+                    alignItems: "center",
+                    justifyContent: "flex-end",
+                    gap: "4px",
+                  }}
+                >
                   <IconButton
                     size="small"
                     onClick={() => {
@@ -567,7 +598,11 @@ export default function MCPAgentKeysPage() {
         isSubmitting={createSubmitting}
         maxWidth="480px"
       >
-        <Stack gap="16px">
+        <Stack
+          sx={{
+            gap: "16px",
+          }}
+        >
           <Field
             label="Name"
             placeholder="e.g., Production agent key"
@@ -641,7 +676,11 @@ export default function MCPAgentKeysPage() {
         hideSubmitButton
         cancelButtonText="I copied, continue"
       >
-        <Stack gap="16px">
+        <Stack
+          sx={{
+            gap: "16px",
+          }}
+        >
           <Box
             sx={{
               p: "12px 16px",
@@ -739,7 +778,11 @@ curl -H "Authorization: Bearer ${newKey}" \\
         isSubmitting={modeSubmitting}
         maxWidth="440px"
       >
-        <Stack gap="16px">
+        <Stack
+          sx={{
+            gap: "16px",
+          }}
+        >
           <EnforcementModeSelect
             id="mcp-agent-key-mode-edit"
             value={modeValue}

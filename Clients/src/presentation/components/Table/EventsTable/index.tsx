@@ -384,9 +384,9 @@ const EventsTable: React.FC<IEventsTableProps> = ({
   if (!sortedData || sortedData.length === 0) {
     return (
       <Stack
-        alignItems="center"
-        justifyContent="center"
         sx={{
+          alignItems: "center",
+          justifyContent: "center",
           border: `1px solid ${border.light}`,
           borderRadius: radiusPx.sm,
           padding: theme.spacing(15, 5),

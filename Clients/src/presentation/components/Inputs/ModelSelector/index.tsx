@@ -187,7 +187,13 @@ function ModelSelector({
           },
         }}
       >
-        <Stack direction="row" alignItems="center" spacing={1.5}>
+        <Stack
+          direction="row"
+          spacing={1.5}
+          sx={{
+            alignItems: "center",
+          }}
+        >
           {renderProviderIcon(provider, 20)}
           <Typography
             sx={{
@@ -307,9 +313,12 @@ function ModelSelector({
                       >
                         <Stack
                           direction="row"
-                          alignItems="center"
                           spacing={1.5}
-                          sx={{ minWidth: 0, flex: 1 }}
+                          sx={{
+                            alignItems: "center",
+                            minWidth: 0,
+                            flex: 1,
+                          }}
                         >
                           {renderProviderIcon(p.provider, 20)}
                           <Stack spacing={0} sx={{ minWidth: 0 }}>
@@ -396,7 +405,12 @@ function ModelSelector({
               >
                 {isSelfHosted ? (
                   /* Self-hosted model server: endpoint, model name, optional key */
-                  <Stack sx={{ p: "16px" }} gap="12px">
+                  <Stack
+                    sx={{
+                      gap: "12px",
+                      p: "16px",
+                    }}
+                  >
                     <Box>
                       <Typography
                         sx={{ fontSize: 12, fontWeight: 600, color: theme.palette.text.secondary }}
@@ -585,7 +599,13 @@ function ModelSelector({
                               },
                             }}
                           >
-                            <Stack direction="row" alignItems="center" spacing={1.5}>
+                            <Stack
+                              direction="row"
+                              spacing={1.5}
+                              sx={{
+                                alignItems: "center",
+                              }}
+                            >
                               {isSelected && <Check size={16} color={theme.palette.primary.main} />}
                               {renderProviderIcon(provider, 18)}
                               <Typography

@@ -113,13 +113,24 @@ export const DeploymentDiagram: FC = () => (
 const StepRow: FC<{ step: SetupStep; isNext: boolean }> = ({ step, isNext }) => (
   <Stack
     direction={{ xs: "column", sm: "row" }}
-    alignItems={{ xs: "flex-start", sm: "center" }}
-    gap={3}
-    sx={{ py: 3, borderTop: `1px solid ${border.light}` }}
     data-testid={`setup-step-${step.id}`}
     data-done={step.done}
+    sx={{
+      alignItems: { xs: "flex-start", sm: "center" },
+      gap: 3,
+      py: 3,
+      borderTop: `1px solid ${border.light}`,
+    }}
   >
-    <Stack direction="row" gap={3} alignItems="flex-start" sx={{ flex: 1, minWidth: 0 }}>
+    <Stack
+      direction="row"
+      sx={{
+        gap: 3,
+        alignItems: "flex-start",
+        flex: 1,
+        minWidth: 0,
+      }}
+    >
       <Box sx={{ pt: "1px", flexShrink: 0, display: "flex" }} aria-hidden>
         {step.done ? (
           <CheckCircle2 size={18} color={brand.primary} />
@@ -278,7 +289,14 @@ const SuperAdminSetupGuide: FC<SuperAdminSetupGuideProps> = ({
         backgroundColor: theme.palette.background.paper,
       }}
     >
-      <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={4}>
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          gap: 4,
+        }}
+      >
         <Box>
           <Typography
             id="setup-guide-title"
@@ -310,7 +328,11 @@ const SuperAdminSetupGuide: FC<SuperAdminSetupGuideProps> = ({
       </Box>
 
       <Disclosure title="How this deployment is organized" defaultOpen={organizations.length === 0}>
-        <Stack gap={3}>
+        <Stack
+          sx={{
+            gap: 3,
+          }}
+        >
           <DeploymentDiagram />
           <Typography sx={{ fontSize: 13, color: text.secondary, maxWidth: 640 }}>
             You manage the deployment itself: its organizations, monitoring and the MCP connection.

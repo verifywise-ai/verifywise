@@ -439,9 +439,9 @@ const LogsTable: React.FC<LogsTableProps> = ({ data, isLoading = false, paginate
   if (!sortedData || sortedData.length === 0) {
     return (
       <Stack
-        alignItems="center"
-        justifyContent="center"
         sx={{
+          alignItems: "center",
+          justifyContent: "center",
           border: `1px solid ${border.dark}`,
           borderRadius: radiusPx.sm,
           padding: theme.spacing(15, 5),

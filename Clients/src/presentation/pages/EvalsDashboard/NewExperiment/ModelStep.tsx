@@ -86,7 +86,12 @@ export default function ModelStep({
   return (
     <Stack spacing="20px">
       <Box>
-        <Typography variant="body2" color="text.secondary">
+        <Typography
+          variant="body2"
+          sx={{
+            color: "text.secondary",
+          }}
+        >
           Select the model you want to evaluate.
         </Typography>
       </Box>
@@ -229,7 +234,13 @@ export default function ModelStep({
                     },
                   }}
                 >
-                  <Stack direction="row" alignItems="center" spacing="3px">
+                  <Stack
+                    direction="row"
+                    spacing="3px"
+                    sx={{
+                      alignItems: "center",
+                    }}
+                  >
                     {ProviderLogo && (
                       <Box
                         sx={{

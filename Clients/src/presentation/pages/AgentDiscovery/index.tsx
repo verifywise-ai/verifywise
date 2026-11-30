@@ -381,8 +381,20 @@ const AgentDiscovery: React.FC = () => {
       {/* Controls row - show while loading or when agents exist */}
       {(hasAgents || isLoading) && (
         <Stack spacing={2}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center">
-            <Stack direction="row" gap={2} alignItems="center">
+          <Stack
+            direction="row"
+            sx={{
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <Stack
+              direction="row"
+              sx={{
+                gap: 2,
+                alignItems: "center",
+              }}
+            >
               <TableFilter
                 columns={filterColumns}
                 onFilterChange={handleFilterChange}
@@ -404,7 +416,13 @@ const AgentDiscovery: React.FC = () => {
                 fullWidth={false}
               />
             </Stack>
-            <Stack direction="row" gap="8px" alignItems="center">
+            <Stack
+              direction="row"
+              sx={{
+                gap: "8px",
+                alignItems: "center",
+              }}
+            >
               {/* Sync and Add agent change data: they need the agentDiscovery.admin
                   permission (Admins by default). */}
               {canManage && (

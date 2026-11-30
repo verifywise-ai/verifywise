@@ -123,11 +123,18 @@ const LinkAgentModal: React.FC<LinkAgentModalProps> = ({
       {/* Header */}
       <Stack
         direction="row"
-        justifyContent="space-between"
-        alignItems="center"
-        sx={{ p: "16px 24px" }}
+        sx={{
+          justifyContent: "space-between",
+          alignItems: "center",
+          p: "16px 24px",
+        }}
       >
-        <Typography fontSize={16} fontWeight={600}>
+        <Typography
+          sx={{
+            fontSize: 16,
+            fontWeight: 600,
+          }}
+        >
           {copy.title}
         </Typography>
         <IconButton onClick={handleClose} size="small">
@@ -139,7 +146,12 @@ const LinkAgentModal: React.FC<LinkAgentModalProps> = ({
 
       {/* Content */}
       <Stack sx={{ p: "24px", gap: "20px", flex: 1 }}>
-        <Typography fontSize={13} color="text.secondary">
+        <Typography
+          sx={{
+            fontSize: 13,
+            color: "text.secondary",
+          }}
+        >
           {copy.intro}
         </Typography>
 
@@ -162,7 +174,14 @@ const LinkAgentModal: React.FC<LinkAgentModalProps> = ({
 
       {/* Footer */}
       <Divider />
-      <Stack direction="row" justifyContent="flex-end" gap="8px" sx={{ p: "16px 24px" }}>
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: "flex-end",
+          gap: "8px",
+          p: "16px 24px",
+        }}
+      >
         <CustomizableButton
           variant="outlined"
           sx={{ border: `1px solid ${palette.border.dark}` }}

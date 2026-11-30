@@ -472,7 +472,13 @@ export default function AddRepositoryModal({
         {/* Schedule section */}
         <Stack sx={{ gap: "8px" }}>
           <Stack sx={{ gap: "2px" }}>
-            <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
               <Toggle
                 checked={scheduleEnabled}
                 onChange={() => setScheduleEnabled(!scheduleEnabled)}
@@ -550,7 +556,13 @@ export default function AddRepositoryModal({
         {/* CI/CD integration section */}
         <Stack sx={{ gap: "8px" }}>
           <Stack sx={{ gap: "2px" }}>
-            <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
               <Toggle checked={ciEnabled} onChange={() => setCiEnabled(!ciEnabled)} size="small" />
               <Typography variant="subtitle2" sx={sectionTitleSx}>
                 CI/CD integration
@@ -573,9 +585,11 @@ export default function AddRepositoryModal({
                   {webhookSecret && copyFailedAlert("secret")}
                   <Stack
                     direction="row"
-                    alignItems="center"
-                    justifyContent="space-between"
-                    sx={{ gap: "8px" }}
+                    sx={{
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                    }}
                   >
                     <Typography
                       variant="caption"
@@ -647,7 +661,13 @@ export default function AddRepositoryModal({
 
               {/* Toggles */}
               <Stack sx={{ gap: "4px" }}>
-                <Stack direction="row" alignItems="center" justifyContent="space-between">
+                <Stack
+                  direction="row"
+                  sx={{
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
                   <Typography variant="body2" sx={{ color: theme.palette.text.primary }}>
                     Post PR comments
                   </Typography>
@@ -657,7 +677,13 @@ export default function AddRepositoryModal({
                     size="small"
                   />
                 </Stack>
-                <Stack direction="row" alignItems="center" justifyContent="space-between">
+                <Stack
+                  direction="row"
+                  sx={{
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                  }}
+                >
                   <Typography variant="body2" sx={{ color: theme.palette.text.primary }}>
                     Post status checks
                   </Typography>

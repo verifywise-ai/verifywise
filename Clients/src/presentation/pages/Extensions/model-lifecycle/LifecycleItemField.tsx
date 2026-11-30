@@ -249,7 +249,12 @@ export default function LifecycleItemField({
       );
     default:
       return (
-        <Typography color="text.secondary" variant="body2">
+        <Typography
+          variant="body2"
+          sx={{
+            color: "text.secondary",
+          }}
+        >
           Unsupported field type: {item.item_type}
         </Typography>
       );
@@ -433,8 +438,8 @@ function DocumentsFieldRenderer({
             <Stack
               key={file.id}
               direction="row"
-              alignItems="center"
               sx={{
+                alignItems: "center",
                 gap: "8px",
                 pt: "8px",
                 pb: "8px",
@@ -620,7 +625,13 @@ function PeopleFieldRenderer({
   return (
     <Stack sx={{ gap: "8px" }}>
       {currentPeople.length > 0 && (
-        <Stack direction="row" flexWrap="wrap" sx={{ gap: "8px" }}>
+        <Stack
+          direction="row"
+          sx={{
+            flexWrap: "wrap",
+            gap: "8px",
+          }}
+        >
           {currentPeople.map((p) => (
             <Chip
               key={p.user_id}
@@ -642,7 +653,13 @@ function PeopleFieldRenderer({
         </Stack>
       )}
       {!readOnly && (
-        <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
           <Select
             id={`lifecycle-people-${item.id}`}
             ariaLabel={item.name}
@@ -842,7 +859,14 @@ function ChecklistFieldRenderer({
   return (
     <Stack sx={{ gap: "8px" }}>
       {items.map((it, index) => (
-        <Stack key={index} direction="row" alignItems="center" sx={{ gap: "8px" }}>
+        <Stack
+          key={index}
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
           <Checkbox
             checked={it.checked}
             onChange={() => toggleItem(index)}
@@ -881,7 +905,13 @@ function ChecklistFieldRenderer({
         </Stack>
       ))}
       {!readOnly && (
-        <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
           <Field
             placeholder="Add checklist item..."
             value={newItemText}
@@ -1040,8 +1070,8 @@ function ApprovalFieldRenderer({
           key={approval.user_id}
           data-testid={`approver-row-${approval.user_id}`}
           direction="row"
-          alignItems="center"
           sx={{
+            alignItems: "center",
             gap: "8px",
             pt: "12px",
             pb: "12px",
@@ -1112,7 +1142,13 @@ function ApprovalFieldRenderer({
         </Stack>
       ))}
       {!readOnly && (
-        <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
           <Select
             id={`lifecycle-approval-${item.id}`}
             ariaLabel={item.name}

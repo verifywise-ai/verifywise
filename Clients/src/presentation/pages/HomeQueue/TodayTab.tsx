@@ -102,10 +102,14 @@ const TodayTab = () => {
       >
         <Stack
           direction="row"
-          alignItems="center"
-          justifyContent="space-between"
-          flexWrap="wrap"
-          sx={{ gap: "8px", padding: "12px 16px", borderBottom: `1px solid ${border.dark}` }}
+          sx={{
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "8px",
+            padding: "12px 16px",
+            borderBottom: `1px solid ${border.dark}`,
+          }}
         >
           <Typography
             id="home-queue-heading"
@@ -123,7 +127,13 @@ const TodayTab = () => {
             )}
           </Typography>
           {isLoaded && visibleSources.length > 0 && (
-            <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                gap: "8px",
+              }}
+            >
               <Typography sx={{ fontSize: "13px", color: text.secondary }}>{t("Show")}</Typography>
               <Select
                 id="home-queue-filter"

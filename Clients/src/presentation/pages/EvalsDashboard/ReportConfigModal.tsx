@@ -111,7 +111,14 @@ export default function ReportConfigModal({
           >
             Format
           </Typography>
-          <Stack direction="row" gap="12px" role="radiogroup" aria-label="Format">
+          <Stack
+            direction="row"
+            role="radiogroup"
+            aria-label="Format"
+            sx={{
+              gap: "12px",
+            }}
+          >
             <Radio
               id="report-format-pdf"
               name="report-format"
@@ -135,7 +142,14 @@ export default function ReportConfigModal({
 
         {/* Experiment Selection */}
         <Box>
-          <Stack direction="row" alignItems="center" justifyContent="space-between" mb="2px">
+          <Stack
+            direction="row"
+            sx={{
+              alignItems: "center",
+              justifyContent: "space-between",
+              mb: "2px",
+            }}
+          >
             <Typography sx={{ fontSize: 13, fontWeight: 600, color: palette.text.secondary }}>
               Experiments to include
             </Typography>

@@ -55,11 +55,13 @@ export function DashboardCard({
             instead of squeezing the title to one word per line. */}
         <Stack
           direction="row"
-          justifyContent="space-between"
-          alignItems="center"
-          flexWrap="wrap"
-          gap="8px"
-          mb="16px"
+          sx={{
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "8px",
+            mb: "16px",
+          }}
         >
           {/* nowrap moves the action to the next line; a title too long for
               the card on its own truncates, with the full text on hover.
@@ -84,15 +86,22 @@ export function DashboardCard({
             {title}
           </Typography>
           {actionPosition === "center" && action && (
-            <Stack direction="row" alignItems="center" justifyContent="center" sx={{ flex: 1 }}>
+            <Stack
+              direction="row"
+              sx={{
+                alignItems: "center",
+                justifyContent: "center",
+                flex: 1,
+              }}
+            >
               {action}
             </Stack>
           )}
           <Stack
             direction="row"
-            alignItems="center"
-            gap={1}
             sx={{
+              alignItems: "center",
+              gap: 1,
               flex: actionPosition === "center" ? 1 : undefined,
               justifyContent: actionPosition === "center" ? "flex-end" : undefined,
             }}

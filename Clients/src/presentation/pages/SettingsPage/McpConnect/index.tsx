@@ -106,7 +106,11 @@ const Snippet: React.FC<{ value: string; label: string; testId: string }> = ({
 const Panel: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => {
   const theme = useTheme();
   return (
-    <Stack gap={theme.spacing(4)}>
+    <Stack
+      sx={{
+        gap: theme.spacing(4),
+      }}
+    >
       <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{title}</Typography>
       <Box
         sx={{
@@ -129,7 +133,11 @@ const Step: React.FC<{ number: number; title: string; children: React.ReactNode 
 }) => {
   const theme = useTheme();
   return (
-    <Stack gap={theme.spacing(2)}>
+    <Stack
+      sx={{
+        gap: theme.spacing(2),
+      }}
+    >
       <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
         {number}. {title}
       </Typography>
@@ -276,15 +284,29 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
   }, [endpoint, expiryDays, revokePreviousTokens]);
 
   return (
-    <Stack gap={theme.spacing(8)} sx={{ pt: 4 }}>
+    <Stack
+      sx={{
+        gap: theme.spacing(8),
+        pt: 4,
+      }}
+    >
       {disabledReason && <Alert variant="info" body={disabledReason} isToast={false} inline />}
 
       <Stack
         direction={{ xs: "column", lg: "row" }}
-        alignItems="flex-start"
-        gap={theme.spacing(12)}
+        sx={{
+          alignItems: "flex-start",
+          gap: theme.spacing(12),
+        }}
       >
-        <Stack sx={{ flex: 1, minWidth: 0, maxWidth: 640 }} gap={theme.spacing(8)}>
+        <Stack
+          sx={{
+            gap: theme.spacing(8),
+            flex: 1,
+            minWidth: 0,
+            maxWidth: 640,
+          }}
+        >
           <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
             Use VerifyWise from Claude Code, or any MCP client, with the tools listed on the right.
             The server runs here — nothing is installed on your machine, and the connection is
@@ -339,7 +361,13 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
               />
             </Box>
             {downloaded && (
-              <Stack direction="row" alignItems="center" gap="6px">
+              <Stack
+                direction="row"
+                sx={{
+                  alignItems: "center",
+                  gap: "6px",
+                }}
+              >
                 <CheckIcon size={14} color={theme.palette.primary.main} />
                 <Typography sx={{ fontSize: 12, color: theme.palette.primary.main }}>
                   Config file downloaded
@@ -393,7 +421,13 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
           </Typography>
         </Stack>
 
-        <Stack gap={theme.spacing(8)} sx={{ width: { xs: "100%", lg: 380 }, flexShrink: 0 }}>
+        <Stack
+          sx={{
+            gap: theme.spacing(8),
+            width: { xs: "100%", lg: 380 },
+            flexShrink: 0,
+          }}
+        >
           <Panel title="What the file contains">
             <Typography
               component="pre"
@@ -420,7 +454,11 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
                 Couldn't load the tool list. Reload the page to try again.
               </Typography>
             ) : (
-              <Stack gap="6px">
+              <Stack
+                sx={{
+                  gap: "6px",
+                }}
+              >
                 <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
                   {tools.length} tools for your account
                 </Typography>

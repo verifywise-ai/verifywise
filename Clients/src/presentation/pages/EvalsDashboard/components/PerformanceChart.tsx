@@ -151,8 +151,18 @@ export default function PerformanceChart({ projectId, timeRange }: PerformanceCh
 
   if (loading) {
     return (
-      <Box textAlign="center" py="8px">
-        <Typography variant="body2" color="text.secondary">
+      <Box
+        sx={{
+          textAlign: "center",
+          py: "8px",
+        }}
+      >
+        <Typography
+          variant="body2"
+          sx={{
+            color: "text.secondary",
+          }}
+        >
           Loading performance data...
         </Typography>
       </Box>
@@ -161,8 +171,18 @@ export default function PerformanceChart({ projectId, timeRange }: PerformanceCh
 
   if (data.length === 0) {
     return (
-      <Box textAlign="center" py="24px">
-        <Typography variant="body2" color="text.secondary">
+      <Box
+        sx={{
+          textAlign: "center",
+          py: "24px",
+        }}
+      >
+        <Typography
+          variant="body2"
+          sx={{
+            color: "text.secondary",
+          }}
+        >
           No completed experiments in this time range.
         </Typography>
       </Box>
@@ -172,8 +192,18 @@ export default function PerformanceChart({ projectId, timeRange }: PerformanceCh
   // A trend needs two runs; a single point says nothing and takes the space of a chart
   if (data.length === 1) {
     return (
-      <Box textAlign="center" py="24px">
-        <Typography variant="body2" color="text.secondary">
+      <Box
+        sx={{
+          textAlign: "center",
+          py: "24px",
+        }}
+      >
+        <Typography
+          variant="body2"
+          sx={{
+            color: "text.secondary",
+          }}
+        >
           Run another experiment in this project to see how scores change over time.
         </Typography>
       </Box>

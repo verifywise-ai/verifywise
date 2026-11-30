@@ -113,12 +113,21 @@ const LifecyclePanel = ({
     >
       <Stack
         direction="row"
-        alignItems="center"
-        justifyContent="space-between"
-        flexWrap="wrap"
-        sx={{ gap: "16px" }}
+        sx={{
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: "16px",
+        }}
       >
-        <Stack direction="row" alignItems="center" flexWrap="wrap" sx={{ gap: "24px" }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "24px",
+          }}
+        >
           <Stack sx={{ gap: "4px" }}>
             <Typography sx={lifecycleLabelSx}>Lifecycle</Typography>
             {isClassicUi() ? (

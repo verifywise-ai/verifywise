@@ -144,8 +144,8 @@ export const VWField = forwardRef<HTMLInputElement, VWFieldProps>(
 
     return (
       <Stack
-        gap={1}
         sx={{
+          gap: 1,
           ...getInputStyles(!!error),
           width: width,
           ...(sx || {}),
@@ -155,23 +155,34 @@ export const VWField = forwardRef<HTMLInputElement, VWFieldProps>(
           <Typography
             component="p"
             color={colors.text.secondary}
-            fontWeight={500}
-            fontSize="13px"
-            sx={{ margin: 0, height: "22px" }}
+            sx={{
+              fontWeight: 500,
+              fontSize: "13px",
+              margin: 0,
+              height: "22px",
+            }}
           >
             {label}
             {isRequired && (
-              <Typography component="span" ml={0.5} color={colors.error.main}>
+              <Typography
+                component="span"
+                color={colors.error.main}
+                sx={{
+                  ml: 0.5,
+                }}
+              >
                 *
               </Typography>
             )}
             {isOptional && (
               <Typography
                 component="span"
-                fontSize="inherit"
-                fontWeight={400}
-                ml={1}
-                sx={{ opacity: 0.6 }}
+                sx={{
+                  fontSize: "inherit",
+                  fontWeight: 400,
+                  ml: 1,
+                  opacity: 0.6,
+                }}
               >
                 {optionalLabel || "(optional)"}
               </Typography>
@@ -226,8 +237,11 @@ export const VWField = forwardRef<HTMLInputElement, VWFieldProps>(
           <Typography
             component="span"
             color={colors.error.main}
-            mt={0.5}
-            sx={{ opacity: 0.8, fontSize: 11 }}
+            sx={{
+              mt: 0.5,
+              opacity: 0.8,
+              fontSize: 11,
+            }}
           >
             {error}
           </Typography>
@@ -298,18 +312,34 @@ export const VWSelect: React.FC<VWSelectProps> = ({
   };
 
   return (
-    <Stack gap={1} sx={{ width: width }}>
+    <Stack
+      sx={{
+        gap: 1,
+        width: width,
+      }}
+    >
       {label && (
         <Typography
           component="p"
           color={colors.text.secondary}
-          fontWeight={500}
-          fontSize="13px"
-          sx={{ margin: 0, height: "22px", display: "flex", alignItems: "center" }}
+          sx={{
+            fontWeight: 500,
+            fontSize: "13px",
+            margin: 0,
+            height: "22px",
+            display: "flex",
+            alignItems: "center",
+          }}
         >
           {label}
           {isRequired && (
-            <Typography component="span" ml={0.5} color={colors.error.main}>
+            <Typography
+              component="span"
+              color={colors.error.main}
+              sx={{
+                ml: 0.5,
+              }}
+            >
               *
             </Typography>
           )}
@@ -387,7 +417,14 @@ export const VWSelect: React.FC<VWSelectProps> = ({
         ))}
       </MuiSelect>
       {error && (
-        <Typography color={colors.error.main} mt={0.5} sx={{ opacity: 0.8, fontSize: 11 }}>
+        <Typography
+          color={colors.error.main}
+          sx={{
+            mt: 0.5,
+            opacity: 0.8,
+            fontSize: 11,
+          }}
+        >
           {error}
         </Typography>
       )}

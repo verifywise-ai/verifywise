@@ -36,7 +36,11 @@ const sectionCardStyle = {
 };
 
 const SectionTitle: React.FC<{ title: string; subtitle?: string }> = ({ title, subtitle }) => (
-  <Box mb="16px">
+  <Box
+    sx={{
+      mb: "16px",
+    }}
+  >
     <Typography sx={{ fontSize: 15, fontWeight: 600, color: palette.text.primary }}>
       {title}
     </Typography>
@@ -240,7 +244,12 @@ export default function AgentDetail() {
       }`}
       breadcrumbItems={breadcrumbItems}
       actionButton={
-        <Stack direction="row" gap="8px">
+        <Stack
+          direction="row"
+          sx={{
+            gap: "8px",
+          }}
+        >
           {/* Edit only for manually added agents (synced agents are read-only),
               and only with the agentDiscovery.admin permission (Admins by
               default), which changing an agent needs. */}
@@ -288,7 +297,13 @@ export default function AgentDetail() {
           {(!agent.is_manual || agent.is_stale) && (
             <>
               <Divider sx={{ my: "16px" }} />
-              <Stack direction="row" flexWrap="wrap" gap="24px">
+              <Stack
+                direction="row"
+                sx={{
+                  flexWrap: "wrap",
+                  gap: "24px",
+                }}
+              >
                 {!agent.is_manual && (
                   <FieldBlock label="Last activity">
                     <Typography sx={{ fontSize: 13, color: palette.text.primary }}>
@@ -330,9 +345,22 @@ export default function AgentDetail() {
               {owners.length > 1 ? "Accountable owners" : "Accountable owner"}
             </Typography>
             {owners.length > 0 ? (
-              <Stack direction="row" flexWrap="wrap" gap="20px">
+              <Stack
+                direction="row"
+                sx={{
+                  flexWrap: "wrap",
+                  gap: "20px",
+                }}
+              >
                 {owners.map((o, idx) => (
-                  <Stack key={o.id} direction="row" alignItems="center" spacing={1}>
+                  <Stack
+                    key={o.id}
+                    direction="row"
+                    spacing={1}
+                    sx={{
+                      alignItems: "center",
+                    }}
+                  >
                     <VWAvatar
                       user={{ firstname: o.firstname, lastname: o.lastname }}
                       size="small"
@@ -359,7 +387,11 @@ export default function AgentDetail() {
             )}
           </Box>
 
-          <Box mb="20px">
+          <Box
+            sx={{
+              mb: "20px",
+            }}
+          >
             <FieldBlock label="Description">
               <Typography
                 data-testid="agent-detail-description"
@@ -375,7 +407,14 @@ export default function AgentDetail() {
             </FieldBlock>
           </Box>
 
-          <Stack direction="row" flexWrap="wrap" gap="24px" mb="20px">
+          <Stack
+            direction="row"
+            sx={{
+              flexWrap: "wrap",
+              gap: "24px",
+              mb: "20px",
+            }}
+          >
             <FieldBlock label="Type">
               <Typography sx={{ fontSize: 13, color: palette.text.primary }}>
                 {agent.primitive_type}
@@ -421,7 +460,14 @@ export default function AgentDetail() {
 
           {/* Capability categories — hidden/empty for manual agents */}
           <FieldBlock label="Access categories">
-            <Stack direction="row" flexWrap="wrap" gap="4px" mt="4px">
+            <Stack
+              direction="row"
+              sx={{
+                flexWrap: "wrap",
+                gap: "4px",
+                mt: "4px",
+              }}
+            >
               {(agent.permission_categories || []).length > 0 ? (
                 agent.permission_categories.map((cat) => (
                   <VWChip key={cat} label={cat} variant="info" size="small" />
@@ -435,9 +481,20 @@ export default function AgentDetail() {
           </FieldBlock>
 
           {(agent.permissions || []).length > 0 && (
-            <Box mt="20px">
+            <Box
+              sx={{
+                mt: "20px",
+              }}
+            >
               <FieldBlock label="Permissions">
-                <Stack direction="row" flexWrap="wrap" gap="4px" mt="4px">
+                <Stack
+                  direction="row"
+                  sx={{
+                    flexWrap: "wrap",
+                    gap: "4px",
+                    mt: "4px",
+                  }}
+                >
                   {agent.permissions.map((perm: any, idx: number) => (
                     <VWChip
                       key={idx}

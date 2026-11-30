@@ -203,7 +203,12 @@ export default function PromptsPage() {
     >
       <Stack spacing={6}>
         {formError && (
-          <Typography color="error" fontSize={13}>
+          <Typography
+            color="error"
+            sx={{
+              fontSize: 13,
+            }}
+          >
             {formError}
           </Typography>
         )}
@@ -236,12 +241,22 @@ export default function PromptsPage() {
       maxWidth="480px"
     >
       <Stack spacing="12px">
-        <Typography fontSize={13}>
+        <Typography
+          sx={{
+            fontSize: 13,
+          }}
+        >
           All versions will be removed and any endpoints using this prompt will be unlinked. This
           action cannot be undone.
         </Typography>
         {deleteError && (
-          <Typography role="alert" color="error" fontSize={13}>
+          <Typography
+            role="alert"
+            color="error"
+            sx={{
+              fontSize: 13,
+            }}
+          >
             {deleteError}
           </Typography>
         )}
@@ -348,11 +363,23 @@ export default function PromptsPage() {
                   sx={body.row}
                 >
                   <TableCell style={body.cell}>
-                    <Typography fontSize={13} fontWeight={500}>
+                    <Typography
+                      sx={{
+                        fontSize: 13,
+                        fontWeight: 500,
+                      }}
+                    >
                       {p.name}
                     </Typography>
                     {p.description && (
-                      <Typography fontSize={12} color="text.secondary" sx={{ mt: "2px" }} noWrap>
+                      <Typography
+                        noWrap
+                        sx={{
+                          fontSize: 12,
+                          color: "text.secondary",
+                          mt: "2px",
+                        }}
+                      >
                         {p.description}
                       </Typography>
                     )}
@@ -376,7 +403,12 @@ export default function PromptsPage() {
                         ))}
                       </Box>
                     ) : (
-                      <Typography fontSize={12} color="text.secondary">
+                      <Typography
+                        sx={{
+                          fontSize: 12,
+                          color: "text.secondary",
+                        }}
+                      >
                         -
                       </Typography>
                     )}
@@ -384,7 +416,13 @@ export default function PromptsPage() {
                   <TableCell style={body.cell}>
                     <Box sx={{ display: "flex", alignItems: "center", gap: "8px" }}>
                       {provider && <ProviderIcon provider={provider} size={14} />}
-                      <Typography fontSize={12} color="text.secondary" noWrap>
+                      <Typography
+                        noWrap
+                        sx={{
+                          fontSize: 12,
+                          color: "text.secondary",
+                        }}
+                      >
                         {p.published_model || "-"}
                       </Typography>
                     </Box>
