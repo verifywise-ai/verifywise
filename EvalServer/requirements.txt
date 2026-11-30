@@ -5,7 +5,7 @@ alembic==1.17.1
 annotated-doc==0.0.5
 annotated-types==0.8.0
 anyio==4.14.2
-asyncpg==0.30.0
+asyncpg==0.32.0
 attrs==26.1.0
 backoff==2.2.1
 cachetools==6.2.1
