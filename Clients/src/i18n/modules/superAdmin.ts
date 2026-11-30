@@ -88,6 +88,25 @@ export const de: Record<string, string> = {
   "They will keep their organization roles but lose cross-organization access.":
     "Er behält seine Organisationsrollen, verliert jedoch den organisationsübergreifenden Zugriff.",
   "Manage users for organization #{orgId}": "Benutzer der Organisation #{orgId} verwalten",
+  // Super admin setup guide
+  "Add an admin": "Einen Administrator hinzufügen",
+  "Add the organization": "Die Organisation hinzufügen",
+  "Admins manage users and settings": "Administratoren verwalten Benutzer und Einstellungen",
+  "Create organization": "Organisation erstellen",
+  "Hide setup guide": "Einrichtungsanleitung ausblenden",
+  "How this deployment is organized": "So ist diese Bereitstellung aufgebaut",
+  "Invite the person who will run the organization, or create their account. They manage its users and settings from then on; you stay outside it.":
+    "Laden Sie die Person ein, die die Organisation leiten wird, oder erstellen Sie ihr Konto. Sie verwaltet von da an deren Benutzer und Einstellungen; Sie selbst bleiben außerhalb.",
+  "Members work on use cases and risks": "Mitglieder arbeiten an Anwendungsfällen und Risiken",
+  "Organization A": "Organisation A",
+  "Organization B": "Organisation B",
+  "Organizations hold everything your teams work on. Most companies need one; add more to keep groups fully separate.":
+    "Organisationen enthalten alles, woran Ihre Teams arbeiten. Die meisten Unternehmen brauchen eine; fügen Sie weitere hinzu, um Gruppen vollständig zu trennen.",
+  "Organizations, monitoring, MCP": "Organisationen, Monitoring, MCP",
+  "Set up this deployment": "Diese Bereitstellung einrichten",
+  "Super admin (you)": "Super-Admin (Sie)",
+  "The super admin manages the deployment. Each organization has its own admins and members.":
+    "Der Super-Admin verwaltet die Bereitstellung. Jede Organisation hat ihre eigenen Administratoren und Mitglieder.",
   "Admins": "Administratoren",
   "Delete organization": "Organisation löschen",
   "Invitation resent": "Einladung erneut gesendet",
@@ -289,6 +308,27 @@ export const fr: Record<string, string> = {
   "They will keep their organization roles but lose cross-organization access.":
     "Il conservera ses rôles dans les organisations mais perdra l'accès inter-organisations.",
   "Manage users for organization #{orgId}": "Gérer les utilisateurs de l'organisation n° {orgId}",
+  // Super admin setup guide
+  "Add an admin": "Ajouter un administrateur",
+  "Add the organization": "Ajouter l'organisation",
+  "Admins manage users and settings":
+    "Les administrateurs gèrent les utilisateurs et les paramètres",
+  "Create organization": "Créer une organisation",
+  "Hide setup guide": "Masquer le guide de configuration",
+  "How this deployment is organized": "Comment ce déploiement est organisé",
+  "Invite the person who will run the organization, or create their account. They manage its users and settings from then on; you stay outside it.":
+    "Invitez la personne qui dirigera l'organisation ou créez son compte. Elle en gère ensuite les utilisateurs et les paramètres ; vous restez en dehors.",
+  "Members work on use cases and risks":
+    "Les membres travaillent sur les cas d'usage et les risques",
+  "Organization A": "Organisation A",
+  "Organization B": "Organisation B",
+  "Organizations hold everything your teams work on. Most companies need one; add more to keep groups fully separate.":
+    "Les organisations contiennent tout ce sur quoi vos équipes travaillent. La plupart des entreprises en ont besoin d'une seule ; ajoutez-en d'autres pour séparer complètement des groupes.",
+  "Organizations, monitoring, MCP": "Organisations, supervision, MCP",
+  "Set up this deployment": "Configurer ce déploiement",
+  "Super admin (you)": "Super administrateur (vous)",
+  "The super admin manages the deployment. Each organization has its own admins and members.":
+    "Le super administrateur gère le déploiement. Chaque organisation a ses propres administrateurs et membres.",
   "Admins": "Administrateurs",
   "Delete organization": "Supprimer l'organisation",
   "Invitation resent": "Invitation renvoyée",
@@ -486,6 +526,25 @@ export const es: Record<string, string> = {
   "They will keep their organization roles but lose cross-organization access.":
     "Mantendrá sus roles en las organizaciones pero perderá el acceso entre organizaciones.",
   "Manage users for organization #{orgId}": "Gestionar los usuarios de la organización n.º {orgId}",
+  // Super admin setup guide
+  "Add an admin": "Añadir un administrador",
+  "Add the organization": "Añadir la organización",
+  "Admins manage users and settings": "Los administradores gestionan usuarios y ajustes",
+  "Create organization": "Crear organización",
+  "Hide setup guide": "Ocultar la guía de configuración",
+  "How this deployment is organized": "Cómo está organizado este despliegue",
+  "Invite the person who will run the organization, or create their account. They manage its users and settings from then on; you stay outside it.":
+    "Invita a la persona que dirigirá la organización o crea su cuenta. A partir de entonces gestiona sus usuarios y ajustes; tú te quedas fuera.",
+  "Members work on use cases and risks": "Los miembros trabajan en casos de uso y riesgos",
+  "Organization A": "Organización A",
+  "Organization B": "Organización B",
+  "Organizations hold everything your teams work on. Most companies need one; add more to keep groups fully separate.":
+    "Las organizaciones contienen todo aquello en lo que trabajan tus equipos. La mayoría de las empresas necesita una; añade más para mantener grupos totalmente separados.",
+  "Organizations, monitoring, MCP": "Organizaciones, monitorización, MCP",
+  "Set up this deployment": "Configurar este despliegue",
+  "Super admin (you)": "Superadministrador (tú)",
+  "The super admin manages the deployment. Each organization has its own admins and members.":
+    "El superadministrador gestiona el despliegue. Cada organización tiene sus propios administradores y miembros.",
   "Admins": "Administradores",
   "Delete organization": "Eliminar organización",
   "Invitation resent": "Invitación reenviada",
