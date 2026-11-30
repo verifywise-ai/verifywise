@@ -64,6 +64,31 @@ describe("activitySentence", () => {
       "Invited Jane Doe to Acme as Editor (email not sent)",
     ],
     [
+      "user.invite_resend",
+      { action: "user.invite_resend", target: user, details: { role: "Editor", email_sent: true } },
+      "Resent Jane Doe's invitation to Acme",
+    ],
+    [
+      "user.invite_resend (email not sent)",
+      { action: "user.invite_resend", target: user, details: { email_sent: false } },
+      "Resent Jane Doe's invitation to Acme (email not sent)",
+    ],
+    [
+      "user.invite_revoke",
+      { action: "user.invite_revoke", target: user, details: { role: "Editor" } },
+      "Revoked Jane Doe's invitation to Acme",
+    ],
+    [
+      "user.reset_link",
+      { action: "user.reset_link", target: user, details: { email_sent: true } },
+      "Created a password reset link for Jane Doe",
+    ],
+    [
+      "user.reset_link (email not sent)",
+      { action: "user.reset_link", target: user, details: { email_sent: false } },
+      "Created a password reset link for Jane Doe (email not sent)",
+    ],
+    [
       "user.create",
       { action: "user.create", target: user, details: { role: "Editor" } },
       "Created user Jane Doe in Acme as Editor",
@@ -234,6 +259,9 @@ describe("activitySentence translations", () => {
       { action: "user.remove_from_organization", details: { account_deleted: true } },
       { action: "user.remove_from_organization" },
       { action: "user.delete", target: { type: "user", id: 9, label: null } },
+      { action: "user.invite_resend", details: { email_sent: false } },
+      { action: "user.invite_revoke" },
+      { action: "user.reset_link", details: { email_sent: false } },
       { action: "monitoring.update", details: { changes: { enabled: { to: true } } } },
       { action: "monitoring.update", details: { changes: { enabled: { to: false } } } },
       {

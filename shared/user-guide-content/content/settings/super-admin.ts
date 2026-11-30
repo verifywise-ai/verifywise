@@ -132,7 +132,7 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The **Activity** page (/super-admin/activity) lists what super admins have done across the installation, newest first: organizations created, renamed and deleted; users invited, created, changed, removed and deleted; monitoring changes and monitoring tokens; and super admins elected or revoked. Each entry shows when it happened, who did it, a sentence describing the change (for example, "Changed Jane Doe\'s role in Acme from Editor to Admin") and the organization it touched.',
+      text: 'The **Activity** page (/super-admin/activity) lists what super admins have done across the installation, newest first: organizations created, renamed and deleted; users invited, created, changed, removed and deleted; invitations resent and revoked; password reset links created; monitoring changes and monitoring tokens; and super admins elected or revoked. Each entry shows when it happened, who did it, a sentence describing the change (for example, "Changed Jane Doe\'s role in Acme from Editor to Admin") and the organization it touched.',
     },
     {
       type: 'paragraph',

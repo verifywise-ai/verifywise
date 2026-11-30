@@ -20,10 +20,17 @@ jest.mock("../../utils/passwordReset.utils", () => ({
 jest.mock("../../utils/userPreference.utils", () => ({
   getUserLanguage: jest.fn(async () => "en"),
 }));
+jest.mock("../../services/superAdminActivity.service", () => {
+  const actual = jest.requireActual<typeof import("../../services/superAdminActivity.service")>(
+    "../../services/superAdminActivity.service",
+  );
+  return { ...actual, recordSuperAdminActivity: jest.fn(async () => undefined) };
+});
 
 import { createUserResetLink } from "../superAdmin.ctrl";
 import { createPasswordResetLink } from "../../services/superAdmin.service";
 import { sendPasswordResetEmail } from "../../utils/passwordReset.utils";
+import { recordSuperAdminActivity } from "../../services/superAdminActivity.service";
 import {
   ForbiddenException,
   NotFoundException,
@@ -32,6 +39,7 @@ import {
 
 const mockCreate = createPasswordResetLink as jest.Mock<any>;
 const mockSend = sendPasswordResetEmail as jest.Mock<any>;
+const mockRecord = recordSuperAdminActivity as jest.Mock<any>;
 
 const LINK = "https://vw.example.com/set-new-password?token=t";
 const EXPIRES_AT = new Date("2026-12-06T10:00:00.000Z");
@@ -56,6 +64,7 @@ describe("superAdmin.ctrl createUserResetLink", () => {
       expiresAt: EXPIRES_AT,
       email: "ada@example.com",
       name: "Ada",
+      surname: "Lovelace",
     });
     mockSend.mockResolvedValue({ id: "msg" });
   });
@@ -80,6 +89,34 @@ describe("superAdmin.ctrl createUserResetLink", () => {
       expiresAt: "2026-12-06T10:00:00.000Z",
       emailed: true,
     });
+  });
+
+  it("records the link in the activity log, without the link itself", async () => {
+    await createUserResetLink(createReq("9"), createRes());
+
+    expect(mockRecord).toHaveBeenCalledWith(
+      { userId: 1, channel: "console" },
+      {
+        action: "user.reset_link",
+        target: { type: "user", id: 9, label: "Ada Lovelace <ada@example.com>" },
+        details: { email_sent: true },
+      },
+    );
+    expect(JSON.stringify(mockRecord.mock.calls[0])).not.toContain("token=");
+  });
+
+  it("records email_sent: false when the email did not go out", async () => {
+    mockSend.mockRejectedValue(new Error("Email ID is not set in environment variables"));
+    await createUserResetLink(createReq("9"), createRes());
+
+    expect(mockRecord.mock.calls[0][1].details).toEqual({ email_sent: false });
+  });
+
+  it("records nothing when no link was issued", async () => {
+    mockCreate.mockRejectedValue(new ForbiddenException("super admin"));
+    await createUserResetLink(createReq("2"), createRes());
+
+    expect(mockRecord).not.toHaveBeenCalled();
   });
 
   it("still returns the link, with emailed: false, when mail is not set up", async () => {

@@ -435,6 +435,7 @@ export async function revokeOrgInvitation(req: Request, res: Response) {
       organizationId: params.orgId,
       id: params.invitationId,
       inviterRole: null,
+      activity: activityActorFromRequest(req),
     });
     if (!result.revoked) {
       return invitationRefusalResponse(req, res, result.refusal, "revoke");
@@ -461,6 +462,7 @@ export async function resendOrgInvitation(req: Request, res: Response) {
       id: params.invitationId,
       inviterRole: null,
       lang: req.lang,
+      activity: activityActorFromRequest(req),
     });
     if (!result.resent) {
       return invitationRefusalResponse(req, res, result.refusal, "resend");
@@ -657,7 +659,7 @@ export async function createUserResetLink(req: Request, res: Response) {
   }
 
   try {
-    const { link, expiresAt, email, name } = await createPasswordResetLink(
+    const { link, expiresAt, email, name, surname } = await createPasswordResetLink(
       userId,
       req.userId!,
       req.t!,
@@ -681,6 +683,12 @@ export async function createUserResetLink(req: Request, res: Response) {
       // No mail provider, or it refused: the link is still valid.
       emailed = false;
     }
+
+    await recordSuperAdminActivity(activityActorFromRequest(req), {
+      action: "user.reset_link",
+      target: { type: "user", id: userId, label: userLabel({ name, surname, email }) },
+      details: { email_sent: emailed },
+    });
 
     return res
       .status(201)
