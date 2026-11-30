@@ -58,7 +58,14 @@ export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps
   const codeBlockSx = { whiteSpace: "pre-wrap" as const, fontSize: "12px", m: 0 };
 
   return (
-    <Drawer anchor="right" open onClose={onClose} PaperProps={{ sx: { width: 560, p: "16px" } }}>
+    <Drawer
+      anchor="right"
+      open
+      onClose={onClose}
+      slotProps={{
+        paper: { sx: { width: 560, p: "16px" } },
+      }}
+    >
       <Typography variant="h6" sx={{ mb: "8px" }}>
         Run {runId.slice(0, 12)}…
       </Typography>

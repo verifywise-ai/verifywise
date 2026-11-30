@@ -270,9 +270,11 @@ const VendorRisksDialog: React.FC<IVendorRisksDialogProps> = ({
                           select: {
                             MenuProps: {
                               keepMounted: true,
-                              PaperProps: {
-                                className: "pagination-dropdown",
-                                sx: paginationDropdown(theme),
+                              slotProps: {
+                                paper: {
+                                  className: "pagination-dropdown",
+                                  sx: paginationDropdown(theme),
+                                },
                               },
                               transformOrigin: {
                                 vertical: "bottom",

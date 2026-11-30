@@ -84,14 +84,16 @@ export const ColumnSelector: React.FC<ColumnSelectorProps> = ({
           vertical: "top",
           horizontal: "right",
         }}
-        PaperProps={{
-          sx: {
-            mt: 1,
-            minWidth: 220,
-            maxWidth: 280,
-            boxShadow: "0px 4px 16px rgba(0, 0, 0, 0.1)",
-            borderRadius: radiusPx.sm,
-            border: `1px solid ${vwPalette.border.light}`,
+        slotProps={{
+          paper: {
+            sx: {
+              mt: 1,
+              minWidth: 220,
+              maxWidth: 280,
+              boxShadow: "0px 4px 16px rgba(0, 0, 0, 0.1)",
+              borderRadius: radiusPx.sm,
+              border: `1px solid ${vwPalette.border.light}`,
+            },
           },
         }}
       >

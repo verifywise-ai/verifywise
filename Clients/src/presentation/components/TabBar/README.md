@@ -177,7 +177,7 @@ import { createTabLabelWithCount } from "../../utils/tabUtils";
   <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
     <TabList
       onChange={handleTabChange}
-      TabIndicatorProps={{ style: { backgroundColor: "#13715B" } }}
+      slotProps={{ indicator: { style: { backgroundColor: "#13715B" } } }}
       sx={tabContainerStyle}
     >
       <Tab

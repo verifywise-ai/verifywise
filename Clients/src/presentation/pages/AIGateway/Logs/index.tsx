@@ -746,10 +746,10 @@ export default function LogsPage() {
                     select: {
                       MenuProps: {
                         keepMounted: true,
-                        PaperProps: {
+                        slotProps: { paper: {
                           className: "pagination-dropdown",
                           sx: { mt: 0, mb: theme.spacing(2) },
-                        },
+                        } },
                         transformOrigin: { vertical: "bottom", horizontal: "left" },
                         anchorOrigin: { vertical: "top", horizontal: "left" },
                         sx: { mt: theme.spacing(-2) },
@@ -900,10 +900,10 @@ export default function LogsPage() {
                             select: {
                               MenuProps: {
                                 keepMounted: true,
-                                PaperProps: {
+                                slotProps: { paper: {
                                   className: "pagination-dropdown",
                                   sx: { mt: 0, mb: theme.spacing(2) },
-                                },
+                                } },
                                 transformOrigin: { vertical: "bottom", horizontal: "left" },
                                 anchorOrigin: { vertical: "top", horizontal: "left" },
                                 sx: { mt: theme.spacing(-2) },

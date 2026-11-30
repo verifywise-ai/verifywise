@@ -129,21 +129,23 @@ const StatusDropdown: React.FC<IStatusDropdownProps> = ({
       )}
       MenuProps={{
         disableScrollLock: true,
-        PaperProps: {
-          sx: {
-            "borderRadius": theme.shape.borderRadius || 4,
-            "boxShadow": "0px 4px 12px rgba(0, 0, 0, 0.15)",
-            "mt": 0.5,
-            "& .MuiMenuItem-root": {
-              "fontSize": fontSize,
-              "color": theme.palette.text?.primary || `${text.black}`,
-              "&:hover": {
-                backgroundColor: theme.palette.action?.hover || `${background.surface}`,
-              },
-              "&.Mui-selected": {
-                "backgroundColor": theme.palette.action?.hover || `${background.surface}`,
+        slotProps: {
+          paper: {
+            sx: {
+              "borderRadius": theme.shape.borderRadius || 4,
+              "boxShadow": "0px 4px 12px rgba(0, 0, 0, 0.15)",
+              "mt": 0.5,
+              "& .MuiMenuItem-root": {
+                "fontSize": fontSize,
+                "color": theme.palette.text?.primary || `${text.black}`,
                 "&:hover": {
                   backgroundColor: theme.palette.action?.hover || `${background.surface}`,
+                },
+                "&.Mui-selected": {
+                  "backgroundColor": theme.palette.action?.hover || `${background.surface}`,
+                  "&:hover": {
+                    backgroundColor: theme.palette.action?.hover || `${background.surface}`,
+                  },
                 },
               },
             },

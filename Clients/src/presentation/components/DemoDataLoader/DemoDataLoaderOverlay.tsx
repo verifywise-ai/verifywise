@@ -17,9 +17,10 @@ interface DemoDataLoaderOverlayProps {
 }
 
 const DemoDataLoaderOverlay: React.FC<DemoDataLoaderOverlayProps> = ({ status, onExplore }) => (
+  // No onClose: the overlay is intentionally not dismissible (MUI v9 removed
+  // disableEscapeKeyDown; without onClose the escape key is a no-op anyway).
   <Modal
     open
-    disableEscapeKeyDown
     sx={{
       zIndex: 9999,
       display: "flex",

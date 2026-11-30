@@ -871,12 +871,14 @@ function ChecklistFieldRenderer({
             checked={it.checked}
             onChange={() => toggleItem(index)}
             disabled={readOnly}
-            inputProps={{ "aria-label": it.label }}
             size="small"
             sx={{
               "color": border.dark,
               "&.Mui-checked": { color: brand.primary },
               "padding": "4px",
+            }}
+            slotProps={{
+              input: { "aria-label": it.label },
             }}
           />
           <Typography

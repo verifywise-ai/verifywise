@@ -668,7 +668,9 @@ const FileManagerUploadModal: React.FC<FileManagerUploadModalProps> = ({
                           )}
                         </Stack>
                       }
-                      secondaryTypographyProps={{ component: "div" }}
+                      slotProps={{
+                        secondary: { component: "div" },
+                      }}
                     />
                     <Box
                       sx={{

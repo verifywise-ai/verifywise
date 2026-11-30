@@ -86,7 +86,9 @@ export default function ModelPicker({
         else onChange(typeof option === "string" ? option : option.id);
       }}
       getOptionLabel={(o) => (typeof o === "string" ? o : o.id)}
-      isOptionEqualToValue={(o, v) => o.id === v.id}
+      isOptionEqualToValue={(o, v) =>
+        (typeof o === "string" ? o : o.id) === (typeof v === "string" ? v : v.id)
+      }
       filterOptions={(opts, state) => {
         const query = state.inputValue.trim().toLowerCase();
         // An exact pick shows the whole list again rather than only itself

@@ -11,8 +11,8 @@ import {
   Select as MuiSelect,
   MenuItem,
   InputAdornment,
+  InputBaseProps,
   IconButton,
-  TextFieldProps,
   SelectChangeEvent,
 } from "@mui/material";
 import { ChevronDown, Eye, EyeOff } from "lucide-react";
@@ -113,7 +113,7 @@ interface VWFieldProps {
   width?: number | string;
   rows?: number;
   helperText?: string;
-  InputProps?: TextFieldProps["InputProps"];
+  InputProps?: InputBaseProps;
   sx?: any;
 }
 
@@ -203,35 +203,38 @@ export const VWField = forwardRef<HTMLInputElement, VWFieldProps>(
           helperText={helperText}
           size="small"
           fullWidth
-          inputProps={{
-            sx: {
-              color: colors.text.secondary,
-              fontSize: 13,
-              padding: "8px 12px",
+          sx={{ fontSize: 13 }}
+          slotProps={{
+            input: {
+              ...inputPropsOverride,
+              endAdornment:
+                inputPropsOverride?.endAdornment ||
+                (type === "password" && (
+                  <InputAdornment position="end">
+                    <IconButton
+                      aria-label="toggle password visibility"
+                      onClick={() => setVisible((show) => !show)}
+                      tabIndex={-1}
+                      sx={{
+                        "color": colors.border.dark,
+                        "padding": 0.5,
+                        "&:focus": { outline: "none" },
+                      }}
+                    >
+                      {!isVisible ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </IconButton>
+                  </InputAdornment>
+                )),
+            },
+
+            htmlInput: {
+              sx: {
+                color: colors.text.secondary,
+                fontSize: 13,
+                padding: "8px 12px",
+              },
             },
           }}
-          InputProps={{
-            ...inputPropsOverride,
-            endAdornment:
-              inputPropsOverride?.endAdornment ||
-              (type === "password" && (
-                <InputAdornment position="end">
-                  <IconButton
-                    aria-label="toggle password visibility"
-                    onClick={() => setVisible((show) => !show)}
-                    tabIndex={-1}
-                    sx={{
-                      "color": colors.border.dark,
-                      "padding": 0.5,
-                      "&:focus": { outline: "none" },
-                    }}
-                  >
-                    {!isVisible ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </IconButton>
-                </InputAdornment>
-              )),
-          }}
-          sx={{ fontSize: 13 }}
         />
         {error && (
           <Typography
@@ -368,24 +371,27 @@ export const VWSelect: React.FC<VWSelectProps> = ({
         disabled={disabled}
         MenuProps={{
           disableScrollLock: true,
-          PaperProps: {
-            sx: {
-              "borderRadius": radiusPx.sm,
-              "boxShadow": "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
-              "mt": 1,
-              "& .MuiMenuItem-root": {
-                "fontSize": 13,
-                "color": colors.text.primary,
-                "transition": "color 0.2s ease, background-color 0.2s ease",
-                "&:hover": {
-                  backgroundColor: colors.background.accent,
-                  color: colors.primary,
-                },
-                "&.Mui-selected": {
-                  "backgroundColor": colors.background.accent,
+          slotProps: {
+            paper: {
+              sx: {
+                "borderRadius": radiusPx.sm,
+                "boxShadow":
+                  "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)",
+                "mt": 1,
+                "& .MuiMenuItem-root": {
+                  "fontSize": 13,
+                  "color": colors.text.primary,
+                  "transition": "color 0.2s ease, background-color 0.2s ease",
                   "&:hover": {
                     backgroundColor: colors.background.accent,
                     color: colors.primary,
+                  },
+                  "&.Mui-selected": {
+                    "backgroundColor": colors.background.accent,
+                    "&:hover": {
+                      backgroundColor: colors.background.accent,
+                      color: colors.primary,
+                    },
                   },
                 },
               },

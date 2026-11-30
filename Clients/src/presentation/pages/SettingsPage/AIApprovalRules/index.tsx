@@ -414,13 +414,15 @@ export default function AIApprovalRules() {
               fullWidth
               multiline
               rows={6}
-              InputProps={{ sx: { fontFamily: "monospace", fontSize: 13 } }}
               helperText={
                 'Wrap conditions in {"all": [...]} (every condition must match) or {"any": [...]} (one match is enough). ' +
                 'Each condition is {"fact": ..., "operator": ..., "value": ...}. ' +
                 'Example: {"all": [{"fact": "risk_level", "operator": "equal", "value": "high"}]}. ' +
                 "Available facts: operation_type, risk_level, tool_category, user_role, entity_count, is_bulk."
               }
+              slotProps={{
+                input: { sx: { fontFamily: "monospace", fontSize: 13 } },
+              }}
             />
           </Stack>
         </DialogContent>

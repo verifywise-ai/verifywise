@@ -264,8 +264,10 @@ const ManualAgentModal: React.FC<ManualAgentModalProps> = ({
       anchor="right"
       open={isOpen}
       onClose={handleClose}
-      PaperProps={{
-        sx: { width: 440, backgroundColor: palette.background.modal },
+      slotProps={{
+        paper: {
+          sx: { width: 440, backgroundColor: palette.background.modal },
+        },
       }}
     >
       {/* Header */}

@@ -488,8 +488,10 @@ export default function AIObservability() {
         onClose={() => setDetailOpen(false)}
         maxWidth="md"
         fullWidth
-        PaperProps={{
-          sx: { borderRadius: radiusPx.sm, border: `1px solid ${borderPalette.dark}` },
+        slotProps={{
+          paper: {
+            sx: { borderRadius: radiusPx.sm, border: `1px solid ${borderPalette.dark}` },
+          },
         }}
       >
         <DialogTitle

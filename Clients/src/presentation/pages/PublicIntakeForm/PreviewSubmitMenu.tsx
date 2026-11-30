@@ -34,11 +34,6 @@ export const PreviewSubmitMenu = ({ anchor, onClose, onChoose }: PreviewSubmitMe
       open={Boolean(anchor)}
       anchorEl={anchor}
       onClose={onClose}
-      // Focus the first choice once open, as a menu does.
-      TransitionProps={{
-        onEntered: (node: HTMLElement) =>
-          node.querySelector<HTMLElement>('[role="menuitem"]')?.focus(),
-      }}
       anchorOrigin={{ vertical: "top", horizontal: "center" }}
       transformOrigin={{ vertical: "bottom", horizontal: "center" }}
       slotProps={{
@@ -51,6 +46,11 @@ export const PreviewSubmitMenu = ({ anchor, onClose, onChoose }: PreviewSubmitMe
             border: `1px solid ${theme.palette.border.dark}`,
             boxShadow: theme.boxShadow,
           },
+        },
+
+        transition: {
+          onEntered: (node: HTMLElement) =>
+            node.querySelector<HTMLElement>('[role="menuitem"]')?.focus(),
         },
       }}
     >

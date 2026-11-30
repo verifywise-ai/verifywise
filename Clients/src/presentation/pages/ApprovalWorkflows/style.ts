@@ -45,11 +45,13 @@ export const workflowShowingText = (theme: Theme) => ({
 
 export const workflowPaginationMenu = (theme: Theme) => ({
   keepMounted: true,
-  PaperProps: {
-    className: "pagination-dropdown",
-    sx: {
-      mt: 0,
-      mb: theme.spacing(2),
+  slotProps: {
+    paper: {
+      className: "pagination-dropdown",
+      sx: {
+        mt: 0,
+        mb: theme.spacing(2),
+      },
     },
   },
   transformOrigin: {

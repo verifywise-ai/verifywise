@@ -296,7 +296,9 @@ export default function AzureAIFoundryTab() {
         anchor="right"
         open={!!selectedModel}
         onClose={() => setSelectedModel(null)}
-        PaperProps={{ sx: { width: 480, backgroundColor: palette.background.main } }}
+        slotProps={{
+          paper: { sx: { width: 480, backgroundColor: palette.background.main } },
+        }}
       >
         {selectedModel && (
           <>

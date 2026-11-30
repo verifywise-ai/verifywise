@@ -1015,19 +1015,21 @@ const SidebarFooter: FC<SidebarFooterProps> = ({
           onClose={closePopup}
           hideBackdrop={true}
           transitionDuration={0}
-          PaperProps={{
-            sx: {
-              width: collapsed ? "260px" : "300px",
-              height: "auto",
-              maxHeight: "fit-content",
-              position: "absolute",
-              bottom: "80px",
-              left: collapsed ? "30px" : "30px",
-              borderRadius: radiusPx.lg,
-              boxShadow: "0 12px 24px rgba(0,0,0,0.15)",
-              border: `1px solid ${theme.palette.divider}`,
-              backgroundColor: "transparent",
-              transition: "none",
+          slotProps={{
+            paper: {
+              sx: {
+                width: collapsed ? "260px" : "300px",
+                height: "auto",
+                maxHeight: "fit-content",
+                position: "absolute",
+                bottom: "80px",
+                left: collapsed ? "30px" : "30px",
+                borderRadius: radiusPx.lg,
+                boxShadow: "0 12px 24px rgba(0,0,0,0.15)",
+                border: `1px solid ${theme.palette.divider}`,
+                backgroundColor: "transparent",
+                transition: "none",
+              },
             },
           }}
         >

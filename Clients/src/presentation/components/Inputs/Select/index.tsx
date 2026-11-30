@@ -238,28 +238,30 @@ function Select({
         MenuProps={{
           disableScrollLock: true,
           style: { zIndex: 10001 },
-          PaperProps: {
-            sx: {
-              "borderRadius": theme.shape.borderRadius,
-              "boxShadow": theme.boxShadow,
-              "mt": 1,
-              "& .MuiMenuItem-root": {
-                "fontSize": 13,
-                "color": theme.palette.text.primary,
-                "transition": "color 0.2s ease, background-color 0.2s ease",
-                "&:hover": {
-                  backgroundColor: theme.palette.background.accent,
-                  color: theme.palette.primary.main,
-                },
-                "&.Mui-selected": {
-                  "backgroundColor": theme.palette.background.accent,
+          slotProps: {
+            paper: {
+              sx: {
+                "borderRadius": theme.shape.borderRadius,
+                "boxShadow": theme.boxShadow,
+                "mt": 1,
+                "& .MuiMenuItem-root": {
+                  "fontSize": 13,
+                  "color": theme.palette.text.primary,
+                  "transition": "color 0.2s ease, background-color 0.2s ease",
                   "&:hover": {
                     backgroundColor: theme.palette.background.accent,
                     color: theme.palette.primary.main,
                   },
-                },
-                "& .MuiTouchRipple-root": {
-                  display: "none",
+                  "&.Mui-selected": {
+                    "backgroundColor": theme.palette.background.accent,
+                    "&:hover": {
+                      backgroundColor: theme.palette.background.accent,
+                      color: theme.palette.primary.main,
+                    },
+                  },
+                  "& .MuiTouchRipple-root": {
+                    display: "none",
+                  },
                 },
               },
             },

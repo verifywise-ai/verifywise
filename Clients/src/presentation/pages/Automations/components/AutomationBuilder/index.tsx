@@ -505,14 +505,16 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
             anchorEl={triggerMenuAnchor}
             open={Boolean(triggerMenuAnchor)}
             onClose={handleTriggerMenuClose}
-            PaperProps={{
-              sx: {
-                boxShadow: "none",
-                border: `1px solid ${theme.palette.border.light}`,
-                borderRadius: radiusPx.sm,
-                width: 320,
-                py: 2,
-                px: 1,
+            slotProps={{
+              paper: {
+                sx: {
+                  boxShadow: "none",
+                  border: `1px solid ${theme.palette.border.light}`,
+                  borderRadius: radiusPx.sm,
+                  width: 320,
+                  py: 2,
+                  px: 1,
+                },
               },
             }}
             transformOrigin={{
@@ -555,10 +557,14 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 </ListItemIcon>
                 <ListItemText
                   primary={formatTriggerName(template)}
-                  primaryTypographyProps={{
-                    fontSize: "13px",
-                    fontWeight: 400,
-                    color: theme.palette.text.primary,
+                  slotProps={{
+                    primary: {
+                      sx: {
+                        fontSize: "13px",
+                        fontWeight: 400,
+                        color: theme.palette.text.primary,
+                      },
+                    },
                   }}
                 />
               </MenuItem>
@@ -643,14 +649,16 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                 anchorEl={actionMenuAnchor}
                 open={Boolean(actionMenuAnchor)}
                 onClose={handleActionMenuClose}
-                PaperProps={{
-                  sx: {
-                    boxShadow: "none",
-                    border: `1px solid ${theme.palette.border.light}`,
-                    borderRadius: radiusPx.sm,
-                    width: 320,
-                    py: 2,
-                    px: 1,
+                slotProps={{
+                  paper: {
+                    sx: {
+                      boxShadow: "none",
+                      border: `1px solid ${theme.palette.border.light}`,
+                      borderRadius: radiusPx.sm,
+                      width: 320,
+                      py: 2,
+                      px: 1,
+                    },
                   },
                 }}
                 transformOrigin={{
@@ -696,10 +704,14 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       </ListItemIcon>
                       <ListItemText
                         primary={template.name}
-                        primaryTypographyProps={{
-                          fontSize: "13px",
-                          fontWeight: 400,
-                          color: theme.palette.text.primary,
+                        slotProps={{
+                          primary: {
+                            sx: {
+                              fontSize: "13px",
+                              fontWeight: 400,
+                              color: theme.palette.text.primary,
+                            },
+                          },
                         }}
                       />
                     </MenuItem>

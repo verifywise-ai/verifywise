@@ -425,9 +425,6 @@ export default function ReadinessDashboard({
         <Tabs
           value={selectedFramework}
           onChange={(_, v) => setSelectedFramework(v)}
-          TabIndicatorProps={{
-            style: { backgroundColor: brand.primary },
-          }}
           sx={{
             "mb": "16px",
             "minHeight": "20px",
@@ -440,6 +437,11 @@ export default function ReadinessDashboard({
             },
             "& .Mui-selected": { color: brand.primary },
             "& .MuiTabs-flexContainer": { columnGap: "34px" },
+          }}
+          slotProps={{
+            indicator: {
+              style: { backgroundColor: brand.primary },
+            },
           }}
         >
           {FRAMEWORK_TABS.map((tab) => (

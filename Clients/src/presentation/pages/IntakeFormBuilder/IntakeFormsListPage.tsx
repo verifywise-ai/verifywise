@@ -992,10 +992,12 @@ export function IntakeFormsListPage() {
         anchorEl={menuAnchor}
         open={Boolean(menuAnchor)}
         onClose={handleMenuClose}
-        PaperProps={{
-          sx: {
-            minWidth: 160,
-            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.1)",
+        slotProps={{
+          paper: {
+            sx: {
+              minWidth: 160,
+              boxShadow: "0 4px 12px rgba(0, 0, 0, 0.1)",
+            },
           },
         }}
       >
@@ -1003,26 +1005,50 @@ export function IntakeFormsListPage() {
           <ListItemIcon>
             <Edit size={18} />
           </ListItemIcon>
-          <ListItemText primaryTypographyProps={{ fontSize: "13px" }}>Edit</ListItemText>
+          <ListItemText
+            slotProps={{
+              primary: { sx: { fontSize: "13px" } },
+            }}
+          >
+            Edit
+          </ListItemText>
         </MenuItem>
         {selectedForm?.status === IntakeFormStatus.ACTIVE && [
           <MenuItem key="preview" onClick={handlePreview}>
             <ListItemIcon>
               <Eye size={18} />
             </ListItemIcon>
-            <ListItemText primaryTypographyProps={{ fontSize: "13px" }}>Preview</ListItemText>
+            <ListItemText
+              slotProps={{
+                primary: { sx: { fontSize: "13px" } },
+              }}
+            >
+              Preview
+            </ListItemText>
           </MenuItem>,
           <MenuItem key="copy" onClick={handleCopyLink}>
             <ListItemIcon>
               <Copy size={18} />
             </ListItemIcon>
-            <ListItemText primaryTypographyProps={{ fontSize: "13px" }}>Copy link</ListItemText>
+            <ListItemText
+              slotProps={{
+                primary: { sx: { fontSize: "13px" } },
+              }}
+            >
+              Copy link
+            </ListItemText>
           </MenuItem>,
           <MenuItem key="archive" onClick={handleArchiveClick}>
             <ListItemIcon>
               <Archive size={18} />
             </ListItemIcon>
-            <ListItemText primaryTypographyProps={{ fontSize: "13px" }}>Archive</ListItemText>
+            <ListItemText
+              slotProps={{
+                primary: { sx: { fontSize: "13px" } },
+              }}
+            >
+              Archive
+            </ListItemText>
           </MenuItem>,
         ]}
         {(selectedForm?.status === IntakeFormStatus.DRAFT ||
@@ -1031,7 +1057,13 @@ export function IntakeFormsListPage() {
             <ListItemIcon>
               <Trash2 size={18} color={theme.palette.status.error.text} />
             </ListItemIcon>
-            <ListItemText primaryTypographyProps={{ fontSize: "13px" }}>Delete</ListItemText>
+            <ListItemText
+              slotProps={{
+                primary: { sx: { fontSize: "13px" } },
+              }}
+            >
+              Delete
+            </ListItemText>
           </MenuItem>
         )}
       </Menu>

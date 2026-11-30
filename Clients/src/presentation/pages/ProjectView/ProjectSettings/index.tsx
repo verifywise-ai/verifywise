@@ -1237,16 +1237,6 @@ const ProjectSettings = React.memo(
                           }
                           arrow
                           placement="top"
-                          PopperProps={{
-                            modifiers: [
-                              {
-                                name: "offset",
-                                options: {
-                                  offset: [0, 8],
-                                },
-                              },
-                            ],
-                          }}
                           slotProps={{
                             tooltip: {
                               sx: {
@@ -1256,10 +1246,22 @@ const ProjectSettings = React.memo(
                                 lineHeight: "1.3 !important",
                               },
                             },
+
                             arrow: {
                               sx: {
                                 fontSize: "12px",
                               },
+                            },
+
+                            popper: {
+                              modifiers: [
+                                {
+                                  name: "offset",
+                                  options: {
+                                    offset: [0, 8],
+                                  },
+                                },
+                              ],
                             },
                           }}
                         >

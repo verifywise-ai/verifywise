@@ -404,7 +404,6 @@ const AITrustCenterSettings: React.FC = () => {
             <Stack>
               <Box
                 sx={{
-                  gap: 1,
                   display: "flex",
                   alignItems: "center",
                   gap: 8,

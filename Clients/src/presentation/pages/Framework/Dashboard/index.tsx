@@ -623,7 +623,7 @@ const FrameworkDashboard = ({ organizationalProject, filteredFrameworks }: Dashb
             <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
               <TabList
                 onChange={handleTabChange}
-                TabIndicatorProps={{ style: { backgroundColor: "brand.primary" } }}
+                slotProps={{ indicator: { style: { backgroundColor: "brand.primary" } } }}
                 sx={tabListStyle}
               >
                 {tabs.map((tab) => (

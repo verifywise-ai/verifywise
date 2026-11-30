@@ -376,13 +376,15 @@ export default function PlaygroundPage({ orgId, onNavigateToModels }: Playground
           anchorEl={anchorEl}
           open={Boolean(anchorEl)}
           onClose={() => setAnchorEl(null)}
-          PaperProps={{
-            sx: {
-              mt: "4px",
-              minWidth: 260,
-              borderRadius: radiusPx.lg,
-              border: `1px solid ${palette.border.light}`,
-              boxShadow: "0 4px 20px rgba(0,0,0,0.08)",
+          slotProps={{
+            paper: {
+              sx: {
+                mt: "4px",
+                minWidth: 260,
+                borderRadius: radiusPx.lg,
+                border: `1px solid ${palette.border.light}`,
+                boxShadow: "0 4px 20px rgba(0,0,0,0.08)",
+              },
             },
           }}
           transformOrigin={{ horizontal: "left", vertical: "top" }}

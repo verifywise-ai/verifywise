@@ -94,24 +94,26 @@ function ReviewerMultiSelect({
         displayEmpty
         MenuProps={{
           disableScrollLock: true,
-          PaperProps: {
-            sx: {
-              "borderRadius": theme.shape.borderRadius,
-              "boxShadow": theme.shadows[2],
-              "mt": 1,
-              "& .MuiMenuItem-root": {
-                "fontSize": 13,
-                "color": theme.palette.text.primary,
-                "transition": "color 0.2s ease, background-color 0.2s ease",
-                "&:hover": {
-                  backgroundColor: theme.palette.background.accent,
-                  color: theme.palette.primary.main,
-                },
-                "&.Mui-selected": {
-                  "backgroundColor": theme.palette.background.accent,
+          slotProps: {
+            paper: {
+              sx: {
+                "borderRadius": theme.shape.borderRadius,
+                "boxShadow": theme.shadows[2],
+                "mt": 1,
+                "& .MuiMenuItem-root": {
+                  "fontSize": 13,
+                  "color": theme.palette.text.primary,
+                  "transition": "color 0.2s ease, background-color 0.2s ease",
                   "&:hover": {
                     backgroundColor: theme.palette.background.accent,
                     color: theme.palette.primary.main,
+                  },
+                  "&.Mui-selected": {
+                    "backgroundColor": theme.palette.background.accent,
+                    "&:hover": {
+                      backgroundColor: theme.palette.background.accent,
+                      color: theme.palette.primary.main,
+                    },
                   },
                 },
               },
@@ -141,9 +143,13 @@ function ReviewerMultiSelect({
               <ListItemText
                 primary={`${user.name} ${user.surname ?? ""}`}
                 secondary={user.email}
-                secondaryTypographyProps={{
-                  fontSize: 11,
-                  color: theme.palette.text.disabled,
+                slotProps={{
+                  secondary: {
+                    sx: {
+                      fontSize: 11,
+                      color: theme.palette.text.disabled,
+                    },
+                  },
                 }}
               />
             </MenuItem>

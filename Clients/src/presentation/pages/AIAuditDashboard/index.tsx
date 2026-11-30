@@ -465,7 +465,6 @@ export default function AIAuditDashboard() {
       {/* Tab header — same style as AI content review */}
       <Tabs
         value={0}
-        TabIndicatorProps={{ style: { backgroundColor: brand.primary } }}
         sx={{
           "mb": "8px",
           "minHeight": "20px",
@@ -478,6 +477,9 @@ export default function AIAuditDashboard() {
           },
           "& .Mui-selected": { color: brand.primary },
           "& .MuiTabs-flexContainer": { columnGap: "34px" },
+        }}
+        slotProps={{
+          indicator: { style: { backgroundColor: brand.primary } },
         }}
       >
         <Tab
@@ -651,10 +653,12 @@ export default function AIAuditDashboard() {
         onClose={() => setDetailOpen(false)}
         maxWidth="sm"
         fullWidth
-        PaperProps={{
-          sx: {
-            borderRadius: radiusPx.sm,
-            border: `1px solid ${borderPalette.dark}`,
+        slotProps={{
+          paper: {
+            sx: {
+              borderRadius: radiusPx.sm,
+              border: `1px solid ${borderPalette.dark}`,
+            },
           },
         }}
       >

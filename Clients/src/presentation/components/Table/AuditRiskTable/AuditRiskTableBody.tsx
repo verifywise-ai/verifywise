@@ -156,9 +156,11 @@ export const AuditRiskTableBody: React.FC<IAuditRiskTableBodyProps> = ({
               select: {
                 MenuProps: {
                   keepMounted: true,
-                  PaperProps: {
-                    className: "pagination-dropdown",
-                    sx: paginationDropdown,
+                  slotProps: {
+                    paper: {
+                      className: "pagination-dropdown",
+                      sx: paginationDropdown,
+                    },
                   },
                   transformOrigin: { vertical: "bottom", horizontal: "left" },
                   anchorOrigin: { vertical: "top", horizontal: "left" },

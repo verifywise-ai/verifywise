@@ -194,10 +194,12 @@ export const FileVersionHistoryDrawer: React.FC<FileVersionHistoryDrawerProps> =
       anchor="right"
       open={isOpen}
       onClose={onClose}
-      PaperProps={{
-        sx: {
-          width: { xs: "100%", sm: 440 },
-          maxWidth: "100%",
+      slotProps={{
+        paper: {
+          sx: {
+            width: { xs: "100%", sm: 440 },
+            maxWidth: "100%",
+          },
         },
       }}
     >

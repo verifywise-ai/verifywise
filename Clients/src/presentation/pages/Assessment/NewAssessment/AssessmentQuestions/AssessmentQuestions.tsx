@@ -105,7 +105,7 @@ const AssessmentQuestions = ({
                       <Tooltip
                         title={question.hint}
                         sx={{ fontSize: 13 }}
-                        componentsProps={{
+                        slotProps={{
                           tooltip: {
                             sx: {
                               fontSize: 12,

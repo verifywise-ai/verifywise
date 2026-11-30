@@ -116,8 +116,10 @@ const LinkAgentModal: React.FC<LinkAgentModalProps> = ({
       anchor="right"
       open={isOpen}
       onClose={handleClose}
-      PaperProps={{
-        sx: { width: 400, backgroundColor: palette.background.modal },
+      slotProps={{
+        paper: {
+          sx: { width: 400, backgroundColor: palette.background.modal },
+        },
       }}
     >
       {/* Header */}

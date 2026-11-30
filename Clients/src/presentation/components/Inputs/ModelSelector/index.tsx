@@ -251,13 +251,6 @@ function ModelSelector({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 autoFocus
                 autoComplete="off"
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <Search size={16} color={theme.palette.text.disabled} />
-                    </InputAdornment>
-                  ),
-                }}
                 sx={{
                   "& .MuiOutlinedInput-root": {
                     "fontSize": 13,
@@ -268,6 +261,15 @@ function ModelSelector({
                     "&.Mui-focused fieldset": {
                       borderColor: theme.palette.primary.main,
                     },
+                  },
+                }}
+                slotProps={{
+                  input: {
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <Search size={16} color={theme.palette.text.disabled} />
+                      </InputAdornment>
+                    ),
                   },
                 }}
               />

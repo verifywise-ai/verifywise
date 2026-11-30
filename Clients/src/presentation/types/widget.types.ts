@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React from "react";
-import { SelectChangeEvent, SxProps, TextFieldProps, Theme } from "@mui/material";
+import { InputBaseProps, SelectChangeEvent, SxProps, TextFieldProps, Theme } from "@mui/material";
 import {
   AutoCompleteFieldCoreProps,
   DatePickerCoreProps,
@@ -128,8 +128,8 @@ export interface FieldProps {
   width?: number | string;
   rows?: number;
   helperText?: string;
-  InputProps?: TextFieldProps["InputProps"];
-  formHelperTextProps?: TextFieldProps["FormHelperTextProps"];
+  InputProps?: InputBaseProps;
+  formHelperTextProps?: NonNullable<TextFieldProps["slotProps"]>["formHelperText"];
   dataTestId?: string;
   min?: number;
   max?: number;

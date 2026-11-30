@@ -473,10 +473,12 @@ const QuestionFrame = ({ question, setRefreshKey, currentProjectId }: IQuestionP
       <Dialog
         open={isLinkedRisksModalOpen}
         onClose={() => setIsLinkedRisksModalOpen(false)}
-        PaperProps={{
-          sx: {
-            width: "1500px",
-            maxWidth: "1500px",
+        slotProps={{
+          paper: {
+            sx: {
+              width: "1500px",
+              maxWidth: "1500px",
+            },
           },
         }}
       >
@@ -495,10 +497,12 @@ const QuestionFrame = ({ question, setRefreshKey, currentProjectId }: IQuestionP
       <Dialog
         open={auditedStatusModalOpen}
         onClose={() => setAuditedStatusModalOpen(false)}
-        PaperProps={{
-          sx: {
-            width: "800px",
-            maxWidth: "800px",
+        slotProps={{
+          paper: {
+            sx: {
+              width: "800px",
+              maxWidth: "800px",
+            },
           },
         }}
       >

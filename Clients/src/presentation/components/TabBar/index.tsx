@@ -201,7 +201,7 @@ const TabBar: React.FC<TabBarProps> = ({
     <Box sx={classicUi ? { borderBottom: 1, borderColor: "divider" } : undefined}>
       <TabList
         onChange={handleChange}
-        TabIndicatorProps={{ style: { backgroundColor: indicatorColor } }}
+        slotProps={{ indicator: { style: { backgroundColor: indicatorColor } } }}
         sx={standardTabListStyle}
         data-joyride-id={dataJoyrideId}
         {...(scrollable && {

@@ -612,7 +612,7 @@ const Framework = () => {
               <TabList
                 data-joyride-id="framework-clause-tabs"
                 onChange={handleIso27001TabChange}
-                TabIndicatorProps={{ style: { backgroundColor: "brand.primary" } }}
+                slotProps={{ indicator: { style: { backgroundColor: "brand.primary" } } }}
                 sx={tabListStyle}
               >
                 <Tab label="Clauses" value="clause" sx={tabStyle} disableRipple />
@@ -678,7 +678,7 @@ const Framework = () => {
               <TabList
                 data-joyride-id="framework-clause-tabs"
                 onChange={handleIso42001TabChange}
-                TabIndicatorProps={{ style: { backgroundColor: "brand.primary" } }}
+                slotProps={{ indicator: { style: { backgroundColor: "brand.primary" } } }}
                 sx={tabListStyle}
               >
                 <Tab label="Clauses" value="clauses" sx={tabStyle} disableRipple />
@@ -744,7 +744,7 @@ const Framework = () => {
               <TabList
                 data-joyride-id="framework-nist-ai-rmf-tabs"
                 onChange={handleNistAiRmfTabChange}
-                TabIndicatorProps={{ style: { backgroundColor: "brand.primary" } }}
+                slotProps={{ indicator: { style: { backgroundColor: "brand.primary" } } }}
                 sx={tabListStyle}
               >
                 <Tab label="Govern" value="govern" sx={tabStyle} disableRipple />
@@ -904,9 +904,11 @@ const Framework = () => {
                     </ListItemIcon>
                     <ListItemText
                       primary="Add/remove frameworks"
-                      primaryTypographyProps={{
-                        ...textStyles.body,
-                        color: "text.primary",
+                      slotProps={{
+                        primary: {
+                          ...textStyles.body,
+                          color: "text.primary",
+                        },
                       }}
                     />
                   </MenuItem>
@@ -923,9 +925,11 @@ const Framework = () => {
                       </ListItemIcon>
                       <ListItemText
                         primary="Import framework from Excel"
-                        primaryTypographyProps={{
-                          ...textStyles.body,
-                          color: "text.primary",
+                        slotProps={{
+                          primary: {
+                            ...textStyles.body,
+                            color: "text.primary",
+                          },
                         }}
                       />
                     </MenuItem>
@@ -936,9 +940,11 @@ const Framework = () => {
                     </ListItemIcon>
                     <ListItemText
                       primary="Edit project"
-                      primaryTypographyProps={{
-                        ...textStyles.body,
-                        color: "text.primary",
+                      slotProps={{
+                        primary: {
+                          ...textStyles.body,
+                          color: "text.primary",
+                        },
                       }}
                     />
                   </MenuItem>
@@ -949,9 +955,11 @@ const Framework = () => {
                     </ListItemIcon>
                     <ListItemText
                       primary="Delete project"
-                      primaryTypographyProps={{
-                        ...textStyles.body,
-                        color: icon.error,
+                      slotProps={{
+                        primary: {
+                          ...textStyles.body,
+                          color: icon.error,
+                        },
                       }}
                     />
                   </MenuItem>

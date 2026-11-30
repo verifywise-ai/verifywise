@@ -116,8 +116,10 @@ const ReviewAgentModal: React.FC<ReviewAgentModalProps> = ({
         anchor="right"
         open={isOpen}
         onClose={() => setIsOpen(false)}
-        PaperProps={{
-          sx: { width: 480, backgroundColor: palette.background.modal },
+        slotProps={{
+          paper: {
+            sx: { width: 480, backgroundColor: palette.background.modal },
+          },
         }}
       >
         {/* Header */}

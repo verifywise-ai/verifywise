@@ -175,13 +175,6 @@ export const FilePickerModal: FC<FilePickerModalProps> = ({
           placeholder="Search files..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search size={16} color={theme.palette.text.accent} />
-              </InputAdornment>
-            ),
-          }}
           sx={{
             "& .MuiOutlinedInput-root": {
               "backgroundColor": theme.palette.background.accent,
@@ -201,6 +194,15 @@ export const FilePickerModal: FC<FilePickerModalProps> = ({
             "& .MuiInputBase-input::placeholder": {
               color: theme.palette.text.accent,
               opacity: 1,
+            },
+          }}
+          slotProps={{
+            input: {
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Search size={16} color={theme.palette.text.accent} />
+                </InputAdornment>
+              ),
             },
           }}
         />

@@ -530,7 +530,9 @@ const VWISO42001AnnexDrawerDialog = ({
       <Dialog
         open={auditedStatusModalOpen}
         onClose={() => setAuditedStatusModalOpen(false)}
-        PaperProps={{ sx: { width: "800px", maxWidth: "800px" } }}
+        slotProps={{
+          paper: { sx: { width: "800px", maxWidth: "800px" } },
+        }}
       >
         <AuditRiskPopup
           onClose={() => setAuditedStatusModalOpen(false)}

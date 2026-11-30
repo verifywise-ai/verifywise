@@ -446,11 +446,13 @@ const VWProjectRisksTableBody = ({
             setShowMitigations(false);
             setShowMitigationProjectRisk(null);
           }}
-          PaperProps={{
-            sx: {
-              width: "800px",
-              maxWidth: "800px",
-              minHeight: "300px",
+          slotProps={{
+            paper: {
+              sx: {
+                width: "800px",
+                maxWidth: "800px",
+                minHeight: "300px",
+              },
             },
           }}
         >

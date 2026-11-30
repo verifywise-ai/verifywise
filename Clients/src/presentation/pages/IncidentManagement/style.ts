@@ -142,11 +142,13 @@ export const incidentShowingText = (theme: Theme) => ({
 
 export const incidentPaginationMenu = (theme: Theme) => ({
   keepMounted: true,
-  PaperProps: {
-    className: "pagination-dropdown",
-    sx: {
-      mt: 0,
-      mb: theme.spacing(2),
+  slotProps: {
+    paper: {
+      className: "pagination-dropdown",
+      sx: {
+        mt: 0,
+        mb: theme.spacing(2),
+      },
     },
   },
   transformOrigin: {

@@ -1285,7 +1285,9 @@ export default function PromptEditorPage() {
         anchor="right"
         open={isHistoryOpen}
         onClose={() => setIsHistoryOpen(false)}
-        PaperProps={{ sx: { width: 380 } }}
+        slotProps={{
+          paper: { sx: { width: 380 } },
+        }}
       >
         <Box sx={{ padding: "16px", height: "100%", display: "flex", flexDirection: "column" }}>
           {/* Header */}

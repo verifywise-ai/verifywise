@@ -830,11 +830,13 @@ export default function HistoryPage() {
                   select: {
                     MenuProps: {
                       keepMounted: true,
-                      PaperProps: {
-                        className: "pagination-dropdown",
-                        sx: {
-                          mt: 0,
-                          mb: theme.spacing(2),
+                      slotProps: {
+                        paper: {
+                          className: "pagination-dropdown",
+                          sx: {
+                            mt: 0,
+                            mb: theme.spacing(2),
+                          },
                         },
                       },
                       transformOrigin: {

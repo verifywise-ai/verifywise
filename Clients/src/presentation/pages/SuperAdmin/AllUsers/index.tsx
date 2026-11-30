@@ -455,7 +455,23 @@ const AllUsers = () => {
           disableClearable={filterOrg === "all"}
           isOptionEqualToValue={(opt, val) => opt._id === val._id}
           sx={{ width: 220 }}
-          componentsProps={{
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              placeholder="All Organizations"
+              sx={{
+                "& .MuiOutlinedInput-root": {
+                  fontSize: 13,
+                  backgroundColor:
+                    filterOrg !== "all"
+                      ? theme.palette.background.fill
+                      : theme.palette.background.main,
+                  ...getSelectStyles(theme),
+                },
+              }}
+            />
+          )}
+          slotProps={{
             paper: {
               sx: {
                 "borderRadius": theme.shape.borderRadius,
@@ -477,22 +493,6 @@ const AllUsers = () => {
               },
             },
           }}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              placeholder="All Organizations"
-              sx={{
-                "& .MuiOutlinedInput-root": {
-                  fontSize: 13,
-                  backgroundColor:
-                    filterOrg !== "all"
-                      ? theme.palette.background.fill
-                      : theme.palette.background.main,
-                  ...getSelectStyles(theme),
-                },
-              }}
-            />
-          )}
         />
         <Select
           id="filter-role"

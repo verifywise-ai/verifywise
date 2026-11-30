@@ -419,17 +419,19 @@ export default function ConfigureReportWizard({
               MenuProps={{
                 disableScrollLock: true,
                 style: { zIndex: 10001 },
-                PaperProps: {
-                  sx: {
-                    "borderRadius": theme.shape.borderRadius,
-                    "boxShadow": theme.boxShadow,
-                    "mt": 1,
-                    "& .MuiMenuItem-root": {
-                      "fontSize": 13,
-                      "color": theme.palette.text.primary,
-                      "&:hover": {
-                        backgroundColor: theme.palette.background.accent,
-                        color: theme.palette.primary.main,
+                slotProps: {
+                  paper: {
+                    sx: {
+                      "borderRadius": theme.shape.borderRadius,
+                      "boxShadow": theme.boxShadow,
+                      "mt": 1,
+                      "& .MuiMenuItem-root": {
+                        "fontSize": 13,
+                        "color": theme.palette.text.primary,
+                        "&:hover": {
+                          backgroundColor: theme.palette.background.accent,
+                          color: theme.palette.primary.main,
+                        },
                       },
                     },
                   },

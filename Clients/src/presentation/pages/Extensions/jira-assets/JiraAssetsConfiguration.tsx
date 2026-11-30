@@ -1283,7 +1283,9 @@ export const JiraAssetsConfiguration: React.FC = () => {
                           }
                           onChange={toggleAllMissing}
                           disabled={!canManageSync}
-                          inputProps={{ "aria-label": "Select all missing use cases" }}
+                          slotProps={{
+                            input: { "aria-label": "Select all missing use cases" },
+                          }}
                         />
                       </TableCell>
                       <TableCell

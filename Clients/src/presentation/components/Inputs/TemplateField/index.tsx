@@ -271,14 +271,16 @@ const TemplateField = forwardRef(
           rows={type === "description" ? rows || 4 : 1}
           disabled={disabled}
           inputRef={setRefs}
-          inputProps={{
-            sx: {
-              "color": theme.palette.text.secondary,
-              "&:-webkit-autofill": {
-                WebkitBoxShadow: `0 0 0 100px ${theme.palette.background.fill} inset`,
-                WebkitTextFillColor: theme.palette.text.secondary,
+          slotProps={{
+            htmlInput: {
+              sx: {
+                "color": theme.palette.text.secondary,
+                "&:-webkit-autofill": {
+                  WebkitBoxShadow: `0 0 0 100px ${theme.palette.background.fill} inset`,
+                  WebkitTextFillColor: theme.palette.text.secondary,
+                },
+                "overflowY": "auto",
               },
-              "overflowY": "auto",
             },
           }}
         />

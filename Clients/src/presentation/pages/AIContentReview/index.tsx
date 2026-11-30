@@ -271,7 +271,6 @@ export default function AIContentReview() {
       <Tabs
         value={tab}
         onChange={(_, v) => setTab(v)}
-        TabIndicatorProps={{ style: { backgroundColor: brand.primary } }}
         sx={{
           "mb": "8px",
           "minHeight": "20px",
@@ -284,6 +283,9 @@ export default function AIContentReview() {
           },
           "& .Mui-selected": { color: brand.primary },
           "& .MuiTabs-flexContainer": { columnGap: "34px" },
+        }}
+        slotProps={{
+          indicator: { style: { backgroundColor: brand.primary } },
         }}
       >
         <Tab

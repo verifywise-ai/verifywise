@@ -752,7 +752,7 @@ export default function ExperimentDetailContent({
               {
                 alignItems: "center",
               },
-              failureReason ? { flex: 1, minWidth: 0, mr: "24px" } : undefined,
+              ...(failureReason ? [{ flex: 1, minWidth: 0, mr: "24px" }] : []),
             ]}
           >
             <Box sx={failureReason ? { minWidth: 0 } : undefined}>

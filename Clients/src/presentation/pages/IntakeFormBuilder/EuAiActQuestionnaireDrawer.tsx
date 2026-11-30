@@ -178,14 +178,16 @@ export function EuAiActQuestionnaireDrawer({
       anchor="right"
       open={open}
       onClose={onClose}
-      PaperProps={{
-        "role": "dialog",
-        "aria-modal": true,
-        "aria-labelledby": titleId,
-        "sx": {
-          width: { xs: "100%", sm: DRAWER_WIDTH },
-          maxWidth: "100%",
-          backgroundColor: theme.palette.background.modal,
+      slotProps={{
+        paper: {
+          "role": "dialog",
+          "aria-modal": true,
+          "aria-labelledby": titleId,
+          "sx": {
+            width: { xs: "100%", sm: DRAWER_WIDTH },
+            maxWidth: "100%",
+            backgroundColor: theme.palette.background.modal,
+          },
         },
       }}
     >

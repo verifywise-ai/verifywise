@@ -49,8 +49,10 @@ const InsertLinkModal: React.FC<InsertLinkModalProps> = ({
       fullWidth
       disablePortal={false}
       sx={{ zIndex: 1400 }}
-      PaperProps={{
-        sx: { borderRadius: radiusPx.md, p: 1.5 },
+      slotProps={{
+        paper: {
+          sx: { borderRadius: radiusPx.md, p: 1.5 },
+        },
       }}
     >
       <DialogTitle>Insert link</DialogTitle>

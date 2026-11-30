@@ -110,7 +110,7 @@ const AITrustCentrePublic: React.FC = () => {
           >
             <TabList
               onChange={handleTabChange}
-              TabIndicatorProps={{ style: { backgroundColor: "brand.primary" } }}
+              slotProps={{ indicator: { style: { backgroundColor: "brand.primary" } } }}
               aria-label="AI Trust Center Public Tabs"
               sx={aiTrustCenterTabListStyle}
             >
