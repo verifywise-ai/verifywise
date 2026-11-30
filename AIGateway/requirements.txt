@@ -6,7 +6,7 @@ pydantic>=2.14.4
 pydantic-settings>=2.16.2
 redis>=8.1.0
 cryptography>=50.0.2
-httpx>=0.28.1
+httpx>=0.29.0
 boto3>=1.44.7,<2
 
 # Database (async PostgreSQL)
