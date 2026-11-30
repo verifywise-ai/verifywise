@@ -65,9 +65,9 @@ protobuf==7.36.2
 psycopg2-binary==2.9.13
 pyasn1==0.6.5
 pyasn1_modules==0.4.2
-pydantic==2.14.0
+pydantic==2.14.4
 pydantic-settings==2.16.3
-pydantic_core==2.50.0
+pydantic_core==2.50.5
 Pygments==2.20.0
 pyparsing==3.3.3
 python-dateutil==4.0.0
