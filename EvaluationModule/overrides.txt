@@ -1,0 +1,11 @@
+# uv --override file for EvaluationModule (used together with requirements.txt).
+#
+# deepeval (<=4.3.6, latest as of 2026-11-30) pins click<8.4.0, but huggingface-hub
+# >=1.16.3 (required by transformers>=5.19) needs click>=8.4.2. deepeval works with
+# click 8.4.x; the pin is conservative. An override replaces the upstream constraint
+# during resolution only — it does not change any package's code.
+#
+# Kept as narrow as possible (<8.5) to stay close to what deepeval was tested against.
+# TODO: delete this file and the --override flag in .github/workflows/evalserver-checks.yml
+# once deepeval releases support for click>=8.4.2.
+click>=8.4.2,<8.5

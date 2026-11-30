@@ -88,12 +88,13 @@ jobs:
           cache: 'pip'
           cache-dependency-path: |
             EvaluationModule/requirements.txt
+            EvaluationModule/overrides.txt
 
       - name: Cache EvaluationModule virtualenv
         uses: actions/cache@v6
         with:
           path: EvaluationModule/.venv
-          key: evaluationmodule-venv-${{ runner.os }}-3.12-${{ hashFiles('EvaluationModule/requirements.txt', 'EvaluationModule/requirements-test.txt') }}
+          key: evaluationmodule-venv-${{ runner.os }}-3.12-${{ hashFiles('EvaluationModule/requirements.txt', 'EvaluationModule/requirements-test.txt', 'EvaluationModule/overrides.txt') }}
           restore-keys: |
             evaluationmodule-venv-${{ runner.os }}-3.12-
 
@@ -106,9 +107,11 @@ jobs:
 
       - name: Install EvaluationModule runtime + test dependencies
         run: |
-          .venv/bin/python -m pip install --upgrade pip
-          .venv/bin/python -m pip install pytest
-          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m pip install --upgrade pip uv
+          # uv's --override relaxes deepeval's click<8.4.0 pin during resolution
+          # (huggingface-hub>=1.16.3 requires click>=8.4.2). See overrides.txt.
+          .venv/bin/uv pip install --python .venv/bin/python pytest
+          .venv/bin/uv pip install --python .venv/bin/python -r requirements.txt --override overrides.txt
 
       - name: Audit EvaluationModule dependencies (pip-audit)
         run: |
@@ -117,10 +120,14 @@ jobs:
           # pathsec sandbox. Unfixed upstream — 3.10.3 (latest) is still marked last_affected. We pin
           # nltk>=3.10.3 in requirements.txt and suppress until a patched release exists.
           # TODO: remove --ignore-vuln once nltk ships a fix (see nltk/nltk#3813).
-          .venv/bin/python -m pip_audit -r requirements.txt --ignore-vuln PYSEC-2026-3740
+          # Audit the installed environment instead of `-r requirements.txt`: the deepeval
+          # click pin is relaxed via uv --override at install time (see overrides.txt), so
+          # pip's resolver cannot re-resolve the raw file. Auditing the venv covers exactly
+          # what ships.
+          .venv/bin/python -m pip_audit --local --ignore-vuln PYSEC-2026-3740
 
       - name: Install EvaluationModule test mocks
-        run: .venv/bin/python -m pip install respx
+        run: .venv/bin/uv pip install --python .venv/bin/python respx
 
       - name: Run EvaluationModule tests
         working-directory: EvaluationModule
