@@ -106,7 +106,7 @@ const MyDropdown = () => {
       >
         Select option
       </Button>
-      <Popover
+      <Menu
         open={Boolean(anchorEl)}
         anchorEl={anchorEl}
         onClose={handleClose}
@@ -122,7 +122,7 @@ const MyDropdown = () => {
             Option 2
           </MenuItem>
         </Stack>
-      </Popover>
+      </Menu>
     </>
   );
 };`,

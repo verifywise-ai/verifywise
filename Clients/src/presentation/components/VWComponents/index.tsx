@@ -154,8 +154,8 @@ export const VWField = forwardRef<HTMLInputElement, VWFieldProps>(
         {label && (
           <Typography
             component="p"
-            color={colors.text.secondary}
             sx={{
+              color: colors.text.secondary,
               fontWeight: 500,
               fontSize: "13px",
               margin: 0,
@@ -164,13 +164,7 @@ export const VWField = forwardRef<HTMLInputElement, VWFieldProps>(
           >
             {label}
             {isRequired && (
-              <Typography
-                component="span"
-                color={colors.error.main}
-                sx={{
-                  ml: 0.5,
-                }}
-              >
+              <Typography component="span" sx={{ color: colors.error.main, ml: 0.5 }}>
                 *
               </Typography>
             )}
@@ -239,12 +233,7 @@ export const VWField = forwardRef<HTMLInputElement, VWFieldProps>(
         {error && (
           <Typography
             component="span"
-            color={colors.error.main}
-            sx={{
-              mt: 0.5,
-              opacity: 0.8,
-              fontSize: 11,
-            }}
+            sx={{ color: colors.error.main, mt: 0.5, opacity: 0.8, fontSize: 11 }}
           >
             {error}
           </Typography>
@@ -324,8 +313,8 @@ export const VWSelect: React.FC<VWSelectProps> = ({
       {label && (
         <Typography
           component="p"
-          color={colors.text.secondary}
           sx={{
+            color: colors.text.secondary,
             fontWeight: 500,
             fontSize: "13px",
             margin: 0,
@@ -336,13 +325,7 @@ export const VWSelect: React.FC<VWSelectProps> = ({
         >
           {label}
           {isRequired && (
-            <Typography
-              component="span"
-              color={colors.error.main}
-              sx={{
-                ml: 0.5,
-              }}
-            >
+            <Typography component="span" sx={{ color: colors.error.main, ml: 0.5 }}>
               *
             </Typography>
           )}
@@ -423,14 +406,7 @@ export const VWSelect: React.FC<VWSelectProps> = ({
         ))}
       </MuiSelect>
       {error && (
-        <Typography
-          color={colors.error.main}
-          sx={{
-            mt: 0.5,
-            opacity: 0.8,
-            fontSize: 11,
-          }}
-        >
+        <Typography sx={{ color: colors.error.main, mt: 0.5, opacity: 0.8, fontSize: 11 }}>
           {error}
         </Typography>
       )}

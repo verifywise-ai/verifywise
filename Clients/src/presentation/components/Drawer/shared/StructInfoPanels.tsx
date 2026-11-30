@@ -39,14 +39,7 @@ const StructInfoPanels: React.FC<StructInfoPanelsProps> = ({
           >
             <strong>{summaryLabel}:</strong>
           </Typography>
-          <Typography
-            color={vwPalette.text.tertiary}
-            sx={{
-              fontSize: 13,
-            }}
-          >
-            {summary}
-          </Typography>
+          <Typography sx={{ color: vwPalette.text.tertiary, fontSize: 13 }}>{summary}</Typography>
         </Stack>
       )}
 
@@ -72,12 +65,7 @@ const StructInfoPanels: React.FC<StructInfoPanelsProps> = ({
             {questions.map((q, idx) => (
               <Typography
                 key={idx}
-                color={vwPalette.text.tertiary}
-                sx={{
-                  fontSize: 12,
-                  pl: 1,
-                  position: "relative",
-                }}
+                sx={{ color: vwPalette.text.tertiary, fontSize: 12, pl: 1, position: "relative" }}
               >
                 • {q}
               </Typography>
@@ -108,12 +96,7 @@ const StructInfoPanels: React.FC<StructInfoPanelsProps> = ({
             {evidenceExamples.map((ex, idx) => (
               <Typography
                 key={idx}
-                color={vwPalette.text.tertiary}
-                sx={{
-                  fontSize: 12,
-                  pl: 1,
-                  position: "relative",
-                }}
+                sx={{ color: vwPalette.text.tertiary, fontSize: 12, pl: 1, position: "relative" }}
               >
                 • {ex}
               </Typography>

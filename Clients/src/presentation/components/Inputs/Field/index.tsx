@@ -115,8 +115,8 @@ const Field = forwardRef(
         component="label"
         htmlFor={fieldId}
         variant="body1"
-        color={theme.palette.text.secondary}
         sx={{
+          color: theme.palette.text.secondary,
           fontWeight: 500,
           fontSize: "13px",
           margin: 0,
@@ -128,10 +128,7 @@ const Field = forwardRef(
         {isRequired && (
           <Typography
             component="span"
-            color={theme.palette.status.error.text}
-            sx={{
-              ml: theme.spacing(1),
-            }}
+            sx={{ color: theme.palette.status.error.text, ml: theme.spacing(1) }}
           >
             *
           </Typography>
@@ -217,8 +214,7 @@ const Field = forwardRef(
                   >
                     <Typography
                       component="h5"
-                      color={theme.palette.text.secondary}
-                      sx={{ lineHeight: 1 }}
+                      sx={{ color: theme.palette.text.secondary, lineHeight: 1 }}
                     >
                       {https ? "https" : "http"}://
                     </Typography>
@@ -275,8 +271,8 @@ const Field = forwardRef(
             id={errorTextId}
             role="alert"
             className="input-error"
-            color={theme.palette.status.error.text}
             sx={{
+              color: theme.palette.status.error.text,
               mt: theme.spacing(2),
               opacity: 0.8,
               fontSize: 11,

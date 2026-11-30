@@ -700,11 +700,7 @@ export default function ProjectExperiments({
         >
           <Typography
             variant="h6"
-            color={palette.text.primary}
-            sx={{
-              fontSize: 15,
-              fontWeight: "600",
-            }}
+            sx={{ color: palette.text.primary, fontSize: 15, fontWeight: "600" }}
           >
             Experiments
           </Typography>

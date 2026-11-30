@@ -359,13 +359,7 @@ const NISTAIRMFManage = ({
               )}
             >
               <Stack sx={{ flex: 1, pr: 2 }}>
-                <Typography
-                  color={palette.text.primary}
-                  sx={{
-                    fontSize: 13,
-                    fontWeight: 600,
-                  }}
-                >
+                <Typography sx={{ color: palette.text.primary, fontSize: 13, fontWeight: 600 }}>
                   {category.title} {category.index}.{index + 1}
                 </Typography>
                 {subcategory.description && (
@@ -465,8 +459,8 @@ const NISTAIRMFManage = ({
                 />
                 <Stack sx={{ paddingLeft: "2.5px", flex: 1 }}>
                   <Typography
-                    color={palette.text.primary}
                     sx={{
+                      color: palette.text.primary,
                       fontSize: 13,
                       fontWeight: 600,
                       lineHeight: 1.3,

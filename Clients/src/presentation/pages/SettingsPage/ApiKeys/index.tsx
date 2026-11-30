@@ -534,8 +534,8 @@ const ApiKeys = ({ showLlmKeys = true }: ApiKeysProps) => {
                 <Typography
                   component="p"
                   variant="body1"
-                  color={theme.palette.text.secondary}
                   sx={{
+                    color: theme.palette.text.secondary,
                     fontWeight: 500,
                     fontSize: "13px",
                     margin: 0,

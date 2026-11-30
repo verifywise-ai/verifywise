@@ -20,14 +20,7 @@ const CustomizableAlert = ({
       onClose={() => {}}
       sx={{ border: `1px solid ${border}`, backgroundColor: bg }}
     >
-      <Typography
-        color={text}
-        sx={{
-          fontSize: 13,
-        }}
-      >
-        {title}
-      </Typography>
+      <Typography sx={{ color: text, fontSize: 13 }}>{title}</Typography>
     </Alert>
   );
 };

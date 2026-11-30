@@ -76,9 +76,8 @@ const Overview = ({
         <Paper elevation={0} sx={{ background: "none", boxShadow: "none" }}>
           <Typography
             variant="subtitle2"
-            color={brand.primary}
             gutterBottom
-            sx={{ fontWeight: 600, mb: 2 }}
+            sx={{ color: brand.primary, fontWeight: 600, mb: 2 }}
           >
             Compliance
           </Typography>
@@ -120,7 +119,7 @@ const Overview = ({
       {/* Resources */}
       {data?.resources && data.resources.length > 0 && (
         <Box sx={{ width: "100%", maxWidth: 500, mb: 2 }}>
-          <Typography variant="subtitle2" color={brand.primary} sx={{ fontWeight: 600, mb: 1 }}>
+          <Typography variant="subtitle2" sx={{ color: brand.primary, fontWeight: 600, mb: 1 }}>
             Resources
           </Typography>
           <Paper

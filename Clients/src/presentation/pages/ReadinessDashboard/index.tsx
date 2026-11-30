@@ -486,12 +486,7 @@ export default function ReadinessDashboard({
         isOpen={pendingDelete !== null}
         title="Delete this calculation?"
         body={
-          <Typography
-            color={textColors.secondary}
-            sx={{
-              fontSize: 13,
-            }}
-          >
+          <Typography sx={{ color: textColors.secondary, fontSize: 13 }}>
             The {pendingDelete?.name} readiness score, its control scores and its history points are
             removed. Calculate again to get a new score.
           </Typography>

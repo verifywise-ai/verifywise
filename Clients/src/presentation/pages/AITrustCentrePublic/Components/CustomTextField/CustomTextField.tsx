@@ -11,7 +11,7 @@ interface CustomTextFieldProps {
 
 const CustomTextField: React.FC<CustomTextFieldProps> = ({ label, value, loading }) => (
   <Box sx={{ width: "33%", mb: 2 }}>
-    <Typography variant="subtitle2" color={brand.primary} sx={{ mb: 1, fontWeight: 600 }}>
+    <Typography variant="subtitle2" sx={{ color: brand.primary, mb: 1, fontWeight: 600 }}>
       {label}
     </Typography>
     <Box

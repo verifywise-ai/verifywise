@@ -160,8 +160,8 @@ function ReviewerMultiSelect({
       {error && (
         <Typography
           className="input-error"
-          color={theme.palette.status.error.text}
           sx={{
+            color: theme.palette.status.error.text,
             mt: theme.spacing(2),
             opacity: 0.8,
             fontSize: 11,

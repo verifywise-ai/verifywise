@@ -438,12 +438,7 @@ const EUAIActQuestionDrawerDialog: React.FC<EUAIActQuestionDrawerProps> = ({
                 >
                   Hint:
                 </Typography>
-                <Typography
-                  color={palette.text.tertiary}
-                  sx={{
-                    fontSize: 13,
-                  }}
-                >
+                <Typography sx={{ color: palette.text.tertiary, fontSize: 13 }}>
                   {displayQuestion.hint}
                 </Typography>
               </Stack>

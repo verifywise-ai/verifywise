@@ -444,12 +444,7 @@ export default function PlaygroundPage({ orgId, onNavigateToModels }: Playground
                   >
                     {m.name}
                   </Typography>
-                  <Typography
-                    color={palette.text.tertiary}
-                    sx={{
-                      fontSize: 11,
-                    }}
-                  >
+                  <Typography sx={{ color: palette.text.tertiary, fontSize: 11 }}>
                     {m.provider}
                   </Typography>
                 </Box>
@@ -476,13 +471,7 @@ export default function PlaygroundPage({ orgId, onNavigateToModels }: Playground
             sx={{ gap: "8px", py: "8px", px: "12px", color: palette.brand.primary }}
           >
             <Plus size={14} strokeWidth={1.5} />
-            <Typography
-              color={palette.brand.primary}
-              sx={{
-                fontSize: 13,
-                fontWeight: 500,
-              }}
-            >
+            <Typography sx={{ color: palette.brand.primary, fontSize: 13, fontWeight: 500 }}>
               Add model
             </Typography>
           </MenuItem>
@@ -545,24 +534,13 @@ export default function PlaygroundPage({ orgId, onNavigateToModels }: Playground
               <Bot size={22} color={palette.text.tertiary} strokeWidth={1.2} />
             )}
           </Box>
-          <Typography
-            color={palette.text.secondary}
-            sx={{
-              fontSize: 15,
-              fontWeight: 500,
-            }}
-          >
+          <Typography sx={{ color: palette.text.secondary, fontSize: 15, fontWeight: 500 }}>
             {savedModels.length === 0
               ? "Add a model first"
               : `Chat with ${selectedModel?.name ?? "your model"}`}
           </Typography>
           <Typography
-            color={palette.text.tertiary}
-            sx={{
-              fontSize: 13,
-              textAlign: "center",
-              maxWidth: 320,
-            }}
+            sx={{ color: palette.text.tertiary, fontSize: 13, textAlign: "center", maxWidth: 320 }}
           >
             {savedModels.length === 0
               ? 'Click "Add model" above to save a model, then start chatting.'
@@ -720,12 +698,7 @@ export default function PlaygroundPage({ orgId, onNavigateToModels }: Playground
                 }}
               >
                 <CircularProgress size={12} sx={{ color: palette.brand.primary }} />
-                <Typography
-                  color={palette.text.tertiary}
-                  sx={{
-                    fontSize: 12,
-                  }}
-                >
+                <Typography sx={{ color: palette.text.tertiary, fontSize: 12 }}>
                   Thinking…
                 </Typography>
               </Stack>
@@ -743,12 +716,7 @@ export default function PlaygroundPage({ orgId, onNavigateToModels }: Playground
                 backgroundColor: vwPalette.accent.red.bg,
               }}
             >
-              <Typography
-                color={vwPalette.riskMark.critical}
-                sx={{
-                  fontSize: 12,
-                }}
-              >
+              <Typography sx={{ color: vwPalette.riskMark.critical, fontSize: 12 }}>
                 {error}
               </Typography>
             </Box>
@@ -808,12 +776,8 @@ export default function PlaygroundPage({ orgId, onNavigateToModels }: Playground
                       style={{ flexShrink: 0 }}
                     />
                     <Typography
-                      color={palette.text.secondary}
                       noWrap
-                      sx={{
-                        fontSize: 11,
-                        maxWidth: 120,
-                      }}
+                      sx={{ color: palette.text.secondary, fontSize: 11, maxWidth: 120 }}
                     >
                       {att.name}
                     </Typography>

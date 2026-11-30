@@ -770,8 +770,7 @@ const ConfigurationPanel: React.FC<ConfigurationPanelProps> = ({
         <Typography
           component="span"
           role="alert"
-          color={theme.palette.status.error.text}
-          sx={{ fontSize: 11, opacity: 0.8 }}
+          sx={{ color: theme.palette.status.error.text, fontSize: 11, opacity: 0.8 }}
         >
           {triggerError}
         </Typography>
@@ -780,8 +779,7 @@ const ConfigurationPanel: React.FC<ConfigurationPanelProps> = ({
         <Typography
           component="span"
           role="alert"
-          color={theme.palette.status.error.text}
-          sx={{ fontSize: 11, opacity: 0.8 }}
+          sx={{ color: theme.palette.status.error.text, fontSize: 11, opacity: 0.8 }}
         >
           {actionsError}
         </Typography>
@@ -790,8 +788,7 @@ const ConfigurationPanel: React.FC<ConfigurationPanelProps> = ({
         <Typography
           component="span"
           role="alert"
-          color={theme.palette.status.error.text}
-          sx={{ fontSize: 11, opacity: 0.8 }}
+          sx={{ color: theme.palette.status.error.text, fontSize: 11, opacity: 0.8 }}
         >
           {paramsError}
         </Typography>
@@ -813,13 +810,7 @@ const ConfigurationPanel: React.FC<ConfigurationPanelProps> = ({
             <Stack spacing={2}>
               <Typography variant="subtitle2" sx={{ fontWeight: 600, textTransform: "uppercase" }}>
                 Automation name
-                <Typography
-                  component="span"
-                  color={theme.palette.error.text}
-                  sx={{
-                    ml: 1,
-                  }}
-                >
+                <Typography component="span" sx={{ color: theme.palette.error.text, ml: 1 }}>
                   *
                 </Typography>
               </Typography>
@@ -878,13 +869,7 @@ const ConfigurationPanel: React.FC<ConfigurationPanelProps> = ({
           <Stack spacing={2}>
             <Typography variant="subtitle2" sx={{ fontWeight: 600, textTransform: "uppercase" }}>
               Automation name
-              <Typography
-                component="span"
-                color={theme.palette.error.text}
-                sx={{
-                  ml: 1,
-                }}
-              >
+              <Typography component="span" sx={{ color: theme.palette.error.text, ml: 1 }}>
                 *
               </Typography>
             </Typography>

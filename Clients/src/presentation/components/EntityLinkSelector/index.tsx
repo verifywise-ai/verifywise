@@ -832,8 +832,8 @@ const EntityLinkSelector: React.FC<EntityLinkSelectorProps> = ({
       <Typography
         component="p"
         variant="body1"
-        color={theme.palette.text.secondary}
         sx={{
+          color: theme.palette.text.secondary,
           fontWeight: 500,
           fontSize: "13px",
           margin: 0,

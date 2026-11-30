@@ -134,8 +134,12 @@ export function PolicyContentEditor({
       {contentError && (
         <Typography
           component="span"
-          color={theme.palette.status?.error?.text || theme.palette.error.main}
-          sx={{ opacity: 0.8, fontSize: 11, mt: 1 }}
+          sx={{
+            color: theme.palette.status?.error?.text || theme.palette.error.main,
+            opacity: 0.8,
+            fontSize: 11,
+            mt: 1,
+          }}
         >
           {contentError}
         </Typography>

@@ -121,7 +121,7 @@ const Resources = ({
         width: "100%",
       }}
     >
-      <Typography variant="subtitle2" color={brand.primary} sx={{ fontWeight: 600, mb: 2 }}>
+      <Typography variant="subtitle2" sx={{ color: brand.primary, fontWeight: 600, mb: 2 }}>
         Resources
       </Typography>
       <TableContainer
@@ -205,7 +205,7 @@ const Resources = ({
                       size={24}
                       style={{ color: vwPalette.status.success.strong }}
                     />
-                    <Typography color={text.secondary} sx={{ fontSize: 13 }}>
+                    <Typography sx={{ color: text.secondary, fontSize: 13 }}>
                       {resource.name}
                     </Typography>
                   </Box>

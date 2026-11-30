@@ -117,8 +117,8 @@ function GroupedSelect({
         <Typography
           component="p"
           variant="body1"
-          color={theme.palette.text.secondary}
           sx={{
+            color: theme.palette.text.secondary,
             fontWeight: 500,
             fontSize: "13px",
             margin: 0,
@@ -131,10 +131,7 @@ function GroupedSelect({
           {isRequired && (
             <Typography
               component="span"
-              color={theme.palette.error.text}
-              sx={{
-                ml: theme.spacing(1),
-              }}
+              sx={{ color: theme.palette.error.text, ml: theme.spacing(1) }}
             >
               *
             </Typography>
@@ -282,8 +279,8 @@ function GroupedSelect({
       {error && (
         <Typography
           className="input-error"
-          color={theme.palette.status.error.text}
           sx={{
+            color: theme.palette.status.error.text,
             mt: theme.spacing(2),
             opacity: 0.8,
             fontSize: 11,

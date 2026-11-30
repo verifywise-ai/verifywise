@@ -1066,7 +1066,7 @@ const NewControlPane = ({
                 >
                   Description:
                 </Typography>
-                <Typography {...textStyles.body} color={text.secondary}>
+                <Typography {...textStyles.body} sx={{ color: text.secondary }}>
                   {controlData.description}
                 </Typography>
               </Stack>
@@ -1255,7 +1255,7 @@ const NewControlPane = ({
                     >
                       Description:
                     </Typography>
-                    <Typography {...textStyles.body} color={text.secondary}>
+                    <Typography {...textStyles.body} sx={{ color: text.secondary }}>
                       {currentSubcontrol.description}
                     </Typography>
                   </Stack>
@@ -2153,7 +2153,7 @@ const NewControlPane = ({
                       Linked risks
                     </Typography>
 
-                    <Typography variant="body2" color={status.default.text}>
+                    <Typography variant="body2" sx={{ color: status.default.text }}>
                       Link risks from your risk database to track which risks are being addressed by
                       this subcontrol.
                     </Typography>
@@ -2308,7 +2308,7 @@ const NewControlPane = ({
                           <Typography variant="body2" sx={{ mb: 1 }}>
                             No risks linked yet
                           </Typography>
-                          <Typography variant="caption" color={text.disabled}>
+                          <Typography variant="caption" sx={{ color: text.disabled }}>
                             Click "Add/remove risks" to link risks from your risk database
                           </Typography>
                         </Box>

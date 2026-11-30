@@ -414,20 +414,10 @@ const VWProjectRisksTableBody = ({
                               gap: 2,
                             }}
                           >
-                            <Typography
-                              color={text.secondary}
-                              sx={{
-                                fontSize: 13,
-                              }}
-                            >
+                            <Typography sx={{ color: text.secondary, fontSize: 13 }}>
                               Are you sure you want to delete this project risk?
                             </Typography>
-                            <Typography
-                              color={text.secondary}
-                              sx={{
-                                fontSize: 13,
-                              }}
-                            >
+                            <Typography sx={{ color: text.secondary, fontSize: 13 }}>
                               This action is non-recoverable.
                             </Typography>
                           </Stack>

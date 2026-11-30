@@ -210,20 +210,12 @@ export default function PlaygroundPage() {
                   />
                   <Box>
                     <Typography
-                      color={vwPalette.risk.high.text}
-                      sx={{
-                        fontSize: 13,
-                        fontWeight: 500,
-                      }}
+                      sx={{ color: vwPalette.risk.high.text, fontSize: 13, fontWeight: 500 }}
                     >
                       Setup required
                     </Typography>
                     <Typography
-                      color={vwPalette.status.warning.text}
-                      sx={{
-                        fontSize: 12,
-                        mt: "2px",
-                      }}
+                      sx={{ color: vwPalette.status.warning.text, fontSize: 12, mt: "2px" }}
                     >
                       The playground needs at least one active endpoint.{" "}
                       <Link

@@ -77,25 +77,21 @@ function ImageField({ id, src, loading, onChange }: ImageFieldProps) {
               >
                 <CloudUploadIcon size={24} />
               </IconButton>
-              <Typography component="h2" color={theme.palette.text.tertiary}>
+              <Typography component="h2" sx={{ color: theme.palette.text.tertiary }}>
                 <Typography
                   component="span"
-                  color={theme.palette.primary.main}
-                  sx={{
-                    fontSize: "inherit",
-                    fontWeight: 500,
-                  }}
+                  sx={{ color: theme.palette.primary.main, fontSize: "inherit", fontWeight: 500 }}
                 >
                   Click to upload
                 </Typography>{" "}
                 or drag and drop
               </Typography>
-              <Typography color={theme.palette.text.tertiary} sx={{ opacity: 0.6 }}>
+              <Typography sx={{ color: theme.palette.text.tertiary, opacity: 0.6 }}>
                 (maximum size: 3MB)
               </Typography>
             </Stack>
           </Box>
-          <Typography color={theme.palette.text.tertiary} sx={{ opacity: 0.6 }}>
+          <Typography sx={{ color: theme.palette.text.tertiary, opacity: 0.6 }}>
             Supported formats: JPG, PNG
           </Typography>
         </>

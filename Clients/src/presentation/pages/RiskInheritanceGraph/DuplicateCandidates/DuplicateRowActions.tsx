@@ -166,12 +166,7 @@ const DuplicateRowActions: React.FC<DuplicateRowActionsProps> = ({
           isOpen
           title="Delete this risk?"
           body={
-            <Typography
-              color={theme.palette.text.primary}
-              sx={{
-                fontSize: 13,
-              }}
-            >
+            <Typography sx={{ color: theme.palette.text.primary, fontSize: 13 }}>
               {fill(
                 t(
                   "“{name}” (#{id}) will be deleted. Its possible duplicate “{otherName}” (#{otherId}) stays.",

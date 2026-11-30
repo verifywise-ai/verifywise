@@ -59,13 +59,7 @@ export default function PromptEditDrawer({
             mb: 3,
           }}
         >
-          <Typography
-            color={theme.palette.text.primary}
-            sx={{
-              fontWeight: 600,
-              fontSize: "16px",
-            }}
-          >
+          <Typography sx={{ color: theme.palette.text.primary, fontWeight: 600, fontSize: "16px" }}>
             Edit prompt
           </Typography>
           <Box onClick={onClose} sx={{ cursor: "pointer" }}>

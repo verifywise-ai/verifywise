@@ -324,7 +324,6 @@ const CustomFieldRow: React.FC<CustomFieldRowProps> = ({
   // flush invalidates the cache and refetches).
   useEffect(() => {
     setDraft(normalize(storedValue, definition.field_type));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storedValue, definition.id, definition.field_type]);
 
   const storedHasValue = !isEmpty(stored, definition.field_type);
@@ -372,8 +371,8 @@ const CustomFieldRow: React.FC<CustomFieldRowProps> = ({
       <Typography
         component="p"
         variant="body1"
-        color={theme.palette.text.secondary}
         sx={{
+          color: theme.palette.text.secondary,
           fontWeight: 500,
           fontSize: "13px",
           margin: 0,
@@ -384,10 +383,7 @@ const CustomFieldRow: React.FC<CustomFieldRowProps> = ({
         {definition.required && (
           <Typography
             component="span"
-            color={theme.palette.error.text}
-            sx={{
-              ml: theme.spacing(1),
-            }}
+            sx={{ color: theme.palette.error.text, ml: theme.spacing(1) }}
           >
             *
           </Typography>

@@ -57,19 +57,12 @@ const EntityDetailsSection: React.FC<EntityDetailsSectionProps> = ({ details }) 
   if (isEntityDeleted(details)) {
     return (
       <Stack spacing={8} sx={containerStyles}>
-        <Typography
-          color={vwPalette.text.secondary}
-          sx={{
-            fontWeight: 600,
-            fontSize: 14,
-            mb: 2,
-          }}
-        >
+        <Typography sx={{ color: vwPalette.text.secondary, fontWeight: 600, fontSize: 14, mb: 2 }}>
           {config.title}
         </Typography>
         <Typography
-          color={vwPalette.status.error.text}
           sx={[
+            { color: vwPalette.status.error.text },
             {
               fontSize: 13,
               fontStyle: "italic",
@@ -90,14 +83,7 @@ const EntityDetailsSection: React.FC<EntityDetailsSectionProps> = ({ details }) 
 
   return (
     <Stack spacing={8} sx={containerStyles}>
-      <Typography
-        color={vwPalette.text.secondary}
-        sx={{
-          fontWeight: 600,
-          fontSize: 14,
-          mb: 2,
-        }}
-      >
+      <Typography sx={{ color: vwPalette.text.secondary, fontWeight: 600, fontSize: 14, mb: 2 }}>
         {config.title}
       </Typography>
       {fieldsWithValues.length > 0 ? (
@@ -114,13 +100,7 @@ const EntityDetailsSection: React.FC<EntityDetailsSectionProps> = ({ details }) 
           />
         ))
       ) : (
-        <Typography
-          color={status.default.text}
-          sx={{
-            fontSize: 13,
-            fontStyle: "italic",
-          }}
-        >
+        <Typography sx={{ color: status.default.text, fontSize: 13, fontStyle: "italic" }}>
           {config.noDataMessage}
         </Typography>
       )}

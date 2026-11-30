@@ -8,7 +8,7 @@ import {
   Typography,
   Chip,
   Tooltip,
-  Popover,
+  Menu,
   MenuItem,
   CircularProgress,
 } from "@mui/material";
@@ -96,7 +96,7 @@ const EUAIActStatusDropdown = ({
         </Box>
         {!isUpdating && <ChevronDown size={14} />}
       </Box>
-      <Popover
+      <Menu
         open={Boolean(anchorEl)}
         anchorEl={anchorEl}
         onClose={() => setAnchorEl(null)}
@@ -120,7 +120,7 @@ const EUAIActStatusDropdown = ({
             </MenuItem>
           ))}
         </Stack>
-      </Popover>
+      </Menu>
     </>
   );
 };

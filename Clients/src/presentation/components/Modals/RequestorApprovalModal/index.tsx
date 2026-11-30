@@ -933,12 +933,7 @@ const RequestorApprovalModal: FC<IRequestorApprovalProps> = ({
                       }}
                     >
                       <Typography
-                        color={text.primary}
-                        sx={{
-                          fontWeight: 600,
-                          fontSize: 14,
-                          mb: 2,
-                        }}
+                        sx={{ color: text.primary, fontWeight: 600, fontSize: 14, mb: 2 }}
                       >
                         Request Information
                       </Typography>

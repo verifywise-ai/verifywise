@@ -7,7 +7,7 @@ import {
   ListItemIcon,
   ListItemText,
   Divider,
-  Popover,
+  Menu,
 } from "@mui/material";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { useDispatch } from "react-redux";
@@ -875,7 +875,7 @@ const Framework = () => {
                     gap: 2,
                   }}
                 />
-                <Popover
+                <Menu
                   anchorEl={anchorEl}
                   open={isMenuOpen}
                   onClose={closeFrameworkMenu}
@@ -963,7 +963,7 @@ const Framework = () => {
                       }}
                     />
                   </MenuItem>
-                </Popover>
+                </Menu>
               </>
             ) : (
               <CustomizableButton

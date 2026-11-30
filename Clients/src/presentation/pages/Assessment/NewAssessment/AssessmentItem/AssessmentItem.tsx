@@ -51,8 +51,10 @@ const AssessmentItem = ({
             <ListItemText
               primary={
                 <Typography
-                  color={index === activeTab ? `${background.main}` : theme.palette.text.primary}
-                  sx={{ fontSize: 13 }}
+                  sx={{
+                    color: index === activeTab ? `${background.main}` : theme.palette.text.primary,
+                    fontSize: 13,
+                  }}
                 >
                   {topic.title}
                 </Typography>

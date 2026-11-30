@@ -824,21 +824,15 @@ const SideDrawerIncident: FC<SideDrawerIncidentProps> = ({
             <Typography
               id={DRAWER_TITLE_ID}
               component="h2"
-              color={theme.palette.text.primary}
-              sx={{
-                fontWeight: 600,
-              }}
+              sx={{ color: theme.palette.text.primary, fontWeight: 600 }}
             >
               {drawerTitle}
             </Typography>
             {isEdit && values.incident_id && (
               <Typography
                 component="span"
-                color={theme.palette.text.secondary}
                 data-vw-no-translate="true"
-                sx={{
-                  fontSize: 14,
-                }}
+                sx={{ color: theme.palette.text.secondary, fontSize: 14 }}
               >
                 {fill(t("(Incident ID: {id})"), { id: values.incident_id })}
               </Typography>

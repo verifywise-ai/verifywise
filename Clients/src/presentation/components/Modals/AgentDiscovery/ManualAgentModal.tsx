@@ -360,9 +360,9 @@ const ManualAgentModal: React.FC<ManualAgentModalProps> = ({
         />
         {legacyTextOwner && (
           <Typography
-            color={palette.text.secondary}
             data-testid="agent-legacy-owner-note"
             sx={{
+              color: palette.text.secondary,
               fontSize: 12,
               mt: "-12px",
               overflowWrap: "anywhere",
@@ -376,12 +376,8 @@ const ManualAgentModal: React.FC<ManualAgentModalProps> = ({
         )}
         {unknownOwnerIds.length > 0 && (
           <Typography
-            color={palette.text.secondary}
             data-testid="agent-dropped-owners-note"
-            sx={{
-              fontSize: 12,
-              mt: "-12px",
-            }}
+            sx={{ color: palette.text.secondary, fontSize: 12, mt: "-12px" }}
           >
             Some owners are no longer in your organization. They will be removed if you change the
             owners.

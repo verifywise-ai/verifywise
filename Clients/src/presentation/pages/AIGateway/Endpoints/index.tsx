@@ -312,22 +312,10 @@ export default function EndpointsPage() {
                 style={{ flexShrink: 0, marginTop: 1 }}
               />
               <Box>
-                <Typography
-                  color={vwPalette.risk.high.text}
-                  sx={{
-                    fontSize: 13,
-                    fontWeight: 500,
-                  }}
-                >
+                <Typography sx={{ color: vwPalette.risk.high.text, fontSize: 13, fontWeight: 500 }}>
                   No API keys configured
                 </Typography>
-                <Typography
-                  color={vwPalette.status.warning.text}
-                  sx={{
-                    fontSize: 12,
-                    mt: "2px",
-                  }}
-                >
+                <Typography sx={{ color: vwPalette.status.warning.text, fontSize: 12, mt: "2px" }}>
                   You need at least one LLM provider API key before you can create an endpoint.{" "}
                   <Link
                     to="/ai-gateway/settings"

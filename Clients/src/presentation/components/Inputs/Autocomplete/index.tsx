@@ -88,8 +88,8 @@ function AutoCompleteField<
         <Typography
           component="p"
           variant="body1"
-          color={theme.palette.text.secondary}
           sx={{
+            color: theme.palette.text.secondary,
             fontWeight: 500,
             fontSize: "13px",
             margin: 0,
@@ -100,10 +100,7 @@ function AutoCompleteField<
           {isRequired && (
             <Typography
               component="span"
-              color={theme.palette.status.error.text}
-              sx={{
-                ml: theme.spacing(1),
-              }}
+              sx={{ color: theme.palette.status.error.text, ml: theme.spacing(1) }}
             >
               *
             </Typography>
@@ -190,8 +187,8 @@ function AutoCompleteField<
           component="span"
           role="alert"
           className="input-error"
-          color={theme.palette.status.error.text}
           sx={{
+            color: theme.palette.status.error.text,
             mt: theme.spacing(2),
             opacity: 0.8,
             fontSize: 11,
@@ -203,7 +200,7 @@ function AutoCompleteField<
       {/* A hint, not an error: the same size and gap as the error text, in the
           neutral caption color. An error replaces it. */}
       {helperText && !error && (
-        <Typography component="span" color={theme.palette.text.tertiary} sx={{ fontSize: 11 }}>
+        <Typography component="span" sx={{ color: theme.palette.text.tertiary, fontSize: 11 }}>
           {helperText}
         </Typography>
       )}

@@ -354,20 +354,12 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
                 />
                 <Box>
                   <Typography
-                    color={vwPalette.risk.high.text}
-                    sx={{
-                      fontSize: 13,
-                      fontWeight: 500,
-                    }}
+                    sx={{ color: vwPalette.risk.high.text, fontSize: 13, fontWeight: 500 }}
                   >
                     No endpoints configured
                   </Typography>
                   <Typography
-                    color={vwPalette.status.warning.text}
-                    sx={{
-                      fontSize: 12,
-                      mt: "2px",
-                    }}
+                    sx={{ color: vwPalette.status.warning.text, fontSize: 12, mt: "2px" }}
                   >
                     Virtual keys route requests through endpoints. You need at least one active
                     endpoint before creating a virtual key.{" "}

@@ -770,12 +770,7 @@ export default function ProjectsList() {
           isOpen={deleteModalOpen}
           title="Delete this project?"
           body={
-            <Typography
-              color={palette.text.secondary}
-              sx={{
-                fontSize: 13,
-              }}
-            >
+            <Typography sx={{ color: palette.text.secondary, fontSize: 13 }}>
               This will remove the project and its experiments. This action cannot be undone.
             </Typography>
           }

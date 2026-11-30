@@ -323,7 +323,7 @@ function FileManagementDialog({
           <Typography variant="body2" sx={{ mb: 1 }}>
             No evidence files attached yet
           </Typography>
-          <Typography variant="caption" color={theme.palette.text.secondary}>
+          <Typography variant="caption" sx={{ color: theme.palette.text.secondary }}>
             Click "Add files" to upload documentation
           </Typography>
         </Box>

@@ -4,21 +4,21 @@ import { renderWithProviders } from "../../../../test/renderWithProviders";
 import DashboardTabs from "../index";
 import type { DashboardTabConfig } from "../index";
 
-vi.mock("@mui/lab/TabList", () => ({
-  default: ({ children, onChange, ...props }: any) => (
-    <div data-testid="tablist" {...props}>
-      {React.Children.map(children, (child: any) =>
-        React.cloneElement(child, {
-          onClick: (e: React.MouseEvent) => {
-            if (onChange && child.props.value !== "__add__") {
-              onChange(e, child.props.value);
-            }
-          },
-        }),
-      )}
-    </div>
-  ),
-}));
+// MUI v9 Tab requires the roving-tabindex context that only a real Tabs
+// provides, so the TabList stub must render actual Tabs (value=false = none
+// selected); clicking a tab still calls onChange(event, value) as before.
+vi.mock("@mui/lab/TabList", async () => {
+  const { default: Tabs } = await import("@mui/material/Tabs");
+  return {
+    default: ({ children, onChange, ...props }: any) => (
+      <Tabs data-testid="tablist" value={false} onChange={onChange} {...props}>
+        {React.Children.map(children, (child: any) =>
+          child.props.value === "__add__" ? null : child,
+        )}
+      </Tabs>
+    ),
+  };
+});
 
 const availableTabs: DashboardTabConfig[] = [
   { id: "overview", label: "Overview", icon: "LayoutDashboard" },

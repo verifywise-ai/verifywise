@@ -123,7 +123,7 @@ const Subprocessors = ({
         width: "100%",
       }}
     >
-      <Typography variant="subtitle2" color={brand.primary} sx={{ fontWeight: 600, mb: 2 }}>
+      <Typography variant="subtitle2" sx={{ color: brand.primary, fontWeight: 600, mb: 2 }}>
         Subprocessors
       </Typography>
       <TableContainer

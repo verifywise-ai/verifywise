@@ -337,7 +337,7 @@ const EvidenceTab: React.FC<EvidenceTabProps> = ({
             <Typography variant="body2" sx={{ mb: 1 }}>
               No evidence files uploaded yet
             </Typography>
-            <Typography variant="caption" color={text.disabled}>
+            <Typography variant="caption" sx={{ color: text.disabled }}>
               Click "Add evidence files" to upload documentation for this requirement
             </Typography>
           </Box>

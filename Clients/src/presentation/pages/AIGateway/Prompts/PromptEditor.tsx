@@ -844,11 +844,7 @@ export default function PromptEditorPage() {
                 >
                   <Link2 size={11} strokeWidth={1.5} color={vwPalette.status.info.text} />
                   <Typography
-                    color={vwPalette.status.info.text}
-                    sx={{
-                      fontSize: 11,
-                      fontWeight: 500,
-                    }}
+                    sx={{ color: vwPalette.status.info.text, fontSize: 11, fontWeight: 500 }}
                   >
                     @{ref}
                   </Typography>

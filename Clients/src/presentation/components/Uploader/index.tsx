@@ -592,7 +592,7 @@ const Uploader: React.FC<UploaderProps> = ({
               >
                 Modern File Uploader
               </Typography>
-              <Typography variant="body2" color={text.secondary} sx={{ fontSize: "13px" }}>
+              <Typography variant="body2" sx={{ color: text.secondary, fontSize: "13px" }}>
                 Drag & drop files or click to browse • Max {formatFileSize(maxFileSize)} per file
               </Typography>
             </Box>
@@ -655,8 +655,10 @@ const Uploader: React.FC<UploaderProps> = ({
                     <>
                       <Typography
                         component="span"
-                        color={singleTheme.buttons.primary.contained.backgroundColor}
-                        sx={{ fontWeight: 600 }}
+                        sx={{
+                          color: singleTheme.buttons.primary.contained.backgroundColor,
+                          fontWeight: 600,
+                        }}
                       >
                         Click to upload
                       </Typography>
@@ -664,10 +666,10 @@ const Uploader: React.FC<UploaderProps> = ({
                     </>
                   )}
                 </Typography>
-                <Typography variant="body2" color={text.tertiary} sx={{ mb: 2, fontSize: "13px" }}>
+                <Typography variant="body2" sx={{ color: text.tertiary, mb: 2, fontSize: "13px" }}>
                   {multiple ? `Up to ${maxFiles} files` : "Single file upload"}
                 </Typography>
-                <Typography variant="caption" color={status.default.text} sx={{ fontSize: "12px" }}>
+                <Typography variant="caption" sx={{ color: status.default.text, fontSize: "12px" }}>
                   Supported formats: {acceptedTypes.slice(0, 4).join(", ")}
                   {acceptedTypes.length > 4 && ` +${acceptedTypes.length - 4} more`}
                 </Typography>
@@ -698,15 +700,17 @@ const Uploader: React.FC<UploaderProps> = ({
               >
                 <Typography
                   variant="body2"
-                  color={text.secondary}
-                  sx={{ fontWeight: 500, fontSize: "13px" }}
+                  sx={{ color: text.secondary, fontWeight: 500, fontSize: "13px" }}
                 >
                   Overall Progress
                 </Typography>
                 <Typography
                   variant="body2"
-                  color={singleTheme.buttons.primary.contained.backgroundColor}
-                  sx={{ fontWeight: 600, fontSize: "13px" }}
+                  sx={{
+                    color: singleTheme.buttons.primary.contained.backgroundColor,
+                    fontWeight: 600,
+                    fontSize: "13px",
+                  }}
                 >
                   {overallProgress}%
                 </Typography>
@@ -807,15 +811,13 @@ const Uploader: React.FC<UploaderProps> = ({
                               >
                                 <Typography
                                   variant="caption"
-                                  color={text.tertiary}
-                                  sx={{ fontSize: "12px" }}
+                                  sx={{ color: text.tertiary, fontSize: "12px" }}
                                 >
                                   {formatFileSize(file.size)}
                                 </Typography>
                                 <Typography
                                   variant="caption"
-                                  color={text.tertiary}
-                                  sx={{ fontSize: "12px" }}
+                                  sx={{ color: text.tertiary, fontSize: "12px" }}
                                 >
                                   •
                                 </Typography>

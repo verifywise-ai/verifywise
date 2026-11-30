@@ -91,14 +91,7 @@ const Results: React.FC<ResultProps> = ({ result, onRestart, onSave, isSaving })
               flex: 1,
             }}
           >
-            <Typography
-              color={config.color}
-              sx={{
-                fontSize: 15,
-                fontWeight: 700,
-                mb: 0.5,
-              }}
-            >
+            <Typography sx={{ color: config.color, fontSize: 15, fontWeight: 700, mb: 0.5 }}>
               {config.title}
             </Typography>
             <Typography

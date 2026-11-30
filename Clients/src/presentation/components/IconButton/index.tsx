@@ -702,12 +702,7 @@ function IconButton({
           title={warningTitle}
           body={
             typeof warningMessage === "string" ? (
-              <Typography
-                color={theme.palette.text.primary}
-                sx={{
-                  fontSize: 13,
-                }}
-              >
+              <Typography sx={{ color: theme.palette.text.primary, fontSize: 13 }}>
                 {warningMessage}
               </Typography>
             ) : (
@@ -731,12 +726,7 @@ function IconButton({
           title={hardDeleteWarningTitle}
           body={
             typeof hardDeleteWarningMessage === "string" ? (
-              <Typography
-                color={theme.palette.text.primary}
-                sx={{
-                  fontSize: 13,
-                }}
-              >
+              <Typography sx={{ color: theme.palette.text.primary, fontSize: 13 }}>
                 {hardDeleteWarningMessage}
               </Typography>
             ) : (

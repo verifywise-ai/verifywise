@@ -888,12 +888,7 @@ export default function HistoryPage() {
           isOpen={deleteModalOpen}
           title="Delete scan?"
           body={
-            <Typography
-              color={palette.text.secondary}
-              sx={{
-                fontSize: 13,
-              }}
-            >
+            <Typography sx={{ color: palette.text.secondary, fontSize: 13 }}>
               Are you sure you want to delete the scan for{" "}
               <strong>
                 {scanToDelete.repository_owner}/{scanToDelete.repository_name}

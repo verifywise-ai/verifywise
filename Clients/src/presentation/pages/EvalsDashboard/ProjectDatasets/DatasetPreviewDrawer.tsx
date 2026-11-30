@@ -75,12 +75,7 @@ export default function DatasetPreviewDrawer({
             }}
           >
             <Database size={18} color={palette.brand.primary} />
-            <Typography
-              color={theme.palette.text.primary}
-              sx={{
-                fontWeight: 600,
-              }}
-            >
+            <Typography sx={{ color: theme.palette.text.primary, fontWeight: 600 }}>
               {datasetName || "Dataset"}
             </Typography>
             {prompts.length > 0 && (
