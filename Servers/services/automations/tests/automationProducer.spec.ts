@@ -54,6 +54,7 @@ import {
   scheduleFileExpirySweep,
   scheduleIntakeConfirmationSweep,
   scheduleDataRetentionPrune,
+  scheduleMcpOAuthCleanup,
   BackgroundJobsUnavailableError,
   QUEUE_CALL_TIMEOUT_MS,
 } from "../automationProducer";
@@ -251,6 +252,15 @@ describe("automationProducer", () => {
 
       expect(mockObliterate).not.toHaveBeenCalled();
       expectSchedulerCall("data_retention_prune", { type: "data_retention" }, "30 3 * * *");
+    });
+  });
+
+  describe("scheduleMcpOAuthCleanup", () => {
+    it("should add a repeating job at 3:45 AM daily without obliterating", async () => {
+      await scheduleMcpOAuthCleanup();
+
+      expect(mockObliterate).not.toHaveBeenCalled();
+      expectSchedulerCall("mcp_oauth_cleanup", { type: "mcp_oauth" }, "45 3 * * *");
     });
   });
 
