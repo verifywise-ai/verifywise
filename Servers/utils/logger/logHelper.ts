@@ -2,6 +2,7 @@ import { Request } from "express";
 import { logStructured } from "./fileLogger";
 import { logEvent } from "./dbLogger";
 import logger from "./fileLogger";
+import { captureError } from "../../observability/errorTracking";
 
 type LogState = "processing" | "successful" | "error";
 export type EventType = "Create" | "Read" | "Update" | "Delete" | "Error";
@@ -64,6 +65,10 @@ export async function logFailure({
 }: LogFailureParams): Promise<void> {
   logStructured(logState, description, functionName, fileName);
   logger.error(`❌ ${description}:`, error);
+  // Report to the error tracker (no-op without SENTRY_DSN; payloads are
+  // redacted inside captureError). This is the single choke point for
+  // controller error logging, so every logFailure surfaces there once.
+  captureError(error, { description, functionName, fileName, eventType });
   if (eventType != "Read") {
     try {
       await logEvent("Error", `${description}: ${error.message}`, userId, organizationId ?? 0);

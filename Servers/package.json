@@ -77,6 +77,7 @@
     "@opentelemetry/sdk-logs": "^3.1.0",
     "@opentelemetry/sdk-metrics": "^3.1.0",
     "@opentelemetry/semantic-conventions": "^1.45.0",
+    "@sentry/node": "^11.21.0",
     "@slack/web-api": "^8.5.0",
     "@smithy/node-http-handler": "^4.14.2",
     "@types/passport-jwt": "^4.0.2",
