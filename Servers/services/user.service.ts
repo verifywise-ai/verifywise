@@ -18,14 +18,30 @@ import {
 } from "../domain.layer/exceptions/custom.exception";
 import { UserModel } from "../domain.layer/models/user/user.model";
 import { numberValidation } from "../domain.layer/validations/number.valid";
-import { createNewUserQuery, getUserByEmailQuery } from "../utils/user.utils";
+import { SlackNotificationRoutingType } from "../domain.layer/enums/slack.enum";
+import {
+  createNewUserQuery,
+  getUserByEmailQuery,
+  getUserByIdQuery,
+  getUserProjects,
+  isLastAdminQuery,
+  removeUserFromOrganizationQuery,
+  updateUserByIdQuery,
+} from "../utils/user.utils";
+import { getRoleByIdQuery } from "../utils/role.utils";
 import { CheckedInvitation, markInvitationAcceptedQuery } from "../utils/invitation.utils";
 import {
   addOrganizationMemberQuery,
   getUserOrganizationsQuery,
+  updateOrganizationMemberRoleQuery,
   UserOrganization,
 } from "../utils/organizationMember.utils";
 import { getSSOConfigQuery, isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
+import { sendSlackNotification } from "./slack/slackNotificationService";
+import { sendMemberRoleChangedEditorToAdminNotification } from "./userNotification/projectNotifications";
+import { logFailure } from "../utils/logger/logHelper";
+
+const fileName = "user.service.ts";
 
 export interface ProvisionNewUserInput {
   name: string;
@@ -237,4 +253,316 @@ export async function acceptInvitationAsExistingUserService(params: {
     (o) => o.organization_id === orgId,
   )!;
   return { status: "joined", user, organization: joined };
+}
+
+export type UpdateUserProfileResult =
+  | { status: "not_found" }
+  | { status: "forbidden_not_admin" }
+  | { status: "forbidden_identity" }
+  | { status: "forbidden_role_change" }
+  | { status: "unknown_role" }
+  | { status: "last_admin" }
+  | { status: "updated"; user: UserModel; oldRoleId: number | undefined };
+
+/**
+ * Admin/self profile update: org-scoped lookup (a user in another
+ * organization answers like a missing one), the authorization rules (only
+ * Admins edit other users, only the user changes their own name/email, only
+ * Admins change roles), assignable-role validation, the last-Admin guard,
+ * then the profile and membership-role update in one transaction, and the
+ * Slack notice after the commit. The transaction is rolled back on every
+ * refusal and on any thrown error (ForeignKeyConstraintError from a role
+ * deleted mid-flight propagates to the caller).
+ */
+export async function updateUserProfile(params: {
+  id: number;
+  name?: string;
+  surname?: string;
+  email?: string;
+  roleId?: number;
+  lastLogin?: Date;
+  actor: { userId: number; role?: string; organizationId: number };
+}): Promise<UpdateUserProfileResult> {
+  const { id, name, surname, email, roleId, lastLogin, actor } = params;
+  const transaction = await sequelize.transaction();
+
+  try {
+    // A user in another organization answers like a missing one, so the
+    // endpoint does not reveal which user ids exist.
+    const user = await getUserByIdQuery(id, transaction, actor.organizationId);
+    const isSelf = actor.userId === id;
+    if (!user) {
+      await transaction.rollback();
+      return { status: "not_found" };
+    }
+
+    // Authorization: only Admins may edit other users.
+    // Non-privileged users may only edit their own profile and may never
+    // change a role (prevents privilege escalation via roleId in the body).
+    const isPrivileged = actor.role === "Admin";
+
+    if (!isPrivileged && !isSelf) {
+      await transaction.rollback();
+      return { status: "forbidden_not_admin" };
+    }
+
+    // Name and email belong to the person, who may be a member of other
+    // organizations too: only they change them. An Admin changes the role.
+    const changesIdentity =
+      (name !== undefined && name !== user.name) ||
+      (surname !== undefined && surname !== user.surname) ||
+      (email !== undefined && email !== user.email);
+    if (!isSelf && changesIdentity) {
+      await transaction.rollback();
+      return { status: "forbidden_identity" };
+    }
+
+    if (!isPrivileged && roleId !== undefined && roleId !== user.role_id) {
+      await transaction.rollback();
+      return { status: "forbidden_role_change" };
+    }
+
+    // The requested role must exist and be assignable in the caller's
+    // organization: a built-in role (organization_id NULL) or one of this
+    // organization's own custom roles. Another organization's custom role
+    // and SuperAdmin (granted only through the super_admins mapping) are
+    // refused. All three cases get the same response so the endpoint does
+    // not reveal which role ids exist in other organizations.
+    if (roleId !== undefined && roleId !== user.role_id) {
+      // Read from the database, not the role cache, so a role created or
+      // deleted a moment ago is judged correctly. A built-in role has an
+      // organization_id of exactly null; a row without the field is refused.
+      const targetRole =
+        Number.isInteger(roleId) && roleId > 0 ? await getRoleByIdQuery(roleId) : null;
+      const isAssignable =
+        !!targetRole &&
+        targetRole.name !== "SuperAdmin" &&
+        (targetRole.organization_id === null ||
+          targetRole.organization_id === actor.organizationId);
+      if (!isAssignable) {
+        await transaction.rollback();
+        return { status: "unknown_role" };
+      }
+
+      if (await isLastAdminQuery(actor.organizationId, id, transaction)) {
+        await transaction.rollback();
+        return { status: "last_admin" };
+      }
+    }
+
+    // Capture the old role before updating (if roleId is being changed)
+    const oldRoleId = user.role_id;
+
+    await user.updateCurrentUser({ name, surname, email });
+    await user.validateUserData();
+
+    const updatedUser = (await updateUserByIdQuery(
+      id,
+      {
+        name: user.name,
+        surname: user.surname,
+        last_login: lastLogin ?? user.last_login,
+      },
+      transaction,
+    )) as UserModel;
+    if (roleId !== undefined && roleId !== oldRoleId) {
+      await updateOrganizationMemberRoleQuery(actor.organizationId, id, roleId, transaction);
+    }
+    updatedUser.role_id = roleId ?? oldRoleId;
+
+    await transaction.commit();
+
+    const actorUser = await getUserByIdQuery(actor.userId);
+    const role = await getRoleByIdQuery(updatedUser.role_id!);
+
+    await sendSlackNotification(
+      {
+        organizationId: actor.organizationId,
+        userId: actorUser.id!,
+        routingType: SlackNotificationRoutingType.MEMBERSHIP_AND_ROLES,
+      },
+      {
+        title: `Membership update`,
+        message: `${updatedUser.name} ${updatedUser.surname} is now *Project ${role?.name}* (added by ${actorUser.name} ${actorUser.surname}).`,
+      },
+    );
+
+    return { status: "updated", user: updatedUser, oldRoleId };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
+export type UpdateMemberRoleResult =
+  | { status: "super_admin_refused" }
+  | { status: "target_not_found" }
+  | { status: "actor_not_found" }
+  | { status: "updated"; user: UserModel; oldRoleId: number | undefined };
+
+/**
+ * Admin role assignment (the legacy updateUserRole flow): refuses SuperAdmin,
+ * loads the org-scoped target and the acting admin (a pure SuperAdmin has no
+ * membership, so is never found), then applies the role on the model and the
+ * membership in one transaction.
+ */
+export async function updateMemberRole(params: {
+  id: string;
+  newRoleId: number;
+  currentUserId: number;
+  organizationId: number;
+}): Promise<UpdateMemberRoleResult> {
+  const { id, newRoleId, currentUserId, organizationId } = params;
+  const transaction = await sequelize.transaction();
+
+  try {
+    // Prevent role escalation to SuperAdmin
+    if (newRoleId === 5) {
+      await transaction.rollback();
+      return { status: "super_admin_refused" };
+    }
+
+    // A pure SuperAdmin has no membership, so is never found here.
+    const targetUser = await getUserByIdQuery(parseInt(id), transaction, organizationId);
+    if (!targetUser) {
+      await transaction.rollback();
+      return { status: "target_not_found" };
+    }
+
+    const currentUser = await getUserByIdQuery(currentUserId, transaction, organizationId);
+    if (!currentUser) {
+      await transaction.rollback();
+      return { status: "actor_not_found" };
+    }
+
+    // Capture the old role before updating
+    const oldRoleId = targetUser.role_id;
+
+    await targetUser.updateRole(newRoleId, currentUser);
+
+    await updateOrganizationMemberRoleQuery(
+      organizationId,
+      targetUser.id!,
+      targetUser.role_id!,
+      transaction,
+    );
+
+    await transaction.commit();
+    return { status: "updated", user: targetUser, oldRoleId };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
+/**
+ * Emails every project of a user promoted from Editor to Admin, per project
+ * and fire-and-forget: failures are logged, never thrown, so they cannot
+ * fail the update that triggered them.
+ */
+export async function notifyEditorToAdminRoleChange(params: {
+  targetUserId: number;
+  organizationId: number;
+  actorId: number;
+  logUserId: number;
+  functionName: string;
+}): Promise<void> {
+  const { targetUserId, organizationId, actorId, logUserId, functionName } = params;
+  // Get all projects where the user is a member
+  try {
+    const userProjects = await getUserProjects(targetUserId, organizationId);
+
+    // Send notification for each project (fire-and-forget)
+    for (const project of userProjects) {
+      sendMemberRoleChangedEditorToAdminNotification({
+        projectId: project.id!,
+        projectName: project.project_title,
+        actorId,
+        userId: targetUserId,
+        organizationId,
+      }).catch(async (emailError) => {
+        await logFailure({
+          eventType: "Update",
+          description: `Failed to send role changed notification for project ${project.id} to user ${targetUserId}`,
+          functionName,
+          fileName,
+          error: emailError as Error,
+          userId: logUserId,
+          organizationId,
+        });
+      });
+    }
+  } catch (projectError) {
+    // Log error but don't fail the user update
+    await logFailure({
+      eventType: "Update",
+      description: `Failed to fetch user projects for role change notification: user ${targetUserId}`,
+      functionName,
+      fileName,
+      error: projectError as Error,
+      userId: logUserId,
+      organizationId,
+    });
+  }
+}
+
+export type RemoveUserFromOrganizationResult =
+  | { status: "not_found" }
+  | { status: "demo_user" }
+  | { status: "last_admin" }
+  | {
+      status: "removed";
+      removed: boolean;
+      accountDeleted: boolean;
+      userEmail: string;
+    };
+
+/**
+ * Removes a user from the caller's organization (the account goes too when
+ * this was their last membership): org-scoped lookup (a user in another
+ * organization answers like a missing one, which also covers a pure
+ * SuperAdmin), demo-user guard, last-Admin guard, then the removal in one
+ * transaction.
+ */
+export async function removeUserFromOrganization(params: {
+  id: number;
+  organizationId: number;
+}): Promise<RemoveUserFromOrganizationResult> {
+  const { id, organizationId } = params;
+  const transaction = await sequelize.transaction();
+
+  try {
+    // A user in another organization answers like a missing one, so the
+    // endpoint does not reveal which user ids exist. This also covers a pure
+    // SuperAdmin (no membership), never removable from here.
+    const user = await getUserByIdQuery(id, transaction, organizationId);
+    if (!user) {
+      await transaction.rollback();
+      return { status: "not_found" };
+    }
+
+    if (user.isDemoUser()) {
+      await transaction.rollback();
+      return { status: "demo_user" };
+    }
+
+    if (await isLastAdminQuery(organizationId, id, transaction)) {
+      await transaction.rollback();
+      return { status: "last_admin" };
+    }
+
+    // Removes the user from this organization only; the account goes too
+    // when this was their last membership.
+    const { removed, accountDeleted } = await removeUserFromOrganizationQuery(
+      id,
+      organizationId,
+      transaction,
+    );
+    await transaction.commit();
+
+    return { status: "removed", removed, accountDeleted, userEmail: user.email };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
 }
