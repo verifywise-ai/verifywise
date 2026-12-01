@@ -96,6 +96,7 @@ describe("/api/v1/oauth", () => {
       expect(admin.body.data).toEqual({
         clientName: "Claude Code",
         redirectHost: "localhost:4567",
+        redirectsToWebsite: false,
         organizationName: "Acme",
         canAllow: true,
       });
