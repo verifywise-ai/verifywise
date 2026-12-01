@@ -31,6 +31,11 @@ jest.mock("../../../utils/logger/fileLogger", () => ({
   default: { debug: jest.fn(), error: jest.fn(), info: jest.fn(), warn: jest.fn() },
 }));
 
+// The uploaded Settings logo; branding is covered in dataCollector.branding.spec.
+jest.mock("../../../utils/aiTrustCentre.utils", () => ({
+  getCompanyLogoQuery: jest.fn().mockResolvedValue(null),
+}));
+
 import * as frameworkRequirements from "../collectors/frameworkRequirements";
 import logger from "../../../utils/logger/fileLogger";
 import { createScopedDataCollector } from "../dataCollector";

@@ -55,7 +55,7 @@ export const riskAssessmentContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To create a new risk, head to the risk management section and fill in these details:',
+      text: 'To create a new risk, open **AI risks** in the sidebar, select **Add new risk** and fill in these details:',
     },
     {
       type: 'ordered-list',
@@ -64,7 +64,9 @@ export const riskAssessmentContent: ArticleContent = {
         { bold: 'Action owner', text: 'The person responsible for managing this risk' },
         { bold: 'Risk description', text: 'Detailed explanation of the risk and its potential consequences' },
         { bold: 'AI lifecycle phase', text: 'When in the AI lifecycle this risk applies' },
-        { bold: 'Risk category', text: 'Classification of the risk type' },
+        { bold: 'Risk categories', text: 'One or more classifications of the risk type' },
+        { bold: 'Potential impact', text: 'What happens if the risk materializes' },
+        { bold: 'Likelihood and severity', text: 'The two ratings that set the risk level (see below)' },
       ],
     },
     {
@@ -88,33 +90,38 @@ export const riskAssessmentContent: ArticleContent = {
       items: [
         {
           icon: 'FileText',
-          title: 'Problem definition and planning',
+          title: 'Problem definition & planning',
           description: 'Initial project scoping, requirements gathering, and feasibility assessment.',
         },
         {
           icon: 'Database',
-          title: 'Data collection and processing',
+          title: 'Data collection & processing',
           description: 'Data sourcing, cleaning, labeling, and preparation activities.',
         },
         {
           icon: 'Brain',
-          title: 'Model development and training',
+          title: 'Model development & training',
           description: 'Algorithm selection, model architecture, and training processes.',
         },
         {
           icon: 'CheckCircle',
-          title: 'Model validation and testing',
+          title: 'Model validation & testing',
           description: 'Performance evaluation, bias testing, and quality assurance.',
         },
         {
           icon: 'Rocket',
-          title: 'Deployment and integration',
+          title: 'Deployment & integration',
           description: 'Production rollout and system integration activities.',
         },
         {
           icon: 'Activity',
-          title: 'Monitoring and maintenance',
+          title: 'Monitoring & maintenance',
           description: 'Ongoing performance monitoring and model updates.',
+        },
+        {
+          icon: 'Archive',
+          title: 'Decommissioning & retirement',
+          description: 'Retiring the model or system and handling its data and dependencies.',
         },
       ],
     },
@@ -237,7 +244,7 @@ export const riskAssessmentContent: ArticleContent = {
       items: [
         { bold: 'Use cases', text: 'Link risks to specific AI use cases in your portfolio' },
         { bold: 'Frameworks', text: 'Associate risks with compliance frameworks like EU AI Act or ISO 42001' },
-        { bold: 'Assessments', text: 'Map risks to specific assessment questions and controls' },
+        { bold: 'Controls', text: 'Link a risk to a control from the control\'s side panel in its framework' },
       ],
     },
     {
@@ -333,12 +340,14 @@ export const riskAssessmentContent: ArticleContent = {
     {
       type: 'checklist',
       items: [
-        'Impact description for detailed consequence analysis',
-        'Assessment mapping to link to specific assessment items',
-        'Controls mapping to associate with governance controls',
+        'Potential impact for detailed consequence analysis',
         'Review notes for ongoing observations',
-        'Date of assessment for tracking when the risk was evaluated',
+        'Assessment date for tracking when the risk was evaluated',
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'To link a risk to a control, open the control in its framework and pick the risk there.',
     },
     {
       type: 'article-links',

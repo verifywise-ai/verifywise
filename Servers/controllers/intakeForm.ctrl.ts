@@ -115,6 +115,7 @@ import {
 } from "../services/intakeFormLogic";
 import { generateSuggestedQuestions, generateFieldGuidance } from "../services/intakeLLM.service";
 import { getCompanyLogoQuery } from "../utils/aiTrustCentre.utils";
+import { imageToLogoDataUri } from "../utils/pdf/logoDataUri";
 
 import { translateError } from "../utils/i18n.utils";
 import { highRiskRolesFromEntityData, sameHighRiskRoles } from "../utils/highRiskRoles.utils";
@@ -3352,13 +3353,7 @@ export async function getPublicFormByPublicId(req: Request, res: Response) {
     let organizationLogo: string | null = null;
     try {
       const logoRow = await getCompanyLogoQuery(tenantInfo.orgId);
-      if (logoRow && (logoRow as any).content) {
-        const buf = Buffer.isBuffer((logoRow as any).content)
-          ? (logoRow as any).content
-          : Buffer.from((logoRow as any).content);
-        const mimeType = (logoRow as any).type || "image/png";
-        organizationLogo = `data:${mimeType};base64,${buf.toString("base64")}`;
-      }
+      organizationLogo = imageToLogoDataUri(logoRow?.content) ?? null;
     } catch {
       // Logo is optional — swallow errors silently
     }
@@ -3704,13 +3699,7 @@ export async function getPublicForm(req: Request, res: Response) {
     let organizationLogo: string | null = null;
     try {
       const logoRow = await getCompanyLogoQuery(tenantInfo.id);
-      if (logoRow && (logoRow as any).content) {
-        const buf = Buffer.isBuffer((logoRow as any).content)
-          ? (logoRow as any).content
-          : Buffer.from((logoRow as any).content);
-        const mimeType = (logoRow as any).type || "image/png";
-        organizationLogo = `data:${mimeType};base64,${buf.toString("base64")}`;
-      }
+      organizationLogo = imageToLogoDataUri(logoRow?.content) ?? null;
     } catch {
       // Logo is optional — swallow errors silently
     }

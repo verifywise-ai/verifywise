@@ -10,7 +10,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Logs page records every request through the AI Gateway, whether it came from the Playground or a virtual key. Each row shows the endpoint, model, cost, tokens, status and who sent it. Click any row to see latency and the full prompt and response.',
+      text: 'The Logs page has two tabs. **Request logs** records every request that passed the guardrails, whether it came from the Playground or a virtual key. **Guardrail logs** lists each guardrail detection, blocked or masked. On Request logs, each row shows the endpoint, model, cost, tokens, status and who sent it. Click any row to see latency and the full prompt and response.',
     },
     {
       type: 'heading',
@@ -40,7 +40,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Toggle between All, Success (HTTP 200), and Error (anything else). Useful when you\'re hunting down failed requests and don\'t want to scroll past hundreds of green 200s.',
+      text: 'Choose All, Success (status below 400) or Error (status 400 and above) from the status dropdown. Useful when you\'re hunting down failed requests and don\'t want to scroll past hundreds of green 200s.',
     },
     {
       type: 'heading',
@@ -50,7 +50,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Toggle between All, Playground (requests from logged-in users), and Virtual key (programmatic requests from developer API keys). Handy for separating test traffic from production.',
+      text: 'Choose All, Playground (requests from logged-in users) or Virtual key (programmatic requests from developer API keys) from the source dropdown. Handy for separating test traffic from production.',
     },
     {
       type: 'heading',
@@ -60,7 +60,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Logs are grouped under day headers: "Today", "Yesterday", or a short date like "Mar 14". You can tell at a glance which day a cluster of requests belongs to without reading individual timestamps.',
+      text: 'Logs are grouped under day headers: "Today", "Yesterday", or the date in your date format. You can tell at a glance which day a cluster of requests belongs to without reading individual timestamps.',
     },
     {
       type: 'heading',
@@ -121,7 +121,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Shown in red when the request failed. Contains the error message from the provider or from a guardrail block.',
+      text: 'Shown in red when a Playground request failed. Contains the error message from the provider. Requests blocked by a guardrail aren\'t in Request logs; find them on the **Guardrail logs** tab.',
     },
     {
       type: 'heading',
@@ -131,7 +131,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Custom tags the caller attached to the request (e.g., `{"department": "engineering"}`). These are stored as JSON and show up in search results too.',
+      text: 'Custom tags the caller attached to the request (e.g., `{"department": "engineering"}`), stored as JSON. Search doesn\'t look inside metadata. Requests sent with a virtual key carry only the key\'s ID here, because the virtual-key API doesn\'t accept custom metadata.',
     },
     {
       type: 'paragraph',
@@ -151,7 +151,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Hit the "Auto" button next to Refresh to poll for new logs every 10 seconds. It turns green while active. Click it again to stop. Auto-refresh keeps running as you page through results.',
+      text: 'Turn on the **Live updates** toggle next to Refresh to poll for new logs every 10 seconds. Turn it off to stop. Live updates keep running as you page through results.',
     },
     {
       type: 'heading',
@@ -167,7 +167,7 @@ export const logsContent: ArticleContent = {
       type: 'callout',
       variant: 'tip',
       title: 'Compliance audit trail',
-      text: 'Every gateway request is logged with timestamp, model, cost, tokens and status. That\'s your evidence for EU AI Act Article 12 (record-keeping) and ISO 42001 Clause 9 (performance evaluation). The source filter is especially useful here: you can pull just the programmatic traffic and ignore test requests from the Playground.',
+      text: 'Every gateway request is logged with timestamp, model, cost, tokens and status. This can support your own record-keeping and performance evaluation work, such as for EU AI Act Article 12 and ISO 42001 Clause 9. The source filter is especially useful here: you can pull just the programmatic traffic and ignore test requests from the Playground.',
     },
     {
       type: 'article-links',
@@ -183,7 +183,7 @@ export const logsContent: ArticleContent = {
           collectionId: 'ai-gateway',
           articleId: 'guardrails',
           title: 'Guardrails',
-          description: 'Configure rules whose blocks and masks appear in log error details.',
+          description: 'Configure rules whose blocks and masks appear on the Guardrail logs tab.',
         },
         {
           collectionId: 'ai-gateway',

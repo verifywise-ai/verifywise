@@ -629,6 +629,11 @@ export const de: Record<string, string> = {
   "API key (optional)": "API-Schlüssel (optional)",
   "Add comment (optional)": "Kommentar hinzufügen (optional)",
   "Added": "Hinzugefügt",
+  "Required while a use case has EU AI Act":
+    "Erforderlich, solange ein Anwendungsfall die EU-KI-Verordnung nutzt",
+  "AI Frameworks": "KI-Rahmenwerke",
+  "Add or remove AI frameworks or regulations to your platform. Those selected will be integrated into your use case.":
+    "KI-Rahmenwerke oder Regulierungen zu Ihrer Plattform hinzufügen oder entfernen. Ausgewählte werden in Ihren Anwendungsfall integriert.",
   "Analytics & Trends": "Analytik und Trends",
   "Apply": "Anwenden",
   "Approval Workflow (Optional)": "Genehmigungs-Workflow (optional)",
@@ -1058,6 +1063,8 @@ export const de: Record<string, string> = {
   "Search use cases...": "Anwendungsfälle suchen...",
   "Search...": "Suchen...",
   "Search this list": "Diese Liste durchsuchen",
+  "Search frameworks": "Rahmenwerke durchsuchen",
+  "No frameworks match your search.": "Keine Rahmenwerke entsprechen Ihrer Suche.",
   "Step {current} of {total}": "Schritt {current} von {total}",
   "Searching...": "Suche läuft...",
   "Selected": "Ausgewählt",
@@ -1352,7 +1359,7 @@ export const de: Record<string, string> = {
   "Select prediction column": "Vorhersagespalte auswählen",
   "Select projects": "Projekte auswählen",
   "Select provider": "Anbieter auswählen",
-  "Select regulations and standards": "Regulierungen und Standards auswählen",
+  "Search or select regulations": "Regulierungen suchen oder auswählen",
   "Select regulatory exposure": "Regulatorische Exposition auswählen",
   "Select reporter": "Meldenden auswählen",
   "Select review status": "Prüfstatus auswählen",
@@ -2119,8 +2126,8 @@ export const de: Record<string, string> = {
   "Management": "Verwaltung",
   "Marked as done but linked risk detected":
     "Als erledigt markiert, aber verknüpftes Risiko erkannt",
-  "Masking replaces matched content with placeholders before the tool receives the input. The tool may produce less relevant results.":
-    "Maskierung ersetzt erkannte Inhalte durch Platzhalter, bevor das Tool die Eingabe erhält. Das Tool kann weniger relevante Ergebnisse liefern.",
+  "On MCP proxy calls, masking replaces matched content with placeholders before the tool receives the input. The tool may produce less relevant results. On native tool calls such as Bash, a match blocks the call.":
+    "Bei Aufrufen über den MCP-Proxy ersetzt die Maskierung erkannte Inhalte durch Platzhalter, bevor das Tool die Eingabe erhält. Das Tool kann weniger relevante Ergebnisse liefern. Bei nativen Tool-Aufrufen wie Bash blockiert ein Treffer den Aufruf.",
   'Masking replaces personal data with placeholders before sending to the model. The response may be less relevant. Consider using "Block" for input scanning.':
     'Maskierung ersetzt personenbezogene Daten durch Platzhalter, bevor sie an das Modell gesendet werden. Die Antwort kann weniger relevant sein. Erwägen Sie "Blockieren" für Eingabe-Scanning.',
   "Maximum number of tokens to generate in the response. Higher values allow longer outputs but increase cost and latency.":
@@ -2973,6 +2980,8 @@ export const de: Record<string, string> = {
   "Framework (Organizational)": "Rahmenwerk (Organisatorisch)",
   "Framework added successfully": "Rahmenwerk erfolgreich hinzugefügt",
   "Framework removed successfully": "Rahmenwerk erfolgreich entfernt",
+  "Add or remove the AI frameworks and regulations your organization follows.":
+    "Fügen Sie die KI-Rahmenwerke und Vorschriften hinzu, die Ihre Organisation befolgt, oder entfernen Sie sie.",
   "Frameworks/regulations": "Rahmenwerke/Vorschriften",
   "Fraud risk": "Betrugsrisiko",
   "Friday": "Freitag",
@@ -5335,6 +5344,11 @@ export const fr: Record<string, string> = {
   "API key (optional)": "Clé API (optionnelle)",
   "Add comment (optional)": "Ajouter un commentaire (optionnel)",
   "Added": "Ajouté",
+  "Required while a use case has EU AI Act":
+    "Requis tant qu'un cas d'usage utilise le Règlement IA de l'UE",
+  "AI Frameworks": "Référentiels IA",
+  "Add or remove AI frameworks or regulations to your platform. Those selected will be integrated into your use case.":
+    "Ajoutez ou retirez des référentiels ou réglementations IA sur votre plateforme. Ceux sélectionnés seront intégrés à votre cas d'usage.",
   "Analytics & Trends": "Analyses et tendances",
   "Apply": "Appliquer",
   "Approval Workflow (Optional)": "Flux d'approbation (optionnel)",
@@ -5766,6 +5780,8 @@ export const fr: Record<string, string> = {
   "Search use cases...": "Rechercher des cas d'usage...",
   "Search...": "Rechercher...",
   "Search this list": "Rechercher dans cette liste",
+  "Search frameworks": "Rechercher des référentiels",
+  "No frameworks match your search.": "Aucun référentiel ne correspond à votre recherche.",
   "Step {current} of {total}": "Étape {current} sur {total}",
   "Searching...": "Recherche...",
   "Selected": "Sélectionné",
@@ -6060,7 +6076,7 @@ export const fr: Record<string, string> = {
   "Select prediction column": "Sélectionner la colonne de prédiction",
   "Select projects": "Sélectionner des projets",
   "Select provider": "Sélectionner un fournisseur",
-  "Select regulations and standards": "Sélectionner les réglementations et normes",
+  "Search or select regulations": "Rechercher ou sélectionner des réglementations",
   "Select regulatory exposure": "Sélectionner l'exposition réglementaire",
   "Select reporter": "Sélectionner le rapporteur",
   "Select review status": "Sélectionner le statut de relecture",
@@ -6830,8 +6846,8 @@ export const fr: Record<string, string> = {
   "Manage Evidence Files": "Gérer les fichiers de preuve",
   "Management": "Gestion",
   "Marked as done but linked risk detected": "Marqué comme terminé mais risque lié détecté",
-  "Masking replaces matched content with placeholders before the tool receives the input. The tool may produce less relevant results.":
-    "Le masquage remplace le contenu correspondant par des espaces réservés avant que l'outil ne reçoive l'entrée. L'outil peut produire des résultats moins pertinents.",
+  "On MCP proxy calls, masking replaces matched content with placeholders before the tool receives the input. The tool may produce less relevant results. On native tool calls such as Bash, a match blocks the call.":
+    "Pour les appels via le proxy MCP, le masquage remplace le contenu correspondant par des espaces réservés avant que l'outil ne reçoive l'entrée. L'outil peut produire des résultats moins pertinents. Pour les appels d'outils natifs comme Bash, une correspondance bloque l'appel.",
   'Masking replaces personal data with placeholders before sending to the model. The response may be less relevant. Consider using "Block" for input scanning.':
     "Le masquage remplace les données personnelles par des espaces réservés avant l'envoi au modèle. La réponse peut être moins pertinente. Envisagez d'utiliser \"Bloquer\" pour l'analyse d'entrée.",
   "Maximum number of tokens to generate in the response. Higher values allow longer outputs but increase cost and latency.":
@@ -7683,6 +7699,8 @@ export const fr: Record<string, string> = {
   "Framework (Organizational)": "Référentiel (organisationnel)",
   "Framework added successfully": "Référentiel ajouté avec succès",
   "Framework removed successfully": "Référentiel supprimé avec succès",
+  "Add or remove the AI frameworks and regulations your organization follows.":
+    "Ajoutez ou supprimez les référentiels IA et réglementations que suit votre organisation.",
   "Frameworks/regulations": "Référentiels/réglementations",
   "Fraud risk": "Risque de fraude",
   "Friday": "Vendredi",
@@ -10045,6 +10063,10 @@ export const es: Record<string, string> = {
   "API key (optional)": "Clave de API (opcional)",
   "Add comment (optional)": "Añadir comentario (opcional)",
   "Added": "Añadido",
+  "Required while a use case has EU AI Act": "Necesario mientras un caso de uso tenga el EU AI Act",
+  "AI Frameworks": "Marcos de IA",
+  "Add or remove AI frameworks or regulations to your platform. Those selected will be integrated into your use case.":
+    "Añada o elimine marcos o normativas de IA de su plataforma. Los seleccionados se integrarán en su caso de uso.",
   "Analytics & Trends": "Analíticas y tendencias",
   "Apply": "Aplicar",
   "Approval Workflow (Optional)": "Flujo de trabajo de aprobación (opcional)",
@@ -10473,6 +10495,8 @@ export const es: Record<string, string> = {
   "Search use cases...": "Buscar casos de uso...",
   "Search...": "Buscar...",
   "Search this list": "Buscar en esta lista",
+  "Search frameworks": "Buscar marcos",
+  "No frameworks match your search.": "Ningún marco coincide con su búsqueda.",
   "Step {current} of {total}": "Paso {current} de {total}",
   "Searching...": "Buscando...",
   "Selected": "Seleccionado",
@@ -10766,7 +10790,7 @@ export const es: Record<string, string> = {
   "Select prediction column": "Selecciona la columna de predicción",
   "Select projects": "Selecciona proyectos",
   "Select provider": "Selecciona un proveedor",
-  "Select regulations and standards": "Selecciona regulaciones y estándares",
+  "Search or select regulations": "Busca o selecciona regulaciones",
   "Select regulatory exposure": "Selecciona la exposición regulatoria",
   "Select reporter": "Selecciona un informante",
   "Select review status": "Selecciona el estado de revisión",
@@ -11533,8 +11557,8 @@ export const es: Record<string, string> = {
   "Management": "Gestión",
   "Marked as done but linked risk detected":
     "Marcado como completado, pero se detectó un riesgo vinculado",
-  "Masking replaces matched content with placeholders before the tool receives the input. The tool may produce less relevant results.":
-    "El enmascaramiento sustituye el contenido coincidente por marcadores de posición antes de que la herramienta reciba la entrada. La herramienta puede producir resultados menos relevantes.",
+  "On MCP proxy calls, masking replaces matched content with placeholders before the tool receives the input. The tool may produce less relevant results. On native tool calls such as Bash, a match blocks the call.":
+    "En las llamadas a través del proxy MCP, el enmascaramiento sustituye el contenido coincidente por marcadores de posición antes de que la herramienta reciba la entrada. La herramienta puede producir resultados menos relevantes. En las llamadas a herramientas nativas como Bash, una coincidencia bloquea la llamada.",
   'Masking replaces personal data with placeholders before sending to the model. The response may be less relevant. Consider using "Block" for input scanning.':
     "El enmascaramiento sustituye los datos personales por marcadores de posición antes de enviarlos al modelo. La respuesta puede ser menos relevante. Considere utilizar «Bloquear» para el análisis de entrada.",
   "Maximum number of tokens to generate in the response. Higher values allow longer outputs but increase cost and latency.":
@@ -12384,6 +12408,8 @@ export const es: Record<string, string> = {
   "Framework (Organizational)": "Marco (organizativo)",
   "Framework added successfully": "Marco añadido correctamente",
   "Framework removed successfully": "Marco eliminado correctamente",
+  "Add or remove the AI frameworks and regulations your organization follows.":
+    "Añada o elimine los marcos de IA y las regulaciones que sigue su organización.",
   "Frameworks/regulations": "Marcos/normativas",
   "Fraud risk": "Riesgo de fraude",
   "Friday": "Viernes",

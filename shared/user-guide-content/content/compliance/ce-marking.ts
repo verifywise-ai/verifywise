@@ -10,23 +10,23 @@ export const ceMarkingContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'CE Marking is the EU\'s conformity certification for high-risk AI systems. Before you can market or deploy a high-risk AI system in the EU, you need to classify it, complete a conformity assessment, sign a declaration of conformity and register it in the EU database.',
+      text: 'CE marking is the EU\'s conformity certification for high-risk AI systems. Before you can market or deploy a high-risk AI system in the EU, you need to classify it, complete a conformity assessment, sign a declaration of conformity and register it in the EU database.',
     },
     {
       type: 'paragraph',
-      text: 'The CE Marking tab in VerifyWise walks you through this process step by step. It tracks progress and links the policies, evidence and incidents that support your compliance claim.',
+      text: 'The CE marking tab in VerifyWise walks you through this process step by step. It tracks progress and links the policies, evidence and incidents that support your compliance claim.',
     },
     {
       type: 'heading',
       id: 'accessing',
       level: 2,
-      text: 'Accessing CE Marking',
+      text: 'Accessing CE marking',
     },
     {
       type: 'ordered-list',
       items: [
-        { text: 'Open a use case from your dashboard.' },
-        { text: 'Click the **CE Marking** tab.' },
+        { text: 'Open a use case that has the EU AI Act. Without it, the CE marking tab is hidden unless it already holds saved work.' },
+        { text: 'Click the **CE marking** tab.' },
         { text: 'The first time you open this tab, a default record is created with all 7 conformity steps set to "Not started."' },
       ],
     },
@@ -65,10 +65,10 @@ export const ceMarkingContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: '**Confirm high-risk classification**: verify that the system falls under Annex III and requires conformity assessment.' },
+        { text: '**Confirm high risk classification**: verify that the system falls under Annex III and requires conformity assessment.' },
         { text: '**Complete EU AI Act checklist**: work through the applicable controls and requirements.' },
-        { text: '**Compile technical documentation**: assemble the required technical documentation file.' },
-        { text: '**Internal review and sign-off**: internal stakeholders review and approve the documentation.' },
+        { text: '**Compile technical documentation file**: assemble the required technical documentation file.' },
+        { text: '**Internal review and sign off**: internal stakeholders review and approve the documentation.' },
         { text: '**Notified body review**: if required, submit documentation to a notified body for independent review.' },
         { text: '**Sign declaration of conformity**: the authorized signatory signs the formal declaration.' },
         { text: '**Register in EU database**: submit the system\'s details to the EU database.' },
@@ -132,7 +132,7 @@ export const ceMarkingContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'At the bottom of the CE Marking page, you can link supporting resources from other parts of VerifyWise:',
+      text: 'At the bottom of the CE marking page, you can link supporting resources from other parts of VerifyWise:',
     },
     {
       type: 'bullet-list',
@@ -159,11 +159,8 @@ export const ceMarkingContent: ArticleContent = {
         { key: 'roles', label: 'Required role', width: '50%' },
       ],
       rows: [
-        { action: 'View CE Marking', roles: 'Any authenticated user' },
-        { action: 'Update classification and scope', roles: 'Admin or Editor' },
-        { action: 'Update conformity steps', roles: 'Admin or Editor' },
-        { action: 'Update declaration and registration', roles: 'Admin or Editor' },
-        { action: 'Link policies, evidence, incidents', roles: 'Admin or Editor' },
+        { action: 'View CE marking', roles: 'Admins, and the owner and members of the use case. Assignees of a task linked to the use case and approvers of its approval workflow can view it too.' },
+        { action: 'Change anything on the CE marking tab (classification, steps, declaration, registration, links)', roles: 'Admins, and Editors who own the use case or are members of it. A custom role needs the use case edit permission and the same access to the use case.' },
       ],
     },
     {
@@ -174,19 +171,19 @@ export const ceMarkingContent: ArticleContent = {
           collectionId: 'compliance',
           articleId: 'eu-ai-act',
           title: 'EU AI Act compliance',
-          description: 'Understand the regulation that CE Marking implements.',
+          description: 'Understand the regulation that CE marking implements.',
         },
         {
           collectionId: 'compliance',
           articleId: 'fria',
           title: 'Fundamental Rights Impact Assessment',
-          description: 'Another Article 27 requirement that complements CE Marking.',
+          description: 'Another Article 27 requirement that complements CE marking.',
         },
         {
           collectionId: 'ai-governance',
           articleId: 'evidence-collection',
           title: 'Evidence collection',
-          description: 'Manage the evidence files you link to your CE Marking.',
+          description: 'Manage the evidence files you link to your CE marking.',
         },
       ],
     },

@@ -7,6 +7,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import authReducer from "../../redux/auth/authSlice";
 import { queryClient } from "../../config/queryClient";
 import { clearSession, discardToken, startSession } from "../clearSession";
+import { RAW_KEYS } from "../../../infrastructure/storage";
 
 function createStore() {
   return configureStore({
@@ -147,5 +148,56 @@ describe("discardToken", () => {
     expect(auth.message).toBeNull();
     expect(queryClient.getQueryData(["projects"])).toBeUndefined();
     expect(mockClearInflightGets).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("localStorage session data", () => {
+  const stamped = (entries: unknown) => JSON.stringify({ userId: 1, organizationId: 1, entries });
+
+  const seed = () => {
+    localStorage.setItem("verifywise_dashboard_metrics_cache", stamped({ riskMetrics: {} }));
+    localStorage.setItem("verifywise_evals_last_project_id", "p1");
+    localStorage.setItem(RAW_KEYS.evalsCurrentOrg, "org-a");
+    localStorage.setItem(RAW_KEYS.advisorLlmKey, "4");
+    localStorage.setItem(RAW_KEYS.initialOrgName, "Previous org");
+    // Stamped with their session: kept, and only ever returned to user 1 in org 1.
+    localStorage.setItem("verifywise_evals_recent_projects", stamped([{ id: "p1", name: "X" }]));
+    localStorage.setItem(RAW_KEYS.recentSearches, stamped([{ query: "fraud" }]));
+    // Preferences that should outlive the session.
+    localStorage.setItem("vw_dark_mode", "true");
+    localStorage.setItem("verifywise_columns_risks", JSON.stringify(["name"]));
+  };
+
+  const expectSessionDataCleared = () => {
+    expect(localStorage.getItem("verifywise_dashboard_metrics_cache")).toBeNull();
+    expect(localStorage.getItem("verifywise_evals_last_project_id")).toBeNull();
+    expect(localStorage.getItem(RAW_KEYS.evalsCurrentOrg)).toBeNull();
+    expect(localStorage.getItem(RAW_KEYS.advisorLlmKey)).toBeNull();
+    expect(localStorage.getItem(RAW_KEYS.initialOrgName)).toBeNull();
+    expect(localStorage.getItem("verifywise_evals_recent_projects")).not.toBeNull();
+    expect(localStorage.getItem(RAW_KEYS.recentSearches)).not.toBeNull();
+    expect(localStorage.getItem("vw_dark_mode")).toBe("true");
+    expect(localStorage.getItem("verifywise_columns_risks")).toBe(JSON.stringify(["name"]));
+  };
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => queryClient.clear());
+
+  it("is cleared on logout and forced logout (clearSession), keeping preferences", () => {
+    seed();
+    clearSession(createStore().dispatch);
+    expectSessionDataCleared();
+  });
+
+  it("is cleared when a session starts (sign-in, organization choice, another tab's switch)", () => {
+    seed();
+    startSession(createStore().dispatch, "new-token");
+    expectSessionDataCleared();
+  });
+
+  it("is cleared when a registration page discards the token", () => {
+    seed();
+    discardToken(createStore().dispatch);
+    expectSessionDataCleared();
   });
 });

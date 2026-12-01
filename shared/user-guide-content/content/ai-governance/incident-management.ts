@@ -72,7 +72,7 @@ export const incidentManagementContent: ArticleContent = {
     },
     {
       type: "paragraph",
-      text: "Use the filters to narrow the list by use case, affected model, owner, type, severity, status or occurred date. The occurred date filter looks back from today: Today, Since yesterday, Last 7 days, Last 2 weeks or Last 30 days covers incidents that happened today or in the days before it, by your own calendar.",
+      text: "Use the filters to narrow the list by use case, affected model, owner, type, severity, status or occurred date. The occurred date filter looks back from today: is today, since yesterday, in the last 7 days, in the last 2 weeks or in the last 30 days covers incidents that happened today or in the days before it, by your own calendar.",
     },
     {
       type: "paragraph",

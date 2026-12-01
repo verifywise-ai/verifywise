@@ -1,4 +1,5 @@
 import CustomAxios from "./customAxios";
+import { RAW_KEYS } from "../storage/storageKeys";
 
 export interface OrgMember {
   id: number;
@@ -61,7 +62,8 @@ class DeepEvalOrgsService {
   }
 
   // Frontend convenience: remember current org locally only for UX
-  private CURRENT_ORG_KEY = "vw_evals_current_org";
+  // Cleared whenever a session starts or ends (SESSION_SCOPED_RAW_KEYS).
+  private CURRENT_ORG_KEY = RAW_KEYS.evalsCurrentOrg;
   async setCurrentOrg(orgId: string): Promise<void> {
     localStorage.setItem(this.CURRENT_ORG_KEY, orgId);
   }

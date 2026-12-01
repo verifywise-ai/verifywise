@@ -57,6 +57,12 @@ export class PMMResponseModel extends Model<PMMResponseModel> implements IPMMRes
   is_flagged!: boolean;
 
   @Column({
+    type: DataType.TEXT,
+    allowNull: true,
+  })
+  flag_reason?: string | null;
+
+  @Column({
     type: DataType.DATE,
     allowNull: false,
     defaultValue: DataType.NOW,

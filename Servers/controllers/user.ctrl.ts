@@ -75,14 +75,19 @@ import {
   revokeRefreshTokenByHash,
   revokeTokenFamily,
 } from "../utils/refreshToken.utils";
-import { consumeOneTimeToken } from "../utils/oneTimeToken.utils";
+import { consumeOneTimeToken, revokeUnconsumedOneTimeTokens } from "../utils/oneTimeToken.utils";
 import { sendSlackNotification } from "../services/slack/slackNotificationService";
 import { SlackNotificationRoutingType } from "../domain.layer/enums/slack.enum";
 import { getRoleByIdQuery } from "../utils/role.utils";
 import { getRoleNameById } from "../utils/roleMap";
 import { uploadFile } from "../utils/fileUpload.utils";
 import { getPendingInvitationQuery, markInvitationAcceptedQuery } from "../utils/invitation.utils";
-import { ConfidentialClientApplication } from "@azure/msal-node";
+import {
+  ClientAuthError,
+  ClientAuthErrorCodes,
+  ConfidentialClientApplication,
+  ServerError,
+} from "@azure/msal-node";
 import {
   getAzureADConfigForLoginQuery,
   getSSOConfigQuery,
@@ -1023,15 +1028,22 @@ const SSO_ROLE_MAP = new Map<string, number>([
   ["Auditor", 4],
 ]);
 
+// RFC 7636 §4.1: 43 to 128 characters of [A-Z] / [a-z] / [0-9] / "-" / "." / "_" / "~".
+const PKCE_CODE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
+// The client sends 32 random bytes, base64url encoded (43 characters).
+const SSO_NONCE_PATTERN = /^[A-Za-z0-9\-._~]{16,128}$/;
+
 async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any> {
   if (!isSSOFeatureEnabled()) {
     return res.status(404).json(STATUS_CODE[404](req.t!("SSO feature is not enabled")));
   }
   const transaction = await sequelize.transaction();
-  const { code, organizationId, redirectUri } = req.body as {
+  const { code, organizationId, redirectUri, codeVerifier, nonce } = req.body as {
     code?: string;
     organizationId?: number;
     redirectUri?: string;
+    codeVerifier?: unknown;
+    nonce?: unknown;
   };
 
   logStructured(
@@ -1054,6 +1066,19 @@ async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any>
       await transaction.rollback();
       return res.status(400).json(STATUS_CODE[400](req.t!("redirectUri is required")));
     }
+    // PKCE and the OIDC nonce bind the code to the browser that started the
+    // sign-in: without them a code from another sign-in (an attacker's) could
+    // be redeemed here and sign the victim into the attacker's account.
+    if (typeof codeVerifier !== "string" || !PKCE_CODE_VERIFIER_PATTERN.test(codeVerifier)) {
+      await transaction.rollback();
+      return res
+        .status(400)
+        .json(STATUS_CODE[400](req.t!("A valid PKCE code verifier is required")));
+    }
+    if (typeof nonce !== "string" || !SSO_NONCE_PATTERN.test(nonce)) {
+      await transaction.rollback();
+      return res.status(400).json(STATUS_CODE[400](req.t!("A valid sign-in nonce is required")));
+    }
 
     const azureADConfig = await getAzureADConfigForLoginQuery(Number(organizationId), transaction);
 
@@ -1065,11 +1090,78 @@ async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any>
       },
     });
 
-    const tokenResponse = await cca.acquireTokenByCode({
-      code,
-      scopes: ["openid", "profile", "email", "User.Read"],
-      redirectUri,
-    });
+    const nonceMismatch = async () => {
+      await transaction.rollback();
+      logStructured(
+        "error",
+        "Microsoft SSO id token nonce does not match the sign-in attempt",
+        "loginUserWithMicrosoft",
+        "user.ctrl.ts",
+      );
+      return res
+        .status(401)
+        .json(
+          STATUS_CODE[401](
+            req.t!("The Microsoft sign-in response does not match this sign-in attempt"),
+          ),
+        );
+    };
+
+    let tokenResponse: Awaited<ReturnType<typeof cca.acquireTokenByCode>>;
+    try {
+      // With `nonce` set, msal requires the id token's nonce claim to be
+      // present and equal, and throws nonce_mismatch otherwise. Microsoft
+      // checks the verifier against the code_challenge and answers
+      // invalid_grant (a ServerError) when it differs.
+      tokenResponse = await cca.acquireTokenByCode({
+        code,
+        scopes: ["openid", "profile", "email", "User.Read"],
+        redirectUri,
+        codeVerifier,
+        nonce,
+      });
+    } catch (error) {
+      if (
+        error instanceof ClientAuthError &&
+        error.errorCode === ClientAuthErrorCodes.nonceMismatch
+      ) {
+        return await nonceMismatch();
+      }
+      if (error instanceof ServerError) {
+        await transaction.rollback();
+        // Enough to diagnose an organization's Entra ID setup (the AADSTS
+        // code and text are in errorMessage). Never the request values.
+        const details = {
+          organizationId: Number(organizationId),
+          errorCode: error.errorCode,
+          errorNo: error.errorNo,
+          subError: error.subError,
+          status: error.status,
+          correlationId: error.correlationId,
+          errorMessage: error.errorMessage,
+        };
+        logStructured(
+          "error",
+          `Microsoft refused the authorization code: ${JSON.stringify(details)}`,
+          "loginUserWithMicrosoft",
+          "user.ctrl.ts",
+        );
+        logger.error(
+          "❌ Microsoft refused the authorization code in loginUserWithMicrosoft:",
+          details,
+        );
+        return res
+          .status(401)
+          .json(STATUS_CODE[401](req.t!("Failed to acquire token from Microsoft")));
+      }
+      throw error;
+    }
+    // msal has already compared the nonce; checked here as well so the
+    // binding does not rest on a library default.
+    const idTokenNonce = (tokenResponse?.idTokenClaims as { nonce?: unknown } | undefined)?.nonce;
+    if (tokenResponse && idTokenNonce !== nonce) {
+      return await nonceMismatch();
+    }
     if (!tokenResponse) {
       await transaction.rollback();
       logStructured(
@@ -1429,6 +1521,11 @@ async function resetPassword(req: Request, res: Response) {
           }),
         );
       }
+
+      // The link that was just used is consumed; cancel every other reset link
+      // still outstanding for this account (an earlier email, a super-admin
+      // link shared in chat), so none of them outlives the new password.
+      await revokeUnconsumedOneTimeTokens(_user.email, "password_reset", transaction);
 
       // Update by the canonical stored email, not the raw request email. The
       // lookup above (getUserByEmailQuery) is case-insensitive, but

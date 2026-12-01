@@ -11,6 +11,8 @@ import {
   inviteUserToOrg,
   updateUser,
   removeOrgUser,
+  getSuperAdminActivity,
+  createPasswordResetLink,
 } from "../superAdmin.repository";
 
 vi.mock("../../../infrastructure/api/networkServices", () => ({
@@ -537,8 +539,10 @@ describe("superAdmin.repository", () => {
     });
 
     it("removes the user from that organization only", async () => {
+      // apiServices.delete has already unwrapped the server's { data } envelope.
       const mockResponse = {
-        data: { code: 200, data: { removed: true, userId: 9, accountDeleted: false } },
+        data: { removed: true, userId: 9, accountDeleted: false },
+        status: 200,
       };
       vi.mocked(apiServices.delete).mockResolvedValue(mockResponse as any);
 
@@ -553,6 +557,54 @@ describe("superAdmin.repository", () => {
       vi.mocked(apiServices.delete).mockRejectedValue(mockError);
 
       await expect(removeOrgUser(4, 999)).rejects.toEqual(mockError);
+    });
+  });
+
+  describe("getSuperAdminActivity", () => {
+    it("calls the v1 endpoint with the page and only the filters that are set", async () => {
+      vi.mocked(apiServices.get).mockResolvedValue({ data: { data: {} } } as any);
+
+      await getSuperAdminActivity({ page: 2, pageSize: 25 });
+      expect(apiServices.get).toHaveBeenLastCalledWith("/v1/super-admin/activity", {
+        page: 2,
+        pageSize: 25,
+      });
+
+      await getSuperAdminActivity({ page: 1, pageSize: 10, action: "user.update", actorUserId: 7 });
+      expect(apiServices.get).toHaveBeenLastCalledWith("/v1/super-admin/activity", {
+        page: 1,
+        pageSize: 10,
+        action: "user.update",
+        actorUserId: 7,
+      });
+    });
+  });
+
+  describe("createPasswordResetLink", () => {
+    it("posts to the user's reset-link endpoint", async () => {
+      const mockResponse = {
+        data: {
+          code: 201,
+          data: {
+            link: "https://vw/set-new-password?token=t",
+            expiresAt: "2026-12-06T10:00:00.000Z",
+            emailed: true,
+          },
+        },
+      };
+      vi.mocked(apiServices.post).mockResolvedValue(mockResponse as any);
+
+      const result = await createPasswordResetLink(9);
+
+      expect(apiServices.post).toHaveBeenCalledWith("/v1/super-admin/users/9/reset-link");
+      expect(result).toEqual(mockResponse);
+    });
+
+    it("should propagate 403 errors", async () => {
+      const mockError = { response: { status: 403, statusText: "Forbidden" } };
+      vi.mocked(apiServices.post).mockRejectedValue(mockError);
+
+      await expect(createPasswordResetLink(2)).rejects.toEqual(mockError);
     });
   });
 });

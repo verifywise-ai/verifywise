@@ -17,6 +17,10 @@ export const mcpOverviewContent: ArticleContent = {
       text: 'Without a gateway, agents connect directly to MCP servers. That means no central view of what tools they\'re calling, no way to block sensitive operations and no audit log. The MCP Gateway closes all three gaps.',
     },
     {
+      type: 'paragraph',
+      text: 'Agents can also send their own tool calls, such as Bash or file edits, to the gateway\'s hook endpoint. The gateway checks them against the same keys, guardrails and approval rules and logs them, but doesn\'t run them.',
+    },
+    {
       type: 'heading',
       id: 'how-it-works',
       level: 2,
@@ -31,8 +35,8 @@ export const mcpOverviewContent: ArticleContent = {
       items: [
         { text: 'Your agent sends a `tools/list` or `tools/call` request to `POST /v1/mcp` with a Bearer token (the agent key).' },
         { text: 'The gateway authenticates the key, checks rate limits and tool-level ACLs.' },
-        { text: 'For `tools/call`, the gateway runs guardrail rules against the tool input (PII detection, content filtering, prompt injection detection).' },
-        { text: 'If the tool requires approval, the gateway pauses execution and returns an approval request ID. A human reviews it in the Approvals page.' },
+        { text: 'If the tool requires approval, the gateway pauses the call and returns an error with the approval request ID. A human reviews it on the Approvals page.' },
+        { text: 'Once the call is approved, or if it needs no approval, the gateway runs guardrail rules against the tool input (PII detection, content filtering, prompt injection detection).' },
         { text: 'Once cleared, the gateway forwards the call to the correct backend MCP server, using the auth credentials you configured.' },
         { text: 'The response flows back to the agent. The gateway logs the call, its result, latency and status to the audit trail.' },
       ],
@@ -59,7 +63,7 @@ export const mcpOverviewContent: ArticleContent = {
           icon: 'Server',
         },
         {
-          title: 'MCP Tools',
+          title: 'MCP tools',
           description: 'All discovered tools across your servers, with risk levels and approval requirements you can configure per tool.',
           icon: 'Wrench',
         },
@@ -79,7 +83,7 @@ export const mcpOverviewContent: ArticleContent = {
           icon: 'CheckCircle',
         },
         {
-          title: 'Audit log',
+          title: 'Activity',
           description: 'Every tool call is logged with the agent key, tool name, status, latency and result summary. Filterable and paginated.',
           icon: 'ClipboardList',
         },
@@ -99,7 +103,7 @@ export const mcpOverviewContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Security teams', text: 'who need to control which tools agents can access and scan inputs for sensitive data' },
-        { bold: 'Compliance teams', text: 'who need an audit trail of every tool invocation for EU AI Act Article 12 (record-keeping) and Article 14 (human oversight)' },
+        { bold: 'Compliance teams', text: 'who need an audit trail of every tool invocation to support work such as EU AI Act Article 12 (record-keeping) and Article 14 (human oversight)' },
         { bold: 'Platform teams', text: 'who manage MCP servers and want centralized auth and rate limiting' },
         { bold: 'AI engineers', text: 'who build agents and want a single endpoint to discover all available tools across servers' },
       ],
@@ -119,7 +123,7 @@ export const mcpOverviewContent: ArticleContent = {
       items: [
         { text: 'Register an MCP server in **Enforce > Agent controls > MCP servers**.' },
         { text: 'Check the result of tool discovery, which runs when you save the server. Use **Discover tools** to run it again.' },
-        { text: 'Review discovered tools in the **MCP Tools** page. Set risk levels and approval requirements.' },
+        { text: 'Review discovered tools on the **MCP tools** page. Set risk levels and approval requirements.' },
         { text: 'Create an agent key in **Agent keys**. Scope it to the tools the agent needs.' },
         { text: 'Point your agent at `POST /v1/mcp` with the key as a Bearer token.' },
       ],
@@ -132,7 +136,7 @@ export const mcpOverviewContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The MCP Gateway maps directly to several regulatory requirements:',
+      text: 'The MCP Gateway can support evidence for several regulatory requirements. These mappings are guidance; VerifyWise doesn\'t link them to framework controls automatically:',
     },
     {
       type: 'table',
@@ -145,7 +149,7 @@ export const mcpOverviewContent: ArticleContent = {
         { requirement: 'EU AI Act Art. 12 (record-keeping)', feature: 'Audit log with full invocation history' },
         { requirement: 'EU AI Act Art. 14 (human oversight)', feature: 'Approval requirements on high-risk tools' },
         { requirement: 'ISO 42001 A.3 (AI policy)', feature: 'Agent key ACLs, tool-level access control' },
-        { requirement: 'ISO 42001 Clause 8.2 (risk assessment)', feature: 'Per-tool risk classification (low, medium, high)' },
+        { requirement: 'ISO 42001 Clause 8.2 (risk assessment)', feature: 'Per-tool risk labels (low, medium, high), recorded for reference; the gateway does not act on them' },
       ],
     },
     {
@@ -189,7 +193,7 @@ export const mcpOverviewContent: ArticleContent = {
         {
           collectionId: 'ai-gateway',
           articleId: 'mcp-tools',
-          title: 'MCP Tools',
+          title: 'MCP tools',
           description: 'Browse discovered tools and configure risk levels.',
         },
       ],

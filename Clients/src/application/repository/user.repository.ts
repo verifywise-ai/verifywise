@@ -285,10 +285,22 @@ export async function loginUserWithMicrosoft({
   code,
   organizationId,
   redirectUri,
+  codeVerifier,
+  nonce,
 }: {
   code: string;
   organizationId: number;
   redirectUri: string;
+  /** PKCE verifier whose S256 challenge was sent in the authorize request. */
+  codeVerifier: string;
+  /** Nonce sent in the authorize request; the server checks it in the id token. */
+  nonce: string;
 }): Promise<any> {
-  return apiServices.post(`/users/login-microsoft`, { code, organizationId, redirectUri });
+  return apiServices.post(`/users/login-microsoft`, {
+    code,
+    organizationId,
+    redirectUri,
+    codeVerifier,
+    nonce,
+  });
 }

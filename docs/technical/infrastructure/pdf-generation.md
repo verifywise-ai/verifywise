@@ -132,7 +132,8 @@ export const generatePDF = async (
       reportData
     );
 
-    // Load HTML into page
+    // Abort every request but data: and about:blank, then load the HTML
+    await blockExternalRequests(page);
     await page.setContent(html, { waitUntil: "networkidle" });
 
     // Generate PDF
@@ -167,6 +168,36 @@ export const generatePDFWithOptions = async (
   // Same as above with custom options
 };
 ```
+
+### No network access while rendering
+
+Report HTML is rendered on the server, so it must not make the server fetch
+anything. `blockExternalRequests` (`Servers/utils/pdf/blockExternalRequests.ts`)
+is installed on the page or browser context before `setContent`; it aborts
+every request except `data:` URIs and `about:blank`. Styles, charts and images are therefore inline: the report
+stylesheets are read from disk and embedded, charts are inline SVG, and the
+logo is a data URI. The policy PDF is the one exception: it passes
+`allowedHttpsHosts` for its Google Fonts stylesheet and font files.
+
+Renderers that use it:
+
+- `services/reporting/pdfGenerator.ts`: the report, the E-23 fix-it list,
+  `generatePDFWithOptions` and `screenshotChart`
+- `services/policies/policyExporter.ts`: the policy PDF
+
+PMM report rendering applies the same rule in
+`services/postMarketMonitoring/pmmPdfGenerator.ts`.
+
+### Organization logo
+
+`collectBranding` (dataCollector) only places an inline
+`data:image/(png|jpeg|webp|gif|svg+xml);base64,...` URI on the cover, for an
+image of up to 5 MB, the logo upload limit (`Servers/utils/pdf/logoDataUri.ts`). `organizations.logo` is used when it is
+one; otherwise the logo uploaded in Settings (`ai_trust_center.logo`, read with
+`getCompanyLogoQuery`) is inlined, its type taken from its bytes; an upload
+dropped for its type or size is logged. Anything else, a URL included, is
+dropped and the cover shows the organization name. The public intake form
+builds its logo with the same `imageToLogoDataUri`.
 
 ### Filename Generation
 
@@ -217,8 +248,8 @@ Templates are in `Servers/templates/reports/`:
 <body>
   <!-- Cover Page -->
   <div class="cover-page">
-    <% if (branding.logo) { %>
-      <img src="<%= branding.logo %>" alt="Organization Logo" />
+    <% if (branding.organizationLogo) { %>
+      <img src="<%= branding.organizationLogo %>" alt="Organization Logo" />
     <% } else { %>
       <h1 class="org-name"><%= branding.organizationName %></h1>
     <% } %>
@@ -433,10 +464,14 @@ async collectMetadata(): Promise<ReportMetadata> {
 async collectBranding(): Promise<ReportBranding> {
   const org = await getOrganizationById(this.organizationId);
 
+  // Inline data URI only; see "Organization logo" above
+  const organizationLogo =
+    safeLogoDataUri(org.logo) ?? (await this.uploadedLogoDataUri());
+
   return {
     organizationName: org.name,
-    logo: org.logo || null,
-    primaryColor: "#13715B",  // VerifyWise green
+    organizationLogo,
+    primaryColor: brand.primary,
   };
 }
 

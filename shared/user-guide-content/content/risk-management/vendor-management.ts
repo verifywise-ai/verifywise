@@ -260,18 +260,7 @@ export const vendorManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Track which regulations apply to this vendor relationship:',
-    },
-    {
-      type: 'checklist',
-      items: [
-        'GDPR, General Data Protection Regulation',
-        'HIPAA, Health Insurance Portability and Accountability Act',
-        'SOC 2, Service Organization Control 2',
-        'ISO 27001, Information Security Management',
-        'EU AI Act, European AI Regulation',
-        'CCPA, California Consumer Privacy Act',
-      ],
+      text: 'Pick the main regulation that applies to this vendor relationship: None, GDPR (EU), HIPAA (US), SOC 2, ISO 27001, EU AI Act, CCPA (California) or Other. You can pick one value.',
     },
     {
       type: 'heading',
@@ -365,7 +354,7 @@ export const vendorManagementContent: ArticleContent = {
           collectionId: 'ai-governance',
           articleId: 'model-inventory',
           title: 'Managing model inventory',
-          description: 'Link vendors to your AI models',
+          description: 'Record the provider of each AI model',
         },
         {
           collectionId: 'ai-governance',

@@ -3,6 +3,8 @@
  * Defines the hierarchical structure of report sections
  */
 
+import { FRAMEWORK_IDS, isBundledFrameworkId } from "../../../../application/constants/frameworks";
+
 export interface ReportSection {
   id: string;
   label: string;
@@ -58,19 +60,6 @@ export const REPORT_SECTION_GROUPS: ReportSectionGroup[] = [
 ];
 
 /**
- * Framework IDs
- */
-export const FRAMEWORK_IDS = {
-  EU_AI_ACT: 1,
-  ISO_42001: 2,
-  ISO_27001: 3,
-  NIST_AI_RMF: 4,
-} as const;
-
-/** Framework ids from this one up are the bundled frameworks (SOC 2, GDPR, ...). */
-export const FIRST_BUNDLED_FRAMEWORK_ID = 5;
-
-/**
  * Get sections available for a specific framework and report type
  */
 export function getAvailableSections(
@@ -89,36 +78,31 @@ export function getAvailableSections(
           (s) => s.id !== "vendorRisks" && s.id !== "modelRisks",
         );
       }
-      // Organizational reports have no Compliance & Governance sections, except
-      // the framework requirements section of a bundled framework (many of which
-      // are organizational).
-      if (group.id === "complianceGovernance") {
-        filteredSections = filteredSections.filter(
-          (s) => s.id === "frameworkRequirements" && frameworkId >= FIRST_BUNDLED_FRAMEWORK_ID,
-        );
-      }
     }
 
-    // Filter Compliance & Governance sections based on framework
-    if (group.id === "complianceGovernance" && !isOrganizational) {
+    // Compliance & Governance: only the sections the server builds for the
+    // chosen framework. ISO 42001/27001 and NIST AI RMF exist only on the
+    // organizational project; EU AI Act's sections come from EU AI Act on a
+    // use case, or from EU AI Act (organization) on the organizational project.
+    if (group.id === "complianceGovernance") {
+      const euAiActId = isOrganizational
+        ? FRAMEWORK_IDS.EU_AI_ACT_ORGANIZATION
+        : FRAMEWORK_IDS.EU_AI_ACT;
       filteredSections = filteredSections.filter((section) => {
         switch (section.id) {
           case "controls":
           case "assessmentTracker":
-            // Only for EU AI Act (framework 1)
-            return frameworkId === FRAMEWORK_IDS.EU_AI_ACT;
+            return frameworkId === euAiActId;
           case "clausesAndAnnexes":
-            // Only for ISO frameworks (2 and 3)
             return (
               frameworkId === FRAMEWORK_IDS.ISO_42001 || frameworkId === FRAMEWORK_IDS.ISO_27001
             );
           case "nistSubcategories":
-            // Only for NIST AI RMF (framework 4)
             return frameworkId === FRAMEWORK_IDS.NIST_AI_RMF;
           case "frameworkRequirements":
-            return frameworkId >= FIRST_BUNDLED_FRAMEWORK_ID;
+            return isBundledFrameworkId(frameworkId);
           default:
-            return true;
+            return !isOrganizational;
         }
       });
     }

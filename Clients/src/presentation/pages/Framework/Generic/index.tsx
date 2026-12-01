@@ -44,6 +44,13 @@ import { isCompletedStatus } from "../../../../domain/types/Status";
 import { importedAssessmentPaths } from "../../../../application/repository/importedFrameworkAssessment.repository";
 import { styles } from "./style";
 import { getPositionPrefix } from "../../../../application/constants/frameworks";
+import {
+  adoptionLevelRowLabel,
+  summarizeAdoptionLevels,
+} from "../../../../application/constants/adoptionLevels";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
+import { fill, pluralKey } from "../../../../i18n/fill";
+import StatusBadge from "../../../components/StatusBadge";
 
 interface FrameworkMeta {
   id: number;
@@ -52,6 +59,8 @@ interface FrameworkMeta {
   display_name: string;
   entity_types: { l2_impl: string; l3_impl?: string | null };
   hierarchy_type: "two_level" | "three_level";
+  /** Level 2 rows carry a self-assessed adoption level 0-5 (Saudi NAII). */
+  adoption_levels?: boolean;
 }
 
 interface TreeNode {
@@ -63,6 +72,8 @@ interface TreeNode {
   questions?: string[] | null;
   evidence_examples?: string[] | null;
   status?: string | null;
+  /** 0-5 or null; only set when the framework has adoption levels. */
+  adoption_level?: number | null;
   order_no?: number | null;
   /** Imported frameworks only: removed from the source file but kept for its data. */
   retired?: boolean;
@@ -138,6 +149,7 @@ const GenericFramework = ({
   const fwIdNum = propFrameworkId ?? (params.frameworkId ? parseInt(params.frameworkId, 10) : NaN);
   const projectIdNum = propProjectId ?? (params.projectId ? parseInt(params.projectId, 10) : NaN);
   const isImported = source === "imported";
+  const { t, lang } = useTranslation();
   const linkIdNum = linkId ?? NaN;
   // Imported impl rows live under the link, not under a framework id.
   const implBaseUrl = isImported ? importedAssessmentPaths.impl(linkIdNum) : undefined;
@@ -254,6 +266,7 @@ const GenericFramework = ({
       summary: selected.node.summary,
       questions: selected.node.questions,
       evidenceExamples: selected.node.evidence_examples,
+      adoptionLevels: !isImported && !!data.framework.adoption_levels && selected.level === "l2",
       notesAttachedTo,
     };
   }, [selected, data, projectIdNum, isImported, implBaseUrl]);
@@ -363,6 +376,41 @@ const GenericFramework = ({
     return data.tree.filter((l1) => l1.title?.toLowerCase().includes(q));
   }, [data, searchTerm]);
 
+  /**
+   * "2 of 3 domains assessed · levels 2 to 4" for a sub-pillar heading, or null
+   * when it has no domains. Counts only domains with an impl row, as the report
+   * does (a domain without one cannot hold a level). Ignores the status filter
+   * on purpose: it describes the whole sub-pillar, not the visible rows.
+   */
+  const adoptionSummaryText = (l1: L1Node): string | null => {
+    const s = summarizeAdoptionLevels(
+      l1.children.filter((l2) => l2.impl_id != null).map((l2) => l2.adoption_level),
+    );
+    if (s.total === 0) return null;
+    const count = fill(
+      t(
+        pluralKey(
+          lang,
+          s.total,
+          "{assessed} of {total} domain assessed",
+          "{assessed} of {total} domains assessed",
+        ),
+      ),
+      { assessed: s.assessed, total: s.total },
+    );
+    if (s.min == null || s.max == null) return count;
+    const range =
+      s.min === s.max
+        ? fill(t("level {level}"), { level: s.min })
+        : fill(t("levels {min} to {max}"), { min: s.min, max: s.max });
+    return `${count} · ${range}`;
+  };
+
+  const renderAdoptionSummary = (l1: L1Node) => {
+    const summary = adoptionSummaryText(l1);
+    return summary ? <Typography sx={styles.adoptionSummary}>{summary}</Typography> : null;
+  };
+
   const renderL2 = (l1: L1Node) => {
     const isThreeLevel = data?.framework.hierarchy_type === "three_level";
     type RenderRow =
@@ -443,12 +491,20 @@ const GenericFramework = ({
                 {row.node.title}
                 {row.node.retired && <RetiredMarker />}
               </Typography>
-              <StatusDropdown
-                currentStatus={row.node.status ?? "Not started"}
-                onStatusChange={(newStatus) => handleStatusChange("l2", row.node, newStatus)}
-                size="small"
-                canEdit={can("framework.edit")}
-              />
+              <Stack direction="row" alignItems="center" gap="8px">
+                {adoptionLevelRowLabel(row.node.adoption_level) && (
+                  <StatusBadge
+                    label={adoptionLevelRowLabel(row.node.adoption_level)!}
+                    variant="info"
+                  />
+                )}
+                <StatusDropdown
+                  currentStatus={row.node.status ?? "Not started"}
+                  onStatusChange={(newStatus) => handleStatusChange("l2", row.node, newStatus)}
+                  size="small"
+                  canEdit={can("framework.edit")}
+                />
+              </Stack>
             </Stack>
           );
         })}
@@ -473,6 +529,8 @@ const GenericFramework = ({
   }
 
   if (!data) return null;
+
+  const showAdoptionSummary = !isImported && !!data.framework.adoption_levels;
 
   return (
     <Stack className={`generic-framework-${data.framework.key}`}>
@@ -509,6 +567,7 @@ const GenericFramework = ({
                 {getPositionPrefix(data.framework.framework_type, l1.order_no)}
                 {l1.title}
               </Typography>
+              {showAdoptionSummary && renderAdoptionSummary(l1)}
             </AccordionSummary>
             {renderL2(l1)}
           </Accordion>

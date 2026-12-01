@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useCan } from "../../../../application/hooks/useCan";
 import {
   Box,
   Stack,
@@ -61,6 +62,7 @@ const FindingsTab = ({ users, onError, onSuccess }: FindingsTabProps) => {
   const { data: fleet = [] } = useFleetTiering();
   const { data: validations = [] } = useValidations();
   const createFinding = useCreateFinding();
+  const canEdit = useCan("model.edit");
 
   const [selected, setSelected] = useState<IMrmFinding | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -145,11 +147,13 @@ const FindingsTab = ({ users, onError, onSuccess }: FindingsTabProps) => {
 
       <Box sx={mrmToolbarStyle}>
         <Box />
-        <CustomizableButton
-          variant="contained"
-          text="Create finding"
-          onClick={() => setCreateOpen(true)}
-        />
+        {canEdit && (
+          <CustomizableButton
+            variant="contained"
+            text="Create finding"
+            onClick={() => setCreateOpen(true)}
+          />
+        )}
       </Box>
 
       {isLoading ? (

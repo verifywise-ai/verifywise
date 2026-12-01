@@ -15,16 +15,19 @@ and the circuit breaker still apply.
 import asyncio
 import logging
 import time
+
+import httpx
 from datetime import datetime, timezone, timedelta
 
 from fastapi import APIRouter, Request, HTTPException
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
 
 from config import settings
 from crud.mcp_approvals import create_approval_request, get_approval_status, get_approved_request, get_pending_request
 from crud.mcp_audit import CIRCUIT_BREAKER_SUMMARY
 from crud.mcp_tools import get_all_tools
-from services.mcp_audit_service import log_tool_call
+from services.mcp_audit_service import log_tool_call, update_tool_call_summary
 from services.mcp_monitor import (
     SOURCE_GUARDRAIL,
     SOURCE_TOOL_ACL,
@@ -37,14 +40,22 @@ from services.mcp_monitor import (
     outcome,
     outcome_events,
 )
+from services.guardrail_service import GuardrailScanError
 from services.mcp_guardrail_service import (
+    PII_UNAVAILABLE_DETAIL,
+    CallMasking,
     blocking_rule,
+    load_input_rules,
+    mask_result_text,
     scan_tool_input,
     check_anomaly,
     CircuitBreaker,
 )
 from services.mcp_proxy_service import (
-    authenticate_agent_key,
+    TOOL_CALL_TIMEOUT_SECONDS,
+    UpstreamResponseError,
+    UpstreamToolError,
+    describe_discovery_error,
     extract_agent_key,
     resolve_tool,
     enforce_tool_acls,
@@ -64,8 +75,22 @@ logger = logging.getLogger("uvicorn")
 
 router = APIRouter()
 
+# Characters of a tool result (or error text) masked for the audit summary,
+# which keeps at most RESULT_SUMMARY_CHARS, cut at a clean boundary. Masking
+# more than is kept avoids cutting a value in half before it is masked.
+RESULT_SUMMARY_MASK_CHARS = 2000
+RESULT_SUMMARY_CHARS = 500
+
 # JSON-RPC result _meta key carrying what a monitor-only key would have hit.
 MONITORED_META_KEY = "verifywise.ai/monitored"
+
+# JSON-RPC error codes the gateway uses for its own decisions: approval
+# required, blocked by a guardrail, circuit breaker open.
+GATEWAY_ERROR_CODES = frozenset({-32001, -32003, -32004})
+
+# GET /v1/mcp keep-alive interval, and how many beats between agent key checks.
+SSE_KEEPALIVE_SECONDS = 30
+SSE_KEY_RECHECK_BEATS = 10
 
 
 def _stored_health(tool: dict) -> tuple:
@@ -73,11 +98,42 @@ def _stored_health(tool: dict) -> tuple:
     return (tool.get("health_status"), tool.get("last_discovery_error"))
 
 
+def _input_schema(stored) -> dict:
+    """A tool's inputSchema as MCP requires it: an object schema with
+    type "object" (strict clients reject the whole list otherwise)."""
+    if not isinstance(stored, dict):
+        return {"type": "object"}
+    return {**stored, "type": "object"}
+
+
 def _jsonrpc_error(id, code: int, message: str, data: dict | None = None) -> dict:
     error = {"code": code, "message": message}
     if data:
         error["data"] = data
     return {"jsonrpc": "2.0", "id": id, "error": error}
+
+
+async def _masked_summary(org_id: int, text_in: str | None, agent_key_id: int) -> str | None:
+    """text_in (a tool result or an error message) masked for the audit
+    summary and cut cleanly to RESULT_SUMMARY_CHARS. When it cannot be masked
+    the raw text is never stored: None, or a note when the PII scanner is
+    unavailable."""
+    if not text_in:
+        return text_in
+    try:
+        return await mask_result_text(
+            org_id,
+            text_in[:RESULT_SUMMARY_MASK_CHARS],
+            agent_key_id=agent_key_id,
+            max_chars=RESULT_SUMMARY_CHARS,
+            was_cut=len(text_in) > RESULT_SUMMARY_MASK_CHARS,
+        )
+    except GuardrailScanError as e:
+        logger.error("MCP audit summary masking failed: org=%s (%s)", org_id, e)
+        return f"Not stored: {PII_UNAVAILABLE_DETAIL}" if e.pii_unavailable else None
+    except Exception:
+        logger.error("MCP audit summary masking failed: org=%s", org_id, exc_info=True)
+        return None
 
 
 def _jsonrpc_result(id, result: dict) -> dict:
@@ -95,12 +151,34 @@ async def mcp_jsonrpc(request: Request):
     except Exception:
         return JSONResponse(content=_jsonrpc_error(None, -32700, "Parse error"), status_code=200)
 
+    if not isinstance(body, dict):
+        # A JSON-RPC batch (or any non-object) is not supported.
+        return JSONResponse(content=_jsonrpc_error(None, -32600, "Invalid Request"), status_code=200)
+
     msg_id = body.get("id")
     method = body.get("method")
-    params = body.get("params", {})
+    params = body.get("params")
+    if not isinstance(params, dict):
+        params = {}
+
+    # ── notifications and responses ─────────────────────────────────────
+    # A message without an id (notifications/initialized, notifications/cancelled,
+    # ...) or a client's response gets 202 and no body, as Streamable HTTP asks.
+    # Nothing is ever answered to a notification, not even a version error.
+    is_response = "method" not in body and ("result" in body or "error" in body)
+    is_notification = isinstance(method, str) and method.startswith("notifications/")
+    if "id" not in body or is_response or is_notification:
+        return Response(status_code=202)
 
     if body.get("jsonrpc") != "2.0":
         return JSONResponse(content=_jsonrpc_error(msg_id, -32600, "Invalid JSON-RPC version"), status_code=200)
+
+    if not isinstance(method, str):
+        return JSONResponse(content=_jsonrpc_error(msg_id, -32600, "Invalid Request"), status_code=200)
+
+    # ── ping ────────────────────────────────────────────────────────────
+    if method == "ping":
+        return JSONResponse(content=_jsonrpc_result(msg_id, {}))
 
     # ── initialize ──────────────────────────────────────────────────────
     if method == "initialize":
@@ -113,10 +191,6 @@ async def mcp_jsonrpc(request: Request):
         response = JSONResponse(content=_jsonrpc_result(msg_id, result))
         response.headers["Mcp-Session-Id"] = session_id
         return response
-
-    # ── notifications/initialized ───────────────────────────────────────
-    if method == "notifications/initialized":
-        return JSONResponse(content=None, status_code=202)
 
     # ── tools/list ──────────────────────────────────────────────────────
     if method == "tools/list":
@@ -136,7 +210,13 @@ async def mcp_jsonrpc(request: Request):
             ]
 
         tools_list = [
-            {"name": t["tool_name"], "description": t.get("description", ""), "inputSchema": t.get("input_schema", {})}
+            # Never null: strict clients (the TypeScript SDK, Claude
+            # connectors) reject the whole list over one null field.
+            {
+                "name": t["tool_name"],
+                "description": t.get("description") or "",
+                "inputSchema": _input_schema(t.get("input_schema")),
+            }
             for t in filtered
         ]
         return JSONResponse(content=_jsonrpc_result(msg_id, {"tools": tools_list}))
@@ -163,6 +243,7 @@ async def mcp_jsonrpc(request: Request):
         # these would_* entries; they have no received / decided events.
         monitor = is_monitor(agent_key)
         outcomes: list[dict] = []
+        masking = CallMasking(org_id, tool_name, arguments, agent_key["id"], load_input_rules)
 
         async def _audit(
             status: str,
@@ -170,13 +251,15 @@ async def mcp_jsonrpc(request: Request):
             is_error: bool,
             matched_rule_id: int | None = None,
             matched_rule_name: str | None = None,
-        ):
-            await log_tool_call(
+        ) -> int | None:
+            # Every row stores the masked copy of the arguments (null when they
+            # could not be masked), whichever check wrote it. Returns the row id.
+            return await log_tool_call(
                 organization_id=org_id,
                 agent_key_id=agent_key["id"],
                 server_id=tool.get("server_id") if tool else None,
                 tool_name=tool_name,
-                arguments=arguments,
+                arguments=await masking.stored_arguments(),
                 result_status=status,
                 result_summary=summary[:500] if summary else None,
                 is_error=is_error,
@@ -186,6 +269,43 @@ async def mcp_jsonrpc(request: Request):
                 matched_rule_name=matched_rule_name,
                 events=outcome_events(outcomes) if outcomes else None,
             )
+
+        async def _audit_error(detail: str | None):
+            # An error text can echo the arguments or the result, so it is
+            # masked like a result (no summary when that fails).
+            await _audit("error", await _masked_summary(org_id, detail, agent_key["id"]), True)
+
+        async def _refuse_unmasked(outcome, for_review: bool = False) -> JSONResponse:
+            # Enforce key: the arguments could not be fully masked (or an
+            # argument name matches a mask rule), so the call is neither
+            # forwarded nor put up for approval.
+            reason = outcome.refusal_reason(for_review)
+            await _audit(
+                "blocked",
+                f"Guardrail: {outcome.audit_reason(for_review)}",
+                False,
+                matched_rule_id=outcome.rule_id,
+                matched_rule_name=await masking.rule_name(outcome.rule_id),
+            )
+            return JSONResponse(content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {reason}"), status_code=200)
+
+        async def _store_summary(audit_id: int | None, content_text: str | None):
+            # Runs after the reply. Shielded so a cancelled response task does
+            # not cut the update short; failures are logged, the row stays.
+            async def update():
+                summary = await _masked_summary(org_id, content_text, agent_key["id"])
+                await update_tool_call_summary(org_id, audit_id, summary)
+
+            if audit_id is None or not content_text:
+                return
+            try:
+                await asyncio.shield(update())
+                logger.debug("MCP audit summary updated: tool=%s org=%s", tool_name, org_id)
+            except asyncio.CancelledError:
+                logger.warning("MCP audit summary update cancelled: tool=%s org=%s", tool_name, org_id)
+                raise
+            except Exception:
+                logger.error("MCP audit summary update failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
 
         try:
             tool = await resolve_tool(org_id, tool_name)
@@ -217,12 +337,22 @@ async def mcp_jsonrpc(request: Request):
                     if pending:
                         approval = pending
                     else:
+                        # The approval request is stored before the guardrail
+                        # scan runs, so it keeps the masked copy. When the
+                        # arguments cannot be masked the approver could not see
+                        # what they approve, so no request is created. The hash
+                        # stays on the original arguments: the approved re-call
+                        # is matched by it, then scanned and masked before it
+                        # is forwarded.
+                        mask_outcome = await masking.outcome()
+                        if mask_outcome.status != "ok":
+                            return await _refuse_unmasked(mask_outcome, for_review=True)
                         expires_at = datetime.now(timezone.utc) + timedelta(seconds=settings.mcp_approval_expiry_seconds)
                         approval = await create_approval_request(org_id, {
                             "agent_key_id": agent_key["id"],
                             "tool_id": tool.get("id"),
                             "tool_name": tool_name,
-                            "arguments": arguments,
+                            "arguments": mask_outcome.arguments,
                             "arguments_hash": args_hash,
                             "expires_at": expires_at,
                         })
@@ -241,22 +371,17 @@ async def mcp_jsonrpc(request: Request):
                     }), status_code=200)
 
             # Pass the calling agent key so rules scoped to specific agents apply
-            # here exactly as they do on the native hook path.
+            # here exactly as they do on the native hook path, and the call's
+            # rule set so the scan and the masking use the same rules.
+            input_rules = await masking.rules()
             scan_result = await scan_tool_input(
-                org_id, tool_name, arguments, agent_key_id=agent_key["id"]
+                org_id, tool_name, arguments, agent_key_id=agent_key["id"], input_rules=input_rules
             )
-            if scan_result and scan_result.blocked:
+            blocked = bool(scan_result and scan_result.blocked)
+            if blocked:
                 reason = scan_result.block_reason or "policy violation"
                 matched_rule_id, matched_rule_name = blocking_rule(scan_result)
-                if monitor:
-                    outcomes.append(outcome(
-                        WOULD_BLOCK,
-                        f"Guardrail: {reason}",
-                        SOURCE_GUARDRAIL,
-                        matched_rule_id,
-                        matched_rule_name,
-                    ))
-                else:
+                if not monitor:
                     await _audit(
                         "blocked",
                         f"Guardrail: {reason}",
@@ -265,6 +390,43 @@ async def mcp_jsonrpc(request: Request):
                         matched_rule_name=matched_rule_name,
                     )
                     return JSONResponse(content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {reason}"), status_code=200)
+                # Monitor key: recorded, not enforced.
+                outcomes.append(outcome(
+                    WOULD_BLOCK,
+                    f"Guardrail: {reason}",
+                    SOURCE_GUARDRAIL,
+                    matched_rule_id,
+                    matched_rule_name,
+                ))
+
+            # Whenever a rule that can mask applies (not only when the input
+            # scan, which reads the first REDOS_SCAN_CAP characters, saw a
+            # match), an enforce key's call is forwarded with the matches
+            # replaced, never with the original values. Arguments that cannot
+            # be fully masked (a match left, an argument name that matches, too
+            # large to check, or a mask rule that could not be checked) refuse
+            # it. A monitor key's call is never changed or refused: it goes
+            # through as sent, and what an enforce key would have met is
+            # recorded as would_block. Every stored copy is still the masked
+            # one (null when it cannot be masked).
+            forward_arguments = arguments
+            if input_rules.mask_rules:
+                mask_outcome = await masking.outcome()
+                if monitor:
+                    problem = mask_outcome.monitor_problem()
+                    if problem:
+                        reason, rule_id = problem
+                        outcomes.append(outcome(
+                            WOULD_BLOCK,
+                            f"Guardrail: {reason}",
+                            SOURCE_GUARDRAIL,
+                            rule_id,
+                            await masking.rule_name(rule_id),
+                        ))
+                elif mask_outcome.status != "ok":
+                    return await _refuse_unmasked(mask_outcome)
+                else:
+                    forward_arguments = mask_outcome.arguments
 
             server_id = tool["server_id"]
 
@@ -290,14 +452,22 @@ async def mcp_jsonrpc(request: Request):
             if gateway_session:
                 backend_session = await get_backend_session(gateway_session, server_id)
 
+            async def cache_new_session(sid: str) -> None:
+                # Cached as soon as it opens, even if the call then fails;
+                # "" (now stateless) replaces a stale id.
+                await set_backend_session(gateway_session, server_id, sid)
+
             try:
-                result, new_backend_session = await forward_tool_call(
+                result, _ = await forward_tool_call(
                     server_url=tool["url"],
                     auth_type=tool.get("auth_type", "none"),
                     auth_config=tool.get("auth_config") or {},
                     tool_name=tool_name,
-                    arguments=arguments,
+                    arguments=forward_arguments,
                     session_id=backend_session,
+                    # Without a client session nobody reuses a backend
+                    # session, so forward_tool_call closes it instead.
+                    on_new_session=cache_new_session if gateway_session else None,
                 )
             except TokenError:
                 # No token, so nothing reached the upstream: not a transport
@@ -325,21 +495,25 @@ async def mcp_jsonrpc(request: Request):
                 if not stored_error or is_token_error_message(stored_error):
                     await note_token_outcome(org_id, server_id, None, _stored_health(tool))
 
-            # Cache new backend session for next call
-            if new_backend_session and gateway_session:
-                await set_backend_session(gateway_session, server_id, new_backend_session)
-
             content_text = None
-            if result.get("content"):
-                content_text = str(result["content"][0].get("text", ""))
+            content = result.get("content")
+            if isinstance(content, list) and content and isinstance(content[0], dict):
+                content_text = str(content[0].get("text", ""))
+            # The tool ran but reported a failure (MCP's isError). The upstream
+            # is healthy, so the breaker counted a success above, but Activity
+            # must not show the call as successful.
+            tool_failed = result.get("isError") is True
+            # The audit row (masked arguments, status, latency) is written
+            # before the reply; only its summary, the masked result text, is
+            # filled in after the reply so the agent is not kept waiting.
             if outcomes:
                 # The summary stays the upstream result; what the call would
                 # have hit is recorded in the status, matched rule and events.
                 chosen = most_severe(outcomes)
-                await _audit(
+                audit_id = await _audit(
                     chosen["status"],
-                    content_text,
-                    False,
+                    None,
+                    tool_failed,
                     matched_rule_id=chosen["rule_id"],
                     matched_rule_name=chosen["rule_name"],
                 )
@@ -348,9 +522,13 @@ async def mcp_jsonrpc(request: Request):
                     "_meta": {**(result.get("_meta") or {}), MONITORED_META_KEY: monitored_payload(outcomes)},
                 }
             else:
-                await _audit("success", content_text, False)
+                audit_id = await _audit("error" if tool_failed else "success", None, tool_failed)
 
-            return JSONResponse(content=_jsonrpc_result(msg_id, result))
+            # The agent gets the result as the upstream sent it.
+            return JSONResponse(
+                content=_jsonrpc_result(msg_id, result),
+                background=BackgroundTask(_store_summary, audit_id, content_text),
+            )
 
         except UnsafeOutboundUrlError as e:
             # The stored server address breaks the outbound policy. This is an
@@ -367,16 +545,38 @@ async def mcp_jsonrpc(request: Request):
             await _audit("error", str(e), True)
             await note_token_outcome(org_id, tool["server_id"], str(e), _stored_health(tool))
             return JSONResponse(content=_jsonrpc_error(msg_id, -32603, "Internal error"), status_code=200)
+        except UpstreamToolError as e:
+            # The upstream server's own answer to the call: passed on as a
+            # direct connection would show it, except that a code the gateway
+            # uses for its own decisions (approval, guardrail, breaker) is not
+            # repeated, so an agent cannot mistake it for one.
+            await _audit_error(str(e))
+            code = -32603 if e.code in GATEWAY_ERROR_CODES else e.code
+            return JSONResponse(content=_jsonrpc_error(msg_id, code, e.message), status_code=200)
+        except (httpx.HTTPError, UpstreamResponseError) as e:
+            # The upstream failed (HTTP error, timeout, unreachable, unreadable
+            # reply). The agent gets a short, secret-free reason; the full error
+            # is audited (masked) and logged.
+            # httpx errors carry the request URL, which may hold a credential
+            # (?api_key=...), so they are recorded by reason, never by str(e).
+            reason = describe_discovery_error(e, TOOL_CALL_TIMEOUT_SECONDS)
+            detail = str(e) if isinstance(e, UpstreamResponseError) else f"{reason} ({type(e).__name__})"
+            await _audit_error(detail)
+            logger.warning("MCP upstream failed: tool=%s org=%s error=%s", tool_name, org_id, type(e).__name__)
+            return JSONResponse(
+                content=_jsonrpc_error(msg_id, -32603, f"Upstream MCP server error: {reason}"),
+                status_code=200,
+            )
         except ValueError as e:
-            await _audit("error", str(e), True)
+            await _audit_error(str(e))
             # Return a generic JSON-RPC error message to avoid leaking internal
             # exception details to the client; the original error is logged/audited.
             return JSONResponse(content=_jsonrpc_error(msg_id, -32602, "Invalid params"), status_code=200)
         except HTTPException:
             raise
         except Exception as e:
-            await _audit("error", str(e), True)
-            logger.error("MCP tool call failed: tool=%s org=%s error=%s", tool_name, org_id, e, exc_info=True)
+            await _audit_error(str(e))
+            logger.error("MCP tool call failed: tool=%s org=%s error=%s", tool_name, org_id, type(e).__name__, exc_info=True)
             return JSONResponse(content=_jsonrpc_error(msg_id, -32603, "Internal error"), status_code=200)
 
     return JSONResponse(content=_jsonrpc_error(msg_id, -32601, f"Method not found: {method}"), status_code=200)
@@ -411,12 +611,27 @@ async def mcp_approval_status(request: Request, request_id: int):
 
 @router.get("/v1/mcp")
 async def mcp_sse(request: Request):
-    """SSE endpoint for server-initiated messages. Keep-alive for v1."""
+    """SSE endpoint for server-initiated messages. Keep-alive for v1.
+
+    Needs a valid agent key like POST, so the endpoint cannot be used to hold
+    connections open without one. The key is checked again every few minutes,
+    so a stream ends soon after its key is revoked or expires."""
+    await extract_agent_key(request)
+
     async def event_stream():
+        beats = 0
         while True:
             if await request.is_disconnected():
                 break
+            if beats and beats % SSE_KEY_RECHECK_BEATS == 0:
+                try:
+                    await extract_agent_key(request)
+                except Exception:
+                    # Revoked, expired or not checkable: end the stream; a
+                    # client with a valid key reconnects.
+                    break
             yield ": keep-alive\n\n"
-            await asyncio.sleep(30)
+            beats += 1
+            await asyncio.sleep(SSE_KEEPALIVE_SECONDS)
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")

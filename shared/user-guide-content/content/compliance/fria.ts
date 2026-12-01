@@ -25,7 +25,7 @@ export const friaContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Open any use case from your dashboard.' },
+        { text: 'Open a use case that has the EU AI Act. Without it, the FRIA tab is hidden unless the FRIA already holds saved work.' },
         { text: 'Click the **FRIA** tab.' },
         { text: 'The assessment is created automatically the first time you open it.' },
       ],
@@ -139,10 +139,10 @@ export const friaContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Check the **Flagged** box if the AI system could affect this right.' },
+        { text: 'Check the **Flag** box if the AI system could affect this right.' },
         { text: 'Set the **Severity** (how serious the impact could be) and **Confidence** (how certain you are).' },
         { text: 'Describe the **Impact pathway** explaining how the system could affect this right.' },
-        { text: 'Document the **Mitigation** measures you\'ve put in place.' },
+        { text: 'Document the **Mitigation measures** you\'ve put in place.' },
       ],
     },
     {
@@ -155,14 +155,14 @@ export const friaContent: ArticleContent = {
       rows: [
         { right: 'Human dignity', charter: 'Art. 1', example: 'System makes decisions that undermine autonomy' },
         { right: 'Right to privacy', charter: 'Art. 7', example: 'Processing personal data beyond stated purpose' },
-        { right: 'Data protection', charter: 'Art. 8', example: 'Insufficient data minimization or retention' },
-        { right: 'Non-discrimination', charter: 'Art. 21', example: 'Biased outputs across protected groups' },
-        { right: 'Gender equality', charter: 'Art. 23', example: 'Gender-based scoring differences' },
-        { right: 'Fair working conditions', charter: 'Art. 31', example: 'Worker surveillance or automated management' },
-        { right: 'Consumer protection', charter: 'Art. 38', example: 'Misleading AI-generated recommendations' },
-        { right: 'Freedom of expression', charter: 'Art. 11', example: 'Content filtering that restricts lawful speech' },
-        { right: 'Effective remedy', charter: 'Art. 47', example: 'No way to challenge automated decisions' },
+        { right: 'Protection of personal data', charter: 'Art. 8', example: 'Insufficient data minimization or retention' },
+        { right: 'Non-discrimination and equality', charter: 'Art. 21', example: 'Biased outputs across protected groups' },
         { right: 'Rights of the child', charter: 'Art. 24', example: 'System processes children\'s data without safeguards' },
+        { right: 'Workers\' rights', charter: 'Arts. 27-31', example: 'Worker surveillance or automated management' },
+        { right: 'Right to education', charter: 'Art. 14', example: 'Automated decisions that limit access to education' },
+        { right: 'Right to an effective remedy', charter: 'Art. 47', example: 'No way to challenge automated decisions' },
+        { right: 'Rights of persons with disabilities', charter: 'Art. 26', example: 'System that is not accessible to people with disabilities' },
+        { right: 'Freedom of expression and information', charter: 'Art. 11', example: 'Content filtering that restricts lawful speech' },
       ],
     },
     {
@@ -184,7 +184,7 @@ export const friaContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Click **Add risk item** in Section 5.' },
+        { text: 'Click **Add risk** in Section 5.' },
         { text: 'Describe the risk.' },
         { text: 'Set the likelihood (Low/Medium/High) and severity (Low/Medium/High).' },
         { text: 'Document existing controls and any further action needed.' },
@@ -201,7 +201,7 @@ export const friaContent: ArticleContent = {
       items: [
         { text: 'Click **Import from project risks** in Section 5.' },
         { text: 'Select one or more risks from the list.' },
-        { text: 'Click **Import selected**. The risk description, likelihood and severity are copied over.' },
+        { text: 'Click **Import**. The risk description, likelihood and severity are copied over.' },
       ],
     },
     {
@@ -287,6 +287,10 @@ export const friaContent: ArticleContent = {
       ],
     },
     {
+      type: 'paragraph',
+      text: 'The subtitle on the **Risk score** card uses its own wording: a score above 70 is shown as high risk and a score above 40 as moderate.',
+    },
+    {
       type: 'heading',
       id: 'roles',
       level: 2,
@@ -299,13 +303,13 @@ export const friaContent: ArticleContent = {
         { key: 'roles', label: 'Required role', width: '50%' },
       ],
       rows: [
-        { action: 'View the FRIA', roles: 'Any authenticated user' },
+        { action: 'View the FRIA', roles: 'Anyone who can open the use case' },
         { action: 'Edit assessment fields', roles: 'Admin or Editor' },
         { action: 'Add/edit/delete risk items', roles: 'Admin or Editor' },
         { action: 'Update rights matrix', roles: 'Admin or Editor' },
         { action: 'Save snapshots', roles: 'Admin or Editor' },
         { action: 'Attach evidence', roles: 'Admin or Editor' },
-        { action: 'View version history', roles: 'Any authenticated user' },
+        { action: 'View version history', roles: 'Anyone who can open the use case' },
       ],
     },
     {

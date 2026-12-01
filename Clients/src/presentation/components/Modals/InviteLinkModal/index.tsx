@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Stack, Typography } from "@mui/material";
-import StandardModal from "../../../components/Modals/StandardModal";
-import Field from "../../../components/Inputs/Field";
+import StandardModal from "../StandardModal";
+import Field from "../../Inputs/Field";
 
 export interface InviteLinkModalProps {
   isOpen: boolean;
@@ -10,15 +10,26 @@ export interface InviteLinkModalProps {
   link: string;
   /** Explanation shown above the link. */
   message: string;
+  /** Defaults to the wording for an invitation email that could not be sent. */
+  title?: string;
+  description?: string;
 }
 
 type CopyState = "idle" | "copied" | "failed";
 
 /**
- * Shown when the invitation email could not be sent. The link stays on screen
- * until the admin dismisses it, so it can be selected or copied.
+ * Shows an invitation link to hand on by hand: when the invitation email could
+ * not be sent, or when a super admin asks for the link. It stays on screen
+ * until dismissed, so it can be selected or copied.
  */
-const InviteLinkModal: React.FC<InviteLinkModalProps> = ({ isOpen, onClose, link, message }) => {
+const InviteLinkModal: React.FC<InviteLinkModalProps> = ({
+  isOpen,
+  onClose,
+  link,
+  message,
+  title = "Share the invitation link",
+  description = "The invitation email could not be sent",
+}) => {
   const [copyState, setCopyState] = useState<CopyState>("idle");
 
   // A new link is a new copy; reset the button state.
@@ -42,8 +53,8 @@ const InviteLinkModal: React.FC<InviteLinkModalProps> = ({ isOpen, onClose, link
     <StandardModal
       isOpen={isOpen}
       onClose={onClose}
-      title="Share the invitation link"
-      description="The invitation email could not be sent"
+      title={title}
+      description={description}
       onSubmit={handleCopy}
       submitButtonText={copyState === "copied" ? "Copied" : "Copy link"}
       cancelButtonText="Done"

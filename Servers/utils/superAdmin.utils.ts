@@ -65,6 +65,10 @@ export interface OrganizationRow {
   created_at: string;
   onboarding_status: string | null;
   user_count: string;
+  /** Members with the built-in Admin role, the people to contact about the organization. */
+  admins: { id: number; name: string; surname: string; email: string }[];
+  /** Pending invitations that have not expired. */
+  pending_invitation_count: string;
 }
 
 /**
@@ -78,7 +82,23 @@ export interface OrganizationRow {
 export async function listOrganizationsQuery(): Promise<OrganizationRow[]> {
   return (await sequelize.query(
     `SELECT o.id, o.name, o.logo, o.created_at, o.onboarding_status,
-            (SELECT COUNT(*) FROM organization_members om WHERE om.organization_id = o.id) AS user_count
+            (SELECT COUNT(*) FROM organization_members om WHERE om.organization_id = o.id) AS user_count,
+            COALESCE(
+              (SELECT json_agg(
+                        json_build_object('id', u.id, 'name', u.name, 'surname', u.surname, 'email', u.email)
+                        ORDER BY u.name, u.surname, u.id
+                      )
+                 FROM organization_members om
+                 JOIN roles r ON r.id = om.role_id
+                 JOIN users u ON u.id = om.user_id
+                WHERE om.organization_id = o.id
+                  AND r.organization_id IS NULL
+                  AND r.name = 'Admin'),
+              '[]'::json
+            ) AS admins,
+            (SELECT COUNT(*) FROM invitations i
+              WHERE i.organization_id = o.id AND i.status = 'pending' AND i.expires_at > NOW()
+            ) AS pending_invitation_count
      FROM organizations o
      ORDER BY o.created_at DESC`,
     { type: QueryTypes.SELECT },

@@ -25,7 +25,7 @@ export const repositoriesContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Repository URL', text: 'Required. The GitHub URL of the repository to monitor.' },
+        { bold: 'GitHub URL', text: 'Required. The GitHub URL of the repository to monitor.' },
         { bold: 'Display name', text: 'Optional. A friendly name shown in the table instead of the full URL.' },
         { bold: 'Default branch', text: 'The branch to scan. Defaults to `main`.' },
       ],
@@ -70,7 +70,7 @@ export const repositoriesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Turn on **CI/CD integration** to scan the repository from GitHub. A push to the default branch starts a full scan. Opening, reopening or updating a pull request starts a scan of the files the pull request changes. Other branches and other pull request actions are ignored.',
+      text: 'Turn on **CI/CD integration** to scan the repository from GitHub. A push to the default branch starts a full scan. Opening, reopening or updating a pull request starts a scan of the files the pull request changes. If the repository has no completed full scan yet, VerifyWise scans the whole repository instead. Other branches and other pull request actions are ignored.',
     },
     {
       type: 'heading',
@@ -117,7 +117,7 @@ export const repositoriesContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Status check', text: 'A commit status named "VerifyWise AI Detection" on the scanned commit: success when the scan passes the thresholds and failure when it does not. Results are posted for completed scans only. Turn off **Post status checks** to skip it.' },
+        { bold: 'Status check', text: 'A commit status named "VerifyWise AI Detection" on the scanned commit: success when the scan passes the thresholds, failure when it does not, and error when the scan failed or was cancelled, or its score could not be read. Turn off **Post status checks** to skip it.' },
         { bold: 'Pull request comment', text: 'For pull request scans, a comment that says whether the scan passed, with the score, grade, number of findings, files scanned, scan mode, duration and a count of findings by type. Turn off **Post PR comments** to skip it.' },
       ],
     },
@@ -156,7 +156,7 @@ export const repositoriesContent: ArticleContent = {
         { bold: 'Schedule', text: 'Frequency and time, or "Disabled" if scheduling is off' },
         { bold: 'Last scan', text: 'When the most recent scan ran and its status' },
         { bold: 'Next scan', text: 'When the next scheduled scan will run, or an em dash (—) if scheduling is disabled' },
-        { bold: 'Actions', text: 'Scan now, edit and delete buttons' },
+        { bold: 'Last column', text: 'The **Scan now**, **Edit** and **Delete** buttons. Delete is unavailable while a scan is running' },
       ],
     },
     {

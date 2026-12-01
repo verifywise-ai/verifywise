@@ -14,7 +14,7 @@ export const mrmContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The module maps to the ongoing-monitoring, tiering, independent-validation, findings, revalidation, and attestation expectations in the US Federal Reserve SR 26-2, UK PRA SS1/23, and OSFI E-23 supervisory standards.',
+      text: 'The module is designed around the ongoing-monitoring, tiering, independent-validation, findings, revalidation and attestation expectations in the US Federal Reserve SR 26-2, UK PRA SS1/23 and OSFI E-23 supervisory standards. It does not map its records to those documents\' sections.',
     },
     {
       type: 'paragraph',
@@ -69,6 +69,10 @@ export const mrmContent: ArticleContent = {
           description: 'Assign model roles, manage thresholds and ingestion tokens, and review how alerts are routed.',
         },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Every role can view MRM. Admins and Editors can change it: assign tiers, start and edit validations, raise and update findings, set thresholds, assign model roles and change alert settings. Admins, Editors and Reviewers can sign off a validation. For custom roles, an Admin grants "Create, update and delete models and model risks" to change MRM records and "Sign off model validations" to sign off.',
     },
     {
       type: 'heading',
@@ -127,12 +131,12 @@ export const mrmContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Purpose and scope' },
+        { text: 'Purpose & scope' },
         { text: 'Conceptual soundness' },
         { text: 'Data review' },
         { text: 'Outcomes analysis' },
-        { text: 'Findings and limitations' },
-        { text: 'Conclusion and sign-off' },
+        { text: 'Findings & limitations' },
+        { text: 'Conclusion & sign-off' },
       ],
     },
     {
@@ -162,7 +166,7 @@ export const mrmContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Under Settings, the Roles and independence section lets you assign four roles per model. Select a model, choose a user for each role, then save.',
+      text: 'Under Settings, the **Roles & independence** section lets you assign four roles per model. Select a model, choose a user for each role, then save.',
     },
     {
       type: 'table',
@@ -203,7 +207,7 @@ export const mrmContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Manage the credentials under Settings, in Metrics feed and tokens. Select Create ingestion token, name it, and copy the value.',
+      text: 'Manage the credentials under Settings, in **Metrics feed & tokens**. Select Create ingestion token, name it, and copy the value. Only Admins, and custom roles with the organization permission, can see and manage ingestion tokens.',
     },
     {
       type: 'callout',
@@ -251,7 +255,7 @@ export const mrmContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'When a metric breaches its threshold, VerifyWise sends an in-app notification to the people assigned to that model\'s MRM roles, so the alert follows your role assignments and you maintain one list instead of two.',
+      text: 'When a metric breaches its threshold, VerifyWise sends an in-app notification to the model\'s owner, validator and approver, and to any extra recipients set under Settings in **Alerts & notifications**.',
     },
     {
       type: 'heading',
@@ -271,7 +275,7 @@ export const mrmContent: ArticleContent = {
       ],
       rows: [
         { source: 'Breach', when: 'a metric breaches a threshold set to flag for revalidation.' },
-        { source: 'Change', when: 'you request revalidation after a material change to the model.' },
+        { source: 'Change', when: 'you request revalidation through the API after a material change to the model.' },
         { source: 'Tier increase', when: 'a model moves to a higher tier.' },
         { source: 'Scheduled', when: 'a daily sweep finds a model whose next review date has passed. It opens a new validation, or gives an open one the missed date. An overdue validation that has not been started is annotated once.' },
       ],

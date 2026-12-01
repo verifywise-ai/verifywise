@@ -26,7 +26,7 @@ export const aiTrustCenterContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Build customer trust', text: 'Show your commitment to responsible AI through transparency' },
-        { bold: 'Regulatory compliance', text: 'Meet disclosure requirements under the EU AI Act and other regulations' },
+        { bold: 'Regulatory transparency', text: 'Publish the information that regulators and customers ask about, in one place' },
         { bold: 'Stand out', text: 'Set yourself apart from competitors by showing governance maturity' },
         { bold: 'Fewer repetitive questions', text: 'Publish information publicly so stakeholders can self-serve' },
       ],
@@ -39,7 +39,11 @@ export const aiTrustCenterContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Go to **Record > Evidence & reports > AI trust center** in the sidebar to configure your public transparency portal. You can customize what information to display and generate a shareable link for external stakeholders.',
+      text: 'Go to **Record > Evidence & reports > AI trust center** in the sidebar to configure your public transparency portal. You can customize what information to display and share the public page\'s link with external stakeholders. Select **Preview mode** to open it.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Anyone in your organization can view these settings. Only Admins, and custom roles with the organization permission, can change them, including the logo, resources and subprocessors.',
     },
     {
       type: 'heading',
@@ -49,16 +53,20 @@ export const aiTrustCenterContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The AI trust center is configured from a single Overview form, with per-field visibility toggles for each of these content areas:',
+      text: 'The AI trust center has four tabs: **Overview**, **Resources**, **Subprocessors** and **Settings**. The Overview tab holds these content sections, each with its own visibility toggle:',
     },
     {
       type: 'bullet-list',
       items: [
         { bold: 'Introduction', text: 'Share your purpose, AI statement and mission to set the tone for stakeholders' },
-        { bold: 'Compliance badges', text: 'Display certifications like EU AI Act, ISO 42001, ISO 27001, SOC 2, GDPR, HIPAA and CCPA' },
-        { bold: 'Company description', text: 'Describe your organization, core values and commitment to responsible AI' },
-        { bold: 'Privacy and contact', text: 'Link to your privacy policy, terms of service and provide contact details' },
+        { bold: 'Compliance and certification badges', text: 'Display badges for SOC 2 Type I, SOC 2 Type II, ISO 27001, ISO 42001, CCPA, GDPR, HIPAA and the EU AI Act' },
+        { bold: 'Company description and values', text: 'Describe your background, core benefits and compliance documentation' },
+        { bold: 'Privacy policy, terms of service, and contact information', text: 'Link to your privacy policy and terms of service and give a company email' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Use **Resources** to publish documents such as policies or reports, and **Subprocessors** to list the third parties that process data for you. Each has its own visibility toggle.',
     },
     {
       type: 'callout',
@@ -77,7 +85,7 @@ export const aiTrustCenterContent: ArticleContent = {
         { bold: 'Branding', text: 'Upload your logo and customize the header color to match your brand' },
         { bold: 'Title', text: 'Set a custom title for your AI trust center page' },
         { bold: 'Section toggles', text: 'Enable or disable individual sections to control what visitors see' },
-        { bold: 'Visibility', text: 'Turn the trust center on or off, when enabled it\'s available at /ai-trust-center' },
+        { bold: 'Visibility', text: 'Set the trust center to Published or Unpublished on the Settings tab. When it is published, anyone with its public link can view it. Select **Preview mode** to open the public page and copy its address' },
       ],
     },
     {

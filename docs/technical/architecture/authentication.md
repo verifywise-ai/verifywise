@@ -315,7 +315,11 @@ The client decides which controls to show from the same keys, through one hook: 
 
 **Enforced on the server since #5314:** `postMarketMonitoring.edit` (post-market monitoring config and question writes), `apiKeys.admin` (API token create, revoke and delete; any super admin is still allowed), `incident.create` (`POST /ai-incident-managements`). Existing custom roles that held any `*.edit` key were granted `postMarketMonitoring.edit` and `incident.create` by migration `20261111120001`.
 
+**Settings writes that needed only a login (2026-11-29):** `automation.edit` (new key, Admin and Editor) on `POST /automations`, `PUT /automations/:id` and `DELETE /automations/:id`; existing custom roles holding any `*.edit` key or `organization.admin` were granted it by migration `20261129120000`. `organization.admin` on every AI trust center write (overview, resources, subprocessors, logo) and on the MRM ingestion token routes (list, create, rotate, revoke). `useCase.edit` on `PUT /ceMarking/:projectId`, on top of use case access. `apiKeys.admin` (or any super admin) now also on `GET /tokens`. The client hides or disables the matching controls (`useCan`) and does not fetch the token lists without the key.
+
 **`aiTrustIndex.admin`** (`GET` and `PUT /ai-trust-index/settings`, the AI Trust Index settings page and its sidebar entries) replaced an Admin/SuperAdmin role-name check on the write; the read needed only a login, so any member could see the recipient list. SuperAdmin is dropped on purpose (`legacyRoles` builds the built-in matrix). Custom roles could never pass that check, so no grant migration was needed; an Admin grants the key to a custom role. A pure super admin has no organization and so no settings to change.
+
+**MRM writes (2026-11-29)** needed only a login. Every `/api/mrm` write now needs a permission: `model.edit` for tiers, validations, findings, model roles, thresholds, metric keys and revalidation requests and sweep; the new `mrm.signoff` key (Admin, Reviewer, Editor) for validation sign-off; `organization.admin` for ingestion tokens (list included). `PUT /mrm/settings` takes either `model.edit` or `organization.admin` (`authorizeAny`), and the handler then needs `model.edit` for alert fields and `organization.admin` for retention. Existing custom roles holding `organization.admin`, any `*.edit` key, a contributor key or `incident.approve` were granted `mrm.signoff` by migration `20261129130000`. The MRM screens hide or disable their write controls with `useCan`.
 
 **`framework.edit` and `framework.audit`** are checked by what a save changes. The framework save routes (EU AI Act controls and answers, ISO 42001 / 27001 clauses and annexes, NIST AI RMF subcategories, bundled and imported framework impl rows) run `requireFrameworkWriteAccess` (`Servers/middleware/frameworkWriteAccess.middleware.ts`) after the multipart parser. A caller holding both keys passes; anyone else gets a per-route detector (`Servers/utils/frameworkWriteAccess.utils.ts`) that compares the request with the stored row. Implementation fields, evidence files and linked risks need `framework.edit`, auditor feedback and its files need `framework.audit`, and an unchanged save passes. Anything a detector cannot read (a body it cannot parse, an id `toId` rejects) counts as a change. The comparisons are tolerant (rich text by its text, due dates within a day), so for each class the caller lacks, the detector's `restore` then rewrites the request: fields the update query skips when absent are removed, and the EU AI Act control fields, which saveControls always writes, get the stored values. A save that passes the check therefore writes that class as stored, so an Auditor cannot change implementation HTML behind equal text or move a due date by a day. An EU AI Act answer's status stays open to every role, since the assessment tracker offers it to everyone. Adding and removing frameworks, the per-project framework deletes, the NIST status route and the imported risk replace use `authorize("framework.edit")`.
 
@@ -506,6 +510,63 @@ the Graph `id`) can do that. The address alone proves nothing, since the
 organization's admins configure its tenant. A pure super admin never joins.
 On later sign-ins the IdP role claim is synced onto the membership.
 
+## Microsoft sign-in (Entra ID)
+
+The browser runs the authorization code flow in a popup and the backend
+redeems the code as a confidential client (msal-node, with the organization's
+client secret). Three values bind the code to the browser that started the
+sign-in, so a code from another sign-in (login CSRF, code injection) is
+refused:
+
+| Value | Sent in the authorize request | Checked by |
+|-------|-------------------------------|------------|
+| `state` | as is | the callback page, before anything is redeemed |
+| `nonce` | as is; Microsoft puts it in the id token | the server, after redeeming the code |
+| PKCE `code_verifier` | only its S256 `code_challenge` | Microsoft, when the server redeems the code with the verifier |
+
+```
+MicrosoftSignIn (click)
+  state, nonce, code_verifier = 32 random bytes each, base64url
+  → sessionStorage (with sso_organization_id), then window.open("about:blank", "_blank")
+  → popup sent to /authorize?...&state&nonce&code_challenge&code_challenge_method=S256
+MicrosoftCallback (popup, /auth/microsoft/callback?code&state)
+  read the stored values and remove them (one use, whatever the outcome)
+  returned state ≠ stored state → refused, nothing sent
+POST /api/users/login-microsoft { code, organizationId, redirectUri, codeVerifier, nonce }
+  codeVerifier: 43–128 chars of [A-Za-z0-9-._~], nonce: 16–128 → else 400
+  acquireTokenByCode({ code, redirectUri, scopes, codeVerifier, nonce })
+    wrong verifier → Microsoft invalid_grant (ServerError) → 401
+    id token nonce missing or different → msal nonce_mismatch → 401
+  idTokenClaims.nonce checked again in the controller → 401 if different
+```
+
+The values cross into the popup through sessionStorage: a window opened with
+`window.open` (without `noopener`) starts with a copy of the opener's
+sessionStorage, taken when it opens. So they are written before the call, and
+the popup is opened on `about:blank` inside the click (popup blockers allow it)
+and sent to Microsoft once the SHA-256 challenge is ready. It opens as
+`_blank`, never a named window, since reusing an open window would keep that
+window's older copy. When the popup cannot reach its opener it finishes the
+sign-in in itself; it reads the same copy.
+
+The button checks `popup.closed` every 500 ms and, 1.5 s after it reads true
+with no result message, resets its submitting state and clears this tab's
+copy of the attempt, without an error. The reset is silent because `closed`
+also reads true (Chromium and WebKit) for a popup that is still open but cut
+off from its opener by a Cross-Origin-Opener-Policy page; such a popup keeps
+its own copy and finishes the sign-in by itself. Polling stops on a result
+message and on unmount.
+
+msal-node 7 compares the nonce itself when `nonce` is passed to
+`acquireTokenByCode` (the claim must be present and equal, otherwise
+`ClientAuthError` `nonce_mismatch`); it also rejects an id token that carries a
+nonce when none is passed. The controller's own comparison only keeps the
+check from depending on that library default.
+
+The server requires `codeVerifier` and `nonce`, so a tab still running a
+frontend from before this check (the old bundle) cannot finish a Microsoft
+sign-in against an updated backend: reloading the page fixes it.
+
 ## Invitations to an existing account
 
 The invitation email is chosen when it is sent (`sendInviteEmail`): a new
@@ -611,6 +672,42 @@ template, the Helm and Kubernetes ingresses, and the Vite dev proxy
 // 3. Send email with reset link
 // 4. Link contains token: /reset-password?token=xxx
 ```
+
+### Super-admin reset link
+
+`POST /api/v1/super-admin/users/:id/reset-link` (`routes/v1/super-admin.route.ts`,
+super admin only through router-level `authenticateJWT` + `superAdminOnly`;
+the legacy `/api/super-admin` router is frozen) creates the same kind of link for another user, valid for
+seven days instead of one hour (`SUPER_ADMIN_RESET_LINK_LIFETIME_MS`). Both
+this and the self-service email (`POST /api/mail/reset-password`) go through
+`utils/passwordReset.utils.ts`: `issuePasswordResetLink` signs a JWT whose
+`expire` claim and the stored `one_time_tokens.expires_at` are one instant, and
+returns `${FRONTEND_URL}/set-new-password?token=...`. The reset middleware
+reads the lifetime from the token, so a seven-day link needs no change there,
+and `resetPassword` consumes the stored hash once, so a used link cannot be
+reused. A new super-admin link replaces earlier ones: `storeOneTimeToken`
+(`utils/oneTimeToken.utils.ts`, `replaceEarlier: true`) marks every unconsumed
+`password_reset` token for the same email consumed in the same transaction as
+its INSERT. A self-service request does not, so anyone who knows an address
+cannot use the public form to keep cancelling the link an administrator made.
+A successful reset cancels every other outstanding link after consuming the
+one it used, so no link (a seven-day one shared in chat, say) outlives the new
+password. Emails are matched case-insensitively.
+
+The response is `201 { link, expiresAt, emailed }`. When mail is set up the
+link is also emailed with `password-reset-email.mjml`. `sendPasswordResetEmail`
+takes `issuedBy`: `"user"` keeps the self-service sentences word for word
+("a password reset request was made for ...", "If you did not request this,
+please ignore this email"); `"administrator"` says a VerifyWise administrator
+created the link, that it works once and expires in 7 days, and that the user
+can ignore it if they weren't expecting it, in the recipient's saved language
+(en/de/fr). A missing provider or a failed send returns `emailed: false` instead
+of failing, and the super admin shares the link themselves. Refusals: `400`
+for an id that is not a positive integer, `400` for the caller's own account
+(Settings → Password asks for the current password), `404` for an unknown user,
+and `403` for another super admin, so one super admin cannot take over a peer's
+account and act under their name (a locked-out super admin uses "Forgot
+password").
 
 ### Complete Reset
 
@@ -838,6 +935,41 @@ auth state.
 
 Do not dispatch `clearAuthState()` directly for a logout; call `clearSession`.
 
+`clearSession`, `startSession` and `discardToken` also call
+`storageService.clearSessionData()` (`infrastructure/storage`), which removes
+the localStorage keys that hold one session's server data or ids: the
+registry keys marked `sessionScoped: true` in `storageKeys.ts` (dashboard
+metrics cache, last Evals project, with their legacy keys) and
+`SESSION_SCOPED_RAW_KEYS` (Evals current organization, Advisor LLM key id,
+the new organization's name kept for the rename modal). Raw key names live in
+`RAW_KEYS`; never type them as literals.
+
+The rule for a key that holds organization data (names, counts, ids of an
+organization's records):
+
+- Stamp it with the session when it should be kept for the same user in the
+  same organization across logins: store it with `storageService.setScoped` /
+  `setScopedRaw` and read it with `getScoped` / `getScopedRaw`, passing
+  `getSessionScope()` (`application/utils/sessionScope.ts`). The value is
+  stored as `{ userId, organizationId, entries }`; a read in any other session,
+  or of an unstamped older value, removes it and returns nothing, and nothing
+  is read or written when signed out. Wise Search recent queries and the Evals
+  recent projects and experiments work this way.
+- Otherwise mark it `sessionScoped` (registry) or add it to
+  `SESSION_SCOPED_RAW_KEYS` (raw), so it is removed whenever a session starts
+  or ends.
+- A per-user value whose key contains the user id (deadline snoozes, tips,
+  risk analysis drafts) needs neither: no other user reads that key. Risk
+  analysis drafts (`application/utils/riskAnalysisDraft.ts`) also expire 30
+  days after their last change.
+
+A stamped cache that outlives a request, like the dashboard metrics, should
+also skip a write when the session has changed since the request started,
+because another tab can change the session without this one ending it.
+
+UI preferences (theme, language, table sorting, column widths, dismissed
+tips) are not organization data and are kept.
+
 ### Starting a session
 
 Every sign-in path stores its token through `startSession(dispatch, token)`
@@ -862,6 +994,7 @@ password login (`Login`), Microsoft sign-in (`MicrosoftSignIn`,
 | **HTTPS Enforcement** | secure cookie flag (production) |
 | **CSRF Protection** | SameSite cookie attribute |
 | **Rate Limiting** | 5 login attempts/minute |
+| **Microsoft sign-in binding** | `state` (callback), `nonce` (id token) and PKCE S256 (code redemption) |
 | **Multi-tenant Isolation** | organization_id in queries |
 | **Role Verification** | Real-time DB check |
 
@@ -878,6 +1011,7 @@ password login (`Login`), Microsoft sign-in (`MicrosoftSignIn`,
 | `Servers/domain.layer/models/role/role.model.ts` | Role model |
 | `Servers/domain.layer/validations/password.valid.ts` | Password validation rules |
 | `Clients/src/application/redux/auth/authSlice.ts` | Frontend auth state |
+| `Clients/src/application/utils/microsoftSso.ts` | Microsoft sign-in state, nonce and PKCE values |
 | `Clients/src/infrastructure/api/customAxios.ts` | Axios interceptors |
 
 ## Related Documentation

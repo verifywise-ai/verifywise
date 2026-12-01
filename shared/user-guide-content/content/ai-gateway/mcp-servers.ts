@@ -29,13 +29,12 @@ export const mcpServersContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Server name', text: 'The display name you gave the server.' },
-        { bold: 'Health status', text: 'A color-coded chip: green for "Healthy", red for "Unhealthy" or gray for "Unknown".' },
-        { bold: 'Tool count', text: 'How many of this server\'s tools are currently available. Tools the server no longer offers aren\'t counted.' },
-        { bold: 'URL', text: 'The server\'s address.' },
-        { bold: 'Auth type', text: 'Shows "no auth", "bearer", "api_key", "OAuth" or "AWS IAM".' },
-        { bold: 'Slug', text: 'The URL-safe identifier, shown as a path segment (e.g., /my-server).' },
-        { bold: 'Created by', text: 'The user who registered the server and the date.' },
+        { bold: 'Name', text: 'The display name you gave the server.' },
+        { bold: 'Health', text: 'A color-coded chip: green for "Healthy", red for "Unhealthy" or blue for "Unknown".' },
+        { bold: 'Tools', text: 'How many of this server\'s tools are currently available, linking to them. Tools the server no longer offers aren\'t counted.' },
+        { bold: 'Endpoint', text: 'The server\'s address, with the auth type ("no auth", "bearer", "api_key", "OAuth" or "AWS IAM") and the slug (e.g., /my-server) underneath.' },
+        { bold: 'Added', text: 'The user who registered the server and the date.' },
+        { bold: 'Active', text: 'A toggle to switch the server on or off.' },
       ],
     },
     {
@@ -152,7 +151,7 @@ export const mcpServersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Click a server row or the pencil icon to open the edit modal. You can change the name, address, description and authentication. The slug can\'t be changed after creation because agent keys and audit logs reference it.',
+      text: 'Click a server row or the pencil icon to open the edit modal. You can change the name, address, description and authentication. The slug can\'t be changed after creation.',
     },
     {
       type: 'paragraph',
@@ -195,12 +194,12 @@ export const mcpServersContent: ArticleContent = {
       items: [
         { bold: 'Healthy', text: '(green) The last tool discovery succeeded.' },
         { bold: 'Unhealthy', text: '(red) The last tool discovery failed. Hover over the chip to see why.' },
-        { bold: 'Unknown', text: '(gray) No tool discovery has run yet.' },
+        { bold: 'Unknown', text: '(blue) No tool discovery has run yet.' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'Health only changes when tool discovery runs. There are no periodic health checks yet. Unhealthy servers aren\'t bypassed, so requests to them are still attempted and will likely fail. You can disable an unhealthy server manually.',
+      text: 'Health changes when tool discovery runs. For OAuth and AWS IAM servers it also changes when a tool call can or can\'t get a token. There are no periodic health checks yet. Unhealthy servers aren\'t bypassed, so requests to them are still attempted and will likely fail. You can disable an unhealthy server manually.',
     },
     {
       type: 'heading',

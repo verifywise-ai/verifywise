@@ -43,6 +43,11 @@ vi.mock("../../../../application/hooks/useProjectData", () => ({
   default: (...args: any[]) => mockUseProjectData(...args),
 }));
 
+let mockCanEdit = true;
+vi.mock("../../../../application/hooks/useCan", () => ({
+  useCan: () => mockCanEdit,
+}));
+
 import CEMarking from "./index";
 
 const baseData = {
@@ -85,9 +90,13 @@ const baseData = {
 describe("CEMarking", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCanEdit = true;
     mockGetCEMarking.mockResolvedValue(baseData);
     mockUseProjectData.mockReturnValue({
-      project: { goal: "Automate support" },
+      project: {
+        goal: "Automate support",
+        framework: [{ framework_id: 1, project_framework_id: 11 }],
+      },
       error: null,
       isLoading: false,
     });
@@ -96,6 +105,19 @@ describe("CEMarking", () => {
     mockGetAllIncidents.mockResolvedValue([
       { id: 3, type: "Bias", severity: "High", status: "Open" },
     ]);
+  });
+
+  it("hides the write controls without useCase.edit", async () => {
+    mockCanEdit = false;
+    renderWithProviders(<CEMarking projectId="1" />);
+    await screen.findByText("Declaration of conformity");
+
+    expect(screen.queryByRole("button", { name: "Edit declaration details" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit EU registration details" })).toBeNull();
+    expect(screen.queryByText("Manage linked policies")).toBeNull();
+    screen.getAllByRole("combobox").forEach((box) => {
+      expect(box).toHaveAttribute("aria-disabled", "true");
+    });
   });
 
   it("shows a loading spinner while data loads", () => {
@@ -176,6 +198,21 @@ describe("CEMarking", () => {
     expect(mockNavigate).toHaveBeenCalledWith(
       "/project-view?projectId=7&tab=frameworks&framework=eu-ai-act",
     );
+  });
+
+  it("offers no EU AI Act checklist link on a use case without the EU AI Act", async () => {
+    mockUseProjectData.mockReturnValue({
+      project: {
+        goal: "Automate support",
+        framework: [{ framework_id: 12, project_framework_id: 12 }],
+      },
+      error: null,
+      isLoading: false,
+    });
+    renderWithProviders(<CEMarking projectId="7" />);
+    await screen.findByText("Classification and scope");
+
+    expect(screen.queryByText("View detailed EU AI Act checklist")).not.toBeInTheDocument();
   });
 
   it("opens the conformity step modal and saves changes", async () => {

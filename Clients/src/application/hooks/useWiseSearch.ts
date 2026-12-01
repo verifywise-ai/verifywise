@@ -14,6 +14,8 @@ import {
   SearchResult,
   getEntityDisplayName,
 } from "../repository/search.repository";
+import { RAW_KEYS, storageService } from "../../infrastructure/storage";
+import { getSessionScope, isSameScope, type SessionScope } from "../utils/sessionScope";
 // PolicyTemplates.json loaded dynamically from /data/PolicyTemplates.json
 
 /**
@@ -58,7 +60,7 @@ export interface UseWiseSearchReturn {
   setReviewStatus: (status: string) => void;
 }
 
-const RECENT_SEARCHES_KEY = "verifywise_recent_searches";
+const RECENT_SEARCHES_KEY = RAW_KEYS.recentSearches;
 const MAX_RECENT_SEARCHES = 5;
 const DEBOUNCE_MS = 300;
 const MIN_QUERY_LENGTH = 3;
@@ -102,37 +104,36 @@ async function searchPolicyTemplates(query: string): Promise<SearchResult[]> {
 }
 
 /**
- * Load recent searches from localStorage
+ * Load the signed-in user's recent searches in this organization. They are
+ * stored stamped with the session, so another user or organization on the
+ * same browser never sees them; nothing is loaded when signed out.
  */
+// The session the recent searches in hook state were loaded for; a save after
+// the session changed is skipped, so one session's list is never re-stamped
+// with the next session.
+let loadedScope: SessionScope | null = null;
+
 function loadRecentSearches(): RecentSearch[] {
-  try {
-    const stored = localStorage.getItem(RECENT_SEARCHES_KEY);
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      // Filter out old searches (older than 7 days)
-      const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-      return parsed
-        .filter((s: RecentSearch) => s.timestamp > weekAgo)
-        .slice(0, MAX_RECENT_SEARCHES);
-    }
-  } catch (e) {
-    console.error("Failed to load recent searches:", e);
-  }
-  return [];
+  loadedScope = getSessionScope();
+  const stored = storageService.getScopedRaw<RecentSearch[]>(RECENT_SEARCHES_KEY, loadedScope);
+  if (!Array.isArray(stored)) return [];
+  // Filter out old searches (older than 7 days)
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  return stored
+    .filter((s) => typeof s?.timestamp === "number" && s.timestamp > weekAgo)
+    .slice(0, MAX_RECENT_SEARCHES);
 }
 
 /**
- * Save recent searches to localStorage
+ * Save recent searches for the current session's user and organization.
  */
 function saveRecentSearches(searches: RecentSearch[]): void {
-  try {
-    localStorage.setItem(
-      RECENT_SEARCHES_KEY,
-      JSON.stringify(searches.slice(0, MAX_RECENT_SEARCHES)),
-    );
-  } catch (e) {
-    console.error("Failed to save recent searches:", e);
-  }
+  if (!loadedScope || !isSameScope(loadedScope, getSessionScope())) return;
+  storageService.setScopedRaw(
+    RECENT_SEARCHES_KEY,
+    loadedScope,
+    searches.slice(0, MAX_RECENT_SEARCHES),
+  );
 }
 
 /**
@@ -282,7 +283,7 @@ export function useWiseSearch(): UseWiseSearchReturn {
   // Clear recent searches
   const clearRecentSearches = useCallback(() => {
     setRecentSearches([]);
-    localStorage.removeItem(RECENT_SEARCHES_KEY);
+    storageService.remove(RECENT_SEARCHES_KEY);
   }, []);
 
   // Remove a specific recent search by timestamp

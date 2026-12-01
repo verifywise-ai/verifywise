@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     mcp_circuit_breaker_threshold: int = 5
     mcp_circuit_breaker_timeout_seconds: int = 30
     mcp_approval_expiry_seconds: int = 900
+    # MCP proxy masking bounds (env MCP_MASK_MAX_CHARS / MCP_MASK_MAX_LEAVES): arguments
+    # longer than this as JSON, or with more string and number values, are refused
+    # when a mask rule applies, since the whole text is masked and re-checked.
+    mcp_mask_max_chars: int = 200_000
+    mcp_mask_max_leaves: int = 1000
     mcp_audit_retention_days: int = 30
     # Shortest Agent Control log retention an organization may set
     # (MCP_AUDIT_RETENTION_MIN_DAYS). Never applied to the default above.

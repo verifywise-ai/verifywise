@@ -16,6 +16,7 @@ export const KEYS = {
   dashboardMetricsCache: {
     key: "verifywise_dashboard_metrics_cache",
     legacyKey: "dashboard_metrics_cache",
+    sessionScoped: true,
   },
 
   // UI language (transient)
@@ -46,7 +47,10 @@ export const KEYS = {
     key: "verifywise_evals_last_project_id",
     raw: true,
     legacyKey: "evals_last_project_id",
+    sessionScoped: true,
   },
+  // Stamped with the session (ScopedValue): kept for the same user in the
+  // same organization across logins, never returned to anyone else.
   evalsRecentExperiments: {
     key: "verifywise_evals_recent_experiments",
     legacyKey: "evals_recent_experiments",
@@ -91,6 +95,46 @@ export const KEYS = {
 } as const satisfies Record<keyof StorageValueMap, StorageKeyConfig>;
 
 /**
+ * Keys stored outside the registry (written with raw `localStorage` calls or
+ * `getScopedRaw`). Callers use these constants rather than the strings.
+ */
+export const RAW_KEYS = {
+  /**
+   * Wise Search recent queries (useWiseSearch). Stamped with the session's
+   * user and organization, so they are kept for that user in that
+   * organization across logins and never shown to anyone else.
+   */
+  recentSearches: "verifywise_recent_searches",
+  /**
+   * The new organization's name and id, kept for the first-login rename modal
+   * (RegisterMultiTenant -> IntegratedDashboard).
+   */
+  initialOrgName: "initial_org_name",
+  initialOrgId: "initial_org_id",
+  /** The Evals organization last chosen (deepEvalOrgsService). */
+  evalsCurrentOrg: "vw_evals_current_org",
+  /** The id of the organization LLM key last chosen in the Advisor (SidebarWrapper). */
+  advisorLlmKey: "verifywise-advisor-llm-key",
+} as const;
+
+/**
+ * Raw keys holding one session's data or ids, removed with the
+ * `sessionScoped` registry keys whenever a session starts or ends.
+ */
+export const SESSION_SCOPED_RAW_KEYS = [
+  RAW_KEYS.initialOrgName,
+  RAW_KEYS.initialOrgId,
+  RAW_KEYS.evalsCurrentOrg,
+  RAW_KEYS.advisorLlmKey,
+] as const;
+
+/** Prefixes shared by a family of dynamic keys, for `keysWithPrefix` scans. */
+export const dynamicKeyPrefixes = {
+  /** Every risk analysis draft of one user (the trailing `_` keeps user 1 apart from 12). */
+  riskAnalysisDrafts: (userId: number) => `${NAMESPACE}risk_analysis_draft_${userId}_`,
+} as const;
+
+/**
  * Factories for dynamic / parameterized keys that cannot be enumerated in `KEYS`.
  * Each returns a fully namespaced key string.
  *
@@ -112,4 +156,16 @@ export const dynamicKeys = {
   aiGatewayPlaygroundEndpoint: () => `${NAMESPACE}playground_endpoint`,
   aiGatewayPlaygroundTemperature: () => `${NAMESPACE}playground_temperature`,
   aiGatewayPlaygroundMaxTokens: () => `${NAMESPACE}playground_max_tokens`,
+  /**
+   * Unsaved EU AI Act risk analysis answers, per author and use case, so a
+   * draft survives its author's logout but is never shown to another user on
+   * the same browser. Project ids are unique across organizations.
+   */
+  riskAnalysisDraft: (userId: number, projectId: string) =>
+    `${dynamicKeyPrefixes.riskAnalysisDrafts(userId)}${projectId}`,
+  /**
+   * The pre-user-scoped draft key. Its author cannot be known, so it is only
+   * ever removed, never read.
+   */
+  legacyRiskAnalysisDraft: (projectId: string) => `riskAnalysis_v2_${projectId}`,
 } as const;

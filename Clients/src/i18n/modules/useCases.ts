@@ -197,7 +197,6 @@ export const de: Record<string, string> = {
   "Save snapshot": "Snapshot speichern",
   "Start new assessment": "Neue Bewertung starten",
   "Affected groups description": "Beschreibung der betroffenen Gruppen",
-  "AI Frameworks": "KI-Rahmenwerke",
   "Annex III category": "Anhang-III-Kategorie",
   "Assessment owner": "Verantwortlicher für die Bewertung",
   "Assessment summary": "Zusammenfassung der Bewertung",
@@ -266,8 +265,6 @@ export const de: Record<string, string> = {
     "Wessen Name und Rolle auf dem Erklärungsdokument erscheinen",
   "No AI models linked to this project yet": "Noch keine KI-Modelle mit diesem Projekt verknüpft",
   "No project selected": "Kein Projekt ausgewählt",
-  "Add or remove AI frameworks or regulations to your platform. Those selected will be integrated into your use case.":
-    "KI-Rahmenwerke oder Regulierungen zu Ihrer Plattform hinzufügen oder entfernen. Ausgewählte werden in Ihren Anwendungsfall integriert.",
   "Assess the potential impact of the AI system on each fundamental right from the EU Charter.":
     "Die potenzielle Auswirkung des KI-Systems auf jedes Grundrecht aus der EU-Charta bewerten.",
   "Configure the monitoring question details": "Details der Überwachungsfrage konfigurieren",
@@ -703,6 +700,15 @@ export const de: Record<string, string> = {
   "This deletes the use case, its framework progress and its files. Its risks stay in the risk register but are no longer linked to it. This cannot be undone.":
     "Dadurch werden der Anwendungsfall, sein Framework-Fortschritt und seine Dateien gelöscht. Seine Risiken bleiben im Risikoregister, sind aber nicht mehr mit ihm verknüpft. Dies kann nicht rückgängig gemacht werden.",
   "EU AI Act completion status": "Fertigstellungsstatus EU-KI-Verordnung",
+  "EU AI Act (organization) completion status":
+    "Fertigstellungsstatus EU-KI-Verordnung (Organisation)",
+  "Applies when the EU AI Act is added. This tab stays because it holds saved work.":
+    "Gilt, wenn die EU-KI-Verordnung hinzugefügt ist. Dieser Tab bleibt, weil er gespeicherte Arbeit enthält.",
+  "Add EU AI Act": "EU-KI-Verordnung hinzufügen",
+  "Applies when the EU AI Act is added.": "Gilt, wenn die EU-KI-Verordnung hinzugefügt ist.",
+  "Applies to use cases with the EU AI Act. This tab stays because it holds saved work.":
+    "Gilt für Anwendungsfälle mit der EU-KI-Verordnung. Dieser Tab bleibt, weil er gespeicherte Arbeit enthält.",
+  "Applies to use cases with the EU AI Act.": "Gilt für Anwendungsfälle mit der EU-KI-Verordnung.",
   "ISO 42001 completion status": "Fertigstellungsstatus ISO 42001",
   "Framework not found or could not be removed from the use case":
     "Rahmenwerk nicht gefunden oder konnte nicht aus dem Anwendungsfall entfernt werden",
@@ -997,7 +1003,6 @@ export const fr: Record<string, string> = {
   "Save snapshot": "Enregistrer l'instantané",
   "Start new assessment": "Démarrer une nouvelle évaluation",
   "Affected groups description": "Description des groupes affectés",
-  "AI Frameworks": "Référentiels IA",
   "Annex III category": "Catégorie de l'annexe III",
   "Assessment owner": "Responsable de l'évaluation",
   "Assessment summary": "Résumé de l'évaluation",
@@ -1066,8 +1071,6 @@ export const fr: Record<string, string> = {
     "Dont le nom et le rôle figurent sur le document de déclaration",
   "No AI models linked to this project yet": "Aucun modèle IA n'est encore relié à ce projet",
   "No project selected": "Aucun projet sélectionné",
-  "Add or remove AI frameworks or regulations to your platform. Those selected will be integrated into your use case.":
-    "Ajoutez ou retirez des référentiels ou réglementations IA sur votre plateforme. Ceux sélectionnés seront intégrés à votre cas d'usage.",
   "Assess the potential impact of the AI system on each fundamental right from the EU Charter.":
     "Évaluez l'impact potentiel du système IA sur chaque droit fondamental de la Charte de l'UE.",
   "Configure the monitoring question details":
@@ -1501,6 +1504,16 @@ export const fr: Record<string, string> = {
   "This deletes the use case, its framework progress and its files. Its risks stay in the risk register but are no longer linked to it. This cannot be undone.":
     "Cela supprime le cas d'usage, sa progression dans les référentiels et ses fichiers. Ses risques restent dans le registre des risques, mais ne lui sont plus liés. Cette action est irréversible.",
   "EU AI Act completion status": "Statut d'achèvement du Règlement IA de l'UE",
+  "EU AI Act (organization) completion status":
+    "Statut d'achèvement du Règlement IA de l'UE (organisation)",
+  "Applies when the EU AI Act is added. This tab stays because it holds saved work.":
+    "S'applique lorsque le Règlement IA de l'UE est ajouté. Cet onglet reste affiché car il contient du travail enregistré.",
+  "Add EU AI Act": "Ajouter le Règlement IA de l'UE",
+  "Applies when the EU AI Act is added.": "S'applique lorsque le Règlement IA de l'UE est ajouté.",
+  "Applies to use cases with the EU AI Act. This tab stays because it holds saved work.":
+    "S'applique aux cas d'usage soumis au Règlement IA de l'UE. Cet onglet reste affiché car il contient du travail enregistré.",
+  "Applies to use cases with the EU AI Act.":
+    "S'applique aux cas d'usage soumis au Règlement IA de l'UE.",
   "ISO 42001 completion status": "Statut d'achèvement ISO 42001",
   "Framework not found or could not be removed from the use case":
     "Référentiel introuvable ou impossible à retirer du cas d'usage",
@@ -1794,7 +1807,6 @@ export const es: Record<string, string> = {
   "Save snapshot": "Guardar instantánea",
   "Start new assessment": "Iniciar nueva evaluación",
   "Affected groups description": "Descripción de los grupos afectados",
-  "AI Frameworks": "Marcos de IA",
   "Annex III category": "Categoría del Anexo III",
   "Assessment owner": "Responsable de la evaluación",
   "Assessment summary": "Resumen de la evaluación",
@@ -1863,8 +1875,6 @@ export const es: Record<string, string> = {
     "Cuyo nombre y cargo aparecen en el documento de declaración",
   "No AI models linked to this project yet": "Aún no hay modelos de IA vinculados a este proyecto",
   "No project selected": "No se ha seleccionado ningún proyecto",
-  "Add or remove AI frameworks or regulations to your platform. Those selected will be integrated into your use case.":
-    "Añada o elimine marcos o normativas de IA de su plataforma. Los seleccionados se integrarán en su caso de uso.",
   "Assess the potential impact of the AI system on each fundamental right from the EU Charter.":
     "Evalúe el impacto potencial del sistema de IA en cada derecho fundamental de la Carta de la UE.",
   "Configure the monitoring question details":
@@ -2294,6 +2304,15 @@ export const es: Record<string, string> = {
   "This deletes the use case, its framework progress and its files. Its risks stay in the risk register but are no longer linked to it. This cannot be undone.":
     "Esto elimina el caso de uso, su progreso en los marcos y sus archivos. Sus riesgos permanecen en el registro de riesgos, pero ya no están vinculados a él. Esta acción no se puede deshacer.",
   "EU AI Act completion status": "Estado de finalización del EU AI Act",
+  "EU AI Act (organization) completion status":
+    "Estado de finalización del EU AI Act (organización)",
+  "Applies when the EU AI Act is added. This tab stays because it holds saved work.":
+    "Se aplica cuando se añade el EU AI Act. Esta pestaña se mantiene porque contiene trabajo guardado.",
+  "Add EU AI Act": "Añadir EU AI Act",
+  "Applies when the EU AI Act is added.": "Se aplica cuando se añade el EU AI Act.",
+  "Applies to use cases with the EU AI Act. This tab stays because it holds saved work.":
+    "Se aplica a los casos de uso con el EU AI Act. Esta pestaña se mantiene porque contiene trabajo guardado.",
+  "Applies to use cases with the EU AI Act.": "Se aplica a los casos de uso con el EU AI Act.",
   "ISO 42001 completion status": "Estado de finalización de ISO 42001",
   "Framework not found or could not be removed from the use case":
     "Marco no encontrado o no se pudo quitar del caso de uso",

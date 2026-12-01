@@ -35,15 +35,19 @@ export const guardrailsContent: ArticleContent = {
         { entity: 'Credit card', example: '4111-1111-1111-1111', coverage: 'Visa, Mastercard, Amex' },
         { entity: 'Person name', example: 'John Smith', coverage: 'English names (NLP-based)' },
         { entity: 'IBAN', example: 'DE89370400440532013000', coverage: 'All countries' },
-        { entity: 'Turkish TCKN', example: '10000000146', coverage: '11-digit national ID' },
+        { entity: 'Turkish TCKN', example: '10000000146', coverage: '11-digit number not starting with 0 (no checksum). Detection currently scores below the rule threshold, so TCKN rules do not trigger.' },
         { entity: 'EU phone', example: '+33 1 42 68 53 00', coverage: 'FR, DE, UK, TR and more' },
-        { entity: 'US SSN', example: '123-45-6789', coverage: 'Standard format' },
-        { entity: 'IP address', example: '192.168.1.1', coverage: 'IPv4' },
+        { entity: 'US SSN', example: '536-22-1234', coverage: 'Standard format (well-known sample numbers such as 123-45-6789 are ignored)' },
+        { entity: 'IP address', example: '192.168.1.1', coverage: 'IPv4 and IPv6' },
         { entity: 'Location', example: 'Berlin, Germany', coverage: 'Cities, countries (NLP-based)' },
         { entity: 'Date/time', example: 'March 14, 2026', coverage: 'Common date formats' },
         { entity: 'NRP', example: 'Catholic, Republican', coverage: 'Nationality, religion, politics' },
-        { entity: 'Medical license', example: 'DEA# AB1234567', coverage: 'US medical license numbers' },
+        { entity: 'Medical license', example: 'DEA# AB1234563', coverage: 'US medical license numbers' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Phone numbers and IP addresses are detected reliably only when a nearby word such as "phone", "call" or "IP address" signals them; a bare number may score below the rule threshold.',
     },
     {
       type: 'heading',
@@ -95,7 +99,7 @@ export const guardrailsContent: ArticleContent = {
       items: [
         { text: 'Click "Add filter rule"' },
         { text: 'Enter a rule name (e.g., "Block competitor names")' },
-        { text: 'Select the match type: Keyword or Regex' },
+        { text: 'Select the match type: Keyword or Regex pattern' },
         { text: 'Enter the keyword or regex pattern' },
         { text: 'Choose an action: Block or Mask' },
         { text: 'Click "Add rule"' },
@@ -122,7 +126,7 @@ export const guardrailsContent: ArticleContent = {
       ],
       rows: [
         { action: 'Block', behavior: 'Rejects the request immediately with HTTP 400. The LLM never sees the message.', use_case: 'Sensitive data that must never leave your network (credit cards, SSNs, confidential terms)' },
-        { action: 'Mask', behavior: 'Replaces matched text with a placeholder and forwards the modified message to the LLM.', use_case: 'Data that can be redacted without breaking the request (names, emails in output)' },
+        { action: 'Mask', behavior: 'Replaces matched text with a placeholder and forwards the modified message to the LLM.', use_case: 'Data that can be redacted without breaking the request (names, email addresses)' },
       ],
     },
     {
@@ -162,7 +166,7 @@ export const guardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Every change to a guardrail rule (name, action, config, toggle) is recorded in the change history. The same applies to endpoint changes. This audit trail tracks who changed what and when, supporting ISO 42001 Clause 10 (improvement) requirements.',
+      text: 'Every edit to a guardrail rule, including turning it on or off, is recorded with who made it and when. Endpoint edits are recorded too. Creating or deleting a rule is not recorded. The history is stored in the database; it is not shown in the app.',
     },
     {
       type: 'heading',
@@ -172,7 +176,7 @@ export const guardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Guardrails map to these compliance requirements:',
+      text: 'Guardrails can support your own work on these requirements:',
     },
     {
       type: 'bullet-list',

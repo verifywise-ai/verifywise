@@ -207,6 +207,7 @@ export const routeMapping: Record<string, string> = {
   // Super Admin
   "/super-admin": "Super Admin",
   "/super-admin/users": "Users",
+  "/super-admin/activity": "Activity",
 
   // Authentication
   "/login": "Sign in",
@@ -374,6 +375,7 @@ export const routeIconMapping: Record<string, () => React.ReactNode> = {
   // Super Admin
   "/super-admin": () => React.createElement(Shield, { size: 14, strokeWidth: 1.5 }),
   "/super-admin/users": () => React.createElement(Users, { size: 14, strokeWidth: 1.5 }),
+  "/super-admin/activity": () => React.createElement(History, { size: 14, strokeWidth: 1.5 }),
 
   // Shadow AI
   "/shadow-ai": () => React.createElement(Eye, { size: 14, strokeWidth: 1.5 }),

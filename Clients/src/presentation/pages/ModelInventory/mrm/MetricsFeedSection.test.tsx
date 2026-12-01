@@ -3,6 +3,11 @@ import { renderWithProviders } from "../../../../test/renderWithProviders";
 import MetricsFeedSection from "./MetricsFeedSection";
 import { IMrmIngestionToken } from "../../../../domain/interfaces/i.mrm";
 
+let mockCanAdmin = true;
+vi.mock("../../../../application/hooks/useCan", () => ({
+  useCan: () => mockCanAdmin,
+}));
+
 const mockUseIngestionTokens = vi.fn();
 const mockCreateMutateAsync = vi.fn();
 const mockRotateMutateAsync = vi.fn();
@@ -39,6 +44,7 @@ describe("MetricsFeedSection", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCanAdmin = true;
     mockUseCreateIngestionToken.mockReturnValue({
       mutateAsync: mockCreateMutateAsync,
       isPending: false,
@@ -57,6 +63,15 @@ describe("MetricsFeedSection", () => {
     mockUseIngestionTokens.mockReturnValue({ data: [] });
     renderWithProviders(<MetricsFeedSection onError={onError} onSuccess={onSuccess} />);
     expect(screen.getByText(/No ingestion tokens yet/)).toBeInTheDocument();
+  });
+
+  it("hides the token section and skips the list query without organization.admin", () => {
+    mockCanAdmin = false;
+    mockUseIngestionTokens.mockReturnValue({ data: undefined });
+    renderWithProviders(<MetricsFeedSection onError={onError} onSuccess={onSuccess} />);
+    expect(screen.getByText("Payload schema")).toBeInTheDocument();
+    expect(screen.queryByText("Ingestion tokens")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mrm-create-token-btn")).not.toBeInTheDocument();
   });
 
   it("renders the endpoint, example request and payload schema", () => {

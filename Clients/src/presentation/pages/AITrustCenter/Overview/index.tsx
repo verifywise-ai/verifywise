@@ -19,6 +19,7 @@ import { SectionPaper, PrivacyFields, styles, getFormControlLabelStyles } from "
 
 import { COMPLIANCE_BADGES, SUCCESS_MESSAGE } from "./constants";
 import { palette } from "../../../themes/palette";
+import { useCan } from "../../../../application/hooks/useCan";
 
 // Using standard TextField with theme styling for consistency
 
@@ -69,6 +70,8 @@ const ComplianceBadge: React.FC<{
 );
 
 const AITrustCenterOverview: React.FC = () => {
+  // Every write under /aiTrustCentre needs organization.admin on the server.
+  const canEdit = useCan("organization.admin");
   const { data: formData, isLoading: loading, error, refetch } = useAITrustCentreOverviewQuery();
   const updateOverviewMutation = useAITrustCentreOverviewMutation();
 
@@ -218,364 +221,378 @@ const AITrustCenterOverview: React.FC = () => {
           />
         </Box>
       )}
-      {/* Introduction Section */}
-      <SectionPaper sx={{ opacity: localFormData.info?.intro_visible ? 1 : 0.5 }}>
-        <SectionHeader
-          title="Introduction"
-          checked={localFormData.info?.intro_visible || false}
-          onToggle={(checked) => handleFieldChange("info", "intro_visible", checked)}
-        />
-        <Box display="flex" flexWrap="wrap" gap={8} mt={2}>
-          <ToggleCard
-            label="Purpose of our trust center"
-            checked={localFormData.intro?.purpose_visible || false}
-            onToggle={(_, checked) => handleFieldChange("intro", "purpose_visible", checked)}
-            disabled={!localFormData.info?.intro_visible}
-          >
-            <Field
-              multiline
-              minRows={3}
-              maxRows={8}
-              width="100%"
-              borderless
-              placeholder="Include a section to summarize the purpose of the Trust Center. Clearly communicate the company's commitment to responsible AI use, data privacy, and ethical AI practices."
-              value={localFormData.intro?.purpose_text || ""}
-              onChange={(e) =>
-                localFormData.info?.intro_visible &&
-                localFormData.intro?.purpose_visible &&
-                handleFieldChange("intro", "purpose_text", e.target.value)
+      <Box component="fieldset" disabled={!canEdit} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
+        {/* Introduction Section */}
+        <SectionPaper sx={{ opacity: localFormData.info?.intro_visible ? 1 : 0.5 }}>
+          <SectionHeader
+            title="Introduction"
+            checked={localFormData.info?.intro_visible || false}
+            onToggle={(checked) => handleFieldChange("info", "intro_visible", checked)}
+          />
+          <Box display="flex" flexWrap="wrap" gap={8} mt={2}>
+            <ToggleCard
+              label="Purpose of our trust center"
+              checked={localFormData.intro?.purpose_visible || false}
+              onToggle={(_, checked) => handleFieldChange("intro", "purpose_visible", checked)}
+              disabled={!localFormData.info?.intro_visible}
+            >
+              <Field
+                multiline
+                minRows={3}
+                maxRows={8}
+                width="100%"
+                borderless
+                placeholder="Include a section to summarize the purpose of the Trust Center. Clearly communicate the company's commitment to responsible AI use, data privacy, and ethical AI practices."
+                value={localFormData.intro?.purpose_text || ""}
+                onChange={(e) =>
+                  localFormData.info?.intro_visible &&
+                  localFormData.intro?.purpose_visible &&
+                  handleFieldChange("intro", "purpose_text", e.target.value)
+                }
+                disabled={
+                  !localFormData.info?.intro_visible || !localFormData.intro?.purpose_visible
+                }
+              />
+            </ToggleCard>
+            <ToggleCard
+              label="Our statement"
+              checked={localFormData.intro?.our_statement_visible || false}
+              onToggle={(_, checked) =>
+                handleFieldChange("intro", "our_statement_visible", checked)
               }
-              disabled={!localFormData.info?.intro_visible || !localFormData.intro?.purpose_visible}
-            />
-          </ToggleCard>
-          <ToggleCard
-            label="Our statement"
-            checked={localFormData.intro?.our_statement_visible || false}
-            onToggle={(_, checked) => handleFieldChange("intro", "our_statement_visible", checked)}
-            disabled={!localFormData.info?.intro_visible}
-          >
-            <Field
-              multiline
-              minRows={3}
-              maxRows={8}
-              width="100%"
-              borderless
-              placeholder="Provide a brief statement about the company's AI applications and their significance. Mention the main objectives, like data security, ethical AI, and trust-building with customers."
-              value={localFormData.intro?.our_statement_text || ""}
-              onChange={(e) =>
-                localFormData.info?.intro_visible &&
-                localFormData.intro?.our_statement_visible &&
-                handleFieldChange("intro", "our_statement_text", e.target.value)
-              }
-              disabled={
-                !localFormData.info?.intro_visible || !localFormData.intro?.our_statement_visible
-              }
-            />
-          </ToggleCard>
-          <ToggleCard
-            label="Our mission"
-            checked={localFormData.intro?.our_mission_visible || false}
-            onToggle={(_, checked) => handleFieldChange("intro", "our_mission_visible", checked)}
-            disabled={!localFormData.info?.intro_visible}
-          >
-            <Field
-              multiline
-              minRows={3}
-              maxRows={8}
-              width="100%"
-              borderless
-              placeholder="Input a mission statement reflecting your values related to AI governance and ethics."
-              value={localFormData.intro?.our_mission_text || ""}
-              onChange={(e) =>
-                localFormData.info?.intro_visible &&
-                localFormData.intro?.our_mission_visible &&
-                handleFieldChange("intro", "our_mission_text", e.target.value)
-              }
-              disabled={
-                !localFormData.info?.intro_visible || !localFormData.intro?.our_mission_visible
-              }
-            />
-          </ToggleCard>
-        </Box>
-      </SectionPaper>
+              disabled={!localFormData.info?.intro_visible}
+            >
+              <Field
+                multiline
+                minRows={3}
+                maxRows={8}
+                width="100%"
+                borderless
+                placeholder="Provide a brief statement about the company's AI applications and their significance. Mention the main objectives, like data security, ethical AI, and trust-building with customers."
+                value={localFormData.intro?.our_statement_text || ""}
+                onChange={(e) =>
+                  localFormData.info?.intro_visible &&
+                  localFormData.intro?.our_statement_visible &&
+                  handleFieldChange("intro", "our_statement_text", e.target.value)
+                }
+                disabled={
+                  !localFormData.info?.intro_visible || !localFormData.intro?.our_statement_visible
+                }
+              />
+            </ToggleCard>
+            <ToggleCard
+              label="Our mission"
+              checked={localFormData.intro?.our_mission_visible || false}
+              onToggle={(_, checked) => handleFieldChange("intro", "our_mission_visible", checked)}
+              disabled={!localFormData.info?.intro_visible}
+            >
+              <Field
+                multiline
+                minRows={3}
+                maxRows={8}
+                width="100%"
+                borderless
+                placeholder="Input a mission statement reflecting your values related to AI governance and ethics."
+                value={localFormData.intro?.our_mission_text || ""}
+                onChange={(e) =>
+                  localFormData.info?.intro_visible &&
+                  localFormData.intro?.our_mission_visible &&
+                  handleFieldChange("intro", "our_mission_text", e.target.value)
+                }
+                disabled={
+                  !localFormData.info?.intro_visible || !localFormData.intro?.our_mission_visible
+                }
+              />
+            </ToggleCard>
+          </Box>
+        </SectionPaper>
 
-      {/* Compliance Badges Section */}
-      <SectionPaper
-        sx={{
-          opacity: localFormData.info?.compliance_badges_visible ? 1 : 0.5,
-        }}
-      >
-        <SectionHeader
-          title="Compliance and certification badges"
-          checked={localFormData.info?.compliance_badges_visible || false}
-          onToggle={(checked) => handleFieldChange("info", "compliance_badges_visible", checked)}
-        />
-        <Typography sx={{ ...styles.sectionDescription, mb: 8 }}>
-          Compliance badges for certifications and standards (e.g., EU AI Act, NIST, SOC2, ISO
-          27001, GDPR).
-        </Typography>
-        <Box
-          display="flex"
-          flexWrap="wrap"
-          gap={12}
-          mt={3}
+        {/* Compliance Badges Section */}
+        <SectionPaper
           sx={{
-            "maxWidth": "100%",
-            "& > *": {
-              flex: "0 0 auto",
-              minWidth: "fit-content",
-            },
+            opacity: localFormData.info?.compliance_badges_visible ? 1 : 0.5,
           }}
         >
-          {COMPLIANCE_BADGES.map((badge) => (
-            <ComplianceBadge
-              key={badge.key}
-              badge={badge}
-              checked={getComplianceBadgeValue(badge.key)}
-              onChange={(checked) => handleFieldChange("compliance_badges", badge.key, checked)}
-              disabled={!localFormData.info?.compliance_badges_visible}
-            />
-          ))}
-        </Box>
-      </SectionPaper>
+          <SectionHeader
+            title="Compliance and certification badges"
+            checked={localFormData.info?.compliance_badges_visible || false}
+            onToggle={(checked) => handleFieldChange("info", "compliance_badges_visible", checked)}
+          />
+          <Typography sx={{ ...styles.sectionDescription, mb: 8 }}>
+            Compliance badges for certifications and standards (e.g., EU AI Act, NIST, SOC2, ISO
+            27001, GDPR).
+          </Typography>
+          <Box
+            display="flex"
+            flexWrap="wrap"
+            gap={12}
+            mt={3}
+            sx={{
+              "maxWidth": "100%",
+              "& > *": {
+                flex: "0 0 auto",
+                minWidth: "fit-content",
+              },
+            }}
+          >
+            {COMPLIANCE_BADGES.map((badge) => (
+              <ComplianceBadge
+                key={badge.key}
+                badge={badge}
+                checked={getComplianceBadgeValue(badge.key)}
+                onChange={(checked) => handleFieldChange("compliance_badges", badge.key, checked)}
+                disabled={!localFormData.info?.compliance_badges_visible}
+              />
+            ))}
+          </Box>
+        </SectionPaper>
 
-      {/* Company Info Section */}
-      <SectionPaper
-        sx={{
-          opacity: localFormData.info?.company_description_visible ? 1 : 0.5,
-        }}
-      >
-        <SectionHeader
-          title="Company description and values"
-          checked={localFormData.info?.company_description_visible || false}
-          onToggle={(checked) => handleFieldChange("info", "company_description_visible", checked)}
-        />
-        <Box display="flex" flexWrap="wrap" gap={8} mt={2}>
-          <ToggleCard
-            label="Background"
-            checked={localFormData.company_description?.background_visible || false}
-            onToggle={(_, checked) =>
-              handleFieldChange("company_description", "background_visible", checked)
+        {/* Company Info Section */}
+        <SectionPaper
+          sx={{
+            opacity: localFormData.info?.company_description_visible ? 1 : 0.5,
+          }}
+        >
+          <SectionHeader
+            title="Company description and values"
+            checked={localFormData.info?.company_description_visible || false}
+            onToggle={(checked) =>
+              handleFieldChange("info", "company_description_visible", checked)
             }
-            disabled={!localFormData.info?.company_description_visible}
-          >
-            <Field
-              multiline
-              minRows={3}
-              maxRows={8}
-              width="100%"
-              borderless
-              placeholder="Explain your company, what you do, and why trust in AI is essential to you."
-              value={localFormData.company_description?.background_text || ""}
-              onChange={(e) =>
-                localFormData.info?.company_description_visible &&
-                localFormData.company_description?.background_visible &&
-                handleFieldChange("company_description", "background_text", e.target.value)
+          />
+          <Box display="flex" flexWrap="wrap" gap={8} mt={2}>
+            <ToggleCard
+              label="Background"
+              checked={localFormData.company_description?.background_visible || false}
+              onToggle={(_, checked) =>
+                handleFieldChange("company_description", "background_visible", checked)
               }
-              disabled={
-                !localFormData.info?.company_description_visible ||
-                !localFormData.company_description?.background_visible
+              disabled={!localFormData.info?.company_description_visible}
+            >
+              <Field
+                multiline
+                minRows={3}
+                maxRows={8}
+                width="100%"
+                borderless
+                placeholder="Explain your company, what you do, and why trust in AI is essential to you."
+                value={localFormData.company_description?.background_text || ""}
+                onChange={(e) =>
+                  localFormData.info?.company_description_visible &&
+                  localFormData.company_description?.background_visible &&
+                  handleFieldChange("company_description", "background_text", e.target.value)
+                }
+                disabled={
+                  !localFormData.info?.company_description_visible ||
+                  !localFormData.company_description?.background_visible
+                }
+              />
+            </ToggleCard>
+            <ToggleCard
+              label="Core benefits"
+              checked={localFormData.company_description?.core_benefits_visible || false}
+              onToggle={(_, checked) =>
+                handleFieldChange("company_description", "core_benefits_visible", checked)
               }
-            />
-          </ToggleCard>
-          <ToggleCard
-            label="Core benefits"
-            checked={localFormData.company_description?.core_benefits_visible || false}
-            onToggle={(_, checked) =>
-              handleFieldChange("company_description", "core_benefits_visible", checked)
-            }
-            disabled={!localFormData.info?.company_description_visible}
-          >
-            <Field
-              multiline
-              minRows={3}
-              maxRows={8}
-              width="100%"
-              borderless
-              placeholder="Explain key benefits like efficiency, security, customer support, and ethical AI practices. You can also detail your AI offering functionality, use cases, and benefits to users."
-              value={localFormData.company_description?.core_benefits_text || ""}
-              onChange={(e) =>
-                localFormData.info?.company_description_visible &&
-                localFormData.company_description?.core_benefits_visible &&
-                handleFieldChange("company_description", "core_benefits_text", e.target.value)
+              disabled={!localFormData.info?.company_description_visible}
+            >
+              <Field
+                multiline
+                minRows={3}
+                maxRows={8}
+                width="100%"
+                borderless
+                placeholder="Explain key benefits like efficiency, security, customer support, and ethical AI practices. You can also detail your AI offering functionality, use cases, and benefits to users."
+                value={localFormData.company_description?.core_benefits_text || ""}
+                onChange={(e) =>
+                  localFormData.info?.company_description_visible &&
+                  localFormData.company_description?.core_benefits_visible &&
+                  handleFieldChange("company_description", "core_benefits_text", e.target.value)
+                }
+                disabled={
+                  !localFormData.info?.company_description_visible ||
+                  !localFormData.company_description?.core_benefits_visible
+                }
+              />
+            </ToggleCard>
+            <ToggleCard
+              label="Compliance documentation"
+              checked={localFormData.company_description?.compliance_doc_visible || false}
+              onToggle={(_, checked) =>
+                handleFieldChange("company_description", "compliance_doc_visible", checked)
               }
-              disabled={
-                !localFormData.info?.company_description_visible ||
-                !localFormData.company_description?.core_benefits_visible
-              }
-            />
-          </ToggleCard>
-          <ToggleCard
-            label="Compliance documentation"
-            checked={localFormData.company_description?.compliance_doc_visible || false}
-            onToggle={(_, checked) =>
-              handleFieldChange("company_description", "compliance_doc_visible", checked)
-            }
-            disabled={!localFormData.info?.company_description_visible}
-          >
-            <Field
-              multiline
-              minRows={3}
-              maxRows={8}
-              width="100%"
-              borderless
-              value={localFormData.company_description?.compliance_doc_text || ""}
-              onChange={(e) =>
-                localFormData.info?.company_description_visible &&
-                localFormData.company_description?.compliance_doc_visible &&
-                handleFieldChange("company_description", "compliance_doc_text", e.target.value)
-              }
-              placeholder="Access our comprehensive compliance documentation and certifications."
-              disabled={
-                !localFormData.info?.company_description_visible ||
-                !localFormData.company_description?.compliance_doc_visible
-              }
-            />
-          </ToggleCard>
-        </Box>
-      </SectionPaper>
+              disabled={!localFormData.info?.company_description_visible}
+            >
+              <Field
+                multiline
+                minRows={3}
+                maxRows={8}
+                width="100%"
+                borderless
+                value={localFormData.company_description?.compliance_doc_text || ""}
+                onChange={(e) =>
+                  localFormData.info?.company_description_visible &&
+                  localFormData.company_description?.compliance_doc_visible &&
+                  handleFieldChange("company_description", "compliance_doc_text", e.target.value)
+                }
+                placeholder="Access our comprehensive compliance documentation and certifications."
+                disabled={
+                  !localFormData.info?.company_description_visible ||
+                  !localFormData.company_description?.compliance_doc_visible
+                }
+              />
+            </ToggleCard>
+          </Box>
+        </SectionPaper>
 
-      {/* Privacy Policy Section */}
-      <SectionPaper
-        sx={{
-          opacity: localFormData.info?.terms_and_contact_visible ? 1 : 0.5,
-        }}
-      >
-        <SectionHeader
-          title="Privacy policy, terms of service, and contact information"
-          checked={localFormData.info?.terms_and_contact_visible || false}
-          onToggle={(checked) => handleFieldChange("info", "terms_and_contact_visible", checked)}
-        />
-        <Typography sx={styles.sectionDescription}>
-          Include links to essential documents like the Privacy Policy and Terms of Service. Also
-          include email address for privacy/security related questions and incidents.
-        </Typography>
-        <PrivacyFields>
-          <Stack direction="column" spacing={3} sx={{ width: "100%", mt: 3 }}>
-            <Stack direction="row" alignItems="center" spacing={2} sx={{ width: "100%" }}>
-              <Box sx={{ minWidth: "160px" }}>
-                <Checkbox
-                  id="terms-visible"
-                  label="Terms of service"
-                  isChecked={localFormData.terms_and_contact?.terms_visible || false}
-                  value={localFormData.terms_and_contact?.terms_visible ? "true" : "false"}
-                  onChange={(event) =>
-                    handleFieldChange("terms_and_contact", "terms_visible", event.target.checked)
+        {/* Privacy Policy Section */}
+        <SectionPaper
+          sx={{
+            opacity: localFormData.info?.terms_and_contact_visible ? 1 : 0.5,
+          }}
+        >
+          <SectionHeader
+            title="Privacy policy, terms of service, and contact information"
+            checked={localFormData.info?.terms_and_contact_visible || false}
+            onToggle={(checked) => handleFieldChange("info", "terms_and_contact_visible", checked)}
+          />
+          <Typography sx={styles.sectionDescription}>
+            Include links to essential documents like the Privacy Policy and Terms of Service. Also
+            include email address for privacy/security related questions and incidents.
+          </Typography>
+          <PrivacyFields>
+            <Stack direction="column" spacing={3} sx={{ width: "100%", mt: 3 }}>
+              <Stack direction="row" alignItems="center" spacing={2} sx={{ width: "100%" }}>
+                <Box sx={{ minWidth: "160px" }}>
+                  <Checkbox
+                    id="terms-visible"
+                    label="Terms of service"
+                    isChecked={localFormData.terms_and_contact?.terms_visible || false}
+                    value={localFormData.terms_and_contact?.terms_visible ? "true" : "false"}
+                    onChange={(event) =>
+                      handleFieldChange("terms_and_contact", "terms_visible", event.target.checked)
+                    }
+                    isDisabled={!localFormData.info?.terms_and_contact_visible}
+                  />
+                </Box>
+                <Field
+                  id="terms-of-service-input"
+                  placeholder="Enter terms of service URL..."
+                  width={458}
+                  value={localFormData.terms_and_contact?.terms_text || ""}
+                  error={errors.terms_text_error}
+                  onChange={(e) =>
+                    localFormData.info?.terms_and_contact_visible &&
+                    handleFieldChange(
+                      "terms_and_contact",
+                      "terms_text",
+                      e.target.value,
+                      "terms_text_error",
+                    )
                   }
-                  isDisabled={!localFormData.info?.terms_and_contact_visible}
-                />
-              </Box>
-              <Field
-                id="terms-of-service-input"
-                placeholder="Enter terms of service URL..."
-                width={458}
-                value={localFormData.terms_and_contact?.terms_text || ""}
-                error={errors.terms_text_error}
-                onChange={(e) =>
-                  localFormData.info?.terms_and_contact_visible &&
-                  handleFieldChange(
-                    "terms_and_contact",
-                    "terms_text",
-                    e.target.value,
-                    "terms_text_error",
-                  )
-                }
-                disabled={
-                  !localFormData.terms_and_contact?.terms_visible ||
-                  !localFormData.info?.terms_and_contact_visible
-                }
-                sx={styles.privacyField}
-              />
-            </Stack>
-            <Stack direction="row" alignItems="center" spacing={2} sx={{ width: "100%" }}>
-              <Box sx={{ minWidth: "160px" }}>
-                <Checkbox
-                  id="privacy-visible"
-                  label="Privacy policy"
-                  isChecked={localFormData.terms_and_contact?.privacy_visible || false}
-                  value={localFormData.terms_and_contact?.privacy_visible ? "true" : "false"}
-                  onChange={(event) =>
-                    handleFieldChange("terms_and_contact", "privacy_visible", event.target.checked)
+                  disabled={
+                    !localFormData.terms_and_contact?.terms_visible ||
+                    !localFormData.info?.terms_and_contact_visible
                   }
-                  isDisabled={!localFormData.info?.terms_and_contact_visible}
+                  sx={styles.privacyField}
                 />
-              </Box>
-              <Field
-                id="privacy-policy-input"
-                placeholder="Enter privacy policy URL..."
-                width={458}
-                value={localFormData.terms_and_contact?.privacy_text || ""}
-                error={errors.privacy_contact_error}
-                onChange={(e) =>
-                  localFormData.info?.terms_and_contact_visible &&
-                  handleFieldChange(
-                    "terms_and_contact",
-                    "privacy_text",
-                    e.target.value,
-                    "privacy_contact_error",
-                  )
-                }
-                disabled={
-                  !localFormData.terms_and_contact?.privacy_visible ||
-                  !localFormData.info?.terms_and_contact_visible
-                }
-                sx={styles.privacyField}
-              />
-            </Stack>
-            <Stack direction="row" alignItems="center" spacing={2} sx={{ width: "100%" }}>
-              <Box sx={{ minWidth: "160px" }}>
-                <Checkbox
-                  id="email-visible"
-                  label="Company email"
-                  isChecked={localFormData.terms_and_contact?.email_visible || false}
-                  value={localFormData.terms_and_contact?.email_visible ? "true" : "false"}
-                  onChange={(event) =>
-                    handleFieldChange("terms_and_contact", "email_visible", event.target.checked)
+              </Stack>
+              <Stack direction="row" alignItems="center" spacing={2} sx={{ width: "100%" }}>
+                <Box sx={{ minWidth: "160px" }}>
+                  <Checkbox
+                    id="privacy-visible"
+                    label="Privacy policy"
+                    isChecked={localFormData.terms_and_contact?.privacy_visible || false}
+                    value={localFormData.terms_and_contact?.privacy_visible ? "true" : "false"}
+                    onChange={(event) =>
+                      handleFieldChange(
+                        "terms_and_contact",
+                        "privacy_visible",
+                        event.target.checked,
+                      )
+                    }
+                    isDisabled={!localFormData.info?.terms_and_contact_visible}
+                  />
+                </Box>
+                <Field
+                  id="privacy-policy-input"
+                  placeholder="Enter privacy policy URL..."
+                  width={458}
+                  value={localFormData.terms_and_contact?.privacy_text || ""}
+                  error={errors.privacy_contact_error}
+                  onChange={(e) =>
+                    localFormData.info?.terms_and_contact_visible &&
+                    handleFieldChange(
+                      "terms_and_contact",
+                      "privacy_text",
+                      e.target.value,
+                      "privacy_contact_error",
+                    )
                   }
-                  isDisabled={!localFormData.info?.terms_and_contact_visible}
+                  disabled={
+                    !localFormData.terms_and_contact?.privacy_visible ||
+                    !localFormData.info?.terms_and_contact_visible
+                  }
+                  sx={styles.privacyField}
                 />
-              </Box>
-              <Field
-                id="company-email-input"
-                placeholder="Enter company email..."
-                width={458}
-                value={localFormData.terms_and_contact?.email_text || ""}
-                error={errors.email_error}
-                onChange={(e) =>
-                  localFormData.info?.terms_and_contact_visible &&
-                  handleFieldChange(
-                    "terms_and_contact",
-                    "email_text",
-                    e.target.value,
-                    "email_error",
-                  )
-                }
-                disabled={
-                  !localFormData.terms_and_contact?.email_visible ||
-                  !localFormData.info?.terms_and_contact_visible
-                }
-                sx={styles.privacyField}
-              />
+              </Stack>
+              <Stack direction="row" alignItems="center" spacing={2} sx={{ width: "100%" }}>
+                <Box sx={{ minWidth: "160px" }}>
+                  <Checkbox
+                    id="email-visible"
+                    label="Company email"
+                    isChecked={localFormData.terms_and_contact?.email_visible || false}
+                    value={localFormData.terms_and_contact?.email_visible ? "true" : "false"}
+                    onChange={(event) =>
+                      handleFieldChange("terms_and_contact", "email_visible", event.target.checked)
+                    }
+                    isDisabled={!localFormData.info?.terms_and_contact_visible}
+                  />
+                </Box>
+                <Field
+                  id="company-email-input"
+                  placeholder="Enter company email..."
+                  width={458}
+                  value={localFormData.terms_and_contact?.email_text || ""}
+                  error={errors.email_error}
+                  onChange={(e) =>
+                    localFormData.info?.terms_and_contact_visible &&
+                    handleFieldChange(
+                      "terms_and_contact",
+                      "email_text",
+                      e.target.value,
+                      "email_error",
+                    )
+                  }
+                  disabled={
+                    !localFormData.terms_and_contact?.email_visible ||
+                    !localFormData.info?.terms_and_contact_visible
+                  }
+                  sx={styles.privacyField}
+                />
+              </Stack>
             </Stack>
-          </Stack>
-        </PrivacyFields>
-      </SectionPaper>
+          </PrivacyFields>
+        </SectionPaper>
+      </Box>
 
       {/* Save Button */}
-      <Stack>
-        <CustomizableButton
-          sx={{
-            ...styles.saveButton,
-            backgroundColor: hasUnsavedChanges ? "brand.primary" : palette.border.dark,
-            border: `1px solid ${hasUnsavedChanges ? palette.brand.primary : palette.border.dark}`,
-          }}
-          icon={<SaveIcon size={16} />}
-          variant="contained"
-          onClick={handleSave}
-          isDisabled={!hasUnsavedChanges}
-          text="Save"
-        />
-      </Stack>
+      {canEdit && (
+        <Stack>
+          <CustomizableButton
+            sx={{
+              ...styles.saveButton,
+              backgroundColor: hasUnsavedChanges ? "brand.primary" : palette.border.dark,
+              border: `1px solid ${hasUnsavedChanges ? palette.brand.primary : palette.border.dark}`,
+            }}
+            icon={<SaveIcon size={16} />}
+            variant="contained"
+            onClick={handleSave}
+            isDisabled={!hasUnsavedChanges}
+            text="Save"
+          />
+        </Stack>
+      )}
 
       {alert && (
         <Alert

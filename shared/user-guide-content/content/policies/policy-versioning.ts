@@ -36,7 +36,7 @@ export const policyVersioningContent: ArticleContent = {
         {
           icon: 'FileEdit',
           title: 'Draft',
-          description: 'The policy is being written or revised. Not visible to general users as an active policy.',
+          description: 'The policy is being written or revised. Everyone in your organization can see it in the policy list, with the Draft status.',
         },
         {
           icon: 'Eye',
@@ -181,7 +181,7 @@ export const policyVersioningContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Archive', text: 'Use this when the policy is no longer active but you want to keep it for historical reference. Archived policies remain searchable and can be restored if needed.' },
+        { bold: 'Archive', text: 'Use this when the policy is no longer active but you want to keep it for historical reference. Archived policies stay in the policy list and remain searchable, but they can\'t be moved back to Draft or published again.' },
         { bold: 'Deprecate', text: 'Use this when a policy has been superseded by a newer version or is scheduled for removal. Deprecated status signals that the policy should not be followed.' },
       ],
     },

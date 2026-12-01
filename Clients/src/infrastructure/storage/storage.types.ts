@@ -23,8 +23,23 @@ export interface CacheEntry<T = unknown> {
   timestamp: number;
 }
 
+/** The user and organization a stored value belongs to. */
+export interface StorageScope {
+  userId: number;
+  organizationId: number;
+}
+
+/**
+ * A value stamped with the session that wrote it. `getScoped` returns
+ * `entries` only to the same user in the same organization, and removes a
+ * value stamped for anyone else (or in an unstamped older format).
+ */
+export interface ScopedValue<T> extends StorageScope {
+  entries: T;
+}
+
 /** Dashboard metrics cache persisted under `verifywise_dashboard_metrics_cache`. */
-export type DashboardMetricsCache = Record<string, CacheEntry>;
+export type DashboardMetricsCache = ScopedValue<Record<string, CacheEntry>>;
 
 /** A recently-viewed experiment in the Evals dashboard. */
 export interface RecentExperiment {
@@ -55,7 +70,7 @@ export interface LocalProvider {
 export interface StorageValueMap {
   preferences: UserPreferences;
   tasksViewTab: string;
-  dashboardMetricsCache: DashboardMetricsCache;
+  dashboardMetricsCache: DashboardMetricsCache | null;
 
   // UI language (transient; server remains source of truth for persisted language)
   language: UserLanguage;
@@ -71,8 +86,8 @@ export interface StorageValueMap {
 
   // Evals dashboard
   evalsLastProjectId: string;
-  evalsRecentExperiments: RecentExperiment[];
-  evalsRecentProjects: RecentProject[];
+  evalsRecentExperiments: ScopedValue<RecentExperiment[]> | null;
+  evalsRecentProjects: ScopedValue<RecentProject[]> | null;
   evalsLocalProviders: LocalProvider[];
 
   // Start here onboarding
@@ -85,6 +100,16 @@ export interface StorageValueMap {
   iso42001Tab: string;
   nistAiRmfTab: string;
 }
+
+/** Registry keys whose value is a `ScopedValue`, mapped to the type of its entries. */
+export type ScopedKeyName = {
+  [K in keyof StorageValueMap]: NonNullable<StorageValueMap[K]> extends ScopedValue<unknown>
+    ? K
+    : never;
+}[keyof StorageValueMap];
+
+export type ScopedEntries<K extends ScopedKeyName> =
+  NonNullable<StorageValueMap[K]> extends ScopedValue<infer T> ? T : never;
 
 /** Options controlling how a value is read from / written to storage. */
 export interface StorageOptions {
@@ -101,4 +126,10 @@ export interface StorageOptions {
 /** Registry entry: canonical namespaced key + read/write options. */
 export interface StorageKeyConfig extends StorageOptions {
   key: string;
+  /**
+   * Holds one session's server data (names, counts, ids of an organization's
+   * records), so it is removed whenever a session starts or ends; see
+   * `StorageService.clearSessionData`. UI preferences leave this unset.
+   */
+  sessionScoped?: boolean;
 }

@@ -43,7 +43,7 @@ export const userManagementContent: ArticleContent = {
         {
           icon: 'Building2',
           title: 'Organization',
-          description: 'Configure organization name and branding.',
+          description: 'Set the organization name, logo and defaults.',
         },
         {
           icon: 'Settings',
@@ -102,8 +102,8 @@ export const userManagementContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Update', text: 'Click Update to select a new photo from your computer' },
-        { bold: 'Delete', text: 'Click Delete to remove your current photo' },
+        { bold: 'Change', text: 'Click **Change** to select a new photo from your computer' },
+        { bold: 'Delete', text: 'Click **Delete**, then **Remove**, to remove your current photo' },
         { bold: 'Requirements', text: 'Recommended 200x200 pixels, max 5MB, PNG/JPG/GIF/SVG formats' },
       ],
     },
@@ -115,12 +115,12 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'You can permanently delete your account from the Profile section. This removes all your data from the system and can\'t be undone.',
+      text: 'You can\'t delete your own account. Ask an Admin to remove you in Settings > Team. That removes you from this organization; if it was your only organization, your account is deleted too. This can\'t be undone.',
     },
     {
       type: 'callout',
       variant: 'warning',
-      text: 'Admins can\'t delete their own account while they\'re the only admin. Make sure another admin exists before trying to delete an admin account.',
+      text: 'Admins can\'t delete their own account. Another Admin has to remove them in Settings > Team, and an organization must always keep at least one Admin.',
     },
     {
       type: 'heading',
@@ -136,17 +136,17 @@ export const userManagementContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { text: 'Go to Settings and select the Password section' },
-        { text: 'Enter your current password' },
-        { text: 'Enter your new password' },
-        { text: 'Confirm your new password' },
-        { text: 'Click Save to apply the change' },
+        { text: 'Enter your current password in **Current password**' },
+        { text: 'Enter your new password in **New password**' },
+        { text: 'Enter it again in **Confirm new password**' },
+        { text: 'Click **Save**, then **Save** again to confirm' },
       ],
     },
     {
       type: 'callout',
       variant: 'tip',
       title: 'Password best practices',
-      text: 'Use a strong password with a mix of uppercase, lowercase, numbers and special characters. Change your password from time to time.',
+      text: 'Your new password needs 8 to 128 characters, including an uppercase letter, a lowercase letter, a number and a special character. Change your password from time to time.',
     },
     {
       type: 'heading',
@@ -173,8 +173,9 @@ export const userManagementContent: ArticleContent = {
       items: [
         { bold: 'Name', text: 'The user\'s full name' },
         { bold: 'Email', text: 'The user\'s email address' },
-        { bold: 'Role', text: 'The user\'s assigned role (Admin, Reviewer, Editor, Auditor; Super Admin where applicable)' },
-        { bold: 'Action', text: 'Delete button to remove the user' },
+        { bold: 'Role', text: 'A dropdown with the user\'s role: a built-in role (Admin, Reviewer, Editor, Auditor) or one of your custom roles' },
+        { bold: 'Created at and Last logged in', text: 'When the account was created and when the user last signed in' },
+        { bold: 'Action', text: 'A delete button to remove the user' },
       ],
     },
     {
@@ -185,7 +186,7 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Use the filter buttons at the top to show all users or filter by role. Click column headers to sort the table.',
+      text: 'Use the filter buttons at the top to show all users or filter by role, including custom roles. Click column headers to sort the table. Invitations that haven\'t been accepted yet are listed under **Pending invitations**, where you can resend or revoke them.',
     },
     {
       type: 'heading',
@@ -200,10 +201,10 @@ export const userManagementContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Click "Invite team member"' },
-        { text: 'Enter the user\'s email address' },
-        { text: 'Select the role to assign (Admin, Reviewer, Editor or Auditor)' },
-        { text: 'Click Send invitation' },
+        { text: 'Click **Invite team member**' },
+        { text: 'Enter the user\'s name, surname and email address. The name is required' },
+        { text: 'Select the role to assign: a built-in role (Admin, Reviewer, Editor or Auditor) or one of your custom roles' },
+        { text: 'Click **Send Invite**' },
       ],
     },
     {
@@ -214,7 +215,7 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The user gets an email with a link to create their account and join your organization.',
+      text: 'The user gets an email with a link to join your organization. New users create their account from that link; people who already have a VerifyWise account join with it. If the email can\'t be sent, VerifyWise shows you a link to share with them instead.',
     },
     {
       type: 'heading',
@@ -232,7 +233,7 @@ export const userManagementContent: ArticleContent = {
         { text: 'Find the user in the team table' },
         { text: 'Click on the role dropdown in their row' },
         { text: 'Select the new role' },
-        { text: 'The change saves automatically' },
+        { text: 'The change saves automatically. The user is signed out on their next action and has the new role when they sign in again. You can\'t change the role of the organization\'s last Admin' },
       ],
     },
     {
@@ -260,7 +261,7 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Removed users lose access to the platform right away. You can\'t delete your own account from the Team section.',
+      text: 'Removed users lose access to your organization right away. If they belong to other organizations, they keep access to those; if this was their only one, their account is deleted. You can\'t delete your own account from the Team section, and you can\'t remove the organization\'s last Admin.',
     },
     {
       type: 'heading',
@@ -275,7 +276,9 @@ export const userManagementContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Date format', text: 'Choose how dates appear throughout the platform (e.g., DD-MM-YYYY, MM-DD-YYYY, YYYY-MM-DD)' },
+        { bold: 'Date format', text: 'Choose how dates appear throughout the platform: DD-MM-YYYY, MM-DD-YYYY, DD/MM/YY or MM/DD/YY' },
+        { bold: 'Language', text: 'English, Deutsch, Français or Español' },
+        { bold: 'Parallel agents', text: 'Lets the Advisor run independent sub-tasks in parallel for faster answers' },
       ],
     },
     {
@@ -338,7 +341,7 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Ask them to check their spam or junk folder. If it\'s not there, send a new invitation. Some organizations have email filtering that may block invitation emails.',
+      text: 'Ask them to check their spam or junk folder. If it\'s not there, go to Settings > Team and click **Resend invitation** next to their name under Pending invitations. Resending replaces the earlier link. Some organizations have email filtering that may block invitation emails.',
     },
     {
       type: 'heading',

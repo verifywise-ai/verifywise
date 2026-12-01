@@ -255,6 +255,7 @@ async function authenticate(
       // take effect without a token refresh.
       req.isSuperAdmin = await isUserSuperAdmin(decoded.id);
     }
+    req.authMethod = apiTokenRowId !== null ? "api_token" : "session";
 
     // Record API token usage on the fully-authenticated path. Best-effort:
     // a failure to update last_used_at must not block an otherwise valid

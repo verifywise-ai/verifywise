@@ -32,6 +32,11 @@ declare module "express" {
      * Set by authenticateJWT middleware.
      */
     isSuperAdmin?: boolean;
+    /**
+     * How authenticateJWT verified the caller: a session JWT (the console) or
+     * an API token. Recorded as the channel of super admin activity.
+     */
+    authMethod?: "session" | "api_token";
     /** Test bypass flag set by createTestApp({ bypassAuth: true }) for integration tests */
     testBypassAuth?: boolean;
     /** Per-request correlation id. Set by requestMetricsMiddleware. */

@@ -29,6 +29,8 @@ interface AutomationListProps {
   onCreateAutomation: () => void;
   onDeleteAutomation: (id: string) => void;
   onDiscardAutomation: (id: string) => void;
+  /** Hides create and delete and locks the on/off switch (no automation.edit). */
+  readOnly?: boolean;
   onToggleAutomation: (id: string) => void;
   onSearchChange: (query: string) => void;
 }
@@ -42,6 +44,7 @@ const AutomationList: React.FC<AutomationListProps> = ({
   onCreateAutomation,
   onDeleteAutomation,
   onDiscardAutomation,
+  readOnly = false,
   onToggleAutomation,
   onSearchChange,
 }) => {
@@ -83,14 +86,16 @@ const AutomationList: React.FC<AutomationListProps> = ({
           Automations
         </Typography>
 
-        <CustomizableButton
-          variant="contained"
-          startIcon={<Plus size={16} />}
-          onClick={onCreateAutomation}
-          sx={{ width: "100%" }}
-        >
-          Create new automation
-        </CustomizableButton>
+        {!readOnly && (
+          <CustomizableButton
+            variant="contained"
+            startIcon={<Plus size={16} />}
+            onClick={onCreateAutomation}
+            sx={{ width: "100%" }}
+          >
+            Create new automation
+          </CustomizableButton>
+        )}
 
         <SearchBox
           placeholder="Find automations..."
@@ -221,6 +226,7 @@ const AutomationList: React.FC<AutomationListProps> = ({
                           onToggleAutomation(automation.id);
                         }}
                         size="small"
+                        disabled={readOnly}
                       />
                       <Typography
                         variant="caption"
@@ -254,15 +260,17 @@ const AutomationList: React.FC<AutomationListProps> = ({
                         <History size={16} />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Delete automation">
-                      <IconButton
-                        size="small"
-                        onClick={(e) => handleDelete(e, automation.id)}
-                        sx={{ ml: 0.5, color: theme.palette.error.main }}
-                      >
-                        <Trash2 size={16} />
-                      </IconButton>
-                    </Tooltip>
+                    {!readOnly && (
+                      <Tooltip title="Delete automation">
+                        <IconButton
+                          size="small"
+                          onClick={(e) => handleDelete(e, automation.id)}
+                          sx={{ ml: 0.5, color: theme.palette.error.main }}
+                        >
+                          <Trash2 size={16} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                   </>
                 )}
               </ListItemButton>

@@ -35,7 +35,7 @@ export const connectAnyAgentContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The bundled script scripts/vw-tool-hook.sh already implements this, including approval polling and fail-modes. If your agent passes the tool call to a script on stdin, you can reuse it directly. See the API reference for every field.',
+      text: 'The bundled script scripts/vw-tool-hook.sh already implements this, including approval polling and fail-modes. If your agent passes the tool call to a script on stdin as JSON with tool_name and tool_input (or arguments) fields, and treats exit code 2 as a block, you can reuse it directly. See the API reference for every field.',
     },
     { type: 'heading', id: 'mcp-proxy', level: 2, text: 'The MCP proxy' },
     {
@@ -52,12 +52,12 @@ export const connectAnyAgentContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'No adapter script is needed for this path. Any MCP client works.',
+      text: 'No adapter script is needed for this path. Any MCP client that connects over Streamable HTTP and can send the agent key as a bearer token works. The gateway serves tools only, not resources or prompts.',
     },
     { type: 'heading', id: 'byo', level: 2, text: 'Agents without a hook' },
     {
       type: 'paragraph',
-      text: 'Some terminal agents (for example Codex CLI, Aider and Gemini CLI) do not yet have a built-in way to run a script before each tool call. Agents written in Python don\'t need one: the Python package governs LangChain, CrewAI and Microsoft Agent Framework agents, and plain Python functions, from inside the agent. See Connect Python agents. For other agents you have two choices.',
+      text: 'VerifyWise does not ship ready-made wiring for some terminal agents (for example Codex CLI, Aider and Gemini CLI). Agents written in Python don\'t need any: the Python package governs LangChain, CrewAI and Microsoft Agent Framework agents, and plain Python functions, from inside the agent. See Connect Python agents. For other agents you have two choices.',
     },
     {
       type: 'bullet-list',
@@ -70,7 +70,7 @@ export const connectAnyAgentContent: ArticleContent = {
       type: 'callout',
       variant: 'tip',
       title: 'Same key, same endpoints',
-      text: 'Whichever path you use, the agent key, the endpoints and the decisions are the same. Nothing about the gateway changes per agent, so a wiring you build for one tool transfers to the next.',
+      text: 'Whichever agent you connect, the agent key and the gateway\'s rules are the same. Nothing about the gateway changes per agent, so a wiring you build for one tool transfers to the next.',
     },
     {
       type: 'article-links',
