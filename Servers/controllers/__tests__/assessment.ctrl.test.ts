@@ -351,15 +351,18 @@ describe("assessment.ctrl", () => {
     it("assembles the topic/subtopic/question tree with one batched call per level", async () => {
       mockGetAssessmentByIdQuery.mockResolvedValue(assessment as any);
       mockGetTopicByAssessmentIdQuery.mockResolvedValue([topic(1), topic(2)] as any);
+      // Rows deliberately interleaved across parents: grouping must keep each
+      // parent's rows in the global query order (the per-parent ordering the
+      // old per-item queries produced).
       mockGetSubTopicsByTopicIdsQuery.mockResolvedValue([
         subTopic(11, 1),
-        subTopic(12, 1),
         subTopic(21, 2),
+        subTopic(12, 1),
       ] as any);
       mockGetQuestionsBySubTopicIdsQuery.mockResolvedValue([
         question(111, 11),
-        question(112, 11),
         question(121, 12),
+        question(112, 11),
       ] as any);
 
       const req = createReq({ params: { id: "10" } });
@@ -371,7 +374,7 @@ describe("assessment.ctrl", () => {
       expect(mockGetSubTopicsByTopicIdsQuery).toHaveBeenCalledTimes(1);
       expect(mockGetSubTopicsByTopicIdsQuery).toHaveBeenCalledWith([1, 2], 1);
       expect(mockGetQuestionsBySubTopicIdsQuery).toHaveBeenCalledTimes(1);
-      expect(mockGetQuestionsBySubTopicIdsQuery).toHaveBeenCalledWith([11, 12, 21], 1);
+      expect(mockGetQuestionsBySubTopicIdsQuery).toHaveBeenCalledWith([11, 21, 12], 1);
 
       expect(res.status).toHaveBeenCalledWith(200);
       const payload = res.json.mock.calls[0][0].data.message;

@@ -102,26 +102,11 @@ export const deleteSubtopicByIdQuery = async (
   return result.length > 0;
 };
 
-export const getSubTopicByTopicIdQuery = async (
-  topicId: number,
-  organizationId: number,
-): Promise<ISubtopic[]> => {
-  const result = await sequelize.query(
-    `SELECT * FROM subtopics WHERE organization_id = :organizationId AND topic_id = :topic_id ORDER BY created_at DESC, id ASC`,
-    {
-      replacements: { organizationId, topic_id: topicId },
-      mapToModel: true,
-      model: SubtopicModel,
-    },
-  );
-  return result;
-};
-
 /**
- * Batched variant of getSubTopicByTopicIdQuery: one query for many topics
- * instead of one per topic (avoids N+1 in getAnswers). Rows arrive in the
- * same `created_at DESC, id ASC` order the per-topic query produced, so
- * grouping them by topic_id preserves each topic's subtopic order.
+ * Batched subtopics fetch: one query for many topics instead of one per
+ * topic (avoids the N+1 the old per-topic query caused in getAnswers).
+ * Rows arrive in `created_at DESC, id ASC` order, so grouping them by
+ * topic_id preserves each topic's subtopic order.
  */
 export const getSubTopicsByTopicIdsQuery = async (
   topicIds: number[],
