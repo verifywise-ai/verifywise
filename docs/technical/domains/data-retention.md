@@ -14,6 +14,7 @@ Admins see and set how long each kind of record is kept in **Settings → Data r
 | Evidence files | org default in `file_org_settings`, per-file `retention_policy` | never deleted (archived) |
 | Shadow AI events, daily rollups, alert history | Shadow AI settings | `shadowAiAggregation.service.ts` |
 | Super admin activity (`super_admin_activity`) | not configurable | never deleted (kept indefinitely), see below |
+| MCP sign-in (`oauth_clients`, `oauth_authorization_codes`, `oauth_grants`, `oauth_refresh_tokens`) | not configurable: codes a day past expiry, refresh tokens at expiry, connections 30 days after revocation or once no live refresh token is left, clients 30 days old that no connection or code uses | daily job `mcp_oauth_cleanup` at 3:45 (`actions/mcpOAuthCleanup.ts`) |
 | Server logs | `LOG_RETENTION_DAYS` env (default 14), see [CONFIGURATION_REFERENCE.md](../../deployment/CONFIGURATION_REFERENCE.md) | winston daily rotation |
 
 Each row saves through its feature's existing endpoint; only audit records use the new one. The tab is shown with the Audit ledger tab (`Clients/src/presentation/pages/SettingsPage/index.tsx`).

@@ -718,6 +718,25 @@ export async function scheduleDataRetentionPrune() {
   );
 }
 
+export async function scheduleMcpOAuthCleanup() {
+  logger.info("Adding MCP sign-in cleanup job to the queue...");
+  // Daily at 3:45 AM, after the 3:30 AM audit record prune. Deletes expired
+  // MCP sign-in codes and tokens, dead connections and unused clients
+  // (actions/mcpOAuthCleanup.ts). Idempotent by scheduler id; no obliterate.
+  await automationQueue.upsertJobScheduler(
+    "mcp_oauth_cleanup",
+    { pattern: "45 3 * * *" },
+    {
+      name: "mcp_oauth_cleanup",
+      data: { type: "mcp_oauth" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
 export async function scheduleFileExpirySweep() {
   logger.info("Adding file expiry sweep job to the queue...");
   // Daily at 4:30 AM (2/3/4 AM slots are taken by other jobs — kept distinct).
