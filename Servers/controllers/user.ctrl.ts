@@ -27,8 +27,6 @@
 import { Request, Response } from "express";
 import {
   checkUserExistsQuery,
-  isLastAdminQuery,
-  removeUserFromOrganizationQuery,
   deleteUserProfilePhotoQuery,
   getAllUsersQuery,
   getAssessmentsForProject,
@@ -42,11 +40,8 @@ import {
   getUserByIdQuery,
   getUserProfilePhotoQuery,
   getUserProjects,
-  updateUserByIdQuery,
   uploadUserProfilePhotoQuery,
 } from "../utils/user.utils";
-import { sendMemberRoleChangedEditorToAdminNotification } from "../services/userNotification/projectNotifications";
-import { logFailure } from "../utils/logger/logHelper";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { generateOrganizationSelectionToken } from "../utils/jwt.utils";
 import { UserModel } from "../domain.layer/models/user/user.model";
@@ -61,9 +56,6 @@ import logger, { logStructured } from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
 import { generateUserTokens } from "../utils/auth.utils";
 import { CSRF_COOKIE_NAME } from "../middleware/csrf.middleware";
-import { sendSlackNotification } from "../services/slack/slackNotificationService";
-import { SlackNotificationRoutingType } from "../domain.layer/enums/slack.enum";
-import { getRoleByIdQuery } from "../utils/role.utils";
 import { uploadFile } from "../utils/fileUpload.utils";
 import { isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
@@ -73,17 +65,18 @@ import {
   getPreferencesByUserQuery,
   updateUserPreferencesByIdQuery,
 } from "../utils/userPreference.utils";
-import {
-  updateOrganizationMemberRoleQuery,
-  UserOrganization,
-} from "../utils/organizationMember.utils";
+import { UserOrganization } from "../utils/organizationMember.utils";
 import { UserDateFormat } from "../domain.layer/enums/user-preferences.enum";
 import { UserPreferencesModel } from "../domain.layer/models/userPreferences/userPreferences.model";
 import { UserLanguage } from "../domain.layer/interfaces/i.userPreferences";
 import {
   acceptInvitationAsExistingUserService,
+  notifyEditorToAdminRoleChange,
   provisionNewUser,
   registerUserFromInvitation,
+  removeUserFromOrganization,
+  updateMemberRole,
+  updateUserProfile,
 } from "../services/user.service";
 import {
   changePasswordForUser,
@@ -1140,7 +1133,6 @@ async function resetPassword(req: Request, res: Response) {
 }
 
 async function updateUserById(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
   const { name, surname, email, roleId: roleIdRaw, last_login } = req.body;
 
@@ -1159,48 +1151,41 @@ async function updateUserById(req: Request, res: Response) {
   try {
     // Check permissions (if user context is available)
     const currentUserId = (req as any).user?.id;
-    // A user in another organization answers like a missing one, so the
-    // endpoint does not reveal which user ids exist.
-    const user = await getUserByIdQuery(id, transaction, req.organizationId);
-    const isSelf = req.userId === id;
-    if (!user) {
+
+    const result = await updateUserProfile({
+      id,
+      name,
+      surname,
+      email,
+      roleId,
+      lastLogin: last_login,
+      actor: { userId: req.userId!, role: req.role, organizationId: req.organizationId! },
+    });
+
+    if (result.status === "not_found") {
       logStructured("error", `user not found: ID ${id}`, "updateUserById", "user.ctrl.ts");
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    // Authorization: only Admins may edit other users.
-    // Non-privileged users may only edit their own profile and may never
-    // change a role (prevents privilege escalation via roleId in the body).
-    const isPrivileged = req.role === "Admin";
-
-    if (!isPrivileged && !isSelf) {
+    if (result.status === "forbidden_not_admin") {
       logStructured(
         "error",
         `non-admin user ${req.userId} attempted to update user ID ${id}`,
         "updateUserById",
         "user.ctrl.ts",
       );
-      await transaction.rollback();
       return res
         .status(403)
         .json(STATUS_CODE[403](req.t!("Forbidden: Only admins can update other users")));
     }
 
-    // Name and email belong to the person, who may be a member of other
-    // organizations too: only they change them. An Admin changes the role.
-    const changesIdentity =
-      (name !== undefined && name !== user.name) ||
-      (surname !== undefined && surname !== user.surname) ||
-      (email !== undefined && email !== user.email);
-    if (!isSelf && changesIdentity) {
+    if (result.status === "forbidden_identity") {
       logStructured(
         "error",
         `user ${req.userId} attempted to change the name or email of user ID ${id}`,
         "updateUserById",
         "user.ctrl.ts",
       );
-      await transaction.rollback();
       return res
         .status(403)
         .json(
@@ -1208,164 +1193,67 @@ async function updateUserById(req: Request, res: Response) {
         );
     }
 
-    if (!isPrivileged && roleId !== undefined && roleId !== user.role_id) {
+    if (result.status === "forbidden_role_change") {
       logStructured(
         "error",
         `user ${req.userId} attempted to change role of user ID ${id}`,
         "updateUserById",
         "user.ctrl.ts",
       );
-      await transaction.rollback();
       return res
         .status(403)
         .json(STATUS_CODE[403](req.t!("Forbidden: Only admins can change user roles")));
     }
 
-    // The requested role must exist and be assignable in the caller's
-    // organization: a built-in role (organization_id NULL) or one of this
-    // organization's own custom roles. Another organization's custom role
-    // and SuperAdmin (granted only through the super_admins mapping) are
-    // refused. All three cases get the same response so the endpoint does
-    // not reveal which role ids exist in other organizations.
-    if (roleId !== undefined && roleId !== user.role_id) {
-      // Read from the database, not the role cache, so a role created or
-      // deleted a moment ago is judged correctly. A built-in role has an
-      // organization_id of exactly null; a row without the field is refused.
-      const targetRole =
-        Number.isInteger(roleId) && roleId > 0 ? await getRoleByIdQuery(roleId) : null;
-      const isAssignable =
-        !!targetRole &&
-        targetRole.name !== "SuperAdmin" &&
-        (targetRole.organization_id === null || targetRole.organization_id === req.organizationId);
-      if (!isAssignable) {
-        logStructured(
-          "error",
-          `unassignable role ID ${roleId} requested for user ID ${id}`,
-          "updateUserById",
-          "user.ctrl.ts",
-        );
-        await transaction.rollback();
-        return res.status(400).json(STATUS_CODE[400](req.t!("Unknown role")));
-      }
-
-      if (await isLastAdminQuery(req.organizationId!, id, transaction)) {
-        logStructured(
-          "error",
-          `refused to change the role of the last Admin, user ID ${id}`,
-          "updateUserById",
-          "user.ctrl.ts",
-        );
-        await transaction.rollback();
-        return res
-          .status(409)
-          .json(STATUS_CODE[409](req.t!("The organization must keep at least one Admin")));
-      }
+    if (result.status === "unknown_role") {
+      logStructured(
+        "error",
+        `unassignable role ID ${roleId} requested for user ID ${id}`,
+        "updateUserById",
+        "user.ctrl.ts",
+      );
+      return res.status(400).json(STATUS_CODE[400](req.t!("Unknown role")));
     }
 
-    if (user) {
-      // Capture the old role before updating (if roleId is being changed)
-      const oldRoleId = user.role_id;
-
-      await user.updateCurrentUser({ name, surname, email });
-      await user.validateUserData();
-
-      const updatedUser = (await updateUserByIdQuery(
-        id,
-        {
-          name: user.name,
-          surname: user.surname,
-          last_login: last_login ?? user.last_login,
-        },
-        transaction,
-      )) as UserModel;
-      if (roleId !== undefined && roleId !== oldRoleId) {
-        await updateOrganizationMemberRoleQuery(req.organizationId!, id, roleId, transaction);
-      }
-      updatedUser.role_id = roleId ?? oldRoleId;
-
-      await transaction.commit();
-
-      const actor = await getUserByIdQuery(req.userId!);
-      const role = await getRoleByIdQuery(updatedUser.role_id!);
-
-      await sendSlackNotification(
-        {
-          organizationId: req.organizationId!,
-          userId: actor.id!,
-          routingType: SlackNotificationRoutingType.MEMBERSHIP_AND_ROLES,
-        },
-        {
-          title: `Membership update`,
-          message: `${updatedUser.name} ${updatedUser.surname} is now *Project ${role?.name}* (added by ${actor.name} ${actor.surname}).`,
-        },
+    if (result.status === "last_admin") {
+      logStructured(
+        "error",
+        `refused to change the role of the last Admin, user ID ${id}`,
+        "updateUserById",
+        "user.ctrl.ts",
       );
-
-      logStructured("successful", `user updated: ID ${id}`, "updateUserById", "user.ctrl.ts");
-      await logEvent(
-        "Update",
-        `User updated: ID ${id}, email: ${updatedUser.email}`,
-        req.userId!,
-        req.organizationId!,
-      );
-
-      // Convert to numbers explicitly for comparison
-      const oldRoleIdNum = Number(oldRoleId);
-      const newRoleIdNum = Number(roleId);
-
-      if (newRoleIdNum === 1 && oldRoleIdNum === 3) {
-        // Get all projects where the user is a member
-        try {
-          const userProjects = await getUserProjects(id, req.organizationId!);
-
-          // Send notification for each project (fire-and-forget)
-          for (const project of userProjects) {
-            sendMemberRoleChangedEditorToAdminNotification({
-              projectId: project.id!,
-              projectName: project.project_title,
-              actorId: currentUserId || id, // Use currentUserId if available, otherwise use the user's own id
-              userId: id,
-              organizationId: req.organizationId!,
-            }).catch(async (emailError) => {
-              await logFailure({
-                eventType: "Update",
-                description: `Failed to send role changed notification for project ${project.id} to user ${id}`,
-                functionName: "updateUserById",
-                fileName: "user.ctrl.ts",
-                error: emailError as Error,
-                userId: req.userId!,
-                organizationId: req.organizationId!,
-              });
-            });
-          }
-        } catch (projectError) {
-          // Log error but don't fail the user update
-          await logFailure({
-            eventType: "Update",
-            description: `Failed to fetch user projects for role change notification: user ${id}`,
-            functionName: "updateUserById",
-            fileName: "user.ctrl.ts",
-            error: projectError as Error,
-            userId: req.userId!,
-            organizationId: req.organizationId!,
-          });
-        }
-      }
-
-      return res.status(202).json(STATUS_CODE[202](updatedUser.toSafeJSON()));
+      return res
+        .status(409)
+        .json(STATUS_CODE[409](req.t!("The organization must keep at least one Admin")));
     }
 
-    logStructured("error", `user not found: ID ${id}`, "updateUserById", "user.ctrl.ts");
+    const updatedUser = result.user;
+
+    logStructured("successful", `user updated: ID ${id}`, "updateUserById", "user.ctrl.ts");
     await logEvent(
-      "Error",
-      `Update failed — user not found: ID ${id}`,
+      "Update",
+      `User updated: ID ${id}, email: ${updatedUser.email}`,
       req.userId!,
       req.organizationId!,
     );
-    await transaction.rollback();
-    return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
-  } catch (error) {
-    await transaction.rollback();
 
+    // Convert to numbers explicitly for comparison
+    const oldRoleIdNum = Number(result.oldRoleId);
+    const newRoleIdNum = Number(roleId);
+
+    if (newRoleIdNum === 1 && oldRoleIdNum === 3) {
+      await notifyEditorToAdminRoleChange({
+        targetUserId: id,
+        organizationId: req.organizationId!,
+        // Use currentUserId if available, otherwise use the user's own id
+        actorId: currentUserId || id,
+        logUserId: req.userId!,
+        functionName: "updateUserById",
+      });
+    }
+
+    return res.status(202).json(STATUS_CODE[202](updatedUser.toSafeJSON()));
+  } catch (error) {
     // The role was deleted between the check above and the update.
     if (error instanceof ForeignKeyConstraintError) {
       return res.status(400).json(STATUS_CODE[400](req.t!("Unknown role")));
@@ -1416,7 +1304,6 @@ async function updateUserById(req: Request, res: Response) {
 }
 
 async function deleteUserById(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
 
   logStructured(
@@ -1428,91 +1315,66 @@ async function deleteUserById(req: Request, res: Response) {
   logger.debug(`🗑️ Delete request for user ID ${id}`);
 
   try {
-    // A user in another organization answers like a missing one, so the
-    // endpoint does not reveal which user ids exist. This also covers a pure
-    // SuperAdmin (no membership), never removable from here.
-    const user = await getUserByIdQuery(id, transaction, req.organizationId);
-    if (!user) {
+    const result = await removeUserFromOrganization({ id, organizationId: req.organizationId! });
+
+    if (result.status === "not_found") {
       logStructured("error", `user not found: ID ${id}`, "deleteUserById", "user.ctrl.ts");
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    if (user) {
-      if (user.isDemoUser()) {
-        logStructured(
-          "error",
-          `attempted to delete demo user ID ${id}`,
-          "deleteUserById",
-          "user.ctrl.ts",
-        );
-        await logEvent(
-          "Error",
-          `Blocked deletion of demo user ID ${id}`,
-          req.userId!,
-          req.organizationId!,
-        );
-        await transaction.rollback();
-        return res
-          .status(403)
-          .json(
-            STATUS_CODE[403](
-              req.t!(
-                "Demo users cannot be deleted. Remove demo data from Management > Delete demo data",
-              ),
-            ),
-          );
-      }
-
-      if (await isLastAdminQuery(req.organizationId!, id, transaction)) {
-        logStructured(
-          "error",
-          `refused to delete the last Admin, user ID ${id}`,
-          "deleteUserById",
-          "user.ctrl.ts",
-        );
-        await transaction.rollback();
-        return res
-          .status(409)
-          .json(STATUS_CODE[409](req.t!("The organization must keep at least one Admin")));
-      }
-
-      // Removes the user from this organization only; the account goes too
-      // when this was their last membership.
-      const { removed, accountDeleted } = await removeUserFromOrganizationQuery(
-        id,
-        req.organizationId!,
-        transaction,
-      );
-      await transaction.commit();
-
+    if (result.status === "demo_user") {
       logStructured(
-        "successful",
-        `user removed from organization: ID ${id}${accountDeleted ? ", account deleted" : ""}`,
+        "error",
+        `attempted to delete demo user ID ${id}`,
         "deleteUserById",
         "user.ctrl.ts",
       );
       await logEvent(
-        "Delete",
-        `User removed from organization: ID ${id}, email: ${user.email}${accountDeleted ? " (account deleted)" : ""}`,
+        "Error",
+        `Blocked deletion of demo user ID ${id}`,
         req.userId!,
         req.organizationId!,
       );
-
-      return res.status(202).json(STATUS_CODE[202](removed));
+      return res
+        .status(403)
+        .json(
+          STATUS_CODE[403](
+            req.t!(
+              "Demo users cannot be deleted. Remove demo data from Management > Delete demo data",
+            ),
+          ),
+        );
     }
 
-    logStructured("error", `user not found: ID ${id}`, "deleteUserById", "user.ctrl.ts");
+    if (result.status === "last_admin") {
+      logStructured(
+        "error",
+        `refused to delete the last Admin, user ID ${id}`,
+        "deleteUserById",
+        "user.ctrl.ts",
+      );
+      return res
+        .status(409)
+        .json(STATUS_CODE[409](req.t!("The organization must keep at least one Admin")));
+    }
+
+    const { removed, accountDeleted } = result;
+
+    logStructured(
+      "successful",
+      `user removed from organization: ID ${id}${accountDeleted ? ", account deleted" : ""}`,
+      "deleteUserById",
+      "user.ctrl.ts",
+    );
     await logEvent(
-      "Error",
-      `Delete failed — user not found: ID ${id}`,
+      "Delete",
+      `User removed from organization: ID ${id}, email: ${result.userEmail}${accountDeleted ? " (account deleted)" : ""}`,
       req.userId!,
       req.organizationId!,
     );
-    await transaction.rollback();
-    return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
+
+    return res.status(202).json(STATUS_CODE[202](removed));
   } catch (error) {
-    await transaction.rollback();
     logStructured(
       "error",
       `unexpected error deleting user ID ${id}`,
@@ -1747,7 +1609,6 @@ async function ChangePassword(req: Request, res: Response) {
 
 // New function to update user role
 async function updateUserRole(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const { newRoleId: newRoleIdRaw } = req.body;
 
@@ -1760,15 +1621,18 @@ async function updateUserRole(req: Request, res: Response) {
   logger.debug(`🔧 Role update requested for user ID ${id} by admin ID ${currentUserId}`);
 
   try {
-    // Prevent role escalation to SuperAdmin
-    if (newRoleId === 5) {
-      await transaction.rollback();
+    const result = await updateMemberRole({
+      id,
+      newRoleId,
+      currentUserId,
+      organizationId: req.organizationId!,
+    });
+
+    if (result.status === "super_admin_refused") {
       return res.status(403).json(STATUS_CODE[403](req.t!("Cannot assign SuperAdmin role")));
     }
 
-    // A pure SuperAdmin has no membership, so is never found here.
-    const targetUser = await getUserByIdQuery(parseInt(id), transaction, req.organizationId);
-    if (!targetUser) {
+    if (result.status === "target_not_found") {
       logStructured("error", `target user not found: ID ${id}`, "updateUserRole", "user.ctrl.ts");
       await logEvent(
         "Error",
@@ -1776,12 +1640,10 @@ async function updateUserRole(req: Request, res: Response) {
         req.userId!,
         req.organizationId!,
       );
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    const currentUser = await getUserByIdQuery(currentUserId, transaction, req.organizationId);
-    if (!currentUser) {
+    if (result.status === "actor_not_found") {
       logStructured(
         "error",
         `admin user not found: ID ${currentUserId}`,
@@ -1794,24 +1656,11 @@ async function updateUserRole(req: Request, res: Response) {
         req.userId!,
         req.organizationId!,
       );
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("Current user not found")));
     }
 
-    // Capture the old role before updating
-    const oldRoleId = targetUser.role_id;
+    const updatedUser = result.user;
 
-    await targetUser.updateRole(newRoleId, currentUser);
-
-    await updateOrganizationMemberRoleQuery(
-      req.organizationId!,
-      targetUser.id!,
-      targetUser.role_id!,
-      transaction,
-    );
-    const updatedUser = targetUser;
-
-    await transaction.commit();
     logStructured("successful", `role updated for user ID ${id}`, "updateUserRole", "user.ctrl.ts");
     await logEvent(
       "Update",
@@ -1821,46 +1670,14 @@ async function updateUserRole(req: Request, res: Response) {
     );
 
     // Send email notifications for role change from Editor (3) to Admin (1)
-    if (oldRoleId === 3 && newRoleId === 1) {
-      // Get all projects where the user is a member
-      try {
-        const userProjects = await getUserProjects(
-          parseInt(Array.isArray(id) ? id[0] : id),
-          req.organizationId!,
-        );
-
-        // Send notification for each project (fire-and-forget)
-        for (const project of userProjects) {
-          sendMemberRoleChangedEditorToAdminNotification({
-            projectId: project.id!,
-            projectName: project.project_title,
-            actorId: currentUserId,
-            userId: parseInt(id),
-            organizationId: req.organizationId!,
-          }).catch(async (emailError) => {
-            await logFailure({
-              eventType: "Update",
-              description: `Failed to send role changed notification for project ${project.id} to user ${id}`,
-              functionName: "updateUserRole",
-              fileName: "user.ctrl.ts",
-              error: emailError as Error,
-              userId: req.userId!,
-              organizationId: req.organizationId!,
-            });
-          });
-        }
-      } catch (projectError) {
-        // Log error but don't fail the role update
-        await logFailure({
-          eventType: "Update",
-          description: `Failed to fetch user projects for role change notification: user ${id}`,
-          functionName: "updateUserRole",
-          fileName: "user.ctrl.ts",
-          error: projectError as Error,
-          userId: req.userId!,
-          organizationId: req.organizationId!,
-        });
-      }
+    if (result.oldRoleId === 3 && newRoleId === 1) {
+      await notifyEditorToAdminRoleChange({
+        targetUserId: parseInt(id),
+        organizationId: req.organizationId!,
+        actorId: currentUserId,
+        logUserId: req.userId!,
+        functionName: "updateUserRole",
+      });
     }
 
     return res.status(202).json({
@@ -1868,8 +1685,6 @@ async function updateUserRole(req: Request, res: Response) {
       data: updatedUser.toSafeJSON(),
     });
   } catch (error) {
-    await transaction.rollback();
-
     if (error instanceof ValidationException) {
       logStructured(
         "error",
