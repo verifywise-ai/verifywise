@@ -285,7 +285,9 @@ export async function rotateRefreshToken(refreshToken: string): Promise<RotateRe
     userId: decoded.id,
     email: decoded.email,
     roleName,
-    organizationId: decoded.organizationId ?? null,
+    // Passed through raw (possibly undefined) exactly as the old controller
+    // did, so the re-minted JWT payload is byte-identical.
+    organizationId: decoded.organizationId,
     familyId: stored.family_id,
   };
 }
