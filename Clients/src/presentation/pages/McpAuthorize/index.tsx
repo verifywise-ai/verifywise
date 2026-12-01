@@ -8,6 +8,8 @@ import { CustomizableButton } from "../../components/button/customizable-button"
 import { background, border, brand, icon, radiusPx, text } from "../../themes/palette";
 import { fontWeight, textStyles } from "../../themes/typography";
 import { useAuth } from "../../../application/hooks/useAuth";
+import { useTranslation } from "../../../application/hooks/useTranslation";
+import { fill, pluralKey } from "../../../i18n/fill";
 import { useMcpAuthorizationRequest } from "../../../application/hooks/useMcpOAuth";
 import { useMcpTools } from "../../../application/hooks/useMcpTools";
 import { decideMcpAuthorizationRequest } from "../../../application/repository/mcpOAuth.repository";
@@ -25,6 +27,7 @@ import { rememberMcpAuthorization } from "../../../application/utils/mcpAuthoriz
  */
 const McpAuthorize: React.FC = () => {
   const theme = useTheme();
+  const { t, lang } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -54,14 +57,14 @@ const McpAuthorize: React.FC = () => {
     try {
       window.location.assign(await decideMcpAuthorizationRequest(requestToken, allow));
     } catch (err) {
-      setAnswerError(err instanceof Error ? err.message : "Could not send your answer.");
+      setAnswerError(err instanceof Error ? err.message : t("Could not send your answer."));
       setIsAnswering(false);
     }
   };
 
-  const clientName = request?.clientName || "An MCP client";
+  const clientName = request?.clientName;
   const unusable = !requestToken
-    ? "This page needs a sign-in request. Start again from your MCP client."
+    ? t("This page needs a sign-in request. Start again from your MCP client.")
     : error instanceof Error
       ? error.message
       : null;
@@ -70,15 +73,32 @@ const McpAuthorize: React.FC = () => {
     {
       Icon: Wrench,
       text: tools
-        ? `Use the ${tools.length} VerifyWise tools your account has`
-        : "Use the VerifyWise tools your account has",
+        ? fill(
+            t(
+              pluralKey(
+                lang,
+                tools.length,
+                "Use the {count} VerifyWise tool your account has",
+                "Use the {count} VerifyWise tools your account has",
+              ),
+            ),
+            { count: tools.length },
+          )
+        : t("Use the VerifyWise tools your account has"),
     },
     {
       Icon: UserRound,
-      text: `Act as you in ${request?.organizationName ?? "VerifyWise"}`,
+      text: fill(t("Act as you in {organization}"), {
+        organization: request?.organizationName ?? "VerifyWise",
+      }),
     },
-    { Icon: Unplug, text: "Stay connected until you disconnect it in Settings → MCP" },
+    { Icon: Unplug, text: t("Stay connected until you disconnect it in Settings → MCP") },
   ];
+
+  // The host goes in bold, so the translated sentence is split around it.
+  const [returnBefore, returnAfter = ""] = t(
+    "Allow only if you started this in your MCP client. Your browser then goes back to {host}.",
+  ).split("{host}");
 
   return (
     <Stack sx={{ minHeight: "100vh", backgroundColor: "background.main" }}>
@@ -102,15 +122,29 @@ const McpAuthorize: React.FC = () => {
           <Alert variant="error" body={unusable} isToast={false} inline />
         ) : isLoading || !request ? (
           <Typography sx={{ ...textStyles.body, color: text.tertiary }}>
-            Loading the sign-in request…
+            {t("Loading the sign-in request…")}
           </Typography>
         ) : (
           <>
             <Typography sx={{ ...textStyles.pageTitle, color: text.primary }}>
-              Allow {clientName}
-              <br />
-              to use VerifyWise
+              {clientName
+                ? fill(t("Allow {client} to use VerifyWise"), { client: clientName })
+                : t("Allow an MCP client to use VerifyWise")}
             </Typography>
+
+            {request.redirectsToWebsite && (
+              <Alert
+                variant="warning"
+                body={fill(
+                  t(
+                    "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.",
+                  ),
+                  { host: request.redirectHost },
+                )}
+                isToast={false}
+                inline
+              />
+            )}
 
             <Stack
               direction="row"
@@ -145,7 +179,7 @@ const McpAuthorize: React.FC = () => {
                   {userToken?.email}
                 </Typography>
                 <Typography sx={{ ...textStyles.body, color: text.tertiary }}>
-                  {request.organizationName ?? "Super admin, no organization"}
+                  {request.organizationName ?? t("Super admin, no organization")}
                 </Typography>
               </Stack>
             </Stack>
@@ -153,7 +187,9 @@ const McpAuthorize: React.FC = () => {
             {canAllow ? (
               <Stack sx={{ gap: theme.spacing(6) }}>
                 <Typography sx={{ ...textStyles.subsectionTitle, color: text.primary }}>
-                  {clientName} will be able to
+                  {clientName
+                    ? fill(t("{client} will be able to"), { client: clientName })
+                    : t("The client will be able to")}
                 </Typography>
                 {abilities.map(({ Icon, text: ability }) => (
                   <Stack key={ability} direction="row" alignItems="center" gap={theme.spacing(6)}>
@@ -167,7 +203,9 @@ const McpAuthorize: React.FC = () => {
             ) : (
               <Alert
                 variant="warning"
-                body="Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel."
+                body={t(
+                  "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.",
+                )}
                 isToast={false}
                 inline
               />
@@ -175,11 +213,11 @@ const McpAuthorize: React.FC = () => {
 
             <Stack sx={{ gap: theme.spacing(8) }}>
               <Typography sx={{ ...textStyles.body, color: text.tertiary }}>
-                Allow only if you started this in your MCP client. Your browser then goes back to{" "}
+                {returnBefore}
                 <Box component="span" sx={{ fontWeight: fontWeight.semibold, color: text.primary }}>
                   {request.redirectHost}
                 </Box>
-                .
+                {returnAfter}
               </Typography>
 
               {answerError && <Alert variant="error" body={answerError} isToast={false} inline />}
@@ -187,7 +225,7 @@ const McpAuthorize: React.FC = () => {
               <Stack direction="row" gap={theme.spacing(6)}>
                 <CustomizableButton
                   variant="outlined"
-                  text="Cancel"
+                  text={t("Cancel")}
                   onClick={() => answer(false)}
                   isDisabled={isAnswering}
                   sx={{ flex: 1 }}
@@ -195,7 +233,7 @@ const McpAuthorize: React.FC = () => {
                 {canAllow && (
                   <CustomizableButton
                     variant="contained"
-                    text={isAnswering ? "Allowing..." : "Allow"}
+                    text={isAnswering ? t("Allowing...") : t("Allow")}
                     onClick={() => answer(true)}
                     isDisabled={isAnswering}
                     sx={{ flex: 2 }}

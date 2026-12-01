@@ -36,6 +36,7 @@ describe("McpAuthorize", () => {
       data: {
         clientName: "Claude Code",
         redirectHost: "localhost:4567",
+        redirectsToWebsite: false,
         organizationName: "Acme",
         canAllow: true,
       },
@@ -58,13 +59,32 @@ describe("McpAuthorize", () => {
   /** The MCP authorization spec requires the redirect host to be shown before the user answers. */
   it("shows who is asking, for which account and organization, and where the browser goes", () => {
     renderWithProviders(<McpAuthorize />, { route: ROUTE });
-    expect(screen.getByText(/Allow Claude Code/)).toHaveTextContent(
-      "Allow Claude Codeto use VerifyWise",
-    );
+    expect(screen.getByText("Allow Claude Code to use VerifyWise")).toBeInTheDocument();
     expect(screen.getByText("admin@acme.io")).toBeInTheDocument();
     expect(screen.getByText("Acme")).toBeInTheDocument();
     expect(screen.getByText("localhost:4567")).toBeInTheDocument();
     expect(screen.getByText(/Use the 2 VerifyWise tools your account has/)).toBeInTheDocument();
+  });
+
+  it("does not warn about a client that runs on this computer", () => {
+    renderWithProviders(<McpAuthorize />, { route: ROUTE });
+    expect(screen.queryByText(/runs on a website/)).not.toBeInTheDocument();
+  });
+
+  it("warns about a client that runs on a website but still lets the user allow it", () => {
+    mockRequest = {
+      ...mockRequest,
+      data: {
+        ...(mockRequest.data as object),
+        redirectHost: "mcp.example.com",
+        redirectsToWebsite: true,
+      },
+    };
+    renderWithProviders(<McpAuthorize />, { route: ROUTE });
+    expect(
+      screen.getByText(/This client runs on a website, mcp.example.com, not on your computer/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled();
   });
 
   it("sends the browser to the client with the answer when allowed", async () => {

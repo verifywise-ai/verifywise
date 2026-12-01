@@ -7,6 +7,12 @@ export interface McpAuthorizationRequest {
   clientName: string | null;
   /** Where the browser goes once the user answers: the client's own address. */
   redirectHost: string;
+  /**
+   * Whether the browser goes to a website rather than back to an app on the
+   * user's computer. Any client can register under any name, so the consent
+   * page warns about these.
+   */
+  redirectsToWebsite: boolean;
   /** The organization the connection will act in; null for a super admin without one. */
   organizationName: string | null;
   /** Whether this user may allow it (Admins and super admins). */

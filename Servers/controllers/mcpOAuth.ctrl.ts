@@ -10,6 +10,7 @@ import {
 } from "../mcp/oauth";
 import { getUserGrantsQuery, revokeUserGrantQuery } from "../utils/mcpOAuth.utils";
 import { getOrganizationByIdQuery } from "../utils/organization.utils";
+import { redirectsToWebsite } from "../mcp/oauthRedirect";
 
 const FILE = "mcpOAuth.ctrl.ts";
 
@@ -46,6 +47,7 @@ export async function getAuthorizationRequestHandler(req: Request, res: Response
       STATUS_CODE[200]({
         clientName: request.clientName,
         redirectHost: new URL(request.redirectUri).host,
+        redirectsToWebsite: redirectsToWebsite(request.redirectUri),
         organizationName: organization?.name ?? null,
         canAllow: canUseMcp(req),
       }),
