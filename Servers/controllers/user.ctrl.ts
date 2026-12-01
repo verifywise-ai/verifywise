@@ -49,13 +49,8 @@ import {
 } from "../utils/user.utils";
 import { sendMemberRoleChangedEditorToAdminNotification } from "../services/userNotification/projectNotifications";
 import { logFailure } from "../utils/logger/logHelper";
-import bcrypt from "bcrypt";
 import { STATUS_CODE } from "../utils/statusCode.utils";
-import {
-  generateOrganizationSelectionToken,
-  getRefreshTokenPayload,
-  getTokenPayload,
-} from "../utils/jwt.utils";
+import { generateOrganizationSelectionToken } from "../utils/jwt.utils";
 import { UserModel } from "../domain.layer/models/user/user.model";
 import { sequelize } from "../database/db";
 import {
@@ -68,17 +63,11 @@ import logger, { logStructured } from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
 import { generateUserTokens } from "../utils/auth.utils";
 import { CSRF_COOKIE_NAME } from "../middleware/csrf.middleware";
-import {
-  findRefreshToken,
-  revokeAllUserTokens,
-  revokeRefreshTokenByHash,
-  revokeTokenFamily,
-} from "../utils/refreshToken.utils";
+import { revokeAllUserTokens } from "../utils/refreshToken.utils";
 import { consumeOneTimeToken, revokeUnconsumedOneTimeTokens } from "../utils/oneTimeToken.utils";
 import { sendSlackNotification } from "../services/slack/slackNotificationService";
 import { SlackNotificationRoutingType } from "../domain.layer/enums/slack.enum";
 import { getRoleByIdQuery } from "../utils/role.utils";
-import { getRoleNameById } from "../utils/roleMap";
 import { uploadFile } from "../utils/fileUpload.utils";
 import { getPendingInvitationQuery, markInvitationAcceptedQuery } from "../utils/invitation.utils";
 import {
@@ -110,6 +99,13 @@ import {
   provisionNewUser,
   registerUserFromInvitation,
 } from "../services/user.service";
+import {
+  getOrganizationLoginFlags,
+  loginWithPassword,
+  resolveLoginOrganization,
+  revokePresentedRefreshToken,
+  rotateRefreshToken,
+} from "../services/userAuth.service";
 /**
  * Retrieves all users within the authenticated user's organization
  *
@@ -666,27 +662,10 @@ async function completeOrganizationLogin(
     res,
   );
 
-  // Get organization onboarding status for setup modal
-  let onboardingStatus = "completed";
-  const [orgResult] = await sequelize.query(
-    `SELECT onboarding_status FROM organizations WHERE id = :orgId`,
-    { replacements: { orgId }, type: "SELECT" as any },
+  const { onboardingStatus, isOrgCreator, electedSuperAdmin } = await getOrganizationLoginFlags(
+    user.id!,
+    orgId,
   );
-  if (orgResult && (orgResult as any).onboarding_status) {
-    onboardingStatus = (orgResult as any).onboarding_status;
-  }
-
-  // Check if user is the org creator (first Admin to join)
-  const [creatorResult] = await sequelize.query(
-    `SELECT user_id FROM organization_members
-     WHERE organization_id = :orgId AND role_id = 1
-     ORDER BY joined_at ASC, user_id ASC LIMIT 1`,
-    { replacements: { orgId }, type: "SELECT" as any },
-  );
-  const isOrgCreator = !!creatorResult && (creatorResult as any).user_id === user.id;
-
-  // Elected SuperAdmin overlay: normal user + row in super_admins.
-  const electedSuperAdmin = await isUserSuperAdminUtil(user.id!);
 
   logStructured(
     "successful",
@@ -778,100 +757,65 @@ async function loginUser(req: Request, res: Response): Promise<any> {
   logger.debug(`🔐 Login attempt for ${email}`);
 
   try {
-    const userData = await getUserByEmailQuery(email);
+    const result = await loginWithPassword(email, password);
 
-    if (userData) {
-      let user: UserModel;
-      if (userData instanceof UserModel) {
-        user = userData;
-      } else {
-        user = new UserModel();
-        Object.assign(user, userData);
-      }
-
-      // Verify password with fallback for backwards compatibility
-      let passwordIsMatched = false;
-      try {
-        passwordIsMatched = await user.comparePassword(password);
-      } catch (modelError) {
-        passwordIsMatched = await bcrypt.compare(password, userData.password_hash);
-      }
-
-      if (passwordIsMatched) {
-        user.updateLastLogin();
-        // The team settings table surfaces last_login, so persist it. A
-        // failure here must not block the login itself.
-        try {
-          await updateUserByIdQuery(user.id!, { last_login: user.last_login ?? new Date() });
-        } catch (lastLoginError) {
-          logger.error("❌ Failed to persist last_login in loginUser:", lastLoginError);
-        }
-
-        const organizations = await getUserOrganizationsQuery(user.id!);
-
-        if (organizations.length === 0) {
-          // Pure SuperAdmin: a super_admins row and no membership. Zero
-          // memberships alone never means superadmin.
-          if (!(await isUserSuperAdminUtil(user.id!))) {
-            logStructured(
-              "error",
-              `login refused, no organization: ${email}`,
-              "loginUser",
-              "user.ctrl.ts",
-            );
-            return res
-              .status(403)
-              .json(STATUS_CODE[403](req.t!("You are not a member of any organization")));
-          }
-
-          const { accessToken } = await generateUserTokens(
-            { id: user.id!, email, roleName: "SuperAdmin", organizationId: null },
-            res,
-          );
-          logStructured(
-            "successful",
-            `super-admin login successful for ${email}`,
-            "loginUser",
-            "user.ctrl.ts",
-          );
-          return res.status(202).json(
-            STATUS_CODE[202]({
-              token: accessToken,
-              isSuperAdmin: true,
-            }),
-          );
-        }
-
-        if (organizations.length > 1) {
-          // The organization is chosen once, here, and fixed for the session.
-          logStructured(
-            "processing",
-            `organization selection required for ${email}`,
-            "loginUser",
-            "user.ctrl.ts",
-          );
-          return res.status(202).json(
-            STATUS_CODE[202]({
-              requiresOrganizationSelection: true,
-              organizations: organizations.map((o) => ({
-                id: o.organization_id,
-                name: o.organization_name,
-                role_name: o.role_name,
-              })),
-              selectionToken: generateOrganizationSelectionToken({ id: user.id!, email }),
-            }),
-          );
-        }
-
-        return await completeOrganizationLogin(res, user, organizations[0]);
-      } else {
-        logStructured("error", `invalid credentials for ${email}`, "loginUser", "user.ctrl.ts");
-        return res.status(401).json(STATUS_CODE[401](req.t!("Invalid email or password")));
-      }
+    if (result.status === "invalid_credentials") {
+      logStructured("error", `invalid credentials for ${email}`, "loginUser", "user.ctrl.ts");
+      return res.status(401).json(STATUS_CODE[401](req.t!("Invalid email or password")));
     }
 
-    logStructured("error", `invalid credentials for ${email}`, "loginUser", "user.ctrl.ts");
-    return res.status(401).json(STATUS_CODE[401](req.t!("Invalid email or password")));
+    if (result.status === "no_organization") {
+      logStructured(
+        "error",
+        `login refused, no organization: ${email}`,
+        "loginUser",
+        "user.ctrl.ts",
+      );
+      return res
+        .status(403)
+        .json(STATUS_CODE[403](req.t!("You are not a member of any organization")));
+    }
+
+    if (result.status === "super_admin") {
+      const { accessToken } = await generateUserTokens(
+        { id: result.user.id!, email, roleName: "SuperAdmin", organizationId: null },
+        res,
+      );
+      logStructured(
+        "successful",
+        `super-admin login successful for ${email}`,
+        "loginUser",
+        "user.ctrl.ts",
+      );
+      return res.status(202).json(
+        STATUS_CODE[202]({
+          token: accessToken,
+          isSuperAdmin: true,
+        }),
+      );
+    }
+
+    if (result.status === "organization_selection_required") {
+      logStructured(
+        "processing",
+        `organization selection required for ${email}`,
+        "loginUser",
+        "user.ctrl.ts",
+      );
+      return res.status(202).json(
+        STATUS_CODE[202]({
+          requiresOrganizationSelection: true,
+          organizations: result.organizations.map((o) => ({
+            id: o.organization_id,
+            name: o.organization_name,
+            role_name: o.role_name,
+          })),
+          selectionToken: generateOrganizationSelectionToken({ id: result.user.id!, email }),
+        }),
+      );
+    }
+
+    return await completeOrganizationLogin(res, result.user, result.organization);
   } catch (error) {
     logStructured("error", `unexpected error during login: ${email}`, "loginUser", "user.ctrl.ts");
     logger.error("❌ Error in loginUser:", error);
@@ -892,29 +836,21 @@ async function selectLoginOrganization(req: Request, res: Response): Promise<any
   const { selectionToken, organizationId } = req.body ?? {};
 
   try {
-    const decoded = getTokenPayload(selectionToken);
-    if (!decoded || decoded.type !== "organization_selection" || typeof decoded.id !== "number") {
+    const result = await resolveLoginOrganization(selectionToken, organizationId);
+
+    if (result.status === "invalid_token") {
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid token")));
     }
-    if (decoded.expire < Date.now()) {
+    if (result.status === "token_expired") {
       return res.status(406).json(STATUS_CODE[406]({ message: req.t!("Token expired") }));
     }
-
-    const user = await getUserByIdQuery(decoded.id);
-    if (!user) {
-      return res.status(401).json(STATUS_CODE[401](req.t!("Invalid token")));
-    }
-
-    const organization = (await getUserOrganizationsQuery(user.id!)).find(
-      (o) => o.organization_id === Number(organizationId),
-    );
-    if (!organization) {
+    if (result.status === "not_a_member") {
       return res
         .status(403)
         .json(STATUS_CODE[403](req.t!("User does not belong to this organization")));
     }
 
-    return await completeOrganizationLogin(res, user, organization);
+    return await completeOrganizationLogin(res, result.user, result.organization);
   } catch (error) {
     logger.error("❌ Error in selectLoginOrganization:", error);
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
@@ -1290,81 +1226,58 @@ async function refreshAccessToken(req: Request, res: Response): Promise<any> {
       return res.status(400).json(STATUS_CODE[400](req.t!("Refresh token is required")));
     }
 
-    const decoded = getRefreshTokenPayload(refreshToken);
+    const result = await rotateRefreshToken(refreshToken);
 
-    if (!decoded) {
+    if (result.status === "invalid_token") {
       logStructured("error", "invalid refresh token", "refreshAccessToken", "user.ctrl.ts");
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
     }
 
-    if (decoded.expire < Date.now()) {
+    if (result.status === "token_expired") {
       logStructured("error", "refresh token expired", "refreshAccessToken", "user.ctrl.ts");
       return res.status(406).json(STATUS_CODE[406]({ message: req.t!("Token expired") }));
     }
 
-    // Server-side validation: the token must exist and be unrevoked.
-    const stored = await findRefreshToken(refreshToken);
-
-    if (!stored) {
+    if (result.status === "unknown_token") {
       logStructured("error", "unknown refresh token", "refreshAccessToken", "user.ctrl.ts");
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
     }
 
-    if (stored.revoked_at) {
-      // Reuse of an already-rotated token = theft signal. Kill the family.
+    if (result.status === "token_reuse") {
+      // Reuse of an already-rotated token = theft signal. The family is
+      // already revoked.
       logStructured(
         "error",
-        `refresh token reuse detected for user ${stored.user_id}, revoking family`,
+        `refresh token reuse detected for user ${result.userId}, revoking family`,
         "refreshAccessToken",
         "user.ctrl.ts",
       );
-      await revokeTokenFamily(stored.family_id);
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
     }
 
-    if (new Date(stored.expires_at).getTime() < Date.now()) {
+    if (result.status === "stored_token_expired") {
       logStructured("error", "stored refresh token expired", "refreshAccessToken", "user.ctrl.ts");
       return res.status(406).json(STATUS_CODE[406]({ message: req.t!("Token expired") }));
     }
 
-    // Re-mint from the current membership, not the old token's claims: a
-    // user removed from the organization gets no new token, and a role
-    // changed since login takes effect. A token without an organization is a
-    // pure SuperAdmin's, valid only while the super_admins row exists.
-    let roleName: string;
-    if (decoded.organizationId === null || decoded.organizationId === undefined) {
-      if (!(await isUserSuperAdminUtil(decoded.id))) {
-        await revokeTokenFamily(stored.family_id);
-        return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
-      }
-      roleName = "SuperAdmin";
-    } else {
-      const member = await getUserByIdQuery(decoded.id, null, decoded.organizationId);
-      const memberRoleName = member ? await getRoleNameById(member.role_id!) : undefined;
-      if (!memberRoleName) {
-        await revokeTokenFamily(stored.family_id);
-        return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
-      }
-      roleName = memberRoleName;
+    if (result.status === "session_revoked") {
+      return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
     }
-
-    // Rotate: revoke the presented token, issue a new one in the same family.
-    await revokeRefreshTokenByHash(stored.token_hash);
 
     const { accessToken: newAccessToken } = await generateUserTokens(
       {
-        id: decoded.id,
-        email: decoded.email,
-        roleName,
-        organizationId: decoded.organizationId,
+        id: result.userId,
+        email: result.email,
+        roleName: result.roleName,
+        organizationId: result.organizationId,
       },
       res,
-      stored.family_id,
+      result.familyId,
     );
 
     logStructured(
       "successful",
-      `token refreshed for ${decoded.email}`,
+      `token refreshed for ${result.email}`,
       "refreshAccessToken",
       "user.ctrl.ts",
     );
@@ -1374,7 +1287,7 @@ async function refreshAccessToken(req: Request, res: Response): Promise<any> {
     return res.status(200).json(
       STATUS_CODE[200]({
         token: newAccessToken,
-        organizationId: decoded.organizationId ?? null,
+        organizationId: result.organizationId,
       }),
     );
   } catch (error) {
@@ -2591,14 +2504,7 @@ async function logoutUser(req: Request, res: Response): Promise<any> {
   logStructured("processing", "logout requested", "logoutUser", "user.ctrl.ts");
 
   try {
-    const refreshToken = req.cookies.refresh_token;
-
-    if (refreshToken) {
-      const stored = await findRefreshToken(refreshToken);
-      if (stored) {
-        await revokeRefreshTokenByHash(stored.token_hash);
-      }
-    }
+    await revokePresentedRefreshToken(req.cookies.refresh_token);
 
     res.clearCookie("refresh_token", {
       httpOnly: true,
