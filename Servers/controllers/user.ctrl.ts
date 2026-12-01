@@ -42,7 +42,6 @@ import {
   getUserByIdQuery,
   getUserProfilePhotoQuery,
   getUserProjects,
-  resetPasswordQuery,
   updateUserByIdQuery,
   uploadUserProfilePhotoQuery,
 } from "../utils/user.utils";
@@ -62,8 +61,6 @@ import logger, { logStructured } from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
 import { generateUserTokens } from "../utils/auth.utils";
 import { CSRF_COOKIE_NAME } from "../middleware/csrf.middleware";
-import { revokeAllUserTokens } from "../utils/refreshToken.utils";
-import { consumeOneTimeToken, revokeUnconsumedOneTimeTokens } from "../utils/oneTimeToken.utils";
 import { sendSlackNotification } from "../services/slack/slackNotificationService";
 import { SlackNotificationRoutingType } from "../domain.layer/enums/slack.enum";
 import { getRoleByIdQuery } from "../utils/role.utils";
@@ -89,9 +86,11 @@ import {
   registerUserFromInvitation,
 } from "../services/user.service";
 import {
+  changePasswordForUser,
   getOrganizationLoginFlags,
   loginWithMicrosoft,
   loginWithPassword,
+  resetPasswordWithToken,
   resolveLoginOrganization,
   revokePresentedRefreshToken,
   rotateRefreshToken,
@@ -1065,83 +1064,42 @@ async function refreshAccessToken(req: Request, res: Response): Promise<any> {
 }
 
 async function resetPassword(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const { email, newPassword } = req.body;
 
   logStructured("processing", `resetting password for ${email}`, "resetPassword", "user.ctrl.ts");
   logger.debug(`🔁 Password reset requested for ${email}`);
 
   try {
-    const _user = (await getUserByEmailQuery(email)) as UserModel;
-    const user = await UserModel.createNewUser(
-      _user.name,
-      _user.surname,
-      _user.email,
-      _user.password_hash,
-    );
+    const result = await resetPasswordWithToken({
+      email,
+      newPassword,
+      oneTimeToken: res.locals.oneTimeToken,
+    });
 
-    if (user) {
-      await user.updatePassword(newPassword);
-
-      const consumed = await consumeOneTimeToken(
-        res.locals.oneTimeToken,
-        "password_reset",
-        transaction,
+    if (result.status === "token_already_used") {
+      return res.status(401).json(
+        STATUS_CODE[401]({
+          message: req.t!("This password reset link has already been used or is invalid"),
+        }),
       );
-      if (!consumed) {
-        await transaction.rollback();
-        return res.status(401).json(
-          STATUS_CODE[401]({
-            message: req.t!("This password reset link has already been used or is invalid"),
-          }),
-        );
-      }
+    }
 
-      // The link that was just used is consumed; cancel every other reset link
-      // still outstanding for this account (an earlier email, a super-admin
-      // link shared in chat), so none of them outlives the new password.
-      await revokeUnconsumedOneTimeTokens(_user.email, "password_reset", transaction);
-
-      // Update by the canonical stored email, not the raw request email. The
-      // lookup above (getUserByEmailQuery) is case-insensitive, but
-      // resetPasswordQuery's UPDATE matches `email` exactly. If the stored value
-      // differs in case or whitespace from what the user typed, passing the
-      // request email would match zero rows and silently leave the password
-      // unchanged. _user.email is the value actually in the database.
-      const updatedUser = (await resetPasswordQuery(
-        _user.email,
-        user.password_hash,
-        transaction,
-      )) as UserModel;
-
-      // Invalidate every existing session: a password reset must log the
-      // user out everywhere (revokes all unexpired refresh tokens).
-      await revokeAllUserTokens(_user.id!, transaction);
-
-      await transaction.commit();
-      logStructured("successful", `password reset for ${email}`, "resetPassword", "user.ctrl.ts");
+    if (result.status === "user_not_found") {
+      logStructured("error", `user not found: ${email}`, "resetPassword", "user.ctrl.ts");
       await logEvent(
-        "Update",
-        `Password reset for user: ${email}`,
+        "Error",
+        `Password reset failed — user not found: ${email}`,
         req.userId!,
         req.organizationId!,
       );
-
-      return res.status(202).json(STATUS_CODE[202](updatedUser.toSafeJSON()));
+      return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    logStructured("error", `user not found: ${email}`, "resetPassword", "user.ctrl.ts");
-    await logEvent(
-      "Error",
-      `Password reset failed — user not found: ${email}`,
-      req.userId!,
-      req.organizationId!,
-    );
-    await transaction.rollback();
-    return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
-  } catch (error) {
-    await transaction.rollback();
+    logStructured("successful", `password reset for ${email}`, "resetPassword", "user.ctrl.ts");
+    await logEvent("Update", `Password reset for user: ${email}`, req.userId!, req.organizationId!);
 
+    return res.status(202).json(STATUS_CODE[202](result.user.toSafeJSON()));
+  } catch (error) {
     if (error instanceof ValidationException) {
       logStructured("error", `validation error: ${error.message}`, "resetPassword", "user.ctrl.ts");
       await logEvent(
@@ -1701,7 +1659,6 @@ async function calculateProgress(req: Request, res: Response): Promise<Response>
 }
 
 async function ChangePassword(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const { id, currentPassword, newPassword } = req.body;
 
   logStructured(
@@ -1713,9 +1670,9 @@ async function ChangePassword(req: Request, res: Response) {
   logger.debug(`🔐 Password change requested for user ID ${id}`);
 
   try {
-    const user = await getUserByIdQuery(id);
+    const result = await changePasswordForUser({ id, currentPassword, newPassword });
 
-    if (!user) {
+    if (result.status === "user_not_found") {
       logStructured("error", `user not found: ID ${id}`, "ChangePassword", "user.ctrl.ts");
       await logEvent(
         "Error",
@@ -1723,19 +1680,9 @@ async function ChangePassword(req: Request, res: Response) {
         req.userId!,
         req.organizationId!,
       );
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    await user.updatePassword(newPassword, currentPassword);
-
-    const updatedUser = (await resetPasswordQuery(
-      user.email,
-      user.password_hash,
-      transaction,
-    )) as UserModel;
-
-    await transaction.commit();
     logStructured(
       "successful",
       `password changed for user ID ${id}`,
@@ -1751,11 +1698,9 @@ async function ChangePassword(req: Request, res: Response) {
 
     return res.status(202).json({
       message: req.t!("Password updated successfully"),
-      data: updatedUser.toSafeJSON(),
+      data: result.user.toSafeJSON(),
     });
   } catch (error) {
-    await transaction.rollback();
-
     if (error instanceof ValidationException) {
       logStructured(
         "error",

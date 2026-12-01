@@ -24,6 +24,7 @@ import {
   createNewUserQuery,
   getUserByEmailQuery,
   getUserByIdQuery,
+  resetPasswordQuery,
   updateUserByIdQuery,
 } from "../utils/user.utils";
 import {
@@ -39,9 +40,11 @@ import { getRoleNameById } from "../utils/roleMap";
 import { getRefreshTokenPayload, getTokenPayload } from "../utils/jwt.utils";
 import {
   findRefreshToken,
+  revokeAllUserTokens,
   revokeRefreshTokenByHash,
   revokeTokenFamily,
 } from "../utils/refreshToken.utils";
+import { consumeOneTimeToken, revokeUnconsumedOneTimeTokens } from "../utils/oneTimeToken.utils";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
 
@@ -611,6 +614,120 @@ export async function loginWithMicrosoft(
     const electedSuperAdmin = await isUserSuperAdmin(user.id!);
 
     return { status: "logged_in", accessToken, email: user.email, electedSuperAdmin };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
+export type ResetPasswordWithTokenResult =
+  | { status: "reset"; user: UserModel }
+  | { status: "token_already_used" }
+  | { status: "user_not_found" };
+
+/**
+ * Token-based password reset: rebuilds the user model from the stored user,
+ * validates and hashes the new password, then — in one transaction — consumes
+ * the one-time link, cancels every other outstanding reset link, updates the
+ * password by the canonical stored email and revokes every session. The
+ * transaction is rolled back on a used link and on any thrown error
+ * (ValidationException / BusinessLogicException from the model propagate to
+ * the caller).
+ */
+export async function resetPasswordWithToken(params: {
+  email: string;
+  newPassword: string;
+  oneTimeToken: string;
+}): Promise<ResetPasswordWithTokenResult> {
+  const { email, newPassword, oneTimeToken } = params;
+  const transaction = await sequelize.transaction();
+
+  try {
+    const _user = (await getUserByEmailQuery(email)) as UserModel;
+    const user = await UserModel.createNewUser(
+      _user.name,
+      _user.surname,
+      _user.email,
+      _user.password_hash,
+    );
+
+    if (user) {
+      await user.updatePassword(newPassword);
+
+      const consumed = await consumeOneTimeToken(oneTimeToken, "password_reset", transaction);
+      if (!consumed) {
+        await transaction.rollback();
+        return { status: "token_already_used" };
+      }
+
+      // The link that was just used is consumed; cancel every other reset link
+      // still outstanding for this account (an earlier email, a super-admin
+      // link shared in chat), so none of them outlives the new password.
+      await revokeUnconsumedOneTimeTokens(_user.email, "password_reset", transaction);
+
+      // Update by the canonical stored email, not the raw request email. The
+      // lookup above (getUserByEmailQuery) is case-insensitive, but
+      // resetPasswordQuery's UPDATE matches `email` exactly. If the stored value
+      // differs in case or whitespace from what the user typed, passing the
+      // request email would match zero rows and silently leave the password
+      // unchanged. _user.email is the value actually in the database.
+      const updatedUser = (await resetPasswordQuery(
+        _user.email,
+        user.password_hash,
+        transaction,
+      )) as UserModel;
+
+      // Invalidate every existing session: a password reset must log the
+      // user out everywhere (revokes all unexpired refresh tokens).
+      await revokeAllUserTokens(_user.id!, transaction);
+
+      await transaction.commit();
+      return { status: "reset", user: updatedUser };
+    }
+
+    await transaction.rollback();
+    return { status: "user_not_found" };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
+export type ChangePasswordForUserResult =
+  { status: "changed"; user: UserModel } | { status: "user_not_found" };
+
+/**
+ * Authenticated password change: verifies the current password and hashes the
+ * new one on the model (updatePassword throws ValidationException /
+ * BusinessLogicException on refusal), then persists the hash in the same
+ * transaction. Rolled back on any thrown error.
+ */
+export async function changePasswordForUser(params: {
+  id: number;
+  currentPassword: string;
+  newPassword: string;
+}): Promise<ChangePasswordForUserResult> {
+  const { id, currentPassword, newPassword } = params;
+  const transaction = await sequelize.transaction();
+
+  try {
+    const user = await getUserByIdQuery(id);
+
+    if (!user) {
+      await transaction.rollback();
+      return { status: "user_not_found" };
+    }
+
+    await user.updatePassword(newPassword, currentPassword);
+
+    const updatedUser = (await resetPasswordQuery(
+      user.email,
+      user.password_hash,
+      transaction,
+    )) as UserModel;
+
+    await transaction.commit();
+    return { status: "changed", user: updatedUser };
   } catch (error) {
     await transaction.rollback();
     throw error;
