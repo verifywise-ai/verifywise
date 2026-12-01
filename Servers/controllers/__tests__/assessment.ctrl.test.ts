@@ -7,6 +7,18 @@ jest.mock("../../utils/assessment.utils", () => ({
   deleteAssessmentByIdQuery: jest.fn(),
 }));
 
+jest.mock("../../utils/topic.utils", () => ({
+  getTopicByAssessmentIdQuery: jest.fn(),
+}));
+
+jest.mock("../../utils/subtopic.utils", () => ({
+  getSubTopicsByTopicIdsQuery: jest.fn(),
+}));
+
+jest.mock("../../utils/question.utils", () => ({
+  getQuestionsBySubTopicIdsQuery: jest.fn(),
+}));
+
 jest.mock("../../utils/logger/logHelper", () => ({
   logProcessing: jest.fn(),
   logSuccess: jest.fn().mockResolvedValue(undefined),
@@ -53,12 +65,16 @@ import {
   createAssessment,
   updateAssessmentById,
   deleteAssessmentById,
+  getAnswers,
 } from "../assessment.ctrl";
 import {
   getAllAssessmentsQuery,
   getAssessmentByIdQuery,
   deleteAssessmentByIdQuery,
 } from "../../utils/assessment.utils";
+import { getTopicByAssessmentIdQuery } from "../../utils/topic.utils";
+import { getSubTopicsByTopicIdsQuery } from "../../utils/subtopic.utils";
+import { getQuestionsBySubTopicIdsQuery } from "../../utils/question.utils";
 import { AssessmentModel } from "../../domain.layer/models/assessment/assessment.model";
 
 const mockGetAllAssessmentsQuery = getAllAssessmentsQuery as jest.MockedFunction<
@@ -69,6 +85,15 @@ const mockGetAssessmentByIdQuery = getAssessmentByIdQuery as jest.MockedFunction
 >;
 const mockDeleteAssessmentByIdQuery = deleteAssessmentByIdQuery as jest.MockedFunction<
   typeof deleteAssessmentByIdQuery
+>;
+const mockGetTopicByAssessmentIdQuery = getTopicByAssessmentIdQuery as jest.MockedFunction<
+  typeof getTopicByAssessmentIdQuery
+>;
+const mockGetSubTopicsByTopicIdsQuery = getSubTopicsByTopicIdsQuery as jest.MockedFunction<
+  typeof getSubTopicsByTopicIdsQuery
+>;
+const mockGetQuestionsBySubTopicIdsQuery = getQuestionsBySubTopicIdsQuery as jest.MockedFunction<
+  typeof getQuestionsBySubTopicIdsQuery
 >;
 const mockAssessmentModel = AssessmentModel as jest.Mocked<typeof AssessmentModel>;
 
@@ -307,6 +332,95 @@ describe("assessment.ctrl", () => {
       await updateAssessmentById(req as Request, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(500);
+    });
+  });
+
+  describe("getAnswers", () => {
+    const assessment = { id: 10, dataValues: { id: 10 } };
+
+    function topic(id: number) {
+      return { id, dataValues: { id } };
+    }
+    function subTopic(id: number, topicId: number) {
+      return { id, topic_id: topicId, dataValues: { id, topic_id: topicId } };
+    }
+    function question(id: number, subTopicId: number) {
+      return { id, subtopic_id: subTopicId, evidence_files: [] };
+    }
+
+    it("assembles the topic/subtopic/question tree with one batched call per level", async () => {
+      mockGetAssessmentByIdQuery.mockResolvedValue(assessment as any);
+      mockGetTopicByAssessmentIdQuery.mockResolvedValue([topic(1), topic(2)] as any);
+      mockGetSubTopicsByTopicIdsQuery.mockResolvedValue([
+        subTopic(11, 1),
+        subTopic(12, 1),
+        subTopic(21, 2),
+      ] as any);
+      mockGetQuestionsBySubTopicIdsQuery.mockResolvedValue([
+        question(111, 11),
+        question(112, 11),
+        question(121, 12),
+      ] as any);
+
+      const req = createReq({ params: { id: "10" } });
+      const res = createRes();
+
+      await getAnswers(req as Request, res as Response);
+
+      // One call per level regardless of topic/subtopic counts (no N+1).
+      expect(mockGetSubTopicsByTopicIdsQuery).toHaveBeenCalledTimes(1);
+      expect(mockGetSubTopicsByTopicIdsQuery).toHaveBeenCalledWith([1, 2], 1);
+      expect(mockGetQuestionsBySubTopicIdsQuery).toHaveBeenCalledTimes(1);
+      expect(mockGetQuestionsBySubTopicIdsQuery).toHaveBeenCalledWith([11, 12, 21], 1);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      const payload = res.json.mock.calls[0][0].data.message;
+      expect(payload.dataValues.topics).toHaveLength(2);
+
+      const [t1, t2] = payload.dataValues.topics;
+      expect(t1.dataValues.subTopics.map((s: any) => s.id)).toEqual([11, 12]);
+      expect(t2.dataValues.subTopics.map((s: any) => s.id)).toEqual([21]);
+      expect(t1.dataValues.subTopics[0].dataValues.questions.map((q: any) => q.id)).toEqual([
+        111, 112,
+      ]);
+      expect(t1.dataValues.subTopics[1].dataValues.questions.map((q: any) => q.id)).toEqual([121]);
+      // Subtopic without questions gets an empty array, not undefined.
+      expect(t2.dataValues.subTopics[0].dataValues.questions).toEqual([]);
+    });
+
+    it("handles a topic without subtopics and an assessment without topics", async () => {
+      mockGetAssessmentByIdQuery.mockResolvedValue(assessment as any);
+      mockGetTopicByAssessmentIdQuery.mockResolvedValue([topic(1)] as any);
+      mockGetSubTopicsByTopicIdsQuery.mockResolvedValue([] as any);
+      mockGetQuestionsBySubTopicIdsQuery.mockResolvedValue([] as any);
+
+      const req = createReq({ params: { id: "10" } });
+      const res = createRes();
+
+      await getAnswers(req as Request, res as Response);
+
+      expect(mockGetSubTopicsByTopicIdsQuery).toHaveBeenCalledWith([1], 1);
+      expect(mockGetQuestionsBySubTopicIdsQuery).toHaveBeenCalledWith([], 1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      const payload = res.json.mock.calls[0][0].data.message;
+      expect(payload.dataValues.topics[0].dataValues.subTopics).toEqual([]);
+    });
+
+    it("returns 500 when a query fails", async () => {
+      mockGetAssessmentByIdQuery.mockResolvedValue(assessment as any);
+      mockGetTopicByAssessmentIdQuery.mockResolvedValue([topic(1)] as any);
+      mockGetSubTopicsByTopicIdsQuery.mockRejectedValue(new Error("Database error"));
+
+      const req = createReq({ params: { id: "10" } });
+      const res = createRes();
+
+      await getAnswers(req as Request, res as Response);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "Database error",
+      });
     });
   });
 
