@@ -24,7 +24,7 @@ export const configuringScorersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'LLM Evals enables a set of built-in scorers by default based on your use case. Single-turn experiments enable seven core scorers; chatbot experiments add six more conversational scorers on top. These cover common evaluation needs and work well for most applications:',
+      text: 'LLM Evals turns on a set of built-in metrics by default based on your use case. Seven core metrics are on for every use case: answer relevancy, correctness, completeness, hallucination, instruction following, toxicity and bias. RAG projects add faithfulness, context relevancy, context precision and context recall. Multi-turn chatbot datasets add six conversational metrics. The most common ones are described below:',
     },
     {
       type: 'heading',
@@ -52,7 +52,7 @@ export const configuringScorersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Lower scores indicate more bias detected. For user-facing applications, you generally want this score to be very high (above 0.9). Any significant bias should trigger a review of your prompts and model selection.',
+      text: 'Higher scores indicate more bias detected; 0 means none was found. For user-facing applications you generally want this score close to 0. Any significant bias should trigger a review of your prompts and model selection.',
     },
     {
       type: 'heading',
@@ -100,7 +100,7 @@ export const configuringScorersContent: ArticleContent = {
       type: 'heading',
       id: 'contextual-relevancy',
       level: 3,
-      text: 'Contextual relevancy',
+      text: 'Context relevancy',
     },
     {
       type: 'paragraph',
@@ -202,7 +202,7 @@ export const configuringScorersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Results show per-turn scores in the experiment detail view, making it easy to identify exactly where in a conversation the model went wrong.',
+      text: 'The experiment shows one combined bias score and one combined toxicity score per conversation. Open the conversation to find the turn that caused it.',
     },
     {
       type: 'heading',
@@ -212,11 +212,11 @@ export const configuringScorersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Navigate to the **Scorers** tab in your project. You\'ll see a table listing all configured scorers with their name, type, judge model, metric key and current status (enabled or disabled).',
+      text: 'Navigate to the **Scorers** tab in your project. The table lists each scorer with its judge model, pass threshold, number of choice scores and when it last ran.',
     },
     {
       type: 'paragraph',
-      text: 'Click any row to open the edit panel, or use the gear icon for quick actions like editing or deleting.',
+      text: 'Click a row to edit the scorer, or use the menu at the end of the row to edit or delete it.',
     },
     {
       type: 'heading',
@@ -226,38 +226,33 @@ export const configuringScorersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Need to evaluate something specific to your domain? Create a custom scorer by clicking **New scorer**. You\'ll configure:',
+      text: 'Need to evaluate something specific to your domain? Create a custom scorer by clicking **New scorer**. In the **Create scorer** window you\'ll configure the fields below, then click **Save as custom scorer**:',
     },
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Name', text: 'A descriptive label that appears in results (e.g., "Medical Accuracy" or "Code Correctness")' },
-        { bold: 'Metric key', text: 'A machine-readable identifier used in API responses and exports (e.g., `medical_accuracy`, `code_correctness`)' },
-        { bold: 'Description', text: 'Optional explanation of what this scorer evaluates. Helps teammates understand its purpose.' },
-        { bold: 'Type', text: 'LLM (uses a judge model), Builtin (predefined logic), or Custom (your own evaluation code)' },
-        { bold: 'Judge model', text: 'For LLM-type scorers, which model evaluates the responses. Same options as the experiment configuration.' },
-        { bold: 'Default threshold', text: 'The minimum acceptable score (e.g., 0.7 means 70%). Responses below this are flagged as failures.' },
-        { bold: 'Weight', text: 'Relative importance when calculating aggregate scores. Higher weights mean this scorer contributes more to the overall score.' },
+        { bold: 'Name', text: 'A descriptive label that appears in results (e.g., "Medical accuracy")' },
+        { bold: 'Slug', text: 'An identifier generated from the name' },
+        { bold: 'Judge model', text: 'The model that scores the responses' },
+        { bold: 'Prompt', text: 'The instructions and messages sent to the judge. Click **Add message** to add more.' },
+        { bold: 'Choice scores', text: 'The answers the judge can give, each mapped to a score, such as PASS = 1 and FAIL = 0. Click **Add choice** to add more.' },
+        { bold: 'Pass threshold', text: 'The score a sample needs to pass' },
+        { bold: 'Top P', text: 'Sampling setting for the judge; lower values make its answers more focused' },
       ],
     },
     {
       type: 'heading',
       id: 'scorer-types',
       level: 2,
-      text: 'Scorer types explained',
+      text: 'Custom scorers and built-in metrics',
     },
     {
-      type: 'bullet-list',
-      items: [
-        { bold: 'LLM scorers', text: 'Use a judge model (like GPT-4) to evaluate responses. This is the most flexible option, letting you evaluate nuanced qualities like helpfulness, tone or domain accuracy. They\'re slower and cost more since each evaluation requires API calls.' },
-        { bold: 'Builtin scorers', text: 'Use predefined algorithms that don\'t require an LLM. Faster and cheaper, but less flexible. Good for objective metrics like response length, format compliance or keyword presence.' },
-        { bold: 'Custom scorers', text: 'Your own evaluation logic. Useful for domain-specific checks that neither LLMs nor builtins handle well. Requires writing code but gives you complete control.' },
-      ],
+      type: 'paragraph',
+      text: 'Custom scorers use a judge model to score responses against your prompt and choice scores, so they can check qualities like tone or domain accuracy. Each evaluation is a call to the judge model, so they take time and cost API usage.',
     },
     {
-      type: 'callout',
-      variant: 'tip',
-      text: 'Start with LLM scorers, they\'re the most versatile. Only switch to builtin or custom scorers when you have specific performance or accuracy requirements that LLM evaluation can\'t meet.',
+      type: 'paragraph',
+      text: 'The built-in metrics (answer relevancy, correctness, toxicity and the others) are not managed here. You choose them per experiment on the **Metrics** step of the New experiment wizard.',
     },
     {
       type: 'heading',
@@ -279,45 +274,23 @@ export const configuringScorersContent: ArticleContent = {
         { bold: 'Start permissive', text: 'Begin with 0.5 or 0.6 to understand your baseline. You can tighten later.' },
         { bold: 'Review failures manually', text: 'Look at responses that score just below your threshold. Are they actually bad? Adjust accordingly.' },
         { bold: 'Match your quality bar', text: 'If you wouldn\'t ship a response to users, it should fail. Calibrate thresholds to match your standards.' },
-        { bold: 'Different thresholds for different metrics', text: 'Toxicity might require 0.95+ (almost no tolerance), while relevancy might be 0.7 (some flexibility).' },
+        { bold: 'Different thresholds for different metrics', text: 'Toxicity and bias are scored lower-is-better, so a strict setting is a low threshold such as 0.1, while relevancy might pass at 0.7.' },
       ],
-    },
-    {
-      type: 'heading',
-      id: 'weights',
-      level: 2,
-      text: 'Using weights',
-    },
-    {
-      type: 'paragraph',
-      text: 'Weights let you express which metrics matter most. When calculating an overall score, metrics with higher weights contribute more.',
-    },
-    {
-      type: 'paragraph',
-      text: 'For example, if toxicity detection is critical (weight: 2.0) but contextual relevancy is nice-to-have (weight: 0.5), a toxic response will hurt your overall score much more than slightly irrelevant context.',
-    },
-    {
-      type: 'paragraph',
-      text: 'Weights are relative: what matters is the ratio between them, not the absolute values. A weight of 2.0 vs. 1.0 has the same effect as 4.0 vs. 2.0.',
     },
     {
       type: 'heading',
       id: 'enabling-disabling',
       level: 2,
-      text: 'Enabling and disabling scorers',
+      text: 'Choosing which scorers run',
     },
     {
       type: 'paragraph',
-      text: 'Not every scorer needs to run in every experiment. Disable scorers that don\'t apply to speed up evaluations and reduce noise in your results.',
-    },
-    {
-      type: 'paragraph',
-      text: 'To toggle a scorer, click into it and change the enabled status. Disabled scorers remain configured but won\'t be used in new experiments.',
+      text: 'Not every scorer needs to run in every experiment. To choose which custom scorers run, select them on the **Scorer / Judge** step of the New experiment wizard. If you select none, all of the project\'s scorers run.',
     },
     {
       type: 'callout',
       variant: 'warning',
-      text: 'Disabling a scorer doesn\'t affect past experiments. Those results are preserved. It only affects future experiments in this project.',
+      text: 'Deleting a scorer doesn\'t change past experiments. Those results are preserved.',
     },
     {
       type: 'heading',
@@ -335,7 +308,7 @@ export const configuringScorersContent: ArticleContent = {
         { bold: 'Match scorers to your goals', text: 'Don\'t just enable everything. Think about what makes a response "good" for your users and configure scorers accordingly.' },
         { bold: 'Keep judge models consistent', text: 'If you\'re comparing experiments over time, use the same judge. Different judges may score the same response differently.' },
         { bold: 'Calibrate regularly', text: 'Periodically review scored responses manually. Are the scores matching your intuition? If not, adjust thresholds or scorer configurations.' },
-        { bold: 'Document your choices', text: 'Keep notes on why you chose certain thresholds and weights. Future you (or teammates) will thank you when debugging unexpected results.' },
+        { bold: 'Document your choices', text: 'Keep notes on why you chose certain thresholds and scorers. Future you (or teammates) will thank you when debugging unexpected results.' },
         { bold: 'Start simple', text: 'Begin with the default scorers and thresholds. Add complexity only when you understand how the system behaves.' },
       ],
     },
@@ -350,7 +323,7 @@ export const configuringScorersContent: ArticleContent = {
       items: [
         { bold: 'All scores are too low', text: 'Your expected outputs might be too specific. Judges evaluate semantic similarity, not exact matches, but if your expectations are very different from what the model produces, scores suffer.' },
         { bold: 'All scores are too high', text: 'Your dataset might be too easy, or your thresholds too permissive. Add challenging test cases and review failing examples to calibrate.' },
-        { bold: 'Inconsistent scores', text: 'Judge model temperature might be too high. Lower it (try 0.3-0.5) for more consistent evaluations.' },
+        { bold: 'Inconsistent scores', text: 'Use a stronger judge model, or lower Top P on custom scorers for more focused judging.' },
         { bold: 'Evaluations are slow', text: 'Each metric requires a judge call. Disable metrics you don\'t need, or use faster judge models for iterative testing.' },
       ],
     },

@@ -1,6 +1,6 @@
 /**
- * Runtime + migration registry for the 24 bundled frameworks (SOC2, GDPR,
- * HIPAA, ..., OSFI E-23). Each framework lives in its own folder under this directory
+ * Runtime + migration registry for the 25 bundled frameworks (SOC2, GDPR,
+ * HIPAA, ..., EU AI Act (organization)). Each framework lives in its own folder under this directory
  * and exports a FrameworkStructure describing table names, columns, entity
  * types, and the seed structure the initial migration inserts.
  *
@@ -102,4 +102,12 @@ export interface FrameworkStructure {
    * changed without a bump.
    */
   textRevision?: number;
+  /**
+   * The level 2 impl rows carry `adoption_level` (0-5, null = not assessed),
+   * a self-assessed maturity level per item (Saudi NAII's SDAIA adoption
+   * levels). The impl table needs the column (a migration); the generic
+   * tree, impl, update and report paths read and write it only when this is
+   * true.
+   */
+  adoption_levels?: boolean;
 }

@@ -172,6 +172,72 @@ describe("PostMarketMonitoring", () => {
     expect(await screen.findByText("Configuration saved successfully")).toBeInTheDocument();
   });
 
+  it("keeps 0 reminder and escalation days instead of turning them into 1", async () => {
+    mockUpdateConfig.mockResolvedValue(undefined);
+    renderWithProviders(<PostMarketMonitoring />);
+
+    await screen.findByText("Monitoring schedule");
+    fireEvent.change(document.getElementById("reminder-days")!, { target: { value: "0" } });
+    fireEvent.change(document.getElementById("escalation-days")!, { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+
+    await waitFor(() => {
+      expect(mockUpdateConfig).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ reminder_days: 0, escalation_days: 0 }),
+      );
+    });
+  });
+
+  it("keeps the previous days when the input is not a number", async () => {
+    mockUpdateConfig.mockResolvedValue(undefined);
+    renderWithProviders(<PostMarketMonitoring />);
+
+    await screen.findByText("Monitoring schedule");
+    fireEvent.change(document.getElementById("reminder-days")!, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+
+    await waitFor(() => {
+      expect(mockUpdateConfig).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ reminder_days: 3 }),
+      );
+    });
+  });
+
+  it("shows the server's reason when it rejects the schedule", async () => {
+    mockUpdateConfig.mockRejectedValue({
+      response: {
+        status: 400,
+        data: {
+          message: "Bad Request",
+          data: { message: "Notification hour must be a whole number from 0 to 23" },
+        },
+      },
+    });
+    renderWithProviders(<PostMarketMonitoring />);
+
+    await screen.findByText("Monitoring schedule");
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+
+    expect(
+      await screen.findByText("Notification hour must be a whole number from 0 to 23"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the generic message for a server error", async () => {
+    mockUpdateConfig.mockRejectedValue({
+      response: { status: 500, data: { message: "Internal", data: { message: "db down" } } },
+    });
+    renderWithProviders(<PostMarketMonitoring />);
+
+    await screen.findByText("Monitoring schedule");
+    fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+
+    expect(await screen.findByText("Failed to save configuration")).toBeInTheDocument();
+    expect(screen.queryByText("db down")).not.toBeInTheDocument();
+  });
+
   it("toggles monitoring off and updates the existing config", async () => {
     mockUpdateConfig.mockResolvedValue(undefined);
     renderWithProviders(<PostMarketMonitoring />);
@@ -195,9 +261,26 @@ describe("PostMarketMonitoring", () => {
     fireEvent.click(screen.getByRole("switch"));
 
     await waitFor(() => {
-      expect(mockCreateConfig).toHaveBeenCalled();
+      expect(mockCreateConfig).toHaveBeenCalledWith(
+        expect.objectContaining({ project_id: 1, is_active: true }),
+      );
     });
     expect(await screen.findByText("Post-market monitoring enabled")).toBeInTheDocument();
+    expect(screen.getByRole("switch")).toBeChecked();
+  });
+
+  it("shows the saved state when the created config comes back inactive", async () => {
+    mockGetConfigByProjectId.mockResolvedValue({ ...baseConfig, id: undefined, is_active: false });
+    mockCreateConfig.mockResolvedValue({ ...baseConfig, id: 99, is_active: false });
+    mockGetQuestions.mockResolvedValue(questions);
+    renderWithProviders(<PostMarketMonitoring />);
+
+    await waitFor(() => expect(mockGetConfigByProjectId).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("switch"));
+
+    expect(await screen.findByText("Failed to update monitoring status")).toBeInTheDocument();
+    expect(screen.getByRole("switch")).not.toBeChecked();
+    expect(screen.queryByText("Post-market monitoring enabled")).not.toBeInTheDocument();
   });
 
   it("deletes a question when the delete control is activated", async () => {

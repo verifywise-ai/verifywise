@@ -115,7 +115,7 @@ export const trainingTrackingContent: ArticleContent = {
         { text: 'Enter a training name that clearly describes the program' },
         { text: 'Specify the duration' },
         { text: 'Enter the provider (who delivers the training)' },
-        { text: 'Select the department' },
+        { text: 'Enter the department' },
         { text: 'Set the status (Planned, In progress or Completed)' },
         { text: 'Enter the number of participants' },
         { text: 'Add a description with details about content and objectives' },
@@ -230,7 +230,7 @@ export const trainingTrackingContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each person gets one reminder when an open assignment is due within 7 days, by email and in-app notification. They get one more when it becomes overdue. If you assign a training with a due date less than 7 days away, the first reminder is skipped, because the assignment notice has already told them. Changing the due date or reopening an assignment restarts the reminders.',
+      text: 'Each person gets one reminder when an open assignment is due within 7 days, by email and in-app notification. They get one more when it becomes overdue. If you assign a training with a due date 7 days away or less, the first reminder is skipped, because the assignment notice has already told them. Changing the due date or reopening an assignment restarts the reminders.',
     },
     {
       type: 'heading',
@@ -267,7 +267,7 @@ export const trainingTrackingContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To delete a training record, use the delete action in the table. Think about whether you want to keep completed records for historical reference and audits before deleting.',
+      text: 'To delete a training record, use the delete action in the table. Only Admins can delete training records. Think about whether you want to keep completed records for historical reference and audits before deleting.',
     },
     {
       type: 'heading',
@@ -288,12 +288,11 @@ export const trainingTrackingContent: ArticleContent = {
       items: [
         { text: 'Open a training record and switch to the Evidence tab' },
         { text: 'Click "Upload evidence"' },
+        { text: 'Click "Upload files", then drag and drop files into the upload area or click to browse' },
         { text: 'Enter an evidence name that identifies the document' },
-        { text: 'Choose an evidence type (see the list below)' },
+        { text: 'Choose a type (see the list below)' },
         { text: 'Optionally add a description with notes about the evidence' },
-        { text: 'Optionally set an expiry date for time-sensitive evidence such as certifications' },
-        { text: 'Drag and drop files into the upload area, or click to browse' },
-        { text: 'Save the evidence' },
+        { text: 'Click "Save evidence"' },
       ],
     },
     {
@@ -316,7 +315,7 @@ export const trainingTrackingContent: ArticleContent = {
       type: 'callout',
       variant: 'tip',
       title: 'Set expiry dates for renewable certifications',
-      text: 'When evidence covers a certification that expires (for example, an annual AI ethics training certificate), set the expiry date so you get a reminder when renewal is needed.',
+      text: 'When evidence covers a certification that expires (for example, an annual AI ethics training certificate), open the file under **Evidence & reports** > **Evidence** after upload and set its expiry date. The person who uploaded it gets a daily reminder in the week before it expires.',
     },
     {
       type: 'paragraph',
@@ -378,7 +377,7 @@ export const trainingTrackingContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'It depends on the regulation and your organization\'s AI activities. The EU AI Act requires providers of high-risk AI systems to make sure staff have sufficient AI literacy. ISO 42001 requires organizations to determine the competence needed for roles affecting AI management. Start by identifying which regulations apply to you, then figure out what training your teams need.',
+      text: 'It depends on the regulation and your organization\'s AI activities. The EU AI Act requires providers and deployers of AI systems to make sure their staff have a sufficient level of AI literacy. ISO 42001 requires organizations to determine the competence needed for roles affecting AI management. Start by identifying which regulations apply to you, then figure out what training your teams need.',
     },
     {
       type: 'heading',

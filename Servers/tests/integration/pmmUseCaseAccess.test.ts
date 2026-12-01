@@ -119,8 +119,7 @@ const ROUTES: Route[] = [
   {
     name: "DELETE /api/pmm/config/:configId",
     call: (a, c) => a.delete(`/api/pmm/config/${c.config}`),
-    // The handler misreads the DELETE row count and answers 404 even when it deletes.
-    success: 404,
+    success: 200,
     write: true,
   },
   {

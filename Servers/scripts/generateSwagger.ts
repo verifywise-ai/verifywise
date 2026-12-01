@@ -590,6 +590,7 @@ export function deriveTag(basePath: string): string {
     "/api/agent-primitives": "Agent Discovery",
     "/api/aiTrustCentre": "AI Trust Centre",
     "/api/super-admin": "Super Admin",
+    "/api/v1/super-admin": "Super Admin",
     "/api/internal": "Internal",
     "/api/audit-ledger": "Audit",
     "/api/feature-settings": "Settings",
@@ -627,6 +628,7 @@ export function deriveTag(basePath: string): string {
     "/api/custom-fields": "Custom Fields",
     "/api/evidence-ai": "Evidence AI",
     "/api/governance-os": "Governance OS",
+    "/.well-known": "MCP sign-in",
   };
 
   if (basePath.includes("change-history")) {

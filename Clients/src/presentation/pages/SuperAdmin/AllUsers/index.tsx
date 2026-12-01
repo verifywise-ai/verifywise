@@ -19,9 +19,10 @@ import { UserPlus, Users as UsersIcon, ArrowUp, ArrowDown } from "lucide-react";
 import {
   getAllUsers,
   removeOrgUser,
-  updateUser,
+  deleteUserAccount,
   getOrganizations,
   inviteUserToOrg,
+  unsentInviteLink,
   GlobalUser,
   Organization,
 } from "../../../../application/repository/superAdmin.repository";
@@ -35,7 +36,13 @@ import Select from "../../../components/Inputs/Select";
 import singleTheme from "../../../themes/v1SingleTheme";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { getSelectStyles } from "../../../utils/inputStyles";
+import EditUserModal from "../../../components/SuperAdmin/EditUserModal";
+import RowActionsMenu from "../../../components/SuperAdmin/RowActionsMenu";
+import InviteLinkModal from "../../../components/Modals/InviteLinkModal";
+import { showAlert } from "../../../../infrastructure/api/customAxios";
 import { palette, radiusPx } from "../../../themes/palette";
+import ResetPasswordLinkModal from "../../../components/SuperAdmin/ResetPasswordLinkModal";
+import { useAuth } from "../../../../application/hooks/useAuth";
 
 /** Removes the user from this row's organization only. */
 const RemoveUserModal = ({
@@ -60,12 +67,19 @@ const RemoveUserModal = ({
     setRemoving(true);
     setError("");
     try {
-      await removeOrgUser(target.organization_id, target.id);
+      const response = await removeOrgUser(target.organization_id, target.id);
+      showAlert({
+        variant: "success",
+        body: response.data?.accountDeleted
+          ? `${target.name} was removed. It was their only organization, so their account was deleted.`
+          : `${target.name} was removed from ${target.organization_name}.`,
+        isToast: true,
+      });
       handleClose();
       onRemoved();
-    } catch (err: any) {
+    } catch (err: unknown) {
       // Such as the organization's last Admin, which the server refuses.
-      setError(err?.message || "Failed to remove user");
+      setError((err as { message?: string } | null)?.message || "Failed to remove user");
     } finally {
       setRemoving(false);
     }
@@ -92,130 +106,70 @@ const RemoveUserModal = ({
   );
 };
 
-const EditUserModal = ({
+/**
+ * Deletes the account itself, so the person leaves every organization. The
+ * server refuses for an organization's last Admin; that message is shown inline.
+ */
+const DeleteAccountModal = ({
   target,
+  organizations,
   onClose,
-  onUpdated,
+  onDeleted,
 }: {
   target: GlobalUser | null;
+  /** Every organization the person belongs to. */
+  organizations: string[];
   onClose: () => void;
-  onUpdated: () => void;
+  onDeleted: () => void;
 }) => {
-  const formatDate = useFormattedDate();
-  const [name, setName] = useState("");
-  const [surname, setSurname] = useState("");
-  const [email, setEmail] = useState("");
-  const [roleId, setRoleId] = useState(3);
-  const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (target) {
-      setName(target.name);
-      setSurname(target.surname || "");
-      setEmail(target.email);
-      setRoleId(target.role_id);
-      setError("");
-    }
-  }, [target]);
+  const handleClose = () => {
+    setError("");
+    onClose();
+  };
 
   const handleSubmit = async () => {
     if (!target) return;
-    setSubmitting(true);
+    setDeleting(true);
     setError("");
     try {
-      // The role is this row's membership; name and email are the account's.
-      await updateUser(target.id, {
-        name: name.trim(),
-        surname: surname.trim(),
-        email: email.trim(),
-        roleId,
-        organizationId: target.organization_id,
+      await deleteUserAccount(target.id);
+      showAlert({
+        variant: "success",
+        body: `${target.name}'s account was deleted.`,
+        isToast: true,
       });
-      onClose();
-      onUpdated();
-    } catch (err: any) {
-      setError(err?.message || "Failed to update user");
+      handleClose();
+      onDeleted();
+    } catch (err: unknown) {
+      setError((err as { message?: string } | null)?.message || "Failed to delete the account");
     } finally {
-      setSubmitting(false);
+      setDeleting(false);
     }
   };
 
-  const roleSelectItems = ROLE_OPTIONS.map((r) => ({ _id: r.value, name: r.label }));
+  const fullName = `${target?.name ?? ""} ${target?.surname ?? ""}`.trim();
 
   return (
     <StandardModal
       isOpen={!!target}
-      onClose={onClose}
-      title="Edit user"
-      description={`Edit details for ${target?.name || "user"}`}
-      submitButtonText="Save changes"
+      onClose={handleClose}
+      title="Delete account"
+      description={`Delete ${fullName}'s account (${target?.email ?? ""})?`}
+      submitButtonText="Delete account"
       onSubmit={handleSubmit}
-      isSubmitting={submitting}
+      isSubmitting={deleting}
+      submitButtonColor="error"
       maxWidth="480px"
     >
-      <Stack spacing={2}>
-        <Field
-          label="First name"
-          isRequired
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          sx={{ width: "100%" }}
-        />
-        <Field
-          label="Last name"
-          value={surname}
-          onChange={(e) => setSurname(e.target.value)}
-          sx={{ width: "100%" }}
-        />
-        <Field
-          label="Email"
-          isRequired
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          sx={{ width: "100%" }}
-        />
-        <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-          Name and email apply in every organization the user belongs to.
-        </Typography>
-        <Stack spacing={0.5}>
-          <Typography variant="body2" fontWeight={500}>
-            Organization
-          </Typography>
-          <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-            {target?.organization_name || "—"}
-          </Typography>
-        </Stack>
-        <Select
-          id="edit-role"
-          label="Role"
-          value={roleId}
-          items={roleSelectItems}
-          onChange={(e: SelectChangeEvent<string | number>) => setRoleId(Number(e.target.value))}
-          getOptionValue={(item: { _id: string | number }) => item._id}
-          sx={{ width: "100%" }}
-        />
-        <Stack spacing={0.5}>
-          <Typography variant="body2" fontWeight={500}>
-            Joined
-          </Typography>
-          <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-            {target ? formatDate(target.created_at) : "—"}
-          </Typography>
-        </Stack>
-        <Stack spacing={0.5}>
-          <Typography variant="body2" fontWeight={500}>
-            Last login
-          </Typography>
-          <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-            {target?.last_login ? formatDate(target.last_login) : "Never"}
-          </Typography>
-        </Stack>
-        {error && (
-          <Typography sx={{ fontSize: 13, color: palette.status.error.text }}>{error}</Typography>
-        )}
-      </Stack>
+      <Typography variant="body2" sx={{ color: "text.secondary" }}>
+        {organizations.length > 1
+          ? `They lose access to all ${organizations.length} of their organizations (${organizations.join(", ")}) and can no longer sign in. This can't be undone.`
+          : `They lose access to ${organizations[0] ?? "their organization"} and can no longer sign in. This can't be undone.`}
+      </Typography>
+      {error && <Typography sx={{ fontSize: 13, color: "error.main" }}>{error}</Typography>}
     </StandardModal>
   );
 };
@@ -227,7 +181,8 @@ const InviteUserModal = ({
 }: {
   isOpen: boolean;
   onClose: () => void;
-  onInvited: () => void;
+  /** link is set when the email could not be sent, so it can be handed on by hand. */
+  onInvited: (result: { email: string; link?: string }) => void;
 }) => {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -263,17 +218,18 @@ const InviteUserModal = ({
     setSubmitting(true);
     setError("");
     try {
-      await inviteUserToOrg(parseInt(orgId), {
-        email: email.trim(),
+      const invitedEmail = email.trim();
+      const response = await inviteUserToOrg(parseInt(orgId), {
+        email: invitedEmail,
         name: name.trim(),
         surname: surname.trim() || undefined,
         roleId,
       });
       resetForm();
       onClose();
-      onInvited();
-    } catch (err: any) {
-      setError(err?.message || "Failed to invite user");
+      onInvited({ email: invitedEmail, link: unsentInviteLink(response) });
+    } catch (err: unknown) {
+      setError((err as { message?: string } | null)?.message || "Failed to invite user");
     } finally {
       setSubmitting(false);
     }
@@ -297,6 +253,7 @@ const InviteUserModal = ({
       submitButtonText="Send invite"
       onSubmit={handleSubmit}
       isSubmitting={submitting}
+      isSubmitDisabled={!orgId || !email.trim() || !name.trim()}
       maxWidth="480px"
     >
       <Stack spacing={2}>
@@ -364,7 +321,11 @@ const AllUsers = () => {
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
   const [removeTarget, setRemoveTarget] = useState<GlobalUser | null>(null);
   const [editTarget, setEditTarget] = useState<GlobalUser | null>(null);
+  const [deleteAccountTarget, setDeleteAccountTarget] = useState<GlobalUser | null>(null);
+  const [resetTarget, setResetTarget] = useState<GlobalUser | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [unsentInvite, setUnsentInvite] = useState<{ email: string; link: string } | null>(null);
+  const { userId: currentUserId } = useAuth();
 
   const fetchUsers = useCallback(async () => {
     try {
@@ -645,26 +606,26 @@ const AllUsers = () => {
                     </TableCell>
                     <TableCell sx={tableStyles.body.cell}>{formatDate(user.created_at)}</TableCell>
                     <TableCell sx={{ ...tableStyles.body.cell, textAlign: "right" }}>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setRemoveTarget(user);
-                        }}
-                        sx={{
-                          ...tableStyles.body.button,
-                          "color": palette.riskMark.critical,
-                          "borderColor": palette.status.error.border,
-                          "&:hover": {
-                            backgroundColor: palette.riskMark.critical,
-                            color: palette.background.main,
-                            border: `1px solid ${palette.riskMark.critical}`,
+                      <RowActionsMenu
+                        label={`Actions for ${user.name} ${user.surname || ""}`.trim()}
+                        actions={[
+                          { label: "Edit", onClick: () => setEditTarget(user) },
+                          // Your own password is changed in Settings → Password.
+                          ...(user.id !== currentUserId
+                            ? [{ label: "Reset password", onClick: () => setResetTarget(user) }]
+                            : []),
+                          {
+                            label: "Remove from organization",
+                            onClick: () => setRemoveTarget(user),
+                            danger: true,
                           },
-                        }}
-                      >
-                        Remove
-                      </Button>
+                          {
+                            label: "Delete account",
+                            onClick: () => setDeleteAccountTarget(user),
+                            danger: true,
+                          },
+                        ]}
+                      />
                     </TableCell>
                   </TableRow>
                 );
@@ -679,15 +640,39 @@ const AllUsers = () => {
         onClose={() => setRemoveTarget(null)}
         onRemoved={fetchUsers}
       />
+      <ResetPasswordLinkModal target={resetTarget} onClose={() => setResetTarget(null)} />
       <EditUserModal
         target={editTarget}
         onClose={() => setEditTarget(null)}
         onUpdated={fetchUsers}
       />
+      <DeleteAccountModal
+        target={deleteAccountTarget}
+        organizations={
+          deleteAccountTarget
+            ? users.filter((u) => u.id === deleteAccountTarget.id).map((u) => u.organization_name)
+            : []
+        }
+        onClose={() => setDeleteAccountTarget(null)}
+        onDeleted={fetchUsers}
+      />
       <InviteUserModal
         isOpen={inviteOpen}
         onClose={() => setInviteOpen(false)}
-        onInvited={fetchUsers}
+        onInvited={({ email, link }) => {
+          if (link) {
+            setUnsentInvite({ email, link });
+          } else {
+            showAlert({ variant: "success", body: `Invitation sent to ${email}.`, isToast: true });
+          }
+          fetchUsers();
+        }}
+      />
+      <InviteLinkModal
+        isOpen={!!unsentInvite}
+        onClose={() => setUnsentInvite(null)}
+        link={unsentInvite?.link ?? ""}
+        message={`The invitation for ${unsentInvite?.email ?? ""} was saved, but email isn't set up on this deployment. Send them this link yourself. It works until the invitation expires.`}
       />
     </PageHeaderExtended>
   );

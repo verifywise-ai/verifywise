@@ -16,6 +16,7 @@ import Chip from "../../../components/Chip";
 import Field from "../../../components/Inputs/Field";
 import StandardModal from "../../../components/Modals/StandardModal";
 import { EmptyState } from "../../../components/EmptyState";
+import { useCan } from "../../../../application/hooks/useCan";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import {
   useCreateIngestionToken,
@@ -96,7 +97,9 @@ const PAYLOAD_FIELDS: { field: string; type: string; required: string; notes: st
 
 const MetricsFeedSection = ({ onError, onSuccess }: MetricsFeedSectionProps) => {
   const formatDate = useFormattedDate();
-  const { data: tokens = [] } = useIngestionTokens();
+  // Listing and managing tokens needs organization.admin on the server.
+  const canManageTokens = useCan("organization.admin");
+  const { data: tokens = [] } = useIngestionTokens(canManageTokens);
   const createToken = useCreateIngestionToken();
   const rotateToken = useRotateIngestionToken();
   const revokeToken = useRevokeIngestionToken();
@@ -232,148 +235,154 @@ const MetricsFeedSection = ({ onError, onSuccess }: MetricsFeedSectionProps) => 
         </Table>
       </TableContainer>
 
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: "8px",
-        }}
-      >
-        <Typography sx={{ ...mrmSubHeadingStyle, marginBottom: 0 }}>Ingestion tokens</Typography>
-        <CustomizableButton
-          variant="contained"
-          text="Create ingestion token"
-          onClick={() => setCreateOpen(true)}
-          testId="mrm-create-token-btn"
-        />
-      </Box>
-      <Typography sx={mrmCaptionStyle}>
-        Each token is shown once on creation (only its hash is stored), like an API key. Every
-        ingested point records which token wrote it, for the audit trail.
-      </Typography>
-
-      {tokens.length === 0 ? (
-        <EmptyState message="No ingestion tokens yet. Create one to start pushing metrics." />
-      ) : (
-        <TableContainer sx={mrmTableContainerStyle}>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell sx={mrmTableHeadCellStyle}>Name</TableCell>
-                <TableCell sx={mrmTableHeadCellStyle}>Created</TableCell>
-                <TableCell sx={mrmTableHeadCellStyle}>Last used</TableCell>
-                <TableCell sx={mrmTableHeadCellStyle}>Status</TableCell>
-                <TableCell sx={mrmTableHeadCellStyle} align="right">
-                  Actions
-                </TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {tokens.map((token) => {
-                const revoked = token.revoked_at != null;
-                return (
-                  <TableRow key={token.id} hover>
-                    <TableCell sx={mrmTableCellStyle}>{token.name}</TableCell>
-                    <TableCell sx={mrmTableCellStyle}>
-                      {token.created_at ? formatDate(token.created_at) : "—"}
-                    </TableCell>
-                    <TableCell sx={mrmTableCellStyle}>
-                      {token.last_used_at ? relativeTime(token.last_used_at) : "Never used"}
-                    </TableCell>
-                    <TableCell sx={mrmTableCellStyle}>
-                      <Chip
-                        label={revoked ? "Revoked" : "Active"}
-                        variant={revoked ? "default" : "success"}
-                        uppercase={false}
-                      />
-                    </TableCell>
-                    <TableCell sx={mrmTableCellStyle} align="right">
-                      {!revoked && (
-                        <Stack direction="row" sx={{ gap: "8px", justifyContent: "flex-end" }}>
-                          <CustomizableButton
-                            variant="outlined"
-                            size="small"
-                            text="Rotate"
-                            onClick={() => handleRotate(token.id)}
-                            isDisabled={
-                              busyTokenId === token.id ||
-                              rotateToken.isPending ||
-                              revokeToken.isPending
-                            }
-                            testId="mrm-rotate-token-btn"
-                          />
-                          <CustomizableButton
-                            variant="outlined"
-                            size="small"
-                            text="Revoke"
-                            onClick={() => handleRevoke(token.id)}
-                            isDisabled={
-                              busyTokenId === token.id ||
-                              rotateToken.isPending ||
-                              revokeToken.isPending
-                            }
-                            testId="mrm-revoke-token-btn"
-                          />
-                        </Stack>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
-
-      <StandardModal
-        isOpen={isCreateOpen}
-        onClose={() => {
-          setCreateOpen(false);
-          setTokenName("");
-        }}
-        title="Create ingestion token"
-        description="Name the token after the pipeline that will use it, so you can tell your tokens apart."
-        onSubmit={handleCreate}
-        submitButtonText="Create"
-        isSubmitting={createToken.isPending}
-        fitContent
-        compact
-      >
-        <Stack sx={{ gap: "16px" }}>
-          <Field
-            id="mrm-token-name"
-            label="Token name"
-            placeholder="e.g. Airflow (prod)"
-            isRequired
-            value={tokenName}
-            onChange={(e) => setTokenName(e.target.value)}
-          />
-        </Stack>
-      </StandardModal>
-
-      <StandardModal
-        isOpen={plaintext != null}
-        onClose={() => setPlaintext(null)}
-        title="Copy your token now"
-        description="This is the only time the token is shown. Store it somewhere safe. You will not be able to view it again."
-        submitButtonText="Done"
-        onSubmit={() => setPlaintext(null)}
-        fitContent
-      >
-        <Stack sx={{ gap: "16px" }}>
-          <Box sx={mrmCodeBlockStyle}>{plaintext ?? ""}</Box>
-          <Box>
+      {canManageTokens && (
+        <>
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: "8px",
+            }}
+          >
+            <Typography sx={{ ...mrmSubHeadingStyle, marginBottom: 0 }}>
+              Ingestion tokens
+            </Typography>
             <CustomizableButton
-              variant="outlined"
-              text="Copy token"
-              icon={<Copy size={14} strokeWidth={1.5} />}
-              onClick={() => plaintext && copy(plaintext)}
-              testId="mrm-copy-token-btn"
+              variant="contained"
+              text="Create ingestion token"
+              onClick={() => setCreateOpen(true)}
+              testId="mrm-create-token-btn"
             />
           </Box>
-        </Stack>
-      </StandardModal>
+          <Typography sx={mrmCaptionStyle}>
+            Each token is shown once on creation (only its hash is stored), like an API key. Every
+            ingested point records which token wrote it, for the audit trail.
+          </Typography>
+
+          {tokens.length === 0 ? (
+            <EmptyState message="No ingestion tokens yet. Create one to start pushing metrics." />
+          ) : (
+            <TableContainer sx={mrmTableContainerStyle}>
+              <Table>
+                <TableHead>
+                  <TableRow>
+                    <TableCell sx={mrmTableHeadCellStyle}>Name</TableCell>
+                    <TableCell sx={mrmTableHeadCellStyle}>Created</TableCell>
+                    <TableCell sx={mrmTableHeadCellStyle}>Last used</TableCell>
+                    <TableCell sx={mrmTableHeadCellStyle}>Status</TableCell>
+                    <TableCell sx={mrmTableHeadCellStyle} align="right">
+                      Actions
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {tokens.map((token) => {
+                    const revoked = token.revoked_at != null;
+                    return (
+                      <TableRow key={token.id} hover>
+                        <TableCell sx={mrmTableCellStyle}>{token.name}</TableCell>
+                        <TableCell sx={mrmTableCellStyle}>
+                          {token.created_at ? formatDate(token.created_at) : "—"}
+                        </TableCell>
+                        <TableCell sx={mrmTableCellStyle}>
+                          {token.last_used_at ? relativeTime(token.last_used_at) : "Never used"}
+                        </TableCell>
+                        <TableCell sx={mrmTableCellStyle}>
+                          <Chip
+                            label={revoked ? "Revoked" : "Active"}
+                            variant={revoked ? "default" : "success"}
+                            uppercase={false}
+                          />
+                        </TableCell>
+                        <TableCell sx={mrmTableCellStyle} align="right">
+                          {!revoked && (
+                            <Stack direction="row" sx={{ gap: "8px", justifyContent: "flex-end" }}>
+                              <CustomizableButton
+                                variant="outlined"
+                                size="small"
+                                text="Rotate"
+                                onClick={() => handleRotate(token.id)}
+                                isDisabled={
+                                  busyTokenId === token.id ||
+                                  rotateToken.isPending ||
+                                  revokeToken.isPending
+                                }
+                                testId="mrm-rotate-token-btn"
+                              />
+                              <CustomizableButton
+                                variant="outlined"
+                                size="small"
+                                text="Revoke"
+                                onClick={() => handleRevoke(token.id)}
+                                isDisabled={
+                                  busyTokenId === token.id ||
+                                  rotateToken.isPending ||
+                                  revokeToken.isPending
+                                }
+                                testId="mrm-revoke-token-btn"
+                              />
+                            </Stack>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+
+          <StandardModal
+            isOpen={isCreateOpen}
+            onClose={() => {
+              setCreateOpen(false);
+              setTokenName("");
+            }}
+            title="Create ingestion token"
+            description="Name the token after the pipeline that will use it, so you can tell your tokens apart."
+            onSubmit={handleCreate}
+            submitButtonText="Create"
+            isSubmitting={createToken.isPending}
+            fitContent
+            compact
+          >
+            <Stack sx={{ gap: "16px" }}>
+              <Field
+                id="mrm-token-name"
+                label="Token name"
+                placeholder="e.g. Airflow (prod)"
+                isRequired
+                value={tokenName}
+                onChange={(e) => setTokenName(e.target.value)}
+              />
+            </Stack>
+          </StandardModal>
+
+          <StandardModal
+            isOpen={plaintext != null}
+            onClose={() => setPlaintext(null)}
+            title="Copy your token now"
+            description="This is the only time the token is shown. Store it somewhere safe. You will not be able to view it again."
+            submitButtonText="Done"
+            onSubmit={() => setPlaintext(null)}
+            fitContent
+          >
+            <Stack sx={{ gap: "16px" }}>
+              <Box sx={mrmCodeBlockStyle}>{plaintext ?? ""}</Box>
+              <Box>
+                <CustomizableButton
+                  variant="outlined"
+                  text="Copy token"
+                  icon={<Copy size={14} strokeWidth={1.5} />}
+                  onClick={() => plaintext && copy(plaintext)}
+                  testId="mrm-copy-token-btn"
+                />
+              </Box>
+            </Stack>
+          </StandardModal>
+        </>
+      )}
     </Box>
   );
 };

@@ -658,6 +658,51 @@ describe("DOCX Generator", () => {
       expect(text).toContain("A.1");
     });
 
+    it("lists subclauses and annex controls under their clause and annex", async () => {
+      const result = await generateDOCX({
+        ...mockReportData,
+        sections: {
+          clausesAndAnnexes: {
+            clauses: [
+              {
+                id: 1,
+                clauseId: "4",
+                title: "Context",
+                status: "In progress (1/2)",
+                subClauses: [
+                  { id: 7, subClauseId: "4.1", title: "Organization", status: "Implemented" },
+                ],
+              },
+            ],
+            annexes: [
+              {
+                id: 1,
+                annexId: "A.5",
+                title: "Policies",
+                status: "-",
+                controls: [
+                  {
+                    id: 4,
+                    controlId: "A.5.2",
+                    title: "Review",
+                    status: "Not started",
+                    isApplicable: false,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      } as unknown as ReportData);
+      const text = await docxText(result.content);
+
+      expect(text).toContain("In progress (1/2)");
+      expect(text).toContain("4.1");
+      expect(text).toContain("Organization");
+      expect(text).toContain("A.5.2");
+      expect(text).toContain("Not applicable");
+    });
+
     it("adds no column for a single-use-case report", async () => {
       const result = await generateDOCX(merged());
       const text = await docxText(result.content);
@@ -818,6 +863,32 @@ describe("DOCX Generator", () => {
       expect(text).toContain("2026-12-01");
       expect(text).toContain("Inventory sub item");
       expect(text).toContain("Evidence: a.pdf, b.docx, and 1 more");
+    });
+
+    it("adds an adoption level column only for a framework with levels", async () => {
+      expect(await docxText((await generateDOCX(frameworkData())).content)).not.toContain(
+        "Adoption level",
+      );
+      const data = frameworkData();
+      const fw = data.sections.frameworkRequirements!.frameworks[0];
+      fw.adoptionLevels = true;
+      fw.groups[0].requirements[0].adoptionLevel = 4;
+      const text = await docxText((await generateDOCX(data)).content);
+      expect(text).toContain("Adoption level");
+      expect(text).toContain("4: Excellence");
+    });
+
+    it("adds the group's adoption summary after its title", async () => {
+      expect(await docxText((await generateDOCX(frameworkData())).content)).not.toContain(
+        "domains assessed",
+      );
+      const data = frameworkData();
+      const fw = data.sections.frameworkRequirements!.frameworks[0];
+      fw.adoptionLevels = true;
+      fw.groups[0].adoptionSummary = { assessed: 0, total: 2, min: null, max: null };
+      const text = await docxText((await generateDOCX(data)).content);
+      expect(text).toContain(" · 0 of 2 domains assessed");
+      expect(text).not.toContain("0 of 2 domains assessed · level");
     });
 
     it("includes frameworkRequirements in the compliance group guard", async () => {

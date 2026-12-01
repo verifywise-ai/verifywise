@@ -22,6 +22,7 @@ vi.mock("../../../../domain/constants/pluginSlots", () => ({
 }));
 
 import AddFrameworkModal from "./index";
+import CustomException from "../../../../infrastructure/exceptions/customException";
 import type { Project } from "../../../../domain/types/Project";
 import type { Framework } from "../../../../domain/types/Framework";
 
@@ -47,6 +48,57 @@ describe("AddFrameworkModal", () => {
 
     expect(screen.getByText("Added")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+  });
+
+  it("shows the reason instead of Remove for a locked framework", () => {
+    renderWithProviders(
+      <AddFrameworkModal
+        open={true}
+        onClose={vi.fn()}
+        frameworks={frameworks}
+        project={project}
+        lockedFrameworks={{ 1: "Required while a use case has EU AI Act" }}
+      />,
+    );
+
+    expect(screen.getByText("Added")).toBeInTheDocument();
+    expect(screen.getByText("Required while a use case has EU AI Act")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+  });
+
+  it("shows the server's reason when a removal is refused", async () => {
+    mockDeleteEntityById.mockRejectedValue(
+      new CustomException("EU AI Act (organization) can't be removed", 400, {}),
+    );
+    renderWithProviders(
+      <AddFrameworkModal open={true} onClose={vi.fn()} frameworks={frameworks} project={project} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const confirm = await screen.findAllByRole("button", { name: "Remove" });
+    fireEvent.click(confirm[confirm.length - 1]);
+
+    expect(
+      await screen.findByText("EU AI Act (organization) can't be removed"),
+    ).toBeInTheDocument();
+  });
+
+  it("says EU AI Act (organization) was added when the server added it", async () => {
+    mockAssignFrameworkToProject.mockResolvedValue({
+      status: 200,
+      data: { data: { organization_framework_added: true } },
+    });
+    renderWithProviders(
+      <AddFrameworkModal open={true} onClose={vi.fn()} frameworks={frameworks} project={project} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    expect(
+      await screen.findByText(
+        "EU AI Act (organization) was added for the organization's own obligations. Admins fill it in on the Frameworks page.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows an Add button for frameworks not yet on the project", () => {
@@ -168,6 +220,75 @@ describe("AddFrameworkModal", () => {
     expect(
       await screen.findByText("Failed to remove framework. Please try again."),
     ).toBeInTheDocument();
+  });
+
+  it("filters framework cards by name and description", () => {
+    renderWithProviders(
+      <AddFrameworkModal open={true} onClose={vi.fn()} frameworks={frameworks} project={project} />,
+    );
+    const search = screen.getByRole("textbox", { name: "Search frameworks" });
+
+    fireEvent.change(search, { target: { value: "  iso " } });
+    expect(screen.getByText("ISO 42001")).toBeInTheDocument();
+    expect(screen.queryByText("EU AI Act")).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "act DESCRIPTION" } });
+    expect(screen.getByText("EU AI Act")).toBeInTheDocument();
+    expect(screen.queryByText("ISO 42001")).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "hipaa" } });
+    expect(screen.getByText("No frameworks match your search.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add" })).not.toBeInTheDocument();
+  });
+
+  it("doesn't say nothing matches before anything is typed", () => {
+    renderWithProviders(
+      <AddFrameworkModal open={true} onClose={vi.fn()} frameworks={[]} project={project} />,
+    );
+
+    expect(screen.queryByText("No frameworks match your search.")).not.toBeInTheDocument();
+  });
+
+  it("clears the search when the modal is reopened", () => {
+    const { rerender } = renderWithProviders(
+      <AddFrameworkModal open={true} onClose={vi.fn()} frameworks={frameworks} project={project} />,
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Search frameworks" }), {
+      target: { value: "iso" },
+    });
+
+    rerender(
+      <AddFrameworkModal
+        open={false}
+        onClose={vi.fn()}
+        frameworks={frameworks}
+        project={project}
+      />,
+    );
+    rerender(
+      <AddFrameworkModal open={true} onClose={vi.fn()} frameworks={frameworks} project={project} />,
+    );
+
+    expect(screen.getByRole("textbox", { name: "Search frameworks" })).toHaveValue("");
+    expect(screen.getByText("EU AI Act")).toBeInTheDocument();
+  });
+
+  it("describes the dialog for the organization on the organizational project", () => {
+    renderWithProviders(
+      <AddFrameworkModal
+        open={true}
+        onClose={vi.fn()}
+        frameworks={frameworks}
+        project={{ ...project, is_organizational: true } as Project}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "Add or remove the AI frameworks and regulations your organization follows.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/integrated into your use case/)).not.toBeInTheDocument();
   });
 
   it("calls onClose when Done is clicked", () => {

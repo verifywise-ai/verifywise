@@ -10,7 +10,7 @@ export const shareLinksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Share links let you give external stakeholders read-only access to specific resources in VerifyWise without requiring them to create an account. Each link is a unique URL with a token that expires after a set period.',
+      text: 'Share links let you give external stakeholders read-only access to specific resources in VerifyWise without requiring them to create an account. Each link is a unique URL with a random token. A link made in the app has no expiry date and works until you turn it off. An expiry date can be set through the API.',
     },
     {
       type: 'heading',
@@ -21,13 +21,12 @@ export const shareLinksContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Open **Model inventory**, where the app offers share links.' },
-        { text: 'Click the **Share** button. It is turned off if you cannot edit what you are sharing.' },
-        { text: 'Choose what fields to include in the shared view.' },
-        { text: 'Set an expiration date (how long the link stays active).' },
-        { text: 'Optionally allow data export from the shared view.' },
-        { text: 'Optionally show the toolbar (search, filter, sort) in the shared view.' },
-        { text: 'Click **Create link**. The URL is copied to your clipboard.' },
+        { text: 'Open **Inventory** > **Models**. The Share button there shares the whole model list; links to use cases, risks, vendors and policies can only be created through the API.' },
+        { text: 'Click the **Share** button. It is turned off if you cannot edit models.' },
+        { text: 'Turn on the switch in the **Share view** panel. The link is created at once and shown under **Shareable link**.' },
+        { text: 'Optionally turn on **Share all fields** to show every shareable field instead of the essential ones.' },
+        { text: 'Optionally turn off **Allow data to be exported** (it is on by default).' },
+        { text: 'Click **Copy link** to copy the URL to your clipboard.' },
       ],
     },
     {
@@ -38,7 +37,7 @@ export const shareLinksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When someone opens a share link, they see a read-only view of the resource with only the fields you selected. They don\'t need a VerifyWise account. The shared view shows VerifyWise branding and a note that the link was shared by your organization.',
+      text: 'When someone opens a share link, they see a read-only view of the resource with the essential fields, or every shareable field when **Share all fields** is on. They don\'t need a VerifyWise account. The shared view says it has been shared with them and shows a "Powered by VerifyWise" footer. A link to a list shows up to the 100 most recently created records.',
     },
     {
       type: 'paragraph',
@@ -48,7 +47,7 @@ export const shareLinksContent: ArticleContent = {
       type: 'callout',
       variant: 'warning',
       title: 'Link security',
-      text: 'Anyone with the link can view the shared data until it expires. Only share links through secure channels and set the shortest expiration period that makes sense for your use case.',
+      text: 'Anyone with the link can view the shared data until the link is turned off or expires. Only share links through secure channels, and turn a link off once it is no longer needed.',
     },
     {
       type: 'heading',
@@ -74,7 +73,7 @@ export const shareLinksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'You can view all active share links, see when they expire and revoke them early if needed. Expired links automatically stop working.',
+      text: 'In the app, turn the switch off to stop the link working, or click **Refresh link** to replace it with a new one. Through the API you can list a resource\'s share links, see when they expire and revoke them. Expired links automatically stop working.',
     },
     {
       type: 'heading',

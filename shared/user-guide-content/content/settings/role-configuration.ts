@@ -37,7 +37,7 @@ export const roleConfigurationContent: ArticleContent = {
         {
           icon: 'CheckCircle',
           title: 'Reviewer',
-          description: 'Read access, plus approving items assigned to them and uploading evidence. Can\'t create or edit content.',
+          description: 'Read access, plus approving items assigned to them, approving or rejecting AI incidents and uploading evidence. Can\'t create or edit content.',
         },
         {
           icon: 'Edit',
@@ -47,7 +47,7 @@ export const roleConfigurationContent: ArticleContent = {
         {
           icon: 'Eye',
           title: 'Auditor',
-          description: 'Read-only access for audit and review purposes.',
+          description: 'Read-only access, plus recording audit results on framework controls.',
         },
       ],
     },
@@ -82,7 +82,7 @@ export const roleConfigurationContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'warning',
-      text: 'Admins can\'t delete their own account if they\'re the only administrator. Make sure at least one other admin exists before removing an admin user.',
+      text: 'Admins can\'t delete their own account. Another Admin has to remove them in Settings > Team. An organization must always keep at least one Admin, so the last Admin can\'t be removed or given another role.',
     },
     {
       type: 'heading',
@@ -105,6 +105,8 @@ export const roleConfigurationContent: ArticleContent = {
         'Approve or reject items in approval workflows where they are an assigned approver',
         'Approve or request changes on policies they are assigned to review',
         'Confirm, dismiss or remove suggested and linked risks',
+        'Approve or reject AI incidents',
+        'Sign off model validations in model risk management',
         'View models, vendors, risks, policies and training records',
         'Upload and manage evidence files',
         'View reports',
@@ -150,7 +152,7 @@ export const roleConfigurationContent: ArticleContent = {
         'Upload and manage evidence files',
         'View organization settings',
         'Run report templates and scheduled reports',
-        'Access most settings tabs',
+        'Open the Profile, Password, Preferences, Groups and Organization sections of Settings (Groups and Organization are view only)',
       ],
     },
     {
@@ -188,6 +190,7 @@ export const roleConfigurationContent: ArticleContent = {
         'View use cases, assessments and compliance status',
         'View models, vendors, risks, policies and training records',
         'View reports (can\'t generate new ones)',
+        'Record audit results (auditor feedback) on framework controls',
         'Access dashboard',
         'Update personal profile and preferences',
       ],
@@ -199,7 +202,7 @@ export const roleConfigurationContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { text: 'Create, edit or delete any content, including evidence files' },
+        { text: 'Create, edit or delete content, including evidence files. The exceptions are auditor feedback on framework controls and the status of EU AI Act assessment questions' },
         { text: 'Invite users or manage team members' },
         { text: 'Edit organization settings' },
         { text: 'Generate reports' },
@@ -293,7 +296,7 @@ export const roleConfigurationContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'These areas still need the built-in Admin role, whatever you allow: Settings > Team, Settings > Features, Settings > MCP, the LLM Evals API keys and evals settings, intake form routing and acting in any review lane, downloading files, the demo data menu and the "All tasks" view.',
+      text: 'These areas still need the built-in Admin role, whatever you allow: Settings > Team, Settings > Features, Settings > MCP, intake form routing and acting in any review lane, downloading files, the demo data menu and the "All tasks" view. LLM Evals settings follow the "Update organization settings" permission, and the LLM Evals API keys follow "Add, edit and delete LLM API keys".',
     },
     {
       type: 'paragraph',
@@ -325,7 +328,7 @@ export const roleConfigurationContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When inviting a new team member, select the appropriate role in the invitation modal. The list includes your custom roles. The user will have this role when they create their account.',
+      text: 'When inviting a new team member, select the appropriate role in the invitation modal. The list includes your custom roles. The user gets this role when they accept the invitation. New users create their account at that point; people who already have a VerifyWise account join your organization with it.',
     },
     {
       type: 'heading',
@@ -344,7 +347,7 @@ export const roleConfigurationContent: ArticleContent = {
         { text: 'Find the user in the team table' },
         { text: 'Click on the role dropdown in their row' },
         { text: 'Select the new role' },
-        { text: 'The change takes effect right away' },
+        { text: 'The change saves right away. The user is signed out on their next action and gets the new role when they sign in again. You can\'t change the role of the organization\'s last Admin' },
       ],
     },
     {
@@ -368,10 +371,12 @@ export const roleConfigurationContent: ArticleContent = {
       ],
       rows: [
         { feature: 'Use cases', admin: 'Full access', reviewer: 'View + approve', editor: 'Full access', auditor: 'View only' },
-        { feature: 'Use case team members', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
+        { feature: 'Use case team members', admin: 'Full access', reviewer: 'None', editor: 'In the use case form only', auditor: 'None' },
         { feature: 'Risks', admin: 'Full access', reviewer: 'View + approve', editor: 'Full access', auditor: 'View only' },
         { feature: 'Models and model risks', admin: 'Full access', reviewer: 'View + approve', editor: 'Full access', auditor: 'View only' },
+        { feature: 'Model risk management', admin: 'Full access', reviewer: 'View + sign off validations', editor: 'Full access', auditor: 'View only' },
         { feature: 'Vendors and vendor risks', admin: 'Full access', reviewer: 'View + approve', editor: 'Full access', auditor: 'View only' },
+        { feature: 'Incidents', admin: 'Full access', reviewer: 'View + approve', editor: 'Report + edit', auditor: 'View only' },
         { feature: 'Policies', admin: 'Full access', reviewer: 'View + review', editor: 'Full access', auditor: 'View only' },
         { feature: 'Tasks', admin: 'Full access', reviewer: 'View assigned', editor: 'Create + manage own', auditor: 'View assigned' },
         { feature: 'Training', admin: 'Full access', reviewer: 'View only', editor: 'Create + edit', auditor: 'View only' },
@@ -382,6 +387,8 @@ export const roleConfigurationContent: ArticleContent = {
         { feature: 'Team management', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
         { feature: 'Custom roles', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
         { feature: 'Organization settings', admin: 'Full access', reviewer: 'View only', editor: 'View only', auditor: 'View only' },
+        { feature: 'AI trust center', admin: 'Full access', reviewer: 'View only', editor: 'View only', auditor: 'View only' },
+        { feature: 'Automations', admin: 'Full access', reviewer: 'View only', editor: 'Full access', auditor: 'View only' },
         { feature: 'Audit ledger and data retention', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
         { feature: 'Integrations', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
         { feature: 'API keys', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },

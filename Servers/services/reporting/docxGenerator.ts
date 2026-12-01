@@ -47,6 +47,7 @@ import {
 } from "./docxE23";
 import { buildE23FormalView, evidenceLine } from "./e23/formalView";
 import { E23_NOTICE_LABELS } from "./e23/e23Text";
+import { adoptionLevelLabel, adoptionSummaryLabel } from "./adoptionLevel";
 
 /**
  * Copy for the "sections with no data" block. Duplicated in report-pdf.ejs
@@ -843,6 +844,8 @@ function createComplianceSection(
 
   // Clauses and Annexes (ISO) - matches PDF structure with sub-headers
   if (sections.clausesAndAnnexes) {
+    // An em space sets the subclause and control titles in under their clause or annex.
+    const ISO_SUB_ROW_INDENT = "\u2003";
     elements.push(createSubsectionHeader("Clauses and annexes"));
 
     if (reportData.aiSummaries?.sectionSummaries?.["clausesAndAnnexes"]) {
@@ -872,11 +875,20 @@ function createComplianceSection(
       const headers = showClauseUseCase
         ? ["Use case", "Clause ID", "Title", "Status"]
         : ["Clause ID", "Title", "Status"];
-      const rows = sections.clausesAndAnnexes.clauses.map((clause) => [
-        ...(showClauseUseCase ? [clause.useCase || "-"] : []),
-        clause.clauseId,
-        clause.title,
-        clause.status || "-",
+      // Each clause (status summarised from its subclauses), then its subclauses.
+      const rows = sections.clausesAndAnnexes.clauses.flatMap((clause) => [
+        [
+          ...(showClauseUseCase ? [clause.useCase || "-"] : []),
+          clause.clauseId,
+          clause.title,
+          clause.status || "-",
+        ],
+        ...(clause.subClauses ?? []).map((sub) => [
+          ...(showClauseUseCase ? [""] : []),
+          sub.subClauseId,
+          `${ISO_SUB_ROW_INDENT}${sub.title}`,
+          sub.status || "-",
+        ]),
       ]);
       elements.push(createTable(headers, rows));
       elements.push(createTableSpacing());
@@ -901,11 +913,20 @@ function createComplianceSection(
       const headers = showAnnexUseCase
         ? ["Use case", "Annex ID", "Title", "Status"]
         : ["Annex ID", "Title", "Status"];
-      const rows = sections.clausesAndAnnexes.annexes.map((annex) => [
-        ...(showAnnexUseCase ? [annex.useCase || "-"] : []),
-        annex.annexId,
-        annex.title,
-        annex.status || "-",
+      // Each annex (status summarised from its controls), then its controls.
+      const rows = sections.clausesAndAnnexes.annexes.flatMap((annex) => [
+        [
+          ...(showAnnexUseCase ? [annex.useCase || "-"] : []),
+          annex.annexId,
+          annex.title,
+          annex.status || "-",
+        ],
+        ...(annex.controls ?? []).map((control) => [
+          ...(showAnnexUseCase ? [""] : []),
+          control.controlId,
+          `${ISO_SUB_ROW_INDENT}${control.title}`,
+          control.isApplicable === false ? "Not applicable" : control.status || "-",
+        ]),
       ]);
       elements.push(createTable(headers, rows));
       elements.push(createTableSpacing());
@@ -1021,12 +1042,28 @@ function createComplianceSection(
                 size: 22,
                 color: COLORS.textSecondary,
               }),
+              ...(group.adoptionSummary
+                ? [
+                    new TextRun({
+                      text: ` · ${adoptionSummaryLabel(group.adoptionSummary)}`,
+                      size: 22,
+                      color: COLORS.textSecondary,
+                    }),
+                  ]
+                : []),
             ],
           }),
         );
 
         if (group.requirements.length > 0) {
-          const headers = ["Requirement", "Status", "Owner", "Due date", "Evidence"];
+          const headers = [
+            "Requirement",
+            ...(fw.adoptionLevels ? ["Adoption level"] : []),
+            "Status",
+            "Owner",
+            "Due date",
+            "Evidence",
+          ];
           const rows: TableCellInput[][] = [];
           group.requirements.forEach((req) => {
             [req, ...(req.children ?? [])].forEach((r) => {
@@ -1035,6 +1072,9 @@ function createComplianceSection(
                   main: `${r.level === 3 ? "    " : ""}${r.title}`,
                   secondary: evidenceLine(r),
                 },
+                ...(fw.adoptionLevels
+                  ? [r.level === 2 ? adoptionLevelLabel(r.adoptionLevel) : "—"]
+                  : []),
                 r.status,
                 r.owner || "—",
                 r.dueDate || "—",

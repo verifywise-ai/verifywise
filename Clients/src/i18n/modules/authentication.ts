@@ -2,6 +2,17 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "This sign-in could not be verified. Please start it again.":
+    "Diese Anmeldung konnte nicht überprüft werden. Bitte starten Sie sie erneut.",
+  "Sign-in was cancelled.": "Die Anmeldung wurde abgebrochen.",
+  "Microsoft sign-in is temporarily unavailable. Please try again later.":
+    "Die Microsoft-Anmeldung ist vorübergehend nicht verfügbar. Bitte versuchen Sie es später erneut.",
+  "Microsoft sign-in is not set up correctly for this organization. Contact your administrator.":
+    "Die Microsoft-Anmeldung ist für diese Organisation nicht richtig eingerichtet. Wenden Sie sich an Ihren Administrator.",
+  "Microsoft sign-in failed. Please try again.":
+    "Die Microsoft-Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+  "Microsoft sign-in could not start in this browser. Please try again.":
+    "Die Microsoft-Anmeldung konnte in diesem Browser nicht gestartet werden. Bitte versuchen Sie es erneut.",
   "Close banner": "Banner schließen",
   "Confirm password": "Passwort bestätigen",
   "Confirm your password": "Passwort bestätigen",
@@ -63,9 +74,46 @@ export const de: Record<string, string> = {
   "Account changed": "Konto gewechselt",
   "You signed in as another user in another tab. Reloading.":
     "Sie haben sich in einem anderen Tab als anderer Benutzer angemeldet. Die Seite wird neu geladen.",
+  // MCP sign-in consent page (/mcp/authorize)
+  "Could not send your answer.": "Ihre Antwort konnte nicht gesendet werden.",
+  "This page needs a sign-in request. Start again from your MCP client.":
+    "Diese Seite benötigt eine Anmeldeanfrage. Starten Sie erneut in Ihrem MCP-Client.",
+  "Use the {count} VerifyWise tool your account has":
+    "{count} VerifyWise-Tool Ihres Kontos verwenden",
+  "Use the {count} VerifyWise tools your account has":
+    "Die {count} VerifyWise-Tools Ihres Kontos verwenden",
+  "Use the VerifyWise tools your account has": "Die VerifyWise-Tools Ihres Kontos verwenden",
+  "Act as you in {organization}": "In {organization} in Ihrem Namen handeln",
+  "Stay connected until you disconnect it in Settings → MCP":
+    "Verbunden bleiben, bis Sie die Verbindung unter Einstellungen → MCP trennen",
+  "Allow only if you started this in your MCP client. Your browser then goes back to {host}.":
+    "Erlauben Sie dies nur, wenn Sie den Vorgang in Ihrem MCP-Client gestartet haben. Ihr Browser kehrt danach zu {host} zurück.",
+  "Loading the sign-in request…": "Anmeldeanfrage wird geladen…",
+  "Allow {client} to use VerifyWise": "{client} die Nutzung von VerifyWise erlauben",
+  "Allow an MCP client to use VerifyWise": "Einem MCP-Client die Nutzung von VerifyWise erlauben",
+  "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.":
+    "Dieser Client läuft auf einer Website, {host}, nicht auf Ihrem Computer. Jeder kann einen Client unter beliebigem Namen registrieren. Erlauben Sie ihn daher nur, wenn Sie {host} vertrauen und diese Verbindung dort gestartet haben.",
+  "Super admin, no organization": "Super-Admin, keine Organisation",
+  "{client} will be able to": "{client} kann dann",
+  "The client will be able to": "Der Client kann dann",
+  "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
+    "Nur Admins und Super-Admins können einen MCP-Client verbinden. Melden Sie sich mit einem solchen Konto an oder brechen Sie ab.",
+  "Allowing...": "Wird erlaubt...",
+  "Allow": "Erlauben",
 };
 
 export const fr: Record<string, string> = {
+  "This sign-in could not be verified. Please start it again.":
+    "Cette connexion n'a pas pu être vérifiée. Veuillez la recommencer.",
+  "Sign-in was cancelled.": "La connexion a été annulée.",
+  "Microsoft sign-in is temporarily unavailable. Please try again later.":
+    "La connexion Microsoft est temporairement indisponible. Veuillez réessayer plus tard.",
+  "Microsoft sign-in is not set up correctly for this organization. Contact your administrator.":
+    "La connexion Microsoft n'est pas correctement configurée pour cette organisation. Contactez votre administrateur.",
+  "Microsoft sign-in failed. Please try again.":
+    "La connexion Microsoft a échoué. Veuillez réessayer.",
+  "Microsoft sign-in could not start in this browser. Please try again.":
+    "La connexion Microsoft n'a pas pu démarrer dans ce navigateur. Veuillez réessayer.",
   "Close banner": "Fermer la bannière",
   "Confirm password": "Confirmer le mot de passe",
   "Confirm your password": "Confirmez votre mot de passe",
@@ -127,9 +175,46 @@ export const fr: Record<string, string> = {
   "Account changed": "Compte modifié",
   "You signed in as another user in another tab. Reloading.":
     "Vous vous êtes connecté avec un autre utilisateur dans un autre onglet. Rechargement.",
+  // MCP sign-in consent page (/mcp/authorize)
+  "Could not send your answer.": "Impossible d'envoyer votre réponse.",
+  "This page needs a sign-in request. Start again from your MCP client.":
+    "Cette page nécessite une demande de connexion. Recommencez depuis votre client MCP.",
+  "Use the {count} VerifyWise tool your account has":
+    "Utiliser {count} outil VerifyWise de votre compte",
+  "Use the {count} VerifyWise tools your account has":
+    "Utiliser les {count} outils VerifyWise de votre compte",
+  "Use the VerifyWise tools your account has": "Utiliser les outils VerifyWise de votre compte",
+  "Act as you in {organization}": "Agir en votre nom dans {organization}",
+  "Stay connected until you disconnect it in Settings → MCP":
+    "Rester connecté jusqu'à ce que vous le déconnectiez dans Paramètres → MCP",
+  "Allow only if you started this in your MCP client. Your browser then goes back to {host}.":
+    "N'autorisez que si vous avez lancé cette demande dans votre client MCP. Votre navigateur retournera ensuite vers {host}.",
+  "Loading the sign-in request…": "Chargement de la demande de connexion…",
+  "Allow {client} to use VerifyWise": "Autoriser {client} à utiliser VerifyWise",
+  "Allow an MCP client to use VerifyWise": "Autoriser un client MCP à utiliser VerifyWise",
+  "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.":
+    "Ce client s'exécute sur un site web, {host}, et non sur votre ordinateur. N'importe qui peut enregistrer un client sous n'importe quel nom : autorisez-le uniquement si vous faites confiance à {host} et si vous y avez lancé cette connexion.",
+  "Super admin, no organization": "Super administrateur, aucune organisation",
+  "{client} will be able to": "{client} pourra",
+  "The client will be able to": "Le client pourra",
+  "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
+    "Seuls les administrateurs et les super administrateurs peuvent connecter un client MCP. Connectez-vous avec un tel compte ou annulez.",
+  "Allowing...": "Autorisation...",
+  "Allow": "Autoriser",
 };
 
 export const es: Record<string, string> = {
+  "This sign-in could not be verified. Please start it again.":
+    "No se pudo verificar este inicio de sesión. Vuelva a iniciarlo.",
+  "Sign-in was cancelled.": "Se canceló el inicio de sesión.",
+  "Microsoft sign-in is temporarily unavailable. Please try again later.":
+    "El inicio de sesión con Microsoft no está disponible temporalmente. Inténtelo de nuevo más tarde.",
+  "Microsoft sign-in is not set up correctly for this organization. Contact your administrator.":
+    "El inicio de sesión con Microsoft no está configurado correctamente para esta organización. Póngase en contacto con su administrador.",
+  "Microsoft sign-in failed. Please try again.":
+    "Error al iniciar sesión con Microsoft. Inténtelo de nuevo.",
+  "Microsoft sign-in could not start in this browser. Please try again.":
+    "No se pudo iniciar sesión con Microsoft en este navegador. Inténtelo de nuevo.",
   "Close banner": "Cerrar banner",
   "Confirm password": "Confirmar contraseña",
   "Confirm your password": "Confirme su contraseña",
@@ -191,4 +276,30 @@ export const es: Record<string, string> = {
   "Account changed": "Cuenta cambiada",
   "You signed in as another user in another tab. Reloading.":
     "Iniciaste sesión con otro usuario en otra pestaña. Recargando.",
+  // MCP sign-in consent page (/mcp/authorize)
+  "Could not send your answer.": "No se pudo enviar tu respuesta.",
+  "This page needs a sign-in request. Start again from your MCP client.":
+    "Esta página necesita una solicitud de inicio de sesión. Vuelve a empezar desde tu cliente MCP.",
+  "Use the {count} VerifyWise tool your account has":
+    "Usar {count} herramienta de VerifyWise de tu cuenta",
+  "Use the {count} VerifyWise tools your account has":
+    "Usar las {count} herramientas de VerifyWise de tu cuenta",
+  "Use the VerifyWise tools your account has": "Usar las herramientas de VerifyWise de tu cuenta",
+  "Act as you in {organization}": "Actuar en tu nombre en {organization}",
+  "Stay connected until you disconnect it in Settings → MCP":
+    "Seguir conectado hasta que lo desconectes en Configuración → MCP",
+  "Allow only if you started this in your MCP client. Your browser then goes back to {host}.":
+    "Permítelo solo si iniciaste esto en tu cliente MCP. Después, tu navegador volverá a {host}.",
+  "Loading the sign-in request…": "Cargando la solicitud de inicio de sesión…",
+  "Allow {client} to use VerifyWise": "Permitir que {client} use VerifyWise",
+  "Allow an MCP client to use VerifyWise": "Permitir que un cliente MCP use VerifyWise",
+  "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.":
+    "Este cliente se ejecuta en un sitio web, {host}, no en tu ordenador. Cualquiera puede registrar un cliente con cualquier nombre, así que permítelo solo si confías en {host} y empezaste esta conexión allí.",
+  "Super admin, no organization": "Superadministrador, sin organización",
+  "{client} will be able to": "{client} podrá",
+  "The client will be able to": "El cliente podrá",
+  "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
+    "Solo los administradores y superadministradores pueden conectar un cliente MCP. Inicia sesión con una cuenta así o cancela.",
+  "Allowing...": "Permitiendo...",
+  "Allow": "Permitir",
 };

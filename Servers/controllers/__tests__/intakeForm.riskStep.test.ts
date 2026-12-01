@@ -34,6 +34,7 @@ let mockUseCaseDefaults: { default_geography: number | null; default_framework_i
   default_framework_ids: [],
 };
 const mockAddFramework = jest.fn<any>();
+const mockBuildFramework = jest.fn<any>();
 jest.mock("../../utils/useCaseOrgSettings.utils", () => ({
   getUseCaseOrgSettings: async (organizationId: number) => ({
     organization_id: organizationId,
@@ -42,8 +43,8 @@ jest.mock("../../utils/useCaseOrgSettings.utils", () => ({
 }));
 jest.mock("../../utils/framework.utils", () => ({
   addFrameworkToProjectQuery: (...args: unknown[]) => mockAddFramework(...args),
+  buildProjectFrameworkQuery: (...args: unknown[]) => mockBuildFramework(...args),
 }));
-jest.mock("../../utils/eu.utils", () => ({ createEUFrameworkQuery: jest.fn() }));
 jest.mock("../../utils/modelInventory.utils", () => ({ createNewModelInventoryQuery: jest.fn() }));
 jest.mock("../../utils/useCaseChangeHistory.utils", () => ({
   recordMultipleFieldChanges: jest.fn<any>().mockResolvedValue(undefined),
@@ -99,9 +100,9 @@ const intake = require("../../utils/intakeForm.utils");
 const runs = require("../../utils/euAiActClassification.utils");
 const tierResponses = require("../../utils/intakeTierSuggestion.utils");
 const projects = require("../../utils/project.utils");
-const euFramework = require("../../utils/eu.utils");
 const history = require("../../utils/useCaseChangeHistory.utils");
 const fileLogger = require("../../utils/logger/fileLogger").default;
+const trustCentre = require("../../utils/aiTrustCentre.utils");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 /** Same format as the controller's private createSignedToken. */
@@ -433,12 +434,7 @@ describe("approval with the EU AI Act step", () => {
     const r = await approve({ confirmedEntityData: { project_title: "P" } });
     expect(r.status).toHaveBeenCalledWith(200);
     expect(projects.createNewProjectQuery.mock.calls[0][2]).toEqual([1]);
-    expect(euFramework.createEUFrameworkQuery).toHaveBeenCalledWith(
-      50,
-      false,
-      5,
-      expect.anything(),
-    );
+    expect(mockBuildFramework).toHaveBeenCalledWith(1, 50, false, 5, expect.anything(), 7);
   });
 
   it("attaches no framework when there is no run, even if the use case gets a level", async () => {
@@ -451,7 +447,7 @@ describe("approval with the EU AI Act step", () => {
       "Limited risk",
     );
     expect(projects.createNewProjectQuery.mock.calls[0][2]).toEqual([]);
-    expect(euFramework.createEUFrameworkQuery).not.toHaveBeenCalled();
+    expect(mockBuildFramework).not.toHaveBeenCalled();
     expect(runs.insertClassificationRunQuery).not.toHaveBeenCalled();
   });
 
@@ -460,7 +456,7 @@ describe("approval with the EU AI Act step", () => {
     const r = await approve({ confirmedEntityData: { project_title: "P" } });
     expect(r.status).toHaveBeenCalledWith(200);
     expect(projects.createNewProjectQuery.mock.calls[0][2]).toEqual([]);
-    expect(euFramework.createEUFrameworkQuery).not.toHaveBeenCalled();
+    expect(mockBuildFramework).not.toHaveBeenCalled();
     expect(mockAddFramework).not.toHaveBeenCalled();
   });
 
@@ -573,7 +569,7 @@ describe("approval with the EU AI Act step", () => {
       high_risk_roles: ["Provider"],
     });
     expect(projects.createNewProjectQuery.mock.calls[0][2]).toEqual([]);
-    expect(euFramework.createEUFrameworkQuery).not.toHaveBeenCalled();
+    expect(mockBuildFramework).not.toHaveBeenCalled();
     expect(runs.insertClassificationRunQuery).not.toHaveBeenCalled();
     expect(history.recordMultipleFieldChanges).not.toHaveBeenCalled();
   });
@@ -688,7 +684,7 @@ describe("approval with the EU AI Act step", () => {
     expect(r.status).toHaveBeenCalledWith(200);
     // No scorable run: the reviewer's level stays but no framework is attached.
     expect(projects.createNewProjectQuery.mock.calls[0][2]).toEqual([]);
-    expect(euFramework.createEUFrameworkQuery).not.toHaveBeenCalled();
+    expect(mockBuildFramework).not.toHaveBeenCalled();
     expect(projects.createNewProjectQuery.mock.calls[0][0]).toMatchObject({
       ai_risk_classification: "High risk",
       high_risk_roles: ["Provider"],
@@ -779,6 +775,56 @@ describe("public form with a resubmission token", () => {
     expect(data.previousRiskAnswers).toBeUndefined();
     expect(data.euAiActRiskStep).toBeNull();
   });
+});
+
+describe("public form logo", () => {
+  const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+  const load = async (route: "byId" | "bySlug") => {
+    intake.getTenantByPublicId.mockResolvedValue({ orgId: 5 });
+    intake.getTenantHashBySlug.mockResolvedValue({ id: 5 });
+    intake.getFormByPublicIdQuery.mockResolvedValue(FORM);
+    intake.getActivePublicFormQuery.mockResolvedValue(FORM);
+    const r = res();
+    if (route === "byId") {
+      await ctrl.getPublicFormByPublicId(req({ params: { publicId: "abc" }, query: {} }) as any, r);
+    } else {
+      await ctrl.getPublicForm(
+        req({ params: { tenantSlug: "t", formSlug: "f" }, query: {} }) as any,
+        r,
+      );
+    }
+    expect(r.status).toHaveBeenCalledWith(200);
+    return r.json.mock.calls[0][0].data.organizationLogo;
+  };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each(["byId", "bySlug"] as const)("%s: inlines the uploaded image", async (route) => {
+    trustCentre.getCompanyLogoQuery.mockResolvedValue({ content: PNG, type: "image/png" });
+    expect(await load(route)).toBe(`data:image/png;base64,${PNG.toString("base64")}`);
+  });
+
+  it.each(["byId", "bySlug"] as const)(
+    "%s: takes the type from the bytes, not the stored type",
+    async (route) => {
+      const svg = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>");
+      trustCentre.getCompanyLogoQuery.mockResolvedValue({ content: svg, type: "text/html" });
+      expect(await load(route)).toBe(`data:image/svg+xml;base64,${svg.toString("base64")}`);
+    },
+  );
+
+  it.each(["byId", "bySlug"] as const)(
+    "%s: gives no logo for a file that is not an image, or none uploaded",
+    async (route) => {
+      trustCentre.getCompanyLogoQuery.mockResolvedValue({
+        content: Buffer.from("<html></html>"),
+        type: "image/png",
+      });
+      expect(await load(route)).toBeNull();
+      trustCentre.getCompanyLogoQuery.mockResolvedValue(null);
+      expect(await load(route)).toBeNull();
+    },
+  );
 });
 
 describe("updating a form's EU AI Act step", () => {

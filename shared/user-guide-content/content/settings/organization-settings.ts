@@ -10,7 +10,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Organization settings let you configure your organization\'s identity and branding in VerifyWise. These settings control how your organization appears across the platform and in generated reports.',
+      text: 'Organization settings hold your organization\'s name and logo, the default retention policy for new files, the region and frameworks new use cases start with, and how often use case owners are asked to confirm a use case is still live.',
     },
     {
       type: 'heading',
@@ -25,14 +25,14 @@ export const organizationSettingsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'In the sidebar, open **Workspace > Settings**' },
-        { text: 'Select the Organization section' },
+        { text: 'In the sidebar, under **Workspace**, open **Settings** and select **Settings**' },
+        { text: 'Select the **Organization** section' },
       ],
     },
     {
       type: 'callout',
       variant: 'info',
-      text: 'Only users with the Admin role can modify organization settings. Editors, Reviewers and Auditors can see the settings but can\'t make changes.',
+      text: 'Only Admins, or custom roles with the organization permission, can change the organization name, the logo and the defaults on this page. Other users can see them but can\'t make changes.',
     },
     {
       type: 'heading',
@@ -71,7 +71,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Upload your organization\'s logo to brand your VerifyWise instance. The logo appears in various places across the platform.',
+      text: 'Upload your organization\'s logo. It is the logo shown on your public AI trust center page.',
     },
     {
       type: 'heading',
@@ -86,7 +86,7 @@ export const organizationSettingsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Click the Update button below the logo placeholder' },
+        { text: 'Click **Change** below the logo placeholder' },
         { text: 'Select an image file from your computer' },
         { text: 'The logo uploads and displays automatically' },
       ],
@@ -94,7 +94,7 @@ export const organizationSettingsContent: ArticleContent = {
     {
       type: 'image',
       src: '/images/user-guide/organization-settings.png',
-      alt: 'Organization settings section showing organization name field and logo upload with Delete and Update options',
+      alt: 'Organization settings section showing the organization name field and the logo with Delete and Change options',
       caption: 'Configure your organization name and logo from the Organization settings section.',
     },
     {
@@ -135,6 +135,36 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'file-retention',
+      level: 2,
+      text: 'File retention',
+    },
+    {
+      type: 'paragraph',
+      text: 'The **File retention** part of the section sets the **Default retention policy** for new uploads. It applies to every new file that doesn\'t set its own retention or expiry, and uploaders can still change it per file. Select **Save retention settings** to apply it.',
+    },
+    {
+      type: 'heading',
+      id: 'use-case-defaults',
+      level: 2,
+      text: 'Defaults for new use cases',
+    },
+    {
+      type: 'paragraph',
+      text: 'Under **Defaults for new use cases**, choose the **Region** and the **Frameworks** that new use cases start with. People can still change them on each use case. Select **Save use case defaults** to apply them.',
+    },
+    {
+      type: 'heading',
+      id: 'still-live-check',
+      level: 2,
+      text: 'Still-live check',
+    },
+    {
+      type: 'paragraph',
+      text: 'The **Still-live check** sets how often owners confirm that their live use cases and AI apps are still in use. In **Ask owners to confirm**, pick every 30, 90 or 180 days, then select **Save check interval**. Entries nobody confirms in time are marked stale and their owners get an email.',
+    },
+    {
+      type: 'heading',
       id: 'first-time-setup',
       level: 2,
       text: 'First-time setup',
@@ -156,19 +186,18 @@ export const organizationSettingsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Choose when the token expires, then select **Download config file**.' },
-        { text: 'In the folder holding the file, run the command shown in the MCP section to add it to Claude Code. Then delete the file.' },
-        { text: 'Restart Claude Code and run `/mcp`. You should see `verifywise` with the tools listed in the MCP section.' },
+        { text: 'Copy the command shown in the MCP section and run it in a terminal. It adds VerifyWise to Claude Code.' },
+        { text: 'In Claude Code, run `/mcp`, choose `verifywise` and authenticate. Your browser opens VerifyWise: check the organization and select **Allow**.' },
+        { text: 'Run `/mcp` again. You should see `verifywise` connected, with the tools listed in the MCP section.' },
       ],
     },
     {
-      type: 'callout',
-      variant: 'warning',
-      text: 'The file contains an API token. A person who has the file can use those tools as you. Downloading a new file revokes the token you got from this section last time, so anything set up with the old file stops working.',
+      type: 'paragraph',
+      text: 'The connection acts as you, in the organization you were logged in to when you allowed it. It stays signed in until you select **Disconnect** under **Connected clients** in the MCP section. Losing your Admin role, or leaving the organization, also ends its access.',
     },
     {
       type: 'paragraph',
-      text: 'For other MCP clients, create a token on the **API keys** section and use the connect command on the **MCP** section. If you are also a super admin, set up the connection from **Super Admin**, **Settings**, **MCP** instead.',
+      text: 'For an MCP client without browser sign-in, use **Connect with a token instead** in the MCP section. It creates an API token and shows a command that contains it. Anyone who has the command can use those tools as you, and creating a new command revokes the token you got from this section last time. If you are also a super admin, set up the connection from **Super Admin**, **Settings**, **MCP** instead.',
     },
     {
       type: 'heading',
@@ -221,7 +250,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The logo is used for branding within the platform. Whether it appears in reports depends on the specific report type.',
+      text: 'No. The logo you upload here is shown on your AI trust center page. Generated reports use the organization name.',
     },
     {
       type: 'heading',
@@ -256,7 +285,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Users with the Admin role can modify organization settings. Editors, Reviewers and Auditors can view them but can\'t make changes. If you need to update settings but don\'t have permission, contact your organization\'s administrator.',
+      text: 'Admins, and custom roles with the organization permission, can change the organization name, the logo and the defaults on this page. Other users can view them but can\'t make changes. If you need to update settings but don\'t have permission, contact your organization\'s administrator.',
     },
     {
       type: 'article-links',

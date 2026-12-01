@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useCan } from "../../../../application/hooks/useCan";
 import {
   Box,
   Stack,
@@ -59,6 +60,7 @@ const ValidationTab = ({ users, onError, onSuccess }: ValidationTabProps) => {
   const { data: validations = [], isLoading } = useValidations();
   const { data: fleet = [] } = useFleetTiering();
   const createValidation = useCreateValidation();
+  const canEdit = useCan("model.edit");
 
   const [selected, setSelected] = useState<IMrmValidation | null>(null);
   const [startOpen, setStartOpen] = useState(false);
@@ -175,12 +177,14 @@ const ValidationTab = ({ users, onError, onSuccess }: ValidationTabProps) => {
 
       <Box sx={mrmToolbarStyle}>
         <Box />
-        <CustomizableButton
-          variant="contained"
-          text="Start validation"
-          onClick={() => setStartOpen(true)}
-          testId="mrm-start-validation-btn"
-        />
+        {canEdit && (
+          <CustomizableButton
+            variant="contained"
+            text="Start validation"
+            onClick={() => setStartOpen(true)}
+            testId="mrm-start-validation-btn"
+          />
+        )}
       </Box>
 
       {isLoading ? (

@@ -1,6 +1,6 @@
 # VerifyWise - Development Guide
 
-> **Last Updated:** 2026-11-18
+> **Last Updated:** 2026-11-29
 
 This document contains cross-cutting rules for the VerifyWise codebase. Directory-scoped guides load automatically when working in each area:
 
@@ -8,7 +8,7 @@ This document contains cross-cutting rules for the VerifyWise codebase. Director
 - **Frontend:** `Clients/CLAUDE.md` — clean architecture, component patterns
 - **EvalServer:** `EvalServer/CLAUDE.md` — Alembic migrations, FastAPI patterns
 - **AI Gateway:** `AIGateway/CLAUDE.md` — LLM proxy, guardrails, spend tracking
-- **MCP Server:** `Servers/mcp/` — the deployment's own MCP server, served over Streamable HTTP at `POST /api/mcp`. Open to super admins and organization Admins (gate in `routes/mcp.route.ts`). `toolsFor` in `mcp/server.ts` is the single source of truth for which tools a caller gets: super admins get the deployment tools (`organizationTools`, `userTools`: organizations and their users) and no governance tools, since the SuperAdmin role holds no use case or risk permission over REST and `docs/technical/security/tenant-isolation.md` §3 allows no super-admin write into another organization; Admins get the organization tools (`organizationAdminTools`), each pinned to their token's organization by `scopeToOrganization` (`mcp/scope.ts`); a user who is both gets both, and where a name is in both the super-admin tool is kept. Tools call the same services and queries the REST controllers do, so an MCP write is indistinguishable from a console one. The connect tab (`Clients/.../SettingsPage/McpConnect`, in Super Admin → Settings and, for Admins, in Settings) lists the signed-in user's tools by sending `tools/list` to `/api/mcp` (`useMcpTools`), so no tool list is kept in the frontend. Connect a client with `claude mcp add --transport http verifywise https://<deployment>/api/mcp --header "Authorization: Bearer <api token>"`.
+- **MCP Server:** `Servers/mcp/` — the deployment's own MCP server, served over Streamable HTTP at `POST /api/mcp`. Open to super admins and organization Admins (gate in `routes/mcp.route.ts`). `toolsFor` in `mcp/server.ts` is the single source of truth for which tools a caller gets: super admins get the deployment tools (`organizationTools`, `userTools`: organizations and their users) and no governance tools, since the SuperAdmin role holds no use case or risk permission over REST and `docs/technical/security/tenant-isolation.md` §3 allows no super-admin write into another organization; Admins get the organization tools (`organizationAdminTools`), each pinned to their token's organization by `scopeToOrganization` (`mcp/scope.ts`); a user who is both gets both, and where a name is in both the super-admin tool is kept. Tools call the same services and queries the REST controllers do, so an MCP write behaves like a console one; the super admin tools pass an `mcp` actor to those services, which records the write in the super admin activity log (`services/superAdminActivity.service.ts`, Super Admin → Activity) with its channel. The connect tab (`Clients/.../SettingsPage/McpConnect`, in Super Admin → Settings and, for Admins, in Settings) lists the signed-in user's tools by sending `tools/list` to `/api/mcp` (`useMcpTools`), so no tool list is kept in the frontend. A client connects with `claude mcp add --transport http verifywise https://<deployment>/api/mcp` and signs in through the browser (OAuth, `mcp/oauth.ts`; flow in `docs/technical/architecture/authentication.md`, MCP Sign-in), or with `--header "Authorization: Bearer <api token>"` for a client without browser sign-in.
 
 ### Custom Agents
 
@@ -34,15 +34,15 @@ Everything is in this repository. There is no separate plugin repository. The fo
 
 | What | Where | Reference |
 |------|-------|-----------|
-| Core frameworks (EU AI Act, ISO 42001, ISO 27001, NIST AI RMF; ids 1–4) | Hand-built tables, routes and pages | `docs/technical/domains/compliance-frameworks.md` |
-| 24 bundled frameworks (SOC 2, GDPR, HIPAA, EN 18286, ...; ids 5–28) | `Servers/structures/<Name>/*.structure.ts`, registry `Servers/structures/index.ts` | `docs/technical/guides/adding-new-framework.md` |
+| Core frameworks (EU AI Act, ISO 42001, ISO 27001, NIST AI RMF; ids 1–4), and EU AI Act (organization) (id 29): EU AI Act controls and questions held on the organizational project | Hand-built tables, routes and pages (EU AI Act (organization) uses the EU AI Act ones) | `docs/technical/domains/compliance-frameworks.md` |
+| 25 bundled frameworks (SOC 2, GDPR, HIPAA, EN 18286, ...; ids 5–28 and 30) | `Servers/structures/<Name>/*.structure.ts`, registry `Servers/structures/index.ts` | `docs/technical/guides/adding-new-framework.md` |
 | 9 extensions (Slack, MLflow, Azure AI Foundry, Model lifecycle, Risk import, Jira Assets, Jira incidents, Dataset bulk upload, Framework import) | `Servers/extensions/<key>/` + `Clients/src/presentation/pages/Extensions/` (Framework import: `Framework/Components/FrameworkImportModal.tsx`) | `docs/technical/infrastructure/extensions.md` |
 
 ---
 
 ## Project Overview
 
-VerifyWise is an AI governance platform supporting EU AI Act, ISO 42001, ISO 27001, NIST AI RMF, and 24 more built-in frameworks (SOC 2, GDPR, HIPAA, etc.), plus built-in extensions (integrations an Admin enables per organization).
+VerifyWise is an AI governance platform supporting EU AI Act, ISO 42001, ISO 27001, NIST AI RMF, and 25 more built-in frameworks (SOC 2, GDPR, HIPAA, etc.), plus built-in extensions (integrations an Admin enables per organization).
 
 ### Tech Stack
 

@@ -3125,6 +3125,7 @@ export const euAiActEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/eu-ai-act/controls/byControlCategoryId/{id}',
     summary: "Get Controls By Control Category Id",
+    description: "On EU AI Act (organization) (framework 29), a row whose work was copied from a use case on upgrade carries copied_from_project_id (that use case) and copied_from_use_case (\"<title> (<UC id>)\"). The label is null unless the caller can see that use case: Admins see every one, other roles one they own, are a member of or reach through a group. Saving the row clears both.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -3152,6 +3153,7 @@ export const euAiActEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/eu-ai-act/assessments/byProjectId/{id}',
     summary: "Get Assessments By Project Id",
+    description: "On EU AI Act (organization) (framework 29), a row whose work was copied from a use case on upgrade carries copied_from_project_id (that use case) and copied_from_use_case (\"<title> (<UC id>)\"). The label is null unless the caller can see that use case: Admins see every one, other roles one they own, are a member of or reach through a group. Saving the row clears both.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -3182,6 +3184,7 @@ export const euAiActEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/eu-ai-act/compliances/byProjectId/{id}',
     summary: "Get Compliances By Project Id",
+    description: "On EU AI Act (organization) (framework 29), a row whose work was copied from a use case on upgrade carries copied_from_project_id (that use case) and copied_from_use_case (\"<title> (<UC id>)\"). The label is null unless the caller can see that use case: Admins see every one, other roles one they own, are a member of or reach through a group. Saving the row clears both.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -3266,6 +3269,7 @@ export const euAiActEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/eu-ai-act/topicById',
     summary: "Get Topic By Id",
+    description: "On EU AI Act (organization) (framework 29), a row whose work was copied from a use case on upgrade carries copied_from_project_id (that use case) and copied_from_use_case (\"<title> (<UC id>)\"). The label is null unless the caller can see that use case: Admins see every one, other roles one they own, are a member of or reach through a group. Saving the row clears both.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -3278,6 +3282,7 @@ export const euAiActEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/eu-ai-act/controlById',
     summary: "Get Control By Id",
+    description: "On EU AI Act (organization) (framework 29), a row whose work was copied from a use case on upgrade carries copied_from_project_id (that use case) and copied_from_use_case (\"<title> (<UC id>)\"). The label is null unless the caller can see that use case: Admins see every one, other roles one they own, are a member of or reach through a group. Saving the row clears both.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -5236,9 +5241,11 @@ export const frameworkEndpoints: Endpoint[] = [
     method: 'POST',
     path: '/frameworks/toProject',
     summary: "Add Framework To Project",
+    description: "Adding EU AI Act (1) to a non-demo use case also adds EU AI Act (organization) (29) to the organizational project, creating that project when the organization has none; organization_framework_added says whether this request did. Framework 29 itself can't be added by hand (400).",
     requiresAuth: true,
     responses: [
-      { status: 201, description: "Created successfully" },
+      { status: 200, description: "Framework added" },
+      { status: 400, description: "EU AI Act (organization) is added automatically" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -5251,6 +5258,7 @@ export const frameworkEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Deleted successfully" },
+      { status: 400, description: "EU AI Act (organization) can't be removed while a non-demo use case has EU AI Act" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -5260,10 +5268,10 @@ export const frameworkEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/frameworks/{frameworkId}/tree/{projectId}',
     summary: "Get framework tree",
-    description: "Returns the framework metadata (id, key, framework_type, display_name, entity_types, hierarchy_type) and the full structure tree with the project's implementation rows. Generic endpoint for the bundled frameworks declared in Servers/structures.",
+    description: "Returns the framework metadata (id, key, framework_type, display_name, entity_types, hierarchy_type, adoption_levels) and the full structure tree with the project's implementation rows. Level 2 rows carry adoption_level (0-5 or null; always null unless adoption_levels is true). Generic endpoint for the bundled frameworks declared in Servers/structures.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
       { name: 'projectId', in: 'path', type: 'integer', required: true, description: "Project (use case) id, or the organizational project id" },
     ],
     responses: [
@@ -5281,7 +5289,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Returns status counts for the framework's implementation rows in the given project.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
       { name: 'projectFrameworkId', in: 'path', type: 'integer', required: true, description: "projects_frameworks row id linking the framework to the project" },
     ],
     responses: [
@@ -5299,7 +5307,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Returns one implementation row (status, owner, reviewer, approver, due date, notes, evidence).",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
       { name: 'level', in: 'path', type: 'string', required: true, description: "Implementation level: l2 (two-level frameworks) or l3 (leaf level of three-level frameworks)" },
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Implementation row id" },
     ],
@@ -5315,10 +5323,10 @@ export const frameworkEndpoints: Endpoint[] = [
     method: 'PATCH',
     path: '/frameworks/{frameworkId}/impl/{level}/{id}',
     summary: "Update implementation row",
-    description: "Multipart form. Fields: status, implementation_description, owner, reviewer, approver, due_date, auditor_feedback, risksMitigated (JSON array), risksDelete (JSON array), delete (JSON array of file ids to detach), user_id; attach evidence as file parts.",
+    description: "Multipart form. Fields: status, implementation_description, owner, reviewer, approver, due_date, auditor_feedback, adoption_level, risksMitigated (JSON array), risksDelete (JSON array), delete (JSON array of file ids to detach), user_id; attach evidence as file parts. adoption_level (0-5, empty to clear) is accepted only on level l2 of a framework with adoption levels (Saudi NAII, id 30); anywhere else, or outside 0-5, it is a 400.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
       { name: 'level', in: 'path', type: 'string', required: true, description: "Implementation level: l2 (two-level frameworks) or l3 (leaf level of three-level frameworks)" },
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Implementation row id" },
     ],
@@ -5330,6 +5338,7 @@ export const frameworkEndpoints: Endpoint[] = [
       "approver": "string (optional)",
       "due_date": "string (optional)",
       "auditor_feedback": "string (optional)",
+      "adoption_level": "string (optional)",
       "risksMitigated": "string (optional)",
       "risksDelete": "string (optional)",
       "delete": "string (optional)",
@@ -5337,7 +5346,7 @@ export const frameworkEndpoints: Endpoint[] = [
     },
     responses: [
       { status: 200, description: "Updated implementation row" },
-      { status: 400, description: "Invalid parameters" },
+      { status: 400, description: "Invalid parameters or adoption level" },
       { status: 404, description: "Framework or record not found" },
       { status: 500, description: "Internal server error" },
     ],
@@ -5350,7 +5359,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Returns the risks linked to one implementation row.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
       { name: 'level', in: 'path', type: 'string', required: true, description: "Implementation level: l2 (two-level frameworks) or l3 (leaf level of three-level frameworks)" },
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Implementation row id" },
     ],
@@ -7580,6 +7589,32 @@ export const mcpEndpoints: Endpoint[] = [
   },
 ];
 
+// MCP sign-in endpoints
+export const mcpSigninEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/.well-known/oauth-protected-resource/api/mcp',
+    summary: "Get Protected Resource Metadata",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "MCP sign-in",
+  },
+  {
+    method: 'GET',
+    path: '/.well-known/oauth-authorization-server/api/v1/oauth',
+    summary: "Get Authorization Server Metadata",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "MCP sign-in",
+  },
+];
+
 // Model Inventory endpoints
 export const modelInventoryEndpoints: Endpoint[] = [
   {
@@ -9415,6 +9450,7 @@ export const projectEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 202, description: "Project deleted successfully" },
+      { status: 400, description: "The project holds EU AI Act (organization) while a use case has EU AI Act" },
       { status: 404, description: "Project not found" },
       { status: 500, description: "Internal server error" },
     ],
@@ -11558,6 +11594,89 @@ export const superAdminEndpoints: Endpoint[] = [
     ],
     tag: "Super Admin",
   },
+  {
+    method: 'DELETE',
+    path: '/v1/super-admin/organizations/{id}/invitations/{invitationId}',
+    summary: "Revoke an invitation",
+    description: "Revokes a pending invitation in any organization so its link stops working. Requires role: Super Admin",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "Organization ID" },
+      { name: 'invitationId', in: 'path', type: 'integer', required: true, description: "Invitation ID" },
+    ],
+    responses: [
+      { status: 200, description: "Revoked; the invitation link stops working" },
+      { status: 400, description: "Invalid ID" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not a super admin" },
+      { status: 404, description: "No pending invitation with that ID in this organization" },
+      { status: 409, description: "The invitation was changed by someone else" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Super Admin",
+  },
+  {
+    method: 'POST',
+    path: '/v1/super-admin/organizations/{id}/invitations/{invitationId}/resend',
+    summary: "Resend an invitation",
+    description: "Re-issues a pending invitation's link with a fresh expiry and emails it; the previous link stops working. The new link is always returned, so it can be handed on when email is not set up. Requires role: Super Admin",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "Organization ID" },
+      { name: 'invitationId', in: 'path', type: 'integer', required: true, description: "Invitation ID" },
+    ],
+    responses: [
+      { status: 200, description: "Resent and emailed. Body data: { link, expiresAt, emailSent: true }" },
+      { status: 206, description: "Resent, but the email could not be sent (for example, email is not set up). Body data: { link, expiresAt, emailSent: false, error }" },
+      { status: 400, description: "Invalid ID, or the invitation's role no longer exists" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not a super admin" },
+      { status: 404, description: "No pending invitation with that ID in this organization" },
+      { status: 409, description: "The invitation was changed by someone else" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Super Admin",
+  },
+  {
+    method: 'GET',
+    path: '/v1/super-admin/activity',
+    summary: "List super admin activity",
+    description: "Actions super admins took from the console, over MCP or with an API token: organizations created, renamed and deleted, users invited, created, changed, removed and deleted, invitations resent and revoked, password reset links created, monitoring changes, and super admin grants and revocations. Deployment-wide. Requires role: Super Admin",
+    requiresAuth: true,
+    parameters: [
+      { name: 'action', in: 'query', type: 'string', required: false, description: "Only this action, for example user.update or organization.delete." },
+      { name: 'actorUserId', in: 'query', type: 'integer', required: false, description: "Only actions by this user." },
+      { name: 'page', in: 'query', type: 'integer', required: false, description: "Page number, 1 to 10000." },
+      { name: 'pageSize', in: 'query', type: 'integer', required: false, description: "Entries per page, 1 to 100." },
+    ],
+    responses: [
+      { status: 200, description: "One page of entries, newest first, with the total that matches the filters and everyone who has an entry (for the actor filter)" },
+      { status: 400, description: "Invalid page, pageSize, actorUserId or action" },
+      { status: 401, description: "Not signed in" },
+      { status: 403, description: "Not a super admin" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Super Admin",
+  },
+  {
+    method: 'POST',
+    path: '/v1/super-admin/users/{id}/reset-link',
+    summary: "Create a password reset link for a user",
+    description: "Creates a single-use password reset link valid for seven days and emails it to the user when mail is set up. Refused for the caller's own account and for other super admins. Requires role: Super Admin",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "User id (positive integer)" },
+    ],
+    responses: [
+      { status: 201, description: "Link created. emailed is false when mail is not set up or the send failed; the link still works." },
+      { status: 400, description: "Invalid user id, or the caller's own account" },
+      { status: 401, description: "Not signed in" },
+      { status: 403, description: "The caller is not a super admin, or the user is another super admin" },
+      { status: 404, description: "User not found" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Super Admin",
+  },
 ];
 
 // System endpoints
@@ -12063,6 +12182,7 @@ export const userEndpoints: Endpoint[] = [
     },
     responses: [
       { status: 202, description: "Authentication successful" },
+      { status: 400, description: "Email or password missing, empty, or not a string" },
       { status: 401, description: "Invalid email or password" },
       { status: 429, description: "Too many login attempts" },
       { status: 500, description: "Internal server error" },
@@ -12093,9 +12213,21 @@ export const userEndpoints: Endpoint[] = [
     method: 'POST',
     path: '/users/login-microsoft',
     summary: "Login User With Microsoft",
+    description: "Redeems a Microsoft Entra ID authorization code for the organization's SSO configuration and starts a session. The authorize request must carry a PKCE S256 code_challenge and a nonce: the code is redeemed with codeVerifier, and the id token's nonce claim must equal nonce. Only available when SSO_ENABLED is true (404 otherwise). Rate-limited like password login.",
     requiresAuth: false,
+    requestBody: {
+      "code": "string (required)",
+      "organizationId": "integer (required)",
+      "redirectUri": "string (required)",
+      "codeVerifier": "string (required)",
+      "nonce": "string (required)",
+    },
     responses: [
-      { status: 200, description: "Success" },
+      { status: 202, description: "Authentication successful" },
+      { status: 400, description: "code, organizationId, redirectUri, codeVerifier or nonce missing or invalid" },
+      { status: 401, description: "Microsoft rejected the code (for example a wrong code verifier), the id token nonce does not match, or the Graph profile could not be read" },
+      { status: 403, description: "The account does not belong to the organization" },
+      { status: 404, description: "SSO is not enabled" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Users",
@@ -13457,6 +13589,54 @@ export const v1V1modelRisksEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Oauth endpoints
+export const v1V1oauthEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/oauth/authorization-requests',
+    summary: "Get Authorization Request Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Oauth",
+  },
+  {
+    method: 'POST',
+    path: '/v1/oauth/authorization-requests/decision',
+    summary: "Decide Authorization Request Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Oauth",
+  },
+  {
+    method: 'GET',
+    path: '/v1/oauth/connections',
+    summary: "List Connections Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Oauth",
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/oauth/connections/{id}',
+    summary: "Revoke Connection Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Oauth",
+  },
+];
+
 // v1: V1/Policy Templates endpoints
 export const v1V1policyTemplatesEndpoints: Endpoint[] = [
   {
@@ -13563,7 +13743,7 @@ export const v1V1projectsEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 202, description: "Deleted. Body data: { deleted: true, archived_risk_ids: number[] } (empty unless archiving was asked for)" },
-      { status: 400, description: "Invalid id, or archive_risks_linked_only_here missing, repeated or not true/false" },
+      { status: 400, description: "Invalid id, or archive_risks_linked_only_here missing, repeated or not true/false, or the project holds EU AI Act (organization) while a use case has EU AI Act" },
       { status: 403, description: "No useCase.edit permission, no write access to the use case, or archiving asked without risks.edit" },
       { status: 404, description: "Use case not found in the organization" },
       { status: 500, description: "Internal server error; nothing was archived or deleted" },
@@ -13646,7 +13826,7 @@ export const v1V1projectsEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/v1/projects/{id}/approval-workflow',
     summary: "Get a use case's approval workflow",
-    description: "The approval workflow attached to the use case (its id, title and whether it is still active; an archived workflow keeps its title; a stored workflow that cannot be found in the organization comes back with its id, a null title and workflow_is_active false) and the status of the latest approval request: pending, rejected, or null when there is none open or rejected (approved and withdrawn requests read as null). All workflow fields are null when no workflow is attached. Change the workflow with PATCH /api/v1/projects/{id} and approval_workflow_id. Anyone who may read the use case may read this.",
+    description: "The approval workflow attached to the use case (its id, title and whether it is still active; an archived workflow keeps its title; a stored workflow that cannot be found in the organization comes back with its id, a null title and workflow_is_active false) and the status of the latest approval request: pending, rejected, or null when there is none open or rejected (approved and withdrawn requests read as null). All workflow fields are null when no workflow is attached. Change the workflow with PATCH /api/v1/projects/{id} and approval_workflow_id. viewer_can_write says whether the caller has write access to the use case, so a client can offer POST /api/v1/projects/{id}/resubmit-approval to those it accepts (it also needs useCase.edit). Anyone who may read the use case may read this.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The use case id" },
@@ -13679,6 +13859,47 @@ export const v1V1projectsEndpoints: Endpoint[] = [
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: V1/Projects",
+  },
+  {
+    method: 'GET',
+    path: '/v1/projects/{id}/eu-ai-act-work',
+    summary: "Whether a use case's FRIA and CE marking hold work",
+    description: "Two flags: fria is true when the use case's FRIA has been edited, submitted or versioned, or has risk items, linked models, evidence or snapshots; ce_marking is true when its CE marking has an audit entry other than its creation, or linked policies, evidence or incidents. The legacy GET /api/fria/{projectId} and GET /api/ce-marking/{projectId} create a blank record when none exists, so a record existing is not work. Read only: it never creates either record. The use case page uses it to keep the FRIA and CE marking tabs on a use case without the EU AI Act only when they hold work. Anyone who may read the use case may read this.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The use case id" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "The id is not a positive integer" },
+      { status: 403, description: "No read access to the use case" },
+      { status: 404, description: "Use case not found in the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Projects",
+  },
+];
+
+// v1: V1/Readiness endpoints
+export const v1V1readinessEndpoints: Endpoint[] = [
+  {
+    method: 'DELETE',
+    path: '/v1/readiness/scores/{id}',
+    summary: "Delete a readiness calculation",
+    description: "Deletes one framework readiness score with its control scores and history points. The person who ran it may delete it; deleting someone else's public calculation requires readiness.admin. Someone else's private calculation answers 404.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The framework readiness score ID" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "Invalid ID" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Insufficient permissions" },
+      { status: 404, description: "Readiness score not found" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Readiness",
   },
 ];
 
@@ -14619,6 +14840,7 @@ export const allEndpoints = {
   llmEvals: llmEvalsEndpoints,
   llmKey: llmKeyEndpoints,
   mcp: mcpEndpoints,
+  mcpSignin: mcpSigninEndpoints,
   modelInventory: modelInventoryEndpoints,
   modelRisk: modelRiskEndpoints,
   mrm: mrmEndpoints,
@@ -14674,8 +14896,10 @@ export const allEndpoints = {
   v1V1llmKeys: v1V1llmKeysEndpoints,
   v1V1modelInventories: v1V1modelInventoriesEndpoints,
   v1V1modelRisks: v1V1modelRisksEndpoints,
+  v1V1oauth: v1V1oauthEndpoints,
   v1V1policyTemplates: v1V1policyTemplatesEndpoints,
   v1V1projects: v1V1projectsEndpoints,
+  v1V1readiness: v1V1readinessEndpoints,
   v1V1reportRuns: v1V1reportRunsEndpoints,
   v1V1reportTemplates: v1V1reportTemplatesEndpoints,
   v1V1scheduledReports: v1V1scheduledReportsEndpoints,

@@ -106,6 +106,7 @@ const PREFIX_RULES: ReadonlyArray<{ prefix: string; modules: readonly I18nModule
   { prefix: "/home", modules: ["homeQueue", "startHere", "dashboard"] },
   { prefix: "/overview", modules: ["dashboard"] },
   { prefix: "/login", modules: ["authentication"] },
+  { prefix: "/mcp/authorize", modules: ["authentication"] },
   { prefix: "/forgot-password", modules: ["authentication"] },
   { prefix: "/reset-password", modules: ["authentication"] },
   { prefix: "/set-new-password", modules: ["authentication"] },

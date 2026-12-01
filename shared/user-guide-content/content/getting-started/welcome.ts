@@ -14,7 +14,7 @@ export const welcomeContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: "You deploy it on your own infrastructure (on-premises or private cloud), so your governance data never leaves your security perimeter. There's no SaaS dependency and no data shared with third parties.",
+      text: "You deploy it on your own infrastructure (on-premises or private cloud), so your governance data never leaves your security perimeter. There's no SaaS dependency. Data only leaves your environment through integrations you turn on yourself, such as an LLM provider key or the Slack extension.",
     },
     {
       type: 'callout',
@@ -73,7 +73,7 @@ export const welcomeContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Another 24 frameworks are built in and ready to add, including SOC 2, GDPR, HIPAA, DORA and the NIST Cybersecurity Framework. There is nothing to install: add them from the Frameworks page or from a use case.',
+      text: 'Another 25 frameworks are built in and ready to add, including SOC 2, GDPR, HIPAA, DORA and the NIST Cybersecurity Framework. There is nothing to install. Add organization-wide frameworks such as SOC 2, GDPR and DORA from the Frameworks page, and use case frameworks such as HIPAA or NYC Local Law 144 from a use case.',
     },
     {
       type: 'heading',
@@ -84,14 +84,14 @@ export const welcomeContent: ArticleContent = {
     {
       type: 'checklist',
       items: [
-        'Policy manager with versioning, approval workflows and status tracking',
+        'Policy manager with change history, approval workflows and status tracking',
         'Evidence hub for uploading and organizing compliance documentation',
         'AI trust center that generates a public transparency page',
         'Training registry to assign courses and track staff completion',
         'Incident management for logging AI-related incidents and corrective actions',
         'Role-based access (Admin, Reviewer, Editor, Auditor) with organization-level isolation',
         'Event tracker with a full audit trail of who did what and when',
-        'Built-in extensions for Slack, MLflow, Azure AI Foundry, Jira Assets and more, plus custom webhooks via automations',
+        'Built-in extensions for Slack, MLflow, Azure AI Foundry, Jira Assets and more, plus automations that send emails when something changes',
       ],
     },
     {
@@ -110,7 +110,7 @@ export const welcomeContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The stack runs on PostgreSQL and Redis. Authentication supports email/password, Google OAuth2 and Microsoft Entra ID.',
+      text: 'The stack runs on PostgreSQL and Redis. Authentication supports email and password, and single sign-on with Microsoft Entra ID.',
     },
     {
       type: 'heading',

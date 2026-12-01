@@ -202,11 +202,15 @@ export const nistAiRmfContent: ArticleContent = {
       text: 'VerifyWise gives you a structured place to implement and track your NIST AI RMF activities. The platform organizes the framework into functions, categories and subcategories so you can work through requirements systematically.',
     },
     {
+      type: 'paragraph',
+      text: 'Beyond the subcategory tracker, these VerifyWise features support the work behind each function:',
+    },
+    {
       type: 'bullet-list',
       items: [
         { bold: 'Govern', text: 'Policy management, role-based access control and organizational structure documentation for AI governance' },
         { bold: 'Map', text: 'Model inventory with context documentation, impact assessment tools and stakeholder tracking' },
-        { bold: 'Measure', text: 'Risk assessment tracking across all trustworthiness characteristics with metrics and evidence collection' },
+        { bold: 'Measure', text: 'Risk assessment tracking with metrics and evidence collection' },
         { bold: 'Manage', text: 'Risk mitigation planning, incident tracking and evidence collection to demonstrate risk treatment' },
       ],
     },
@@ -221,6 +225,10 @@ export const nistAiRmfContent: ArticleContent = {
       id: 'assessment-structure',
       level: 2,
       text: 'NIST AI RMF assessment structure',
+    },
+    {
+      type: 'paragraph',
+      text: 'NIST AI RMF is an organization-level framework, so you track it once for the whole organization rather than per use case. An Admin or Editor adds it on the **Frameworks** page (**Track** > **Frameworks** in the sidebar) with **Manage frameworks** > **Add/remove frameworks**. Its **Requirements and Controls** tab has one tab per function: Govern, Map, Measure and Manage.',
     },
     {
       type: 'paragraph',
@@ -259,10 +267,10 @@ export const nistAiRmfContent: ArticleContent = {
     {
       type: 'checklist',
       items: [
-        'GOVERN (6 categories, 25 subcategories), establishes AI risk management culture and policies',
-        'MAP (5 categories, 23 subcategories), frames context and scope of AI risks',
-        'MEASURE (4 categories, 26 subcategories), evaluates AI risks and trustworthiness',
-        'MANAGE (4 categories, 19 subcategories), addresses identified risks',
+        'GOVERN (6 categories, 19 subcategories), establishes AI risk management culture and policies',
+        'MAP (5 categories, 18 subcategories), frames context and scope of AI risks',
+        'MEASURE (4 categories, 22 subcategories), evaluates AI risks and trustworthiness',
+        'MANAGE (4 categories, 15 subcategories), addresses identified risks',
       ],
     },
     {
@@ -273,18 +281,18 @@ export const nistAiRmfContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Subcategories are the actionable units in the NIST AI RMF. Each subcategory represents a specific outcome your organization should achieve. Click on a subcategory to open its detail view where you can:',
+      text: 'Subcategories are the actionable units in the NIST AI RMF. Each subcategory represents a specific outcome your organization should achieve. Click on a subcategory to open its drawer, where you can:',
     },
     {
       type: 'ordered-list',
       items: [
         { bold: 'Review the requirement', text: 'Read the subcategory description to understand what is expected' },
         { bold: 'Document implementation', text: 'Describe how your organization addresses this requirement' },
-        { bold: 'Link evidence', text: 'Attach documents, policies, or records from your Evidence Hub' },
+        { bold: 'Link evidence', text: 'Attach files from Evidence or upload new ones' },
         { bold: 'Assign responsibility', text: 'Set owner, reviewer and approver for accountability' },
         { bold: 'Update status', text: 'Track progress through the implementation workflow' },
         { bold: 'Add tags', text: 'Organize subcategories with custom tags for filtering' },
-        { bold: 'Link risks', text: 'Connect use case risks that this subcategory addresses' },
+        { bold: 'Link risks', text: 'In the Cross mappings tab, connect risks from your risk register that this subcategory addresses' },
       ],
     },
     {
@@ -309,7 +317,7 @@ export const nistAiRmfContent: ArticleContent = {
         { bold: 'Due date', text: 'Target completion date' },
         { bold: 'Auditor feedback', text: 'Notes from internal or external auditors' },
         { bold: 'Tags', text: 'Custom labels for organization and filtering' },
-        { bold: 'Linked risks', text: 'Use case risks associated with this subcategory' },
+        { bold: 'Linked risks', text: 'Risks from your risk register associated with this subcategory' },
       ],
     },
     {
@@ -320,7 +328,7 @@ export const nistAiRmfContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'NIST AI RMF subcategories follow a detailed status workflow that supports review and approval processes:',
+      text: 'NIST AI RMF subcategories use seven statuses that you can use to run a review and approval process. VerifyWise does not enforce the order, so set the status that matches where the work stands:',
     },
     {
       type: 'checklist',
@@ -329,8 +337,8 @@ export const nistAiRmfContent: ArticleContent = {
         'Draft: initial implementation documentation is being prepared',
         'In progress: active work is underway to implement the requirement',
         'Awaiting review: implementation is complete and ready for reviewer assessment',
-        'Awaiting approval: reviewer has approved, waiting for final approver sign-off',
-        'Implemented: the subcategory has been fully addressed and approved',
+        'Awaiting approval: the reviewer is done and the approver has not signed off yet',
+        'Implemented: the subcategory has been fully addressed',
         'Needs rework: reviewer or approver has identified issues that need correction',
       ],
     },
@@ -349,9 +357,8 @@ export const nistAiRmfContent: ArticleContent = {
       items: [
         { bold: 'Overall completion', text: 'Total subcategories implemented vs. total subcategories' },
         { bold: 'Progress by function', text: 'Separate progress tracking for Govern, Map, Measure and Manage' },
-        { bold: 'Status breakdown', text: 'Distribution across all status values' },
+        { bold: 'Status breakdown', text: 'How many subcategories are in each status' },
         { bold: 'Assignment coverage', text: 'How many subcategories have owners assigned' },
-        { bold: 'Overdue items', text: 'Subcategories past their due date' },
       ],
     },
     {
@@ -371,10 +378,10 @@ export const nistAiRmfContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Open the subcategory detail view' },
-        { text: 'Navigate to the evidence section' },
-        { text: 'Select existing evidence from your Evidence Hub or upload new documents' },
-        { text: 'Add implementation notes explaining how the evidence supports compliance' },
+        { text: 'Open the subcategory drawer' },
+        { text: 'Go to the **Evidence** tab' },
+        { text: 'Click **Attach existing files** to pick files from Evidence, or **Upload new files**' },
+        { text: 'On the **Details** tab, describe in **Implementation description** how the evidence supports compliance, then save' },
       ],
     },
     {
@@ -391,7 +398,7 @@ export const nistAiRmfContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The NIST AI RMF is all about managing AI risks. You can link use case risks to subcategories to create traceability between your risk assessment and your control implementation. Linking a risk to a subcategory shows how your NIST AI RMF activities address that specific risk.',
+      text: 'The NIST AI RMF is all about managing AI risks. You can link any active risk from your risk register to a subcategory to create traceability between your risk assessment and your control implementation. Linking a risk to a subcategory shows how your NIST AI RMF activities address that specific risk.',
     },
     {
       type: 'heading',

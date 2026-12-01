@@ -14,7 +14,7 @@ export const userGroupsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Open **Settings** and select the **Groups** section. The section lists each group with its name, description and number of members.',
+      text: 'In the sidebar, open **Settings**, select **Settings**, then select the **Groups** section. The section lists each group with its name, description and number of members.',
     },
     {
       type: 'heading',
@@ -35,7 +35,7 @@ export const userGroupsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Go to **Settings** → **Groups**' },
+        { text: 'Go to **Settings** → **Settings** → **Groups**' },
         { text: 'Click **New group**' },
         { text: 'Enter a name. A description is optional' },
         { text: 'Pick members from the members field. You can leave it empty and add people later' },

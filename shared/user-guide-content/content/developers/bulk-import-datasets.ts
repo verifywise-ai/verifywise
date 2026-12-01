@@ -21,15 +21,15 @@ export const bulkImportDatasetsContent: ArticleContent = {
     { type: 'paragraph', text: 'The upload accepts CSV, XLS and XLSX files, up to 30 MB. The file is stored as-is. The endpoint does not parse rows or require particular column headers, so any valid CSV or spreadsheet is accepted; you organize the contents however your downstream process expects.' },
 
     { type: 'heading', id: 'request', level: 2, text: 'Making the request' },
-    { type: 'paragraph', text: 'Send the file in the file field. Put the dataset details in the metadata field as a JSON string.' },
-    { type: 'code', language: 'bash', code: 'curl -X POST "http://localhost:3000/api/extensions/dataset-bulk-upload/upload" \\\n  -H "Authorization: Bearer <your-token>" \\\n  -F "file=@training-data.csv" \\\n  -F \'metadata={"name":"Training data Q2","type":"Training","classification":"Internal","contains_pii":false}\'' },
+    { type: 'paragraph', text: 'Send the file in the file field. Put the dataset details in the metadata field as a JSON string. Set the file\'s content type (text/csv for CSV, application/vnd.ms-excel for XLS, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet for XLSX) and keep the matching file extension; the endpoint rejects a file sent as a generic binary type, which is what curl sends for a .csv file unless you set the type.' },
+    { type: 'code', language: 'bash', code: 'curl -X POST "http://localhost:3000/api/extensions/dataset-bulk-upload/upload" \\\n  -H "Authorization: Bearer <your-token>" \\\n  -F "file=@training-data.csv;type=text/csv" \\\n  -F \'metadata={"name":"Training data Q2","type":"Training","classification":"Internal","contains_pii":false}\'' },
     { type: 'paragraph', text: 'Every metadata field is optional and has a default. The common ones:' },
     { type: 'table', columns: [
       { key: 'field', label: 'Field', width: '28%' },
       { key: 'desc', label: 'Description', width: '52%' },
       { key: 'def', label: 'Default', width: '20%' },
     ], rows: [
-      { field: 'name', desc: 'Display name for the dataset.', def: 'The file name' },
+      { field: 'name', desc: 'Display name for the dataset.', def: 'The file name, without its extension' },
       { field: 'type', desc: 'What the dataset is used for, for example Training.', def: 'Training' },
       { field: 'classification', desc: 'Sensitivity classification.', def: 'Internal' },
       { field: 'contains_pii', desc: 'Whether the dataset holds personal data (boolean).', def: 'false' },
@@ -48,11 +48,13 @@ export const bulkImportDatasetsContent: ArticleContent = {
       { key: 'code', label: 'Code', width: '15%' },
       { key: 'when', label: 'When', width: '85%' },
     ], rows: [
-      { code: '400', when: 'No file was sent, or the metadata field was not valid JSON.' },
-      { code: '401', when: 'Missing or invalid token.' },
+      { code: '400', when: 'No file was sent, the metadata field was not valid JSON, a linked project or model is not in your organization, or the Authorization header is missing.' },
+      { code: '401', when: 'Invalid or revoked token.' },
+      { code: '406', when: 'The token has expired.' },
       { code: '403', when: 'The Dataset bulk upload extension is not enabled for your organization, or your role is not Admin or Editor.' },
       { code: '413', when: 'The file is larger than 30 MB.' },
-      { code: '415', when: 'The file is not a CSV, XLS or XLSX.' },
+      { code: '415', when: 'The file is not a CSV, XLS or XLSX, or its content type does not match its extension.' },
+      { code: '429', when: 'Too many requests from your IP address. Every API route allows 600 requests a minute in production; slow down and retry.' },
     ]},
 
     { type: 'article-links', title: 'Related articles', items: [

@@ -11,6 +11,23 @@ interface ChangelogEntry {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v2.7.1",
+    date: "December 1, 2026",
+    title: "EU AI Act for the organization, Saudi NAII and MCP sign-in",
+    summary:
+      "The EU AI Act obligations that apply to your whole organization now sit in one framework on the organization instead of on every use case. The Saudi National AI Index is a new built-in framework. MCP clients such as Claude Code can sign in through the browser. Super admins can manage organizations, invitations and locked-out users from their pages.",
+    items: [
+      "EU AI Act (organization): prohibited practices, AI literacy, the quality management system and other organization-wide obligations form one framework on the organizational project. It is added when a use case takes the EU AI Act. Its items no longer repeat on each use case",
+      "Saudi National AI Index (NAII): SDAIA's index is a new built-in framework with 7 sub-pillars covering 23 domains, with SDAIA's questions and evidence examples. You record a self-assessed adoption level from 0 to 5 for each domain. Each sub-pillar's heading and its report section show how many domains are assessed, with their range of levels",
+      "MCP sign-in: connect an MCP client such as Claude Code with one command, then sign in through the browser in place of pasting an API token. Admins and super admins see their connected clients in Settings → MCP, where they can disconnect them",
+      "Super admin: rename or delete organizations and see each organization's admins. Resend or revoke invitations, or create a password reset link for a locked-out user. When email isn't set up, the link shows on screen",
+      "Super admin activity: an Activity page records what super admins change across the deployment, such as organizations, users, invitations and monitoring settings",
+      "First-run setup: on a new deployment, the super admin gets a checklist to create the first organization and add its first admin",
+      "Intake forms: a form with no LLM key gets a basic keyword score, so its submissions are scored and routed",
+      "FRIA and CE marking: these tabs show only on use cases with the EU AI Act, unless they already hold saved work",
+    ],
+  },
+  {
     version: "v2.7.0",
     date: "November 25, 2026",
     title: "Vendor research, framework requirements in reports and use case approvals",

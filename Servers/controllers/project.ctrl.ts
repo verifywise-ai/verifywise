@@ -8,9 +8,11 @@ import {
   countAnswersByProjectId,
   countSubControlsByProjectId,
   getAllProjectsQuery,
+  getProjectAccessQuery,
   getProjectByIdQuery,
   getUseCaseApprovalSnapshotQuery,
   getUseCaseApprovalWorkflowQuery,
+  getEuAiActWorkQuery,
   lockUseCaseWorkflowQuery,
   updateProjectByIdQuery,
 } from "../utils/project.utils";
@@ -770,6 +772,9 @@ async function deleteProject(
       organizationId: req.organizationId!,
     });
 
+    if (error instanceof ValidationException) {
+      return res.status(400).json(STATUS_CODE[400](translateError(req, error)));
+    }
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
 }
@@ -830,6 +835,12 @@ export async function getRisksLinkedOnlyToProject(req: Request, res: Response): 
  * workflow (id, title, still active or archived) and the status of its latest
  * approval request. The legacy project responses never carried the workflow
  * id and are frozen, so the use case overview reads it here.
+ *
+ * viewer_can_write says whether the caller has write access to this use case
+ * by the rule requireProjectAccess(..., "write") applies (getProjectAccessQuery:
+ * Admin, owner, member, or a group attached to the use case), so the overview
+ * offers resubmitting to exactly those the resubmit route lets through. It
+ * leaves out the useCase.edit permission, which the client checks itself.
  */
 export async function getUseCaseApprovalWorkflow(req: Request, res: Response): Promise<any> {
   const projectId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
@@ -840,9 +851,24 @@ export async function getUseCaseApprovalWorkflow(req: Request, res: Response): P
     if (!workflow) {
       return res.status(404).json(STATUS_CODE[404]({}));
     }
-    const approvalStatus = await getApprovalStatusQuery(projectId, "use_case", req.organizationId!);
+    const [approvalStatus, writeAccess] = await Promise.all([
+      getApprovalStatusQuery(projectId, "use_case", req.organizationId!),
+      // Only feeds the optional flag: if it fails, the workflow and status
+      // still come back and the flag says no.
+      getProjectAccessQuery(
+        projectId,
+        { userId: req.userId!, role: req.role! },
+        req.organizationId!,
+      ).catch(() => "denied" as const),
+    ]);
 
-    return res.status(200).json(STATUS_CODE[200]({ ...workflow, approval_status: approvalStatus }));
+    return res.status(200).json(
+      STATUS_CODE[200]({
+        ...workflow,
+        approval_status: approvalStatus,
+        viewer_can_write: writeAccess === "allowed",
+      }),
+    );
   } catch (error) {
     await logFailure({
       eventType: "Read",
@@ -851,6 +877,47 @@ export async function getUseCaseApprovalWorkflow(req: Request, res: Response): P
       error: error as Error,
       userId: req.userId!,
       organizationId: req.organizationId!,
+    });
+
+    return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
+  }
+}
+
+/**
+ * Whether the use case's FRIA and CE marking hold work, so the use case page
+ * keeps those tabs on a use case without the EU AI Act when they do.
+ */
+export async function getUseCaseEuAiActWork(req: Request, res: Response): Promise<any> {
+  const projectId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const log = {
+    functionName: "getUseCaseEuAiActWork",
+    fileName: "project.ctrl.ts",
+    userId: req.userId!,
+    organizationId: req.organizationId!,
+  };
+
+  logProcessing({
+    description: `starting getUseCaseEuAiActWork for project ID ${projectId}`,
+    ...log,
+  });
+
+  try {
+    const work = await getEuAiActWorkQuery(projectId, req.organizationId!);
+    if (!work) {
+      return res.status(404).json(STATUS_CODE[404]({}));
+    }
+    await logSuccess({
+      eventType: "Read",
+      description: `Read the FRIA and CE marking work of project ID ${projectId}`,
+      ...log,
+    });
+    return res.status(200).json(STATUS_CODE[200](work));
+  } catch (error) {
+    await logFailure({
+      eventType: "Read",
+      description: `Failed to read the FRIA and CE marking work of project ID ${projectId}`,
+      ...log,
+      error: error as Error,
     });
 
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));

@@ -35,11 +35,11 @@ export const mcpAgentKeysContent: ArticleContent = {
       items: [
         { bold: 'Name', text: 'The display name you gave the key.' },
         { bold: 'Status chip', text: '"Active", "Revoked", "Expired" or "Inactive". Keys in monitor only mode also show a "Monitor only" chip, and a line under the name saying since when and who set it.' },
-        { bold: 'Key prefix', text: 'The first characters of the key in monospace font. The full key is never shown again after creation.' },
+        { bold: 'Prefix', text: 'The first characters of the key in monospace font. The full key is never shown again after creation.' },
         { bold: 'Rate limit', text: 'Shown as RPM (requests per minute) if configured.' },
-        { bold: 'Allowed/blocked tools', text: 'Chip showing the count of allowed or blocked tools, if any are configured.' },
-        { bold: 'Created by', text: 'The user who created the key and the creation date.' },
-        { bold: 'Description', text: 'Optional text explaining what the key is for.' },
+        { bold: 'Tools', text: 'The number of allowed or blocked tools, or "All" when the key has no lists.' },
+        { bold: 'Created', text: 'The user who created the key and the creation date.' },
+        { text: 'Under the name: the key\'s description, if it has one.' },
       ],
     },
     {
@@ -65,7 +65,7 @@ export const mcpAgentKeysContent: ArticleContent = {
         { field: 'Allowed tools', required: 'No', description: 'Comma-separated list of MCP server tool names the agent can call through the proxy. Leave empty to allow all tools.' },
         { field: 'Blocked tools', required: 'No', description: 'Comma-separated list of MCP server tool names the agent can\'t call through the proxy (e.g., "delete_record, drop_table").' },
         { field: 'Also apply tool lists to native tool calls (hooks and SDK)', required: 'No', description: 'Off by default. When on, the allowed and blocked lists also apply to the agent\'s own tool calls checked by the hook script or the Python SDK (for example Bash, Edit or your Python functions). Leave it off for keys used by Claude Code or Cursor unless the lists name those tools.' },
-        { field: 'Rate limit (RPM)', required: 'No', description: 'Maximum requests per minute. Leave empty for no limit.' },
+        { field: 'Rate limit (requests per minute)', required: 'No', description: 'Maximum requests per minute. Leave empty for no limit.' },
         { field: 'Expiry date', required: 'No', description: 'Date when the key stops working. Uses a date picker. Leave empty for no expiry.' },
         { field: 'Mode', required: 'No', description: 'Enforce (the default) or Monitor only. Choosing Monitor only asks you to confirm before the key is created.' },
       ],
@@ -109,7 +109,7 @@ export const mcpAgentKeysContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'If both lists are empty, the agent can access all tools. If both are set, the allowed list takes precedence: a tool must be in the allowed list and not in the blocked list.',
+      text: 'If both lists are empty, the agent can access all tools. If both are set, a tool must be in the allowed list and not in the blocked list. A tool on both lists is blocked.',
     },
     {
       type: 'paragraph',
@@ -140,7 +140,7 @@ export const mcpAgentKeysContent: ArticleContent = {
       items: [
         { text: 'The full key in a monospace box with a copy button.' },
         { text: 'A warning that the key won\'t be shown again.' },
-        { text: 'A usage example showing a curl command with the key as a Bearer token.' },
+        { text: 'A usage example showing a curl command with the key as a Bearer token. Use the requests in the usage example below instead; they show the gateway\'s `/v1/mcp` endpoint.' },
         { text: 'A reminder to use agent keys from backend services only.' },
       ],
     },
@@ -188,6 +188,77 @@ curl -X POST https://your-verifywise-host/v1/mcp \\
     },
     {
       type: 'heading',
+      id: 'connect-mcp-client',
+      level: 2,
+      text: 'Connect an MCP client',
+    },
+    {
+      type: 'paragraph',
+      text: 'Any MCP client that speaks Streamable HTTP can use the gateway as its MCP server: point it at `https://your-verifywise-host/v1/mcp` and send the agent key as a Bearer token. The client sees the tools the key may use, and every call goes through the key\'s tool lists, approvals, guardrails and Activity log. The agent itself does not change.',
+    },
+    {
+      type: 'heading',
+      id: 'connect-claude-connector',
+      level: 3,
+      text: 'Claude (custom connector)',
+    },
+    {
+      type: 'paragraph',
+      text: 'In Claude, add a custom connector with the gateway URL. Under **Request headers**, choose `authorization` and enter `Bearer sk-mcp-your-key-here`, with the space. Claude sends the value exactly as entered. Request headers are a beta feature in Claude and, in organizations, an Owner adds the connector.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'Claude connects from the cloud',
+      text: 'A custom connector reaches your gateway from Anthropic\'s servers, not from your computer, so the gateway URL must be reachable from the internet. If your VerifyWise is on a private network, use the Claude Desktop setup below instead.',
+    },
+    {
+      type: 'heading',
+      id: 'connect-claude-desktop',
+      level: 3,
+      text: 'Claude Desktop (local bridge)',
+    },
+    {
+      type: 'paragraph',
+      text: 'If request headers are not available to you, or the gateway is only reachable from your network, run the `mcp-remote` bridge from Claude Desktop. Claude Desktop starts it as a local MCP server and it forwards every call to the gateway with your key. Add this to `claude_desktop_config.json` (Settings > Developer > Edit config), then restart Claude Desktop. It needs Node.js.',
+    },
+    {
+      type: 'code',
+      language: 'json',
+      code: `{
+  "mcpServers": {
+    "verifywise": {
+      "command": "npx",
+      "args": [
+        "-y", "mcp-remote",
+        "https://your-verifywise-host/v1/mcp",
+        "--header", "Authorization:\${VW_AGENT_KEY}"
+      ],
+      "env": { "VW_AGENT_KEY": "Bearer sk-mcp-your-key-here" }
+    }
+  }
+}`,
+    },
+    {
+      type: 'paragraph',
+      text: 'The key goes in `env` rather than in `args` so the space after Bearer is kept on every platform.',
+    },
+    {
+      type: 'heading',
+      id: 'connect-other-clients',
+      level: 3,
+      text: 'Other clients',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Session', text: 'The client sends `initialize` first. The gateway answers with an `Mcp-Session-Id` header; send it on later requests so the calls of one session are grouped in Activity.' },
+        { bold: 'Methods', text: '`initialize`, `ping`, `tools/list` and `tools/call`. Notifications get 202 with no body.' },
+        { bold: 'Server stream', text: '`GET /v1/mcp` opens a keep-alive event stream and needs the agent key, like every other request.' },
+      ],
+    },
+    {
+      type: 'heading',
       id: 'key-statuses',
       level: 2,
       text: 'Key statuses',
@@ -206,7 +277,7 @@ curl -X POST https://your-verifywise-host/v1/mcp \\
         { status: 'Active', meaning: 'The key is working and accepting requests.' },
         { status: 'Expired', meaning: 'The key\'s expiry date has passed. All requests are rejected.' },
         { status: 'Revoked', meaning: 'An admin manually revoked the key. All requests are rejected immediately.' },
-        { status: 'Inactive', meaning: 'The key is disabled (not revoked, not expired). It was deactivated programmatically.' },
+        { status: 'Inactive', meaning: 'The key is switched off but wasn\'t revoked and hasn\'t expired. VerifyWise doesn\'t do this itself, so you\'ll rarely see it. Requests with the key are rejected.' },
       ],
     },
     {
@@ -241,11 +312,11 @@ curl -X POST https://your-verifywise-host/v1/mcp \\
     },
     {
       type: 'paragraph',
-      text: 'Each key can have a requests-per-minute (RPM) limit. When the limit is hit, the gateway returns a rate-limited error. The agent should back off and retry.',
+      text: 'Each key can have a limit on tool calls per minute. When the limit is hit, the gateway returns HTTP 429. The agent should back off and retry.',
     },
     {
       type: 'paragraph',
-      text: 'If no rate limit is set on the key, there\'s no per-key throttling (though the gateway may still enforce global rate limits).',
+      text: 'If no rate limit is set on the key, its tool calls aren\'t throttled.',
     },
     {
       type: 'heading',

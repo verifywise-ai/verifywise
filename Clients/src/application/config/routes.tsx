@@ -26,6 +26,7 @@ const ResetPasswordContinue = lazyRoute(
 const MicrosoftCallback = lazyRoute(
   () => import("../../presentation/pages/Authentication/MicrosoftCallback"),
 );
+const McpAuthorize = lazyRoute(() => import("../../presentation/pages/McpAuthorize"));
 const RegisterUser = lazyRoute(
   () => import("../../presentation/pages/Authentication/RegisterUser"),
 );
@@ -205,6 +206,7 @@ const SuperAdminOrganizations = lazyRoute(
 );
 const SuperAdminUsers = lazyRoute(() => import("../../presentation/pages/SuperAdmin/Users"));
 const SuperAdminAllUsers = lazyRoute(() => import("../../presentation/pages/SuperAdmin/AllUsers"));
+const SuperAdminActivity = lazyRoute(() => import("../../presentation/pages/SuperAdmin/Activity"));
 const SuperAdminSettings = lazyRoute(() => import("../../presentation/pages/SuperAdmin/Settings"));
 const MonitoringForm = lazyRoute(
   () => import("../../presentation/pages/PostMarketMonitoring/MonitoringForm"),
@@ -1227,6 +1229,14 @@ export const createRoutes = (
       }
     />
     <Route
+      path="activity"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <SuperAdminActivity />
+        </Suspense>
+      }
+    />
+    <Route
       path="organizations/:id/users"
       element={
         <Suspense fallback={<LazyFallback />}>
@@ -1286,6 +1296,17 @@ export const createRoutes = (
     element={
       <Suspense fallback={<LazyFallback />}>
         <MicrosoftCallback />
+      </Suspense>
+    }
+  />,
+  // An MCP client's browser sign-in. Handles a missing session itself, so it
+  // is not behind ProtectedRoute (see the page).
+  <Route
+    key="mcp-authorize"
+    path="/mcp/authorize"
+    element={
+      <Suspense fallback={<LazyFallback />}>
+        <McpAuthorize />
       </Suspense>
     }
   />,

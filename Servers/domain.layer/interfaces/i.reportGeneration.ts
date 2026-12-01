@@ -9,7 +9,7 @@ export type ReportFormat = "pdf" | "docx";
 
 export interface ReportBranding {
   organizationName: string;
-  organizationLogo?: string; // Base64 encoded or URL
+  organizationLogo?: string; // Inline image data URI only (see utils/pdf/logoDataUri.ts)
   primaryColor?: string;
   secondaryColor?: string;
 }
@@ -452,12 +452,15 @@ export interface ClausesAndAnnexesSectionData {
     id: number;
     clauseId: string;
     title: string;
+    /** Summary of the subclauses' statuses, e.g. "In progress (3/7)" (summarizeIsoStatus). */
     status: string;
     /** See the note on ComplianceSectionData.controls[].useCase. */
     useCase?: string;
 
     subClauses: Array<{
       id: number;
+      /** e.g. "4.1"; empty when the struct row has none. */
+      subClauseId: string;
       title: string;
       status: string;
     }>;
@@ -468,12 +471,16 @@ export interface ClausesAndAnnexesSectionData {
     id: number;
     annexId: string;
     title: string;
+    /** Summary of the applicable controls' statuses (summarizeIsoStatus). */
     status: string;
     controls: Array<{
       id: number;
+      /** e.g. "A.5.1" (ISO 42001) or "A.5.26" (ISO 27001). */
       controlId: string;
       title: string;
       status: string;
+      /** False for an ISO 42001 annex category excluded from scope. */
+      isApplicable?: boolean;
     }>;
   }>;
 }
@@ -532,7 +539,7 @@ export interface PolicyManagerSectionData {
   }>;
 }
 
-// Bundled framework requirements (Compliance & Governance group, framework ids 5-28)
+// Bundled framework requirements (Compliance & Governance group, framework ids 5-28 and 30)
 export interface FrameworkRequirementRow {
   implId: number;
   level: 2 | 3;
@@ -548,6 +555,9 @@ export interface FrameworkRequirementRow {
   evidenceCount: number;
   evidenceFiles: string[]; // file names, max 10, sorted
   riskCount: number;
+  /** Self-assessed adoption level 0-5; null = not assessed. Set only for a
+   *  framework with adoption levels (Saudi NAII), level 2 rows. */
+  adoptionLevel?: number | null;
   children?: FrameworkRequirementRow[]; // L3 under L2
 }
 
@@ -560,6 +570,15 @@ export interface FrameworkRequirementRollup {
   statusBreakdown: Record<string, number>; // keyed by raw status
 }
 
+/** Assessed domains and level range of a group (Saudi NAII). No average. */
+export interface AdoptionLevelSummary {
+  assessed: number;
+  total: number;
+  /** Lowest and highest assessed level; null when no domain is assessed. */
+  min: number | null;
+  max: number | null;
+}
+
 export interface FrameworkRequirementGroup {
   title: string;
   orderNo: number;
@@ -567,12 +586,17 @@ export interface FrameworkRequirementGroup {
   useCase?: string;
   requirements: FrameworkRequirementRow[];
   rollup: FrameworkRequirementRollup;
+  /** Assessed domains and level range of the group's level 2 rows. Set only for
+   *  a framework with adoption levels (Saudi NAII). */
+  adoptionSummary?: AdoptionLevelSummary;
 }
 
 export interface FrameworkRequirementsSectionData {
   frameworks: Array<{
     frameworkId: number;
     frameworkName: string;
+    /** True when the rows carry an adoption level (Saudi NAII). */
+    adoptionLevels?: boolean;
     groups: FrameworkRequirementGroup[];
     rollup: FrameworkRequirementRollup;
   }>;

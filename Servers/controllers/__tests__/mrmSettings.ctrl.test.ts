@@ -27,13 +27,19 @@ jest.mock("../../utils/logger/logHelper", () => ({
   logFailure: jest.fn<any>(),
 }));
 // Built-in Admin holds organization.admin; "Compliance lead" is a custom role
-// granted it, "Risk analyst" a custom role without it.
-jest.mock("../../utils/rolePermissions.utils", () => ({
-  roleHasPermission: jest.fn(
-    async (_orgId: number | null, role: string, key: string) =>
-      key === "organization.admin" && (role === "Admin" || role === "Compliance lead"),
-  ),
-}));
+// granted it, "Risk analyst" a custom role without it. model.edit (alert
+// fields) is held by Admin and Editor.
+jest.mock("../../utils/rolePermissions.utils", () => {
+  const holds = (role: string, key: string) =>
+    (key === "organization.admin" && (role === "Admin" || role === "Compliance lead")) ||
+    (key === "model.edit" && (role === "Admin" || role === "Editor"));
+  return {
+    roleHasPermission: jest.fn(async (_orgId: number | null, role: string, key: string) =>
+      holds(role, key),
+    ),
+    requestHasPermission: jest.fn(async (req: any, key: string) => holds(req.role, key)),
+  };
+});
 jest.mock("../../utils/mrmAlerts.utils", () => ({
   getAlertExtraRecipientsQuery: jest.fn<any>().mockResolvedValue([]),
   getOrgMemberIdsQuery: jest.fn<any>(),
@@ -86,6 +92,20 @@ describe("updateMrmSettingsHandler retention permission", () => {
 
     expect(res.status).toHaveBeenCalledWith(200);
     expect(upsert).toHaveBeenCalled();
+  });
+
+  it("rejects alert changes from a role without model.edit", async () => {
+    const res = createRes();
+    await updateMrmSettingsHandler(
+      createReq("Compliance lead", { alert_email_enabled: true }),
+      res,
+    );
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json.mock.calls[0][0].data).toBe(
+      "Only roles that can edit models can change alert settings",
+    );
+    expect(upsert).not.toHaveBeenCalled();
   });
 
   it("lets an Admin change retention_months", async () => {

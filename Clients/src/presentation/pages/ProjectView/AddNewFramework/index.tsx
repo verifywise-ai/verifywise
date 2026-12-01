@@ -1,8 +1,10 @@
-import React, { useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Box, Typography, Stack, Button } from "@mui/material";
 import { Check as CheckGreenIcon, Shield as ShieldIcon } from "lucide-react";
 import { getFrameworkBadgePath } from "../../../tools/frameworkBadge";
 import StandardModal from "../../../components/Modals/StandardModal";
+import SearchBox from "../../../components/Search/SearchBox";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import {
   accent,
@@ -25,8 +27,10 @@ import {
   assignFrameworkToProject,
   deleteEntityById,
 } from "../../../../application/repository/entity.repository";
+import CustomException from "../../../../infrastructure/exceptions/customException";
 import { logEngine } from "../../../../application/tools/log.engine";
 import { handleAlert } from "../../../../application/tools/alertUtils";
+import { EU_AI_ACT_ORGANIZATION_ADDED_MESSAGE } from "../../../../application/constants/frameworks";
 import Alert from "../../../components/Alert";
 import { AlertProps } from "../../../types/alert.types";
 import CustomizableToast from "../../../components/Toast";
@@ -34,6 +38,7 @@ import ConfirmationModal from "../../../components/Dialogs/ConfirmationModal";
 import { useModalKeyHandling } from "../../../../application/hooks/useModalKeyHandling";
 import { useExtensions } from "../../../../application/contexts/Extensions.context";
 import ImportedFrameworksSection from "./ImportedFrameworksSection";
+import { matchesFrameworkSearch } from "./frameworkSearch";
 // Governance OS prompt imports removed while the module is not broadly released.
 // The module remains reachable by direct URL for authorized users.
 
@@ -44,6 +49,8 @@ interface AddFrameworkModalProps {
   project: Project;
   /** "removeImported" carries no framework id: imported frameworks are not in the frameworks table. */
   onFrameworksChanged?: (action: "add" | "remove" | "removeImported", frameworkId?: number) => void;
+  /** Added frameworks that can't be removed now, by id, with the reason shown instead of Remove. */
+  lockedFrameworks?: Record<number, string>;
 }
 
 const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
@@ -52,12 +59,40 @@ const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
   frameworks,
   project,
   onFrameworksChanged,
+  lockedFrameworks,
 }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [alert, setAlert] = useState<AlertProps | null>(null);
   const [frameworkToRemove, setFrameworkToRemove] = useState<Framework | null>(null);
   const [isRemoveModalOpen, setIsRemoveModalOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [wasOpen, setWasOpen] = useState(open);
+  // Height of the unfiltered list, held while searching so the centred modal
+  // doesn't shrink and move the search box under the user's typing.
+  const [heldHeight, setHeldHeight] = useState<number | undefined>();
+  const listRef = useRef<HTMLDivElement>(null);
   const { isEnabled } = useExtensions();
+  const { t } = useTranslation();
+
+  // Start each opening with the full list (reset during render, not in an effect).
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) setSearchQuery("");
+  }
+
+  const isSearching = searchQuery.trim() !== "";
+
+  const handleSearchChange = (value: string) => {
+    if (!isSearching && value.trim() !== "") {
+      setHeldHeight(listRef.current?.offsetHeight);
+    }
+    setSearchQuery(value);
+  };
+
+  const visibleFrameworks = useMemo(
+    () => frameworks.filter((fw) => matchesFrameworkSearch(searchQuery, fw.name, fw.description)),
+    [frameworks, searchQuery],
+  );
   // Imported frameworks attach to use cases only, and only while the extension is on.
   const showImported = open && isEnabled("framework-import") && !project.is_organizational;
 
@@ -73,7 +108,11 @@ const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
         projectId: String(project.id),
       });
       if (response.status === 200 || response.status === 201) {
-        showToast("success", "Framework added successfully");
+        if (response.data?.data?.organization_framework_added) {
+          showToast("info", EU_AI_ACT_ORGANIZATION_ADDED_MESSAGE);
+        } else {
+          showToast("success", "Framework added successfully");
+        }
         if (onFrameworksChanged) onFrameworksChanged("add");
 
         // Governance OS enable prompt is disabled while the module is not broadly
@@ -105,12 +144,18 @@ const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
       } else {
         showToast("error", "Failed to remove framework. Please try again.");
       }
-    } catch (_error) {
+    } catch (error) {
       logEngine({
         type: "error",
         message: "An error occurred while removing the framework.",
       });
-      showToast("error", "An unexpected error occurred. Please try again.");
+      // A refusal (400, e.g. EU AI Act (organization) still required) says why.
+      showToast(
+        "error",
+        error instanceof CustomException && error.status === 400
+          ? error.message
+          : "An unexpected error occurred. Please try again.",
+      );
     } finally {
       setIsLoading(false);
       setIsRemoveModalOpen(false);
@@ -131,7 +176,11 @@ const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
       isOpen={open}
       onClose={onClose}
       title="AI Frameworks"
-      description="Add or remove AI frameworks or regulations to your platform. Those selected will be integrated into your use case."
+      description={
+        project.is_organizational
+          ? "Add or remove the AI frameworks and regulations your organization follows."
+          : "Add or remove AI frameworks or regulations to your platform. Those selected will be integrated into your use case."
+      }
       maxWidth="800px"
       customFooter={
         <>
@@ -146,7 +195,11 @@ const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
         </>
       }
     >
-      <Stack spacing={6}>
+      <Stack
+        ref={listRef}
+        spacing={6}
+        sx={{ minHeight: isSearching && heldHeight ? `${heldHeight}px` : undefined }}
+      >
         {alert && (
           <Alert
             variant={alert.variant}
@@ -157,6 +210,18 @@ const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
           />
         )}
         {isLoading && <CustomizableToast title="Processing..." />}
+        <SearchBox
+          placeholder={t("Search frameworks")}
+          value={searchQuery}
+          onChange={handleSearchChange}
+          inputProps={{ "aria-label": t("Search frameworks") }}
+        />
+        {/* With imported frameworks shown, the section says it once both lists are empty. */}
+        {isSearching && visibleFrameworks.length === 0 && !showImported && (
+          <Typography sx={frameworkCardDescriptionStyle}>
+            {t("No frameworks match your search.")}
+          </Typography>
+        )}
         <Box
           sx={{
             display: "grid",
@@ -165,8 +230,9 @@ const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
             alignItems: "stretch",
           }}
         >
-          {frameworks.map((fw) => {
+          {visibleFrameworks.map((fw) => {
             const isAdded = isFrameworkAdded(fw);
+            const lockedReason = isAdded ? lockedFrameworks?.[Number(fw.id)] : undefined;
             const badgePath = getFrameworkBadgePath(fw.name);
             return (
               <Box key={fw.id} sx={frameworkCardStyle}>
@@ -211,7 +277,9 @@ const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
                 </Box>
                 <Typography sx={frameworkCardDescriptionStyle}>{fw.description}</Typography>
                 <Box display="flex" justifyContent="flex-end" mt={2}>
-                  {isAdded ? (
+                  {lockedReason ? (
+                    <Typography sx={frameworkCardDescriptionStyle}>{lockedReason}</Typography>
+                  ) : isAdded ? (
                     <Button
                       variant="outlined"
                       size="small"
@@ -260,6 +328,8 @@ const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
         {showImported && (
           <ImportedFrameworksSection
             project={project}
+            searchQuery={searchQuery}
+            builtInMatchCount={visibleFrameworks.length}
             disabled={isLoading}
             onBusyChange={setIsLoading}
             onResult={showToast}

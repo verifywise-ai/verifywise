@@ -443,6 +443,15 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     testFile: "en-18286.isolation.test.ts",
   },
   {
+    // Saudi National AI Index (framework id 30). Impl rows and risk links are
+    // only reachable through a project's framework on the generic registry
+    // framework routes, so a hand-written file covers both tables.
+    name: "saudi_naii_domains",
+    tables: ["saudi_naii_domains", "saudi_naii_domains__risks"],
+    baseRoute: "/api/frameworks",
+    testFile: "saudi-naii.isolation.test.ts",
+  },
+  {
     // Slack extension connections. Every connection belongs to an
     // organization; management routes and delivery filter by it, so a
     // hand-written file covers the routes and the delivery query.
@@ -502,6 +511,15 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     name: "extension-enablements",
     tables: ["extension_enablements"],
     baseRoute: "/api/extensions/:key",
+  },
+  {
+    // MCP sign-in (mcp/oauth.ts). A connection and the code that creates it
+    // belong to one user in the organization of the session that allowed it;
+    // connections are listed and revoked per user, and an access token is
+    // accepted only for its grant's user and organization.
+    name: "mcp-oauth-connections",
+    tables: ["oauth_grants", "oauth_authorization_codes"],
+    baseRoute: "/api/v1/oauth/connections",
   },
 ];
 

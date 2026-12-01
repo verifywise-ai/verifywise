@@ -10,7 +10,7 @@ export const developersOverviewContent: ArticleContent = {
     { type: 'heading', id: 'whats-here', level: 2, text: "What's covered today" },
     {
       type: 'paragraph',
-      text: 'The guide covers two areas. Agent Control is how you connect a terminal agent so its tool calls are checked before they run. Claude Code and Cursor have ready-made wiring, and any other agent can use the generic contract. The platform REST API is how you read and write your governance data programmatically with a bearer token.',
+      text: 'The guide covers three areas. Agent Control is how you connect a terminal agent so its tool calls are checked before they run. Claude Code and Cursor have ready-made wiring, Python agents have a package, and any other agent can use the generic contract. The platform REST API is how you read and write your governance data programmatically with a bearer token. Model metrics ingestion is how your pipelines push model monitoring readings.',
     },
     {
       type: 'callout',
@@ -29,6 +29,7 @@ export const developersOverviewContent: ArticleContent = {
         { bold: 'Agent Control: how it works', text: 'What Agent Control governs and the two ways to connect an agent.' },
         { bold: 'Connect your agent', text: 'Get a tool call checked in about 5 minutes, with wiring for Claude Code and Cursor.' },
         { bold: 'Connect any agent', text: 'The generic contract and the MCP proxy path for any other terminal agent.' },
+        { bold: 'Connect Python agents', text: 'The verifywise-agent-control package for LangChain, CrewAI and Microsoft Agent Framework.' },
         { bold: 'Governing tool calls', text: 'The four decisions, approval polling, run correlation and fail-modes.' },
         { bold: 'API reference', text: 'Endpoints, headers, auth and error codes for the tool-call hook.' },
       ],
@@ -36,7 +37,7 @@ export const developersOverviewContent: ArticleContent = {
     { type: 'heading', id: 'platform-api', level: 2, text: 'Platform REST API' },
     {
       type: 'paragraph',
-      text: 'Read and write your governance data (projects, risks, vendors, models and more) over REST. Authenticate with a token you create in the app, then call the endpoints listed in the interactive API reference.',
+      text: 'Read and write your governance data (projects, risks, vendors, models and more) over REST. Authenticate with a token you create in the app, then call the endpoints listed in the API reference.',
     },
     {
       type: 'bullet-list',
@@ -47,6 +48,7 @@ export const developersOverviewContent: ArticleContent = {
         { bold: 'Automations API', text: 'Create and manage automations programmatically.' },
         { bold: 'Compliance, reports and exports', text: 'Pull compliance progress, generate reports and use the document exports.' },
         { bold: 'Inbound integrations', text: 'Create incidents from another system and submit public intake forms.' },
+        { bold: 'Model metrics ingestion', text: 'Push model monitoring metrics from your own pipelines with an ingestion token.' },
       ],
     },
     {

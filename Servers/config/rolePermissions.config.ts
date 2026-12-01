@@ -176,6 +176,11 @@ export const ROLE_PERMISSIONS = {
     description: "Run the evidence freshness check on demand",
     legacyRoles: ADMIN,
   },
+  "readiness.admin": {
+    module: "AI readiness",
+    description: "Delete other people's public readiness calculations",
+    legacyRoles: ADMIN,
+  },
   "incident.delete": {
     module: "Incidents",
     description: "Permanently delete AI incidents",
@@ -201,6 +206,13 @@ export const ROLE_PERMISSIONS = {
   "aiContent.edit": {
     module: "AI content",
     description: "Manage AI content",
+    legacyRoles: EDITOR,
+  },
+  "automation.edit": {
+    module: "Automations",
+    description: "Create, update, turn on or off and delete automations",
+    // New gate: the routes needed only a login before. Granted to existing
+    // custom roles with an editor key by 20261129120000.
     legacyRoles: EDITOR,
   },
   "ext.datasetBulkUpload.edit": {
@@ -241,8 +253,17 @@ export const ROLE_PERMISSIONS = {
   },
   "model.edit": {
     module: "Model inventory",
-    description: "Create, update and delete models and model risks",
+    description:
+      "Create, update and delete models and model risks; change model risk management records (tiers, validations, findings, thresholds, roles, settings)",
     legacyRoles: EDITOR,
+  },
+  // New key (2026-11), no legacy allowlist: signing off an MRM validation
+  // needed only a login before. Reviewers sign off without editing; Auditors
+  // stay read only.
+  "mrm.signoff": {
+    module: "Model inventory",
+    description: "Sign off model validations",
+    legacyRoles: CONTRIBUTOR,
   },
   "training.edit": {
     module: "Training registry",

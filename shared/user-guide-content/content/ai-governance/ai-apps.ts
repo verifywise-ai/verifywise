@@ -14,7 +14,7 @@ export const aiAppsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each app also links to the models it runs on, the policies that apply to it and the data types it can access, plus a risk score you set. That gives you one record per app to work from.',
+      text: 'Each app also links to the models it runs on and the policies that apply to it, plus a risk score you set. That gives you one record per app to work from.',
     },
     {
       type: 'heading',
@@ -24,7 +24,7 @@ export const aiAppsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Open **AI apps** from the sidebar. You get a table of every app, with a search box, a status filter and a **New AI app** button. Click a row to edit an app, or use the actions on each row to edit it, open the detail page or delete it.',
+      text: 'Open **Inventory** > **AI apps** from the sidebar. You get a table of every app, with a search box, a status filter and a **New AI app** button. Click a row to edit an app, or use the actions on each row to edit it, open the detail page or delete it.',
     },
     {
       type: 'heading',
@@ -44,7 +44,7 @@ export const aiAppsContent: ArticleContent = {
         { bold: 'Vendor', text: 'The vendor that provides the app, selected from your vendor records.' },
         { bold: 'Owner', text: 'The person responsible for the app, selected from your users.' },
         { bold: 'Status', text: 'Where the app sits in your approval process: draft, under review, approved, restricted, or banned.' },
-        { bold: 'Discovered source', text: 'How the app was found: manual, shadow AI, employee report, SSO, proxy, or firewall.' },
+        { bold: 'Source', text: 'How the app was found: manual, shadow AI, employee report, procurement, SSO, proxy or firewall.' },
         { bold: 'Required training', text: 'Any training a user must complete before using the app.' },
       ],
     },
@@ -109,7 +109,7 @@ export const aiAppsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Employees can also request an app through an intake form of type AI app. Requests waiting for a decision are listed at the top of the In review tab and included in its count. **Review** opens the request. Approving it creates the app as Approved and Planned, with the approver as owner. The name, description and departments come from the requester\'s answers.',
+      text: 'Employees can also request an app through an intake form of type AI app. Requests waiting for a decision are listed at the top of the In review tab and included in its count. The apps under review follow under their own AI apps heading when requests are listed. **Review** opens the request. Approving it creates the app as Approved and Planned, with the approver as owner. The name, description and departments come from the requester\'s answers.',
     },
     {
       type: 'image',
@@ -125,7 +125,7 @@ export const aiAppsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Open an app\'s detail page from the **Details** action on its row. The page shows summary cards (status, vendor, owner, risk score, discovered source and required training) and four sections for governing the app.',
+      text: 'Open an app\'s detail page from the **Details** action on its row. The page shows the lifecycle panel, summary cards (status, vendor, owner, risk score, source and required training) and four sections for governing the app: policy mapping, model dependencies, linked use cases and risk assessment.',
     },
     {
       type: 'heading',
@@ -135,7 +135,7 @@ export const aiAppsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Link the app to the models it runs on, selected from your model inventory. Use the **Linked models** field to add or remove models, then select **Save dependencies**. The linked models appear in the table below with their provider, model, version and status.',
+      text: 'Link the app to the models it runs on, selected from your model inventory. Select **Add model**, choose one or more models and select **Add**. The linked models appear in the table with their provider, model, version and status. Select the delete icon on a row to remove a link.',
     },
     {
       type: 'heading',
@@ -145,7 +145,7 @@ export const aiAppsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Mark which of your policies apply to the app. Each policy has an **Applicable** toggle; turn it on for the policies that govern this app and select **Save mapping**. When the app\'s name matches a known tool, suggested policies appear in a panel above the table as a starting point.',
+      text: 'Mark which of your policies apply to the app. Select **Add policy**, choose the policies that govern this app and select **Add**. Select the delete icon on a row to remove a policy. When the app\'s name matches a known tool, suggested policies appear above the table; select one to add it.',
     },
     {
       type: 'heading',
@@ -155,17 +155,7 @@ export const aiAppsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Score the app\'s risk across a set of criteria using the sliders. The page shows both the current saved score and the score calculated from your slider positions. Select **Save assessment** to store it. The saved score appears on the summary card and in the list.',
-    },
-    {
-      type: 'heading',
-      id: 'data-exposure',
-      level: 3,
-      text: 'Data exposure',
-    },
-    {
-      type: 'paragraph',
-      text: 'Record which data types the app can access, such as public data, internal data, confidential data or customer PII. Each new app starts with a default set of data types that you can adjust.',
+      text: 'Score the app\'s risk by picking a rating from 1 (very low) to 5 (very high) for each criterion. The page shows both the current saved score and the score calculated from your ratings. Select **Save assessment** to store it. The saved score appears on the summary card and in the list.',
     },
     {
       type: 'heading',
@@ -185,7 +175,7 @@ export const aiAppsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When shadow AI monitoring finds a tool in use, you can promote it into the AI apps inventory so it becomes a governed app. The promoted app keeps a link back to the shadow AI tool it came from, and its discovered source is recorded as shadow AI.',
+      text: 'When shadow AI monitoring finds a tool in use, you can promote it into the AI apps inventory so it becomes a governed app. The promoted app keeps a link back to the shadow AI tool it came from, and its source is recorded as shadow AI.',
     },
     {
       type: 'heading',
@@ -284,7 +274,7 @@ export const aiAppsContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'warning',
-      text: 'Deleting an app also removes its linked models, policy mappings, data exposure records, department records and assessments. This cannot be undone.',
+      text: 'Deleting an app also removes its linked models, policy mappings, use case links, department records and assessments. This cannot be undone.',
     },
   ],
 };

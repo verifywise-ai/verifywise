@@ -1,6 +1,6 @@
 # Model Risk Management (MRM)
 
-> **Last Updated:** 2026-11-22
+> **Last Updated:** 2026-11-29
 > **Status:** Merged (PR #4228, 2026-07-04). Metric retention added on `feat/mrm-retention`.
 > Alert email delivery + configuration added on `feat/mrm-alerts` (stacked; merges after retention).
 
@@ -9,7 +9,7 @@ Governance-grade model risk management for regulated banking standards: **SR 26-
 management** tab inside Model inventory — one register for AI and traditional models, not a
 separate silo.
 
-For a principle-by-principle E-23 readiness checklist at program level, an organization adds bundled framework 26 (OSFI E-23 Model Risk Management, `Servers/structures/OSFI-E-23/`) on the Frameworks page. It is a self-assessed checklist and is not linked to MRM records. See [Compliance frameworks](./compliance-frameworks.md#bundled-frameworks-ids-528).
+For a principle-by-principle E-23 readiness checklist at program level, an organization adds bundled framework 26 (OSFI E-23 Model Risk Management, `Servers/structures/OSFI-E-23/`) on the Frameworks page. It is a self-assessed checklist and is not linked to MRM records. See [Compliance frameworks](./compliance-frameworks.md#bundled-frameworks-ids-528-and-30).
 
 The **OSFI E-23 completeness report** (system report template `osfi-e23-completeness` on the Reporting page) is where the two meet: it sets that checklist against the MRM records with 13 fixed contradiction rules, reports fleet status (tiers, validation coverage, findings, monitoring) from a report-only collector that leaves out retired models, and writes an internal fix-it list as a second file. `getAttestationSummary` and the attestation DOCX are unchanged. See [Reporting: OSFI E-23 completeness report](./reporting.md#osfi-e23-completeness-report).
 
@@ -70,6 +70,8 @@ monitoring data → CASCADE with the model; user FKs → SET NULL (preserve audi
 monitoring/attestation; the ingestion route `POST /api/mrm/models/:externalModelKey/metrics`
 is **token-authed** (separate `mrmIngestionAuth` middleware + dedicated rate limiter keyed by
 token, not IP — uses `express-rate-limit`'s `ipKeyGenerator` for the fallback).
+
+**Permissions** — reads need only a login. Writes need `model.edit` (Admin, Editor); `POST /validations/:id/signoff` needs `mrm.signoff` (Admin, Reviewer, Editor); ingestion tokens need `organization.admin`. `PUT /settings` needs `model.edit` for alert fields and `organization.admin` for retention. Validator independence is checked when model roles are saved, not at sign-off. Gates are in `routes/mrm.route.ts`, tested by `routes/__tests__/mrmRoutes.permissions.test.ts` (which also fails if a write route has no gate).
 
 **Threshold evaluation** (`utils/mrmMonitoring.utils.ts`) — the examiner-critical core. Pure,
 deterministic, unit-tested (28 tests). **Most-conservative-wins selection**: if any matching

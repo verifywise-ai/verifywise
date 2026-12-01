@@ -20,11 +20,12 @@ import {
   getDomainByPath,
 } from "../AdvisorChat/advisorConfig";
 import AdvisorHeader from "./AdvisorHeader";
-import { getGuideTargetForLocation } from "./guideRouteMap";
+import { getGuideTargetForLocation, parseGuidePath } from "./guideRouteMap";
 import { useLocation } from "react-router";
 import { useOverlayAccessibility } from "../../../application/hooks/useOverlayAccessibility";
 import "./SidebarWrapper.css";
 import { palette } from "../../themes/palette";
+import { RAW_KEYS } from "../../../infrastructure/storage";
 
 type Tab = "user-guide" | "advisor" | "help" | "whats-new";
 
@@ -37,7 +38,8 @@ interface SidebarWrapperProps {
 }
 
 const STORAGE_KEY = "verifywise-sidebar-state";
-const LLM_KEY_STORAGE_KEY = "verifywise-advisor-llm-key";
+// An organization LLM key id: cleared whenever a session starts or ends (SESSION_SCOPED_RAW_KEYS).
+const LLM_KEY_STORAGE_KEY = RAW_KEYS.advisorLlmKey;
 const MIN_CONTENT_WIDTH = DEFAULT_CONTENT_WIDTH;
 const MAX_CONTENT_WIDTH = DEFAULT_CONTENT_WIDTH * 2; // 100% wider
 
@@ -129,15 +131,17 @@ const SidebarWrapper: React.FC<SidebarWrapperProps> = ({
   // Path syntax: "collection/article" or "collection/article#sectionId".
   useEffect(() => {
     if (initialPath) {
-      const [pathPart, section] = initialPath.split("#");
-      const parts = pathPart.split("/");
-      if (parts.length >= 1 && parts[0]) {
-        setCollectionId(parts[0]);
-        if (parts.length >= 2 && parts[1]) {
-          setArticleId(parts[1]);
-        }
+      const {
+        collectionId: pathCollection,
+        articleId: pathArticle,
+        sectionId,
+      } = parseGuidePath(initialPath);
+      if (pathCollection) {
+        setCollectionId(pathCollection);
+        // Clear the article for a collection-only path, or the last one stays open
+        setArticleId(pathArticle);
       }
-      setTargetSectionId(section || undefined);
+      setTargetSectionId(sectionId);
       setActiveTab("user-guide");
     }
   }, [initialPath]);
@@ -352,7 +356,13 @@ const SidebarWrapper: React.FC<SidebarWrapperProps> = ({
           mode="in-app"
         >
           {articleContent && (
-            <ContentRenderer content={articleContent} onNavigate={handleNavigate} />
+            <ContentRenderer
+              content={articleContent}
+              onNavigate={(colId, artId, sectionId) => {
+                handleNavigate(colId, artId);
+                setTargetSectionId(sectionId);
+              }}
+            />
           )}
         </ArticlePage>
       );

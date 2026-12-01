@@ -25,86 +25,53 @@
  */
 
 import { Request, Response } from "express";
-import {
-  checkUserExistsQuery,
-  createNewUserQuery,
-  isLastAdminQuery,
-  removeUserFromOrganizationQuery,
-  deleteUserProfilePhotoQuery,
-  getAllUsersQuery,
-  getAssessmentsForProject,
-  getControlCategoriesForProject,
-  getControlForControlCategory,
-  getQuestionsForSubTopic,
-  getSubControlForControl,
-  getSubTopicsForTopic,
-  getTopicsForAssessment,
-  getUserByEmailQuery,
-  getUserByIdQuery,
-  getUserProfilePhotoQuery,
-  getUserProjects,
-  resetPasswordQuery,
-  updateUserByIdQuery,
-  uploadUserProfilePhotoQuery,
-} from "../utils/user.utils";
-import { sendMemberRoleChangedEditorToAdminNotification } from "../services/userNotification/projectNotifications";
-import { logFailure } from "../utils/logger/logHelper";
-import bcrypt from "bcrypt";
+import { getAllUsersQuery, getUserByEmailQuery } from "../utils/user.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
-import {
-  generateOrganizationSelectionToken,
-  getRefreshTokenPayload,
-  getTokenPayload,
-} from "../utils/jwt.utils";
+import { generateOrganizationSelectionToken } from "../utils/jwt.utils";
 import { UserModel } from "../domain.layer/models/user/user.model";
-import { numberValidation } from "../domain.layer/validations/number.valid";
-import { sequelize } from "../database/db";
 import {
   ValidationException,
   BusinessLogicException,
   ConflictException,
 } from "../domain.layer/exceptions/custom.exception";
-import { ForeignKeyConstraintError, Transaction, UniqueConstraintError } from "sequelize";
+import { ForeignKeyConstraintError, Transaction } from "sequelize";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
 import { generateUserTokens } from "../utils/auth.utils";
 import { CSRF_COOKIE_NAME } from "../middleware/csrf.middleware";
-import {
-  findRefreshToken,
-  revokeAllUserTokens,
-  revokeRefreshTokenByHash,
-  revokeTokenFamily,
-} from "../utils/refreshToken.utils";
-import { consumeOneTimeToken } from "../utils/oneTimeToken.utils";
-import { sendSlackNotification } from "../services/slack/slackNotificationService";
-import { SlackNotificationRoutingType } from "../domain.layer/enums/slack.enum";
-import { getRoleByIdQuery } from "../utils/role.utils";
-import { getRoleNameById } from "../utils/roleMap";
-import { uploadFile } from "../utils/fileUpload.utils";
-import { getPendingInvitationQuery, markInvitationAcceptedQuery } from "../utils/invitation.utils";
-import { ConfidentialClientApplication } from "@azure/msal-node";
-import {
-  getAzureADConfigForLoginQuery,
-  getSSOConfigQuery,
-  isSSOFeatureEnabled,
-} from "../utils/ssoConfig.utils";
+import { isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
 import { translateError } from "../utils/i18n.utils";
-import {
-  createNewUserPreferencesQuery,
-  getPreferencesByUserQuery,
-  updateUserPreferencesByIdQuery,
-} from "../utils/userPreference.utils";
-import { isUserSuperAdmin as isUserSuperAdminUtil } from "../utils/superAdmin.utils";
-import {
-  addOrganizationMemberQuery,
-  getUserOrganizationsQuery,
-  updateOrganizationMemberRoleQuery,
-  UserOrganization,
-} from "../utils/organizationMember.utils";
+import { UserOrganization } from "../utils/organizationMember.utils";
 import { UserDateFormat } from "../domain.layer/enums/user-preferences.enum";
-import { UserPreferencesModel } from "../domain.layer/models/userPreferences/userPreferences.model";
 import { UserLanguage } from "../domain.layer/interfaces/i.userPreferences";
+import {
+  acceptInvitationAsExistingUserService,
+  anyUserExists,
+  calculateUserProgress,
+  deleteUserProfilePhotoForUser,
+  getUserByIdForRequest,
+  getUserPreferences,
+  getUserProfilePhotoForUser,
+  notifyEditorToAdminRoleChange,
+  patchUserPreferences,
+  provisionNewUser,
+  registerUserFromInvitation,
+  removeUserFromOrganization,
+  updateMemberRole,
+  updateUserProfile,
+  uploadUserProfilePhotoForUser,
+} from "../services/user.service";
+import {
+  changePasswordForUser,
+  getOrganizationLoginFlags,
+  loginWithMicrosoft,
+  loginWithPassword,
+  resetPasswordWithToken,
+  resolveLoginOrganization,
+  revokePresentedRefreshToken,
+  rotateRefreshToken,
+} from "../services/userAuth.service";
 /**
  * Retrieves all users within the authenticated user's organization
  *
@@ -152,26 +119,20 @@ async function getPreferencesForCurrentUser(req: Request, res: Response): Promis
   );
 
   try {
-    const user = (await getUserByIdQuery(req.userId!)) as UserModel;
-    if (!user) {
+    const result = await getUserPreferences(req.userId!);
+
+    if (result.status === "not_found") {
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    const userPreference = await getPreferencesByUserQuery(req.userId!);
-    if (userPreference) {
+    if (result.status === "found") {
       logStructured(
         "successful",
         `Preferences found for user ${req.userId}`,
         "getPreferencesForCurrentUser",
         "user.ctrl.ts",
       );
-      const preferences = userPreference.toJSON();
-      return res.status(200).json(
-        STATUS_CODE[200]({
-          ...preferences,
-          parallel_agents: preferences.parallel_agents ?? false,
-        }),
-      );
+      return res.status(200).json(STATUS_CODE[200](result.preferences));
     }
 
     logStructured(
@@ -180,14 +141,7 @@ async function getPreferencesForCurrentUser(req: Request, res: Response): Promis
       "getPreferencesForCurrentUser",
       "user.ctrl.ts",
     );
-    return res.status(200).json(
-      STATUS_CODE[200]({
-        date_format: UserDateFormat.DD_MM_YYYY_DASH,
-        language: "en",
-        theme: "light",
-        parallel_agents: false,
-      }),
-    );
+    return res.status(200).json(STATUS_CODE[200](result.preferences));
   } catch (error) {
     logStructured(
       "error",
@@ -245,49 +199,30 @@ async function patchPreferencesForCurrentUser(req: Request, res: Response): Prom
       );
   }
 
-  const transaction = await sequelize.transaction();
-
   try {
-    const user = (await getUserByIdQuery(req.userId!)) as UserModel;
-    if (!user) {
-      await transaction.rollback();
+    const result = await patchUserPreferences({
+      userId: req.userId!,
+      dateFormat,
+      language,
+      parallelAgents,
+    });
+
+    if (result.status === "not_found") {
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    const userId = req.userId!;
-    const existing = await getPreferencesByUserQuery(userId);
-    let saved: UserPreferencesModel;
-
-    if (!existing) {
-      saved = await UserPreferencesModel.createNewUserPreferences(
-        userId,
-        dateFormat ?? UserDateFormat.DD_MM_YYYY_DASH,
-        language,
-        parallelAgents,
-      );
-      await createNewUserPreferencesQuery(saved, transaction);
-    } else {
-      saved = new UserPreferencesModel(existing);
-      await saved.updateUserPreferences({
-        date_format: dateFormat,
-        language,
-        parallel_agents: parallelAgents,
-      });
-      await updateUserPreferencesByIdQuery(userId, saved, transaction);
-    }
-
-    await transaction.commit();
+    const saved = result.preferences;
 
     logStructured(
       "successful",
-      `Preferences upserted for user ${userId}`,
+      `Preferences upserted for user ${req.userId}`,
       functionName,
       "user.ctrl.ts",
     );
     await logEvent(
-      existing ? "Update" : "Create",
-      `User preferences ${existing ? "updated" : "created"} for user ${userId}`,
-      userId,
+      result.created ? "Create" : "Update",
+      `User preferences ${result.created ? "created" : "updated"} for user ${req.userId}`,
+      req.userId!,
       req.organizationId!,
     );
 
@@ -300,8 +235,6 @@ async function patchPreferencesForCurrentUser(req: Request, res: Response): Prom
       }),
     );
   } catch (error) {
-    await transaction.rollback();
-
     if (error instanceof ValidationException) {
       logStructured("error", `validation failed: ${error.message}`, functionName, "user.ctrl.ts");
       return res.status(400).json(STATUS_CODE[400](translateError(req, error)));
@@ -369,15 +302,11 @@ async function getUserById(req: Request, res: Response) {
   logger.debug(`🔍 Looking up user with ID: ${id}`);
 
   try {
-    // A user in another organization answers like a missing one, so the
-    // endpoint does not reveal which user ids exist. A pure SuperAdmin (no
-    // organization) can only look themselves up.
-    const user =
-      req.organizationId !== undefined
-        ? await getUserByIdQuery(id, null, req.organizationId)
-        : id === req.userId
-          ? await getUserByIdQuery(id)
-          : null;
+    const user = await getUserByIdForRequest({
+      id,
+      organizationId: req.organizationId,
+      requesterUserId: req.userId,
+    });
     if (!user) {
       logStructured("successful", `no user found: ID ${id}`, "getUserById", "user.ctrl.ts");
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
@@ -403,39 +332,7 @@ async function createNewUserWrapper(
   },
   transaction: Transaction,
 ) {
-  const { name, surname, email, password, roleId, organizationId } = body;
-
-  // Check if user already exists
-  const existingUser = await getUserByEmailQuery(email);
-  if (existingUser) {
-    throw new ConflictException("User with this email already exists");
-  }
-
-  if (!numberValidation(roleId, 1)) {
-    throw new ValidationException("Invalid role_id", "role_id", roleId);
-  }
-  if (!numberValidation(organizationId, 1)) {
-    throw new ValidationException("Invalid organization_id", "organization_id", organizationId);
-  }
-
-  // Create user using the enhanced UserModel method
-  const userModel = await UserModel.createNewUser(name, surname, email, password);
-
-  // Validate user data before saving
-  await userModel.validateUserData();
-
-  // Check email uniqueness
-  const isEmailUnique = await UserModel.validateEmailUniqueness(email);
-  if (!isEmailUnique) {
-    throw new ConflictException("Email already exists");
-  }
-
-  const user = (await createNewUserQuery(
-    userModel,
-    { organizationId, roleId },
-    transaction,
-  )) as UserModel;
-  return user;
+  return provisionNewUser(body, transaction);
 }
 
 /**
@@ -485,7 +382,6 @@ async function createNewUserWrapper(
  * }
  */
 async function createNewUser(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const { name, surname, email, password, roleId, organizationId } = req.body;
 
   logStructured(
@@ -497,9 +393,17 @@ async function createNewUser(req: Request, res: Response) {
   logger.debug(`🛠️ Creating user: ${email}`);
 
   try {
-    // Check for existing user
-    const existingUser = await getUserByEmailQuery(email);
-    if (existingUser) {
+    const result = await registerUserFromInvitation({
+      name,
+      surname,
+      email,
+      password,
+      roleId,
+      organizationId,
+      invitation: res.locals.invitation,
+    });
+
+    if (result.status === "duplicate_email") {
       logStructured("error", `user already exists: ${email}`, "createNewUser", "user.ctrl.ts");
       await logEvent(
         "Error",
@@ -507,24 +411,10 @@ async function createNewUser(req: Request, res: Response) {
         req.userId!,
         req.organizationId!,
       );
-      await transaction.rollback();
       return res.status(409).json(STATUS_CODE[409](req.t!("User with this email already exists")));
     }
 
-    if (!numberValidation(roleId, 1)) {
-      throw new ValidationException("Invalid role_id", "role_id", roleId);
-    }
-    if (!numberValidation(organizationId, 1)) {
-      throw new ValidationException("Invalid organization_id", "organization_id", organizationId);
-    }
-
-    // Create user model with automatic password hashing
-    const userModel = await UserModel.createNewUser(name, surname, email, password);
-    await userModel.validateUserData();
-
-    // Double-check email uniqueness
-    const isEmailUnique = await UserModel.validateEmailUniqueness(email);
-    if (!isEmailUnique) {
+    if (result.status === "email_not_unique") {
       logStructured("error", `email not unique: ${email}`, "createNewUser", "user.ctrl.ts");
       await logEvent(
         "Error",
@@ -532,51 +422,31 @@ async function createNewUser(req: Request, res: Response) {
         req.userId!,
         req.organizationId!,
       );
-      await transaction.rollback();
       return res.status(409).json(STATUS_CODE[409](req.t!("Email already exists")));
     }
 
-    const user = (await createNewUserQuery(
-      userModel,
-      { organizationId, roleId },
-      transaction,
-    )) as UserModel;
-
-    if (user) {
-      // In the same transaction: a link works once, so if the invitation
-      // cannot be marked accepted the user is not created either. No pending
-      // row means it was revoked (or used) after the link was checked.
-      const accepted = await markInvitationAcceptedQuery(
-        organizationId,
-        res.locals.invitation,
-        transaction,
-      );
-      if (accepted === 0) {
-        await transaction.rollback();
-        return res
-          .status(403)
-          .json(
-            STATUS_CODE[403](
-              req.t!(
-                "This invitation link is no longer valid. Use the most recent invitation email, or ask your administrator to resend it.",
-              ),
+    if (result.status === "invitation_not_accepted") {
+      return res
+        .status(403)
+        .json(
+          STATUS_CODE[403](
+            req.t!(
+              "This invitation link is no longer valid. Use the most recent invitation email, or ask your administrator to resend it.",
             ),
-          );
-      }
-      await transaction.commit();
+          ),
+        );
+    }
 
+    if (result.status === "created") {
       logStructured("successful", `user created: ${email}`, "createNewUser", "user.ctrl.ts");
       await logEvent("Create", `User created: ${email}`, req.userId!, req.organizationId!);
-      return res.status(201).json(STATUS_CODE[201](user.toSafeJSON()));
+      return res.status(201).json(STATUS_CODE[201](result.user.toSafeJSON()));
     }
 
     logStructured("error", `failed to create user: ${email}`, "createNewUser", "user.ctrl.ts");
     await logEvent("Error", `User creation failed: ${email}`, req.userId!, req.organizationId!);
-    await transaction.rollback();
     return res.status(400).json(STATUS_CODE[400](req.t!("Failed to create user")));
   } catch (error) {
-    await transaction.rollback();
-
     if (error instanceof ConflictException) {
       return res.status(409).json(STATUS_CODE[409](translateError(req, error)));
     }
@@ -644,27 +514,26 @@ async function acceptInvitationAsExistingUser(req: Request, res: Response): Prom
   const orgId = Number(organizationId);
 
   try {
-    const user = await getUserByEmailQuery(email);
-    const organizations = user ? await getUserOrganizationsQuery(user.id!) : [];
-    // An account without a password signs in only through SSO, and accepts
-    // the invitation there (loginUserWithMicrosoft). The link has already
-    // proven the address, so its holder gets the account's answers here: a
-    // pure super admin or a member is refused as below, anyone else is sent
-    // to Microsoft sign-in, when this organization offers it.
-    if (user && !user.password_hash) {
-      if (organizations.length === 0) {
-        return res
-          .status(409)
-          .json(STATUS_CODE[409](req.t!("A super admin cannot join an organization")));
-      }
-      if (organizations.some((o) => o.organization_id === orgId)) {
-        return res
-          .status(409)
-          .json(STATUS_CODE[409](req.t!("User is already a member of this organization")));
-      }
-      const microsoftSignIn =
-        isSSOFeatureEnabled() && !!(await getSSOConfigQuery(orgId, "AzureAD"))?.is_enabled;
-      const message = microsoftSignIn
+    const result = await acceptInvitationAsExistingUserService({
+      email,
+      password,
+      roleId,
+      organizationId: orgId,
+      invitation: res.locals.invitation,
+    });
+
+    if (result.status === "super_admin") {
+      return res
+        .status(409)
+        .json(STATUS_CODE[409](req.t!("A super admin cannot join an organization")));
+    }
+    if (result.status === "already_member") {
+      return res
+        .status(409)
+        .json(STATUS_CODE[409](req.t!("User is already a member of this organization")));
+    }
+    if (result.status === "sso_only") {
+      const message = result.microsoftSignIn
         ? req.t!(
             "This account signs in with Microsoft. Sign in with Microsoft on this organization's login page to join it.",
           )
@@ -673,68 +542,28 @@ async function acceptInvitationAsExistingUser(req: Request, res: Response): Prom
           );
       return res.status(409).json(STATUS_CODE[409](message));
     }
-    // The same answer for an unknown address and a wrong password.
-    const passwordIsMatched =
-      !!user?.password_hash && (await bcrypt.compare(String(password ?? ""), user.password_hash));
-    if (!user || !passwordIsMatched) {
+    if (result.status === "invalid_credentials") {
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid email or password")));
     }
-
-    // A pure SuperAdmin never joins an organization: that, and their account
-    // never being deletable, keeps at least one SuperAdmin on the deployment.
-    if (organizations.length === 0) {
+    if (result.status === "invitation_not_accepted") {
       return res
-        .status(409)
-        .json(STATUS_CODE[409](req.t!("A super admin cannot join an organization")));
-    }
-    if (organizations.some((o) => o.organization_id === orgId)) {
-      return res
-        .status(409)
-        .json(STATUS_CODE[409](req.t!("User is already a member of this organization")));
-    }
-
-    const transaction = await sequelize.transaction();
-    try {
-      await addOrganizationMemberQuery(orgId, user.id!, Number(roleId), transaction);
-      // A link works once: if the invitation cannot be marked accepted, the
-      // membership is not added either.
-      const accepted = await markInvitationAcceptedQuery(orgId, res.locals.invitation, transaction);
-      if (accepted === 0) {
-        await transaction.rollback();
-        return res
-          .status(403)
-          .json(
-            STATUS_CODE[403](
-              req.t!(
-                "This invitation link is no longer valid. Use the most recent invitation email, or ask your administrator to resend it.",
-              ),
+        .status(403)
+        .json(
+          STATUS_CODE[403](
+            req.t!(
+              "This invitation link is no longer valid. Use the most recent invitation email, or ask your administrator to resend it.",
             ),
-          );
-      }
-      await transaction.commit();
-    } catch (error) {
-      await transaction.rollback();
-      // Two submits at once (a double click): both pass the membership check
-      // above, and the second insert hits the primary key once the first
-      // commits.
-      if (error instanceof UniqueConstraintError) {
-        return res
-          .status(409)
-          .json(STATUS_CODE[409](req.t!("User is already a member of this organization")));
-      }
-      throw error;
+          ),
+        );
     }
 
-    const joined = (await getUserOrganizationsQuery(user.id!)).find(
-      (o) => o.organization_id === orgId,
-    )!;
     await logEvent(
       "Create",
-      `Existing user ${user.email} joined organization ${orgId}`,
-      user.id!,
+      `Existing user ${result.user.email} joined organization ${orgId}`,
+      result.user.id!,
       orgId,
     );
-    return await completeOrganizationLogin(res, user, joined);
+    return await completeOrganizationLogin(res, result.user, result.organization);
   } catch (error) {
     logger.error("❌ Error in acceptInvitationAsExistingUser:", error);
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
@@ -761,27 +590,10 @@ async function completeOrganizationLogin(
     res,
   );
 
-  // Get organization onboarding status for setup modal
-  let onboardingStatus = "completed";
-  const [orgResult] = await sequelize.query(
-    `SELECT onboarding_status FROM organizations WHERE id = :orgId`,
-    { replacements: { orgId }, type: "SELECT" as any },
+  const { onboardingStatus, isOrgCreator, electedSuperAdmin } = await getOrganizationLoginFlags(
+    user.id!,
+    orgId,
   );
-  if (orgResult && (orgResult as any).onboarding_status) {
-    onboardingStatus = (orgResult as any).onboarding_status;
-  }
-
-  // Check if user is the org creator (first Admin to join)
-  const [creatorResult] = await sequelize.query(
-    `SELECT user_id FROM organization_members
-     WHERE organization_id = :orgId AND role_id = 1
-     ORDER BY joined_at ASC, user_id ASC LIMIT 1`,
-    { replacements: { orgId }, type: "SELECT" as any },
-  );
-  const isOrgCreator = !!creatorResult && (creatorResult as any).user_id === user.id;
-
-  // Elected SuperAdmin overlay: normal user + row in super_admins.
-  const electedSuperAdmin = await isUserSuperAdminUtil(user.id!);
 
   logStructured(
     "successful",
@@ -849,106 +661,89 @@ async function completeOrganizationLogin(
  * Set-Cookie: refresh_token=<token>; Path=/api/users; HttpOnly; Secure (prod); SameSite=none (prod) or lax (dev)
  */
 async function loginUser(req: Request, res: Response): Promise<any> {
-  const { email, password } = req.body;
+  const { email, password } = req.body ?? {};
+
+  // A missing or non-string email used to reach the SQL replacement map and
+  // come back as a 500. Refuse it up front as a bad request.
+  if (
+    typeof email !== "string" ||
+    email.trim() === "" ||
+    typeof password !== "string" ||
+    password === ""
+  ) {
+    // The values themselves are not logged: they may be malformed probes.
+    logStructured(
+      "error",
+      "login refused: missing or malformed credentials",
+      "loginUser",
+      "user.ctrl.ts",
+    );
+    return res.status(400).json(STATUS_CODE[400](req.t!("Email and password are required")));
+  }
 
   logStructured("processing", `attempting login for ${email}`, "loginUser", "user.ctrl.ts");
   logger.debug(`🔐 Login attempt for ${email}`);
 
   try {
-    const userData = await getUserByEmailQuery(email);
+    const result = await loginWithPassword(email, password);
 
-    if (userData) {
-      let user: UserModel;
-      if (userData instanceof UserModel) {
-        user = userData;
-      } else {
-        user = new UserModel();
-        Object.assign(user, userData);
-      }
-
-      // Verify password with fallback for backwards compatibility
-      let passwordIsMatched = false;
-      try {
-        passwordIsMatched = await user.comparePassword(password);
-      } catch (modelError) {
-        passwordIsMatched = await bcrypt.compare(password, userData.password_hash);
-      }
-
-      if (passwordIsMatched) {
-        user.updateLastLogin();
-        // The team settings table surfaces last_login, so persist it. A
-        // failure here must not block the login itself.
-        try {
-          await updateUserByIdQuery(user.id!, { last_login: user.last_login ?? new Date() });
-        } catch (lastLoginError) {
-          logger.error("❌ Failed to persist last_login in loginUser:", lastLoginError);
-        }
-
-        const organizations = await getUserOrganizationsQuery(user.id!);
-
-        if (organizations.length === 0) {
-          // Pure SuperAdmin: a super_admins row and no membership. Zero
-          // memberships alone never means superadmin.
-          if (!(await isUserSuperAdminUtil(user.id!))) {
-            logStructured(
-              "error",
-              `login refused, no organization: ${email}`,
-              "loginUser",
-              "user.ctrl.ts",
-            );
-            return res
-              .status(403)
-              .json(STATUS_CODE[403](req.t!("You are not a member of any organization")));
-          }
-
-          const { accessToken } = await generateUserTokens(
-            { id: user.id!, email, roleName: "SuperAdmin", organizationId: null },
-            res,
-          );
-          logStructured(
-            "successful",
-            `super-admin login successful for ${email}`,
-            "loginUser",
-            "user.ctrl.ts",
-          );
-          return res.status(202).json(
-            STATUS_CODE[202]({
-              token: accessToken,
-              isSuperAdmin: true,
-            }),
-          );
-        }
-
-        if (organizations.length > 1) {
-          // The organization is chosen once, here, and fixed for the session.
-          logStructured(
-            "processing",
-            `organization selection required for ${email}`,
-            "loginUser",
-            "user.ctrl.ts",
-          );
-          return res.status(202).json(
-            STATUS_CODE[202]({
-              requiresOrganizationSelection: true,
-              organizations: organizations.map((o) => ({
-                id: o.organization_id,
-                name: o.organization_name,
-                role_name: o.role_name,
-              })),
-              selectionToken: generateOrganizationSelectionToken({ id: user.id!, email }),
-            }),
-          );
-        }
-
-        return await completeOrganizationLogin(res, user, organizations[0]);
-      } else {
-        logStructured("error", `invalid credentials for ${email}`, "loginUser", "user.ctrl.ts");
-        return res.status(401).json(STATUS_CODE[401](req.t!("Invalid email or password")));
-      }
+    if (result.status === "invalid_credentials") {
+      logStructured("error", `invalid credentials for ${email}`, "loginUser", "user.ctrl.ts");
+      return res.status(401).json(STATUS_CODE[401](req.t!("Invalid email or password")));
     }
 
-    logStructured("error", `invalid credentials for ${email}`, "loginUser", "user.ctrl.ts");
-    return res.status(401).json(STATUS_CODE[401](req.t!("Invalid email or password")));
+    if (result.status === "no_organization") {
+      logStructured(
+        "error",
+        `login refused, no organization: ${email}`,
+        "loginUser",
+        "user.ctrl.ts",
+      );
+      return res
+        .status(403)
+        .json(STATUS_CODE[403](req.t!("You are not a member of any organization")));
+    }
+
+    if (result.status === "super_admin") {
+      const { accessToken } = await generateUserTokens(
+        { id: result.user.id!, email, roleName: "SuperAdmin", organizationId: null },
+        res,
+      );
+      logStructured(
+        "successful",
+        `super-admin login successful for ${email}`,
+        "loginUser",
+        "user.ctrl.ts",
+      );
+      return res.status(202).json(
+        STATUS_CODE[202]({
+          token: accessToken,
+          isSuperAdmin: true,
+        }),
+      );
+    }
+
+    if (result.status === "organization_selection_required") {
+      logStructured(
+        "processing",
+        `organization selection required for ${email}`,
+        "loginUser",
+        "user.ctrl.ts",
+      );
+      return res.status(202).json(
+        STATUS_CODE[202]({
+          requiresOrganizationSelection: true,
+          organizations: result.organizations.map((o) => ({
+            id: o.organization_id,
+            name: o.organization_name,
+            role_name: o.role_name,
+          })),
+          selectionToken: generateOrganizationSelectionToken({ id: result.user.id!, email }),
+        }),
+      );
+    }
+
+    return await completeOrganizationLogin(res, result.user, result.organization);
   } catch (error) {
     logStructured("error", `unexpected error during login: ${email}`, "loginUser", "user.ctrl.ts");
     logger.error("❌ Error in loginUser:", error);
@@ -969,51 +764,37 @@ async function selectLoginOrganization(req: Request, res: Response): Promise<any
   const { selectionToken, organizationId } = req.body ?? {};
 
   try {
-    const decoded = getTokenPayload(selectionToken);
-    if (!decoded || decoded.type !== "organization_selection" || typeof decoded.id !== "number") {
+    const result = await resolveLoginOrganization(selectionToken, organizationId);
+
+    if (result.status === "invalid_token") {
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid token")));
     }
-    if (decoded.expire < Date.now()) {
+    if (result.status === "token_expired") {
       return res.status(406).json(STATUS_CODE[406]({ message: req.t!("Token expired") }));
     }
-
-    const user = await getUserByIdQuery(decoded.id);
-    if (!user) {
-      return res.status(401).json(STATUS_CODE[401](req.t!("Invalid token")));
-    }
-
-    const organization = (await getUserOrganizationsQuery(user.id!)).find(
-      (o) => o.organization_id === Number(organizationId),
-    );
-    if (!organization) {
+    if (result.status === "not_a_member") {
       return res
         .status(403)
         .json(STATUS_CODE[403](req.t!("User does not belong to this organization")));
     }
 
-    return await completeOrganizationLogin(res, user, organization);
+    return await completeOrganizationLogin(res, result.user, result.organization);
   } catch (error) {
     logger.error("❌ Error in selectLoginOrganization:", error);
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
 }
 
-const SSO_ROLE_MAP = new Map<string, number>([
-  ["Admin", 1],
-  ["Reviewer", 2],
-  ["Editor", 3],
-  ["Auditor", 4],
-]);
-
 async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any> {
   if (!isSSOFeatureEnabled()) {
     return res.status(404).json(STATUS_CODE[404](req.t!("SSO feature is not enabled")));
   }
-  const transaction = await sequelize.transaction();
-  const { code, organizationId, redirectUri } = req.body as {
+  const { code, organizationId, redirectUri, codeVerifier, nonce } = req.body as {
     code?: string;
     organizationId?: number;
     redirectUri?: string;
+    codeVerifier?: unknown;
+    nonce?: unknown;
   };
 
   logStructured(
@@ -1024,208 +805,73 @@ async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any>
   );
 
   try {
-    if (!code) {
-      await transaction.rollback();
+    const result = await loginWithMicrosoft(
+      { code, organizationId, redirectUri, codeVerifier, nonce },
+      async (session) => {
+        const { accessToken } = await generateUserTokens(session, res);
+        return accessToken;
+      },
+    );
+
+    if (result.status === "missing_code") {
       return res.status(400).json(STATUS_CODE[400](req.t!("Authorization code is required")));
     }
-    if (!organizationId || isNaN(Number(organizationId))) {
-      await transaction.rollback();
+    if (result.status === "missing_organization_id") {
       return res.status(400).json(STATUS_CODE[400](req.t!("organizationId is required")));
     }
-    if (!redirectUri) {
-      await transaction.rollback();
+    if (result.status === "missing_redirect_uri") {
       return res.status(400).json(STATUS_CODE[400](req.t!("redirectUri is required")));
     }
-
-    const azureADConfig = await getAzureADConfigForLoginQuery(Number(organizationId), transaction);
-
-    const cca = new ConfidentialClientApplication({
-      auth: {
-        clientId: azureADConfig.client_id,
-        authority: `https://login.microsoftonline.com/${azureADConfig.tenant_id}`,
-        clientSecret: azureADConfig.client_secret,
-      },
-    });
-
-    const tokenResponse = await cca.acquireTokenByCode({
-      code,
-      scopes: ["openid", "profile", "email", "User.Read"],
-      redirectUri,
-    });
-    if (!tokenResponse) {
-      await transaction.rollback();
-      logStructured(
-        "error",
-        "failed to acquire token from Microsoft",
-        "loginUserWithMicrosoft",
-        "user.ctrl.ts",
-      );
+    if (result.status === "invalid_code_verifier") {
+      return res
+        .status(400)
+        .json(STATUS_CODE[400](req.t!("A valid PKCE code verifier is required")));
+    }
+    if (result.status === "invalid_nonce") {
+      return res.status(400).json(STATUS_CODE[400](req.t!("A valid sign-in nonce is required")));
+    }
+    if (result.status === "nonce_mismatch") {
+      return res
+        .status(401)
+        .json(
+          STATUS_CODE[401](
+            req.t!("The Microsoft sign-in response does not match this sign-in attempt"),
+          ),
+        );
+    }
+    if (result.status === "token_acquisition_failed") {
       return res
         .status(401)
         .json(STATUS_CODE[401](req.t!("Failed to acquire token from Microsoft")));
     }
-
-    const userInfoResponse = await fetch("https://graph.microsoft.com/v1.0/me", {
-      headers: { Authorization: `Bearer ${tokenResponse.accessToken}` },
-    });
-    if (!userInfoResponse.ok) {
-      await transaction.rollback();
+    if (result.status === "graph_fetch_failed") {
       return res
         .status(401)
         .json(STATUS_CODE[401](req.t!("Failed to fetch user profile from Microsoft Graph")));
     }
-    const userInfo = (await userInfoResponse.json()) as {
-      id: string;
-      mail?: string;
-      userPrincipalName?: string;
-      givenName?: string;
-      surname?: string;
-      displayName?: string;
-    };
-
-    const email = userInfo.mail || userInfo.userPrincipalName;
-    if (!email) {
-      await transaction.rollback();
+    if (result.status === "no_email") {
       return res
         .status(401)
         .json(STATUS_CODE[401](req.t!("Microsoft account did not return an email address")));
     }
-
-    const roleClaim = ((tokenResponse.idTokenClaims as Record<string, any>)?.roles ?? [])[0] as
-      string | undefined;
-    const roleName = roleClaim && SSO_ROLE_MAP.has(roleClaim) ? roleClaim : "Editor";
-    const roleId = SSO_ROLE_MAP.get(roleName)!;
-
-    let joinedThroughInvitation = false;
-    // The role the session carries: the SSO role, except on a join.
-    let sessionRoleName = roleName;
-    let user = await getUserByEmailQuery(email);
-    if (!user) {
-      const userModel = await UserModel.createNewUser(
-        userInfo.givenName || userInfo.displayName || "User",
-        userInfo.surname || userInfo.givenName || userInfo.displayName || "User",
-        email,
-        null,
-        "AzureAD",
-        userInfo.id,
-      );
-      await userModel.validateUserData?.();
-      user = await createNewUserQuery(
-        userModel,
-        { organizationId: Number(organizationId), roleId },
-        transaction,
-      );
-    } else {
-      // An existing account signs in through this organization's SSO only if
-      // it is already a member, or joins it with a pending invitation. The
-      // address alone does not prove the account: this organization's admins
-      // configure its Microsoft tenant and can give any user any address. So
-      // only the Microsoft identity the account was created with (SSO only,
-      // which has no password to accept with) joins here, never a pure super
-      // admin, and with the invited role.
-      const organizations = await getUserOrganizationsQuery(user.id!, transaction);
-      const membership = organizations.find((o) => o.organization_id === Number(organizationId));
-      if (!membership) {
-        const refuse = async () => {
-          await transaction.rollback();
-          return res
-            .status(403)
-            .json(STATUS_CODE[403](req.t!("User does not belong to the selected organization")));
-        };
-        const sameIdentity =
-          user.sso_provider === "AzureAD" && !!user.sso_user_id && user.sso_user_id === userInfo.id;
-        if (organizations.length === 0 || !sameIdentity) {
-          return await refuse();
-        }
-        const invitation = await getPendingInvitationQuery(
-          Number(organizationId),
-          user.email,
-          transaction,
-        );
-        const accepted =
-          invitation && invitation.expires_at_ms > Date.now()
-            ? await markInvitationAcceptedQuery(
-                Number(organizationId),
-                {
-                  id: invitation.id,
-                  roleId: invitation.role_id,
-                  expiresAtMs: invitation.expires_at_ms,
-                },
-                transaction,
-              )
-            : 0;
-        if (accepted > 0) {
-          await addOrganizationMemberQuery(
-            Number(organizationId),
-            user.id!,
-            invitation!.role_id,
-            transaction,
-          );
-          joinedThroughInvitation = true;
-        }
-        // Read back the role the session carries. This also covers two
-        // sign-ins racing (each with its own code): the second waits on the
-        // first one's accept, finds the invitation taken, and then sees the
-        // membership the first one added.
-        const joined = (await getUserOrganizationsQuery(user.id!, transaction)).find(
-          (o) => o.organization_id === Number(organizationId),
-        );
-        if (!joined) {
-          return await refuse();
-        }
-        sessionRoleName = joined.role_name;
-      } else if (membership.role_id !== roleId) {
-        await updateOrganizationMemberRoleQuery(
-          Number(organizationId),
-          user.id!,
-          roleId,
-          transaction,
-        );
-      }
+    if (result.status === "membership_refused") {
+      return res
+        .status(403)
+        .json(STATUS_CODE[403](req.t!("User does not belong to the selected organization")));
     }
-
-    const { accessToken } = await generateUserTokens(
-      {
-        id: user.id!,
-        email: user.email,
-        roleName: sessionRoleName,
-        organizationId: Number(organizationId),
-      },
-      res,
-    );
-
-    await transaction.commit();
-
-    // Surface the sign-in in the team settings table. Outside the
-    // transaction and guarded, so a failure cannot roll the login back.
-    try {
-      await updateUserByIdQuery(user.id!, { last_login: new Date() });
-    } catch (lastLoginError) {
-      logger.error("❌ Failed to persist last_login in loginUserWithMicrosoft:", lastLoginError);
-    }
-
-    if (joinedThroughInvitation) {
-      await logEvent(
-        "Create",
-        `Existing user ${user.email} joined organization ${organizationId} through SSO`,
-        user.id!,
-        Number(organizationId),
-      );
-    }
-
-    const electedSuperAdmin = await isUserSuperAdminUtil(user.id!);
 
     logStructured(
       "successful",
-      `Microsoft SSO login successful for ${user.email}`,
+      `Microsoft SSO login successful for ${result.email}`,
       "loginUserWithMicrosoft",
       "user.ctrl.ts",
     );
     return res
       .status(202)
-      .json(STATUS_CODE[202]({ token: accessToken, isSuperAdmin: electedSuperAdmin }));
+      .json(
+        STATUS_CODE[202]({ token: result.accessToken, isSuperAdmin: result.electedSuperAdmin }),
+      );
   } catch (error) {
-    await transaction.rollback();
     logStructured(
       "error",
       "unexpected error during Microsoft SSO login",
@@ -1280,81 +926,58 @@ async function refreshAccessToken(req: Request, res: Response): Promise<any> {
       return res.status(400).json(STATUS_CODE[400](req.t!("Refresh token is required")));
     }
 
-    const decoded = getRefreshTokenPayload(refreshToken);
+    const result = await rotateRefreshToken(refreshToken);
 
-    if (!decoded) {
+    if (result.status === "invalid_token") {
       logStructured("error", "invalid refresh token", "refreshAccessToken", "user.ctrl.ts");
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
     }
 
-    if (decoded.expire < Date.now()) {
+    if (result.status === "token_expired") {
       logStructured("error", "refresh token expired", "refreshAccessToken", "user.ctrl.ts");
       return res.status(406).json(STATUS_CODE[406]({ message: req.t!("Token expired") }));
     }
 
-    // Server-side validation: the token must exist and be unrevoked.
-    const stored = await findRefreshToken(refreshToken);
-
-    if (!stored) {
+    if (result.status === "unknown_token") {
       logStructured("error", "unknown refresh token", "refreshAccessToken", "user.ctrl.ts");
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
     }
 
-    if (stored.revoked_at) {
-      // Reuse of an already-rotated token = theft signal. Kill the family.
+    if (result.status === "token_reuse") {
+      // Reuse of an already-rotated token = theft signal. The family is
+      // already revoked.
       logStructured(
         "error",
-        `refresh token reuse detected for user ${stored.user_id}, revoking family`,
+        `refresh token reuse detected for user ${result.userId}, revoking family`,
         "refreshAccessToken",
         "user.ctrl.ts",
       );
-      await revokeTokenFamily(stored.family_id);
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
     }
 
-    if (new Date(stored.expires_at).getTime() < Date.now()) {
+    if (result.status === "stored_token_expired") {
       logStructured("error", "stored refresh token expired", "refreshAccessToken", "user.ctrl.ts");
       return res.status(406).json(STATUS_CODE[406]({ message: req.t!("Token expired") }));
     }
 
-    // Re-mint from the current membership, not the old token's claims: a
-    // user removed from the organization gets no new token, and a role
-    // changed since login takes effect. A token without an organization is a
-    // pure SuperAdmin's, valid only while the super_admins row exists.
-    let roleName: string;
-    if (decoded.organizationId === null || decoded.organizationId === undefined) {
-      if (!(await isUserSuperAdminUtil(decoded.id))) {
-        await revokeTokenFamily(stored.family_id);
-        return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
-      }
-      roleName = "SuperAdmin";
-    } else {
-      const member = await getUserByIdQuery(decoded.id, null, decoded.organizationId);
-      const memberRoleName = member ? await getRoleNameById(member.role_id!) : undefined;
-      if (!memberRoleName) {
-        await revokeTokenFamily(stored.family_id);
-        return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
-      }
-      roleName = memberRoleName;
+    if (result.status === "session_revoked") {
+      return res.status(401).json(STATUS_CODE[401](req.t!("Invalid refresh token")));
     }
-
-    // Rotate: revoke the presented token, issue a new one in the same family.
-    await revokeRefreshTokenByHash(stored.token_hash);
 
     const { accessToken: newAccessToken } = await generateUserTokens(
       {
-        id: decoded.id,
-        email: decoded.email,
-        roleName,
-        organizationId: decoded.organizationId,
+        id: result.userId,
+        email: result.email,
+        roleName: result.roleName,
+        organizationId: result.organizationId,
       },
       res,
-      stored.family_id,
+      result.familyId,
     );
 
     logStructured(
       "successful",
-      `token refreshed for ${decoded.email}`,
+      `token refreshed for ${result.email}`,
       "refreshAccessToken",
       "user.ctrl.ts",
     );
@@ -1364,7 +987,9 @@ async function refreshAccessToken(req: Request, res: Response): Promise<any> {
     return res.status(200).json(
       STATUS_CODE[200]({
         token: newAccessToken,
-        organizationId: decoded.organizationId ?? null,
+        // A legacy token with no organizationId claim answers null, not an
+        // omitted key: the client compares this to its token's org with !==.
+        organizationId: result.organizationId ?? null,
       }),
     );
   } catch (error) {
@@ -1380,78 +1005,42 @@ async function refreshAccessToken(req: Request, res: Response): Promise<any> {
 }
 
 async function resetPassword(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const { email, newPassword } = req.body;
 
   logStructured("processing", `resetting password for ${email}`, "resetPassword", "user.ctrl.ts");
   logger.debug(`🔁 Password reset requested for ${email}`);
 
   try {
-    const _user = (await getUserByEmailQuery(email)) as UserModel;
-    const user = await UserModel.createNewUser(
-      _user.name,
-      _user.surname,
-      _user.email,
-      _user.password_hash,
-    );
+    const result = await resetPasswordWithToken({
+      email,
+      newPassword,
+      oneTimeToken: res.locals.oneTimeToken,
+    });
 
-    if (user) {
-      await user.updatePassword(newPassword);
-
-      const consumed = await consumeOneTimeToken(
-        res.locals.oneTimeToken,
-        "password_reset",
-        transaction,
+    if (result.status === "token_already_used") {
+      return res.status(401).json(
+        STATUS_CODE[401]({
+          message: req.t!("This password reset link has already been used or is invalid"),
+        }),
       );
-      if (!consumed) {
-        await transaction.rollback();
-        return res.status(401).json(
-          STATUS_CODE[401]({
-            message: req.t!("This password reset link has already been used or is invalid"),
-          }),
-        );
-      }
+    }
 
-      // Update by the canonical stored email, not the raw request email. The
-      // lookup above (getUserByEmailQuery) is case-insensitive, but
-      // resetPasswordQuery's UPDATE matches `email` exactly. If the stored value
-      // differs in case or whitespace from what the user typed, passing the
-      // request email would match zero rows and silently leave the password
-      // unchanged. _user.email is the value actually in the database.
-      const updatedUser = (await resetPasswordQuery(
-        _user.email,
-        user.password_hash,
-        transaction,
-      )) as UserModel;
-
-      // Invalidate every existing session: a password reset must log the
-      // user out everywhere (revokes all unexpired refresh tokens).
-      await revokeAllUserTokens(_user.id!, transaction);
-
-      await transaction.commit();
-      logStructured("successful", `password reset for ${email}`, "resetPassword", "user.ctrl.ts");
+    if (result.status === "user_not_found") {
+      logStructured("error", `user not found: ${email}`, "resetPassword", "user.ctrl.ts");
       await logEvent(
-        "Update",
-        `Password reset for user: ${email}`,
+        "Error",
+        `Password reset failed — user not found: ${email}`,
         req.userId!,
         req.organizationId!,
       );
-
-      return res.status(202).json(STATUS_CODE[202](updatedUser.toSafeJSON()));
+      return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    logStructured("error", `user not found: ${email}`, "resetPassword", "user.ctrl.ts");
-    await logEvent(
-      "Error",
-      `Password reset failed — user not found: ${email}`,
-      req.userId!,
-      req.organizationId!,
-    );
-    await transaction.rollback();
-    return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
-  } catch (error) {
-    await transaction.rollback();
+    logStructured("successful", `password reset for ${email}`, "resetPassword", "user.ctrl.ts");
+    await logEvent("Update", `Password reset for user: ${email}`, req.userId!, req.organizationId!);
 
+    return res.status(202).json(STATUS_CODE[202](result.user.toSafeJSON()));
+  } catch (error) {
     if (error instanceof ValidationException) {
       logStructured("error", `validation error: ${error.message}`, "resetPassword", "user.ctrl.ts");
       await logEvent(
@@ -1492,7 +1081,6 @@ async function resetPassword(req: Request, res: Response) {
 }
 
 async function updateUserById(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
   const { name, surname, email, roleId: roleIdRaw, last_login } = req.body;
 
@@ -1511,48 +1099,45 @@ async function updateUserById(req: Request, res: Response) {
   try {
     // Check permissions (if user context is available)
     const currentUserId = (req as any).user?.id;
-    // A user in another organization answers like a missing one, so the
-    // endpoint does not reveal which user ids exist.
-    const user = await getUserByIdQuery(id, transaction, req.organizationId);
-    const isSelf = req.userId === id;
-    if (!user) {
+
+    const result = await updateUserProfile({
+      id,
+      name,
+      surname,
+      email,
+      roleId,
+      lastLogin: last_login,
+      actor: {
+        userId: req.userId!,
+        isPrivileged: req.role === "Admin",
+        organizationId: req.organizationId!,
+      },
+    });
+
+    if (result.status === "not_found") {
       logStructured("error", `user not found: ID ${id}`, "updateUserById", "user.ctrl.ts");
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    // Authorization: only Admins may edit other users.
-    // Non-privileged users may only edit their own profile and may never
-    // change a role (prevents privilege escalation via roleId in the body).
-    const isPrivileged = req.role === "Admin";
-
-    if (!isPrivileged && !isSelf) {
+    if (result.status === "forbidden_not_admin") {
       logStructured(
         "error",
         `non-admin user ${req.userId} attempted to update user ID ${id}`,
         "updateUserById",
         "user.ctrl.ts",
       );
-      await transaction.rollback();
       return res
         .status(403)
         .json(STATUS_CODE[403](req.t!("Forbidden: Only admins can update other users")));
     }
 
-    // Name and email belong to the person, who may be a member of other
-    // organizations too: only they change them. An Admin changes the role.
-    const changesIdentity =
-      (name !== undefined && name !== user.name) ||
-      (surname !== undefined && surname !== user.surname) ||
-      (email !== undefined && email !== user.email);
-    if (!isSelf && changesIdentity) {
+    if (result.status === "forbidden_identity") {
       logStructured(
         "error",
         `user ${req.userId} attempted to change the name or email of user ID ${id}`,
         "updateUserById",
         "user.ctrl.ts",
       );
-      await transaction.rollback();
       return res
         .status(403)
         .json(
@@ -1560,164 +1145,67 @@ async function updateUserById(req: Request, res: Response) {
         );
     }
 
-    if (!isPrivileged && roleId !== undefined && roleId !== user.role_id) {
+    if (result.status === "forbidden_role_change") {
       logStructured(
         "error",
         `user ${req.userId} attempted to change role of user ID ${id}`,
         "updateUserById",
         "user.ctrl.ts",
       );
-      await transaction.rollback();
       return res
         .status(403)
         .json(STATUS_CODE[403](req.t!("Forbidden: Only admins can change user roles")));
     }
 
-    // The requested role must exist and be assignable in the caller's
-    // organization: a built-in role (organization_id NULL) or one of this
-    // organization's own custom roles. Another organization's custom role
-    // and SuperAdmin (granted only through the super_admins mapping) are
-    // refused. All three cases get the same response so the endpoint does
-    // not reveal which role ids exist in other organizations.
-    if (roleId !== undefined && roleId !== user.role_id) {
-      // Read from the database, not the role cache, so a role created or
-      // deleted a moment ago is judged correctly. A built-in role has an
-      // organization_id of exactly null; a row without the field is refused.
-      const targetRole =
-        Number.isInteger(roleId) && roleId > 0 ? await getRoleByIdQuery(roleId) : null;
-      const isAssignable =
-        !!targetRole &&
-        targetRole.name !== "SuperAdmin" &&
-        (targetRole.organization_id === null || targetRole.organization_id === req.organizationId);
-      if (!isAssignable) {
-        logStructured(
-          "error",
-          `unassignable role ID ${roleId} requested for user ID ${id}`,
-          "updateUserById",
-          "user.ctrl.ts",
-        );
-        await transaction.rollback();
-        return res.status(400).json(STATUS_CODE[400](req.t!("Unknown role")));
-      }
-
-      if (await isLastAdminQuery(req.organizationId!, id, transaction)) {
-        logStructured(
-          "error",
-          `refused to change the role of the last Admin, user ID ${id}`,
-          "updateUserById",
-          "user.ctrl.ts",
-        );
-        await transaction.rollback();
-        return res
-          .status(409)
-          .json(STATUS_CODE[409](req.t!("The organization must keep at least one Admin")));
-      }
+    if (result.status === "unknown_role") {
+      logStructured(
+        "error",
+        `unassignable role ID ${roleId} requested for user ID ${id}`,
+        "updateUserById",
+        "user.ctrl.ts",
+      );
+      return res.status(400).json(STATUS_CODE[400](req.t!("Unknown role")));
     }
 
-    if (user) {
-      // Capture the old role before updating (if roleId is being changed)
-      const oldRoleId = user.role_id;
-
-      await user.updateCurrentUser({ name, surname, email });
-      await user.validateUserData();
-
-      const updatedUser = (await updateUserByIdQuery(
-        id,
-        {
-          name: user.name,
-          surname: user.surname,
-          last_login: last_login ?? user.last_login,
-        },
-        transaction,
-      )) as UserModel;
-      if (roleId !== undefined && roleId !== oldRoleId) {
-        await updateOrganizationMemberRoleQuery(req.organizationId!, id, roleId, transaction);
-      }
-      updatedUser.role_id = roleId ?? oldRoleId;
-
-      await transaction.commit();
-
-      const actor = await getUserByIdQuery(req.userId!);
-      const role = await getRoleByIdQuery(updatedUser.role_id!);
-
-      await sendSlackNotification(
-        {
-          organizationId: req.organizationId!,
-          userId: actor.id!,
-          routingType: SlackNotificationRoutingType.MEMBERSHIP_AND_ROLES,
-        },
-        {
-          title: `Membership update`,
-          message: `${updatedUser.name} ${updatedUser.surname} is now *Project ${role?.name}* (added by ${actor.name} ${actor.surname}).`,
-        },
+    if (result.status === "last_admin") {
+      logStructured(
+        "error",
+        `refused to change the role of the last Admin, user ID ${id}`,
+        "updateUserById",
+        "user.ctrl.ts",
       );
-
-      logStructured("successful", `user updated: ID ${id}`, "updateUserById", "user.ctrl.ts");
-      await logEvent(
-        "Update",
-        `User updated: ID ${id}, email: ${updatedUser.email}`,
-        req.userId!,
-        req.organizationId!,
-      );
-
-      // Convert to numbers explicitly for comparison
-      const oldRoleIdNum = Number(oldRoleId);
-      const newRoleIdNum = Number(roleId);
-
-      if (newRoleIdNum === 1 && oldRoleIdNum === 3) {
-        // Get all projects where the user is a member
-        try {
-          const userProjects = await getUserProjects(id, req.organizationId!);
-
-          // Send notification for each project (fire-and-forget)
-          for (const project of userProjects) {
-            sendMemberRoleChangedEditorToAdminNotification({
-              projectId: project.id!,
-              projectName: project.project_title,
-              actorId: currentUserId || id, // Use currentUserId if available, otherwise use the user's own id
-              userId: id,
-              organizationId: req.organizationId!,
-            }).catch(async (emailError) => {
-              await logFailure({
-                eventType: "Update",
-                description: `Failed to send role changed notification for project ${project.id} to user ${id}`,
-                functionName: "updateUserById",
-                fileName: "user.ctrl.ts",
-                error: emailError as Error,
-                userId: req.userId!,
-                organizationId: req.organizationId!,
-              });
-            });
-          }
-        } catch (projectError) {
-          // Log error but don't fail the user update
-          await logFailure({
-            eventType: "Update",
-            description: `Failed to fetch user projects for role change notification: user ${id}`,
-            functionName: "updateUserById",
-            fileName: "user.ctrl.ts",
-            error: projectError as Error,
-            userId: req.userId!,
-            organizationId: req.organizationId!,
-          });
-        }
-      }
-
-      return res.status(202).json(STATUS_CODE[202](updatedUser.toSafeJSON()));
+      return res
+        .status(409)
+        .json(STATUS_CODE[409](req.t!("The organization must keep at least one Admin")));
     }
 
-    logStructured("error", `user not found: ID ${id}`, "updateUserById", "user.ctrl.ts");
+    const updatedUser = result.user;
+
+    logStructured("successful", `user updated: ID ${id}`, "updateUserById", "user.ctrl.ts");
     await logEvent(
-      "Error",
-      `Update failed — user not found: ID ${id}`,
+      "Update",
+      `User updated: ID ${id}, email: ${updatedUser.email}`,
       req.userId!,
       req.organizationId!,
     );
-    await transaction.rollback();
-    return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
-  } catch (error) {
-    await transaction.rollback();
 
+    // Convert to numbers explicitly for comparison
+    const oldRoleIdNum = Number(result.oldRoleId);
+    const newRoleIdNum = Number(roleId);
+
+    if (newRoleIdNum === 1 && oldRoleIdNum === 3) {
+      await notifyEditorToAdminRoleChange({
+        targetUserId: id,
+        organizationId: req.organizationId!,
+        // Use currentUserId if available, otherwise use the user's own id
+        actorId: currentUserId || id,
+        logUserId: req.userId!,
+        functionName: "updateUserById",
+      });
+    }
+
+    return res.status(202).json(STATUS_CODE[202](updatedUser.toSafeJSON()));
+  } catch (error) {
     // The role was deleted between the check above and the update.
     if (error instanceof ForeignKeyConstraintError) {
       return res.status(400).json(STATUS_CODE[400](req.t!("Unknown role")));
@@ -1768,7 +1256,6 @@ async function updateUserById(req: Request, res: Response) {
 }
 
 async function deleteUserById(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
 
   logStructured(
@@ -1780,91 +1267,66 @@ async function deleteUserById(req: Request, res: Response) {
   logger.debug(`🗑️ Delete request for user ID ${id}`);
 
   try {
-    // A user in another organization answers like a missing one, so the
-    // endpoint does not reveal which user ids exist. This also covers a pure
-    // SuperAdmin (no membership), never removable from here.
-    const user = await getUserByIdQuery(id, transaction, req.organizationId);
-    if (!user) {
+    const result = await removeUserFromOrganization({ id, organizationId: req.organizationId! });
+
+    if (result.status === "not_found") {
       logStructured("error", `user not found: ID ${id}`, "deleteUserById", "user.ctrl.ts");
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    if (user) {
-      if (user.isDemoUser()) {
-        logStructured(
-          "error",
-          `attempted to delete demo user ID ${id}`,
-          "deleteUserById",
-          "user.ctrl.ts",
-        );
-        await logEvent(
-          "Error",
-          `Blocked deletion of demo user ID ${id}`,
-          req.userId!,
-          req.organizationId!,
-        );
-        await transaction.rollback();
-        return res
-          .status(403)
-          .json(
-            STATUS_CODE[403](
-              req.t!(
-                "Demo users cannot be deleted. Remove demo data from Management > Delete demo data",
-              ),
-            ),
-          );
-      }
-
-      if (await isLastAdminQuery(req.organizationId!, id, transaction)) {
-        logStructured(
-          "error",
-          `refused to delete the last Admin, user ID ${id}`,
-          "deleteUserById",
-          "user.ctrl.ts",
-        );
-        await transaction.rollback();
-        return res
-          .status(409)
-          .json(STATUS_CODE[409](req.t!("The organization must keep at least one Admin")));
-      }
-
-      // Removes the user from this organization only; the account goes too
-      // when this was their last membership.
-      const { removed, accountDeleted } = await removeUserFromOrganizationQuery(
-        id,
-        req.organizationId!,
-        transaction,
-      );
-      await transaction.commit();
-
+    if (result.status === "demo_user") {
       logStructured(
-        "successful",
-        `user removed from organization: ID ${id}${accountDeleted ? ", account deleted" : ""}`,
+        "error",
+        `attempted to delete demo user ID ${id}`,
         "deleteUserById",
         "user.ctrl.ts",
       );
       await logEvent(
-        "Delete",
-        `User removed from organization: ID ${id}, email: ${user.email}${accountDeleted ? " (account deleted)" : ""}`,
+        "Error",
+        `Blocked deletion of demo user ID ${id}`,
         req.userId!,
         req.organizationId!,
       );
-
-      return res.status(202).json(STATUS_CODE[202](removed));
+      return res
+        .status(403)
+        .json(
+          STATUS_CODE[403](
+            req.t!(
+              "Demo users cannot be deleted. Remove demo data from Management > Delete demo data",
+            ),
+          ),
+        );
     }
 
-    logStructured("error", `user not found: ID ${id}`, "deleteUserById", "user.ctrl.ts");
+    if (result.status === "last_admin") {
+      logStructured(
+        "error",
+        `refused to delete the last Admin, user ID ${id}`,
+        "deleteUserById",
+        "user.ctrl.ts",
+      );
+      return res
+        .status(409)
+        .json(STATUS_CODE[409](req.t!("The organization must keep at least one Admin")));
+    }
+
+    const { removed, accountDeleted } = result;
+
+    logStructured(
+      "successful",
+      `user removed from organization: ID ${id}${accountDeleted ? ", account deleted" : ""}`,
+      "deleteUserById",
+      "user.ctrl.ts",
+    );
     await logEvent(
-      "Error",
-      `Delete failed — user not found: ID ${id}`,
+      "Delete",
+      `User removed from organization: ID ${id}, email: ${result.userEmail}${accountDeleted ? " (account deleted)" : ""}`,
       req.userId!,
       req.organizationId!,
     );
-    await transaction.rollback();
-    return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
+
+    return res.status(202).json(STATUS_CODE[202](removed));
   } catch (error) {
-    await transaction.rollback();
     logStructured(
       "error",
       `unexpected error deleting user ID ${id}`,
@@ -1894,7 +1356,7 @@ async function checkUserExists(req: Request, res: Response): Promise<Response> {
   logger.debug("🔍 Checking for existing users");
 
   try {
-    const userExists = await checkUserExistsQuery();
+    const userExists = await anyUserExists();
 
     logStructured(
       "successful",
@@ -1922,66 +1384,7 @@ async function calculateProgress(req: Request, res: Response): Promise<Response>
   logger.debug(`📊 Starting progress calculation for user ID ${id}`);
 
   try {
-    const userProjects = await getUserProjects(id, req.organizationId!);
-
-    let assessmentsMetadata = [];
-    let allTotalAssessments = 0;
-    let allDoneAssessments = 0;
-
-    let controlsMetadata = [];
-    let allTotalSubControls = 0;
-    let allDoneSubControls = 0;
-
-    for (const userProject of userProjects) {
-      let totalSubControls = 0;
-      let doneSubControls = 0;
-      const controlcategories = await getControlCategoriesForProject(userProject.id!);
-      for (const controlcategory of controlcategories) {
-        const controls = await getControlForControlCategory(controlcategory.id!);
-        for (const control of controls) {
-          const subControls = await getSubControlForControl(control.id!);
-          for (const subControl of subControls) {
-            totalSubControls++;
-            if (subControl.status === "Done") {
-              doneSubControls++;
-            }
-          }
-        }
-      }
-      allTotalSubControls += totalSubControls;
-      allDoneSubControls += doneSubControls;
-      controlsMetadata.push({
-        projectId: userProject.id,
-        totalSubControls,
-        doneSubControls,
-      });
-
-      let totalAssessments = 0;
-      let doneAssessments = 0;
-      const assessments = await getAssessmentsForProject(userProject.id!);
-      for (const assessment of assessments) {
-        const topics = await getTopicsForAssessment(assessment.id!);
-        for (const topic of topics) {
-          const subTopics = await getSubTopicsForTopic(topic.id!);
-          for (const subTopic of subTopics) {
-            const questions = await getQuestionsForSubTopic(subTopic.id!);
-            for (const question of questions) {
-              totalAssessments++;
-              if (question.answer) {
-                doneAssessments++;
-              }
-            }
-          }
-        }
-      }
-      allTotalAssessments += totalAssessments;
-      allDoneAssessments += doneAssessments;
-      assessmentsMetadata.push({
-        projectId: userProject.id,
-        totalAssessments,
-        doneAssessments,
-      });
-    }
+    const progress = await calculateUserProgress(id, req.organizationId!);
 
     logStructured(
       "successful",
@@ -1991,12 +1394,12 @@ async function calculateProgress(req: Request, res: Response): Promise<Response>
     );
 
     return res.status(200).json({
-      assessmentsMetadata,
-      controlsMetadata,
-      allTotalAssessments,
-      allDoneAssessments,
-      allTotalSubControls,
-      allDoneSubControls,
+      assessmentsMetadata: progress.assessmentsMetadata,
+      controlsMetadata: progress.controlsMetadata,
+      allTotalAssessments: progress.allTotalAssessments,
+      allDoneAssessments: progress.allDoneAssessments,
+      allTotalSubControls: progress.allTotalSubControls,
+      allDoneSubControls: progress.allDoneSubControls,
     });
   } catch (error) {
     logStructured(
@@ -2011,7 +1414,6 @@ async function calculateProgress(req: Request, res: Response): Promise<Response>
 }
 
 async function ChangePassword(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const { id, currentPassword, newPassword } = req.body;
 
   logStructured(
@@ -2023,9 +1425,9 @@ async function ChangePassword(req: Request, res: Response) {
   logger.debug(`🔐 Password change requested for user ID ${id}`);
 
   try {
-    const user = await getUserByIdQuery(id);
+    const result = await changePasswordForUser({ id, currentPassword, newPassword });
 
-    if (!user) {
+    if (result.status === "user_not_found") {
       logStructured("error", `user not found: ID ${id}`, "ChangePassword", "user.ctrl.ts");
       await logEvent(
         "Error",
@@ -2033,19 +1435,9 @@ async function ChangePassword(req: Request, res: Response) {
         req.userId!,
         req.organizationId!,
       );
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    await user.updatePassword(newPassword, currentPassword);
-
-    const updatedUser = (await resetPasswordQuery(
-      user.email,
-      user.password_hash,
-      transaction,
-    )) as UserModel;
-
-    await transaction.commit();
     logStructured(
       "successful",
       `password changed for user ID ${id}`,
@@ -2061,11 +1453,9 @@ async function ChangePassword(req: Request, res: Response) {
 
     return res.status(202).json({
       message: req.t!("Password updated successfully"),
-      data: updatedUser.toSafeJSON(),
+      data: result.user.toSafeJSON(),
     });
   } catch (error) {
-    await transaction.rollback();
-
     if (error instanceof ValidationException) {
       logStructured(
         "error",
@@ -2112,7 +1502,6 @@ async function ChangePassword(req: Request, res: Response) {
 
 // New function to update user role
 async function updateUserRole(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const { newRoleId: newRoleIdRaw } = req.body;
 
@@ -2125,15 +1514,18 @@ async function updateUserRole(req: Request, res: Response) {
   logger.debug(`🔧 Role update requested for user ID ${id} by admin ID ${currentUserId}`);
 
   try {
-    // Prevent role escalation to SuperAdmin
-    if (newRoleId === 5) {
-      await transaction.rollback();
+    const result = await updateMemberRole({
+      id,
+      newRoleId,
+      currentUserId,
+      organizationId: req.organizationId!,
+    });
+
+    if (result.status === "super_admin_refused") {
       return res.status(403).json(STATUS_CODE[403](req.t!("Cannot assign SuperAdmin role")));
     }
 
-    // A pure SuperAdmin has no membership, so is never found here.
-    const targetUser = await getUserByIdQuery(parseInt(id), transaction, req.organizationId);
-    if (!targetUser) {
+    if (result.status === "target_not_found") {
       logStructured("error", `target user not found: ID ${id}`, "updateUserRole", "user.ctrl.ts");
       await logEvent(
         "Error",
@@ -2141,12 +1533,10 @@ async function updateUserRole(req: Request, res: Response) {
         req.userId!,
         req.organizationId!,
       );
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    const currentUser = await getUserByIdQuery(currentUserId, transaction, req.organizationId);
-    if (!currentUser) {
+    if (result.status === "actor_not_found") {
       logStructured(
         "error",
         `admin user not found: ID ${currentUserId}`,
@@ -2159,24 +1549,11 @@ async function updateUserRole(req: Request, res: Response) {
         req.userId!,
         req.organizationId!,
       );
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("Current user not found")));
     }
 
-    // Capture the old role before updating
-    const oldRoleId = targetUser.role_id;
+    const updatedUser = result.user;
 
-    await targetUser.updateRole(newRoleId, currentUser);
-
-    await updateOrganizationMemberRoleQuery(
-      req.organizationId!,
-      targetUser.id!,
-      targetUser.role_id!,
-      transaction,
-    );
-    const updatedUser = targetUser;
-
-    await transaction.commit();
     logStructured("successful", `role updated for user ID ${id}`, "updateUserRole", "user.ctrl.ts");
     await logEvent(
       "Update",
@@ -2186,46 +1563,14 @@ async function updateUserRole(req: Request, res: Response) {
     );
 
     // Send email notifications for role change from Editor (3) to Admin (1)
-    if (oldRoleId === 3 && newRoleId === 1) {
-      // Get all projects where the user is a member
-      try {
-        const userProjects = await getUserProjects(
-          parseInt(Array.isArray(id) ? id[0] : id),
-          req.organizationId!,
-        );
-
-        // Send notification for each project (fire-and-forget)
-        for (const project of userProjects) {
-          sendMemberRoleChangedEditorToAdminNotification({
-            projectId: project.id!,
-            projectName: project.project_title,
-            actorId: currentUserId,
-            userId: parseInt(id),
-            organizationId: req.organizationId!,
-          }).catch(async (emailError) => {
-            await logFailure({
-              eventType: "Update",
-              description: `Failed to send role changed notification for project ${project.id} to user ${id}`,
-              functionName: "updateUserRole",
-              fileName: "user.ctrl.ts",
-              error: emailError as Error,
-              userId: req.userId!,
-              organizationId: req.organizationId!,
-            });
-          });
-        }
-      } catch (projectError) {
-        // Log error but don't fail the role update
-        await logFailure({
-          eventType: "Update",
-          description: `Failed to fetch user projects for role change notification: user ${id}`,
-          functionName: "updateUserRole",
-          fileName: "user.ctrl.ts",
-          error: projectError as Error,
-          userId: req.userId!,
-          organizationId: req.organizationId!,
-        });
-      }
+    if (result.oldRoleId === 3 && newRoleId === 1) {
+      await notifyEditorToAdminRoleChange({
+        targetUserId: parseInt(id),
+        organizationId: req.organizationId!,
+        actorId: currentUserId,
+        logUserId: req.userId!,
+        functionName: "updateUserRole",
+      });
     }
 
     return res.status(202).json({
@@ -2233,8 +1578,6 @@ async function updateUserRole(req: Request, res: Response) {
       data: updatedUser.toSafeJSON(),
     });
   } catch (error) {
-    await transaction.rollback();
-
     if (error instanceof ValidationException) {
       logStructured(
         "error",
@@ -2280,7 +1623,6 @@ async function updateUserRole(req: Request, res: Response) {
 }
 
 async function uploadUserProfilePhoto(req: any, res: Response) {
-  const transaction = await sequelize.transaction();
   const userId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
   const attachment = req.file;
 
@@ -2293,21 +1635,24 @@ async function uploadUserProfilePhoto(req: any, res: Response) {
   logger.debug(`📸 Uploading profile photo for user ID ${userId}`);
 
   try {
-    // A missing user and another organization's answer alike (no id oracle).
-    const user = await getUserByIdQuery(userId, null, req.organizationId);
-    if (!user) {
+    const result = await uploadUserProfilePhotoForUser({
+      userId,
+      organizationId: req.organizationId!,
+      actorUserId: req.userId!,
+      attachment,
+    });
+
+    if (result.status === "not_found") {
       logStructured(
         "error",
         `access denied to user ID ${userId}`,
         "uploadUserProfilePhoto",
         "user.ctrl.ts",
       );
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    if (!attachment) {
-      await transaction.rollback();
+    if (result.status === "no_file") {
       logStructured(
         "error",
         `no file provided for user ID ${userId}`,
@@ -2321,19 +1666,7 @@ async function uploadUserProfilePhoto(req: any, res: Response) {
       );
     }
 
-    // Upload file to tenant-specific files table
-    const file = await uploadFile(
-      attachment,
-      req.userId!,
-      null,
-      "AI trust center group",
-      req.organizationId!,
-      transaction,
-    );
-    const fileId = file?.id || undefined;
-
-    if (!fileId) {
-      await transaction.rollback();
+    if (result.status === "file_upload_failed") {
       logStructured(
         "error",
         `file upload failed for user ID ${userId}`,
@@ -2347,36 +1680,7 @@ async function uploadUserProfilePhoto(req: any, res: Response) {
       );
     }
 
-    // Update user's profile_photo_id
-    const upload = await uploadUserProfilePhotoQuery(
-      userId,
-      fileId,
-      req.organizationId!,
-      transaction,
-    );
-
-    if (upload) {
-      await transaction.commit();
-      logStructured(
-        "successful",
-        `Profile photo uploaded for user ID ${userId}`,
-        "uploadUserProfilePhoto",
-        "user.ctrl.ts",
-      );
-      await logEvent(
-        "Create",
-        `Profile photo uploaded for user ID ${userId}`,
-        req.userId!,
-        req.organizationId!,
-      );
-      return res.status(200).json(
-        STATUS_CODE[200]({
-          message: req.t!("Profile photo uploaded successfully"),
-          ...upload,
-        }),
-      );
-    } else {
-      await transaction.rollback();
+    if (result.status === "persist_failed") {
       logStructured(
         "error",
         `failed to upload profile photo for user ID ${userId}`,
@@ -2395,8 +1699,26 @@ async function uploadUserProfilePhoto(req: any, res: Response) {
         }),
       );
     }
+
+    logStructured(
+      "successful",
+      `Profile photo uploaded for user ID ${userId}`,
+      "uploadUserProfilePhoto",
+      "user.ctrl.ts",
+    );
+    await logEvent(
+      "Create",
+      `Profile photo uploaded for user ID ${userId}`,
+      req.userId!,
+      req.organizationId!,
+    );
+    return res.status(200).json(
+      STATUS_CODE[200]({
+        message: req.t!("Profile photo uploaded successfully"),
+        ...result.upload,
+      }),
+    );
   } catch (error) {
-    await transaction.rollback();
     logStructured(
       "error",
       `unexpected error uploading profile photo for user ID ${userId}`,
@@ -2425,9 +1747,12 @@ async function getUserProfilePhoto(req: Request, res: Response) {
   logger.debug(`📸 Fetching profile photo for user ID ${userId}`);
 
   try {
-    // A missing user and another organization's answer alike (no id oracle).
-    const user = await getUserByIdQuery(userId, null, req.organizationId);
-    if (!user) {
+    const result = await getUserProfilePhotoForUser({
+      userId,
+      organizationId: req.organizationId!,
+    });
+
+    if (result.status === "not_found") {
       logStructured(
         "error",
         `access denied to user ID ${userId}`,
@@ -2437,9 +1762,7 @@ async function getUserProfilePhoto(req: Request, res: Response) {
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    const photo = await getUserProfilePhotoQuery(userId, req.organizationId!);
-
-    if (!photo) {
+    if (result.status === "no_photo") {
       logStructured(
         "successful",
         `no profile photo for user ID ${userId}`,
@@ -2463,7 +1786,7 @@ async function getUserProfilePhoto(req: Request, res: Response) {
     return res.status(200).json(
       STATUS_CODE[200]({
         message: req.t!("Profile photo retrieved successfully"),
-        photo,
+        photo: result.photo,
       }),
     );
   } catch (error) {
@@ -2479,7 +1802,6 @@ async function getUserProfilePhoto(req: Request, res: Response) {
 }
 
 async function deleteUserProfilePhoto(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const userId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
 
   logStructured(
@@ -2491,23 +1813,22 @@ async function deleteUserProfilePhoto(req: Request, res: Response) {
   logger.debug(`🗑️ Deleting profile photo for user ID ${userId}`);
 
   try {
-    // A missing user and another organization's answer alike (no id oracle).
-    const user = await getUserByIdQuery(userId, null, req.organizationId);
-    if (!user) {
+    const result = await deleteUserProfilePhotoForUser({
+      userId,
+      organizationId: req.organizationId!,
+    });
+
+    if (result.status === "not_found") {
       logStructured(
         "error",
         `access denied to user ID ${userId}`,
         "deleteUserProfilePhoto",
         "user.ctrl.ts",
       );
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    const isDeleted = await deleteUserProfilePhotoQuery(userId, req.organizationId!, transaction);
-
-    if (isDeleted) {
-      await transaction.commit();
+    if (result.status === "deleted") {
       logStructured(
         "successful",
         `profile photo deleted for user ID ${userId}`,
@@ -2525,28 +1846,26 @@ async function deleteUserProfilePhoto(req: Request, res: Response) {
           message: req.t!("Profile photo deleted successfully"),
         }),
       );
-    } else {
-      await transaction.rollback();
-      logStructured(
-        "error",
-        `failed to delete profile photo for user ID ${userId}`,
-        "deleteUserProfilePhoto",
-        "user.ctrl.ts",
-      );
-      await logEvent(
-        "Error",
-        `Failed to delete profile photo for user ID ${userId}`,
-        req.userId!,
-        req.organizationId!,
-      );
-      return res.status(500).json(
-        STATUS_CODE[500]({
-          message: req.t!("Failed to delete profile photo"),
-        }),
-      );
     }
+
+    logStructured(
+      "error",
+      `failed to delete profile photo for user ID ${userId}`,
+      "deleteUserProfilePhoto",
+      "user.ctrl.ts",
+    );
+    await logEvent(
+      "Error",
+      `Failed to delete profile photo for user ID ${userId}`,
+      req.userId!,
+      req.organizationId!,
+    );
+    return res.status(500).json(
+      STATUS_CODE[500]({
+        message: req.t!("Failed to delete profile photo"),
+      }),
+    );
   } catch (error) {
-    await transaction.rollback();
     logStructured(
       "error",
       `unexpected error deleting profile photo for user ID ${userId}`,
@@ -2576,14 +1895,7 @@ async function logoutUser(req: Request, res: Response): Promise<any> {
   logStructured("processing", "logout requested", "logoutUser", "user.ctrl.ts");
 
   try {
-    const refreshToken = req.cookies.refresh_token;
-
-    if (refreshToken) {
-      const stored = await findRefreshToken(refreshToken);
-      if (stored) {
-        await revokeRefreshTokenByHash(stored.token_hash);
-      }
-    }
+    await revokePresentedRefreshToken(req.cookies.refresh_token);
 
     res.clearCookie("refresh_token", {
       httpOnly: true,

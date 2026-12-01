@@ -49,6 +49,7 @@ import {
   getAnnexesReportQueryISO27001,
 } from "../../utils/reporting.utils";
 import { isoDate } from "./dateUtils";
+import { summarizeIsoStatus } from "./isoStatusSummary";
 import { FrameworkTarget, ReportScope, resolveFrameworkTargets } from "./reportScope";
 import {
   collectFrameworkRequirements,
@@ -64,11 +65,17 @@ import {
   SectionContribution,
 } from "./mergeSections";
 import { getOrganizationByIdQuery } from "../../utils/organization.utils";
+import { getCompanyLogoQuery } from "../../utils/aiTrustCentre.utils";
+import {
+  imageToLogoDataUri,
+  logoRejectionReason,
+  safeLogoDataUri,
+} from "../../utils/pdf/logoDataUri";
 import { getUserByIdQuery } from "../../utils/user.utils";
 import { getProjectByIdQuery } from "../../utils/project.utils";
 import { getAllFrameworkByIdQuery } from "../../utils/framework.utils";
 import { sequelize } from "../../database/db";
-import logger, { logStructuredError } from "../../utils/logger/fileLogger";
+import logger, { logStructured, logStructuredError } from "../../utils/logger/fileLogger";
 import { collectMrmModelFacts } from "./collectors/mrmModelFacts";
 import { buildInventoryAppendix, buildMrmFleet } from "./e23/mrmFleet";
 import { evaluateE23Rules } from "./e23/contradictionRules";
@@ -77,6 +84,7 @@ import { buildE23Glance } from "./e23/glance";
 import { E23_FRAMEWORK_ID, E23_KIND } from "./e23/e23Parameters";
 import { QueryTypes } from "sequelize";
 import { effectiveRiskLevelSql, getEffectiveRiskLevel } from "../../utils/riskLevel.utils";
+import { EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID } from "../../structures";
 
 export { isoDate };
 
@@ -135,6 +143,11 @@ const e23Only = (
   const frameworks = (data?.frameworks ?? []).filter((f) => f.frameworkId === E23_FRAMEWORK_ID);
   return frameworks.length > 0 ? { frameworks } : undefined;
 };
+
+const LOGO_REJECTION_TEXT = {
+  size: "larger than 5 MB",
+  type: "not a png, jpeg, gif, webp or svg image",
+} as const;
 
 export class ReportDataCollector {
   private organizationId: number;
@@ -426,7 +439,13 @@ export class ReportDataCollector {
     // the report as a SET (frameworkIds, empty meaning all), and never fed a
     // single scalar id here. A 0 matches none of the ids below, so all four
     // sections were silently dropped from the report.
-    const euTargets = targets.filter((t) => t.frameworkId === 1 && !t.isOrganizationalProject);
+    // EU AI Act (organization) is the EU AI Act's organization-wide controls and
+    // questions on the organizational project, so it has the same sections.
+    const euTargets = targets.filter(
+      (t) =>
+        (t.frameworkId === 1 && !t.isOrganizationalProject) ||
+        t.frameworkId === EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID,
+    );
     const isoTargets = targets.filter((t) => t.frameworkId === 2 || t.frameworkId === 3);
     const nistTargets = targets.filter((t) => t.frameworkId === 4);
 
@@ -482,7 +501,7 @@ export class ReportDataCollector {
       sectionNotices.push({ sectionKey: "nistSubcategories", reason: noticeReason });
     }
 
-    // Bundled frameworks (ids 5-28) share one generic section.
+    // Bundled frameworks (ids 5-28 and 30) share one generic section.
     //
     // An E-23 kind run also needs the E-23 (framework 26) requirements for its
     // rules, fix-it list and glance, whether or not the section itself was
@@ -875,20 +894,23 @@ export class ReportDataCollector {
   }
 
   /**
-   * Collect organization branding
+   * Collect organization branding (the organization the report is generated
+   * in). The logo goes into the rendered HTML, so it must be an inline image:
+   * organizations.logo is kept only when it is an image data URI; otherwise
+   * the logo uploaded in Settings is read here and inlined. With neither, the
+   * cover shows the organization name.
    */
   private async collectBranding(): Promise<ReportBranding> {
-    // Branding is the organization the report is generated in.
     let organizationName = "VerifyWise";
     let organizationLogo: string | undefined;
 
     const organization = await getOrganizationByIdQuery(this.organizationId);
     if (organization) {
       organizationName = organization.name || "VerifyWise";
-      // Fetch organization logo if available
-      if (organization.logo) {
-        organizationLogo = organization.logo;
-      }
+      organizationLogo = safeLogoDataUri(organization.logo);
+    }
+    if (!organizationLogo) {
+      organizationLogo = await this.uploadedLogoDataUri();
     }
 
     return {
@@ -897,6 +919,31 @@ export class ReportDataCollector {
       primaryColor: brand.primary,
       secondaryColor: text.primary,
     };
+  }
+
+  /** The logo uploaded in Settings as a data URI; a missing or unreadable file gives none. */
+  private async uploadedLogoDataUri(): Promise<string | undefined> {
+    try {
+      const logo = await getCompanyLogoQuery(this.organizationId);
+      const reason = logoRejectionReason(logo?.content);
+      if (reason === "size" || reason === "type") {
+        logStructured(
+          "processing",
+          `report branding: uploaded logo not used (${LOGO_REJECTION_TEXT[reason]})`,
+          "collectBranding",
+          "dataCollector.ts",
+        );
+      }
+      return reason ? undefined : imageToLogoDataUri(logo?.content);
+    } catch (error) {
+      logStructuredError(
+        "report branding: uploaded logo not read",
+        error,
+        "collectBranding",
+        "dataCollector.ts",
+      );
+      return undefined;
+    }
   }
 
   /**
@@ -1365,29 +1412,50 @@ export class ReportDataCollector {
         : await getAnnexesReportQuery(projectFrameworkId, this.organizationId);
 
       return {
-        clauses: (clauses as any[]).map((clause) => ({
-          id: clause.id,
-          clauseId: clause.clause_id || `Clause ${clause.id}`,
-          title: clause.title || "Untitled Clause",
-          status: clause.status || "Unknown",
-          subClauses: (clause.subClauses || []).map((sc: any) => ({
+        clauses: (clauses as any[]).map((clause) => {
+          const subClauses = (clause.subClauses || []).map((sc: any) => ({
             id: sc.id,
+            subClauseId: sc.subclause_id ? String(sc.subclause_id) : "",
             title: sc.title || "Untitled Sub-Clause",
             status: sc.status || "Unknown",
-          })),
-        })),
-        annexes: (annexes as any[]).map((annex) => ({
-          id: annex.id,
-          annexId: annex.annex_id || `Annex ${annex.id}`,
-          title: annex.title || "Untitled Annex",
-          status: annex.status || "Unknown",
-          controls: (annex.annexCategories || []).map((ac: any) => ({
+          }));
+          return {
+            id: clause.id,
+            clauseId: clause.clause_id || `Clause ${clause.id}`,
+            title: clause.title || "Untitled Clause",
+            // Clause rows have no status column: summarise their subclauses.
+            status: summarizeIsoStatus(subClauses),
+            subClauses,
+          };
+        }),
+        annexes: (annexes as any[]).map((annex) => {
+          // ISO 42001 annex categories are numbered by their order within the
+          // annex (A.5 + order 1 = A.5.1), as the Annex screen shows them;
+          // ISO 27001 controls carry their own id.
+          const annexNumber = annex.annex_no ?? annex.order_no;
+          const annexPrefix = isIso27001
+            ? `${annex.arrangement || "A"}.${annex.order_no}`
+            : `A.${annexNumber}`;
+          const hasPrefix = isIso27001 ? annex.order_no != null : annexNumber != null;
+          const controls = (annex.annexCategories || []).map((ac: any) => ({
             id: ac.id,
-            controlId: ac.control_id || `AC-${ac.id}`,
+            controlId:
+              ac.control_id ||
+              (hasPrefix && ac.order_no != null ? `${annexPrefix}.${ac.order_no}` : `AC-${ac.id}`),
             title: ac.title || "Untitled Control",
             status: ac.status || "Unknown",
-          })),
-        })),
+            // Only ISO 42001 annex categories can be excluded.
+            isApplicable: ac.is_applicable !== false,
+          }));
+          return {
+            id: annex.id,
+            annexId: annex.annex_id || (hasPrefix ? annexPrefix : `Annex ${annex.id}`),
+            title: annex.title || "Untitled Annex",
+            // Annex rows have no status column: summarise their controls.
+            status: summarizeIsoStatus(controls),
+            controls,
+          };
+        }),
       };
     } catch (error) {
       console.error("[ReportDataCollector] Error collecting clauses and annexes:", error);

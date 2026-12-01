@@ -22,6 +22,13 @@ jest.mock("../../utils/postMarketMonitoring.utils", () => ({
   getLatestCycleNumberQuery: jest.fn(),
   createPMMCycleQuery: jest.fn(),
   getAssignedStakeholderQuery: jest.fn(),
+  markCycleInProgressQuery: jest.fn(),
+  lockCycleForUpdateQuery: jest.fn(),
+  MAX_FLAG_REASON_LENGTH: 2000,
+}));
+jest.mock("../../services/postMarketMonitoring/pmmNotifications", () => ({
+  notifyFlaggedConcerns: jest.fn(),
+  notifyCycleCompleted: jest.fn(),
 }));
 jest.mock("../../services/postMarketMonitoring/defaultQuestions", () => ({
   seedDefaultQuestions: jest.fn(),
@@ -58,6 +65,10 @@ jest.mock("../../database/db", () => ({
 import { sequelize } from "../../database/db";
 import { seedDefaultQuestions } from "../../services/postMarketMonitoring/defaultQuestions";
 import {
+  notifyCycleCompleted,
+  notifyFlaggedConcerns,
+} from "../../services/postMarketMonitoring/pmmNotifications";
+import {
   buildPMMReportData,
   generateAndUploadPMMReport,
 } from "../../services/postMarketMonitoring/pmmPdfGenerator";
@@ -72,6 +83,8 @@ import {
   getActiveCycleByProjectIdQuery,
   getAssignedStakeholderQuery,
   getContextSnapshotQuery,
+  markCycleInProgressQuery,
+  lockCycleForUpdateQuery,
   getCycleByIdQuery,
   getLatestCycleNumberQuery,
   getPMMConfigByProjectIdQuery,
@@ -130,6 +143,10 @@ const mockBuildReportData = buildPMMReportData as jest.MockedFunction<any>;
 const mockGenerateReport = generateAndUploadPMMReport as jest.MockedFunction<any>;
 const mockSequelizeQuery = sequelize.query as jest.MockedFunction<any>;
 const mockTransaction = sequelize.transaction as jest.MockedFunction<any>;
+const mockMarkInProgress = markCycleInProgressQuery as jest.MockedFunction<any>;
+const mockLockCycle = lockCycleForUpdateQuery as jest.MockedFunction<any>;
+const mockNotifyFlagged = notifyFlaggedConcerns as jest.MockedFunction<any>;
+const mockNotifyCompleted = notifyCycleCompleted as jest.MockedFunction<any>;
 
 function createReq(overrides?: Record<string, any>): any {
   return {
@@ -159,6 +176,9 @@ function createRes(): any {
 describe("postMarketMonitoring.ctrl", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // No answers saved yet, and an open cycle, unless a test says otherwise.
+    mockGetResponses.mockResolvedValue([]);
+    mockLockCycle.mockResolvedValue({ id: 1, status: "pending" });
   });
   afterEach(() => {
     jest.restoreAllMocks();
@@ -225,6 +245,35 @@ describe("postMarketMonitoring.ctrl", () => {
       expect(res.status).toHaveBeenCalledWith(201);
     });
 
+    it("seeds the default questions as system defaults", async () => {
+      mockGetConfig.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 1, project_id: 1 });
+      mockCreateConfig.mockResolvedValue({ id: 1 });
+      mockSeedDefaults.mockImplementation(async (_configId: number, orgId: number, add: any) => {
+        await add({ question_text: "Q?", question_type: "yes_no" }, orgId);
+      });
+      const req = createReq({ body: { project_id: 1 } });
+      const res = createRes();
+      await createConfig(req, res);
+      const transaction = await mockTransaction.mock.results[0].value;
+      expect(mockAddQuestion).toHaveBeenCalledWith(
+        { question_text: "Q?", question_type: "yes_no" },
+        1,
+        transaction,
+        true,
+      );
+    });
+
+    it("rejects an out-of-range schedule with 400 and creates nothing", async () => {
+      const req = createReq({ body: { project_id: 1, notification_hour: 24 } });
+      const res = createRes();
+      await createConfig(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json.mock.calls[0][0].data).toEqual({
+        message: "Notification hour must be a whole number from 0 to 23",
+      });
+      expect(mockCreateConfig).not.toHaveBeenCalled();
+    });
+
     it("should return 500 on error", async () => {
       mockGetConfig.mockResolvedValue(null);
       mockCreateConfig.mockRejectedValue(new Error("DB error"));
@@ -236,6 +285,23 @@ describe("postMarketMonitoring.ctrl", () => {
   });
 
   describe("updateConfig", () => {
+    it("rejects negative reminder days with 400 and updates nothing", async () => {
+      const req = createReq({ params: { configId: "1" }, body: { reminder_days: -1 } });
+      const res = createRes();
+      await updateConfig(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(mockUpdateConfig).not.toHaveBeenCalled();
+    });
+
+    it("saves a midnight notification hour", async () => {
+      mockUpdateConfig.mockResolvedValue({ id: 1, notification_hour: 0 });
+      const req = createReq({ params: { configId: "1" }, body: { notification_hour: 0 } });
+      const res = createRes();
+      await updateConfig(req, res);
+      expect(mockUpdateConfig).toHaveBeenCalledWith(1, { notification_hour: 0 }, 1);
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
     it("should return 400 for invalid config id", async () => {
       const req = createReq({ params: { configId: "abc" } });
       const res = createRes();
@@ -665,11 +731,54 @@ describe("postMarketMonitoring.ctrl", () => {
       });
       const res = createRes();
       await saveResponses(req, res);
+      // Read, save and status change run in one transaction with the cycle locked.
+      const transaction = await mockTransaction.mock.results[0].value;
+      expect(mockLockCycle).toHaveBeenCalledWith(1, 1, transaction);
+      expect(mockGetResponses).toHaveBeenCalledWith(1, 1, transaction);
       expect(mockSaveResponses).toHaveBeenCalledWith(
         1,
         [{ question_id: 1, response_value: "Yes" }],
         1,
+        transaction,
       );
+      expect(mockMarkInProgress).toHaveBeenCalledWith(1, 1, transaction);
+      expect(transaction.commit).toHaveBeenCalled();
+      expect(mockNotifyFlagged).toHaveBeenCalledWith(expect.objectContaining({ flagged: [] }));
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("refuses a save when the cycle was completed in the meantime", async () => {
+      mockGetCycleById.mockResolvedValue({ id: 1, status: "pending" });
+      mockLockCycle.mockResolvedValue({ id: 1, status: "completed" });
+      const req = createReq({
+        params: { cycleId: "1" },
+        body: { responses: [{ question_id: 1, response_value: "Yes" }] },
+      });
+      const res = createRes();
+      await saveResponses(req, res);
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(mockSaveResponses).not.toHaveBeenCalled();
+      expect(mockNotifyFlagged).not.toHaveBeenCalled();
+    });
+
+    it("emails the escalation contact for a newly flagged answer only", async () => {
+      const cycle = { id: 1, status: "pending" };
+      mockGetCycleById.mockResolvedValue(cycle);
+      mockGetResponses.mockResolvedValue([{ question_id: 1, is_flagged: true }]);
+      mockSaveResponses.mockResolvedValue([]);
+      const responses = [
+        { question_id: 1, response_value: false, is_flagged: true },
+        { question_id: 2, response_value: false, is_flagged: true },
+      ];
+      const req = createReq({ params: { cycleId: "1" }, body: { responses } });
+      const res = createRes();
+      await saveResponses(req, res);
+      expect(mockNotifyFlagged).toHaveBeenCalledWith({
+        cycle,
+        flagged: [responses[1]],
+        flaggedByUserId: 1,
+        organizationId: 1,
+      });
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
@@ -724,7 +833,9 @@ describe("postMarketMonitoring.ctrl", () => {
       mockGetResponses.mockResolvedValue([{ question_id: 1, response_value: "Yes" }]);
       mockSequelizeQuery
         .mockResolvedValueOnce([[{ name: "John", surname: "Doe" }]]) // user query
-        .mockResolvedValueOnce([[{ name: "Acme Corp" }]]); // org query
+        .mockResolvedValueOnce([
+          [{ name: "Acme Corp", logo: "data:image/png;base64,iVBORw0KGgo=" }],
+        ]); // org query
       mockBuildReportData.mockReturnValue({ report: "data" });
       mockGenerateReport.mockResolvedValue({ success: true, fileId: 10, filename: "report.pdf" });
       mockCreateReport.mockResolvedValue(undefined);
@@ -743,7 +854,80 @@ describe("postMarketMonitoring.ctrl", () => {
       expect(mockGetResponses).toHaveBeenCalledWith(1, 1, transaction);
       expect(mockGenerateReport).toHaveBeenCalled();
       expect(mockCreateReport).toHaveBeenCalled();
+      // The organization's logo is handed to the report builder, which keeps
+      // only an inline data URI (see pmmPdfGenerator.security.test.ts).
+      expect(mockBuildReportData.mock.calls[0][0]).toBe("Acme Corp");
+      expect(mockBuildReportData.mock.calls[0][1]).toBe("data:image/png;base64,iVBORw0KGgo=");
       expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("queues the completion email and newly flagged concerns after the commit", async () => {
+      const cycle = {
+        id: 1,
+        status: "in_progress",
+        project_id: 1,
+        project_title: "Test Project",
+        cycle_number: 2,
+      };
+      mockGetCycleById.mockResolvedValue(cycle);
+      mockGetResponses
+        .mockResolvedValueOnce([]) // before saving: nothing flagged yet
+        .mockResolvedValueOnce([
+          { question_id: 1, response_value: false, is_flagged: true },
+          { question_id: 2, response_value: true, is_flagged: false },
+        ]);
+      mockGetContextSnapshot.mockResolvedValue({ summary: "ok" });
+      mockSequelizeQuery
+        .mockResolvedValueOnce([[{ name: "John", surname: "Doe" }]])
+        .mockResolvedValueOnce([[{ name: "Acme Corp", logo: null }]]);
+      mockBuildReportData.mockReturnValue({ report: "data" });
+      mockGenerateReport.mockResolvedValue({ success: true, fileId: 10, filename: "report.pdf" });
+      const responses = [
+        { question_id: 1, response_value: false, is_flagged: true },
+        { question_id: 2, response_value: true },
+      ];
+      const req = createReq({ params: { cycleId: "1" }, body: { responses } });
+      const res = createRes();
+      await submitCycle(req, res);
+
+      const transaction = await mockTransaction.mock.results[0].value;
+      expect(transaction.commit).toHaveBeenCalled();
+      expect(mockBuildReportData.mock.calls[0][1]).toBeUndefined();
+      expect(mockNotifyFlagged).toHaveBeenCalledWith({
+        cycle: { ...cycle, status: "completed" },
+        flagged: [responses[0]],
+        flaggedByUserId: 1,
+        organizationId: 1,
+      });
+      expect(mockNotifyCompleted).toHaveBeenCalledWith({
+        cycle: { ...cycle, status: "completed" },
+        completedByName: "John Doe",
+        flaggedCount: 1,
+        organizationId: 1,
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("refuses a second submit that waited on the lock", async () => {
+      mockGetCycleById.mockResolvedValue({ id: 1, status: "pending", project_id: 1 });
+      mockLockCycle.mockResolvedValue({ id: 1, status: "completed" });
+      const req = createReq({ params: { cycleId: "1" }, body: {} });
+      const res = createRes();
+      await submitCycle(req, res);
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(mockCompleteCycle).not.toHaveBeenCalled();
+      expect(mockNotifyCompleted).not.toHaveBeenCalled();
+    });
+
+    it("sends no email when the submit fails", async () => {
+      mockGetCycleById.mockResolvedValue({ id: 1, status: "pending", project_id: 1 });
+      mockCompleteCycle.mockRejectedValueOnce(new Error("DB error"));
+      const req = createReq({ params: { cycleId: "1" }, body: {} });
+      const res = createRes();
+      await submitCycle(req, res);
+      expect(mockNotifyCompleted).not.toHaveBeenCalled();
+      expect(mockNotifyFlagged).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(500);
     });
 
     it("should return 200 on success without responses", async () => {
@@ -796,7 +980,7 @@ describe("postMarketMonitoring.ctrl", () => {
     });
 
     it("should return 404 when cycle not found", async () => {
-      mockGetCycleById.mockResolvedValue(null);
+      mockLockCycle.mockResolvedValue(null);
       const req = createReq({
         params: { cycleId: "999" },
         body: { question_id: 1, response_value: "No" },
@@ -807,19 +991,89 @@ describe("postMarketMonitoring.ctrl", () => {
     });
 
     it("should return 200 on success", async () => {
-      mockGetCycleById.mockResolvedValue({ id: 1 });
+      const cycle = { id: 1, status: "pending" };
+      mockGetCycleById.mockResolvedValue(cycle);
       const req = createReq({
         params: { cycleId: "1" },
         body: { question_id: 1, response_value: "No" },
       });
       const res = createRes();
       await flagConcern(req, res);
+      const transaction = await mockTransaction.mock.results[0].value;
       expect(mockSaveResponses).toHaveBeenCalledWith(
         1,
         [{ question_id: 1, response_value: "No", is_flagged: true }],
         1,
+        transaction,
       );
+      expect(mockMarkInProgress).toHaveBeenCalledWith(1, 1, transaction);
+      expect(mockNotifyFlagged).toHaveBeenCalledWith({
+        cycle,
+        flagged: [{ question_id: 1, response_value: "No", is_flagged: true }],
+        flaggedByUserId: 1,
+        organizationId: 1,
+      });
       expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("saves the concern text with the flag", async () => {
+      mockGetCycleById.mockResolvedValue({ id: 1, status: "pending" });
+      const req = createReq({
+        params: { cycleId: "1" },
+        body: { question_id: 1, response_value: "No", concern_text: "  Drift seen  " },
+      });
+      const res = createRes();
+      await flagConcern(req, res);
+      expect(mockSaveResponses.mock.calls[0][1]).toEqual([
+        { question_id: 1, response_value: "No", is_flagged: true, flag_reason: "Drift seen" },
+      ]);
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("rejects concern text over 2,000 characters with 400", async () => {
+      const req = createReq({
+        params: { cycleId: "1" },
+        body: { question_id: 1, concern_text: "x".repeat(2001) },
+      });
+      const res = createRes();
+      await flagConcern(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(mockSaveResponses).not.toHaveBeenCalled();
+    });
+
+    it("rejects concern text that is not a string with 400", async () => {
+      const req = createReq({
+        params: { cycleId: "1" },
+        body: { question_id: 1, concern_text: { a: 1 } },
+      });
+      const res = createRes();
+      await flagConcern(req, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    it("does not email again for a question that is already flagged", async () => {
+      mockGetCycleById.mockResolvedValue({ id: 1, status: "in_progress" });
+      mockGetResponses.mockResolvedValue([{ question_id: 1, is_flagged: true }]);
+      const req = createReq({
+        params: { cycleId: "1" },
+        body: { question_id: 1, response_value: "No" },
+      });
+      const res = createRes();
+      await flagConcern(req, res);
+      expect(mockNotifyFlagged).toHaveBeenCalledWith(expect.objectContaining({ flagged: [] }));
+    });
+
+    it("returns 409 and saves nothing on a completed cycle", async () => {
+      mockLockCycle.mockResolvedValue({ id: 1, status: "completed" });
+      const req = createReq({
+        params: { cycleId: "1" },
+        body: { question_id: 1, response_value: "No" },
+      });
+      const res = createRes();
+      await flagConcern(req, res);
+      expect(mockSaveResponses).not.toHaveBeenCalled();
+      expect(mockNotifyFlagged).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(409);
     });
 
     it("should return 500 on error", async () => {

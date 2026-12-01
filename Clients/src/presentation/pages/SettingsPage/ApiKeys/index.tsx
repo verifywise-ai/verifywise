@@ -89,6 +89,11 @@ const ApiKeys = ({ showLlmKeys = true }: ApiKeysProps) => {
   }, []);
 
   const fetchTokens = useCallback(async () => {
+    // The list needs apiKeys.admin on the server; don't call it without.
+    if (isDisabled) {
+      setTokens([]);
+      return;
+    }
     setIsLoading(true);
     try {
       const response = await getApiTokens({ routeUrl: "/tokens" });
@@ -103,7 +108,7 @@ const ApiKeys = ({ showLlmKeys = true }: ApiKeysProps) => {
     } finally {
       setIsLoading(false);
     }
-  }, [showAlert]);
+  }, [showAlert, isDisabled]);
 
   useEffect(() => {
     fetchTokens();
@@ -327,23 +332,26 @@ const ApiKeys = ({ showLlmKeys = true }: ApiKeysProps) => {
               <PlusIcon size={24} color={brand.primary} />
             </Box>
             <Typography sx={{ fontSize: 15, fontWeight: 600, color: "text.black", mb: 1 }}>
-              No API keys yet
+              {isDisabled ? "API keys are managed by Admins" : "No API keys yet"}
             </Typography>
             <Typography sx={{ fontSize: 13, color: vwPalette.text.tertiary, mb: 3 }}>
-              Create your first API key to enable programmatic access to your account
+              {isDisabled
+                ? "Only Admins can see and create API keys."
+                : "Create your first API key to enable programmatic access to your account"}
             </Typography>
-            <CustomizableButton
-              variant="contained"
-              text="Create API key"
-              icon={<PlusIcon size={16} />}
-              onClick={() => setIsCreateModalOpen(true)}
-              isDisabled={isDisabled}
-              sx={{
-                "backgroundColor": "brand.primary",
-                "color": "background.main",
-                "&:hover": { backgroundColor: vwPalette.brand.primaryHover },
-              }}
-            />
+            {!isDisabled && (
+              <CustomizableButton
+                variant="contained"
+                text="Create API key"
+                icon={<PlusIcon size={16} />}
+                onClick={() => setIsCreateModalOpen(true)}
+                sx={{
+                  "backgroundColor": "brand.primary",
+                  "color": "background.main",
+                  "&:hover": { backgroundColor: vwPalette.brand.primaryHover },
+                }}
+              />
+            )}
           </Box>
         ) : (
           <Box sx={{ display: "flex", flexDirection: "column", gap: 4 }}>

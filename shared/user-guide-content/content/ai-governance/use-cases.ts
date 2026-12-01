@@ -35,7 +35,7 @@ export const useCasesContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Title', text: 'A short name, up to 64 characters. Has to be unique in your organization.' },
+        { bold: 'Title', text: 'A short name, up to 64 characters.' },
         { bold: 'Goal', text: 'What the AI system is supposed to accomplish, up to 256 characters.' },
         { bold: 'Owner', text: 'Who is responsible. They get an email when you assign them.' },
         { bold: 'External owner', text: 'Choose this in the owner list when the person responsible has no VerifyWise account, and enter their name and email. They get email notices only. They have no login and no access to VerifyWise, and the use case shows as "Name (external)".' },
@@ -56,7 +56,7 @@ export const useCasesContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Description', text: 'A longer explanation of the system and how it works.' },
-        { bold: 'Members', text: 'Other people who need access. The owner is added automatically.' },
+        { bold: 'Team members', text: 'Other people who need access. The owner is added automatically.' },
         { bold: 'Status', text: 'Starts at "Not started." You can also choose In progress, Under review, Completed, Closed, On hold, or Rejected.' },
         { bold: 'Approval workflow', text: 'If your organization requires sign-off before work begins, pick a workflow here. Frameworks won\'t be created until the use case is approved. You can also attach one later from the Overview tab.' },
       ],
@@ -144,7 +144,7 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Which AI models from your inventory are tied to this use case. Link and unlink them here. The connection makes it clear to auditors which models serve which business processes.',
+      text: 'Which AI models from your inventory are tied to this use case. To link or unlink a model, edit it in the model inventory and change its **Used in use cases** field. The connection makes it clear to auditors which models serve which business processes.',
     },
     {
       type: 'heading',
@@ -154,7 +154,11 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Split into two sub-tabs. Controls tracks progress against each framework\'s requirements. Assessments tracks questionnaire-style evaluations. Completion percentages update automatically as you work through items.',
+      text: 'Each framework has its own sub-tabs. For the EU AI Act, Requirements tracks progress against its requirements, Assessments tracks questionnaire-style evaluations and AI readiness scores the controls. Completion percentages update automatically as you work through items.',
+    },
+    {
+      type: 'paragraph',
+      text: 'AI readiness scores how ready each control is for an audit. All, Public and Private filter the results: public ones everyone in your organization can see, private ones only you can see. With Private selected, Calculate readiness saves a private result, and with Public a public one; an existing result switches to that choice. With All selected, an existing result keeps its visibility and a new one is public. To remove a result, use the delete button on its card. You can delete your own results, and an Admin can also delete anyone\'s public result.',
     },
     {
       type: 'heading',
@@ -164,7 +168,7 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'For AI systems that require a CE mark under the EU AI Act. This tab is available on every use case and walks through the conformity assessment steps.',
+      text: 'For AI systems that require a CE mark under the EU AI Act. This tab appears on use cases that have the EU AI Act and walks through the conformity assessment steps. On a use case without the EU AI Act it is hidden, unless it already holds saved work: then it stays, with a note that it applies when the EU AI Act is added. The FRIA tab follows the same rule.',
     },
     {
       type: 'heading',
@@ -211,7 +215,7 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Post-market monitoring for deployed AI systems. Track ongoing performance, incidents, and compliance status after the system goes live.',
+      text: 'Post-market monitoring for deployed AI systems. Set up the monitoring questionnaire and its recurring check cycles, and view the reports.',
     },
     {
       type: 'heading',
@@ -272,8 +276,7 @@ export const useCasesContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { text: 'Basic fields (title, goal, description, status) stay editable' },
-        { text: 'Frameworks, Risks, and Linked models tabs are locked' },
+        { text: 'All tabs of the use case are disabled, Overview and Settings included. You can still edit the basic fields (title, goal, description, status) with the edit action in the use case list.' },
         { text: 'Framework creation is held back until approval comes through' },
         { text: 'A rejection keeps the tabs locked and updates the status accordingly' },
       ],
@@ -328,7 +331,7 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Anyone who can edit the use case and works on it (its owner, a team member, or an Admin) can resubmit it. You do not need to manage approval workflows, because the workflow stays the same. The option appears only after a rejection and only while the workflow is still active. If the workflow has been archived, or can no longer review use cases, ask someone who manages approval workflows to change it. The resubmission shows up in the use case\'s history.',
+      text: 'Anyone who can edit the use case and works on it (its owner, a team member, a member of a group attached to it, or an Admin) can resubmit it. You do not need to manage approval workflows, because the workflow stays the same. The option appears only after a rejection and only while the workflow is still active. If the workflow has been archived, or can no longer review use cases, ask someone who manages approval workflows to change it. The resubmission shows up in the use case\'s history.',
     },
     {
       type: 'heading',
@@ -343,7 +346,7 @@ export const useCasesContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'In review', text: 'An approval request is open, or an intake request is waiting for a decision. Intake requests are listed under the search bar, and **Review** opens the submission. People who can manage intake forms see every request; everyone else sees only the requests they submitted. The search covers them too, but the export leaves them out. The use case is created only when the request is approved. It then arrives as planned. Rejected and superseded requests are not shown. Days in review count from the first time a request was submitted.' },
+        { bold: 'In review', text: 'An approval request is open, or an intake request is waiting for a decision. Intake requests are listed under the search bar, and **Review** opens the submission. The use cases waiting for a decision follow under their own Use cases heading when intake requests are listed. People who can manage intake forms see every request; everyone else sees only the requests they submitted. The search covers them too, but the export leaves them out. The use case is created only when the request is approved. It then arrives as planned. Rejected and superseded requests are not shown. Days in review count from the first time a request was submitted.' },
         { bold: 'Planned', text: 'Approved, or created without an approval workflow, but not in use yet.' },
         { bold: 'Live', text: 'In use. The owner recorded a go-live date.' },
         { bold: 'Retired', text: 'No longer in use. It stays in the inventory with its history.' },
@@ -437,32 +440,7 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Pull the full list into CSV or Excel. The export covers UC ID, title, risk level, role, start date, last updated, owner, and status.',
-    },
-    {
-      type: 'heading',
-      id: 'project-scope',
-      level: 2,
-      text: 'Defining scope',
-    },
-    {
-      type: 'paragraph',
-      text: 'Each use case can carry a detailed scope that pins down the technical and compliance profile of the AI system.',
-    },
-    {
-      type: 'bullet-list',
-      items: [
-        { bold: 'AI environment', text: 'Where and how the system runs.' },
-        { bold: 'Technology type', text: 'Machine learning, NLP, computer vision, or another category.' },
-        { bold: 'Novel technology', text: 'Whether it uses new or experimental AI techniques.' },
-        { bold: 'Personal data', text: 'Whether the system handles personal data (matters for GDPR).' },
-        { bold: 'Monitoring', text: 'Whether you have post-deployment monitoring running.' },
-        { bold: 'Unintended outcomes', text: 'Adverse effects spotted during scoping.' },
-      ],
-    },
-    {
-      type: 'paragraph',
-      text: 'From your answers, VerifyWise calculates a risk level (High, Medium, or Low) and flags the compliance requirements that apply. A system processing personal data, for instance, gets GDPR and DPIA requirements added automatically.',
+      text: 'Pull the full list into CSV, Excel or PDF. The export covers UC ID, title, risk level, role, start date, last updated, owner, and status.',
     },
     {
       type: 'heading',
@@ -505,7 +483,7 @@ export const useCasesContent: ArticleContent = {
       items: [
         { bold: 'Admin', text: 'Everything. Create, edit, delete, manage settings, handle approvals.' },
         { bold: 'Editor', text: 'Create and edit use cases, add frameworks and risks.' },
-        { bold: 'Reviewer', text: 'Read plus approve or reject.' },
+        { bold: 'Reviewer', text: 'Read. Approves or rejects when named as an approver in an approval workflow.' },
         { bold: 'Auditor', text: 'Read only.' },
       ],
     },
@@ -577,7 +555,6 @@ export const useCasesContent: ArticleContent = {
         { text: 'Classify risk early. The EU AI Act classification shapes how much documentation and oversight you need. Fix it at the start rather than retrofitting later.' },
         { text: 'Pick the right owner. They get the notifications and carry the accountability. Choose someone who actually has authority over the AI system, not just a name on paper.' },
         { text: 'Attach frameworks on day one. Tracking compliance from the beginning is always easier than catching up.' },
-        { text: 'Fill in the scope section. The auto-generated compliance requirements can flag obligations you would otherwise overlook.' },
       ],
     },
     {

@@ -8,6 +8,13 @@ import {
 } from "../../../../domain/enums/mrm.enum";
 import { IMrmValidation } from "../../../../domain/interfaces/i.mrm";
 
+// Built-in Admin: holds model.edit and mrm.signoff. Tests narrow the set.
+let mockGranted = new Set<string>(["model.edit", "mrm.signoff"]);
+vi.mock("../../../../application/hooks/useCan", () => {
+  const useCan = (key: string) => mockGranted.has(key);
+  return { useCan, useCanCheck: () => useCan, usePermissionsSettled: () => true };
+});
+
 const mockUpdateMutateAsync = vi.fn();
 const mockSignoffMutateAsync = vi.fn();
 const mockUseUpdateValidation = vi.fn();
@@ -33,6 +40,7 @@ describe("ValidationReportDrawer", () => {
   const onSuccess = vi.fn();
 
   beforeEach(() => {
+    mockGranted = new Set(["model.edit", "mrm.signoff"]);
     vi.clearAllMocks();
     mockUseUpdateValidation.mockReturnValue({
       mutateAsync: mockUpdateMutateAsync,
@@ -149,6 +157,36 @@ describe("ValidationReportDrawer", () => {
       />,
     );
     expect(screen.queryByText("Save report")).not.toBeInTheDocument();
+  });
+
+  it("lets a Reviewer sign off without editing the report", () => {
+    mockGranted = new Set(["mrm.signoff"]);
+    renderWithProviders(
+      <ValidationReportDrawer
+        validation={baseValidation}
+        modelName="GPT-4"
+        onClose={onClose}
+        onError={onError}
+        onSuccess={onSuccess}
+      />,
+    );
+    expect(screen.queryByText("Save report")).not.toBeInTheDocument();
+    expect(screen.getByTestId("mrm-signoff-btn")).toBeInTheDocument();
+  });
+
+  it("shows an Auditor neither save nor sign-off", () => {
+    mockGranted = new Set();
+    renderWithProviders(
+      <ValidationReportDrawer
+        validation={baseValidation}
+        modelName="GPT-4"
+        onClose={onClose}
+        onError={onError}
+        onSuccess={onSuccess}
+      />,
+    );
+    expect(screen.queryByText("Save report")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mrm-signoff-btn")).not.toBeInTheDocument();
   });
 
   it("opens the sign-off modal and requires an outcome", async () => {

@@ -26,8 +26,9 @@ import {
 import { getAllUsers } from "../../../application/repository/user.repository";
 import Alert from "../../components/Alert";
 import { PageBreadcrumbs } from "../../components/breadcrumbs/PageBreadcrumbs";
+import { useCan } from "../../../application/hooks/useCan";
 import { useProjects } from "../../../application/hooks/useProjects";
-import CustomException from "../../../infrastructure/exceptions/customeException";
+import CustomException from "../../../infrastructure/exceptions/customException";
 import { palette } from "../../themes/palette";
 
 type AutomationSaveField = "name" | "triggerId" | "actions" | "params";
@@ -68,6 +69,7 @@ function extractAutomationSaveFieldErrors(error: unknown): AutomationSaveFieldEr
 const AutomationsPage: React.FC = () => {
   const theme = useTheme();
   const { data: projects = [] } = useProjects();
+  const canEdit = useCan("automation.edit");
   const [automations, setAutomations] = useState<Automation[]>([]);
   const [selectedAutomationId, setSelectedAutomationId] = useState<string | null>(null);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -1732,6 +1734,7 @@ This notification was sent on {{date_and_time}}.`,
               onDiscardAutomation={handleDiscardAutomation}
               onToggleAutomation={handleToggleAutomation}
               onSearchChange={setSearchQuery}
+              readOnly={!canEdit}
             />
           </Box>
 
@@ -1772,6 +1775,7 @@ This notification was sent on {{date_and_time}}.`,
               onSave={handleSaveAutomation}
               isSaving={isSaving}
               isSaveDisabled={isSaveDisabled}
+              readOnly={!canEdit}
             />
 
             {/* Large gear icon decoration */}
@@ -1793,6 +1797,9 @@ This notification was sent on {{date_and_time}}.`,
           {/* Right Panel - Configuration (fixed width, conditional) */}
           {showConfigurationPanel && (
             <Box
+              // Without automation.edit the panel is shown for reference only:
+              // nothing in it can be focused or changed (no Save either).
+              inert={!canEdit}
               sx={{
                 width: "340px",
                 minWidth: "340px",

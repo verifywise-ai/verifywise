@@ -10,6 +10,13 @@ import {
 import { IMrmFinding, IMrmFleetRow, IMrmValidation } from "../../../../domain/interfaces/i.mrm";
 import { MrmUser } from "./types";
 
+// Built-in Admin: holds model.edit and mrm.signoff. Tests narrow the set.
+let mockGranted = new Set<string>(["model.edit", "mrm.signoff"]);
+vi.mock("../../../../application/hooks/useCan", () => {
+  const useCan = (key: string) => mockGranted.has(key);
+  return { useCan, useCanCheck: () => useCan, usePermissionsSettled: () => true };
+});
+
 const mockUseFindings = vi.fn();
 const mockUseFleetTiering = vi.fn();
 const mockUseValidations = vi.fn();
@@ -71,6 +78,7 @@ describe("FindingsTab", () => {
   const onSuccess = vi.fn();
 
   beforeEach(() => {
+    mockGranted = new Set(["model.edit", "mrm.signoff"]);
     vi.clearAllMocks();
     mockUseFleetTiering.mockReturnValue({ data: fleet });
     mockUseValidations.mockReturnValue({ data: validations });
@@ -99,6 +107,13 @@ describe("FindingsTab", () => {
     expect(screen.getByText("PSI drift unmonitored")).toBeInTheDocument();
     expect(screen.getByText("OpenAI · GPT-4 (v1.0)")).toBeInTheDocument();
     expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+  });
+
+  it("hides Create finding without model.edit", () => {
+    mockGranted = new Set();
+    mockUseFindings.mockReturnValue({ data: [finding], isLoading: false });
+    renderWithProviders(<FindingsTab users={users} onError={onError} onSuccess={onSuccess} />);
+    expect(screen.queryByText("Create finding")).not.toBeInTheDocument();
   });
 
   it("opens the finding drawer on row click", async () => {

@@ -122,9 +122,11 @@ jobs:
             tests/test_23_mcp_token_service.py \
             tests/test_24_mcp_oauth_discovery.py \
             tests/test_25_mcp_token_proxy.py \
+            tests/test_26_mcp_client_compat.py \
             tests/test_mcp_hook_tool_acls.py \
             tests/test_mcp_hook_result_outcome.py \
             tests/test_mcp_hook_request_validation.py \
+            tests/test_mcp_proxy_guardrail_mask.py \
             tests/test_config_change_notifications.py \
             tests/test_endpoint_role_visibility.py \
             tests/test_invalid_unicode_body.py \

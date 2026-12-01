@@ -151,6 +151,9 @@ export const de: Record<string, string> = {
     "Möchten Sie das Organisationslogo wirklich entfernen? Diese Aktion kann nicht rückgängig gemacht werden.",
   "Create your first API key to enable programmatic access to your account":
     "Erstellen Sie Ihren ersten API-Schlüssel, um den programmatischen Zugriff auf Ihr Konto zu aktivieren",
+  "API keys are managed by Admins": "API-Schlüssel werden von Admins verwaltet",
+  "Only Admins can see and create API keys.":
+    "Nur Admins können API-Schlüssel sehen und erstellen.",
   "Customize your display and notification preferences":
     "Passen Sie Ihre Anzeige- und Benachrichtigungseinstellungen an",
   "Deutsch": "Deutsch",
@@ -971,6 +974,9 @@ export const fr: Record<string, string> = {
     "Voulez-vous vraiment supprimer le logo de l'organisation ? Cette action est irréversible.",
   "Create your first API key to enable programmatic access to your account":
     "Créez votre première clé API pour activer l'accès programmatique à votre compte",
+  "API keys are managed by Admins": "Les clés API sont gérées par les administrateurs",
+  "Only Admins can see and create API keys.":
+    "Seuls les administrateurs peuvent voir et créer des clés API.",
   "Customize your display and notification preferences":
     "Personnalisez vos préférences d'affichage et de notification",
   "Deutsch": "Allemand",
@@ -1787,6 +1793,9 @@ export const es: Record<string, string> = {
     "¿Está seguro de que desea eliminar el logotipo de la organización? Esta acción no se puede deshacer.",
   "Create your first API key to enable programmatic access to your account":
     "Cree su primera clave de API para habilitar el acceso programático a su cuenta",
+  "API keys are managed by Admins": "Las claves de API las gestionan los administradores",
+  "Only Admins can see and create API keys.":
+    "Solo los administradores pueden ver y crear claves de API.",
   "Customize your display and notification preferences":
     "Personalice sus preferencias de visualización y notificación",
   "Deutsch": "Deutsch",

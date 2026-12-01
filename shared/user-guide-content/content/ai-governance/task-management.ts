@@ -39,7 +39,7 @@ export const taskManagementContent: ArticleContent = {
         { bold: 'In progress', text: 'Task is actively being worked on' },
         { bold: 'Completed', text: 'Task has been finished successfully' },
         { bold: 'Overdue', text: 'Task is past its due date and not yet completed' },
-        { bold: 'Deleted', text: 'Task has been removed (soft-deleted) and is hidden from default views' },
+        { bold: 'Archived', text: 'Task has been archived and is hidden unless you turn on Include archived' },
       ],
     },
     {
@@ -50,16 +50,16 @@ export const taskManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To create a new task, click the **Add task** button. Provide the following information:',
+      text: 'To create a new task, click the **Add new task** button. Provide the following information:',
     },
     {
       type: 'ordered-list',
       items: [
-        { bold: 'Title', text: ',A clear, descriptive name for the task' },
-        { bold: 'Description', text: ',Detailed information about what needs to be done' },
-        { bold: 'Assignee', text: ',The team member responsible for completing the task' },
-        { bold: 'Priority', text: ',Low, medium, or high priority level' },
-        { bold: 'Due date', text: ',When the task should be completed' },
+        { bold: 'Task title', text: 'A clear, descriptive name for the task' },
+        { bold: 'Description', text: 'Detailed information about what needs to be done' },
+        { bold: 'Assignees', text: 'The team members responsible for the task' },
+        { bold: 'Priority', text: 'Low, Medium or High (Medium by default)' },
+        { bold: 'Due date', text: 'When the task should be completed' },
       ],
     },
     {
@@ -103,7 +103,7 @@ export const taskManagementContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Filter tasks', text: 'Use the filter options to view tasks by status, assignee, priority or due date' },
-        { bold: 'Search tasks', text: 'Use the search box to find tasks by title or description' },
+        { bold: 'Search tasks', text: 'Use the search box to find tasks by title' },
         { bold: 'Update status', text: 'Change task status as work progresses' },
         { bold: 'Edit details', text: 'Modify task information, reassign, or update deadlines' },
         { bold: 'Archive tasks', text: 'Archive tasks to declutter your list, use "Include archived" to view them later, or restore and delete as needed' },
@@ -118,7 +118,7 @@ export const taskManagementContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Clear ownership', text: 'Tasks support multiple assignees (up to 20). When you have several, designate one as the primary owner so accountability is clear' },
+        { bold: 'Clear ownership', text: 'Tasks support up to 20 assignees. Keep the list short so it is clear who is accountable' },
         { bold: 'Realistic deadlines', text: 'Set achievable due dates to maintain team morale and trust' },
         { bold: 'Regular reviews', text: 'Review task progress regularly to identify blockers early' },
         { bold: 'Link to projects', text: 'Connect tasks to relevant projects for better traceability' },

@@ -86,7 +86,7 @@ export const intakeFormFieldsContent: ArticleContent = {
         { setting: 'Help text', what: 'A short line shown under the field.', where: 'None' },
         { setting: 'Guidance text', what: 'A longer explanation of why the question matters, also shown under the field. If the form has an LLM key, click **AI** to draft it from the label.', where: 'Calculated' },
         { setting: 'Required field', what: 'The form can\'t be submitted without an answer. Once the field has conditions, this reads **Required when shown**.', where: 'Calculated' },
-        { setting: 'Map to entity field', what: 'Copies the answer into the new use case or model when the submission is approved. Only mappings that fit the field type are listed, and each mapping can be used by one field.', where: 'Calculated' },
+        { setting: 'Map to entity field', what: 'Copies the answer into the new use case, model or AI app when the submission is approved. Only mappings that fit the field type are listed, and each mapping can be used by one field.', where: 'Calculated' },
         { setting: 'Show this field only if…', what: 'Shows the field only when other answers match. See [[Conditional fields]](ai-governance/intake-conditional-fields).', where: 'None' },
       ],
     },
@@ -112,7 +112,7 @@ export const intakeFormFieldsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: '**Email** fields show "Please enter a valid email address" when the submitter tries to submit an answer that isn\'t one. **URL** fields are checked when the form reaches VerifyWise: the answer must be a full web address that starts with http:// or https://, so https://example.com passes and example.com or mailto:someone@example.com do not.',
+      text: '**Email** fields must hold a valid email address. The browser points out an answer that isn\'t one, and VerifyWise checks it again when it receives the submission. **URL** fields need a full web address that starts with http:// or https://. The form shows "Enter a full web address starting with http:// or https://" for anything else, and VerifyWise checks it again when it receives the submission. So https://example.com passes and example.com or mailto:someone@example.com do not.',
     },
     {
       type: 'heading',

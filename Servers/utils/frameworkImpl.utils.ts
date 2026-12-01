@@ -4,12 +4,12 @@ import { FrameworkConfig, getConfigById } from "./frameworkRegistry.utils";
 import logger from "./logger/fileLogger";
 
 /**
- * Generic read/write helpers for the impl tables of the 24 bundled
+ * Generic read/write helpers for the impl tables of the 25 bundled
  * frameworks (SOC2, GDPR, HIPAA, ...). Table + column names come from
  * Servers/structures/ via frameworkRegistry.utils.ts, so a single set of
  * endpoints serves all of them.
  *
- * These helpers ONLY handle the 24 bundled frameworks. Built-ins (EU,
+ * These helpers ONLY handle the 25 bundled frameworks. Built-ins (EU,
  * ISO 42001, ISO 27001, NIST AI RMF) have bespoke tables with extra
  * columns (risk_review, is_applicable, ...) and their own routes.
  */
@@ -114,10 +114,11 @@ export async function getImplByIdQuery(
 ) {
   const resolved = resolveLevel(frameworkId, level);
   if (!resolved) return null;
-  const { tables } = resolved;
+  const { cfg, tables } = resolved;
 
   const rows = (await sequelize.query(
     `SELECT
+       ${adoptionLevelColumn(cfg, level)},
        s.id            AS struct_id,
        s.title         AS title,
        s.description   AS description,
@@ -232,7 +233,8 @@ export async function getFrameworkTreeQuery(
        s.title, s.description, s.summary, s.questions,
        s.evidence_examples, s.order_no,
        i.id                    AS impl_id,
-       i.status, i.owner, i.reviewer, i.approver, i.due_date
+       i.status, i.owner, i.reviewer, i.approver, i.due_date,
+       ${adoptionLevelColumn(cfg, "l2")}
      FROM ${tables.l2_struct} s
      LEFT JOIN ${tables.l2_impl} i
        ON i.${cols.l2_impl_meta} = s.id
@@ -298,7 +300,64 @@ export async function getFrameworkTreeQuery(
   }));
 }
 
+/**
+ * `adoption_level` select expression: the column for a framework with
+ * adoption levels (level 2 only), a NULL literal otherwise, so every
+ * response has the same shape and no other impl table needs the column.
+ */
+export function adoptionLevelColumn(cfg: FrameworkConfig, level: ImplLevel): string {
+  return cfg.adoption_levels && level === "l2"
+    ? "i.adoption_level"
+    : "NULL::smallint AS adoption_level";
+}
+
+export const MIN_ADOPTION_LEVEL = 0;
+export const MAX_ADOPTION_LEVEL = 5;
+
+/**
+ * Parse a request's `adoption_level`: undefined = leave as is, null = clear
+ * ("" or null), else an integer 0-5. Throws on anything else.
+ */
+export function parseAdoptionLevel(raw: unknown): number | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === "") return null;
+  const text = String(raw).trim();
+  if (!/^\d+$/.test(text)) throw new InvalidAdoptionLevelError(raw);
+  const value = Number(text);
+  if (value < MIN_ADOPTION_LEVEL || value > MAX_ADOPTION_LEVEL) {
+    throw new InvalidAdoptionLevelError(raw);
+  }
+  return value;
+}
+
+/**
+ * The adoption level a save writes for this framework and level: undefined
+ * when the request has none. Throws InvalidAdoptionLevelError for a value
+ * outside 0-5, or for any value on a framework or level without levels.
+ */
+export function validateAdoptionLevel(
+  cfg: FrameworkConfig,
+  level: ImplLevel,
+  raw: unknown,
+): number | null | undefined {
+  const value = parseAdoptionLevel(raw);
+  if (value !== undefined && (!cfg.adoption_levels || level !== "l2")) {
+    throw new InvalidAdoptionLevelError(raw);
+  }
+  return value;
+}
+
+export class InvalidAdoptionLevelError extends Error {
+  constructor(raw: unknown) {
+    super(
+      `Invalid adoption_level '${String(raw)}': use ${MIN_ADOPTION_LEVEL} to ${MAX_ADOPTION_LEVEL}, or empty to clear`,
+    );
+    this.name = "InvalidAdoptionLevelError";
+  }
+}
+
 interface UpdateImplInput {
+  adoption_level?: string | number | null;
   status?: string;
   implementation_description?: string;
   owner?: string | number | null;
@@ -375,6 +434,11 @@ export async function updateImplQuery(
     }
     setPieces.push("status = :status");
     replacements.status = input.status;
+  }
+  const adoptionLevel = validateAdoptionLevel(cfg, level, input.adoption_level);
+  if (adoptionLevel !== undefined) {
+    setPieces.push("adoption_level = :adoption_level");
+    replacements.adoption_level = adoptionLevel;
   }
   addStringField("implementation_description");
   addStringField("auditor_feedback");

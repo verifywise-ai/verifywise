@@ -169,6 +169,29 @@ CREATE TABLE organizations (
 
 ---
 
+### Super admin activity
+
+**Table:** `super_admin_activity` (deployment-wide, no `organization_id`). Migration `20261129023533`. Written by `recordSuperAdminActivity` (`Servers/services/superAdminActivity.service.ts`), read by `GET /api/v1/super-admin/activity` (super admins only).
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | BIGSERIAL PK | |
+| `created_at` | TIMESTAMPTZ NOT NULL | default `now()` |
+| `actor_user_id` | INTEGER NULL | who acted; no FK, so the row outlives the account |
+| `actor_email`, `actor_name` | VARCHAR(255) NULL | snapshot copied from `users` at insert |
+| `action` | VARCHAR(64) NOT NULL | e.g. `user.update`; free text, validated in code (`SUPER_ADMIN_ACTIONS`), so a new action needs no migration |
+| `target_type` | VARCHAR(32) NOT NULL | `organization`, `user` or `monitoring` |
+| `target_id` | INTEGER NULL | no FK |
+| `target_label` | VARCHAR(512) NULL | snapshot, e.g. `Jane Doe <jane@acme.com>` |
+| `target_organization_id` | INTEGER NULL | organization the action touched; informational, not tenancy; no FK |
+| `target_organization_name` | VARCHAR(255) NULL | snapshot (looked up at insert when the caller passes only the id) |
+| `details` | JSONB NOT NULL | default `{}`; what changed (role before/after, fields changed, users removed). Keys that look like secrets are dropped before insert |
+| `channel` | VARCHAR(16) NOT NULL | CHECK in (`console`, `mcp`, `api_token`) |
+
+Indexes: `(created_at DESC, id DESC)`, `(action, created_at DESC, id DESC)`, `(actor_user_id, created_at DESC, id DESC)`. Kept indefinitely (see [Data retention](../domains/data-retention.md)).
+
+---
+
 ### Roles
 
 **Table:** `roles` (verifywise schema, shared)
@@ -493,6 +516,17 @@ CREATE TABLE frameworks (
 - NIST-AI-RMF
 - CE-Marking
 
+#### EU AI Act (organization) columns
+
+EU AI Act (organization), framework 29, reuses the EU AI Act tables. Two pairs of columns tell its rows apart:
+
+| Column | Type | Meaning |
+|--------|------|---------|
+| `controls_struct_eu.moved_to_framework_id`, `questions_struct_eu.moved_to_framework_id` | `INTEGER` → `frameworks.id`, `ON DELETE SET NULL` | 29 on the controls and questions that belong to EU AI Act (organization); null on the rest of the EU AI Act. Added by migration `20261119235846`. |
+| `controls_eu.copied_from_project_id`, `subcontrols_eu.copied_from_project_id`, `answers_eu.copied_from_project_id` | `INTEGER` → `projects.id`, `ON DELETE SET NULL` | The use case a framework-29 row's work was copied from on upgrade. A save of the row clears it. Added by migration `20261126150000`. |
+
+Rules and queries: [Compliance frameworks](../domains/compliance-frameworks.md#organization-wide-obligations-eu-ai-act-organization).
+
 ---
 
 ### Model Inventories
@@ -758,6 +792,7 @@ CREATE TABLE post_market_monitoring_cycles (
   status cycle_status_enum DEFAULT 'pending',
   started_at TIMESTAMP,
   due_at TIMESTAMP NOT NULL,
+  initial_notification_sent_at TIMESTAMP,
   reminder_sent_at TIMESTAMP,
   escalation_sent_at TIMESTAMP,
   completed_at TIMESTAMP,
@@ -835,6 +870,11 @@ approval_step_approvers.workflow_step_id → approval_workflow_steps.id
 approval_step_approvers.user_id → users.id
 approval_requests.workflow_id → approval_workflows.id
 approval_requests.requested_by → users.id
+controls_struct_eu.moved_to_framework_id → frameworks.id
+questions_struct_eu.moved_to_framework_id → frameworks.id
+controls_eu.copied_from_project_id → projects.id
+subcontrols_eu.copied_from_project_id → projects.id
+answers_eu.copied_from_project_id → projects.id
 ```
 
 ### Recommended Indexes

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { Building, Users } from "lucide-react";
+import { Building, History, Users } from "lucide-react";
 import SidebarShell, { SidebarMenuItem } from "../Sidebar/SidebarShell";
 import { getUserCount } from "../../../application/repository/superAdmin.repository";
 
@@ -36,6 +36,12 @@ const SuperAdminSidebar: React.FC = () => {
       icon: <Users size={16} strokeWidth={1.5} />,
       path: "/super-admin/users",
       count: userCount,
+    },
+    {
+      id: "activity",
+      label: "Activity",
+      icon: <History size={16} strokeWidth={1.5} />,
+      path: "/super-admin/activity",
     },
   ];
 

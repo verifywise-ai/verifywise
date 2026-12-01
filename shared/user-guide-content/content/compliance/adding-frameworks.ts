@@ -10,7 +10,7 @@ export const addingFrameworksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'VerifyWise comes with 28 compliance frameworks: EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF, plus 24 more bundled frameworks covering privacy, security, sector rules and AI ethics. Every framework is available to every organization. There is nothing to enable or install; you add the ones you need.',
+      text: 'VerifyWise comes with 29 compliance frameworks: EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF, plus 25 more bundled frameworks covering privacy, security, sector rules and AI ethics. Every framework is available to every organization. There is nothing to enable or install; you add the ones you need.',
     },
     {
       type: 'paragraph',
@@ -48,6 +48,7 @@ export const addingFrameworksContent: ArticleContent = {
         { name: 'EN 18286' },
         { name: 'UAE Personal Data Protection Law' },
         { name: 'Saudi Arabia Personal Data Protection Law' },
+        { name: 'Saudi National AI Index (NAII)' },
         { name: 'Qatar Personal Data Privacy Law' },
         { name: 'Bahrain Personal Data Protection Law' },
         { name: 'Quebec Law 25 Compliance Framework' },
@@ -81,6 +82,58 @@ export const addingFrameworksContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'saudi-naii',
+      level: 2,
+      text: 'Saudi National AI Index (NAII)',
+    },
+    {
+      type: 'paragraph',
+      text: 'The Saudi National AI Index is published by the Saudi Data and AI Authority (SDAIA, document SDAIA-P123, May 2025). It measures how ready a government entity is to adopt AI. In VerifyWise it is an organization-level framework with 7 sub-pillars and 23 domains, matching the index one to one:',
+    },
+    {
+      type: 'table',
+      columns: [
+        { key: 'subPillar', label: 'Sub-pillar', width: '35%' },
+        { key: 'domains', label: 'Domains', width: '65%' },
+      ],
+      rows: [
+        { subPillar: 'Directions: Strategy', domains: 'Planning and performance, Initiatives, Budget' },
+        { subPillar: 'Directions: Governance', domains: 'Frameworks and policies, Regulatory enablement, Reliability and safety, Regulatory compliance' },
+        { subPillar: 'Enablers: Data', domains: 'Availability and accessibility, Quality and integration, Reliability' },
+        { subPillar: 'Enablers: Infrastructure', domains: 'Technical standards, Availability and monitoring, Operational resilience' },
+        { subPillar: 'Enablers: Human capabilities', domains: 'Headcount and diversity, Professional development, Academic collaboration, Job stability' },
+        { subPillar: 'Outputs: Applications', domains: 'Development and deployment, Privacy and security, Operation and management' },
+        { subPillar: 'Outputs: Impact', domains: 'Operational efficiency, Employee productivity, Service quality and improvement' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: "SDAIA scores each entity on 6 adoption levels. Record your own assessment of each domain in its drawer under Adoption level, next to the status. The level shows on the domain's row and in the framework requirements table of reports. Each sub-pillar heading, on the page and in reports, shows how many of its domains are assessed and the lowest and highest level among them, for example \"2 of 3 domains assessed · levels 2 to 4\". It is your self-assessment, not SDAIA's result, and VerifyWise does not combine the domain levels into an overall NAII level, because SDAIA does not publish the weight of each domain. The index document and its question appendix name the same levels differently; VerifyWise uses the index document's names.",
+    },
+    {
+      type: 'table',
+      columns: [
+        { key: 'level', label: 'Level', width: '35%' },
+        { key: 'appendix', label: 'Name in the appendix', width: '35%' },
+        { key: 'score', label: 'Score', width: '30%' },
+      ],
+      rows: [
+        { level: '0: Absence of capabilities', appendix: 'Absence of capabilities', score: '0% to 4.9%' },
+        { level: '1: Establishing', appendix: 'Foundation', score: '5% to 24.9%' },
+        { level: '2: Activated', appendix: 'Activation', score: '25% to 49.9%' },
+        { level: '3: Managed', appendix: 'Enablement', score: '50% to 79.9%' },
+        { level: '4: Excellence', appendix: 'Distinction', score: '80% to 94.9%' },
+        { level: '5: Pioneer', appendix: 'Pioneering', score: '95% to 100%' },
+      ],
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: "SDAIA's questions and evidence",
+      text: "Each domain's drawer shows SDAIA's assessment question with its ID (for example AI.AQ.ST.1), what levels 3, 4 and 5 require, and the evidence SDAIA accepts for those levels with its evidence codes (for example ST.1.3.1). Development and deployment has four questions and one adoption level, so pick the level that fits the domain as a whole; its evidence codes AP.1 to AP.4 follow questions AP.1.1 to AP.1.4, and Privacy and security and Operation and management use AP.5 and AP.6. Attach the evidence to each domain so it is ready for the assessment.",
+    },
+    {
+      type: 'heading',
       id: 'add-to-organization',
       level: 2,
       text: 'Adding a framework to your organization',
@@ -96,13 +149,13 @@ export const addingFrameworksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The dialog only lists organization-level frameworks. Your frameworks then appear on the **Requirements and Controls** tab; use the switcher at the top of the tab to move between them. The page also has **Dashboard**, **Framework risks**, **Linked models** and **Settings** tabs.',
+      text: 'The dialog only lists organization-level frameworks. Type in the search box at the top to filter them by name or description. Your frameworks then appear on the **Requirements and Controls** tab; use the switcher at the top of the tab to move between them. The page also has **Dashboard**, **Framework risks**, **Linked models** and **Settings** tabs.',
     },
     {
       type: 'callout',
       variant: 'info',
       title: 'First time on the Frameworks page',
-      text: 'If your organization has no organization-level project yet, the page says "No Organizational Project Found". Open the **Create new framework** form, choose frameworks under **Applicable regulations (optional)** if you like, and click **Create framework**. After that, **Manage frameworks** is available.',
+      text: 'If your organization has no organization-level project yet, the page says "No Organizational Project Found". Click **New Project** to open the **Create new framework** form, choose frameworks under **Applicable regulations (optional)** if you like, and click **Create framework**. After that, **Manage frameworks** is available.',
     },
     {
       type: 'callout',
@@ -119,7 +172,7 @@ export const addingFrameworksContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Click **Use cases** in the sidebar and open the use case.' },
+        { text: 'In the sidebar, open **Inventory** > **Use cases** and open the use case.' },
         { text: 'Open the **Frameworks/regulations** tab.' },
         { text: 'Click **Manage frameworks/regulations**. If the use case has no frameworks yet ("No frameworks installed"), click **Add Framework** instead.' },
         { text: 'In the **AI Frameworks** dialog, click **Add** on each framework you want, then click **Done**.' },
@@ -127,7 +180,7 @@ export const addingFrameworksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The dialog only lists use case-level frameworks. You can also pick frameworks when you create a use case, in the **Applicable regulations (optional)** field.',
+      text: 'The dialog only lists use case-level frameworks. Type in the search box at the top to filter them by name or description. You can also pick frameworks when you create a use case, in the **Applicable regulations (optional)** field.',
     },
     {
       type: 'heading',
@@ -140,6 +193,7 @@ export const addingFrameworksContent: ArticleContent = {
       items: [
         { bold: 'No duplicates', text: 'A framework can only be added once to the same organization or use case.' },
         { bold: 'Type must match', text: 'Organization-level frameworks go on the Frameworks page, use case-level frameworks go on use cases. You can\'t mix them.' },
+        { bold: 'EU AI Act (organization)', text: 'Added for you, not from the dialog. It is the part of EU AI Act that applies to the organization as a whole, shown with the same requirements and assessments screens and numbers as EU AI Act. The first time a use case gets EU AI Act, VerifyWise adds EU AI Act (organization) to the Frameworks page, and creates the organization-level project if there is none. While a use case has EU AI Act, it can\'t be removed and the organization-level project can\'t be deleted.' },
         { bold: 'Pending approval', text: 'While a use case has a pending approval request, you can\'t add or remove its frameworks. VerifyWise shows "This use case has a pending approval request…" until the approval process is complete.' },
         { bold: 'Starting point', text: 'Adding a framework creates all of its requirements with the status "Not started".' },
       ],
@@ -158,7 +212,7 @@ export const addingFrameworksContent: ArticleContent = {
       type: 'callout',
       variant: 'warning',
       title: 'Removing deletes your work on that framework',
-      text: 'Removing a framework deletes all of its implementation data for that organization or use case: statuses, assignments, due dates, and links to evidence and risks. Adding it again starts from "Not started".',
+      text: 'Removing a framework deletes all of its implementation data for that organization or use case: statuses, assignments, due dates, and links to evidence and risks. For EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF, the evidence files uploaded to that framework are deleted too. Adding it again starts from "Not started".',
     },
     {
       type: 'heading',
@@ -168,7 +222,7 @@ export const addingFrameworksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'In any of the 24 bundled frameworks, click a requirement to open its drawer. The drawer has four tabs:',
+      text: 'In any of the 25 bundled frameworks, click a requirement to open its drawer. The drawer has four tabs:',
     },
     {
       type: 'bullet-list',
@@ -192,7 +246,7 @@ export const addingFrameworksContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'Generated reports include the 24 bundled frameworks through the Framework requirements section, alongside EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF. See Generating reports for how to select it.',
+      text: 'Generated reports include the 25 bundled frameworks through the Framework requirements section, alongside EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF. See Generating reports for how to select it.',
     },
     {
       type: 'heading',
@@ -207,9 +261,9 @@ export const addingFrameworksContent: ArticleContent = {
         { key: 'roles', label: 'Required role', width: '40%' },
       ],
       rows: [
-        { action: 'View frameworks and requirements', roles: 'Admin, Editor, Auditor' },
+        { action: 'View frameworks and requirements', roles: 'Admin, Reviewer, Editor, Auditor' },
         { action: 'Add or remove frameworks', roles: 'Admin, Editor' },
-        { action: 'Update requirements', roles: 'Admin, Editor' },
+        { action: 'Update requirements', roles: 'Admin, Editor (Auditors can add auditor feedback)' },
       ],
     },
     {

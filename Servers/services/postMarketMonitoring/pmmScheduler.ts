@@ -17,6 +17,7 @@ import {
   createPMMCycleQuery,
   getLatestCycleNumberQuery,
   markCycleReminderSentQuery,
+  markCycleInitialNotificationSentQuery,
   markCycleEscalationSentQuery,
   getAssignedStakeholderQuery,
   getActiveCycleByConfigIdQuery,
@@ -29,8 +30,7 @@ import {
 } from "../../domain.layer/interfaces/i.postMarketMonitoring";
 import { enqueueAutomationAction } from "../automations/automationProducer";
 import logger from "../../utils/logger/fileLogger";
-
-const BASE_URL = process.env.BASE_URL || "http://localhost:5173";
+import { frontendBaseUrl } from "../../utils/frontendUrl.utils";
 
 /**
  * Calculate next due date based on frequency settings
@@ -60,10 +60,15 @@ function calculateNextDueDate(
   return dueDate;
 }
 
+/** The use case's Monitoring tab. */
+function monitoringTabLink(projectId: number): string {
+  return `${frontendBaseUrl()}/project-view?projectId=${projectId}&tab=monitoring`;
+}
+
 /**
  * Build notification data for email
  */
-function buildNotificationData(
+export function buildNotificationData(
   cycle: IPMMCycleWithDetails,
   config: any,
   organizationName: string,
@@ -84,7 +89,10 @@ function buildNotificationData(
       day: "numeric",
     }),
     days_remaining: daysRemaining,
-    monitoring_link: `${BASE_URL}/project/${config.project_id}/post-market-monitoring`,
+    // The stakeholder is asked to fill in this cycle's questionnaire.
+    monitoring_link: cycle.id
+      ? `${frontendBaseUrl()}/monitoring/cycle/${cycle.id}`
+      : monitoringTabLink(config.project_id),
     organization_name: organizationName,
   };
 }
@@ -92,7 +100,7 @@ function buildNotificationData(
 /**
  * Build escalation data for email
  */
-function buildEscalationData(
+export function buildEscalationData(
   cycle: IPMMCycleWithDetails,
   config: any,
   organizationName: string,
@@ -105,6 +113,8 @@ function buildEscalationData(
 
   return {
     ...notificationData,
+    // The escalation contact follows up on the use case, not the form.
+    monitoring_link: monitoringTabLink(config.project_id),
     escalation_contact_name: (config as any).escalation_contact_name || "Admin",
     escalation_contact_email: (config as any).escalation_contact_email || "",
     days_overdue: daysOverdue,
@@ -186,6 +196,8 @@ async function sendInitialNotification(
     organizationId,
   });
 
+  await markCycleInitialNotificationSentQuery(cycle.id!, organizationId);
+
   logger.info(
     `Sent initial PMM notification for cycle ${cycle.id} to ${notificationData.stakeholder_email}`,
   );
@@ -265,13 +277,17 @@ async function processPendingCycles(
     const daysUntilDue = Math.ceil((dueDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
     const daysOverdue = Math.floor((now.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24));
 
-    // Check if cycle just started (same day) and no notification sent
-    if (cycle.status === "pending" && !cycle.reminder_sent_at && !cycle.escalation_sent_at) {
-      // Send initial notification on the start day
-      const startDate = new Date(cycle.started_at);
-      if (startDate.toDateString() === now.toDateString() || daysUntilDue <= config.reminder_days) {
-        await sendInitialNotification(cycle, config, organizationName, organizationId);
-      }
+    // The initial email goes out once per cycle, on the first run after the
+    // cycle opens. It is recorded, so later hourly runs skip it. A cycle
+    // without a stakeholder email is not recorded, so a reassigned
+    // stakeholder still gets it.
+    if (
+      cycle.status === "pending" &&
+      !cycle.initial_notification_sent_at &&
+      !cycle.reminder_sent_at &&
+      !cycle.escalation_sent_at
+    ) {
+      await sendInitialNotification(cycle, config, organizationName, organizationId);
     }
 
     // Check if reminder should be sent

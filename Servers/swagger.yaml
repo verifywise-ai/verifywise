@@ -7968,6 +7968,8 @@ tags:
   -
     name: 'LLM Keys'
   -
+    name: 'MCP sign-in'
+  -
     name: Mail
   -
     name: Mcp
@@ -8060,6 +8062,8 @@ tags:
   -
     name: 'v1: Shadow AI'
   -
+    name: 'v1: Super Admin'
+  -
     name: 'v1: Use Case Settings'
   -
     name: 'v1: V1/Ai App Lifecycle'
@@ -8090,9 +8094,13 @@ tags:
   -
     name: 'v1: V1/Model Risks'
   -
+    name: 'v1: V1/Oauth'
+  -
     name: 'v1: V1/Policy Templates'
   -
     name: 'v1: V1/Projects'
+  -
+    name: 'v1: V1/Readiness'
   -
     name: 'v1: V1/Report Runs'
   -
@@ -8543,6 +8551,12 @@ paths:
                 properties:
                   message: {type: string, example: Accepted}
                   data: {type: object, properties: {token: {type: string, description: 'JWT access token (absent when requiresOrganizationSelection)'}, isSuperAdmin: {type: boolean, description: 'Whether the user has a super_admins row'}, onboarding_status: {type: string, description: 'Organization onboarding status (not present for a pure super-admin)', example: completed}, is_org_creator: {type: boolean, description: 'Whether user is the first admin of the org (not present for a pure super-admin)'}, requiresOrganizationSelection: {type: boolean, description: 'Present and true when the user belongs to several organizations'}, organizations: {type: array, description: 'The organizations to choose from', items: {type: object, properties: {id: {type: integer}, name: {type: string}, role_name: {type: string}}}}, selectionToken: {type: string, description: 'Exchange at POST /users/login/select-organization; valid for 5 minutes'}}}
+        '400':
+          description: 'Email or password missing, empty, or not a string'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
         '401':
           description: 'Invalid email or password'
           content:
@@ -8593,9 +8607,58 @@ paths:
   /users/login-microsoft:
     post:
       summary: 'Login User With Microsoft'
+      description: "Redeems a Microsoft Entra ID authorization code for the organization's SSO configuration and starts a session.\nThe authorize request must carry a PKCE S256 code_challenge and a nonce: the code is redeemed with codeVerifier, and the id token's nonce claim must equal nonce.\nOnly available when SSO_ENABLED is true (404 otherwise). Rate-limited like password login.\n"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+                - organizationId
+                - redirectUri
+                - codeVerifier
+                - nonce
+              properties:
+                code:
+                  type: string
+                  description: 'Authorization code returned to the redirect URI'
+                organizationId:
+                  type: integer
+                  example: 1
+                redirectUri:
+                  type: string
+                  description: 'Redirect URI sent in the authorize request'
+                  example: 'https://app.example.com/auth/microsoft/callback'
+                codeVerifier:
+                  type: string
+                  description: 'PKCE code verifier (RFC 7636): 43 to 128 characters of A-Z, a-z, 0-9, "-", ".", "_", "~"'
+                  minLength: 43
+                  maxLength: 128
+                nonce:
+                  type: string
+                  description: 'Nonce sent in the authorize request; 16 to 128 characters of the same alphabet'
+                  minLength: 16
+                  maxLength: 128
       responses:
-        '200':
-          description: Success
+        '202':
+          description: 'Authentication successful'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: Accepted}
+                  data: {type: object, properties: {token: {type: string, description: 'JWT access token'}, isSuperAdmin: {type: boolean}}}
+        '400':
+          description: 'code, organizationId, redirectUri, codeVerifier or nonce missing or invalid'
+        '401':
+          description: 'Microsoft rejected the code (for example a wrong code verifier), the id token nonce does not match, or the Graph profile could not be read'
+        '403':
+          description: 'The account does not belong to the organization'
+        '404':
+          description: 'SSO is not enabled'
         '500':
           description: 'Internal server error'
       tags:
@@ -9904,6 +9967,8 @@ paths:
                 properties:
                   message: {type: string, example: Accepted}
                   data: {type: boolean, example: true}
+        '400':
+          description: 'The project holds EU AI Act (organization) while a use case has EU AI Act'
         '404':
           description: 'Project not found'
           content:
@@ -11589,6 +11654,7 @@ paths:
         - Frameworks
       summary: 'Add Framework To Project'
       operationId: addFrameworkToProject
+      description: 'Adding EU AI Act (1) to a non-demo use case also adds EU AI Act (organization) (29) to the organizational project, creating that project when the organization has none; organization_framework_added says whether this request did. Framework 29 itself can''t be added by hand (400).'
       security:
         -
           bearerAuth: []
@@ -11598,8 +11664,17 @@ paths:
             schema:
               type: object
       responses:
-        '201':
-          description: 'Created successfully'
+        '200':
+          description: 'Framework added'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {organization_framework_added: {type: boolean}}}
+        '400':
+          description: 'EU AI Act (organization) is added automatically'
         '401':
           description: Unauthorized
         '500':
@@ -11616,6 +11691,8 @@ paths:
       responses:
         '200':
           description: 'Deleted successfully'
+        '400':
+          description: 'EU AI Act (organization) can''t be removed while a non-demo use case has EU AI Act'
         '401':
           description: Unauthorized
         '500':
@@ -11638,13 +11715,13 @@ paths:
       security:
         -
           bearerAuth: []
-      description: 'Returns the framework metadata (id, key, framework_type, display_name, entity_types, hierarchy_type) and the full structure tree with the project''s implementation rows. Generic endpoint for the bundled frameworks declared in Servers/structures.'
+      description: 'Returns the framework metadata (id, key, framework_type, display_name, entity_types, hierarchy_type, adoption_levels) and the full structure tree with the project''s implementation rows. Level 2 rows carry adoption_level (0-5 or null; always null unless adoption_levels is true). Generic endpoint for the bundled frameworks declared in Servers/structures.'
       parameters:
         -
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28)'
+          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
           schema:
             type: integer
         -
@@ -11678,7 +11755,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28)'
+          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
           schema:
             type: integer
         -
@@ -11712,7 +11789,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28)'
+          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
           schema:
             type: integer
         -
@@ -11738,7 +11815,7 @@ paths:
         '200':
           description: 'Updated implementation row'
         '400':
-          description: 'Invalid parameters'
+          description: 'Invalid parameters or adoption level'
         '404':
           description: 'Framework or record not found'
         '500':
@@ -11749,13 +11826,13 @@ paths:
       security:
         -
           bearerAuth: []
-      description: 'Multipart form. Fields: status, implementation_description, owner, reviewer, approver, due_date, auditor_feedback, risksMitigated (JSON array), risksDelete (JSON array), delete (JSON array of file ids to detach), user_id; attach evidence as file parts.'
+      description: 'Multipart form. Fields: status, implementation_description, owner, reviewer, approver, due_date, auditor_feedback, adoption_level, risksMitigated (JSON array), risksDelete (JSON array), delete (JSON array of file ids to detach), user_id; attach evidence as file parts. adoption_level (0-5, empty to clear) is accepted only on level l2 of a framework with adoption levels (Saudi NAII, id 30); anywhere else, or outside 0-5, it is a 400.'
       parameters:
         -
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28)'
+          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
           schema:
             type: integer
         -
@@ -11795,6 +11872,9 @@ paths:
                   type: string
                 auditor_feedback:
                   type: string
+                adoption_level:
+                  type: string
+                  description: 'Self-assessed adoption level 0-5; empty clears it. Saudi NAII (id 30) level l2 only.'
                 risksMitigated:
                   type: string
                 risksDelete:
@@ -11827,7 +11907,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28)'
+          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
           schema:
             type: integer
         -
@@ -11869,6 +11949,7 @@ paths:
         - 'EU AI Act'
       summary: 'Get Controls By Control Category Id'
       operationId: getControlsByControlCategoryId
+      description: 'On EU AI Act (organization) (framework 29), a row whose work was copied from a use case on upgrade carries copied_from_project_id (that use case) and copied_from_use_case ("<title> (<UC id>)"). The label is null unless the caller can see that use case: Admins see every one, other roles one they own, are a member of or reach through a group. Saving the row clears both.'
       security:
         -
           bearerAuth: []
@@ -11908,6 +11989,7 @@ paths:
         - 'EU AI Act'
       summary: 'Get Assessments By Project Id'
       operationId: getAssessmentsByProjectId
+      description: 'On EU AI Act (organization) (framework 29), a row whose work was copied from a use case on upgrade carries copied_from_project_id (that use case) and copied_from_use_case ("<title> (<UC id>)"). The label is null unless the caller can see that use case: Admins see every one, other roles one they own, are a member of or reach through a group. Saving the row clears both.'
       security:
         -
           bearerAuth: []
@@ -11953,6 +12035,7 @@ paths:
         - 'EU AI Act'
       summary: 'Get Compliances By Project Id'
       operationId: getCompliancesByProjectId
+      description: 'On EU AI Act (organization) (framework 29), a row whose work was copied from a use case on upgrade carries copied_from_project_id (that use case) and copied_from_use_case ("<title> (<UC id>)"). The label is null unless the caller can see that use case: Admins see every one, other roles one they own, are a member of or reach through a group. Saving the row clears both.'
       security:
         -
           bearerAuth: []
@@ -12076,6 +12159,7 @@ paths:
         - 'EU AI Act'
       summary: 'Get Topic By Id'
       operationId: getTopicById
+      description: 'On EU AI Act (organization) (framework 29), a row whose work was copied from a use case on upgrade carries copied_from_project_id (that use case) and copied_from_use_case ("<title> (<UC id>)"). The label is null unless the caller can see that use case: Admins see every one, other roles one they own, are a member of or reach through a group. Saving the row clears both.'
       security:
         -
           bearerAuth: []
@@ -12092,6 +12176,7 @@ paths:
         - 'EU AI Act'
       summary: 'Get Control By Id'
       operationId: getControlById
+      description: 'On EU AI Act (organization) (framework 29), a row whose work was copied from a use case on upgrade carries copied_from_project_id (that use case) and copied_from_use_case ("<title> (<UC id>)"). The label is null unless the caller can see that use case: Admins see every one, other roles one they own, are a member of or reach through a group. Saving the row clears both.'
       security:
         -
           bearerAuth: []
@@ -28289,7 +28374,7 @@ paths:
         '202':
           description: 'Deleted. Body data: { deleted: true, archived_risk_ids: number[] } (empty unless archiving was asked for)'
         '400':
-          description: 'Invalid id, or archive_risks_linked_only_here missing, repeated or not true/false'
+          description: 'Invalid id, or archive_risks_linked_only_here missing, repeated or not true/false, or the project holds EU AI Act (organization) while a use case has EU AI Act'
         '403':
           description: 'No useCase.edit permission, no write access to the use case, or archiving asked without risks.edit'
         '404':
@@ -30373,7 +30458,7 @@ paths:
   '/v1/projects/{id}/approval-workflow':
     get:
       summary: 'Get a use case''s approval workflow'
-      description: 'The approval workflow attached to the use case (its id, title and whether it is still active; an archived workflow keeps its title; a stored workflow that cannot be found in the organization comes back with its id, a null title and workflow_is_active false) and the status of the latest approval request: pending, rejected, or null when there is none open or rejected (approved and withdrawn requests read as null). All workflow fields are null when no workflow is attached. Change the workflow with PATCH /api/v1/projects/{id} and approval_workflow_id. Anyone who may read the use case may read this.'
+      description: 'The approval workflow attached to the use case (its id, title and whether it is still active; an archived workflow keeps its title; a stored workflow that cannot be found in the organization comes back with its id, a null title and workflow_is_active false) and the status of the latest approval request: pending, rejected, or null when there is none open or rejected (approved and withdrawn requests read as null). All workflow fields are null when no workflow is attached. Change the workflow with PATCH /api/v1/projects/{id} and approval_workflow_id. viewer_can_write says whether the caller has write access to the use case, so a client can offer POST /api/v1/projects/{id}/resubmit-approval to those it accepts (it also needs useCase.edit). Anyone who may read the use case may read this.'
       parameters:
         -
           name: id
@@ -30391,7 +30476,7 @@ paths:
                 type: object
                 properties:
                   message: {type: string}
-                  data: {type: object, properties: {approval_workflow_id: {type: integer, nullable: true}, workflow_title: {type: string, nullable: true}, workflow_is_active: {type: boolean, nullable: true, description: 'False when the workflow has been archived or cannot be found in the organization'}, approval_status: {type: string, enum: [pending, rejected], nullable: true}}}
+                  data: {type: object, properties: {approval_workflow_id: {type: integer, nullable: true}, workflow_title: {type: string, nullable: true}, workflow_is_active: {type: boolean, nullable: true, description: 'False when the workflow has been archived or cannot be found in the organization'}, approval_status: {type: string, enum: [pending, rejected], nullable: true}, viewer_can_write: {type: boolean, description: 'True when the caller has write access to this use case, by the rule the use case write routes apply (Admin, owner, member, or a member of a group attached to the use case). Says nothing about the useCase.edit permission.'}}}
         '400':
           description: 'The id is not a positive integer'
         '403':
@@ -30446,3 +30531,333 @@ paths:
       security:
         -
           bearerAuth: []
+  '/v1/readiness/scores/{id}':
+    delete:
+      summary: 'Delete a readiness calculation'
+      description: 'Deletes one framework readiness score with its control scores and history points. The person who ran it may delete it; deleting someone else''s public calculation requires readiness.admin. Someone else''s private calculation answers 404.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The framework readiness score ID'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid ID'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Insufficient permissions'
+        '404':
+          description: 'Readiness score not found'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Readiness'
+      operationId: deleteCalculation
+      security:
+        -
+          bearerAuth: []
+  '/v1/projects/{id}/eu-ai-act-work':
+    get:
+      summary: 'Whether a use case''s FRIA and CE marking hold work'
+      description: 'Two flags: fria is true when the use case''s FRIA has been edited, submitted or versioned, or has risk items, linked models, evidence or snapshots; ce_marking is true when its CE marking has an audit entry other than its creation, or linked policies, evidence or incidents. The legacy GET /api/fria/{projectId} and GET /api/ce-marking/{projectId} create a blank record when none exists, so a record existing is not work. Read only: it never creates either record. The use case page uses it to keep the FRIA and CE marking tabs on a use case without the EU AI Act only when they hold work. Anyone who may read the use case may read this.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The use case id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {fria: {type: boolean}, ce_marking: {type: boolean}}}
+        '400':
+          description: 'The id is not a positive integer'
+        '403':
+          description: 'No read access to the use case'
+        '404':
+          description: 'Use case not found in the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Projects'
+      operationId: getUseCaseEuAiActWork
+      security:
+        -
+          bearerAuth: []
+  '/v1/super-admin/organizations/{id}/invitations/{invitationId}':
+    delete:
+      summary: 'Revoke an invitation'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: 'Organization ID'
+        -
+          name: invitationId
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: 'Invitation ID'
+      responses:
+        '200':
+          description: 'Revoked; the invitation link stops working'
+        '400':
+          description: 'Invalid ID'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not a super admin'
+        '404':
+          description: 'No pending invitation with that ID in this organization'
+        '409':
+          description: 'The invitation was changed by someone else'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Super Admin'
+      operationId: revokeOrgInvitation
+      security:
+        -
+          bearerAuth: []
+      description: 'Revokes a pending invitation in any organization so its link stops working. Requires role: Super Admin'
+  '/v1/super-admin/organizations/{id}/invitations/{invitationId}/resend':
+    post:
+      summary: 'Resend an invitation'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: 'Organization ID'
+        -
+          name: invitationId
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: 'Invitation ID'
+      responses:
+        '200':
+          description: 'Resent and emailed. Body data: { link, expiresAt, emailSent: true }'
+        '206':
+          description: 'Resent, but the email could not be sent (for example, email is not set up). Body data: { link, expiresAt, emailSent: false, error }'
+        '400':
+          description: 'Invalid ID, or the invitation''s role no longer exists'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not a super admin'
+        '404':
+          description: 'No pending invitation with that ID in this organization'
+        '409':
+          description: 'The invitation was changed by someone else'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Super Admin'
+      operationId: resendOrgInvitation
+      security:
+        -
+          bearerAuth: []
+      description: 'Re-issues a pending invitation''s link with a fresh expiry and emails it; the previous link stops working. The new link is always returned, so it can be handed on when email is not set up. Requires role: Super Admin'
+  /v1/super-admin/activity:
+    get:
+      summary: 'List super admin activity'
+      parameters:
+        -
+          in: query
+          name: action
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+          description: 'Only this action, for example user.update or organization.delete.'
+        -
+          in: query
+          name: actorUserId
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+          description: 'Only actions by this user.'
+        -
+          in: query
+          name: page
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+          description: 'Page number, 1 to 10000.'
+        -
+          in: query
+          name: pageSize
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+          description: 'Entries per page, 1 to 100.'
+      responses:
+        '200':
+          description: 'One page of entries, newest first, with the total that matches the filters and everyone who has an entry (for the actor filter)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {entries: {type: array, items: {type: object, properties: {id: {type: integer}, createdAt: {type: string, format: date-time}, action: {type: string, example: user.update}, channel: {type: string, enum: [console, mcp, api_token]}, actor: {type: object, properties: {userId: {type: integer, nullable: true}, name: {type: string, nullable: true}, email: {type: string, nullable: true}}}, target: {type: object, properties: {type: {type: string, enum: [organization, user, monitoring]}, id: {type: integer, nullable: true}, label: {type: string, nullable: true}}}, organization: {type: object, nullable: true, properties: {id: {type: integer, nullable: true}, name: {type: string, nullable: true}}}, details: {type: object, additionalProperties: true}}}}, total: {type: integer}, page: {type: integer}, pageSize: {type: integer}, actors: {type: array, items: {type: object, properties: {userId: {type: integer}, name: {type: string, nullable: true}, email: {type: string, nullable: true}}}}}}
+        '400':
+          description: 'Invalid page, pageSize, actorUserId or action'
+        '401':
+          description: 'Not signed in'
+        '403':
+          description: 'Not a super admin'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Super Admin'
+      operationId: listSuperAdminActivity
+      security:
+        -
+          bearerAuth: []
+      description: 'Actions super admins took from the console, over MCP or with an API token: organizations created, renamed and deleted, users invited, created, changed, removed and deleted, invitations resent and revoked, password reset links created, monitoring changes, and super admin grants and revocations. Deployment-wide. Requires role: Super Admin'
+  '/v1/super-admin/users/{id}/reset-link':
+    post:
+      summary: 'Create a password reset link for a user'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'User id (positive integer)'
+          schema:
+            type: integer
+      responses:
+        '201':
+          description: 'Link created. emailed is false when mail is not set up or the send failed; the link still works.'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {link: {type: string, description: 'Single-use link to /set-new-password'}, expiresAt: {type: string, format: date-time}, emailed: {type: boolean}}}
+        '400':
+          description: 'Invalid user id, or the caller''s own account'
+        '401':
+          description: 'Not signed in'
+        '403':
+          description: 'The caller is not a super admin, or the user is another super admin'
+        '404':
+          description: 'User not found'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Super Admin'
+      operationId: createUserResetLink
+      security:
+        -
+          bearerAuth: []
+      description: 'Creates a single-use password reset link valid for seven days and emails it to the user when mail is set up. Refused for the caller''s own account and for other super admins. Requires role: Super Admin'
+  /v1/oauth/authorization-requests:
+    get:
+      summary: 'Get Authorization Request Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: getAuthorizationRequestHandler
+      security:
+        -
+          bearerAuth: []
+  /v1/oauth/authorization-requests/decision:
+    post:
+      summary: 'Decide Authorization Request Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: decideAuthorizationRequestHandler
+      security:
+        -
+          bearerAuth: []
+  /v1/oauth/connections:
+    get:
+      summary: 'List Connections Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: listConnectionsHandler
+      security:
+        -
+          bearerAuth: []
+  '/v1/oauth/connections/{id}':
+    delete:
+      summary: 'Revoke Connection Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: revokeConnectionHandler
+      security:
+        -
+          bearerAuth: []
+  /.well-known/oauth-protected-resource/api/mcp:
+    get:
+      summary: 'Get Protected Resource Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'MCP sign-in'
+      operationId: getProtectedResourceMetadata
+  /.well-known/oauth-authorization-server/api/v1/oauth:
+    get:
+      summary: 'Get Authorization Server Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'MCP sign-in'
+      operationId: getAuthorizationServerMetadata

@@ -38,7 +38,7 @@ export const gettingStartedContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The gateway needs your provider\'s API key to forward requests. Keys are encrypted at rest (AES-256-GCM) and only decrypted when proxying a request.',
+      text: 'The gateway needs your provider\'s API key to forward requests. Keys are encrypted at rest (AES-256-GCM). The plain key is never shown again or written to logs.',
     },
     {
       type: 'ordered-list',
@@ -70,13 +70,12 @@ export const gettingStartedContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { text: 'Go to **AI Gateway > Endpoints**.' },
-        { text: 'Click **Create endpoint**.' },
-        { text: 'Enter a slug (lowercase, hyphens allowed, e.g., `prod-gpt4o`).' },
-        { text: 'Give it a display name (e.g., "Production GPT-4o").' },
+        { text: 'Click **Add endpoint**.' },
+        { text: 'Enter an endpoint name (e.g., "prod-gpt4o"). The slug is generated from the name: lowercase letters, numbers and hyphens. You can\'t change it later.' },
         { text: 'Select the provider and model.' },
         { text: 'Pick the API key you just added.' },
         { text: 'Optionally add a system prompt, max tokens, temperature, or rate limit.' },
-        { text: 'Click **Create**.' },
+        { text: 'Click **Create endpoint**.' },
       ],
     },
     {
@@ -101,7 +100,7 @@ export const gettingStartedContent: ArticleContent = {
         { text: 'Go to **AI Gateway > Playground**.' },
         { text: 'Select your endpoint from the dropdown.' },
         { text: 'Type a message and hit send.' },
-        { text: 'You should see a response from the LLM, plus the cost and token count.' },
+        { text: 'You should see the response stream in from the LLM. To check cost and token count, open **AI Gateway > Logs** and find the request with source Playground.' },
       ],
     },
     {
@@ -126,7 +125,7 @@ export const gettingStartedContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Virtual keys let developers use the gateway without a VerifyWise account. Create one in **AI Gateway > Virtual keys**, copy the key and use it like this:',
+      text: 'Virtual keys let developers use the gateway without a VerifyWise account. Create one in **AI Gateway > Settings** on the **Virtual keys** tab, copy the key and use it like this:',
     },
     {
       type: 'code',
@@ -199,7 +198,7 @@ print(response.choices[0].message.content)`,
         { text: 'Click **Add PII rule** (catches emails, phone numbers, credit cards, etc.) or **Add filter rule** (keywords or regex patterns).' },
         { text: 'Configure the rule in the modal that opens.' },
         { text: 'Set the action: block the request entirely, or mask the detected content before forwarding.' },
-        { text: 'Use the **Test** button to try your rule against sample text before enabling it.' },
+        { text: 'After saving the rule, click **Test guardrails** and paste sample text to see what your active rules detect. Rules are active as soon as you add them; use the rule\'s toggle to turn one off.' },
       ],
     },
     {
@@ -211,7 +210,7 @@ print(response.choices[0].message.content)`,
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Monitor usage', text: 'Check the Analytics page for cost trends, token usage and top users' },
+        { bold: 'Monitor usage', text: 'Check **AI Gateway > Dashboard** for cost trends, token usage and top users' },
         { bold: 'Review logs', text: 'The Logs page shows every request with filters for status, source and search' },
         { bold: 'Create more endpoints', text: 'Set up separate endpoints for different models or environments (staging vs production)' },
         { bold: 'Distribute virtual keys', text: 'Give each team or service its own key with a budget cap' },
