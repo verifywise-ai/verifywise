@@ -987,7 +987,9 @@ async function refreshAccessToken(req: Request, res: Response): Promise<any> {
     return res.status(200).json(
       STATUS_CODE[200]({
         token: newAccessToken,
-        organizationId: result.organizationId,
+        // A legacy token with no organizationId claim answers null, not an
+        // omitted key: the client compares this to its token's org with !==.
+        organizationId: result.organizationId ?? null,
       }),
     );
   } catch (error) {
