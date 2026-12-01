@@ -61,6 +61,8 @@ import { normaliseHttpUrl } from "../utils/publicUrl.utils";
 import { decrypt, encrypt } from "../utils/encryption.utils";
 import { getUserByIdQuery } from "../utils/user.utils";
 import { getRoleNameById } from "../utils/roleMap";
+import { isUserSuperAdmin } from "../utils/superAdmin.utils";
+import { canUseMcp } from "../middleware/mcpAccess.middleware";
 import {
   consumeAuthorizationCodeQuery,
   createAuthorizationCodeQuery,
@@ -191,6 +193,13 @@ async function issueTokens(grant: StoredGrant, transaction: Transaction): Promis
   const roleName =
     grant.organization_id === null ? "SuperAdmin" : await getRoleNameById(user.role_id!);
   if (!roleName) throw new InvalidGrantError("The user no longer has access");
+  // The same rule as the /api/mcp gate and the consent page: a demoted Admin
+  // or a former super admin gets no new tokens (the gate would refuse them
+  // anyway, but the connection should not keep renewing itself).
+  const isSuperAdmin = await isUserSuperAdmin(grant.user_id);
+  if (!canUseMcp({ role: roleName, organizationId: grant.organization_id, isSuperAdmin })) {
+    throw new InvalidGrantError("The user may no longer use the MCP server");
+  }
 
   const accessToken = generateMcpAccessToken({
     id: grant.user_id,

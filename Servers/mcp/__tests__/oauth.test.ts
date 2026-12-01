@@ -20,6 +20,7 @@ jest.mock("../../utils/mcpOAuth.utils", () => ({
 }));
 jest.mock("../../utils/user.utils", () => ({ getUserByIdQuery: jest.fn() }));
 jest.mock("../../utils/roleMap", () => ({ getRoleNameById: jest.fn() }));
+jest.mock("../../utils/superAdmin.utils", () => ({ isUserSuperAdmin: jest.fn() }));
 
 import type { Response } from "express";
 import type { OAuthClientInformationFull } from "@modelcontextprotocol/sdk/shared/auth.js";
@@ -40,6 +41,7 @@ import {
 import * as store from "../../utils/mcpOAuth.utils";
 import { getUserByIdQuery } from "../../utils/user.utils";
 import { getRoleNameById } from "../../utils/roleMap";
+import { isUserSuperAdmin } from "../../utils/superAdmin.utils";
 import { generateMcpAccessToken, getTokenPayload } from "../../utils/jwt.utils";
 
 const BASE = "https://vw.example.com";
@@ -83,6 +85,7 @@ beforeEach(() => {
   });
   mocked(getUserByIdQuery).mockResolvedValue({ id: 7, email: "a@x.io", role_id: 1 });
   mocked(getRoleNameById).mockResolvedValue("Admin");
+  mocked(isUserSuperAdmin).mockResolvedValue(false);
 });
 
 describe("discovery", () => {
@@ -244,6 +247,8 @@ describe("code exchange", () => {
       organization_id: null,
     });
 
+    mocked(isUserSuperAdmin).mockResolvedValue(true);
+
     const tokens = await mcpOAuthProvider.exchangeAuthorizationCode(client, "the-code");
 
     expect(getUserByIdQuery).toHaveBeenCalledWith(7, transaction);
@@ -302,6 +307,33 @@ describe("refresh", () => {
     expect(getTokenPayload(tokens.access_token)).toMatchObject({ grantId: 11 });
     expect(tokens.refresh_token).not.toBe("r1");
     expect(transaction.commit).toHaveBeenCalled();
+  });
+
+  it("issues no tokens once the user is no longer an Admin", async () => {
+    mocked(store.findOAuthRefreshTokenForUpdateQuery).mockResolvedValue(stored);
+    mocked(getRoleNameById).mockResolvedValue("Editor");
+    await expect(mcpOAuthProvider.exchangeRefreshToken(client, "r1")).rejects.toBeInstanceOf(
+      InvalidGrantError,
+    );
+    expect(store.storeOAuthRefreshTokenQuery).not.toHaveBeenCalled();
+  });
+
+  it("keeps issuing tokens to a super admin who is not an Admin of the organization", async () => {
+    mocked(store.findOAuthRefreshTokenForUpdateQuery).mockResolvedValue(stored);
+    mocked(getRoleNameById).mockResolvedValue("Editor");
+    mocked(isUserSuperAdmin).mockResolvedValue(true);
+    const tokens = await mcpOAuthProvider.exchangeRefreshToken(client, "r1");
+    expect(getTokenPayload(tokens.access_token)).toMatchObject({ roleName: "Editor" });
+  });
+
+  it("issues no tokens for an organizationless grant once super admin is revoked", async () => {
+    mocked(store.findOAuthRefreshTokenForUpdateQuery).mockResolvedValue({
+      ...stored,
+      organization_id: null,
+    });
+    await expect(mcpOAuthProvider.exchangeRefreshToken(client, "r1")).rejects.toBeInstanceOf(
+      InvalidGrantError,
+    );
   });
 
   /** Only a copy can present a rotated token, so the whole connection ends. */
