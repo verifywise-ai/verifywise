@@ -9,8 +9,8 @@ import {
   getAssessmentByProjectIdQuery,
 } from "../utils/assessment.utils";
 import { getTopicByAssessmentIdQuery } from "../utils/topic.utils";
-import { getSubTopicByTopicIdQuery } from "../utils/subtopic.utils";
-import { getQuestionBySubTopicIdQuery } from "../utils/question.utils";
+import { getSubTopicsByTopicIdsQuery } from "../utils/subtopic.utils";
+import { getQuestionsBySubTopicIdsQuery } from "../utils/question.utils";
 import { AssessmentModel } from "../domain.layer/models/assessment/assessment.model";
 import { TopicModel } from "../domain.layer/models/topic/topic.model";
 import { SubtopicModel } from "../domain.layer/models/subtopic/subtopic.model";
@@ -350,15 +350,38 @@ export async function getAnswers(req: Request, res: Response): Promise<any> {
       req.organizationId!,
     )) as TopicModel[];
 
-    for (let topic of topics) {
-      const subTopics = (await getSubTopicByTopicIdQuery(
-        topic.id!,
-        req.organizationId!,
-      )) as SubtopicModel[];
+    // Batched reads instead of per-topic / per-subtopic queries (N+1): one
+    // query for all subtopics, one for all questions (+ one for their
+    // evidence files), grouped in memory by parent id. The batched queries
+    // keep the per-parent `created_at DESC, id ASC` ordering of the old
+    // per-item queries, so the response tree is unchanged.
+    const topicIds = topics.map((topic) => topic.id!);
+    const allSubTopics = (await getSubTopicsByTopicIdsQuery(
+      topicIds,
+      req.organizationId!,
+    )) as SubtopicModel[];
 
+    const subTopicsByTopicId = new Map<number, SubtopicModel[]>();
+    for (const subTopic of allSubTopics) {
+      const siblings = subTopicsByTopicId.get(subTopic.topic_id!) ?? [];
+      siblings.push(subTopic);
+      subTopicsByTopicId.set(subTopic.topic_id!, siblings);
+    }
+
+    const subTopicIds = allSubTopics.map((subTopic) => subTopic.id!);
+    const allQuestions = await getQuestionsBySubTopicIdsQuery(subTopicIds, req.organizationId!);
+
+    const questionsBySubTopicId = new Map<number, typeof allQuestions>();
+    for (const question of allQuestions) {
+      const siblings = questionsBySubTopicId.get(question.subtopic_id!) ?? [];
+      siblings.push(question);
+      questionsBySubTopicId.set(question.subtopic_id!, siblings);
+    }
+
+    for (let topic of topics) {
+      const subTopics = subTopicsByTopicId.get(topic.id!) ?? [];
       for (let subTopic of subTopics) {
-        const questions = await getQuestionBySubTopicIdQuery(subTopic.id!, req.organizationId!);
-        (subTopic.dataValues as any)["questions"] = questions;
+        (subTopic.dataValues as any)["questions"] = questionsBySubTopicId.get(subTopic.id!) ?? [];
       }
       (topic.dataValues as any)["subTopics"] = subTopics;
     }

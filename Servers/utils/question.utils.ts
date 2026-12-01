@@ -374,6 +374,49 @@ export const getQuestionBySubTopicIdQuery = async (
   return result;
 };
 
+/**
+ * Batched variant of getQuestionBySubTopicIdQuery: one questions query plus
+ * one evidence-files query for many subtopics instead of two queries per
+ * subtopic (avoids N+1 in getAnswers). Rows arrive in the same
+ * `created_at DESC, id ASC` order the per-subtopic query produced, so
+ * grouping them by subtopic_id preserves each subtopic's question order.
+ */
+export const getQuestionsBySubTopicIdsQuery = async (
+  subTopicIds: number[],
+  organizationId: number,
+): Promise<IQuestion[]> => {
+  if (subTopicIds.length === 0) return [];
+  const result = await sequelize.query(
+    `SELECT * FROM questions WHERE organization_id = :organizationId AND subtopic_id IN (:subTopicIds) ORDER BY created_at DESC, id ASC`,
+    {
+      replacements: { organizationId, subTopicIds },
+      mapToModel: true,
+      model: QuestionModel,
+    },
+  );
+
+  // Batch fetch evidence files for all questions at once
+  const questionIds = result.map((q) => q.id!);
+  let filesMap = new Map<number, any[]>();
+
+  if (questionIds.length > 0) {
+    filesMap = await getEvidenceFilesForEntities(
+      organizationId,
+      FRAMEWORK_TYPE,
+      ENTITY_TYPE,
+      questionIds,
+      "evidence",
+    );
+  }
+
+  // Attach evidence_files for backward compatibility
+  for (const question of result) {
+    (question as any).evidence_files = filesMap.get(question.id!) || [];
+  }
+
+  return result;
+};
+
 export const getQuestionByTopicIdQuery = async (
   topicId: number,
   organizationId: number,
