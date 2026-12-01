@@ -37,31 +37,61 @@ export const getAllVendorsQuery = async (organizationId: number): Promise<IVendo
     organizationId,
   );
 
+  // Batched reads: one projects query and one reviewer-names query for all vendors
+  const projectRows = (
+    vendorIds.length > 0
+      ? await sequelize.query(
+          `SELECT vendor_id, project_id FROM vendors_projects WHERE organization_id = :organizationId AND vendor_id IN (:vendorIds)`,
+          {
+            replacements: { organizationId, vendorIds },
+            type: QueryTypes.SELECT,
+          },
+        )
+      : []
+  ) as { vendor_id: number; project_id: number }[];
+  const projectsByVendor = new Map<number, number[]>();
+  for (const row of projectRows) {
+    const bucket = projectsByVendor.get(row.vendor_id);
+    if (bucket) {
+      bucket.push(row.project_id);
+    } else {
+      projectsByVendor.set(row.vendor_id, [row.project_id]);
+    }
+  }
+
+  // Reviewer names resolved only for members of this organization
+  const reviewerIds = [
+    ...new Set(
+      (vendors as VendorModel[])
+        .map((v) => v.reviewer)
+        .filter((id): id is number => typeof id === "number"),
+    ),
+  ];
+  const reviewerRows = (
+    reviewerIds.length > 0
+      ? await sequelize.query(
+          `SELECT u.id, u.name || ' ' || u.surname AS full_name FROM users u
+           JOIN organization_members om ON om.user_id = u.id AND om.organization_id = :organizationId
+           WHERE u.id IN (:reviewerIds)`,
+          {
+            replacements: { organizationId, reviewerIds },
+            type: QueryTypes.SELECT,
+          },
+        )
+      : []
+  ) as { id: number; full_name: string }[];
+  const reviewerNameById = new Map(reviewerRows.map((r) => [Number(r.id), r.full_name]));
+
   const vendorsWithDetails = [];
   for (let vendor of vendors as VendorModel[]) {
-    const projects = await sequelize.query(
-      `SELECT project_id FROM vendors_projects WHERE organization_id = :organizationId AND vendor_id = :vendor_id`,
-      {
-        replacements: { organizationId, vendor_id: vendor.id },
-        mapToModel: true,
-        model: VendorsProjectsModel,
-      },
-    );
-
-    const reviewer_name = (await sequelize.query(
-      `SELECT name || ' ' || surname AS full_name FROM users WHERE id = :reviewer_id`,
-      {
-        replacements: { reviewer_id: vendor.reviewer },
-      },
-    )) as [{ full_name: string }[], number];
-
     // Extract dataValues to include all database columns including scorecard fields
     vendorsWithDetails.push({
       ...vendor.dataValues,
       created_at: (vendor.createdAt ?? vendor.created_at)?.toISOString(),
       updated_at: (vendor.updatedAt ?? vendor.updated_at)?.toISOString(),
-      projects: projects.map((p) => p.project_id),
-      reviewer_name: reviewer_name[0].length > 0 ? reviewer_name[0][0].full_name : "",
+      projects: projectsByVendor.get(vendor.id!) ?? [],
+      reviewer_name:
+        typeof vendor.reviewer === "number" ? (reviewerNameById.get(vendor.reviewer) ?? "") : "",
       custom_fields: customFieldsByVendor.get(vendor.id!) ?? [],
     });
   }
@@ -126,23 +156,29 @@ export const getVendorByProjectIdQuery = async (
       model: VendorsProjectsModel,
     },
   );
+  const vendorIds = (vendors_projects || [])
+    .map((vp) => vp.vendor_id)
+    .filter((id): id is number => typeof id === "number");
+  const vendorRows =
+    vendorIds.length > 0
+      ? await sequelize.query(
+          `SELECT * FROM vendors WHERE organization_id = :organizationId AND id IN (:vendorIds)`,
+          {
+            replacements: { organizationId, vendorIds },
+            mapToModel: true,
+            model: VendorModel,
+          },
+        )
+      : [];
+  // Preserve the vendors_projects row order of the old per-row loop
+  const vendorById = new Map((vendorRows as VendorModel[]).map((v) => [v.id!, v]));
   const vendors: IVendor[] = [];
   for (let vendors_project of vendors_projects || []) {
-    const vendor = await sequelize.query(
-      `SELECT * FROM vendors WHERE organization_id = :organizationId AND id = :id ORDER BY created_at DESC, id ASC`,
-      {
-        replacements: {
-          organizationId,
-          id: vendors_project.vendor_id,
-        },
-        mapToModel: true,
-        model: VendorModel,
-      },
-    );
+    const v = vendorById.get(vendors_project.vendor_id!);
+    if (!v) continue;
     // commenting as, for the current functionality, project and vendor have 1:1 mapping
     // const projects = await sequelize.query("SELECT project_id FROM vendors_projects WHERE vendor_id = $1", [vendors_project.vendor_id])
     // vendors.push({ ...vendor[0], projects: projects.map(p => p.project_id) })
-    const v = vendor[0] as VendorModel;
     vendors.push({
       ...v.dataValues,
       created_at: (v.createdAt ?? v.created_at)?.toISOString(),

@@ -23,7 +23,10 @@ import { getAnswers } from "../../controllers/assessment.ctrl";
 import { createNewAssessmentQuery } from "../../utils/assessment.utils";
 import { getSubTopicsByTopicIdsQuery } from "../../utils/subtopic.utils";
 import { getQuestionsBySubTopicIdsQuery } from "../../utils/question.utils";
-import { ensureLegacyAssessmentTables } from "./legacy-schema/legacyAssessmentTables";
+import {
+  cleanupLegacyTenantTables,
+  ensureLegacyTenantTables,
+} from "./legacy-schema/legacyTenantTables";
 import { AssessmentModel } from "../../domain.layer/models/assessment/assessment.model";
 
 function mockHandlerCall(id: number, orgId: number, userId: number) {
@@ -140,11 +143,12 @@ async function seedTree(
 
 describe("assessment getAnswers (batched reads)", () => {
   beforeAll(async () => {
-    await ensureLegacyAssessmentTables();
+    await ensureLegacyTenantTables();
   });
 
   afterEach(async () => {
     await cleanupDatabase();
+    await cleanupLegacyTenantTables();
   });
 
   it("returns the assessment for a fully seeded tree (HTTP contract parity)", async () => {
@@ -323,11 +327,12 @@ describe("assessment getAnswers (batched reads)", () => {
 
 describe("createNewAssessmentQuery (batched writes)", () => {
   beforeAll(async () => {
-    await ensureLegacyAssessmentTables();
+    await ensureLegacyTenantTables();
   });
 
   afterEach(async () => {
     await cleanupDatabase();
+    await cleanupLegacyTenantTables();
   });
 
   it("creates the full struct tree with correct parent linkage and counts", async () => {

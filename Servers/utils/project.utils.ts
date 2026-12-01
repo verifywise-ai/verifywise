@@ -333,34 +333,78 @@ export const getAllProjectsQuery = async (
   );
   const importedByProject = await getImportedFrameworksForProjectsQuery(projectIds, organizationId);
 
-  for (let project of projects) {
-    const projectFramework = (await sequelize.query(
-      `
+  // Batched reads: one frameworks query and one members query for all projects
+  const frameworkRows = (
+    projectIds.length > 0
+      ? ((await sequelize.query(
+          `
         SELECT
+          pf.project_id AS project_id,
           pf.id AS project_framework_id, pf.framework_id,
           f.name AS name
         FROM projects_frameworks pf
         JOIN frameworks f ON pf.framework_id = f.id
-        WHERE pf.organization_id = :organizationId AND pf.project_id = :project_id`,
-      {
-        replacements: { organizationId, project_id: project.id },
-      },
-    )) as [{ project_framework_id: number; framework_id: number; name: string }[], number];
-    (project.dataValues as any)["framework"] = [];
-    for (let pf of projectFramework[0]) {
-      (project.dataValues as any)["framework"].push(pf);
+        WHERE pf.organization_id = :organizationId AND pf.project_id IN (:projectIds)`,
+          {
+            replacements: { organizationId, projectIds },
+            type: QueryTypes.SELECT,
+          },
+        )) as {
+          project_id: number;
+          project_framework_id: number;
+          framework_id: number;
+          name: string;
+        }[])
+      : []
+  ) as {
+    project_id: number;
+    project_framework_id: number;
+    framework_id: number;
+    name: string;
+  }[];
+  const frameworksByProject = new Map<
+    number,
+    { project_framework_id: number; framework_id: number; name: string }[]
+  >();
+  for (const row of frameworkRows) {
+    const bucket = frameworksByProject.get(row.project_id);
+    const entry = {
+      project_framework_id: row.project_framework_id,
+      framework_id: row.framework_id,
+      name: row.name,
+    };
+    if (bucket) {
+      bucket.push(entry);
+    } else {
+      frameworksByProject.set(row.project_id, [entry]);
     }
-    (project.dataValues as any)["imported_frameworks"] = importedByProject.get(project.id!) ?? [];
+  }
 
-    const members = await sequelize.query(
-      `SELECT user_id FROM projects_members WHERE organization_id = :organizationId AND project_id = :project_id`,
-      {
-        replacements: { organizationId, project_id: project.id },
-        mapToModel: true,
-        model: ProjectsMembersModel,
-      },
-    );
-    (project.dataValues as any)["members"] = members.map((m) => m.user_id);
+  const memberRows = (
+    projectIds.length > 0
+      ? await sequelize.query(
+          `SELECT project_id, user_id FROM projects_members WHERE organization_id = :organizationId AND project_id IN (:projectIds)`,
+          {
+            replacements: { organizationId, projectIds },
+            type: QueryTypes.SELECT,
+          },
+        )
+      : []
+  ) as { project_id: number; user_id: number }[];
+  const membersByProject = new Map<number, number[]>();
+  for (const row of memberRows) {
+    const bucket = membersByProject.get(row.project_id);
+    if (bucket) {
+      bucket.push(row.user_id);
+    } else {
+      membersByProject.set(row.project_id, [row.user_id]);
+    }
+  }
+
+  for (let project of projects) {
+    (project.dataValues as any)["framework"] = frameworksByProject.get(project.id!) ?? [];
+    (project.dataValues as any)["imported_frameworks"] = importedByProject.get(project.id!) ?? [];
+    (project.dataValues as any)["members"] = membersByProject.get(project.id!) ?? [];
     (project.dataValues as any)["custom_fields"] = customFieldsByProject.get(project.id!) ?? [];
   }
 

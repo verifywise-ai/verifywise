@@ -32,13 +32,8 @@ import {
   removeUserFromOrganizationQuery,
   deleteUserProfilePhotoQuery,
   getAllUsersQuery,
-  getAssessmentsForProject,
-  getControlCategoriesForProject,
-  getControlForControlCategory,
-  getQuestionsForSubTopic,
-  getSubControlForControl,
-  getSubTopicsForTopic,
-  getTopicsForAssessment,
+  countAnswersProgressByProjectIdsQuery,
+  countSubControlsProgressByProjectIdsQuery,
   getUserByEmailQuery,
   getUserByIdQuery,
   getUserProfilePhotoQuery,
@@ -2038,6 +2033,21 @@ async function calculateProgress(req: Request, res: Response): Promise<Response>
 
   try {
     const userProjects = await getUserProjects(id, req.organizationId!);
+    const projectIds = userProjects
+      .map((p) => p.id)
+      .filter((pid): pid is number => typeof pid === "number");
+
+    // Two aggregate queries instead of walking the
+    // category→control→subcontrol and assessment→topic→subtopic→question
+    // trees per project.
+    const subControlProgress = await countSubControlsProgressByProjectIdsQuery(
+      projectIds,
+      req.organizationId!,
+    );
+    const answerProgress = await countAnswersProgressByProjectIdsQuery(
+      projectIds,
+      req.organizationId!,
+    );
 
     let assessmentsMetadata = [];
     let allTotalAssessments = 0;
@@ -2048,53 +2058,22 @@ async function calculateProgress(req: Request, res: Response): Promise<Response>
     let allDoneSubControls = 0;
 
     for (const userProject of userProjects) {
-      let totalSubControls = 0;
-      let doneSubControls = 0;
-      const controlcategories = await getControlCategoriesForProject(userProject.id!);
-      for (const controlcategory of controlcategories) {
-        const controls = await getControlForControlCategory(controlcategory.id!);
-        for (const control of controls) {
-          const subControls = await getSubControlForControl(control.id!);
-          for (const subControl of subControls) {
-            totalSubControls++;
-            if (subControl.status === "Done") {
-              doneSubControls++;
-            }
-          }
-        }
-      }
-      allTotalSubControls += totalSubControls;
-      allDoneSubControls += doneSubControls;
+      const subControls = subControlProgress.get(userProject.id!) ?? { total: 0, done: 0 };
+      allTotalSubControls += subControls.total;
+      allDoneSubControls += subControls.done;
       controlsMetadata.push({
         projectId: userProject.id,
-        totalSubControls,
-        doneSubControls,
+        totalSubControls: subControls.total,
+        doneSubControls: subControls.done,
       });
 
-      let totalAssessments = 0;
-      let doneAssessments = 0;
-      const assessments = await getAssessmentsForProject(userProject.id!);
-      for (const assessment of assessments) {
-        const topics = await getTopicsForAssessment(assessment.id!);
-        for (const topic of topics) {
-          const subTopics = await getSubTopicsForTopic(topic.id!);
-          for (const subTopic of subTopics) {
-            const questions = await getQuestionsForSubTopic(subTopic.id!);
-            for (const question of questions) {
-              totalAssessments++;
-              if (question.answer) {
-                doneAssessments++;
-              }
-            }
-          }
-        }
-      }
-      allTotalAssessments += totalAssessments;
-      allDoneAssessments += doneAssessments;
+      const answers = answerProgress.get(userProject.id!) ?? { total: 0, done: 0 };
+      allTotalAssessments += answers.total;
+      allDoneAssessments += answers.done;
       assessmentsMetadata.push({
         projectId: userProject.id,
-        totalAssessments,
-        doneAssessments,
+        totalAssessments: answers.total,
+        doneAssessments: answers.done,
       });
     }
 

@@ -71,16 +71,37 @@ export const getAllModelInventoriesQuery = async (organizationId: number) => {
     modelIds,
     organizationId,
   );
+
+  // All project/framework links for the page in one read, not per model.
+  const linkRows = (
+    modelIds.length > 0
+      ? await sequelize.query(
+          `SELECT model_inventory_id, project_id, framework_id FROM model_inventories_projects_frameworks WHERE organization_id = :organizationId AND model_inventory_id IN (:modelIds)`,
+          {
+            replacements: { organizationId, modelIds },
+            type: QueryTypes.SELECT,
+          },
+        )
+      : []
+  ) as IModelInventoryProjectFramework[];
+  const linksByModel = new Map<
+    number,
+    Pick<IModelInventoryProjectFramework, "project_id" | "framework_id">[]
+  >();
+  for (const row of linkRows) {
+    const bucket = linksByModel.get(row.model_inventory_id!);
+    const entry = { project_id: row.project_id, framework_id: row.framework_id };
+    if (bucket) {
+      bucket.push(entry);
+    } else {
+      linksByModel.set(row.model_inventory_id!, [entry]);
+    }
+  }
+
   for (const model of modelInventories) {
     (model.dataValues as any).projects = [];
     (model.dataValues as any).frameworks = [];
-    const projectFrameworks = (await sequelize.query(
-      `SELECT project_id, framework_id FROM model_inventories_projects_frameworks WHERE organization_id = :organizationId AND model_inventory_id = :model_inventory_id`,
-      {
-        replacements: { organizationId, model_inventory_id: model.id },
-      },
-    )) as [IModelInventoryProjectFramework[], number];
-    assignModelLinks(model, projectFrameworks[0]);
+    assignModelLinks(model, linksByModel.get(model.id!) ?? []);
     (model.dataValues as any).custom_fields = customFieldsByModel.get(model.id!) ?? [];
   }
   return modelInventories;

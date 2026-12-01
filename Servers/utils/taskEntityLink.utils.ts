@@ -288,71 +288,97 @@ export async function createTaskEntityLinkQuery(
 }
 
 /**
- * The display name of one link that is not an incident: the stored name when
- * there is one, else read from the entity's table.
+ * The display names of links that are not incidents, resolved in one query per
+ * entity type: the stored name when there is one, else read from the entity's
+ * table. A link whose entity row is gone resolves to `<type> #<id>`; a type
+ * whose table cannot be read at all resolves to `<type> #<id> (deleted)`,
+ * matching the old per-link behavior.
  */
-async function resolveLinkName(
-  link: ITaskEntityLink & { entity_name?: string },
+async function resolveLinkNames(
+  links: (ITaskEntityLink & { entity_name?: string })[],
   organizationId: number,
   transaction?: Transaction,
-): Promise<string> {
-  if (link.entity_name) return link.entity_name;
+): Promise<Map<ITaskEntityLink, string>> {
+  const names = new Map<ITaskEntityLink, string>();
 
-  try {
-    let entityName: string | null = null;
-
-    // Special handling for NIST subcategories to build detailed name
-    if (link.entity_type === "nist_subcategory") {
-      // NIST uses struct tables in public schema - join through subcategory_meta_id
-      const nistResult = await sequelize.query<{
-        subcategory_id: string;
-        category_id: string;
-        func_type: string;
-        description: string;
-      }>(
-        `SELECT
-          ss.subcategory_id,
-          cs.category_id,
-          ss.function as func_type,
-          ss.description
-        FROM nist_ai_rmf_subcategories s
-        JOIN nist_ai_rmf_subcategories_struct ss ON s.subcategory_meta_id = ss.id
-        JOIN nist_ai_rmf_categories_struct cs ON ss.category_struct_id = cs.id
-        WHERE s.organization_id = :organizationId AND s.id = :entityId`,
-        {
-          replacements: { organizationId, entityId: link.entity_id },
-          type: QueryTypes.SELECT,
-          transaction,
-        },
-      );
-      if (nistResult[0]) {
-        const { subcategory_id, description } = nistResult[0];
-        // Build detailed name like "GV.1.1: Subcategory description"
-        const descPart = description
-          ? `: ${description.substring(0, 50)}${description.length > 50 ? "..." : ""}`
-          : "";
-        entityName = `${subcategory_id}${descPart}`.trim();
-      }
-    } else {
-      // Default handling for other entity types
-      const tableName = getEntityTableName(link.entity_type);
-      const nameColumn = getEntityNameColumn(link.entity_type);
-      const entityResult = await sequelize.query<{ name: string }>(
-        `SELECT ${nameColumn} as name FROM ${tableName} WHERE organization_id = :organizationId AND id = :entityId`,
-        {
-          replacements: { organizationId, entityId: link.entity_id },
-          type: QueryTypes.SELECT,
-          transaction,
-        },
-      );
-      entityName = entityResult[0]?.name || null;
+  const byType = new Map<EntityType, (ITaskEntityLink & { entity_name?: string })[]>();
+  for (const link of links) {
+    if (link.entity_name) {
+      names.set(link, link.entity_name);
+      continue;
     }
-
-    return entityName || `${link.entity_type} #${link.entity_id}`;
-  } catch {
-    // If entity doesn't exist anymore, still include the link
-    return `${link.entity_type} #${link.entity_id} (deleted)`;
+    const bucket = byType.get(link.entity_type) ?? [];
+    bucket.push(link);
+    byType.set(link.entity_type, bucket);
   }
+
+  for (const [entityType, typeLinks] of byType) {
+    const entityIds = [...new Set(typeLinks.map((l) => Number(l.entity_id)))];
+    try {
+      if (entityType === "nist_subcategory") {
+        // NIST uses struct tables in public schema - join through subcategory_meta_id
+        const rows = await sequelize.query<{
+          id: number;
+          subcategory_id: string;
+          description: string;
+        }>(
+          `SELECT
+            s.id,
+            ss.subcategory_id,
+            ss.description
+          FROM nist_ai_rmf_subcategories s
+          JOIN nist_ai_rmf_subcategories_struct ss ON s.subcategory_meta_id = ss.id
+          JOIN nist_ai_rmf_categories_struct cs ON ss.category_struct_id = cs.id
+          WHERE s.organization_id = :organizationId AND s.id IN (:entityIds)`,
+          {
+            replacements: { organizationId, entityIds },
+            type: QueryTypes.SELECT,
+            transaction,
+          },
+        );
+        const byId = new Map(rows.map((r) => [Number(r.id), r]));
+        for (const link of typeLinks) {
+          const row = byId.get(Number(link.entity_id));
+          if (row) {
+            const { subcategory_id, description } = row;
+            // Build detailed name like "GV.1.1: Subcategory description"
+            const descPart = description
+              ? `: ${description.substring(0, 50)}${description.length > 50 ? "..." : ""}`
+              : "";
+            names.set(link, `${subcategory_id}${descPart}`.trim());
+          } else {
+            names.set(link, `${link.entity_type} #${link.entity_id}`);
+          }
+        }
+      } else {
+        // Default handling for other entity types
+        const tableName = getEntityTableName(entityType);
+        const nameColumn = getEntityNameColumn(entityType);
+        const rows = await sequelize.query<{ id: number; name: string }>(
+          `SELECT id, ${nameColumn} as name FROM ${tableName} WHERE organization_id = :organizationId AND id IN (:entityIds)`,
+          {
+            replacements: { organizationId, entityIds },
+            type: QueryTypes.SELECT,
+            transaction,
+          },
+        );
+        const byId = new Map(rows.map((r) => [Number(r.id), r.name || null]));
+        for (const link of typeLinks) {
+          names.set(
+            link,
+            byId.get(Number(link.entity_id)) || `${link.entity_type} #${link.entity_id}`,
+          );
+        }
+      }
+    } catch {
+      // If the entity's table cannot be read anymore, still include the links
+      for (const link of typeLinks) {
+        names.set(link, `${link.entity_type} #${link.entity_id} (deleted)`);
+      }
+    }
+  }
+
+  return names;
 }
 
 /**
@@ -395,13 +421,17 @@ export async function getEntityLinksForTasksQuery(
     }
   }
 
+  // Non-incident link names in one query per entity type, not per link.
+  const nonIncidentLinks = links.filter((l) => l.entity_type !== "incident");
+  const resolvedNames = await resolveLinkNames(nonIncidentLinks, organizationId, transaction);
+
   for (const link of links) {
     const entityName =
       link.entity_type === "incident"
         ? incidentNames.get(Number(link.entity_id)) ||
           link.entity_name ||
           `incident #${link.entity_id}`
-        : await resolveLinkName(link, organizationId, transaction);
+        : resolvedNames.get(link)!;
     const taskLinks = byTask.get(Number(link.task_id)) ?? [];
     taskLinks.push({ ...link, entity_name: entityName });
     byTask.set(Number(link.task_id), taskLinks);

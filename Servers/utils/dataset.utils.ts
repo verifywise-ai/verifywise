@@ -79,34 +79,54 @@ export const getAllDatasetsQuery = async (organizationId: number) => {
     },
   );
 
-  // Fetch relationships for each dataset
+  // Fetch relationships for all datasets in two batched reads, not per dataset
+  const datasetIds = datasets.map((d) => d.id).filter((id): id is number => typeof id === "number");
+
+  const modelRelations = (
+    datasetIds.length > 0
+      ? await sequelize.query(
+          `SELECT dataset_id, model_inventory_id, relationship_type FROM dataset_model_inventories WHERE organization_id = :organizationId AND dataset_id IN (:datasetIds)`,
+          {
+            replacements: { organizationId, datasetIds },
+            type: QueryTypes.SELECT,
+          },
+        )
+      : []
+  ) as IDatasetModelInventory[];
+  const modelsByDataset = new Map<number, number[]>();
+  for (const relation of modelRelations) {
+    const bucket = modelsByDataset.get(relation.dataset_id!);
+    if (bucket) {
+      bucket.push(relation.model_inventory_id);
+    } else {
+      modelsByDataset.set(relation.dataset_id!, [relation.model_inventory_id]);
+    }
+  }
+
+  const projectRelations = (
+    datasetIds.length > 0
+      ? await sequelize.query(
+          `SELECT dataset_id, project_id FROM dataset_projects WHERE organization_id = :organizationId AND dataset_id IN (:datasetIds)`,
+          {
+            replacements: { organizationId, datasetIds },
+            type: QueryTypes.SELECT,
+          },
+        )
+      : []
+  ) as IDatasetProject[];
+  const projectsByDataset = new Map<number, number[]>();
+  for (const relation of projectRelations) {
+    const bucket = projectsByDataset.get(relation.dataset_id!);
+    if (bucket) {
+      bucket.push(relation.project_id);
+    } else {
+      projectsByDataset.set(relation.dataset_id!, [relation.project_id]);
+    }
+  }
+
   for (const dataset of datasets) {
-    (dataset.dataValues as any).models = [];
-    (dataset.dataValues as any).projects = [];
-
-    // Get model relationships
-    const modelRelations = (await sequelize.query(
-      `SELECT model_inventory_id, relationship_type FROM dataset_model_inventories WHERE organization_id = :organizationId AND dataset_id = :dataset_id`,
-      {
-        replacements: { organizationId, dataset_id: dataset.id },
-      },
-    )) as [IDatasetModelInventory[], number];
-
-    for (const relation of modelRelations[0]) {
-      (dataset.dataValues as any).models.push(relation.model_inventory_id);
-    }
-
-    // Get project relationships
-    const projectRelations = (await sequelize.query(
-      `SELECT project_id FROM dataset_projects WHERE organization_id = :organizationId AND dataset_id = :dataset_id`,
-      {
-        replacements: { organizationId, dataset_id: dataset.id },
-      },
-    )) as [IDatasetProject[], number];
-
-    for (const relation of projectRelations[0]) {
-      (dataset.dataValues as any).projects.push(relation.project_id);
-    }
+    (dataset.dataValues as any).models = modelsByDataset.get(dataset.id!) ?? [];
+    (dataset.dataValues as any).projects = projectsByDataset.get(dataset.id!) ?? [];
   }
 
   return datasets;

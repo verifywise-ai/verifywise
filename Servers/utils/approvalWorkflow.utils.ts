@@ -6,6 +6,69 @@ import { ApprovalStepApproversModel } from "../domain.layer/models/approvalWorkf
 import { EntityType } from "../domain.layer/enums/approval-workflow.enum";
 
 /**
+ * Workflow steps with their approvers, for many workflows at once: one steps
+ * query and one approvers query instead of one query per workflow and one per
+ * step. Approvers are attached with setDataValue so they survive toJSON().
+ */
+const getWorkflowStepsForWorkflowIdsQuery = async (
+  workflowIds: number[],
+  organizationId: number,
+  transaction: Transaction | null = null,
+): Promise<Map<number, ApprovalWorkflowStepModel[]>> => {
+  const stepsByWorkflow = new Map<number, ApprovalWorkflowStepModel[]>();
+  if (workflowIds.length === 0) return stepsByWorkflow;
+
+  const steps = await sequelize.query(
+    `SELECT * FROM approval_workflow_steps
+     WHERE organization_id = :organizationId
+       AND workflow_id IN (:workflowIds)
+     ORDER BY step_number ASC`,
+    {
+      replacements: { organizationId, workflowIds },
+      mapToModel: true,
+      model: ApprovalWorkflowStepModel,
+      ...(transaction && { transaction }),
+    },
+  );
+
+  const stepIds = steps.map((s) => s.id).filter((id): id is number => typeof id === "number");
+  const approverRows = (
+    stepIds.length > 0
+      ? await sequelize.query(
+          `SELECT * FROM approval_step_approvers WHERE organization_id = :organizationId AND workflow_step_id IN (:stepIds)`,
+          {
+            replacements: { organizationId, stepIds },
+            mapToModel: true,
+            model: ApprovalStepApproversModel,
+            ...(transaction && { transaction }),
+          },
+        )
+      : []
+  ) as ApprovalStepApproversModel[];
+  const approversByStep = new Map<number, ApprovalStepApproversModel[]>();
+  for (const approver of approverRows) {
+    const bucket = approversByStep.get(approver.workflow_step_id!);
+    if (bucket) {
+      bucket.push(approver);
+    } else {
+      approversByStep.set(approver.workflow_step_id!, [approver]);
+    }
+  }
+
+  for (const step of steps) {
+    step.setDataValue("approvers", approversByStep.get(step.id!) ?? []);
+    const bucket = stepsByWorkflow.get(step.workflow_id!);
+    if (bucket) {
+      bucket.push(step);
+    } else {
+      stepsByWorkflow.set(step.workflow_id!, [step]);
+    }
+  }
+
+  return stepsByWorkflow;
+};
+
+/**
  * Get all approval workflows for an organization
  */
 export const getAllApprovalWorkflowsQuery = async (
@@ -22,10 +85,14 @@ export const getAllApprovalWorkflowsQuery = async (
     },
   );
 
-  // Load steps for each workflow
+  // Load steps for all workflows in one batched read
+  const stepsByWorkflow = await getWorkflowStepsForWorkflowIdsQuery(
+    workflows.map((w) => w.id!),
+    organizationId,
+    transaction,
+  );
   for (const workflow of workflows) {
-    const steps = await getWorkflowStepsQuery(workflow.id!, organizationId, transaction);
-    workflow.setDataValue("steps", steps);
+    workflow.setDataValue("steps", stepsByWorkflow.get(workflow.id!) ?? []);
   }
 
   return workflows;
@@ -72,34 +139,12 @@ export const getWorkflowStepsQuery = async (
   organizationId: number,
   transaction: Transaction | null = null,
 ): Promise<ApprovalWorkflowStepModel[]> => {
-  const steps = await sequelize.query(
-    `SELECT * FROM approval_workflow_steps
-     WHERE organization_id = :organizationId
-       AND workflow_id = :workflowId
-     ORDER BY step_number ASC`,
-    {
-      replacements: { organizationId, workflowId },
-      mapToModel: true,
-      model: ApprovalWorkflowStepModel,
-      ...(transaction && { transaction }),
-    },
+  const stepsByWorkflow = await getWorkflowStepsForWorkflowIdsQuery(
+    [workflowId],
+    organizationId,
+    transaction,
   );
-
-  // Load approvers for each step
-  for (const step of steps) {
-    const approvers = await sequelize.query(
-      `SELECT * FROM approval_step_approvers WHERE organization_id = :organizationId AND workflow_step_id = :stepId`,
-      {
-        replacements: { organizationId, stepId: step.id },
-        mapToModel: true,
-        model: ApprovalStepApproversModel,
-        ...(transaction && { transaction }),
-      },
-    );
-    step.setDataValue("approvers", approvers);
-  }
-
-  return steps;
+  return stepsByWorkflow.get(workflowId) ?? [];
 };
 
 /**
