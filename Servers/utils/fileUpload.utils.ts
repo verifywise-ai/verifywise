@@ -116,14 +116,12 @@ export const deleteFileById = async (
   );
 
   const query = `DELETE FROM files WHERE organization_id = :organizationId AND id = :id returning id, storage_provider, storage_key`;
-  console.log(`Executing query: ${query} with id: ${id}`);
   const result = await sequelize.query(query, {
     replacements: { organizationId, id },
     mapToModel: true,
     model: FileModel,
     transaction,
   });
-  console.log(`Delete result: ${result}`);
   // Externally stored bytes are removed only after the row delete commits.
   for (const row of result) {
     if (row.storage_key) {
