@@ -57,14 +57,13 @@ import {
   getTokenPayload,
 } from "../utils/jwt.utils";
 import { UserModel } from "../domain.layer/models/user/user.model";
-import { numberValidation } from "../domain.layer/validations/number.valid";
 import { sequelize } from "../database/db";
 import {
   ValidationException,
   BusinessLogicException,
   ConflictException,
 } from "../domain.layer/exceptions/custom.exception";
-import { ForeignKeyConstraintError, Transaction, UniqueConstraintError } from "sequelize";
+import { ForeignKeyConstraintError, Transaction } from "sequelize";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
 import { generateUserTokens } from "../utils/auth.utils";
@@ -88,11 +87,7 @@ import {
   ConfidentialClientApplication,
   ServerError,
 } from "@azure/msal-node";
-import {
-  getAzureADConfigForLoginQuery,
-  getSSOConfigQuery,
-  isSSOFeatureEnabled,
-} from "../utils/ssoConfig.utils";
+import { getAzureADConfigForLoginQuery, isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
 import { translateError } from "../utils/i18n.utils";
 import {
@@ -110,6 +105,11 @@ import {
 import { UserDateFormat } from "../domain.layer/enums/user-preferences.enum";
 import { UserPreferencesModel } from "../domain.layer/models/userPreferences/userPreferences.model";
 import { UserLanguage } from "../domain.layer/interfaces/i.userPreferences";
+import {
+  acceptInvitationAsExistingUserService,
+  provisionNewUser,
+  registerUserFromInvitation,
+} from "../services/user.service";
 /**
  * Retrieves all users within the authenticated user's organization
  *
@@ -408,39 +408,7 @@ async function createNewUserWrapper(
   },
   transaction: Transaction,
 ) {
-  const { name, surname, email, password, roleId, organizationId } = body;
-
-  // Check if user already exists
-  const existingUser = await getUserByEmailQuery(email);
-  if (existingUser) {
-    throw new ConflictException("User with this email already exists");
-  }
-
-  if (!numberValidation(roleId, 1)) {
-    throw new ValidationException("Invalid role_id", "role_id", roleId);
-  }
-  if (!numberValidation(organizationId, 1)) {
-    throw new ValidationException("Invalid organization_id", "organization_id", organizationId);
-  }
-
-  // Create user using the enhanced UserModel method
-  const userModel = await UserModel.createNewUser(name, surname, email, password);
-
-  // Validate user data before saving
-  await userModel.validateUserData();
-
-  // Check email uniqueness
-  const isEmailUnique = await UserModel.validateEmailUniqueness(email);
-  if (!isEmailUnique) {
-    throw new ConflictException("Email already exists");
-  }
-
-  const user = (await createNewUserQuery(
-    userModel,
-    { organizationId, roleId },
-    transaction,
-  )) as UserModel;
-  return user;
+  return provisionNewUser(body, transaction);
 }
 
 /**
@@ -490,7 +458,6 @@ async function createNewUserWrapper(
  * }
  */
 async function createNewUser(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const { name, surname, email, password, roleId, organizationId } = req.body;
 
   logStructured(
@@ -502,9 +469,17 @@ async function createNewUser(req: Request, res: Response) {
   logger.debug(`🛠️ Creating user: ${email}`);
 
   try {
-    // Check for existing user
-    const existingUser = await getUserByEmailQuery(email);
-    if (existingUser) {
+    const result = await registerUserFromInvitation({
+      name,
+      surname,
+      email,
+      password,
+      roleId,
+      organizationId,
+      invitation: res.locals.invitation,
+    });
+
+    if (result.status === "duplicate_email") {
       logStructured("error", `user already exists: ${email}`, "createNewUser", "user.ctrl.ts");
       await logEvent(
         "Error",
@@ -512,24 +487,10 @@ async function createNewUser(req: Request, res: Response) {
         req.userId!,
         req.organizationId!,
       );
-      await transaction.rollback();
       return res.status(409).json(STATUS_CODE[409](req.t!("User with this email already exists")));
     }
 
-    if (!numberValidation(roleId, 1)) {
-      throw new ValidationException("Invalid role_id", "role_id", roleId);
-    }
-    if (!numberValidation(organizationId, 1)) {
-      throw new ValidationException("Invalid organization_id", "organization_id", organizationId);
-    }
-
-    // Create user model with automatic password hashing
-    const userModel = await UserModel.createNewUser(name, surname, email, password);
-    await userModel.validateUserData();
-
-    // Double-check email uniqueness
-    const isEmailUnique = await UserModel.validateEmailUniqueness(email);
-    if (!isEmailUnique) {
+    if (result.status === "email_not_unique") {
       logStructured("error", `email not unique: ${email}`, "createNewUser", "user.ctrl.ts");
       await logEvent(
         "Error",
@@ -537,51 +498,31 @@ async function createNewUser(req: Request, res: Response) {
         req.userId!,
         req.organizationId!,
       );
-      await transaction.rollback();
       return res.status(409).json(STATUS_CODE[409](req.t!("Email already exists")));
     }
 
-    const user = (await createNewUserQuery(
-      userModel,
-      { organizationId, roleId },
-      transaction,
-    )) as UserModel;
-
-    if (user) {
-      // In the same transaction: a link works once, so if the invitation
-      // cannot be marked accepted the user is not created either. No pending
-      // row means it was revoked (or used) after the link was checked.
-      const accepted = await markInvitationAcceptedQuery(
-        organizationId,
-        res.locals.invitation,
-        transaction,
-      );
-      if (accepted === 0) {
-        await transaction.rollback();
-        return res
-          .status(403)
-          .json(
-            STATUS_CODE[403](
-              req.t!(
-                "This invitation link is no longer valid. Use the most recent invitation email, or ask your administrator to resend it.",
-              ),
+    if (result.status === "invitation_not_accepted") {
+      return res
+        .status(403)
+        .json(
+          STATUS_CODE[403](
+            req.t!(
+              "This invitation link is no longer valid. Use the most recent invitation email, or ask your administrator to resend it.",
             ),
-          );
-      }
-      await transaction.commit();
+          ),
+        );
+    }
 
+    if (result.status === "created") {
       logStructured("successful", `user created: ${email}`, "createNewUser", "user.ctrl.ts");
       await logEvent("Create", `User created: ${email}`, req.userId!, req.organizationId!);
-      return res.status(201).json(STATUS_CODE[201](user.toSafeJSON()));
+      return res.status(201).json(STATUS_CODE[201](result.user.toSafeJSON()));
     }
 
     logStructured("error", `failed to create user: ${email}`, "createNewUser", "user.ctrl.ts");
     await logEvent("Error", `User creation failed: ${email}`, req.userId!, req.organizationId!);
-    await transaction.rollback();
     return res.status(400).json(STATUS_CODE[400](req.t!("Failed to create user")));
   } catch (error) {
-    await transaction.rollback();
-
     if (error instanceof ConflictException) {
       return res.status(409).json(STATUS_CODE[409](translateError(req, error)));
     }
@@ -649,27 +590,26 @@ async function acceptInvitationAsExistingUser(req: Request, res: Response): Prom
   const orgId = Number(organizationId);
 
   try {
-    const user = await getUserByEmailQuery(email);
-    const organizations = user ? await getUserOrganizationsQuery(user.id!) : [];
-    // An account without a password signs in only through SSO, and accepts
-    // the invitation there (loginUserWithMicrosoft). The link has already
-    // proven the address, so its holder gets the account's answers here: a
-    // pure super admin or a member is refused as below, anyone else is sent
-    // to Microsoft sign-in, when this organization offers it.
-    if (user && !user.password_hash) {
-      if (organizations.length === 0) {
-        return res
-          .status(409)
-          .json(STATUS_CODE[409](req.t!("A super admin cannot join an organization")));
-      }
-      if (organizations.some((o) => o.organization_id === orgId)) {
-        return res
-          .status(409)
-          .json(STATUS_CODE[409](req.t!("User is already a member of this organization")));
-      }
-      const microsoftSignIn =
-        isSSOFeatureEnabled() && !!(await getSSOConfigQuery(orgId, "AzureAD"))?.is_enabled;
-      const message = microsoftSignIn
+    const result = await acceptInvitationAsExistingUserService({
+      email,
+      password,
+      roleId,
+      organizationId: orgId,
+      invitation: res.locals.invitation,
+    });
+
+    if (result.status === "super_admin") {
+      return res
+        .status(409)
+        .json(STATUS_CODE[409](req.t!("A super admin cannot join an organization")));
+    }
+    if (result.status === "already_member") {
+      return res
+        .status(409)
+        .json(STATUS_CODE[409](req.t!("User is already a member of this organization")));
+    }
+    if (result.status === "sso_only") {
+      const message = result.microsoftSignIn
         ? req.t!(
             "This account signs in with Microsoft. Sign in with Microsoft on this organization's login page to join it.",
           )
@@ -678,68 +618,28 @@ async function acceptInvitationAsExistingUser(req: Request, res: Response): Prom
           );
       return res.status(409).json(STATUS_CODE[409](message));
     }
-    // The same answer for an unknown address and a wrong password.
-    const passwordIsMatched =
-      !!user?.password_hash && (await bcrypt.compare(String(password ?? ""), user.password_hash));
-    if (!user || !passwordIsMatched) {
+    if (result.status === "invalid_credentials") {
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid email or password")));
     }
-
-    // A pure SuperAdmin never joins an organization: that, and their account
-    // never being deletable, keeps at least one SuperAdmin on the deployment.
-    if (organizations.length === 0) {
+    if (result.status === "invitation_not_accepted") {
       return res
-        .status(409)
-        .json(STATUS_CODE[409](req.t!("A super admin cannot join an organization")));
-    }
-    if (organizations.some((o) => o.organization_id === orgId)) {
-      return res
-        .status(409)
-        .json(STATUS_CODE[409](req.t!("User is already a member of this organization")));
-    }
-
-    const transaction = await sequelize.transaction();
-    try {
-      await addOrganizationMemberQuery(orgId, user.id!, Number(roleId), transaction);
-      // A link works once: if the invitation cannot be marked accepted, the
-      // membership is not added either.
-      const accepted = await markInvitationAcceptedQuery(orgId, res.locals.invitation, transaction);
-      if (accepted === 0) {
-        await transaction.rollback();
-        return res
-          .status(403)
-          .json(
-            STATUS_CODE[403](
-              req.t!(
-                "This invitation link is no longer valid. Use the most recent invitation email, or ask your administrator to resend it.",
-              ),
+        .status(403)
+        .json(
+          STATUS_CODE[403](
+            req.t!(
+              "This invitation link is no longer valid. Use the most recent invitation email, or ask your administrator to resend it.",
             ),
-          );
-      }
-      await transaction.commit();
-    } catch (error) {
-      await transaction.rollback();
-      // Two submits at once (a double click): both pass the membership check
-      // above, and the second insert hits the primary key once the first
-      // commits.
-      if (error instanceof UniqueConstraintError) {
-        return res
-          .status(409)
-          .json(STATUS_CODE[409](req.t!("User is already a member of this organization")));
-      }
-      throw error;
+          ),
+        );
     }
 
-    const joined = (await getUserOrganizationsQuery(user.id!)).find(
-      (o) => o.organization_id === orgId,
-    )!;
     await logEvent(
       "Create",
-      `Existing user ${user.email} joined organization ${orgId}`,
-      user.id!,
+      `Existing user ${result.user.email} joined organization ${orgId}`,
+      result.user.id!,
       orgId,
     );
-    return await completeOrganizationLogin(res, user, joined);
+    return await completeOrganizationLogin(res, result.user, result.organization);
   } catch (error) {
     logger.error("❌ Error in acceptInvitationAsExistingUser:", error);
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
