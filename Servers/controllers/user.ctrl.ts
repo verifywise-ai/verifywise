@@ -1105,7 +1105,11 @@ async function updateUserById(req: Request, res: Response) {
       email,
       roleId,
       lastLogin: last_login,
-      actor: { userId: req.userId!, role: req.role, organizationId: req.organizationId! },
+      actor: {
+        userId: req.userId!,
+        isPrivileged: req.role === "Admin",
+        organizationId: req.organizationId!,
+      },
     });
 
     if (result.status === "not_found") {
