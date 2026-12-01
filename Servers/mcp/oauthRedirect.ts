@@ -8,10 +8,31 @@
  * runs that site. Such clients are allowed, but the consent page warns about
  * them.
  *
+ * Anything not known to stay on the device counts as a website, so an unknown
+ * scheme (a browser's own scheme can open a web address) is warned about too.
+ *
  * @module mcp/oauthRedirect
  */
 
 const LOOPBACK_HOSTNAMES = new Set(["localhost", "[::1]"]);
+
+/** Editors that register a short URL scheme of their own for OAuth callbacks. */
+const KNOWN_APP_SCHEMES = new Set([
+  "cursor",
+  "vscode",
+  "vscode-insiders",
+  "windsurf",
+  "zed",
+  "claude",
+]);
+
+function isLoopbackHost(hostname: string): boolean {
+  return (
+    LOOPBACK_HOSTNAMES.has(hostname) ||
+    hostname.endsWith(".localhost") ||
+    /^127(?:\.\d{1,3}){3}$/.test(hostname)
+  );
+}
 
 /** Whether a redirect URI sends the browser to a website rather than back to the user's device. */
 export function redirectsToWebsite(redirectUri: string): boolean {
@@ -19,12 +40,25 @@ export function redirectsToWebsite(redirectUri: string): boolean {
   try {
     url = new URL(redirectUri);
   } catch {
-    // Unparseable addresses are rejected at registration; warn to be safe.
     return true;
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-  const hostname = url.hostname.toLowerCase();
-  if (LOOPBACK_HOSTNAMES.has(hostname)) return false;
-  if (hostname.endsWith(".localhost")) return false;
-  return !/^127(?:\.\d{1,3}){3}$/.test(hostname);
+  const scheme = url.protocol.slice(0, -1).toLowerCase();
+  if (scheme === "http" || scheme === "https") {
+    return !isLoopbackHost(url.hostname.toLowerCase());
+  }
+  // A web address inside an app URI, e.g. microsoft-edge:https://site.example.
+  if (/https?:/i.test(redirectUri.slice(url.protocol.length))) return true;
+  // RFC 8252 §7.1: a native app's private-use scheme is a reverse domain name.
+  if (scheme.includes(".")) return false;
+  return !KNOWN_APP_SCHEMES.has(scheme);
+}
+
+/** What the consent page names as the redirect's destination. */
+export function redirectDisplayHost(redirectUri: string): string {
+  try {
+    const url = new URL(redirectUri);
+    return url.host || url.protocol.slice(0, -1);
+  } catch {
+    return redirectUri;
+  }
 }
