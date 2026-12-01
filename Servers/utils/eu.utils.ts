@@ -31,7 +31,7 @@ import { structItemInEuAiActSql, structItemInFrameworkSql } from "./euAiActStruc
 import { getEvidenceFilesForEntities } from "./files/evidenceFiles.utils";
 import { logStructured } from "./logger/fileLogger";
 import { demoDueDate } from "./demoSeedFields";
-import { highRiskRolesArraySql } from "./highRiskRoles.utils";
+import { highRiskRolesArraySql, normalizeHighRiskRoles } from "./highRiskRoles.utils";
 import { recordUpdateChanges, writtenValues } from "./changeHistory.base.utils";
 import { ProjectViewer, projectVisibilitySql } from "./projectVisibility.utils";
 
@@ -146,6 +146,158 @@ export const countSubControlsEUByProjectId = async (
   };
 };
 
+/**
+ * Batched countAnswersEUByProjectId for many project frameworks: one GROUP BY
+ * query instead of one per pairing. Pairings without answers are absent from
+ * the result; callers treat them as zeros.
+ */
+export const countAnswersEUByProjectFrameworkIds = async (
+  projectFrameworkIds: number[],
+  organizationId: number,
+): Promise<Map<number, { totalAssessments: number; answeredAssessments: number }>> => {
+  const counts = new Map<number, { totalAssessments: number; answeredAssessments: number }>();
+  if (projectFrameworkIds.length === 0) return counts;
+  const rows = (await sequelize.query(
+    `SELECT a.projects_frameworks_id AS pf_id,
+            COUNT(*)::int AS "total",
+            COUNT(CASE WHEN ans.status = 'Done' THEN 1 END)::int AS "answered"
+     FROM
+      assessments a JOIN answers_eu ans ON a.organization_id = ans.organization_id AND a.id = ans.assessment_id
+      JOIN questions_struct_eu q ON q.id = ans.question_id
+      JOIN projects_frameworks pf ON pf.organization_id = a.organization_id AND pf.id = a.projects_frameworks_id
+      WHERE a.organization_id = :organizationId AND a.projects_frameworks_id IN (:projectFrameworkIds)
+        AND ${structItemInFrameworkSql("q", "pf.framework_id")}
+      GROUP BY a.projects_frameworks_id;`,
+    {
+      replacements: { organizationId, projectFrameworkIds },
+      type: QueryTypes.SELECT,
+    },
+  )) as { pf_id: number; total: number; answered: number }[];
+  for (const row of rows) {
+    counts.set(Number(row.pf_id), {
+      totalAssessments: row.total,
+      answeredAssessments: row.answered,
+    });
+  }
+  return counts;
+};
+
+/**
+ * Batched countSubControlsEUByProjectId for many project frameworks: resolves
+ * the visible categories of every pairing with three reads (pairing rows,
+ * struct control placements, category tier/role tags), then one GROUP BY count
+ * filtered by each pairing's visible categories.
+ */
+export const countSubControlsEUByProjectFrameworkIds = async (
+  projectFrameworkIds: number[],
+  organizationId: number,
+): Promise<Map<number, { totalSubcontrols: number; doneSubcontrols: number }>> => {
+  const counts = new Map<number, { totalSubcontrols: number; doneSubcontrols: number }>();
+  if (projectFrameworkIds.length === 0) return counts;
+
+  const projectRows = (await sequelize.query(
+    `SELECT pf.id AS pf_id, p.high_risk_roles AS roles, p.ai_risk_classification AS tier, pf.framework_id
+     FROM projects_frameworks pf
+     JOIN projects p ON p.id = pf.project_id AND p.organization_id = pf.organization_id
+     WHERE pf.id IN (:projectFrameworkIds) AND pf.organization_id = :organizationId;`,
+    {
+      replacements: { projectFrameworkIds, organizationId },
+      type: QueryTypes.SELECT,
+    },
+  )) as { pf_id: number; roles: string[] | null; tier: string; framework_id: number }[];
+
+  // Which categories hold a control of which framework (shared struct table)
+  const structPairs = (await sequelize.query(
+    `SELECT DISTINCT control_category_id, COALESCE(moved_to_framework_id, ${EU_AI_ACT_FRAMEWORK_ID}) AS framework_id
+     FROM controls_struct_eu;`,
+    { type: QueryTypes.SELECT },
+  )) as { control_category_id: number; framework_id: number }[];
+  const structFrameworksByCategory = new Map<number, Set<number>>();
+  for (const pair of structPairs) {
+    const bucket = structFrameworksByCategory.get(pair.control_category_id);
+    if (bucket) {
+      bucket.add(pair.framework_id);
+    } else {
+      structFrameworksByCategory.set(pair.control_category_id, new Set([pair.framework_id]));
+    }
+  }
+
+  const categoryRows = (await sequelize.query(
+    `SELECT cc.id,
+            COALESCE(array_agg(DISTINCT rt.name) FILTER (WHERE rt.name IS NOT NULL), '{}') AS tiers,
+            COALESCE(array_agg(DISTINCT r.name) FILTER (WHERE r.name IS NOT NULL), '{}') AS roles
+     FROM controlcategories_struct_eu cc
+     JOIN frameworks f ON f.id = cc.framework_id
+     LEFT JOIN controlcategories_struct_eu__risk_tiers cct ON cct.control_category_id = cc.id
+     LEFT JOIN eu_act_risk_tiers rt ON rt.id = cct.risk_tier_id
+     LEFT JOIN controlcategories_struct_eu__roles ccr ON ccr.control_category_id = cc.id
+     LEFT JOIN eu_act_roles r ON r.id = ccr.role_id
+     WHERE f.name = 'EU AI Act'
+     GROUP BY cc.id;`,
+    { type: QueryTypes.SELECT },
+  )) as { id: number; tiers: string[]; roles: string[] }[];
+
+  // Same visibility rule as getVisibleEuCategoryIdsForProject, computed per
+  // pairing in memory.
+  const ROLE_FILTERED_TIERS = new Set(["High risk", "GPAI"]);
+  const visiblePairs: { pfId: number; categoryId: number }[] = [];
+  for (const project of projectRows) {
+    const projectRoles = normalizeHighRiskRoles(project.roles);
+    const applyRoleFilter = ROLE_FILTERED_TIERS.has(project.tier);
+    for (const category of categoryRows) {
+      if (!structFrameworksByCategory.get(category.id)?.has(project.framework_id)) continue;
+      if (project.framework_id !== EU_AI_ACT_FRAMEWORK_ID) {
+        visiblePairs.push({ pfId: project.pf_id, categoryId: category.id });
+        continue;
+      }
+      if (category.tiers.includes("General Risk")) {
+        visiblePairs.push({ pfId: project.pf_id, categoryId: category.id });
+        continue;
+      }
+      if (!category.tiers.includes(project.tier)) continue;
+      if (!applyRoleFilter || projectRoles.some((role) => category.roles.includes(role))) {
+        visiblePairs.push({ pfId: project.pf_id, categoryId: category.id });
+      }
+    }
+  }
+
+  if (visiblePairs.length === 0) return counts;
+
+  const replacements: Record<string, any> = { organizationId, projectFrameworkIds };
+  const pairClauses = visiblePairs.map((pair, i) => {
+    replacements[`pf_${i}`] = pair.pfId;
+    replacements[`cc_${i}`] = pair.categoryId;
+    return `(:pf_${i}, :cc_${i})`;
+  });
+
+  const rows = (await sequelize.query(
+    `SELECT c.projects_frameworks_id AS pf_id,
+            COUNT(*)::int AS "total",
+            COUNT(CASE WHEN sc.status = 'Done' THEN 1 END)::int AS "done"
+     FROM controls_eu c
+     JOIN subcontrols_eu sc
+       ON c.organization_id = sc.organization_id AND c.id = sc.control_id
+     JOIN controls_struct_eu cs ON c.control_meta_id = cs.id
+     JOIN projects_frameworks pf ON pf.organization_id = c.organization_id AND pf.id = c.projects_frameworks_id
+     WHERE c.organization_id = :organizationId
+       AND c.projects_frameworks_id IN (:projectFrameworkIds)
+       AND (c.projects_frameworks_id, cs.control_category_id) IN (VALUES ${pairClauses.join(", ")})
+       AND ${structItemInFrameworkSql("cs", "pf.framework_id")}
+     GROUP BY c.projects_frameworks_id;`,
+    {
+      replacements,
+      type: QueryTypes.SELECT,
+    },
+  )) as { pf_id: number; total: number; done: number }[];
+  for (const row of rows) {
+    counts.set(Number(row.pf_id), {
+      totalSubcontrols: row.total,
+      doneSubcontrols: row.done,
+    });
+  }
+  return counts;
+};
+
 export const getTopicByIdForProjectQuery = async (
   topicStructId: number,
   projectFrameworkId: number,
@@ -179,18 +331,24 @@ export const getTopicByIdForProjectQuery = async (
 
   const subtopicStruct = await getAllSubTopicsQuery(topic.id!, organizationId);
   (topic.dataValues as any).subTopics = subtopicStruct;
-  for (let subtopic of subtopicStruct) {
-    const questionAnswers = await getAllQuestionsQuery(
-      subtopic.id!,
-      assessmentId,
-      organizationId,
-      null,
-      viewer,
-    );
-    (subtopic.dataValues as any).questions = [];
-    for (let question of questionAnswers) {
-      (subtopic.dataValues as any).questions.push({ ...question });
+  const questionAnswers = await getQuestionsBySubTopicStructIdsQuery(
+    subtopicStruct.map((st) => st.id!),
+    assessmentId,
+    organizationId,
+    null,
+    viewer,
+  );
+  const questionsBySubTopic = new Map<number, typeof questionAnswers>();
+  for (const question of questionAnswers) {
+    const bucket = questionsBySubTopic.get(question.subtopic_id!);
+    if (bucket) {
+      bucket.push({ ...question });
+    } else {
+      questionsBySubTopic.set(question.subtopic_id!, [{ ...question }]);
     }
+  }
+  for (let subtopic of subtopicStruct) {
+    (subtopic.dataValues as any).questions = questionsBySubTopic.get(subtopic.id!) ?? [];
   }
   return topic;
 };
@@ -378,6 +536,29 @@ export const getAllSubTopicsQuery = async (
   return subtopicStruct;
 };
 
+/**
+ * All subtopics of several struct topics in one query (shared catalogue, so
+ * no organization filter, same as getAllSubTopicsQuery).
+ */
+export const getSubTopicsByTopicStructIdsQuery = async (
+  topicIds: number[],
+  transaction: Transaction | null = null,
+) => {
+  if (topicIds.length === 0) {
+    return [];
+  }
+  const subtopicStruct = await sequelize.query(
+    `SELECT * FROM subtopics_struct_eu WHERE topic_id IN (:topicIds) ORDER BY order_no, id;`,
+    {
+      replacements: { topicIds },
+      mapToModel: true,
+      model: SubtopicStructEUModel,
+      ...(transaction && { transaction }),
+    },
+  );
+  return subtopicStruct;
+};
+
 export const getAllQuestionsQuery = async (
   subtopicId: number,
   assessmentId: number,
@@ -456,6 +637,104 @@ export const getAllQuestionsQuery = async (
 };
 
 /**
+ * All question-answers of several struct subtopics of one assessment in three
+ * queries (select, evidence files, risks) instead of three per subtopic.
+ * Same row shape and ORDER BY created_at DESC, question_id ASC per subtopic
+ * as getAllQuestionsQuery.
+ */
+export const getQuestionsBySubTopicStructIdsQuery = async (
+  subtopicIds: number[],
+  assessmentId: number,
+  organizationId: number,
+  transaction: Transaction | null = null,
+  viewer?: ProjectViewer,
+) => {
+  if (subtopicIds.length === 0) {
+    return [];
+  }
+  const copiedFrom = copiedFromJoinSql("a", viewer);
+  const result = (await sequelize.query(
+    `SELECT
+      q.id AS question_id,
+      q.order_no AS order_no,
+      q.question AS question,
+      q.hint AS hint,
+      q.priority_level AS priority_level,
+      q.answer_type AS answer_type,
+      q.input_type AS input_type,
+      q.evidence_required AS evidence_required,
+      q.is_required AS is_required,
+      q.subtopic_id AS subtopic_id,
+      a.id AS answer_id,
+      a.assessment_id AS assessment_id,
+      a.answer AS answer,
+      a.dropdown_options AS dropdown_options,
+      a.status AS status,
+      a.created_at AS created_at,
+      a.is_demo AS is_demo,
+      ${copiedFromColumnsSql("a")}
+    FROM questions_struct_eu q JOIN answers_eu a ON q.id = a.question_id
+      JOIN assessments s ON s.organization_id = a.organization_id AND s.id = a.assessment_id
+      JOIN projects_frameworks pf ON pf.organization_id = s.organization_id AND pf.id = s.projects_frameworks_id
+      ${copiedFrom.sql}
+      WHERE
+      a.organization_id = :organizationId AND q.subtopic_id IN (:subtopicIds) AND a.assessment_id = :assessment_id
+        AND ${structItemInFrameworkSql("q", "pf.framework_id")}
+      ORDER BY created_at DESC, question_id ASC;`,
+    {
+      replacements: {
+        organizationId,
+        subtopicIds,
+        assessment_id: assessmentId,
+        ...copiedFrom.replacements,
+      },
+      ...(transaction && { transaction }),
+    },
+  )) as [Partial<QuestionStructEUModel & AnswerEU & { answer_id: number }>[], number];
+  const questionAnswers = result[0];
+
+  // Batch fetch evidence files from file_entity_links
+  const answerIds = questionAnswers.map((q) => q.answer_id!).filter(Boolean);
+  const evidenceFilesMap = await getEvidenceFilesForEntities(
+    organizationId,
+    "eu_ai_act",
+    "assessment",
+    answerIds,
+    "evidence",
+  );
+
+  // Batch fetch linked risks for all answers
+  const riskRows = (
+    answerIds.length > 0
+      ? await sequelize.query(
+          `SELECT answer_id, projects_risks_id FROM answers_eu__risks WHERE organization_id = :organizationId AND answer_id IN (:answerIds)`,
+          {
+            replacements: { organizationId, answerIds },
+            type: QueryTypes.SELECT,
+            ...(transaction && { transaction }),
+          },
+        )
+      : []
+  ) as { answer_id: number; projects_risks_id: number }[];
+  const risksByAnswer = new Map<number, number[]>();
+  for (const risk of riskRows) {
+    const bucket = risksByAnswer.get(risk.answer_id);
+    if (bucket) {
+      bucket.push(risk.projects_risks_id);
+    } else {
+      risksByAnswer.set(risk.answer_id, [risk.projects_risks_id]);
+    }
+  }
+
+  for (let questionAnswer of questionAnswers) {
+    (questionAnswer as any).risks = risksByAnswer.get(questionAnswer.answer_id!) || [];
+    // Attach evidence files from file_entity_links
+    (questionAnswer as any).evidence_files = evidenceFilesMap.get(questionAnswer.answer_id!) || [];
+  }
+  return questionAnswers;
+};
+
+/**
  * The topic -> subtopic -> question tree of one assessment. A subtopic with no
  * question in the assessment's framework, and a topic left with no subtopic,
  * are left out: a use case's EU AI Act no longer has the questions moved to EU
@@ -468,25 +747,43 @@ export const getAssessmentsEUByIdQuery = async (
   viewer?: ProjectViewer,
 ) => {
   const topicStruct = await getAllTopicsQuery(organizationId, transaction);
-  for (let topic of topicStruct) {
-    const subtopicStruct = await getAllSubTopicsQuery(topic.id!, organizationId, transaction);
-    const subtopicsWithQuestions = [];
-    for (let subtopic of subtopicStruct) {
-      const questionAnswers = await getAllQuestionsQuery(
-        subtopic.id!,
-        assessmentId,
-        organizationId,
-        transaction,
-        viewer,
-      );
-      if (questionAnswers.length === 0) continue;
-      (subtopic.dataValues as any).questions = [];
-      for (let question of questionAnswers) {
-        (subtopic.dataValues as any).questions.push({ ...question });
-      }
-      subtopicsWithQuestions.push(subtopic);
+  const subtopicStruct = await getSubTopicsByTopicStructIdsQuery(
+    topicStruct.map((t) => t.id!),
+    transaction,
+  );
+  const questionAnswers = await getQuestionsBySubTopicStructIdsQuery(
+    subtopicStruct.map((st) => st.id!),
+    assessmentId,
+    organizationId,
+    transaction,
+    viewer,
+  );
+
+  const questionsBySubTopic = new Map<number, typeof questionAnswers>();
+  for (const question of questionAnswers) {
+    const bucket = questionsBySubTopic.get(question.subtopic_id!);
+    if (bucket) {
+      bucket.push({ ...question });
+    } else {
+      questionsBySubTopic.set(question.subtopic_id!, [{ ...question }]);
     }
-    (topic.dataValues as any).subTopics = subtopicsWithQuestions;
+  }
+
+  const subTopicsByTopic = new Map<number, typeof subtopicStruct>();
+  for (const subtopic of subtopicStruct) {
+    const questions = questionsBySubTopic.get(subtopic.id!) ?? [];
+    if (questions.length === 0) continue;
+    (subtopic.dataValues as any).questions = questions;
+    const bucket = subTopicsByTopic.get(subtopic.topic_id!);
+    if (bucket) {
+      bucket.push(subtopic);
+    } else {
+      subTopicsByTopic.set(subtopic.topic_id!, [subtopic]);
+    }
+  }
+
+  for (let topic of topicStruct) {
+    (topic.dataValues as any).subTopics = subTopicsByTopic.get(topic.id!) ?? [];
   }
   return topicStruct.filter((topic) => (topic.dataValues as any).subTopics.length > 0);
 };
@@ -532,6 +829,63 @@ export const getControlStructByControlCategoryIdQuery = async (controlCategoryId
   return controlsStruct;
 };
 
+/**
+ * Subcontrol counts for many controls in one GROUP BY query instead of one
+ * query per control. Controls with no subcontrols are absent from the result;
+ * callers treat them as zero, matching the old per-control COUNT(*) = 0 row.
+ */
+const getSubControlsCalculationsByControlIds = async (
+  controlIds: number[],
+  organizationId: number,
+  owner?: number,
+  approver?: number,
+  dueDateFilter?: number,
+): Promise<Map<number, { numberOfSubcontrols: number; numberOfDoneSubcontrols: number }>> => {
+  const counts = new Map<
+    number,
+    { numberOfSubcontrols: number; numberOfDoneSubcontrols: number }
+  >();
+  if (controlIds.length === 0) return counts;
+
+  const conditions: string[] = ["c.organization_id = :organizationId", "c.id IN (:controlIds)"];
+  const replacements: any = { organizationId, controlIds };
+
+  if (owner !== undefined) {
+    conditions.push("c.owner = :owner");
+    replacements.owner = owner;
+  }
+
+  if (approver !== undefined) {
+    conditions.push("c.approver = :approver");
+    replacements.approver = approver;
+  }
+
+  if (dueDateFilter !== undefined) {
+    conditions.push(
+      `c.due_date IS NOT NULL AND c.due_date >= CURRENT_DATE AND c.due_date <= CURRENT_DATE + :dueDateFilter * INTERVAL '1 day'`,
+    );
+    replacements.dueDateFilter = dueDateFilter;
+  }
+
+  const rows = (await sequelize.query(
+    `SELECT c.id AS control_id, COUNT(sc.id)::int AS "numberOfSubcontrols", COUNT(CASE WHEN sc.status = 'Done' THEN 1 END)::int AS "numberOfDoneSubcontrols" FROM
+      controls_eu c JOIN subcontrols_eu sc ON c.organization_id = sc.organization_id AND c.id = sc.control_id
+      WHERE ${conditions.join(" AND ")}
+      GROUP BY c.id;`,
+    {
+      replacements,
+      type: QueryTypes.SELECT,
+    },
+  )) as { control_id: number; numberOfSubcontrols: number; numberOfDoneSubcontrols: number }[];
+  for (const row of rows) {
+    counts.set(Number(row.control_id), {
+      numberOfSubcontrols: row.numberOfSubcontrols,
+      numberOfDoneSubcontrols: row.numberOfDoneSubcontrols,
+    });
+  }
+  return counts;
+};
+
 export const getControlStructByControlCategoryIdForAProjectQuery = async (
   controlCategoryId: number,
   projectFrameworkId: number,
@@ -559,18 +913,20 @@ export const getControlStructByControlCategoryIdForAProjectQuery = async (
       },
     },
   )) as [Partial<ControlStructEUModel & ControlEUModel & { control_id: number }>[], number];
+  const calcByControlId = await getSubControlsCalculationsByControlIds(
+    controlsStruct[0].map((c) => c.control_id!).filter(Boolean),
+    organizationId,
+    owner,
+    approver,
+    dueDateFilter,
+  );
   for (let control of controlsStruct[0]) {
-    const subControlsCalculations = await getSubControlsCalculations(
-      control.control_id!,
-      organizationId,
-      owner,
-      approver,
-      dueDateFilter,
-    );
-    (control as any).numberOfSubcontrols = parseInt(subControlsCalculations.numberOfSubcontrols);
-    (control as any).numberOfDoneSubcontrols = parseInt(
-      subControlsCalculations.numberOfDoneSubcontrols,
-    );
+    const calc = calcByControlId.get(control.control_id!) ?? {
+      numberOfSubcontrols: 0,
+      numberOfDoneSubcontrols: 0,
+    };
+    (control as any).numberOfSubcontrols = calc.numberOfSubcontrols;
+    (control as any).numberOfDoneSubcontrols = calc.numberOfDoneSubcontrols;
   }
   return controlsStruct[0].filter((control) => (control as any).numberOfSubcontrols > 0);
 };
@@ -717,6 +1073,171 @@ export const getSubControlsByIdQuery = async (
   return subControls[0];
 };
 
+/**
+ * Batched getControlByIdQuery: the same rows for many controls in one query.
+ */
+export const getControlsEUByIdsQuery = async (
+  controlIds: number[],
+  organizationId: number,
+  transaction: Transaction | null = null,
+  viewer?: ProjectViewer,
+) => {
+  if (controlIds.length === 0) {
+    return [];
+  }
+  const copiedFrom = copiedFromJoinSql("c", viewer);
+  const result = (await sequelize.query(
+    `SELECT
+      cs.title AS title,
+      cs.description AS description,
+      cs.order_no AS order_no,
+      cs.control_category_id AS control_category_id,
+      c.id AS id,
+      c.status AS status,
+      c.approver AS approver,
+      c.risk_review AS risk_review,
+      c.owner AS owner,
+      c.reviewer AS reviewer,
+      c.due_date AS due_date,
+      c.implementation_details AS implementation_details,
+      c.created_at AS created_at,
+      ${copiedFromColumnsSql("c")}
+    FROM controls_eu c JOIN controls_struct_eu cs ON c.control_meta_id = cs.id
+      ${copiedFrom.sql}
+    WHERE c.organization_id = :organizationId AND c.id IN (:controlIds)
+    ORDER BY created_at DESC, id ASC;`,
+    {
+      replacements: { organizationId, controlIds, ...copiedFrom.replacements },
+      ...(transaction && { transaction }),
+    },
+  )) as [Partial<ControlEUModel & ControlStructEUModel>[], number];
+  return result[0];
+};
+
+/**
+ * Batched getSubControlsByIdQuery: the same rows for many controls in four
+ * queries (select, evidence files, feedback files, risks) instead of 3 + one
+ * per subcontrol.
+ */
+export const getSubControlsByControlIdsQuery = async (
+  controlIds: number[],
+  owner: number | undefined,
+  approver: number | undefined,
+  dueDateFilter: number | undefined,
+  organizationId: number,
+  transaction: Transaction | null = null,
+  viewer?: ProjectViewer,
+) => {
+  if (controlIds.length === 0) {
+    return [];
+  }
+  const conditions: string[] = [
+    "sc.organization_id = :organizationId",
+    "sc.control_id IN (:controlIds)",
+  ];
+  const replacements: any = { organizationId, controlIds };
+
+  const filterFields: { key: "owner" | "approver"; value: number | undefined }[] = [
+    { key: "owner", value: owner },
+    { key: "approver", value: approver },
+  ];
+  for (const { key, value } of filterFields) {
+    if (value !== undefined) {
+      conditions.push(`c.${key} = :${key}`);
+      replacements[key] = value;
+    }
+  }
+
+  if (dueDateFilter !== undefined) {
+    conditions.push(
+      `c.due_date IS NOT NULL AND c.due_date >= CURRENT_DATE AND c.due_date <= CURRENT_DATE + :dueDateFilter * INTERVAL '1 day'`,
+    );
+    replacements.dueDateFilter = dueDateFilter;
+  }
+
+  const whereClause = conditions.join(" AND ");
+  const copiedFrom = copiedFromJoinSql("sc", viewer);
+
+  const subControls = (await sequelize.query(
+    `SELECT
+      scs.title AS title,
+      scs.description AS description,
+      scs.order_no AS order_no,
+      sc.id AS id,
+      sc.status AS status,
+      sc.approver AS approver,
+      sc.risk_review AS risk_review,
+      sc.owner AS owner,
+      sc.reviewer AS reviewer,
+      sc.due_date AS due_date,
+      sc.implementation_details AS implementation_details,
+      sc.control_id AS control_id,
+      sc.is_demo AS is_demo,
+      sc.evidence_description AS evidence_description,
+      sc.feedback_description AS feedback_description,
+      sc.created_at AS created_at,
+      ${copiedFromColumnsSql("sc")}
+    FROM subcontrols_eu sc
+      JOIN subcontrols_struct_eu scs ON sc.subcontrol_meta_id = scs.id
+      JOIN controls_eu c ON c.id = sc.control_id AND c.organization_id = sc.organization_id
+      ${copiedFrom.sql}
+    WHERE ${whereClause}
+    ORDER BY created_at DESC, id ASC;`,
+    {
+      replacements: { ...replacements, ...copiedFrom.replacements },
+      ...(transaction && { transaction }),
+    },
+  )) as [Partial<SubcontrolEUModel | ControlStructEUModel>[], number];
+
+  // Batch fetch evidence and feedback files from file_entity_links
+  const subcontrolIds = subControls[0].map((sc) => sc.id!).filter(Boolean);
+  const evidenceFilesMap = await getEvidenceFilesForEntities(
+    organizationId,
+    "eu_ai_act",
+    "subcontrol",
+    subcontrolIds,
+    "evidence",
+  );
+  const feedbackFilesMap = await getEvidenceFilesForEntities(
+    organizationId,
+    "eu_ai_act",
+    "subcontrol",
+    subcontrolIds,
+    "feedback",
+  );
+
+  // Batch fetch linked risks for all subcontrols
+  const riskRows = (
+    subcontrolIds.length > 0
+      ? await sequelize.query(
+          `SELECT subcontrol_id, projects_risks_id FROM subcontrols_eu__risks WHERE organization_id = :organizationId AND subcontrol_id IN (:subcontrolIds)`,
+          {
+            replacements: { organizationId, subcontrolIds },
+            type: QueryTypes.SELECT,
+            ...(transaction && { transaction }),
+          },
+        )
+      : []
+  ) as { subcontrol_id: number; projects_risks_id: number }[];
+  const risksBySubControl = new Map<number, number[]>();
+  for (const risk of riskRows) {
+    const bucket = risksBySubControl.get(risk.subcontrol_id);
+    if (bucket) {
+      bucket.push(risk.projects_risks_id);
+    } else {
+      risksBySubControl.set(risk.subcontrol_id, [risk.projects_risks_id]);
+    }
+  }
+
+  for (let subControl of subControls[0]) {
+    (subControl as any).risks = risksBySubControl.get(subControl.id!) || [];
+    // Attach evidence and feedback files from file_entity_links
+    (subControl as any).evidence_files = evidenceFilesMap.get(subControl.id!) || [];
+    (subControl as any).feedback_files = feedbackFilesMap.get(subControl.id!) || [];
+  }
+
+  return subControls[0];
+};
 export const getCompliancesEUByIdQuery = async (
   controlIds: number[],
   organizationId: number,
@@ -735,27 +1256,37 @@ export const getCompliancesEUByIdQuery = async (
     controlCategoryIdIndexMap.set(controlCategory.id, i);
   }
 
-  for (let controlId of controlIds) {
-    const controls = await getControlByIdQuery(controlId, organizationId, transaction, viewer);
-
-    for (let control of controls) {
-      (controlCategoriesStruct as any)[
-        controlCategoryIdIndexMap.get(control.control_category_id)
-      ].dataValues.controls.push(control);
-      const subControls = await getSubControlsByIdQuery(
-        control.id!,
-        undefined,
-        undefined,
-        undefined,
-        organizationId,
-        transaction,
-        viewer,
-      );
-      (control as any).subControls = [];
-      for (let subControl of subControls) {
-        (control as any).subControls.push({ ...subControl });
-      }
+  // Batched reads: one controls query, one subcontrols query (+ 3 batched
+  // file/risk queries inside) instead of per-control loops.
+  const controls = await getControlsEUByIdsQuery(controlIds, organizationId, transaction, viewer);
+  const controlsById = new Map(controls.map((c) => [c.id!, c]));
+  const subControls = await getSubControlsByControlIdsQuery(
+    controlIds,
+    undefined,
+    undefined,
+    undefined,
+    organizationId,
+    transaction,
+    viewer,
+  );
+  const subControlsByControlId = new Map<number, typeof subControls>();
+  for (let subControl of subControls) {
+    const bucket = subControlsByControlId.get((subControl as any).control_id!);
+    if (bucket) {
+      bucket.push({ ...subControl });
+    } else {
+      subControlsByControlId.set((subControl as any).control_id!, [{ ...subControl }]);
     }
+  }
+
+  // Iterate the requested ids in input order, as the per-id loop did
+  for (let controlId of controlIds) {
+    const control = controlsById.get(controlId);
+    if (!control) continue;
+    (control as any).subControls = subControlsByControlId.get(control.id!) ?? [];
+    (controlCategoriesStruct as any)[
+      controlCategoryIdIndexMap.get(control.control_category_id)
+    ].dataValues.controls.push(control);
   }
   return controlCategoriesStruct;
 };

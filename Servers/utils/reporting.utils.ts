@@ -298,14 +298,36 @@ export const getAnnexesReportQuery = async (
     ...(transaction ? { transaction } : {}),
   })) as [AnnexStructISOModel[], number];
 
+  // One query for every annex's categories, grouped in memory (was one query
+  // per annex)
+  const annexCategoryRows = (await sequelize.query(
+    `SELECT acs.annex_id AS annex_id, acs.id, acs.title, acs.description, acs.order_no, ac.status, ac.is_applicable, ac.justification_for_exclusion, ac.implementation_description
+       FROM annexcategories_struct_iso acs
+       JOIN annexcategories_iso ac ON acs.id = ac.annexcategory_meta_id AND ac.organization_id = :organizationId
+       WHERE ac.projects_frameworks_id = :projects_frameworks_id
+       ORDER BY acs.annex_id, acs.order_no, acs.id;`,
+    {
+      replacements: {
+        projects_frameworks_id: projectFrameworkId,
+        organizationId,
+      },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as (any & { annex_id: number })[];
+  const categoriesByAnnex = new Map<number, any[]>();
+  for (const row of annexCategoryRows) {
+    const { annex_id, ...category } = row;
+    const bucket = categoriesByAnnex.get(annex_id);
+    if (bucket) {
+      bucket.push(category);
+    } else {
+      categoriesByAnnex.set(annex_id, [category]);
+    }
+  }
+
   for (const annex of annexes[0]) {
-    const annexCategories = await annexCategoriesQuery(
-      projectFrameworkId,
-      annex.id,
-      organizationId,
-      transaction,
-    );
-    (annex as any).annexCategories = annexCategories;
+    (annex as any).annexCategories = categoriesByAnnex.get(annex.id) ?? [];
   }
   return annexes[0];
 };
@@ -430,14 +452,36 @@ export const getClausesReportQuery = async (
     ...(transaction ? { transaction } : {}),
   })) as [ClauseStructISOModel[], number];
 
+  // One query for every clause's subclauses, grouped in memory (was one
+  // query per clause)
+  const subClauseRows = (await sequelize.query(
+    `SELECT scs.clause_id AS clause_id, scs.id, scs.subclause_id, scs.title, scs.order_no, scs.summary, sc.status, sc.implementation_description
+     FROM subclauses_struct_iso scs
+     JOIN subclauses_iso sc ON scs.id = sc.subclause_meta_id AND sc.organization_id = :organizationId
+     WHERE sc.projects_frameworks_id = :projects_frameworks_id
+     ORDER BY scs.clause_id, scs.order_no, scs.id;`,
+    {
+      replacements: {
+        projects_frameworks_id: projectFrameworkId,
+        organizationId,
+      },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as (any & { clause_id: number })[];
+  const subClausesByClause = new Map<number, any[]>();
+  for (const row of subClauseRows) {
+    const { clause_id, ...subClause } = row;
+    const bucket = subClausesByClause.get(clause_id);
+    if (bucket) {
+      bucket.push(subClause);
+    } else {
+      subClausesByClause.set(clause_id, [subClause]);
+    }
+  }
+
   for (const clause of clauses[0]) {
-    const subClauses = await subClausesQuery(
-      projectFrameworkId,
-      clause.id,
-      organizationId,
-      transaction,
-    );
-    (clause as any).subClauses = subClauses;
+    (clause as any).subClauses = subClausesByClause.get(clause.id) ?? [];
   }
   return clauses[0];
 };
@@ -497,17 +541,37 @@ export const getClausesReportQueryISO27001 = async (
     ...(transaction ? { transaction } : {}),
   })) as [ISO27001ClauseStructModel[], number];
 
+  // One query for every clause's subclauses, grouped in memory (was one
+  // query per clause). Same INNER JOIN as subClausesISO27001Query.
+  const subClauseRows = (await sequelize.query(
+    `SELECT scs.clause_id AS clause_id, sc.id, scs.title, scs.subclause_id, scs.order_no, scs.requirement_summary,
+            sc.status, sc.implementation_description
+     FROM subclauses_struct_iso27001 scs
+     JOIN subclauses_iso27001 sc ON scs.id = sc.subclause_meta_id AND sc.organization_id = :organizationId
+     WHERE sc.projects_frameworks_id = :projects_frameworks_id
+     ORDER BY scs.clause_id, scs.order_no, scs.id;`,
+    {
+      replacements: {
+        projects_frameworks_id: projectFrameworkId,
+        organizationId,
+      },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as (any & { clause_id: number })[];
+  const subClausesByClause = new Map<number, any[]>();
+  for (const row of subClauseRows) {
+    const { clause_id, ...subClause } = row;
+    const bucket = subClausesByClause.get(clause_id);
+    if (bucket) {
+      bucket.push(subClause);
+    } else {
+      subClausesByClause.set(clause_id, [subClause]);
+    }
+  }
+
   for (const clause of clauses[0]) {
-    // ISO27001ClauseStructModel types `id` as optional (unlike the ISO 42001
-    // twin), but this row came back from `SELECT * FROM clauses_struct_iso27001`,
-    // whose `id` is a SERIAL PRIMARY KEY — it cannot be absent on a real row.
-    const subClauses = await subClausesISO27001Query(
-      projectFrameworkId,
-      clause.id!,
-      organizationId,
-      transaction,
-    );
-    (clause as any).subClauses = subClauses;
+    (clause as any).subClauses = subClausesByClause.get(clause.id!) ?? [];
   }
   return clauses[0];
 };
@@ -558,20 +622,40 @@ export const getAnnexesReportQueryISO27001 = async (
     ...(transaction ? { transaction } : {}),
   })) as [ISO27001AnnexStructModel[], number];
 
+  // One query for every annex's controls, grouped in memory (was one query
+  // per annex). Same join as annexControlsISO27001Query.
+  const annexControlRows = (await sequelize.query(
+    `SELECT acs.annex_id AS annex_id, ac.id, acs.control_id, acs.title, acs.description, acs.order_no,
+            ac.status, ac.implementation_description
+       FROM annexcontrols_struct_iso27001 acs
+       JOIN annexcontrols_iso27001 ac ON acs.id = ac.annexcontrol_meta_id AND ac.organization_id = :organizationId
+      WHERE ac.projects_frameworks_id = :projects_frameworks_id
+      ORDER BY acs.annex_id, acs.order_no, acs.id;`,
+    {
+      replacements: {
+        projects_frameworks_id: projectFrameworkId,
+        organizationId,
+      },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as (any & { annex_id: number })[];
+  const controlsByAnnex = new Map<number, any[]>();
+  for (const row of annexControlRows) {
+    const { annex_id, ...control } = row;
+    const bucket = controlsByAnnex.get(annex_id);
+    if (bucket) {
+      bucket.push(control);
+    } else {
+      controlsByAnnex.set(annex_id, [control]);
+    }
+  }
+
   for (const annex of annexes[0]) {
-    // ISO27001AnnexStructModel types `id` as optional (unlike the ISO 42001
-    // twin), but this row came back from `SELECT * FROM annex_struct_iso27001`,
-    // whose `id` is a SERIAL PRIMARY KEY — it cannot be absent on a real row.
-    const annexControls = await annexControlsISO27001Query(
-      projectFrameworkId,
-      annex.id!,
-      organizationId,
-      transaction,
-    );
     // `annexCategories`, not `annexcontrols`: the section's shape is shared
     // with ISO 42001, whose equivalent rows are annex CATEGORIES. Renaming it
     // here would mean branching the mapping in collectClausesAndAnnexes too.
-    (annex as any).annexCategories = annexControls;
+    (annex as any).annexCategories = controlsByAnnex.get(annex.id!) ?? [];
   }
   return annexes[0];
 };

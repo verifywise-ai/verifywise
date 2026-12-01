@@ -133,6 +133,76 @@ export async function getEvidenceFilesForEntities(
 }
 
 /**
+ * Get evidence files for multiple entities in a single query (batch),
+ * including the link_id of each file_entity_links row (matching
+ * getEvidenceFilesForEntity's shape, unlike getEvidenceFilesForEntities).
+ * Returns a map of entityId -> EvidenceFile[]
+ */
+export async function getEvidenceFilesWithLinkIdsForEntities(
+  organizationId: number,
+  frameworkType: string,
+  entityType: string,
+  entityIds: number[],
+  linkType: string = "evidence",
+): Promise<Map<number, EvidenceFile[]>> {
+  if (entityIds.length === 0) {
+    return new Map();
+  }
+
+  const result = await sequelize.query(
+    `SELECT
+      fel.entity_id,
+      fel.id AS link_id,
+      f.id::text AS id,
+      f.filename AS "fileName",
+      f.size,
+      f.type AS mimetype,
+      f.project_id,
+      f.uploaded_by,
+      f.uploaded_time::text AS uploaded_time,
+      COALESCE(f.source, 'File Manager') AS source,
+      f.expiry_date::text AS expiry_date,
+      f.retention_policy::text AS retention_policy
+    FROM file_entity_links fel
+    JOIN files f ON f.id = fel.file_id AND f.organization_id = fel.organization_id
+    WHERE fel.organization_id = :organizationId
+      AND fel.framework_type = :frameworkType
+      AND fel.entity_type = :entityType
+      AND fel.entity_id IN (:entityIds)
+      AND fel.link_type = :linkType
+    ORDER BY fel.entity_id, fel.created_at DESC`,
+    {
+      replacements: { organizationId, frameworkType, entityType, entityIds, linkType },
+      type: QueryTypes.SELECT,
+    },
+  );
+
+  // Group by entity_id
+  const map = new Map<number, EvidenceFile[]>();
+  for (const row of result as (EvidenceFile & { entity_id: number })[]) {
+    const entityId = row.entity_id;
+    if (!map.has(entityId)) {
+      map.set(entityId, []);
+    }
+    map.get(entityId)!.push({
+      link_id: row.link_id,
+      id: row.id,
+      fileName: row.fileName,
+      size: row.size,
+      mimetype: row.mimetype,
+      project_id: row.project_id,
+      uploaded_by: row.uploaded_by,
+      uploaded_time: row.uploaded_time,
+      source: row.source,
+      expiry_date: row.expiry_date,
+      retention_policy: row.retention_policy,
+    });
+  }
+
+  return map;
+}
+
+/**
  * Create a file entity link (used when uploading evidence files)
  */
 export async function createFileEntityLink(

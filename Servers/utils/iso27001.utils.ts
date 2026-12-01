@@ -19,6 +19,7 @@ import { validateRiskArray } from "./utility.utils";
 import {
   getEvidenceFilesForEntity,
   getEvidenceFilesForEntities,
+  getEvidenceFilesWithLinkIdsForEntities,
   deleteAllFileEntityLinksForEntities,
 } from "./files/evidenceFiles.utils";
 import { toId } from "./validations/validation.utils";
@@ -81,6 +82,51 @@ export const countAnnexControlsISOByProjectId = async (
     },
   )) as [{ totalAnnexControls: string; doneAnnexControls: string }[], number];
   return result[0][0];
+};
+
+/**
+ * Batched countSubClausesISOByProjectId for many project frameworks: one
+ * GROUP BY query instead of one per pairing.
+ */
+export const countSubClausesISOByProjectFrameworkIds = async (
+  projectFrameworkIds: number[],
+  organizationId: number,
+): Promise<Map<number, { totalSubclauses: number; doneSubclauses: number }>> => {
+  const counts = new Map<number, { totalSubclauses: number; doneSubclauses: number }>();
+  if (projectFrameworkIds.length === 0) return counts;
+  const rows = (await sequelize.query(
+    `SELECT projects_frameworks_id AS pf_id, COUNT(*)::int AS "total", SUM(CASE WHEN status IN ('Implemented', 'Audited') THEN 1 ELSE 0 END)::int AS "done" FROM subclauses_iso27001 WHERE organization_id = :organizationId AND projects_frameworks_id IN (:projectFrameworkIds) GROUP BY projects_frameworks_id;`,
+    {
+      replacements: { organizationId, projectFrameworkIds },
+      type: QueryTypes.SELECT,
+    },
+  )) as { pf_id: number; total: number; done: number }[];
+  for (const row of rows) {
+    counts.set(Number(row.pf_id), { totalSubclauses: row.total, doneSubclauses: row.done });
+  }
+  return counts;
+};
+
+/**
+ * Batched countAnnexControlsISOByProjectId for many project frameworks.
+ */
+export const countAnnexControlsISOByProjectFrameworkIds = async (
+  projectFrameworkIds: number[],
+  organizationId: number,
+): Promise<Map<number, { totalAnnexControls: number; doneAnnexControls: number }>> => {
+  const counts = new Map<number, { totalAnnexControls: number; doneAnnexControls: number }>();
+  if (projectFrameworkIds.length === 0) return counts;
+  const rows = (await sequelize.query(
+    `SELECT projects_frameworks_id AS pf_id, COUNT(*)::int AS "total", SUM(CASE WHEN status IN ('Implemented', 'Audited') THEN 1 ELSE 0 END)::int AS "done" FROM annexcontrols_iso27001 WHERE organization_id = :organizationId AND projects_frameworks_id IN (:projectFrameworkIds) GROUP BY projects_frameworks_id;`,
+    {
+      replacements: { organizationId, projectFrameworkIds },
+      type: QueryTypes.SELECT,
+    },
+  )) as { pf_id: number; total: number; done: number }[];
+  for (const row of rows) {
+    counts.set(Number(row.pf_id), { totalAnnexControls: row.total, doneAnnexControls: row.done });
+  }
+  return counts;
 };
 
 /**
@@ -172,25 +218,40 @@ export const getAllClausesWithSubClauseQuery = async (
     ...(transaction ? { transaction } : {}),
   })) as [ISO27001ClauseStructModel[], number];
 
-  for (let clause of clauses[0]) {
-    const subClauses = (await sequelize.query(
-      `SELECT sc.id, scs.title, scs.order_no, scs.subclause_id, sc.status, sc.owner FROM subclauses_struct_iso27001 scs JOIN subclauses_iso27001 sc ON scs.id = sc.subclause_meta_id WHERE sc.organization_id = :organizationId AND scs.clause_id = :id AND sc.projects_frameworks_id = :projects_frameworks_id ORDER BY scs.order_no;`,
-      {
-        replacements: {
-          organizationId,
-          id: clause.id,
-          projects_frameworks_id: projectFrameworkId,
-        },
-        mapToModel: true,
-        ...(transaction ? { transaction } : {}),
+  // One query for every clause's subclauses, grouped in memory
+  const subClauseRows = (await sequelize.query(
+    `SELECT scs.clause_id AS clause_id, sc.id, scs.title, scs.order_no, scs.subclause_id, sc.status, sc.owner FROM subclauses_struct_iso27001 scs JOIN subclauses_iso27001 sc ON scs.id = sc.subclause_meta_id WHERE sc.organization_id = :organizationId AND sc.projects_frameworks_id = :projects_frameworks_id ORDER BY scs.clause_id, scs.order_no, scs.id;`,
+    {
+      replacements: {
+        organizationId,
+        projects_frameworks_id: projectFrameworkId,
       },
-    )) as [Partial<ISO27001SubClauseStructModel & ISO27001SubClauseModel>[], number];
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as (Partial<ISO27001SubClauseStructModel & ISO27001SubClauseModel> & {
+    clause_id: number;
+  })[];
+  const subClausesByClause = new Map<
+    number,
+    Partial<ISO27001SubClauseStructModel & ISO27001SubClauseModel>[]
+  >();
+  for (const row of subClauseRows) {
+    const { clause_id, ...subClause } = row;
+    const bucket = subClausesByClause.get(clause_id);
+    if (bucket) {
+      bucket.push(subClause);
+    } else {
+      subClausesByClause.set(clause_id, [subClause]);
+    }
+  }
 
+  for (let clause of clauses[0]) {
     (
       clause as ISO27001ClauseStructModel & {
         subClauses: Partial<ISO27001SubClauseStructModel & ISO27001SubClauseModel>[];
       }
-    ).subClauses = subClauses[0];
+    ).subClauses = subClausesByClause.get(clause.id!) ?? [];
   }
   return clauses[0];
 };
@@ -382,6 +443,82 @@ export const getClausesByProjectIdQuery = async (
   return msc;
 };
 
+/**
+ * Batched getSubClauseByIdQuery: the same rows for many subclauses in three
+ * queries (select, risks, evidence files) instead of three per subclause.
+ */
+export const getSubClausesByIdsQuery = async (
+  subClauseIds: number[],
+  organizationId: number,
+  transaction: Transaction | null = null,
+) => {
+  if (subClauseIds.length === 0) {
+    return [];
+  }
+  const subClauses = (await sequelize.query(
+    `SELECT
+      scs.title AS title,
+      scs.requirement_summary AS requirement_summary,
+      scs.key_questions AS key_questions,
+      scs.evidence_examples AS evidence_examples,
+      scs.clause_id AS clause_id,
+      scs.order_no AS order_no,
+      sc.id AS id,
+      sc.implementation_description AS implementation_description,
+      sc.status AS status,
+      sc.owner AS owner,
+      sc.reviewer AS reviewer,
+      sc.approver AS approver,
+      sc.due_date AS due_date,
+      sc.auditor_feedback AS auditor_feedback,
+      sc.created_at AS created_at
+    FROM subclauses_struct_iso27001 scs JOIN subclauses_iso27001 sc ON scs.id = sc.subclause_meta_id
+    WHERE sc.organization_id = :organizationId AND sc.id IN (:subClauseIds) ORDER BY created_at DESC, id ASC;`,
+    {
+      replacements: { organizationId, subClauseIds },
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as [Partial<ISO27001SubClauseStructModel & ISO27001SubClauseModel>[], number];
+
+  const foundIds = subClauses[0].map((sc) => sc.id!).filter(Boolean);
+
+  const riskRows = (
+    foundIds.length > 0
+      ? await sequelize.query(
+          `SELECT subclause_id, projects_risks_id FROM subclauses_iso27001__risks WHERE organization_id = :organizationId AND subclause_id IN (:foundIds)`,
+          {
+            replacements: { organizationId, foundIds },
+            type: QueryTypes.SELECT,
+            ...(transaction ? { transaction } : {}),
+          },
+        )
+      : []
+  ) as { subclause_id: number; projects_risks_id: number }[];
+  const risksBySubClause = new Map<number, number[]>();
+  for (const risk of riskRows) {
+    const bucket = risksBySubClause.get(risk.subclause_id);
+    if (bucket) {
+      bucket.push(risk.projects_risks_id);
+    } else {
+      risksBySubClause.set(risk.subclause_id, [risk.projects_risks_id]);
+    }
+  }
+
+  const evidenceBySubClause = await getEvidenceFilesWithLinkIdsForEntities(
+    organizationId,
+    "iso_27001",
+    "subclause",
+    foundIds,
+    "evidence",
+  );
+
+  for (let subClause of subClauses[0]) {
+    (subClause as any).risks = risksBySubClause.get(subClause.id!) || [];
+    (subClause as any).evidence_links = evidenceBySubClause.get(subClause.id!) || [];
+  }
+  return subClauses[0];
+};
+
 export const getMainClausesQuery = async (
   subClauseIds: number[],
   organizationId: number,
@@ -404,8 +541,12 @@ export const getMainClausesQuery = async (
     clausesStructMap.set(clause.id, i);
   }
 
+  // Batched read; iterate the requested ids in input order, as the per-id
+  // loop did
+  const subClauses = await getSubClausesByIdsQuery(subClauseIds, organizationId, transaction);
+  const subClauseById = new Map(subClauses.map((sc) => [sc.id!, sc]));
   for (let subClauseId of subClauseIds) {
-    const subClause = await getSubClauseByIdQuery(subClauseId, organizationId, transaction);
+    const subClause = subClauseById.get(subClauseId);
     if (subClause) {
       const clauseIndex = clausesStructMap.get(subClause.clause_id!);
       if (clauseIndex !== undefined) {
@@ -440,28 +581,43 @@ export const getAllAnnexesWithControlsQuery = async (
     ...(transaction ? { transaction } : {}),
   })) as [ISO27001AnnexStructModel[], number];
 
-  for (let annex of annexes[0]) {
-    const annexControls = (await sequelize.query(
-      `SELECT acs.id, acs.title, acs.requirement_summary, acs.order_no, ac.status, ac.owner, ac.reviewer, ac.due_date
+  // One query for every annex's controls, grouped in memory
+  const annexControlRows = (await sequelize.query(
+    `SELECT acs.annex_id AS annex_id, acs.id, acs.title, acs.requirement_summary, acs.order_no, ac.status, ac.owner, ac.reviewer, ac.due_date
       FROM annexcontrols_struct_iso27001 acs JOIN annexcontrols_iso27001 ac
-      ON acs.id = ac.annexcontrol_meta_id WHERE ac.organization_id = :organizationId AND acs.annex_id = :id
-      AND ac.projects_frameworks_id = :projects_frameworks_id ORDER BY id;`,
-      {
-        replacements: {
-          organizationId,
-          id: annex.id,
-          projects_frameworks_id: projectFrameworkId,
-        },
-        mapToModel: true,
-        ...(transaction ? { transaction } : {}),
+      ON acs.id = ac.annexcontrol_meta_id WHERE ac.organization_id = :organizationId
+      AND ac.projects_frameworks_id = :projects_frameworks_id ORDER BY acs.annex_id, acs.id;`,
+    {
+      replacements: {
+        organizationId,
+        projects_frameworks_id: projectFrameworkId,
       },
-    )) as [Partial<ISO27001AnnexControlStructModel & ISO27001AnnexControlModel>[], number];
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as (Partial<ISO27001AnnexControlStructModel & ISO27001AnnexControlModel> & {
+    annex_id: number;
+  })[];
+  const annexControlsByAnnex = new Map<
+    number,
+    Partial<ISO27001AnnexControlStructModel & ISO27001AnnexControlModel>[]
+  >();
+  for (const row of annexControlRows) {
+    const { annex_id, ...annexControl } = row;
+    const bucket = annexControlsByAnnex.get(annex_id);
+    if (bucket) {
+      bucket.push(annexControl);
+    } else {
+      annexControlsByAnnex.set(annex_id, [annexControl]);
+    }
+  }
 
+  for (let annex of annexes[0]) {
     (
       annex as ISO27001AnnexStructModel & {
         annexControls: Partial<ISO27001AnnexControlStructModel & ISO27001AnnexControlModel>[];
       }
-    ).annexControls = annexControls[0];
+    ).annexControls = annexControlsByAnnex.get(annex.id!) ?? [];
   }
   return annexes[0];
 };
@@ -590,6 +746,82 @@ export const getAnnexesByProjectIdQuery = async (
   return rc;
 };
 
+/**
+ * Batched getAnnexControlsByIdQuery: the same rows for many annex controls in
+ * three queries (select, risks, evidence files) instead of three per control.
+ */
+export const getAnnexControlsByIdsQuery = async (
+  annexControlIds: number[],
+  organizationId: number,
+  transaction: Transaction | null = null,
+) => {
+  if (annexControlIds.length === 0) {
+    return [];
+  }
+  const annexControls = (await sequelize.query(
+    `SELECT
+      acs.title AS title,
+      acs.requirement_summary AS requirement_summary,
+      acs.key_questions AS key_questions,
+      acs.evidence_examples AS evidence_examples,
+      acs.annex_id AS annex_id,
+      acs.order_no AS order_no,
+      ac.id AS id,
+      ac.implementation_description AS implementation_description,
+      ac.status AS status,
+      ac.owner AS owner,
+      ac.reviewer AS reviewer,
+      ac.approver AS approver,
+      ac.due_date AS due_date,
+      ac.auditor_feedback AS auditor_feedback,
+      ac.created_at AS created_at
+    FROM annexcontrols_struct_iso27001 acs JOIN annexcontrols_iso27001 ac ON acs.id = ac.annexcontrol_meta_id
+    WHERE ac.organization_id = :organizationId AND ac.id IN (:annexControlIds) ORDER BY created_at DESC, id ASC;`,
+    {
+      replacements: { organizationId, annexControlIds },
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as [Partial<ISO27001AnnexControlStructModel & ISO27001AnnexControlModel>[], number];
+
+  const foundIds = annexControls[0].map((ac) => ac.id!).filter(Boolean);
+
+  const riskRows = (
+    foundIds.length > 0
+      ? await sequelize.query(
+          `SELECT annexcontrol_id, projects_risks_id FROM annexcontrols_iso27001__risks WHERE organization_id = :organizationId AND annexcontrol_id IN (:foundIds)`,
+          {
+            replacements: { organizationId, foundIds },
+            type: QueryTypes.SELECT,
+            ...(transaction ? { transaction } : {}),
+          },
+        )
+      : []
+  ) as { annexcontrol_id: number; projects_risks_id: number }[];
+  const risksByAnnexControl = new Map<number, number[]>();
+  for (const risk of riskRows) {
+    const bucket = risksByAnnexControl.get(risk.annexcontrol_id);
+    if (bucket) {
+      bucket.push(risk.projects_risks_id);
+    } else {
+      risksByAnnexControl.set(risk.annexcontrol_id, [risk.projects_risks_id]);
+    }
+  }
+
+  const evidenceByAnnexControl = await getEvidenceFilesWithLinkIdsForEntities(
+    organizationId,
+    "iso_27001",
+    "annex_control",
+    foundIds,
+    "evidence",
+  );
+
+  for (let annexControl of annexControls[0]) {
+    (annexControl as any).risks = risksByAnnexControl.get(annexControl.id!) || [];
+    (annexControl as any).evidence_links = evidenceByAnnexControl.get(annexControl.id!) || [];
+  }
+  return annexControls[0];
+};
+
 export const getAnnexControlsQuery = async (
   annexControlIds: number[],
   organizationId: number,
@@ -605,8 +837,16 @@ export const getAnnexControlsQuery = async (
     (annexStruct.dataValues as any).subClauses = [];
     annexStructMap.set(annexStruct.id, i);
   }
+  // Batched read; iterate the requested ids in input order, as the per-id
+  // loop did
+  const annexControls = await getAnnexControlsByIdsQuery(
+    annexControlIds,
+    organizationId,
+    transaction,
+  );
+  const annexControlById = new Map(annexControls.map((ac) => [ac.id!, ac]));
   for (let annexControlId of annexControlIds) {
-    const annex = await getAnnexControlsByIdQuery(annexControlId, organizationId, transaction);
+    const annex = annexControlById.get(annexControlId);
     if (annex) {
       (annexesStruct as any)[annexStructMap.get(annex.annex_id!)].dataValues.subClauses.push(annex);
     }

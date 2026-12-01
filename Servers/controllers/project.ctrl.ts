@@ -6,7 +6,9 @@ import {
   calculateVendirRisks,
   canViewProjectQuery,
   countAnswersByProjectId,
+  countAnswersByProjectIdsQuery,
   countSubControlsByProjectId,
+  countSubControlsByProjectIdsQuery,
   getAllProjectsQuery,
   getProjectAccessQuery,
   getProjectByIdQuery,
@@ -1480,16 +1482,15 @@ export async function allProjectsComplianceProgress(req: Request, res: Response)
 
     const projects = await getAllProjectsQuery({ userId, role }, req.organizationId!);
     if (projects && projects.length > 0) {
-      await Promise.all(
-        projects.map(async (project) => {
-          const { totalSubcontrols, doneSubcontrols } = await countSubControlsByProjectId(
-            project.id!,
-            req.organizationId!,
-          );
-          totalNumberOfSubcontrols += parseInt(totalSubcontrols, 10);
-          totalNumberOfDoneSubcontrols += parseInt(doneSubcontrols, 10);
-        }),
+      // one batched count instead of one query per project
+      const progressByProject = await countSubControlsByProjectIdsQuery(
+        projects.map((project) => project.id!).filter((id): id is number => typeof id === "number"),
+        req.organizationId!,
       );
+      for (const count of progressByProject.values()) {
+        totalNumberOfSubcontrols += count.totalSubcontrols;
+        totalNumberOfDoneSubcontrols += count.doneSubcontrols;
+      }
 
       await logSuccess({
         eventType: "Read",
@@ -1552,16 +1553,15 @@ export async function allProjectsAssessmentProgress(req: Request, res: Response)
 
     const projects = await getAllProjectsQuery({ userId, role }, req.organizationId!);
     if (projects && projects.length > 0) {
-      await Promise.all(
-        projects.map(async (project) => {
-          const { totalAssessments, answeredAssessments } = await countAnswersByProjectId(
-            project.id!,
-            req.organizationId!,
-          );
-          totalNumberOfQuestions += parseInt(totalAssessments, 10);
-          totalNumberOfAnsweredQuestions += parseInt(answeredAssessments, 10);
-        }),
+      // one batched count instead of one query per project
+      const progressByProject = await countAnswersByProjectIdsQuery(
+        projects.map((project) => project.id!).filter((id): id is number => typeof id === "number"),
+        req.organizationId!,
       );
+      for (const count of progressByProject.values()) {
+        totalNumberOfQuestions += count.totalAssessments;
+        totalNumberOfAnsweredQuestions += count.answeredAssessments;
+      }
 
       await logSuccess({
         eventType: "Read",
