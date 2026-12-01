@@ -117,6 +117,28 @@ export const getSubTopicByTopicIdQuery = async (
   return result;
 };
 
+/**
+ * Batched variant of getSubTopicByTopicIdQuery: one query for many topics
+ * instead of one per topic (avoids N+1 in getAnswers). Rows arrive in the
+ * same `created_at DESC, id ASC` order the per-topic query produced, so
+ * grouping them by topic_id preserves each topic's subtopic order.
+ */
+export const getSubTopicsByTopicIdsQuery = async (
+  topicIds: number[],
+  organizationId: number,
+): Promise<ISubtopic[]> => {
+  if (topicIds.length === 0) return [];
+  const result = await sequelize.query(
+    `SELECT * FROM subtopics WHERE organization_id = :organizationId AND topic_id IN (:topicIds) ORDER BY created_at DESC, id ASC`,
+    {
+      replacements: { organizationId, topicIds },
+      mapToModel: true,
+      model: SubtopicModel,
+    },
+  );
+  return result;
+};
+
 export const createNewSubTopicsQuery = async (
   topicId: number,
   subTopics: {
