@@ -17,17 +17,38 @@ import {
   ConflictException,
 } from "../domain.layer/exceptions/custom.exception";
 import { UserModel } from "../domain.layer/models/user/user.model";
+import { UserPreferencesModel } from "../domain.layer/models/userPreferences/userPreferences.model";
 import { numberValidation } from "../domain.layer/validations/number.valid";
 import { SlackNotificationRoutingType } from "../domain.layer/enums/slack.enum";
+import { UserDateFormat } from "../domain.layer/enums/user-preferences.enum";
+import { IUserPreferences, UserLanguage } from "../domain.layer/interfaces/i.userPreferences";
 import {
+  checkUserExistsQuery,
   createNewUserQuery,
+  deleteUserProfilePhotoQuery,
+  getAssessmentsForProject,
+  getControlCategoriesForProject,
+  getControlForControlCategory,
+  getQuestionsForSubTopic,
+  getSubControlForControl,
+  getSubTopicsForTopic,
+  getTopicsForAssessment,
   getUserByEmailQuery,
   getUserByIdQuery,
+  getUserProfilePhotoQuery,
   getUserProjects,
   isLastAdminQuery,
   removeUserFromOrganizationQuery,
   updateUserByIdQuery,
+  uploadUserProfilePhotoQuery,
 } from "../utils/user.utils";
+import {
+  createNewUserPreferencesQuery,
+  getPreferencesByUserQuery,
+  updateUserPreferencesByIdQuery,
+} from "../utils/userPreference.utils";
+import { uploadFile } from "../utils/fileUpload.utils";
+import type { UploadedFile } from "../utils/question.utils";
 import { getRoleByIdQuery } from "../utils/role.utils";
 import { CheckedInvitation, markInvitationAcceptedQuery } from "../utils/invitation.utils";
 import {
@@ -565,4 +586,359 @@ export async function removeUserFromOrganization(params: {
     await transaction.rollback();
     throw error;
   }
+}
+
+/**
+ * The org-scoping lookup rule behind getUserById: a user in another
+ * organization answers like a missing one, so the endpoint does not reveal
+ * which user ids exist. A pure SuperAdmin (no organization) can only look
+ * themselves up.
+ */
+export async function getUserByIdForRequest(params: {
+  id: number;
+  organizationId?: number;
+  requesterUserId?: number;
+}): Promise<UserModel | null> {
+  const { id, organizationId, requesterUserId } = params;
+  return organizationId !== undefined
+    ? await getUserByIdQuery(id, null, organizationId)
+    : id === requesterUserId
+      ? await getUserByIdQuery(id)
+      : null;
+}
+
+/** Whether any user exists at all (first-run check). */
+export async function anyUserExists(): Promise<boolean> {
+  return await checkUserExistsQuery();
+}
+
+export type GetUserPreferencesResult =
+  | { status: "not_found" }
+  | { status: "found"; preferences: IUserPreferences }
+  | {
+      status: "defaults";
+      preferences: {
+        date_format: UserDateFormat;
+        language: string;
+        theme: string;
+        parallel_agents: boolean;
+      };
+    };
+
+/**
+ * The current user's preferences: the persisted row when one exists, safe
+ * defaults otherwise, so the client can hydrate without an error.
+ */
+export async function getUserPreferences(userId: number): Promise<GetUserPreferencesResult> {
+  const user = (await getUserByIdQuery(userId)) as UserModel;
+  if (!user) {
+    return { status: "not_found" };
+  }
+
+  const userPreference = await getPreferencesByUserQuery(userId);
+  if (userPreference) {
+    const preferences = userPreference.toJSON();
+    return {
+      status: "found",
+      preferences: { ...preferences, parallel_agents: preferences.parallel_agents ?? false },
+    };
+  }
+
+  return {
+    status: "defaults",
+    preferences: {
+      date_format: UserDateFormat.DD_MM_YYYY_DASH,
+      language: "en",
+      theme: "light",
+      parallel_agents: false,
+    },
+  };
+}
+
+export type PatchUserPreferencesResult =
+  | { status: "not_found" }
+  | { status: "saved"; preferences: UserPreferencesModel; created: boolean };
+
+/**
+ * Upserts the user's preferences for the given (authenticated) user id — a
+ * user_id in the request body never reaches this. Creates a row when none
+ * exists; updates the existing row otherwise. The model validates the values
+ * (ValidationException propagates to the caller after the rollback).
+ */
+export async function patchUserPreferences(params: {
+  userId: number;
+  dateFormat?: UserDateFormat;
+  language?: UserLanguage;
+  parallelAgents?: boolean;
+}): Promise<PatchUserPreferencesResult> {
+  const { userId, dateFormat, language, parallelAgents } = params;
+  const transaction = await sequelize.transaction();
+
+  try {
+    const user = (await getUserByIdQuery(userId)) as UserModel;
+    if (!user) {
+      await transaction.rollback();
+      return { status: "not_found" };
+    }
+
+    const existing = await getPreferencesByUserQuery(userId);
+    let saved: UserPreferencesModel;
+
+    if (!existing) {
+      saved = await UserPreferencesModel.createNewUserPreferences(
+        userId,
+        dateFormat ?? UserDateFormat.DD_MM_YYYY_DASH,
+        language,
+        parallelAgents,
+      );
+      await createNewUserPreferencesQuery(saved, transaction);
+    } else {
+      saved = new UserPreferencesModel(existing);
+      await saved.updateUserPreferences({
+        date_format: dateFormat,
+        language,
+        parallel_agents: parallelAgents,
+      });
+      await updateUserPreferencesByIdQuery(userId, saved, transaction);
+    }
+
+    await transaction.commit();
+    return { status: "saved", preferences: saved, created: !existing };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
+export type UploadUserProfilePhotoResult =
+  | { status: "not_found" }
+  | { status: "no_file" }
+  | { status: "file_upload_failed" }
+  | { status: "persist_failed" }
+  | {
+      status: "uploaded";
+      upload: NonNullable<Awaited<ReturnType<typeof uploadUserProfilePhotoQuery>>>;
+    };
+
+/**
+ * Stores a profile photo: the file goes into the tenant files table and the
+ * user's profile_photo_id is updated, in one transaction. A missing user and
+ * another organization's answer alike (no id oracle).
+ */
+export async function uploadUserProfilePhotoForUser(params: {
+  userId: number;
+  organizationId: number;
+  actorUserId: number;
+  attachment?: UploadedFile;
+}): Promise<UploadUserProfilePhotoResult> {
+  const { userId, organizationId, actorUserId, attachment } = params;
+  const transaction = await sequelize.transaction();
+
+  try {
+    // A missing user and another organization's answer alike (no id oracle).
+    const user = await getUserByIdQuery(userId, null, organizationId);
+    if (!user) {
+      await transaction.rollback();
+      return { status: "not_found" };
+    }
+
+    if (!attachment) {
+      await transaction.rollback();
+      return { status: "no_file" };
+    }
+
+    // Upload file to tenant-specific files table
+    const file = await uploadFile(
+      attachment,
+      actorUserId,
+      null,
+      "AI trust center group",
+      organizationId,
+      transaction,
+    );
+    const fileId = file?.id || undefined;
+
+    if (!fileId) {
+      await transaction.rollback();
+      return { status: "file_upload_failed" };
+    }
+
+    // Update user's profile_photo_id
+    const upload = await uploadUserProfilePhotoQuery(userId, fileId, organizationId, transaction);
+
+    if (upload) {
+      await transaction.commit();
+      return { status: "uploaded", upload };
+    }
+
+    await transaction.rollback();
+    return { status: "persist_failed" };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
+export type GetUserProfilePhotoResult =
+  | { status: "not_found" }
+  | { status: "no_photo" }
+  | { status: "found"; photo: NonNullable<Awaited<ReturnType<typeof getUserProfilePhotoQuery>>> };
+
+/**
+ * Reads a user's profile photo, org-scoped: a missing user and another
+ * organization's answer alike (no id oracle).
+ */
+export async function getUserProfilePhotoForUser(params: {
+  userId: number;
+  organizationId: number;
+}): Promise<GetUserProfilePhotoResult> {
+  const { userId, organizationId } = params;
+
+  // A missing user and another organization's answer alike (no id oracle).
+  const user = await getUserByIdQuery(userId, null, organizationId);
+  if (!user) {
+    return { status: "not_found" };
+  }
+
+  const photo = await getUserProfilePhotoQuery(userId, organizationId);
+  if (!photo) {
+    return { status: "no_photo" };
+  }
+
+  return { status: "found", photo };
+}
+
+export type DeleteUserProfilePhotoResult =
+  { status: "not_found" } | { status: "deleted" } | { status: "delete_failed" };
+
+/**
+ * Deletes a user's profile photo in one transaction, org-scoped: a missing
+ * user and another organization's answer alike (no id oracle).
+ */
+export async function deleteUserProfilePhotoForUser(params: {
+  userId: number;
+  organizationId: number;
+}): Promise<DeleteUserProfilePhotoResult> {
+  const { userId, organizationId } = params;
+  const transaction = await sequelize.transaction();
+
+  try {
+    // A missing user and another organization's answer alike (no id oracle).
+    const user = await getUserByIdQuery(userId, null, organizationId);
+    if (!user) {
+      await transaction.rollback();
+      return { status: "not_found" };
+    }
+
+    const isDeleted = await deleteUserProfilePhotoQuery(userId, organizationId, transaction);
+
+    if (isDeleted) {
+      await transaction.commit();
+      return { status: "deleted" };
+    }
+
+    await transaction.rollback();
+    return { status: "delete_failed" };
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+
+export interface UserProgress {
+  assessmentsMetadata: Array<{
+    projectId: number | undefined;
+    totalAssessments: number;
+    doneAssessments: number;
+  }>;
+  controlsMetadata: Array<{
+    projectId: number | undefined;
+    totalSubControls: number;
+    doneSubControls: number;
+  }>;
+  allTotalAssessments: number;
+  allDoneAssessments: number;
+  allTotalSubControls: number;
+  allDoneSubControls: number;
+}
+
+/**
+ * Progress analytics for a user's projects: walks each project through its
+ * control categories → controls → subcontrols (done when the subcontrol's
+ * status is "Done") and its assessments → topics → subtopics → questions
+ * (done when the question has an answer), per project and in total.
+ */
+export async function calculateUserProgress(
+  userId: number,
+  organizationId: number,
+): Promise<UserProgress> {
+  const userProjects = await getUserProjects(userId, organizationId);
+
+  let assessmentsMetadata: UserProgress["assessmentsMetadata"] = [];
+  let allTotalAssessments = 0;
+  let allDoneAssessments = 0;
+
+  let controlsMetadata: UserProgress["controlsMetadata"] = [];
+  let allTotalSubControls = 0;
+  let allDoneSubControls = 0;
+
+  for (const userProject of userProjects) {
+    let totalSubControls = 0;
+    let doneSubControls = 0;
+    const controlcategories = await getControlCategoriesForProject(userProject.id!);
+    for (const controlcategory of controlcategories) {
+      const controls = await getControlForControlCategory(controlcategory.id!);
+      for (const control of controls) {
+        const subControls = await getSubControlForControl(control.id!);
+        for (const subControl of subControls) {
+          totalSubControls++;
+          if (subControl.status === "Done") {
+            doneSubControls++;
+          }
+        }
+      }
+    }
+    allTotalSubControls += totalSubControls;
+    allDoneSubControls += doneSubControls;
+    controlsMetadata.push({
+      projectId: userProject.id,
+      totalSubControls,
+      doneSubControls,
+    });
+
+    let totalAssessments = 0;
+    let doneAssessments = 0;
+    const assessments = await getAssessmentsForProject(userProject.id!);
+    for (const assessment of assessments) {
+      const topics = await getTopicsForAssessment(assessment.id!);
+      for (const topic of topics) {
+        const subTopics = await getSubTopicsForTopic(topic.id!);
+        for (const subTopic of subTopics) {
+          const questions = await getQuestionsForSubTopic(subTopic.id!);
+          for (const question of questions) {
+            totalAssessments++;
+            if (question.answer) {
+              doneAssessments++;
+            }
+          }
+        }
+      }
+    }
+    allTotalAssessments += totalAssessments;
+    allDoneAssessments += doneAssessments;
+    assessmentsMetadata.push({
+      projectId: userProject.id,
+      totalAssessments,
+      doneAssessments,
+    });
+  }
+
+  return {
+    assessmentsMetadata,
+    controlsMetadata,
+    allTotalAssessments,
+    allDoneAssessments,
+    allTotalSubControls,
+    allDoneSubControls,
+  };
 }

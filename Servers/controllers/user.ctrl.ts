@@ -25,27 +25,10 @@
  */
 
 import { Request, Response } from "express";
-import {
-  checkUserExistsQuery,
-  deleteUserProfilePhotoQuery,
-  getAllUsersQuery,
-  getAssessmentsForProject,
-  getControlCategoriesForProject,
-  getControlForControlCategory,
-  getQuestionsForSubTopic,
-  getSubControlForControl,
-  getSubTopicsForTopic,
-  getTopicsForAssessment,
-  getUserByEmailQuery,
-  getUserByIdQuery,
-  getUserProfilePhotoQuery,
-  getUserProjects,
-  uploadUserProfilePhotoQuery,
-} from "../utils/user.utils";
+import { getAllUsersQuery, getUserByEmailQuery } from "../utils/user.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { generateOrganizationSelectionToken } from "../utils/jwt.utils";
 import { UserModel } from "../domain.layer/models/user/user.model";
-import { sequelize } from "../database/db";
 import {
   ValidationException,
   BusinessLogicException,
@@ -56,27 +39,28 @@ import logger, { logStructured } from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
 import { generateUserTokens } from "../utils/auth.utils";
 import { CSRF_COOKIE_NAME } from "../middleware/csrf.middleware";
-import { uploadFile } from "../utils/fileUpload.utils";
 import { isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
 import { translateError } from "../utils/i18n.utils";
-import {
-  createNewUserPreferencesQuery,
-  getPreferencesByUserQuery,
-  updateUserPreferencesByIdQuery,
-} from "../utils/userPreference.utils";
 import { UserOrganization } from "../utils/organizationMember.utils";
 import { UserDateFormat } from "../domain.layer/enums/user-preferences.enum";
-import { UserPreferencesModel } from "../domain.layer/models/userPreferences/userPreferences.model";
 import { UserLanguage } from "../domain.layer/interfaces/i.userPreferences";
 import {
   acceptInvitationAsExistingUserService,
+  anyUserExists,
+  calculateUserProgress,
+  deleteUserProfilePhotoForUser,
+  getUserByIdForRequest,
+  getUserPreferences,
+  getUserProfilePhotoForUser,
   notifyEditorToAdminRoleChange,
+  patchUserPreferences,
   provisionNewUser,
   registerUserFromInvitation,
   removeUserFromOrganization,
   updateMemberRole,
   updateUserProfile,
+  uploadUserProfilePhotoForUser,
 } from "../services/user.service";
 import {
   changePasswordForUser,
@@ -135,26 +119,20 @@ async function getPreferencesForCurrentUser(req: Request, res: Response): Promis
   );
 
   try {
-    const user = (await getUserByIdQuery(req.userId!)) as UserModel;
-    if (!user) {
+    const result = await getUserPreferences(req.userId!);
+
+    if (result.status === "not_found") {
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    const userPreference = await getPreferencesByUserQuery(req.userId!);
-    if (userPreference) {
+    if (result.status === "found") {
       logStructured(
         "successful",
         `Preferences found for user ${req.userId}`,
         "getPreferencesForCurrentUser",
         "user.ctrl.ts",
       );
-      const preferences = userPreference.toJSON();
-      return res.status(200).json(
-        STATUS_CODE[200]({
-          ...preferences,
-          parallel_agents: preferences.parallel_agents ?? false,
-        }),
-      );
+      return res.status(200).json(STATUS_CODE[200](result.preferences));
     }
 
     logStructured(
@@ -163,14 +141,7 @@ async function getPreferencesForCurrentUser(req: Request, res: Response): Promis
       "getPreferencesForCurrentUser",
       "user.ctrl.ts",
     );
-    return res.status(200).json(
-      STATUS_CODE[200]({
-        date_format: UserDateFormat.DD_MM_YYYY_DASH,
-        language: "en",
-        theme: "light",
-        parallel_agents: false,
-      }),
-    );
+    return res.status(200).json(STATUS_CODE[200](result.preferences));
   } catch (error) {
     logStructured(
       "error",
@@ -228,49 +199,30 @@ async function patchPreferencesForCurrentUser(req: Request, res: Response): Prom
       );
   }
 
-  const transaction = await sequelize.transaction();
-
   try {
-    const user = (await getUserByIdQuery(req.userId!)) as UserModel;
-    if (!user) {
-      await transaction.rollback();
+    const result = await patchUserPreferences({
+      userId: req.userId!,
+      dateFormat,
+      language,
+      parallelAgents,
+    });
+
+    if (result.status === "not_found") {
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    const userId = req.userId!;
-    const existing = await getPreferencesByUserQuery(userId);
-    let saved: UserPreferencesModel;
-
-    if (!existing) {
-      saved = await UserPreferencesModel.createNewUserPreferences(
-        userId,
-        dateFormat ?? UserDateFormat.DD_MM_YYYY_DASH,
-        language,
-        parallelAgents,
-      );
-      await createNewUserPreferencesQuery(saved, transaction);
-    } else {
-      saved = new UserPreferencesModel(existing);
-      await saved.updateUserPreferences({
-        date_format: dateFormat,
-        language,
-        parallel_agents: parallelAgents,
-      });
-      await updateUserPreferencesByIdQuery(userId, saved, transaction);
-    }
-
-    await transaction.commit();
+    const saved = result.preferences;
 
     logStructured(
       "successful",
-      `Preferences upserted for user ${userId}`,
+      `Preferences upserted for user ${req.userId}`,
       functionName,
       "user.ctrl.ts",
     );
     await logEvent(
-      existing ? "Update" : "Create",
-      `User preferences ${existing ? "updated" : "created"} for user ${userId}`,
-      userId,
+      result.created ? "Create" : "Update",
+      `User preferences ${result.created ? "created" : "updated"} for user ${req.userId}`,
+      req.userId!,
       req.organizationId!,
     );
 
@@ -283,8 +235,6 @@ async function patchPreferencesForCurrentUser(req: Request, res: Response): Prom
       }),
     );
   } catch (error) {
-    await transaction.rollback();
-
     if (error instanceof ValidationException) {
       logStructured("error", `validation failed: ${error.message}`, functionName, "user.ctrl.ts");
       return res.status(400).json(STATUS_CODE[400](translateError(req, error)));
@@ -352,15 +302,11 @@ async function getUserById(req: Request, res: Response) {
   logger.debug(`🔍 Looking up user with ID: ${id}`);
 
   try {
-    // A user in another organization answers like a missing one, so the
-    // endpoint does not reveal which user ids exist. A pure SuperAdmin (no
-    // organization) can only look themselves up.
-    const user =
-      req.organizationId !== undefined
-        ? await getUserByIdQuery(id, null, req.organizationId)
-        : id === req.userId
-          ? await getUserByIdQuery(id)
-          : null;
+    const user = await getUserByIdForRequest({
+      id,
+      organizationId: req.organizationId,
+      requesterUserId: req.userId,
+    });
     if (!user) {
       logStructured("successful", `no user found: ID ${id}`, "getUserById", "user.ctrl.ts");
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
@@ -1404,7 +1350,7 @@ async function checkUserExists(req: Request, res: Response): Promise<Response> {
   logger.debug("🔍 Checking for existing users");
 
   try {
-    const userExists = await checkUserExistsQuery();
+    const userExists = await anyUserExists();
 
     logStructured(
       "successful",
@@ -1432,66 +1378,7 @@ async function calculateProgress(req: Request, res: Response): Promise<Response>
   logger.debug(`📊 Starting progress calculation for user ID ${id}`);
 
   try {
-    const userProjects = await getUserProjects(id, req.organizationId!);
-
-    let assessmentsMetadata = [];
-    let allTotalAssessments = 0;
-    let allDoneAssessments = 0;
-
-    let controlsMetadata = [];
-    let allTotalSubControls = 0;
-    let allDoneSubControls = 0;
-
-    for (const userProject of userProjects) {
-      let totalSubControls = 0;
-      let doneSubControls = 0;
-      const controlcategories = await getControlCategoriesForProject(userProject.id!);
-      for (const controlcategory of controlcategories) {
-        const controls = await getControlForControlCategory(controlcategory.id!);
-        for (const control of controls) {
-          const subControls = await getSubControlForControl(control.id!);
-          for (const subControl of subControls) {
-            totalSubControls++;
-            if (subControl.status === "Done") {
-              doneSubControls++;
-            }
-          }
-        }
-      }
-      allTotalSubControls += totalSubControls;
-      allDoneSubControls += doneSubControls;
-      controlsMetadata.push({
-        projectId: userProject.id,
-        totalSubControls,
-        doneSubControls,
-      });
-
-      let totalAssessments = 0;
-      let doneAssessments = 0;
-      const assessments = await getAssessmentsForProject(userProject.id!);
-      for (const assessment of assessments) {
-        const topics = await getTopicsForAssessment(assessment.id!);
-        for (const topic of topics) {
-          const subTopics = await getSubTopicsForTopic(topic.id!);
-          for (const subTopic of subTopics) {
-            const questions = await getQuestionsForSubTopic(subTopic.id!);
-            for (const question of questions) {
-              totalAssessments++;
-              if (question.answer) {
-                doneAssessments++;
-              }
-            }
-          }
-        }
-      }
-      allTotalAssessments += totalAssessments;
-      allDoneAssessments += doneAssessments;
-      assessmentsMetadata.push({
-        projectId: userProject.id,
-        totalAssessments,
-        doneAssessments,
-      });
-    }
+    const progress = await calculateUserProgress(id, req.organizationId!);
 
     logStructured(
       "successful",
@@ -1501,12 +1388,12 @@ async function calculateProgress(req: Request, res: Response): Promise<Response>
     );
 
     return res.status(200).json({
-      assessmentsMetadata,
-      controlsMetadata,
-      allTotalAssessments,
-      allDoneAssessments,
-      allTotalSubControls,
-      allDoneSubControls,
+      assessmentsMetadata: progress.assessmentsMetadata,
+      controlsMetadata: progress.controlsMetadata,
+      allTotalAssessments: progress.allTotalAssessments,
+      allDoneAssessments: progress.allDoneAssessments,
+      allTotalSubControls: progress.allTotalSubControls,
+      allDoneSubControls: progress.allDoneSubControls,
     });
   } catch (error) {
     logStructured(
@@ -1730,7 +1617,6 @@ async function updateUserRole(req: Request, res: Response) {
 }
 
 async function uploadUserProfilePhoto(req: any, res: Response) {
-  const transaction = await sequelize.transaction();
   const userId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
   const attachment = req.file;
 
@@ -1743,21 +1629,24 @@ async function uploadUserProfilePhoto(req: any, res: Response) {
   logger.debug(`📸 Uploading profile photo for user ID ${userId}`);
 
   try {
-    // A missing user and another organization's answer alike (no id oracle).
-    const user = await getUserByIdQuery(userId, null, req.organizationId);
-    if (!user) {
+    const result = await uploadUserProfilePhotoForUser({
+      userId,
+      organizationId: req.organizationId!,
+      actorUserId: req.userId!,
+      attachment,
+    });
+
+    if (result.status === "not_found") {
       logStructured(
         "error",
         `access denied to user ID ${userId}`,
         "uploadUserProfilePhoto",
         "user.ctrl.ts",
       );
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    if (!attachment) {
-      await transaction.rollback();
+    if (result.status === "no_file") {
       logStructured(
         "error",
         `no file provided for user ID ${userId}`,
@@ -1771,19 +1660,7 @@ async function uploadUserProfilePhoto(req: any, res: Response) {
       );
     }
 
-    // Upload file to tenant-specific files table
-    const file = await uploadFile(
-      attachment,
-      req.userId!,
-      null,
-      "AI trust center group",
-      req.organizationId!,
-      transaction,
-    );
-    const fileId = file?.id || undefined;
-
-    if (!fileId) {
-      await transaction.rollback();
+    if (result.status === "file_upload_failed") {
       logStructured(
         "error",
         `file upload failed for user ID ${userId}`,
@@ -1797,36 +1674,7 @@ async function uploadUserProfilePhoto(req: any, res: Response) {
       );
     }
 
-    // Update user's profile_photo_id
-    const upload = await uploadUserProfilePhotoQuery(
-      userId,
-      fileId,
-      req.organizationId!,
-      transaction,
-    );
-
-    if (upload) {
-      await transaction.commit();
-      logStructured(
-        "successful",
-        `Profile photo uploaded for user ID ${userId}`,
-        "uploadUserProfilePhoto",
-        "user.ctrl.ts",
-      );
-      await logEvent(
-        "Create",
-        `Profile photo uploaded for user ID ${userId}`,
-        req.userId!,
-        req.organizationId!,
-      );
-      return res.status(200).json(
-        STATUS_CODE[200]({
-          message: req.t!("Profile photo uploaded successfully"),
-          ...upload,
-        }),
-      );
-    } else {
-      await transaction.rollback();
+    if (result.status === "persist_failed") {
       logStructured(
         "error",
         `failed to upload profile photo for user ID ${userId}`,
@@ -1845,8 +1693,26 @@ async function uploadUserProfilePhoto(req: any, res: Response) {
         }),
       );
     }
+
+    logStructured(
+      "successful",
+      `Profile photo uploaded for user ID ${userId}`,
+      "uploadUserProfilePhoto",
+      "user.ctrl.ts",
+    );
+    await logEvent(
+      "Create",
+      `Profile photo uploaded for user ID ${userId}`,
+      req.userId!,
+      req.organizationId!,
+    );
+    return res.status(200).json(
+      STATUS_CODE[200]({
+        message: req.t!("Profile photo uploaded successfully"),
+        ...result.upload,
+      }),
+    );
   } catch (error) {
-    await transaction.rollback();
     logStructured(
       "error",
       `unexpected error uploading profile photo for user ID ${userId}`,
@@ -1875,9 +1741,12 @@ async function getUserProfilePhoto(req: Request, res: Response) {
   logger.debug(`📸 Fetching profile photo for user ID ${userId}`);
 
   try {
-    // A missing user and another organization's answer alike (no id oracle).
-    const user = await getUserByIdQuery(userId, null, req.organizationId);
-    if (!user) {
+    const result = await getUserProfilePhotoForUser({
+      userId,
+      organizationId: req.organizationId!,
+    });
+
+    if (result.status === "not_found") {
       logStructured(
         "error",
         `access denied to user ID ${userId}`,
@@ -1887,9 +1756,7 @@ async function getUserProfilePhoto(req: Request, res: Response) {
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    const photo = await getUserProfilePhotoQuery(userId, req.organizationId!);
-
-    if (!photo) {
+    if (result.status === "no_photo") {
       logStructured(
         "successful",
         `no profile photo for user ID ${userId}`,
@@ -1913,7 +1780,7 @@ async function getUserProfilePhoto(req: Request, res: Response) {
     return res.status(200).json(
       STATUS_CODE[200]({
         message: req.t!("Profile photo retrieved successfully"),
-        photo,
+        photo: result.photo,
       }),
     );
   } catch (error) {
@@ -1929,7 +1796,6 @@ async function getUserProfilePhoto(req: Request, res: Response) {
 }
 
 async function deleteUserProfilePhoto(req: Request, res: Response) {
-  const transaction = await sequelize.transaction();
   const userId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
 
   logStructured(
@@ -1941,23 +1807,22 @@ async function deleteUserProfilePhoto(req: Request, res: Response) {
   logger.debug(`🗑️ Deleting profile photo for user ID ${userId}`);
 
   try {
-    // A missing user and another organization's answer alike (no id oracle).
-    const user = await getUserByIdQuery(userId, null, req.organizationId);
-    if (!user) {
+    const result = await deleteUserProfilePhotoForUser({
+      userId,
+      organizationId: req.organizationId!,
+    });
+
+    if (result.status === "not_found") {
       logStructured(
         "error",
         `access denied to user ID ${userId}`,
         "deleteUserProfilePhoto",
         "user.ctrl.ts",
       );
-      await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
 
-    const isDeleted = await deleteUserProfilePhotoQuery(userId, req.organizationId!, transaction);
-
-    if (isDeleted) {
-      await transaction.commit();
+    if (result.status === "deleted") {
       logStructured(
         "successful",
         `profile photo deleted for user ID ${userId}`,
@@ -1975,28 +1840,26 @@ async function deleteUserProfilePhoto(req: Request, res: Response) {
           message: req.t!("Profile photo deleted successfully"),
         }),
       );
-    } else {
-      await transaction.rollback();
-      logStructured(
-        "error",
-        `failed to delete profile photo for user ID ${userId}`,
-        "deleteUserProfilePhoto",
-        "user.ctrl.ts",
-      );
-      await logEvent(
-        "Error",
-        `Failed to delete profile photo for user ID ${userId}`,
-        req.userId!,
-        req.organizationId!,
-      );
-      return res.status(500).json(
-        STATUS_CODE[500]({
-          message: req.t!("Failed to delete profile photo"),
-        }),
-      );
     }
+
+    logStructured(
+      "error",
+      `failed to delete profile photo for user ID ${userId}`,
+      "deleteUserProfilePhoto",
+      "user.ctrl.ts",
+    );
+    await logEvent(
+      "Error",
+      `Failed to delete profile photo for user ID ${userId}`,
+      req.userId!,
+      req.organizationId!,
+    );
+    return res.status(500).json(
+      STATUS_CODE[500]({
+        message: req.t!("Failed to delete profile photo"),
+      }),
+    );
   } catch (error) {
-    await transaction.rollback();
     logStructured(
       "error",
       `unexpected error deleting profile photo for user ID ${userId}`,
