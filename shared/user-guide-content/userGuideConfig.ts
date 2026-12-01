@@ -1003,45 +1003,58 @@ export interface SearchResult {
   matchType: 'title' | 'description' | 'keyword';
 }
 
+/**
+ * Word-based search: every word in the query must appear somewhere in the
+ * article's title, description or keywords, in any order. So "risk model"
+ * finds "Model risk management".
+ *
+ * Ranking: articles whose title holds every word first, then title +
+ * description, then the rest. Within a tier, the exact phrase in the title
+ * wins, then more words in the title.
+ */
 export const searchArticles = (query: string): SearchResult[] => {
-  if (!query || query.trim().length < 2) return [];
+  const normalizedQuery = (query ?? '').toLowerCase().trim().replace(/\s+/g, ' ');
+  if (normalizedQuery.length < 2) return [];
 
-  const normalizedQuery = query.toLowerCase().trim();
-  const results: SearchResult[] = [];
+  const words = Array.from(new Set(normalizedQuery.split(' ')));
+  const priority = { title: 0, description: 1, keyword: 2 } as const;
+  const scored: { result: SearchResult; score: number }[] = [];
 
   for (const collection of collections) {
     for (const article of collection.articles) {
-      let matchType: 'title' | 'description' | 'keyword' | null = null;
+      const title = article.title.toLowerCase();
+      const description = article.description.toLowerCase();
+      const keywords = article.keywords.join(' ').toLowerCase();
 
-      // Check title match (highest priority)
-      if (article.title.toLowerCase().includes(normalizedQuery)) {
-        matchType = 'title';
-      }
-      // Check description match
-      else if (article.description.toLowerCase().includes(normalizedQuery)) {
-        matchType = 'description';
-      }
-      // Check keywords match
-      else if (article.keywords.some(kw => kw.toLowerCase().includes(normalizedQuery))) {
-        matchType = 'keyword';
-      }
+      const inTitle = words.filter((w) => title.includes(w)).length;
+      const inTitleOrDesc = words.filter((w) => title.includes(w) || description.includes(w)).length;
+      const inAny = words.filter(
+        (w) => title.includes(w) || description.includes(w) || keywords.includes(w),
+      ).length;
 
-      if (matchType) {
-        results.push({
+      if (inAny < words.length) continue;
+
+      const matchType: SearchResult['matchType'] =
+        inTitle === words.length ? 'title' : inTitleOrDesc === words.length ? 'description' : 'keyword';
+
+      scored.push({
+        result: {
           collectionId: collection.id,
           collectionTitle: collection.title,
           articleId: article.id,
           articleTitle: article.title,
           articleDescription: article.description,
           matchType,
-        });
-      }
+        },
+        score: (title.includes(normalizedQuery) ? 100 : 0) + inTitle * 10,
+      });
     }
   }
 
-  // Sort by match type priority: title > description > keyword
-  return results.sort((a, b) => {
-    const priority = { title: 0, description: 1, keyword: 2 };
-    return priority[a.matchType] - priority[b.matchType];
-  });
+  return scored
+    .sort(
+      (a, b) =>
+        priority[a.result.matchType] - priority[b.result.matchType] || b.score - a.score,
+    )
+    .map((s) => s.result);
 };
