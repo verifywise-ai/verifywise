@@ -1,4 +1,4 @@
-import type { ArticleContent } from '@user-guide-content/contentTypes';
+import type { ArticleContent } from '../../contentTypes';
 
 export const useCasesContent: ArticleContent = {
   blocks: [

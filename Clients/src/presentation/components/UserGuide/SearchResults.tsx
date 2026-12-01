@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { FileText, ArrowRight } from "lucide-react";
 import { searchArticles, type SearchResult } from "@user-guide-content/userGuideConfig";
 import { colors, typography, spacing, border } from "./styles/theme";
@@ -11,7 +11,7 @@ interface SearchResultsProps {
 }
 
 const SearchResults: React.FC<SearchResultsProps> = ({ query, onNavigate, onClearSearch }) => {
-  const results = searchArticles(query);
+  const results = useMemo(() => searchArticles(query), [query]);
 
   const handleResultClick = (result: SearchResult) => {
     onNavigate(result.collectionId, result.articleId);
