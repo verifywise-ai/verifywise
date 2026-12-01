@@ -203,6 +203,24 @@ function extractStrings(content) {
     }
   }
 
+  // 3. Explicit lookups: t("...") and the English templates handed to
+  //    pluralKey(lang, n, "one", "other"). Sentences built from values go
+  //    through t() + fill(), so the regexes above never see them whole.
+  const literal = `"((?:[^"\\\\\\n]|\\\\.)+)"`;
+  const unescape = (s) => s.replace(/\\(["\\])/g, "$1").trim();
+  const tRe = new RegExp(`(?<![\\w.$])t\\(\\s*${literal}\\s*[,)]`, "g");
+  for (const m of content.matchAll(tRe)) {
+    found.add(unescape(m[1]));
+  }
+  const pluralRe = new RegExp(
+    `\\bpluralKey\\([^"]*?,\\s*${literal}\\s*,\\s*${literal}\\s*,?\\s*\\)`,
+    "g",
+  );
+  for (const m of content.matchAll(pluralRe)) {
+    found.add(unescape(m[1]));
+    found.add(unescape(m[2]));
+  }
+
   return found;
 }
 

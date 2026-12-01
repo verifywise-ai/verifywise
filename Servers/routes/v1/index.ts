@@ -55,6 +55,7 @@ import readinessRoutes from "./readiness.route";
 import llmKeysRoutes from "./llmKeys.route";
 import tasksRoutes from "./tasks.route";
 import superAdminRoutes from "./super-admin.route";
+import mcpOAuthRoutes from "./mcpOAuth.route";
 
 const router = express.Router();
 
@@ -162,5 +163,8 @@ router.use("/tasks", tasksRoutes);
 // Deployment-wide super admin endpoints (invitations, reset links, activity
 // log); super admins only. The legacy /api/super-admin router is frozen.
 router.use("/super-admin", superAdminRoutes);
+// Sign-in for MCP clients (the issuer of mcp/oauth.ts): OAuth endpoints, the
+// consent page's request and decision, and the user's connections.
+router.use("/oauth", mcpOAuthRoutes);
 
 export default router;

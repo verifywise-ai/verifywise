@@ -1729,5 +1729,8 @@
   "The Microsoft sign-in response does not match this sign-in attempt": "The Microsoft sign-in response does not match this sign-in attempt",
   "Invalid page": "Invalid page",
   "Page size must be between 1 and {max}": "Page size must be between 1 and {max}",
-  "Invalid action": "Invalid action"
+  "Invalid action": "Invalid action",
+  "This sign-in request is invalid or has expired. Start again from your MCP client.": "This sign-in request is invalid or has expired. Start again from your MCP client.",
+  "Invalid connection id": "Invalid connection id",
+  "Connection not found": "Connection not found"
 }

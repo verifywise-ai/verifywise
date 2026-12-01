@@ -1736,5 +1736,8 @@
   "The Microsoft sign-in response does not match this sign-in attempt": "Die Microsoft-Anmeldeantwort passt nicht zu diesem Anmeldeversuch",
   "Invalid page": "Ungültige Seite",
   "Page size must be between 1 and {max}": "Die Seitengröße muss zwischen 1 und {max} liegen",
-  "Invalid action": "Ungültige Aktion"
+  "Invalid action": "Ungültige Aktion",
+  "This sign-in request is invalid or has expired. Start again from your MCP client.": "Diese Anmeldeanfrage ist ungültig oder abgelaufen. Beginnen Sie erneut in Ihrem MCP-Client.",
+  "Invalid connection id": "Ungültige Verbindungs-ID",
+  "Connection not found": "Verbindung nicht gefunden"
 }
