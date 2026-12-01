@@ -285,6 +285,11 @@ const RESOURCES = [
 
 const WHATS_NEW = [
   {
+    label: "VerifyWise November 2026: vendor research and approvals",
+    sub: "November 25, 2026",
+    url: "https://verifywise.ai/blog/verifywise-november-2026-updates",
+  },
+  {
     label: "AI contracts: what companies lose in the fine print",
     sub: "November 14, 2026",
     url: "https://verifywise.ai/blog/ai-contracts-what-companies-risk-losing",
@@ -298,11 +303,6 @@ const WHATS_NEW = [
     label: "A lifecycle for every AI system you run",
     sub: "October 31, 2026",
     url: "https://verifywise.ai/blog/ai-inventory-lifecycle-and-intake",
-  },
-  {
-    label: "New Jersey tenant screening AI: the rules already in force",
-    sub: "October 17, 2026",
-    url: "https://verifywise.ai/blog/ai-tenant-screening-new-jersey-a5495",
   },
 ] as const;
 
