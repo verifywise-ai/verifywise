@@ -2,7 +2,7 @@
 
 - Branch: `fix/runtime-console-logger` (off `develop`)
 - Size: Small
-- Status: in progress — T1 and T2 committed; later tasks not started
+- Status: in progress — T1–T3 committed; later tasks not started
 - Gate mode: Interactive (default). Auto-advance only if the developer records a standing order here before implementation starts.
 - Issue: https://github.com/verifywise-ai/verifywise/issues/4619 (item 3 only)
 
@@ -66,7 +66,7 @@ No unit test spies on `console` for these nine files. `accessControl.middleware.
 | ID | Task | Files | Verification |
 |----|------|-------|--------------|
 | T2 ☒ | Replace the three executable `console.error` calls with `logStructuredError`, then rethrow as today. Functions: `getUserByEmailQuery` (106), `createNewUserQuery` (341), `checkUserExistsQuery` (692). Descriptions stay "Error getting user by email", "Error creating new user", "Error checking user existence". File name string `user.utils.ts`. Do not log the email or the password hash. In `signTokenUntil` (jwt.utils.ts:145), `logStructuredError("Failed to sign token", error, "signTokenUntil", "jwt.utils.ts")` and still `return undefined`. | `Servers/utils/user.utils.ts`, `Servers/utils/jwt.utils.ts` | `rg -n "^[^\\*]*console\\." Servers/utils/user.utils.ts Servers/utils/jwt.utils.ts` prints nothing (JSDoc hits may remain) |
-| T3 | Delete the trace logs listed under Decisions. On the five catch blocks, `logStructuredError` then rethrow: `sendNotification` (101), `sendNotificationWithContext` (155), `notifyStepApprovers` (283), `notifyRequesterRejected` (336), `notifyRequesterStepCompleted` (406). Drop the emoji from the description. File name string `notification.service.ts`. | `Servers/services/notification.service.ts` | `rg -n "console\\." Servers/services/notification.service.ts` prints nothing |
+| T3 ☒ | Delete the trace logs listed under Decisions. On the five catch blocks, `logStructuredError` then rethrow: `sendNotification` (101), `sendNotificationWithContext` (155), `notifyStepApprovers` (283), `notifyRequesterRejected` (336), `notifyRequesterStepCompleted` (406). Drop the emoji from the description. File name string `notification.service.ts`. | `Servers/services/notification.service.ts` | `rg -n "console\\." Servers/services/notification.service.ts` prints nothing |
 | T4 | Info and warn via `getTenantAwareLogger()`, no secrets and no credential values. `initializeEmailProvider`: info `Email service initialized with <name> provider`. `refreshCredentialsIfNeeded`: info `Refreshing credentials for provider: <name>`. `refreshEmailProviderCredentials`: info on success, warn when the provider has no rotation, and `logStructuredError("Failed to refresh email provider credentials", error, "refreshEmailProviderCredentials", "emailService.ts")` before the existing rethrow. | `Servers/services/emailService.ts` | `rg -n "console\\." Servers/services/emailService.ts` prints nothing |
 | T5 | Inside `executeScan`, delete the four `[LICENSE]` progress logs. In the lookup `catch`, call `logStructuredError` with the finding name only (no license payload), function name `executeScan`, file `aiDetection.service.ts`, and do not rethrow. | `Servers/services/aiDetection.service.ts` | `rg -n "console\\." Servers/services/aiDetection.service.ts` prints nothing |
 
@@ -108,7 +108,7 @@ Job `coverage` runs `npm run test:coverage`, which is the unit suite with covera
 |------|--------|--------|-------|
 | T1 | pass — `console.` not found in either file | this commit | Deleted four debug prints. No logger import. Control flow unchanged. |
 | T2 | pass — no executable `console.` in either file; JSDoc examples left in place. Prettier clean. ESLint warnings are pre-existing. | this commit | `logStructuredError` then rethrow, or `return undefined` in `signTokenUntil`. |
-| T3 | | | |
+| T3 | pass — `console.` not found. Prettier and ESLint clean. | this commit | Deleted send, stored, and approver traces. Five catches log then rethrow. |
 | T4 | | | |
 | T5 | | | |
 | T6 | | | |
