@@ -4590,6 +4590,8 @@ export const de: Record<string, string> = {
     "Ein neues Erscheinungsbild, eine Startseite, OSFI E-23, EN 18286 und Risikofreigaben",
   "Vendor research, framework requirements in reports and use case approvals":
     "Lieferantenrecherche, Framework-Anforderungen in Berichten und Freigaben für Anwendungsfälle",
+  "EU AI Act for the organization, Saudi NAII and MCP sign-in":
+    "Die EU-KI-Verordnung für die Organisation, Saudi NAII und MCP-Anmeldung",
   // Unified sidebar (phase 2)
   "Record": "Erfassen",
   "Workspace": "Arbeitsbereich",
@@ -9304,6 +9306,8 @@ export const fr: Record<string, string> = {
     "Une nouvelle apparence, une page d'accueil, OSFI E-23, EN 18286 et l'approbation des risques",
   "Vendor research, framework requirements in reports and use case approvals":
     "Recherche sur les fournisseurs, exigences des référentiels dans les rapports et approbation des cas d'usage",
+  "EU AI Act for the organization, Saudi NAII and MCP sign-in":
+    "L'AI Act de l'UE pour l'organisation, le NAII saoudien et la connexion MCP",
 
   "Request": "Requête",
   // Unified sidebar (phase 2)
@@ -14020,6 +14024,8 @@ export const es: Record<string, string> = {
     "Un nuevo aspecto, una página de inicio, OSFI E-23, EN 18286 y aprobación de riesgos",
   "Vendor research, framework requirements in reports and use case approvals":
     "Investigación de proveedores, requisitos de marcos en los informes y aprobación de casos de uso",
+  "EU AI Act for the organization, Saudi NAII and MCP sign-in":
+    "La Ley de IA de la UE para la organización, el NAII saudí y el inicio de sesión de MCP",
   // Unified sidebar (phase 2)
   "Record": "Registrar",
   "Workspace": "Espacio de trabajo",

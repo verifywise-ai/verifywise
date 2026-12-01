@@ -7,6 +7,8 @@ export const de: Record<string, string> = {
   "Invite a team member": "Teammitglied einladen",
   "Set up your organization": "Organisation einrichten",
   "Complete a risk assessment": "Risikobewertung abschließen",
+  "VerifyWise November 2026: vendor research and approvals":
+    "VerifyWise November 2026: Lieferantenrecherche und Freigaben",
   "AI contracts: what companies lose in the fine print":
     "KI-Verträge: Was Unternehmen im Kleingedruckten verlieren",
   "EN 18286 explained: EU AI Act vs. ISO 42001":
@@ -68,6 +70,8 @@ export const fr: Record<string, string> = {
   "Invite a team member": "Inviter un membre",
   "Set up your organization": "Configurer votre organisation",
   "Complete a risk assessment": "Compléter une évaluation des risques",
+  "VerifyWise November 2026: vendor research and approvals":
+    "VerifyWise novembre 2026 : recherche fournisseurs et approbations",
   "AI contracts: what companies lose in the fine print":
     "Contrats d'IA : ce que les entreprises perdent dans les petites lignes",
   "EN 18286 explained: EU AI Act vs. ISO 42001":
@@ -129,6 +133,8 @@ export const es: Record<string, string> = {
   "Invite a team member": "Invitar a un miembro del equipo",
   "Set up your organization": "Configura tu organización",
   "Complete a risk assessment": "Completar una evaluación de riesgos",
+  "VerifyWise November 2026: vendor research and approvals":
+    "VerifyWise noviembre de 2026: investigación de proveedores y aprobaciones",
   "AI contracts: what companies lose in the fine print":
     "Contratos de IA: lo que las empresas pierden en la letra pequeña",
   "EN 18286 explained: EU AI Act vs. ISO 42001":
