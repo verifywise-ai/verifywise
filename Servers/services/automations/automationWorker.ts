@@ -32,6 +32,7 @@ import { syncAiTrustIndex } from "./actions/syncAiTrustIndex";
 import { runRevalidationSweepAllOrgs } from "./actions/mrmRevalidationSweep";
 import { runRetentionPruneAllOrgs } from "./actions/mrmRetentionPrune";
 import { runDataRetentionPruneAllOrgs } from "./actions/dataRetentionPrune";
+import { runMcpOAuthCleanup } from "./actions/mcpOAuthCleanup";
 import { runEvidenceFreshnessSweepAllOrgs } from "./actions/evidenceFreshnessSweep";
 import { runDeadlineEscalationSweepAllOrgs } from "./actions/deadlineEscalationSweep";
 import { runStaleInheritanceNotifySweepAllOrgs } from "./actions/staleInheritanceNotifySweep";
@@ -573,6 +574,8 @@ export const createAutomationWorker = () => {
           await runRetentionPruneAllOrgs();
         } else if (name === "data_retention_prune") {
           await runDataRetentionPruneAllOrgs();
+        } else if (name === "mcp_oauth_cleanup") {
+          await runMcpOAuthCleanup();
         } else if (name === "evidence_freshness_sweep") {
           await runEvidenceFreshnessSweepAllOrgs();
         } else if (name === "deadline_escalation_sweep") {

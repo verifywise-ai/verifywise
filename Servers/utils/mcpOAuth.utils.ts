@@ -278,3 +278,58 @@ export async function getGrantIdForRefreshTokenQuery(
   )) as [{ grant_id: number }[], unknown];
   return rows[0]?.grant_id ?? null;
 }
+
+/** Rows removed by one run of the daily MCP sign-in cleanup. */
+export interface McpOAuthCleanupCounts {
+  authorizationCodes: number;
+  refreshTokens: number;
+  grants: number;
+  clients: number;
+}
+
+async function countedDelete(sql: string): Promise<number> {
+  const [rows] = (await sequelize.query(
+    `WITH deleted AS (${sql} RETURNING 1) SELECT count(*)::int AS n FROM deleted`,
+  )) as [{ n: number }[], unknown];
+  return rows[0]?.n ?? 0;
+}
+
+/**
+ * Deletes MCP sign-in rows nothing can use any more. Order matters: expired
+ * refresh tokens go first, so a connection whose last token ran out is then
+ * seen as dead, and clients go last, once their grants and codes are gone.
+ *
+ * - Authorization codes a day past their 5-minute lifetime.
+ * - Refresh tokens past their expiry. Rotated ones are kept until then, since
+ *   presenting a rotated token is what revokes a stolen connection.
+ * - Connections revoked over 30 days ago, and connections with no live
+ *   refresh token (unused for 30 days, so they can no longer sign in). Their
+ *   remaining tokens cascade.
+ * - Clients registered over 30 days ago that no connection or code uses.
+ *   Registration is open to anyone, so these would otherwise pile up. A
+ *   client that comes back registers again.
+ */
+export async function pruneMcpOAuthDataQuery(): Promise<McpOAuthCleanupCounts> {
+  const authorizationCodes = await countedDelete(
+    `DELETE FROM oauth_authorization_codes WHERE expires_at < now() - interval '1 day'`,
+  );
+  const refreshTokens = await countedDelete(
+    `DELETE FROM oauth_refresh_tokens WHERE expires_at < now()`,
+  );
+  const grants = await countedDelete(
+    `DELETE FROM oauth_grants g
+      WHERE (g.revoked_at IS NOT NULL AND g.revoked_at < now() - interval '30 days')
+         OR (g.revoked_at IS NULL
+             AND g.created_at < now() - interval '1 day'
+             AND NOT EXISTS (
+               SELECT 1 FROM oauth_refresh_tokens t
+                WHERE t.grant_id = g.id AND t.rotated_at IS NULL AND t.expires_at > now()))`,
+  );
+  const clients = await countedDelete(
+    `DELETE FROM oauth_clients c
+      WHERE c.created_at < now() - interval '30 days'
+        AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = c.client_id)
+        AND NOT EXISTS (SELECT 1 FROM oauth_authorization_codes a WHERE a.client_id = c.client_id)`,
+  );
+  return { authorizationCodes, refreshTokens, grants, clients };
+}

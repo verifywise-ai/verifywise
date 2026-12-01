@@ -36,6 +36,7 @@ import type { Response } from "express";
 import type { OAuthServerProvider } from "@modelcontextprotocol/sdk/server/auth/provider.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import {
+  InvalidClientMetadataError,
   InvalidGrantError,
   InvalidTargetError,
   InvalidTokenError,
@@ -225,6 +226,48 @@ async function issueTokens(grant: StoredGrant, transaction: Transaction): Promis
   };
 }
 
+/**
+ * Limits on what a client may register. Registration is open to anyone (the
+ * SDK rate-limits it per IP), and the app's JSON parser accepts large bodies,
+ * so the stored metadata is capped. Real clients send a name and one or two
+ * redirect URIs, well under these.
+ */
+export const CLIENT_REGISTRATION_LIMITS = {
+  /** Size of the stored metadata, as JSON. */
+  maxMetadataBytes: 8 * 1024,
+  maxRedirectUris: 10,
+  maxClientNameLength: 200,
+} as const;
+
+function checkClientMetadata(clientInfo: Record<string, unknown>): void {
+  const redirectUris = clientInfo.redirect_uris;
+  if (
+    Array.isArray(redirectUris) &&
+    redirectUris.length > CLIENT_REGISTRATION_LIMITS.maxRedirectUris
+  ) {
+    throw new InvalidClientMetadataError(
+      `At most ${CLIENT_REGISTRATION_LIMITS.maxRedirectUris} redirect_uris are accepted`,
+    );
+  }
+  const clientName = clientInfo.client_name;
+  if (
+    typeof clientName === "string" &&
+    clientName.length > CLIENT_REGISTRATION_LIMITS.maxClientNameLength
+  ) {
+    throw new InvalidClientMetadataError(
+      `client_name may be at most ${CLIENT_REGISTRATION_LIMITS.maxClientNameLength} characters`,
+    );
+  }
+  if (
+    Buffer.byteLength(JSON.stringify(clientInfo), "utf8") >
+    CLIENT_REGISTRATION_LIMITS.maxMetadataBytes
+  ) {
+    throw new InvalidClientMetadataError(
+      `Client metadata may be at most ${CLIENT_REGISTRATION_LIMITS.maxMetadataBytes} bytes`,
+    );
+  }
+}
+
 export const mcpOAuthProvider: OAuthServerProvider = {
   clientsStore: {
     async getClient(clientId: string): Promise<OAuthClientInformationFull | undefined> {
@@ -239,9 +282,13 @@ export const mcpOAuthProvider: OAuthServerProvider = {
       };
     },
 
-    /** The SDK has generated the client id (and, for a confidential client, the secret). */
+    /**
+     * The SDK has checked the metadata's shape and generated the client id
+     * (and, for a confidential client, the secret). Sizes are checked here.
+     */
     async registerClient(client: OAuthClientInformationFull): Promise<OAuthClientInformationFull> {
       const { client_id, client_secret, ...clientInfo } = client;
+      checkClientMetadata(clientInfo);
       await createOAuthClientQuery({
         clientId: client_id,
         clientInfo,

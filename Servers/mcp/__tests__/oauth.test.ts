@@ -408,6 +408,29 @@ describe("revocation", () => {
 });
 
 describe("client registration", () => {
+  it.each([
+    [
+      "too many redirect URIs",
+      { redirect_uris: Array.from({ length: 11 }, (_, i) => `http://localhost/${i}`) },
+    ],
+    [
+      "a name that is too long",
+      { redirect_uris: ["http://localhost/cb"], client_name: "x".repeat(201) },
+    ],
+    [
+      "metadata that is too large",
+      { redirect_uris: ["http://localhost/cb"], scope: "s ".repeat(5000) },
+    ],
+  ])("refuses %s and stores nothing", async (_case, metadata) => {
+    await expect(
+      mcpOAuthProvider.clientsStore.registerClient!({
+        client_id: "client-big",
+        ...metadata,
+      } as OAuthClientInformationFull),
+    ).rejects.toMatchObject({ errorCode: "invalid_client_metadata" });
+    expect(store.createOAuthClientQuery).not.toHaveBeenCalled();
+  });
+
   it("stores a confidential client's secret encrypted and returns it decrypted", async () => {
     await mcpOAuthProvider.clientsStore.registerClient!({
       client_id: "client-3",
