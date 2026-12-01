@@ -1,6 +1,9 @@
 /**
  * User guide search: every query word must match somewhere in an article's
  * title, description or keywords, in any order, and title matches rank first.
+ *
+ * Runs against the real guide: it relies on an article titled exactly
+ * "Model risk management". Update these cases if that article is renamed.
  */
 import { describe, it, expect } from "vitest";
 import { searchArticles } from "@user-guide-content/userGuideConfig";
@@ -20,6 +23,12 @@ describe("searchArticles", () => {
     const a = searchArticles("Model   RISK");
     const b = searchArticles("model risk");
     expect(a).toEqual(b);
+  });
+
+  it("ignores punctuation and one-letter words", () => {
+    expect(searchArticles("risk, model")).toEqual(searchArticles("risk model"));
+    expect(searchArticles("a risk model")).toEqual(searchArticles("risk model"));
+    expect(searchArticles("a b")).toEqual([]);
   });
 
   it("requires every word to match", () => {

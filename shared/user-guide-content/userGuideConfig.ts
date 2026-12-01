@@ -1010,13 +1010,21 @@ export interface SearchResult {
  *
  * Ranking: articles whose title holds every word first, then title +
  * description, then the rest. Within a tier, the exact phrase in the title
- * wins, then more words in the title.
+ * wins, then more words in the title, then the exact phrase in the description.
+ *
+ * Words are split on anything that isn't a letter or digit, so punctuation in
+ * the query doesn't stop a match. One-letter words are dropped: as substrings
+ * they match nearly every article.
  */
 export const searchArticles = (query: string): SearchResult[] => {
   const normalizedQuery = (query ?? '').toLowerCase().trim().replace(/\s+/g, ' ');
   if (normalizedQuery.length < 2) return [];
 
-  const words = Array.from(new Set(normalizedQuery.split(' ')));
+  const words = Array.from(
+    new Set(normalizedQuery.split(/[^a-z0-9]+/).filter((w) => w.length > 1)),
+  );
+  if (words.length === 0) return [];
+  const phrase = words.join(' ');
   const priority = { title: 0, description: 1, keyword: 2 } as const;
   const scored: { result: SearchResult; score: number }[] = [];
 
@@ -1046,7 +1054,10 @@ export const searchArticles = (query: string): SearchResult[] => {
           articleDescription: article.description,
           matchType,
         },
-        score: (title.includes(normalizedQuery) ? 100 : 0) + inTitle * 10,
+        score:
+          (title.includes(phrase) ? 100 : 0) +
+          inTitle * 10 +
+          (description.includes(phrase) ? 5 : 0),
       });
     }
   }
