@@ -9,8 +9,8 @@ import {
   getAssessmentByProjectIdQuery,
 } from "../utils/assessment.utils";
 import { getTopicByAssessmentIdQuery } from "../utils/topic.utils";
-import { getSubTopicByTopicIdQuery } from "../utils/subtopic.utils";
-import { getQuestionBySubTopicIdQuery } from "../utils/question.utils";
+import { getSubTopicsByTopicIdsQuery } from "../utils/subtopic.utils";
+import { getQuestionsBySubTopicIdsQuery } from "../utils/question.utils";
 import { AssessmentModel } from "../domain.layer/models/assessment/assessment.model";
 import { TopicModel } from "../domain.layer/models/topic/topic.model";
 import { SubtopicModel } from "../domain.layer/models/subtopic/subtopic.model";
@@ -341,26 +341,57 @@ export async function getAnswers(req: Request, res: Response): Promise<any> {
   });
 
   try {
-    const assessment = (await getAssessmentByIdQuery(
-      assessmentId,
-      req.organizationId!,
-    )) as AssessmentModel;
+    const assessment = await getAssessmentByIdQuery(assessmentId, req.organizationId!);
+
+    if (!assessment) {
+      await logSuccess({
+        eventType: "Read",
+        description: `Assessment not found for getAnswers: ID ${assessmentId}`,
+        functionName: "getAnswers",
+        fileName: "assessment.ctrl.ts",
+        userId: req.userId!,
+        organizationId: req.organizationId!,
+      });
+
+      return res.status(404).json(STATUS_CODE[404]({}));
+    }
+
     const topics = (await getTopicByAssessmentIdQuery(
       assessment.id!,
       req.organizationId!,
     )) as TopicModel[];
 
-    for (let topic of topics) {
-      const subTopics = (await getSubTopicByTopicIdQuery(
-        topic.id!,
-        req.organizationId!,
-      )) as SubtopicModel[];
+    // Batched reads: one query per level instead of one per parent row.
+    const subTopics = (await getSubTopicsByTopicIdsQuery(
+      topics.map((topic) => topic.id!),
+      req.organizationId!,
+    )) as SubtopicModel[];
+    const questions = await getQuestionsBySubTopicIdsQuery(
+      subTopics.map((subTopic) => subTopic.id!),
+      req.organizationId!,
+    );
 
-      for (let subTopic of subTopics) {
-        const questions = await getQuestionBySubTopicIdQuery(subTopic.id!, req.organizationId!);
-        (subTopic.dataValues as any)["questions"] = questions;
+    const questionsBySubTopicId = new Map<number, typeof questions>();
+    for (const question of questions) {
+      const bucket = questionsBySubTopicId.get(question.subtopic_id);
+      if (bucket) {
+        bucket.push(question);
+      } else {
+        questionsBySubTopicId.set(question.subtopic_id, [question]);
       }
-      (topic.dataValues as any)["subTopics"] = subTopics;
+    }
+    const subTopicsByTopicId = new Map<number, SubtopicModel[]>();
+    for (const subTopic of subTopics) {
+      (subTopic.dataValues as any)["questions"] = questionsBySubTopicId.get(subTopic.id!) ?? [];
+      const bucket = subTopicsByTopicId.get(subTopic.topic_id);
+      if (bucket) {
+        bucket.push(subTopic);
+      } else {
+        subTopicsByTopicId.set(subTopic.topic_id, [subTopic]);
+      }
+    }
+    for (const topic of topics) {
+      (topic.dataValues as any)["subTopics"] = subTopicsByTopicId.get(topic.id!) ?? [];
     }
     (assessment.dataValues as any)["topics"] = topics;
 

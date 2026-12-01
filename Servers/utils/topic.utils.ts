@@ -127,30 +127,71 @@ export const createNewTopicsQuery = async (
   organizationId: number,
   transaction: Transaction,
 ) => {
-  const createdTopics = [];
-  let query = `INSERT INTO topics(organization_id, assessment_id, title, order_no) VALUES (:organizationId, :assessment_id, :title, :order_no) RETURNING *;`;
-  for (let topicStruct of Topics) {
-    const result = await sequelize.query(query, {
-      replacements: {
+  // Sequential fallback: multi-row INSERT RETURNING rows are paired back to
+  // their struct entry by title, since Postgres does not guarantee RETURNING
+  // order. Falls back if titles are missing or not unique.
+  const titles = Topics.map((t) => t.title);
+  const canBatch =
+    titles.every((t) => typeof t === "string" && t.length > 0) &&
+    new Set(titles).size === titles.length;
+
+  if (!canBatch) {
+    const createdTopics = [];
+    const query = `INSERT INTO topics(organization_id, assessment_id, title, order_no) VALUES (:organizationId, :assessment_id, :title, :order_no) RETURNING *;`;
+    for (let topicStruct of Topics) {
+      const result = await sequelize.query(query, {
+        replacements: {
+          organizationId,
+          assessment_id: assessmentId,
+          title: topicStruct.title,
+          order_no: topicStruct.order_no || null,
+        },
+        mapToModel: true,
+        model: TopicModel,
+        transaction,
+      });
+      const topic_id = result[0].id!;
+      const subTopics = await createNewSubTopicsQuery(
+        topic_id,
+        topicStruct.subtopics,
+        enable_ai_data_insertion,
         organizationId,
-        assessment_id: assessmentId,
-        title: topicStruct.title,
-        order_no: topicStruct.order_no || null,
-      },
+        transaction,
+      );
+      createdTopics.push({ ...result[0].dataValues, subTopics });
+    }
+    return createdTopics;
+  }
+
+  const replacements: Record<string, any> = { organizationId, assessment_id: assessmentId };
+  const valueClauses = Topics.map((topicStruct, i) => {
+    replacements[`title_${i}`] = topicStruct.title;
+    replacements[`order_no_${i}`] = topicStruct.order_no || null;
+    return `(:organizationId, :assessment_id, :title_${i}, :order_no_${i})`;
+  });
+
+  const inserted = await sequelize.query(
+    `INSERT INTO topics(organization_id, assessment_id, title, order_no) VALUES ${valueClauses.join(", ")} RETURNING *;`,
+    {
+      replacements,
       mapToModel: true,
       model: TopicModel,
-      // type: QueryTypes.INSERT,
       transaction,
-    });
-    const topic_id = result[0].id!;
+    },
+  );
+
+  const byTitle = new Map(inserted.map((t) => [t.title, t]));
+  const createdTopics = [];
+  for (const topicStruct of Topics) {
+    const created = byTitle.get(topicStruct.title)!;
     const subTopics = await createNewSubTopicsQuery(
-      topic_id,
+      created.id!,
       topicStruct.subtopics,
       enable_ai_data_insertion,
       organizationId,
       transaction,
     );
-    createdTopics.push({ ...result[0].dataValues, subTopics });
+    createdTopics.push({ ...created.dataValues, subTopics });
   }
   return createdTopics;
 };

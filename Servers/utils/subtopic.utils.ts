@@ -117,6 +117,24 @@ export const getSubTopicByTopicIdQuery = async (
   return result;
 };
 
+export const getSubTopicsByTopicIdsQuery = async (
+  topicIds: number[],
+  organizationId: number,
+): Promise<ISubtopic[]> => {
+  if (topicIds.length === 0) {
+    return [];
+  }
+  const result = await sequelize.query(
+    `SELECT * FROM subtopics WHERE organization_id = :organizationId AND topic_id IN (:topicIds) ORDER BY created_at DESC, id ASC`,
+    {
+      replacements: { organizationId, topicIds },
+      mapToModel: true,
+      model: SubtopicModel,
+    },
+  );
+  return result;
+};
+
 export const createNewSubTopicsQuery = async (
   topicId: number,
   subTopics: {
@@ -140,29 +158,73 @@ export const createNewSubTopicsQuery = async (
   organizationId: number,
   transaction: Transaction,
 ) => {
-  const createdSubTopics = [];
-  let query = `INSERT INTO subtopics(organization_id, topic_id, title, order_no) VALUES (:organizationId, :topic_id, :title, :order_no) RETURNING *;`;
-  for (let subTopicStruct of subTopics) {
-    const result = await sequelize.query(query, {
-      replacements: {
+  if (subTopics.length === 0) {
+    return [];
+  }
+
+  // Sequential fallback: order_no keys are needed to pair each multi-row
+  // INSERT's RETURNING rows back to their struct entry, since Postgres does
+  // not guarantee RETURNING order.
+  const orderNos = subTopics.map((s) => s.order_no ?? null);
+  const canBatch = orderNos.every((o) => o !== null) && new Set(orderNos).size === orderNos.length;
+
+  if (!canBatch) {
+    const createdSubTopics = [];
+    const query = `INSERT INTO subtopics(organization_id, topic_id, title, order_no) VALUES (:organizationId, :topic_id, :title, :order_no) RETURNING *;`;
+    for (let subTopicStruct of subTopics) {
+      const result = await sequelize.query(query, {
+        replacements: {
+          organizationId,
+          topic_id: topicId,
+          title: subTopicStruct.title,
+          order_no: subTopicStruct.order_no,
+        },
+        mapToModel: true,
+        model: SubtopicModel,
+        transaction,
+      });
+      const subtopic_id = result[0].id!;
+      const questions = await createNewQuestionsQuery(
+        subtopic_id,
+        subTopicStruct.questions,
+        enable_ai_data_insertion,
         organizationId,
-        topic_id: topicId,
-        title: subTopicStruct.title,
-        order_no: subTopicStruct.order_no,
-      },
+        transaction,
+      );
+      createdSubTopics.push({ ...result[0].dataValues, questions });
+    }
+    return createdSubTopics;
+  }
+
+  const replacements: Record<string, any> = { organizationId, topic_id: topicId };
+  const valueClauses = subTopics.map((subTopicStruct, i) => {
+    replacements[`title_${i}`] = subTopicStruct.title;
+    replacements[`order_no_${i}`] = subTopicStruct.order_no;
+    return `(:organizationId, :topic_id, :title_${i}, :order_no_${i})`;
+  });
+
+  const inserted = await sequelize.query(
+    `INSERT INTO subtopics(organization_id, topic_id, title, order_no) VALUES ${valueClauses.join(", ")} RETURNING *;`,
+    {
+      replacements,
       mapToModel: true,
       model: SubtopicModel,
       transaction,
-    });
-    const subtopic_id = result[0].id!;
+    },
+  );
+
+  const byOrderNo = new Map(inserted.map((s) => [s.order_no, s]));
+  const createdSubTopics = [];
+  for (const subTopicStruct of subTopics) {
+    const created = byOrderNo.get(subTopicStruct.order_no)!;
     const questions = await createNewQuestionsQuery(
-      subtopic_id,
+      created.id!,
       subTopicStruct.questions,
       enable_ai_data_insertion,
       organizationId,
       transaction,
     );
-    createdSubTopics.push({ ...result[0].dataValues, questions });
+    createdSubTopics.push({ ...created.dataValues, questions });
   }
   return createdSubTopics;
 };

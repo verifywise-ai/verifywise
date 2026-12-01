@@ -374,6 +374,40 @@ export const getQuestionBySubTopicIdQuery = async (
   return result;
 };
 
+export const getQuestionsBySubTopicIdsQuery = async (
+  subtopicIds: number[],
+  organizationId: number,
+): Promise<IQuestion[]> => {
+  if (subtopicIds.length === 0) {
+    return [];
+  }
+  const result = await sequelize.query(
+    `SELECT * FROM questions WHERE organization_id = :organizationId AND subtopic_id IN (:subtopicIds) ORDER BY created_at DESC, id ASC`,
+    {
+      replacements: { organizationId, subtopicIds },
+      mapToModel: true,
+      model: QuestionModel,
+    },
+  );
+
+  // Batch fetch evidence files for all questions in one query
+  const questionIds = result.map((q) => q.id!);
+  const filesMap = await getEvidenceFilesForEntities(
+    organizationId,
+    FRAMEWORK_TYPE,
+    ENTITY_TYPE,
+    questionIds,
+    "evidence",
+  );
+
+  // Attach evidence_files for backward compatibility
+  for (const question of result) {
+    (question as any).evidence_files = filesMap.get(question.id!) || [];
+  }
+
+  return result;
+};
+
 export const getQuestionByTopicIdQuery = async (
   topicId: number,
   organizationId: number,
@@ -428,39 +462,86 @@ export const createNewQuestionsQuery = async (
   organizationId: number,
   transaction: Transaction,
 ) => {
-  let query = `
-    INSERT INTO questions(
+  if (questions.length === 0) {
+    return [];
+  }
+
+  const rows = questions.map((question) => ({
+    subtopic_id: subTopicId,
+    question: question.question,
+    answer_type: question.answer_type,
+    evidence_required: question.evidence_required,
+    hint: question.hint,
+    is_required: question.isrequired,
+    priority_level: question.priority_level,
+    answer: enable_ai_data_insertion ? question.answer : null,
+    order_no: question.order_no || null,
+    input_type: question.input_type,
+  }));
+
+  // Sequential fallback: order_no keys are needed to pair each multi-row
+  // INSERT's RETURNING rows back to their struct entry, since Postgres does
+  // not guarantee RETURNING order.
+  const orderNos = rows.map((r) => r.order_no);
+  const canBatch = orderNos.every((o) => o !== null) && new Set(orderNos).size === orderNos.length;
+
+  if (!canBatch) {
+    const query = `
+      INSERT INTO questions(
+        organization_id, subtopic_id, question, answer_type, evidence_required,
+        hint, is_required, priority_level, answer, order_no, input_type
+      ) VALUES (
+        :organizationId, :subtopic_id, :question, :answer_type, :evidence_required,
+        :hint, :is_required, :priority_level, :answer, :order_no, :input_type
+      ) RETURNING *`;
+    let createdQuestions: QuestionModel[] = [];
+    for (const row of rows) {
+      const result = await sequelize.query(query, {
+        replacements: { organizationId, ...row },
+        mapToModel: true,
+        model: QuestionModel,
+        transaction,
+      });
+
+      // Attach empty array for backward compatibility
+      (result[0] as any).evidence_files = [];
+
+      createdQuestions = createdQuestions.concat(result);
+    }
+    return createdQuestions;
+  }
+
+  const replacements: Record<string, any> = { organizationId };
+  const valueClauses: string[] = [];
+  rows.forEach((row, i) => {
+    valueClauses.push(
+      `(:organizationId, :subtopic_id_${i}, :question_${i}, :answer_type_${i}, :evidence_required_${i}, :hint_${i}, :is_required_${i}, :priority_level_${i}, :answer_${i}, :order_no_${i}, :input_type_${i})`,
+    );
+    for (const [key, value] of Object.entries(row)) {
+      replacements[`${key}_${i}`] = value;
+    }
+  });
+
+  const inserted = await sequelize.query(
+    `INSERT INTO questions(
       organization_id, subtopic_id, question, answer_type, evidence_required,
       hint, is_required, priority_level, answer, order_no, input_type
-    ) VALUES (
-      :organizationId, :subtopic_id, :question, :answer_type, :evidence_required,
-      :hint, :is_required, :priority_level, :answer, :order_no, :input_type
-    ) RETURNING *`;
-  let createdQuestions: QuestionModel[] = [];
-  for (let question of questions) {
-    const result = await sequelize.query(query, {
-      replacements: {
-        organizationId,
-        subtopic_id: subTopicId,
-        question: question.question,
-        answer_type: question.answer_type,
-        evidence_required: question.evidence_required,
-        hint: question.hint,
-        is_required: question.isrequired,
-        priority_level: question.priority_level,
-        answer: enable_ai_data_insertion ? question.answer : null,
-        order_no: question.order_no || null,
-        input_type: question.input_type,
-      },
+    ) VALUES ${valueClauses.join(", ")} RETURNING *`,
+    {
+      replacements,
       mapToModel: true,
       model: QuestionModel,
       transaction,
-    });
+    },
+  );
 
+  const byOrderNo = new Map(inserted.map((q) => [q.order_no ?? null, q]));
+  const createdQuestions: QuestionModel[] = [];
+  for (const row of rows) {
+    const created = byOrderNo.get(row.order_no)!;
     // Attach empty array for backward compatibility
-    (result[0] as any).evidence_files = [];
-
-    createdQuestions = createdQuestions.concat(result);
+    (created as any).evidence_files = [];
+    createdQuestions.push(created);
   }
   return createdQuestions;
 };
