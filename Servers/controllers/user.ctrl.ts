@@ -27,7 +27,6 @@
 import { Request, Response } from "express";
 import {
   checkUserExistsQuery,
-  createNewUserQuery,
   isLastAdminQuery,
   removeUserFromOrganizationQuery,
   deleteUserProfilePhotoQuery,
@@ -69,14 +68,7 @@ import { sendSlackNotification } from "../services/slack/slackNotificationServic
 import { SlackNotificationRoutingType } from "../domain.layer/enums/slack.enum";
 import { getRoleByIdQuery } from "../utils/role.utils";
 import { uploadFile } from "../utils/fileUpload.utils";
-import { getPendingInvitationQuery, markInvitationAcceptedQuery } from "../utils/invitation.utils";
-import {
-  ClientAuthError,
-  ClientAuthErrorCodes,
-  ConfidentialClientApplication,
-  ServerError,
-} from "@azure/msal-node";
-import { getAzureADConfigForLoginQuery, isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
+import { isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
 import { translateError } from "../utils/i18n.utils";
 import {
@@ -84,10 +76,7 @@ import {
   getPreferencesByUserQuery,
   updateUserPreferencesByIdQuery,
 } from "../utils/userPreference.utils";
-import { isUserSuperAdmin as isUserSuperAdminUtil } from "../utils/superAdmin.utils";
 import {
-  addOrganizationMemberQuery,
-  getUserOrganizationsQuery,
   updateOrganizationMemberRoleQuery,
   UserOrganization,
 } from "../utils/organizationMember.utils";
@@ -101,6 +90,7 @@ import {
 } from "../services/user.service";
 import {
   getOrganizationLoginFlags,
+  loginWithMicrosoft,
   loginWithPassword,
   resolveLoginOrganization,
   revokePresentedRefreshToken,
@@ -857,23 +847,10 @@ async function selectLoginOrganization(req: Request, res: Response): Promise<any
   }
 }
 
-const SSO_ROLE_MAP = new Map<string, number>([
-  ["Admin", 1],
-  ["Reviewer", 2],
-  ["Editor", 3],
-  ["Auditor", 4],
-]);
-
-// RFC 7636 §4.1: 43 to 128 characters of [A-Z] / [a-z] / [0-9] / "-" / "." / "_" / "~".
-const PKCE_CODE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
-// The client sends 32 random bytes, base64url encoded (43 characters).
-const SSO_NONCE_PATTERN = /^[A-Za-z0-9\-._~]{16,128}$/;
-
 async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any> {
   if (!isSSOFeatureEnabled()) {
     return res.status(404).json(STATUS_CODE[404](req.t!("SSO feature is not enabled")));
   }
-  const transaction = await sequelize.transaction();
   const { code, organizationId, redirectUri, codeVerifier, nonce } = req.body as {
     code?: string;
     organizationId?: number;
@@ -890,50 +867,32 @@ async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any>
   );
 
   try {
-    if (!code) {
-      await transaction.rollback();
+    const result = await loginWithMicrosoft(
+      { code, organizationId, redirectUri, codeVerifier, nonce },
+      async (session) => {
+        const { accessToken } = await generateUserTokens(session, res);
+        return accessToken;
+      },
+    );
+
+    if (result.status === "missing_code") {
       return res.status(400).json(STATUS_CODE[400](req.t!("Authorization code is required")));
     }
-    if (!organizationId || isNaN(Number(organizationId))) {
-      await transaction.rollback();
+    if (result.status === "missing_organization_id") {
       return res.status(400).json(STATUS_CODE[400](req.t!("organizationId is required")));
     }
-    if (!redirectUri) {
-      await transaction.rollback();
+    if (result.status === "missing_redirect_uri") {
       return res.status(400).json(STATUS_CODE[400](req.t!("redirectUri is required")));
     }
-    // PKCE and the OIDC nonce bind the code to the browser that started the
-    // sign-in: without them a code from another sign-in (an attacker's) could
-    // be redeemed here and sign the victim into the attacker's account.
-    if (typeof codeVerifier !== "string" || !PKCE_CODE_VERIFIER_PATTERN.test(codeVerifier)) {
-      await transaction.rollback();
+    if (result.status === "invalid_code_verifier") {
       return res
         .status(400)
         .json(STATUS_CODE[400](req.t!("A valid PKCE code verifier is required")));
     }
-    if (typeof nonce !== "string" || !SSO_NONCE_PATTERN.test(nonce)) {
-      await transaction.rollback();
+    if (result.status === "invalid_nonce") {
       return res.status(400).json(STATUS_CODE[400](req.t!("A valid sign-in nonce is required")));
     }
-
-    const azureADConfig = await getAzureADConfigForLoginQuery(Number(organizationId), transaction);
-
-    const cca = new ConfidentialClientApplication({
-      auth: {
-        clientId: azureADConfig.client_id,
-        authority: `https://login.microsoftonline.com/${azureADConfig.tenant_id}`,
-        clientSecret: azureADConfig.client_secret,
-      },
-    });
-
-    const nonceMismatch = async () => {
-      await transaction.rollback();
-      logStructured(
-        "error",
-        "Microsoft SSO id token nonce does not match the sign-in attempt",
-        "loginUserWithMicrosoft",
-        "user.ctrl.ts",
-      );
+    if (result.status === "nonce_mismatch") {
       return res
         .status(401)
         .json(
@@ -941,237 +900,40 @@ async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any>
             req.t!("The Microsoft sign-in response does not match this sign-in attempt"),
           ),
         );
-    };
-
-    let tokenResponse: Awaited<ReturnType<typeof cca.acquireTokenByCode>>;
-    try {
-      // With `nonce` set, msal requires the id token's nonce claim to be
-      // present and equal, and throws nonce_mismatch otherwise. Microsoft
-      // checks the verifier against the code_challenge and answers
-      // invalid_grant (a ServerError) when it differs.
-      tokenResponse = await cca.acquireTokenByCode({
-        code,
-        scopes: ["openid", "profile", "email", "User.Read"],
-        redirectUri,
-        codeVerifier,
-        nonce,
-      });
-    } catch (error) {
-      if (
-        error instanceof ClientAuthError &&
-        error.errorCode === ClientAuthErrorCodes.nonceMismatch
-      ) {
-        return await nonceMismatch();
-      }
-      if (error instanceof ServerError) {
-        await transaction.rollback();
-        // Enough to diagnose an organization's Entra ID setup (the AADSTS
-        // code and text are in errorMessage). Never the request values.
-        const details = {
-          organizationId: Number(organizationId),
-          errorCode: error.errorCode,
-          errorNo: error.errorNo,
-          subError: error.subError,
-          status: error.status,
-          correlationId: error.correlationId,
-          errorMessage: error.errorMessage,
-        };
-        logStructured(
-          "error",
-          `Microsoft refused the authorization code: ${JSON.stringify(details)}`,
-          "loginUserWithMicrosoft",
-          "user.ctrl.ts",
-        );
-        logger.error(
-          "❌ Microsoft refused the authorization code in loginUserWithMicrosoft:",
-          details,
-        );
-        return res
-          .status(401)
-          .json(STATUS_CODE[401](req.t!("Failed to acquire token from Microsoft")));
-      }
-      throw error;
     }
-    // msal has already compared the nonce; checked here as well so the
-    // binding does not rest on a library default.
-    const idTokenNonce = (tokenResponse?.idTokenClaims as { nonce?: unknown } | undefined)?.nonce;
-    if (tokenResponse && idTokenNonce !== nonce) {
-      return await nonceMismatch();
-    }
-    if (!tokenResponse) {
-      await transaction.rollback();
-      logStructured(
-        "error",
-        "failed to acquire token from Microsoft",
-        "loginUserWithMicrosoft",
-        "user.ctrl.ts",
-      );
+    if (result.status === "token_acquisition_failed") {
       return res
         .status(401)
         .json(STATUS_CODE[401](req.t!("Failed to acquire token from Microsoft")));
     }
-
-    const userInfoResponse = await fetch("https://graph.microsoft.com/v1.0/me", {
-      headers: { Authorization: `Bearer ${tokenResponse.accessToken}` },
-    });
-    if (!userInfoResponse.ok) {
-      await transaction.rollback();
+    if (result.status === "graph_fetch_failed") {
       return res
         .status(401)
         .json(STATUS_CODE[401](req.t!("Failed to fetch user profile from Microsoft Graph")));
     }
-    const userInfo = (await userInfoResponse.json()) as {
-      id: string;
-      mail?: string;
-      userPrincipalName?: string;
-      givenName?: string;
-      surname?: string;
-      displayName?: string;
-    };
-
-    const email = userInfo.mail || userInfo.userPrincipalName;
-    if (!email) {
-      await transaction.rollback();
+    if (result.status === "no_email") {
       return res
         .status(401)
         .json(STATUS_CODE[401](req.t!("Microsoft account did not return an email address")));
     }
-
-    const roleClaim = ((tokenResponse.idTokenClaims as Record<string, any>)?.roles ?? [])[0] as
-      string | undefined;
-    const roleName = roleClaim && SSO_ROLE_MAP.has(roleClaim) ? roleClaim : "Editor";
-    const roleId = SSO_ROLE_MAP.get(roleName)!;
-
-    let joinedThroughInvitation = false;
-    // The role the session carries: the SSO role, except on a join.
-    let sessionRoleName = roleName;
-    let user = await getUserByEmailQuery(email);
-    if (!user) {
-      const userModel = await UserModel.createNewUser(
-        userInfo.givenName || userInfo.displayName || "User",
-        userInfo.surname || userInfo.givenName || userInfo.displayName || "User",
-        email,
-        null,
-        "AzureAD",
-        userInfo.id,
-      );
-      await userModel.validateUserData?.();
-      user = await createNewUserQuery(
-        userModel,
-        { organizationId: Number(organizationId), roleId },
-        transaction,
-      );
-    } else {
-      // An existing account signs in through this organization's SSO only if
-      // it is already a member, or joins it with a pending invitation. The
-      // address alone does not prove the account: this organization's admins
-      // configure its Microsoft tenant and can give any user any address. So
-      // only the Microsoft identity the account was created with (SSO only,
-      // which has no password to accept with) joins here, never a pure super
-      // admin, and with the invited role.
-      const organizations = await getUserOrganizationsQuery(user.id!, transaction);
-      const membership = organizations.find((o) => o.organization_id === Number(organizationId));
-      if (!membership) {
-        const refuse = async () => {
-          await transaction.rollback();
-          return res
-            .status(403)
-            .json(STATUS_CODE[403](req.t!("User does not belong to the selected organization")));
-        };
-        const sameIdentity =
-          user.sso_provider === "AzureAD" && !!user.sso_user_id && user.sso_user_id === userInfo.id;
-        if (organizations.length === 0 || !sameIdentity) {
-          return await refuse();
-        }
-        const invitation = await getPendingInvitationQuery(
-          Number(organizationId),
-          user.email,
-          transaction,
-        );
-        const accepted =
-          invitation && invitation.expires_at_ms > Date.now()
-            ? await markInvitationAcceptedQuery(
-                Number(organizationId),
-                {
-                  id: invitation.id,
-                  roleId: invitation.role_id,
-                  expiresAtMs: invitation.expires_at_ms,
-                },
-                transaction,
-              )
-            : 0;
-        if (accepted > 0) {
-          await addOrganizationMemberQuery(
-            Number(organizationId),
-            user.id!,
-            invitation!.role_id,
-            transaction,
-          );
-          joinedThroughInvitation = true;
-        }
-        // Read back the role the session carries. This also covers two
-        // sign-ins racing (each with its own code): the second waits on the
-        // first one's accept, finds the invitation taken, and then sees the
-        // membership the first one added.
-        const joined = (await getUserOrganizationsQuery(user.id!, transaction)).find(
-          (o) => o.organization_id === Number(organizationId),
-        );
-        if (!joined) {
-          return await refuse();
-        }
-        sessionRoleName = joined.role_name;
-      } else if (membership.role_id !== roleId) {
-        await updateOrganizationMemberRoleQuery(
-          Number(organizationId),
-          user.id!,
-          roleId,
-          transaction,
-        );
-      }
+    if (result.status === "membership_refused") {
+      return res
+        .status(403)
+        .json(STATUS_CODE[403](req.t!("User does not belong to the selected organization")));
     }
-
-    const { accessToken } = await generateUserTokens(
-      {
-        id: user.id!,
-        email: user.email,
-        roleName: sessionRoleName,
-        organizationId: Number(organizationId),
-      },
-      res,
-    );
-
-    await transaction.commit();
-
-    // Surface the sign-in in the team settings table. Outside the
-    // transaction and guarded, so a failure cannot roll the login back.
-    try {
-      await updateUserByIdQuery(user.id!, { last_login: new Date() });
-    } catch (lastLoginError) {
-      logger.error("❌ Failed to persist last_login in loginUserWithMicrosoft:", lastLoginError);
-    }
-
-    if (joinedThroughInvitation) {
-      await logEvent(
-        "Create",
-        `Existing user ${user.email} joined organization ${organizationId} through SSO`,
-        user.id!,
-        Number(organizationId),
-      );
-    }
-
-    const electedSuperAdmin = await isUserSuperAdminUtil(user.id!);
 
     logStructured(
       "successful",
-      `Microsoft SSO login successful for ${user.email}`,
+      `Microsoft SSO login successful for ${result.email}`,
       "loginUserWithMicrosoft",
       "user.ctrl.ts",
     );
     return res
       .status(202)
-      .json(STATUS_CODE[202]({ token: accessToken, isSuperAdmin: electedSuperAdmin }));
+      .json(
+        STATUS_CODE[202]({ token: result.accessToken, isSuperAdmin: result.electedSuperAdmin }),
+      );
   } catch (error) {
-    await transaction.rollback();
     logStructured(
       "error",
       "unexpected error during Microsoft SSO login",
