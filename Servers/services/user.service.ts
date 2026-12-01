@@ -302,7 +302,10 @@ export async function updateUserProfile(params: {
   email?: string;
   roleId?: number;
   lastLogin?: Date;
-  actor: { userId: number; role?: string; organizationId: number };
+  // The Admin-by-name decision is made in the controller (role-name checks
+  // stay visible to the roleNameRoutes.permissions ratchet); the service
+  // only consumes the resulting flag.
+  actor: { userId: number; isPrivileged: boolean; organizationId: number };
 }): Promise<UpdateUserProfileResult> {
   const { id, name, surname, email, roleId, lastLogin, actor } = params;
   const transaction = await sequelize.transaction();
@@ -320,7 +323,7 @@ export async function updateUserProfile(params: {
     // Authorization: only Admins may edit other users.
     // Non-privileged users may only edit their own profile and may never
     // change a role (prevents privilege escalation via roleId in the body).
-    const isPrivileged = actor.role === "Admin";
+    const { isPrivileged } = actor;
 
     if (!isPrivileged && !isSelf) {
       await transaction.rollback();
