@@ -19,6 +19,7 @@
  */
 
 import Jwt from "jsonwebtoken";
+import { logStructuredError } from "./logger/fileLogger";
 
 /**
  * Verifies and decodes an access token
@@ -142,7 +143,7 @@ const signTokenUntil = (
       secret,
     );
   } catch (error) {
-    console.error(error);
+    logStructuredError("Failed to sign token", error, "signTokenUntil", "jwt.utils.ts");
     return undefined;
   }
 };
