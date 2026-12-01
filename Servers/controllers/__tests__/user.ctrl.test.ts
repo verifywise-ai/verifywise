@@ -1693,6 +1693,23 @@ describe("user.ctrl", () => {
         expect.objectContaining({ data: { token: "token", organizationId: 1 } }),
       );
     });
+    it("should answer organizationId null for a legacy token without the claim", async () => {
+      const { getRefreshTokenPayload } = require("../../utils/jwt.utils");
+      (getRefreshTokenPayload as jest.Mock).mockReturnValueOnce({
+        id: 1,
+        email: "a@b.com",
+        roleName: "SuperAdmin",
+        expire: Date.now() + 10000,
+      });
+      mockIsSuperAdmin.mockResolvedValueOnce(true);
+      const req = createReq({ cookies: { refresh_token: "valid" } });
+      const res = createRes();
+      await refreshAccessToken(req, res);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { token: "token", organizationId: null } }),
+      );
+    });
     it("should mint the current role, not the one in the old token", async () => {
       mockGetById.mockResolvedValue(mockUser(buildUser({ role_id: 3 })) as any);
       (getRoleNameById as jest.Mock).mockResolvedValueOnce("Editor" as never);
