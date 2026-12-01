@@ -2,7 +2,7 @@
 
 - Branch: `fix/runtime-console-logger` (off `develop`)
 - Size: Small
-- Status: in progress — T1–T5 committed; later tasks not started
+- Status: in progress — T1–T6 committed; T7 not started
 - Gate mode: Interactive (default). Auto-advance only if the developer records a standing order here before implementation starts.
 - Issue: https://github.com/verifywise-ai/verifywise/issues/4619 (item 3 only)
 
@@ -76,7 +76,7 @@ Criterion map: 1 → T2, T3, T4, T5, T6. 2 → T7. 3 → T1, T3, T5. 4 → T7. 5
 
 | ID | Task | Files | Verification |
 |----|------|-------|--------------|
-| T6 | Replace every executable `console.*` in `index.ts`. Errors use `logStructuredError` with file name `index.ts` and function name `startup` (observability, background jobs, notification subscriber, data migration, dev auto-bootstrap), `shutdown` (close failures and the timeout), or `main` (the outer setup catch). The observability-shutdown catch uses `getTenantAwareLogger().error` with the error message only, so a failing OTLP shutdown does not call `emitOtlpLog`. Info and warn (migration status, listen line, shutdown progress) use `getTenantAwareLogger()`. Keep `printValidationReport` as it is; that helper lives in `scripts/`. | `Servers/index.ts` | `rg -n "console\\." Servers/index.ts` prints nothing |
+| T6 ☒ | Replace every executable `console.*` in `index.ts`. Errors use `logStructuredError` with file name `index.ts` and function name `startup` (observability, background jobs, notification subscriber, data migration, dev auto-bootstrap), `shutdown` (close failures and the timeout), or `main` (the outer setup catch). The observability-shutdown catch uses `getTenantAwareLogger().error` with the error message only, so a failing OTLP shutdown does not call `emitOtlpLog`. Info and warn (migration status, listen line, shutdown progress) use `getTenantAwareLogger()`. Keep `printValidationReport` as it is; that helper lives in `scripts/`. | `Servers/index.ts` | `rg -n "console\\." Servers/index.ts` prints nothing |
 
 ### Wave 4 — quality
 
@@ -111,5 +111,5 @@ Job `coverage` runs `npm run test:coverage`, which is the unit suite with covera
 | T3 | pass — `console.` not found. Prettier and ESLint clean. | this commit | Deleted send, stored, and approver traces. Five catches log then rethrow. |
 | T4 | pass — `console.` not found. Prettier and ESLint clean. | this commit | Provider name only. Refresh failure still rethrows. |
 | T5 | pass — `console.` not found. Prettier clean. ESLint warnings are pre-existing. | this commit | Also removed `licensesFound`; it only fed the deleted total line. Lookup failure still does not rethrow. |
-| T6 | | | |
+| T6 | pass — `console.` not found. Prettier clean after format. ESLint `require()` warnings are pre-existing. | this commit | Timeout has no caught error, so `logStructuredError` gets `new Error("shutdown exceeded 10s")`. Observability shutdown uses `getTenantAwareLogger().error` with the message only. Existing `logger.warn` / `logger.error` calls left as they were. |
 | T7 | | | |
