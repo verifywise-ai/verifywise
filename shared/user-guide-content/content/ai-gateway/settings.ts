@@ -33,10 +33,24 @@ export const aiGatewaySettingsContent: ArticleContent = {
       items: [
         { text: 'Click "Add key"' },
         { text: 'Enter a name (e.g., "Production OpenAI key")' },
-        { text: 'Select the provider from the dropdown: OpenAI, Anthropic, Google Gemini, Mistral, xAI, OpenRouter, Together AI or Cohere. Providers that also need a base URL or cloud credentials, such as Azure OpenAI and AWS Bedrock, are not supported yet.' },
-        { text: 'Paste your API key' },
+        { text: 'Select the provider from the dropdown: OpenAI, Anthropic, Google Gemini, Mistral, xAI, OpenRouter, Together AI, Cohere or Custom (OpenAI-compatible). Providers that need cloud credentials, such as Azure OpenAI, AWS Bedrock and Google Vertex AI, are not supported yet.' },
+        { text: 'Paste your API key. For the custom provider, enter the base URL as well and, if your server checks one, the key' },
         { text: 'Click "Add key"' },
       ],
+    },
+    {
+      type: 'heading',
+      id: 'custom-provider-key',
+      level: 3,
+      text: 'Custom (OpenAI-compatible) keys',
+    },
+    {
+      type: 'paragraph',
+      text: 'Use this provider for a server you host that speaks the OpenAI API. The Base URL is required: it is the address of the server, usually ending in /v1, for example http://10.0.0.5:8000/v1. The "API key (optional)" field can be left empty. The gateway must be able to reach the address. A trailing slash is removed. Private addresses and localhost are allowed. Addresses that contain credentials, a query string or a fragment are refused, as are cloud metadata addresses.',
+    },
+    {
+      type: 'paragraph',
+      text: 'When you save, the gateway checks the key by calling the server\'s /models route. A key the server refuses (401 or 403) is not saved. If the server cannot be reached, the key is saved anyway and a notice tells you it was not checked. The key list has no edit form: to change the base URL of a key through the API, send the API key again with it.',
     },
     {
       type: 'callout',

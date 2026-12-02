@@ -118,7 +118,8 @@ export const endpointsContent: ArticleContent = {
       items: [
         { bold: 'Direct providers', text: 'OpenAI, Anthropic, Google Gemini, Mistral, xAI, Cohere' },
         { bold: 'Aggregators', text: 'OpenRouter, Together AI' },
-        { bold: 'Not supported yet', text: 'Providers that need a base URL or cloud credentials as well as a key: AWS Bedrock, Azure OpenAI, Google Vertex AI and self-hosted models such as Ollama, vLLM and NVIDIA NIM' },
+        { bold: 'Your own server', text: 'Any server that speaks the OpenAI API, such as vLLM, through the Custom (OpenAI-compatible) provider' },
+        { bold: 'Not supported yet', text: 'AWS Bedrock, Azure OpenAI and Google Vertex AI, which need cloud credentials as well as a key' },
       ],
     },
     {
@@ -126,6 +127,28 @@ export const endpointsContent: ArticleContent = {
       variant: 'tip',
       title: 'Model format',
       text: 'Models follow the LiteLLM format: "provider/model-name" (e.g., "openai/gpt-4o", "anthropic/claude-sonnet-4-20250514"). For OpenRouter, use "openrouter/provider/model" (e.g., "openrouter/meta-llama/llama-3.3-70b-instruct").',
+    },
+    {
+      type: 'heading',
+      id: 'custom-server',
+      level: 3,
+      text: 'Using your own server',
+    },
+    {
+      type: 'paragraph',
+      text: 'To route requests to a model you host, add an API key with the provider "Custom (OpenAI-compatible)" in Settings (see the Settings article). Enter the base URL of the server, which usually ends in /v1, for example http://10.0.0.5:8000/v1. The API key is optional, so leave it empty if your server does not check one. The gateway itself must be able to reach that address from where it runs.',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: 'Create an endpoint and choose the custom provider and the key you added.' },
+        { text: 'Type the model name exactly as your server expects it, for example meta-llama/Llama-3.1-8B-Instruct. The gateway stores the name as you typed it.' },
+        { text: 'Save the endpoint. One key can back several endpoints, for example one for a chat model and one for an embedding model.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Chat completions, with or without streaming, and embeddings work through virtual keys with any OpenAI-compatible SDK. Guardrails, rate limits, role access and request logs apply as they do for other providers. The gateway logs token counts for these requests, but their cost is always $0, so budgets do not limit traffic to your own server. An endpoint\'s provider must match the provider of its key.',
     },
     {
       type: 'article-links',
