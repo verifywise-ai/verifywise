@@ -110,7 +110,7 @@ The subcategory controller imports `sequelize`, `uploadFile`, `notifyUserAssigne
 | T4 ☒ | Append `getNISTAIRMFProgress`, `getNISTAIRMFAssignments`, `getNISTAIRMFAssignmentsByFunction`. Each: 200 and 500. Assert `organizationId` on the matching count util. | same file | same command |
 | T5 ☒ | Append `getNISTAIRMFProgressByFunction`, `getNISTAIRMFStatusBreakdown`, `getNISTAIRMFOverview`. Each: 200 and 500. Overview's 200 payload is whatever `getNISTAIRMFDashboardOverview` returns; the handler reads `overview.functions.length` while logging, so the fake must have `functions`. | same file | same command |
 | T6 ☒ | `updateNISTAIRMFSubcategoryStatus`. Mock `sequelize.transaction` as a resolved `{ commit, rollback }`. 200 commits. 400 when `status` is missing, and that path rolls back before the query. 400 when the query throws an `Error` whose message includes `"Invalid status value"`. 500 on any other throw, with rollback. | same file | same command |
-| T7 | `updateNISTAIRMFSubcategoryById` with no `req.files`. 200 commits and calls `updateNISTAIRMFSubcategoryByIdQuery` with `organizationId` 1. 500 on throw, with rollback. Do not cover upload, tags, evidence unlink, or notifications. `sequelize.query` can resolve `[]`. | same file | same command |
+| T7 ☒ | `updateNISTAIRMFSubcategoryById` with no `req.files`. 200 commits and calls `updateNISTAIRMFSubcategoryByIdQuery` with `organizationId` 1. 500 on throw, with rollback. Do not cover upload, tags, evidence unlink, or notifications. `sequelize.query` can resolve `[]`. | same file | same command |
 
 ### Wave 3 — vendor
 
@@ -245,3 +245,4 @@ A PR that touches `Servers/**` runs `.github/workflows/backend-checks.yml`. Loca
 | T4 | pass — 12 tests in the file (6 new) | No deviation. Progress, assignments, and assignments-by-function each return 200 and 500, and each count is called with organizationId 1. |
 | T5 | pass — 18 tests in the file (6 new) | No deviation. Progress-by-function, status breakdown, and overview each return 200 and 500. The overview fake includes `functions` so the success log can read its length. |
 | T6 | pass — 22 tests in the file (4 new) | No deviation. Status update: 200 commits; missing status 400 rolls back before the query; invalid-status message 400 rolls back; other throw 500 rolls back. |
+| T7 | pass — 24 tests in the file (2 new) | No deviation. No-files update returns 200 and commits with organizationId 1; a thrown update query returns 500 and rolls back. Upload, tags, unlink, and notifications were not covered. |
