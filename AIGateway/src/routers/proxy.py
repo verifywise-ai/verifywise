@@ -36,7 +36,7 @@ from services.proxy_service import (
     get_guardrail_config,
 )
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
-from services.cost_service import estimate_prompt_cost, tool_definitions, whole_tokens
+from services.cost_service import estimate_endpoint_prompt_cost, tool_definitions, whole_tokens
 from services.llm_service import chat_completion, embedding, stream_chat_completion
 
 logger = logging.getLogger("uvicorn")
@@ -179,8 +179,8 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     await enforce_rate_limits(endpoint, vk)
 
     # Cost estimation + budget check
-    estimated_cost = estimate_prompt_cost(
-        model=endpoint["model"],
+    estimated_cost = estimate_endpoint_prompt_cost(
+        endpoint,
         messages=body.messages,
         max_tokens=body.max_tokens or endpoint.get("max_tokens") or 4096,
         tools=tool_definitions(_tool_params(body)),
@@ -288,6 +288,7 @@ async def _handle_completion(
             model=endpoint["model"],
             messages=messages,
             api_key=endpoint["decrypted_key"],
+            api_base=endpoint.get("api_base"),
             **kwargs,
         )
 
@@ -388,6 +389,7 @@ async def _handle_stream(
                 model=endpoint["model"],
                 messages=messages,
                 api_key=endpoint["decrypted_key"],
+                api_base=endpoint.get("api_base"),
                 **kwargs,
             ):
                 yield chunk_str
@@ -588,8 +590,8 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         scanned_texts.append(scanned[0].get("content", text_item))
 
     # Cost estimation + budget
-    estimated_cost = estimate_prompt_cost(
-        model=endpoint["model"],
+    estimated_cost = estimate_endpoint_prompt_cost(
+        endpoint,
         messages=[{"role": "user", "content": " ".join(scanned_texts)}],
     )
     if not await check_org_budget(org_id, estimated_cost):
@@ -602,6 +604,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             model=endpoint["model"],
             input_text=scanned_texts if isinstance(body.input, list) else scanned_texts[0],
             api_key=endpoint["decrypted_key"],
+            api_base=endpoint.get("api_base"),
         )
 
         latency_ms = int((time.time() - start_time) * 1000)

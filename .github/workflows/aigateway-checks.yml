@@ -132,6 +132,8 @@ jobs:
             tests/test_invalid_unicode_body.py \
             tests/test_api_key_saved_verify.py \
             tests/test_endpoint_model_prefix.py \
+            tests/test_endpoint_custom_provider.py \
+            tests/test_llm_service_api_base.py \
             tests/test_change_history_columns.py \
             tests/test_proxy_auth.py \
             -v

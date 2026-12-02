@@ -14,16 +14,31 @@ class ProviderCallError(Exception):
         self.cause = cause
 
 
+def _custom_server(model: str, api_key: str, api_base: str) -> dict:
+    """Routing kwargs for a custom OpenAI-compatible server.
+
+    The stored model is sent as "openai/<model>" (so "openai/gpt-oss-20b"
+    becomes "openai/openai/gpt-oss-20b"): LiteLLM strips the first segment as
+    the provider and passes the rest to the server unchanged. A keyless
+    server still needs a non-empty key for the OpenAI client.
+    """
+    return {"model": f"openai/{model}", "api_key": api_key or "none", "api_base": api_base}
+
+
 async def chat_completion(
     model: str,
     messages: list[dict],
     api_key: str,
     num_retries: int = 0,
     fallback_models: list[str] | None = None,
+    api_base: str | None = None,
     **kwargs,
 ) -> dict:
     """
     Call any LLM provider via LiteLLM SDK.
+
+    With api_base (a custom OpenAI-compatible server) the call goes to that
+    base URL and costs $0; without it the LiteLLM kwargs carry no api_base.
 
     Returns:
         {
@@ -44,10 +59,13 @@ async def chat_completion(
         "drop_params": True,
         **kwargs,
     }
+    if api_base:
+        call_kwargs.update(_custom_server(model, api_key, api_base))
 
     if fallback_models:
         call_kwargs["fallbacks"] = [
-            {"model": m, "api_key": api_key} for m in fallback_models
+            _custom_server(m, api_key, api_base) if api_base else {"model": m, "api_key": api_key}
+            for m in fallback_models
         ]
 
     # Only the provider call counts as a provider failure; a bug in the bookkeeping below
@@ -57,11 +75,16 @@ async def chat_completion(
     except Exception as exc:
         raise ProviderCallError(exc) from exc
 
-    try:
-        cost = litellm.completion_cost(completion_response=response)
-    except Exception:
-        # Model not in LiteLLM cost DB (e.g., OpenRouter models) — use upstream cost if available
-        cost = getattr(response, "_hidden_params", {}).get("response_cost") or 0.0
+    if api_base:
+        # A self-hosted server has no LiteLLM price, and a served name that
+        # matches a hosted one (gpt-4o-mini) must not borrow its price.
+        cost = 0.0
+    else:
+        try:
+            cost = litellm.completion_cost(completion_response=response)
+        except Exception:
+            # Model not in LiteLLM cost DB (e.g., OpenRouter models) — use upstream cost if available
+            cost = getattr(response, "_hidden_params", {}).get("response_cost") or 0.0
 
     # completion_cost can return NaN (not raise) for models it can't price.
     cost = _safe_cost(cost)
@@ -79,16 +102,18 @@ async def embedding(
     model: str,
     input_text: list[str],
     api_key: str,
+    api_base: str | None = None,
 ) -> dict:
-    response = await litellm.aembedding(
-        model=model,
-        input=input_text,
-        api_key=api_key,
-    )
-    try:
-        cost = litellm.completion_cost(completion_response=response)
-    except Exception:
-        cost = 0.0
+    call_kwargs = {"model": model, "input": input_text, "api_key": api_key}
+    if api_base:
+        call_kwargs.update(_custom_server(model, api_key, api_base))
+    response = await litellm.aembedding(**call_kwargs)
+    cost = 0.0
+    if not api_base:
+        try:
+            cost = litellm.completion_cost(completion_response=response)
+        except Exception:
+            cost = 0.0
     return {
         "response": response.model_dump(),
         "cost_usd": _safe_cost(cost),
@@ -111,6 +136,7 @@ async def stream_chat_completion(
     model: str,
     messages: list[dict],
     api_key: str,
+    api_base: str | None = None,
     **kwargs,
 ) -> AsyncIterator[str]:
     """
@@ -119,8 +145,11 @@ async def stream_chat_completion(
     Handles two cases:
     1. Provider includes usage in stream (OpenAI with stream_options) -> use directly
     2. Provider doesn't (Anthropic, Gemini, etc.) -> count tokens on accumulated text
+
+    With api_base (a custom OpenAI-compatible server) usage is still counted
+    but the cost is always $0.
     """
-    response = await litellm.acompletion(
+    call_kwargs = dict(
         model=model,
         messages=messages,
         api_key=api_key,
@@ -129,6 +158,9 @@ async def stream_chat_completion(
         drop_params=True,
         **kwargs,
     )
+    if api_base:
+        call_kwargs.update(_custom_server(model, api_key, api_base))
+    response = await litellm.acompletion(**call_kwargs)
 
     last_chunk = None
     accumulated_text = ""
@@ -161,12 +193,13 @@ async def stream_chat_completion(
             "completion_tokens": completion_tokens,
             "total_tokens": prompt_tokens + completion_tokens,
         }
-        try:
-            # completion_cost can return NaN (not raise); _safe_cost coerces it.
-            cost = _safe_cost(litellm.completion_cost(completion_response=last_chunk))
-        except Exception:
-            pass
-        if cost == 0.0:
+        if not api_base:
+            try:
+                # completion_cost can return NaN (not raise); _safe_cost coerces it.
+                cost = _safe_cost(litellm.completion_cost(completion_response=last_chunk))
+            except Exception:
+                pass
+        if cost == 0.0 and not api_base:
             try:
                 prompt_cost, completion_cost = litellm.cost_per_token(
                     model=model, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
@@ -180,6 +213,8 @@ async def stream_chat_completion(
             model, messages, accumulated_text,
             tools=tool_definitions(kwargs),
         )
+        if api_base:
+            cost = 0.0  # the estimated counts stay; a custom server is never priced
 
     yield f"data: {json.dumps({'cost_usd': cost, 'usage': usage})}\n\n"
     yield "data: [DONE]\n\n"

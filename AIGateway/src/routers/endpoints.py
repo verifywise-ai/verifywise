@@ -7,6 +7,7 @@ from utils.auth import get_org_id, get_user_id, get_role_id, require_admin
 from utils.notifications import config_event, notify_config_change
 from utils.change_history import record_endpoint_change
 from utils.endpoint_model import normalize_endpoint_model
+import crud.api_keys as api_keys_crud
 import crud.endpoints as endpoints_crud
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,42 @@ def _validate_text_fields(body: dict) -> None:
     for field in ("provider", "model"):
         if field in body and body[field] is not None and not isinstance(body[field], str):
             raise HTTPException(status_code=400, detail=f"{field} must be a string")
+
+
+def _clean_model(body: dict) -> None:
+    """Trim a string model in the body; a blank one is refused.
+
+    The stored model is exactly what the user typed, trimmed (a custom
+    server's "openai/" routing prefix is added only at call time).
+    """
+    model = body.get("model")
+    if isinstance(model, str):
+        body["model"] = model.strip()
+        if not body["model"]:
+            raise HTTPException(status_code=400, detail="model is required")
+
+
+async def _check_key_provider_match(org_id: int, provider: str, api_key_id: Optional[int]) -> None:
+    """Refuse an endpoint whose provider disagrees with its key about being a custom server.
+
+    The key row decides routing (a custom key carries the base URL), so a
+    custom key under a hosted provider, or a hosted key under the custom
+    provider, would be routed somewhere the endpoint does not say.
+    """
+    # Imported here like utils.endpoint_model does, so this router does not
+    # load the api_keys router at import time.
+    from routers.api_keys import CUSTOM_PROVIDER
+
+    if api_key_id is None:
+        return
+    key = await api_keys_crud.get_api_key_by_id(org_id, api_key_id)
+    if not key:
+        return
+    if (provider == CUSTOM_PROVIDER) != (key.get("provider") == CUSTOM_PROVIDER):
+        raise HTTPException(
+            status_code=400,
+            detail="The endpoint's provider must match its API key's provider",
+        )
 
 
 @router.get("")
@@ -85,8 +122,10 @@ async def create_endpoint(request: Request) -> Any:
     if not body.get("model"):
         raise HTTPException(status_code=400, detail="model is required")
     _validate_text_fields(body)
+    _clean_model(body)
 
     body["model"] = normalize_endpoint_model(body["provider"], body["model"])
+    await _check_key_provider_match(org_id, body["provider"], body.get("api_key_id"))
 
     endpoint = await endpoints_crud.create_endpoint(org_id, body)
     if not endpoint:
@@ -121,9 +160,16 @@ async def update_endpoint(endpoint_id: int, request: Request) -> Any:
         raise HTTPException(status_code=404, detail="Endpoint not found")
 
     _validate_text_fields(body)
+    _clean_model(body)
     if body.get("model"):
         body["model"] = normalize_endpoint_model(
             body.get("provider") or existing.get("provider"), body["model"]
+        )
+    if "provider" in body or "api_key_id" in body:
+        await _check_key_provider_match(
+            org_id,
+            body.get("provider") or existing.get("provider"),
+            body["api_key_id"] if "api_key_id" in body else existing.get("api_key_id"),
         )
 
     updated = await endpoints_crud.update_endpoint(org_id, endpoint_id, body)

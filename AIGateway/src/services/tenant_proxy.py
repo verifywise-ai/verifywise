@@ -28,17 +28,17 @@ from sqlalchemy import text
 
 from config import settings
 from database.db import get_db
-from services.cost_service import _safe_cost, estimate_prompt_cost
+from services.cost_service import _safe_cost, estimate_endpoint_prompt_cost
 from services.llm_service import chat_completion, embedding, stream_chat_completion
 from services.proxy_service import (
     check_org_budget,
     check_rate_limit,
+    decrypt_endpoint_key,
     log_spend,
     reconcile_budget,
     run_guardrails,
     _get_redis,
 )
-from utils.encryption import decrypt as decrypt_api_key
 from utils.notifications import notify_budget_warning, notify_budget_exhausted, notify_virtual_key_budget_exhausted
 
 logger = logging.getLogger("uvicorn")
@@ -63,7 +63,7 @@ async def resolve_endpoint(
                        e.rate_limit_rpm, e.prompt_id, e.prompt_label,
                        e.fallback_endpoint_id, e.is_active,
                        e.allowed_role_ids,
-                       k.encrypted_key, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
                 FROM ai_gateway_endpoints e
                 JOIN ai_gateway_api_keys k ON e.api_key_id = k.id
                 WHERE e.organization_id = :org_id AND e.slug = :slug
@@ -88,8 +88,7 @@ async def resolve_endpoint(
                 detail=f"Your role does not have access to endpoint: {endpoint_slug}",
             )
 
-    decrypted_key = decrypt_api_key(row["encrypted_key"])
-    return {**dict(row), "decrypted_key": decrypted_key}
+    return {**dict(row), "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
 
 
 async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Optional[dict]:
@@ -102,7 +101,7 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
                        e.rate_limit_rpm, e.prompt_id, e.prompt_label,
                        e.fallback_endpoint_id, e.is_active,
                        e.allowed_role_ids,
-                       k.encrypted_key, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
                 FROM ai_gateway_endpoints e
                 JOIN ai_gateway_api_keys k ON e.api_key_id = k.id
                 WHERE e.organization_id = :org_id AND e.id = :id
@@ -112,7 +111,7 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
         row = result.mappings().fetchone()
     if not row or not row["is_active"] or not row["key_is_active"]:
         return None
-    return {**dict(row), "decrypted_key": decrypt_api_key(row["encrypted_key"])}
+    return {**dict(row), "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
 
 
 # ─── Prompt Template Resolution ───────────────────────────────────────────────
@@ -467,7 +466,7 @@ async def tenant_chat_completion(
     # Cost estimation + budget
     estimated_cost = 0.0
     try:
-        estimated_cost = estimate_prompt_cost(endpoint["model"], final_messages)
+        estimated_cost = estimate_endpoint_prompt_cost(endpoint, final_messages)
     except Exception:
         pass
 
@@ -483,6 +482,7 @@ async def tenant_chat_completion(
             model=endpoint["model"],
             messages=final_messages,
             api_key=endpoint["decrypted_key"],
+            api_base=endpoint.get("api_base"),
             max_tokens=max_tokens or endpoint.get("max_tokens"),
             temperature=temperature if temperature is not None else endpoint.get("temperature"),
             top_p=top_p,
@@ -569,7 +569,7 @@ async def tenant_stream_completion(
     # Cost estimation + budget
     estimated_cost = 0.0
     try:
-        estimated_cost = estimate_prompt_cost(endpoint["model"], final_messages)
+        estimated_cost = estimate_endpoint_prompt_cost(endpoint, final_messages)
     except Exception:
         pass
 
@@ -584,6 +584,7 @@ async def tenant_stream_completion(
             model=endpoint["model"],
             messages=final_messages,
             api_key=endpoint["decrypted_key"],
+            api_base=endpoint.get("api_base"),
             max_tokens=max_tokens or endpoint.get("max_tokens"),
             temperature=temperature if temperature is not None else endpoint.get("temperature"),
             top_p=top_p,
@@ -685,8 +686,8 @@ async def tenant_embedding(
     cost_text = " ".join(final_input) if isinstance(final_input, list) else final_input
     estimated_cost = 0.0
     try:
-        estimated_cost = estimate_prompt_cost(
-            endpoint["model"], [{"role": "user", "content": cost_text}]
+        estimated_cost = estimate_endpoint_prompt_cost(
+            endpoint, [{"role": "user", "content": cost_text}]
         )
     except Exception:
         pass
@@ -704,6 +705,7 @@ async def tenant_embedding(
             model=endpoint["model"],
             input_text=input_list,
             api_key=endpoint["decrypted_key"],
+            api_base=endpoint.get("api_base"),
         )
 
         latency_ms = int((time.time() - start_time) * 1000)

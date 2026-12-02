@@ -48,6 +48,11 @@ def test_real_model_names_that_repeat_the_prefix_are_kept():
     assert normalize_endpoint_model("perplexity", "perplexity/perplexity/sonar") == "perplexity/perplexity/sonar"
 
 
+def test_custom_model_not_collapsed():
+    # A custom server's model name is whatever the server serves; nothing is repaired
+    assert normalize_endpoint_model("custom_openai", "custom_openai/custom_openai/x") == "custom_openai/custom_openai/x"
+
+
 def test_model_without_prefix_is_kept():
     assert normalize_endpoint_model("openai", "gpt-4o") == "gpt-4o"
 
@@ -83,6 +88,7 @@ def _client(monkeypatch, existing=None):
     async def noop(*args, **kwargs):
         return None
 
+    monkeypatch.setattr(endpoints_router.api_keys_crud, "get_api_key_by_id", noop)
     monkeypatch.setattr(endpoints_router.endpoints_crud, "create_endpoint", fake_create)
     monkeypatch.setattr(endpoints_router.endpoints_crud, "update_endpoint", fake_update)
     monkeypatch.setattr(endpoints_router.endpoints_crud, "get_endpoint_by_id", fake_get)
@@ -177,6 +183,13 @@ def test_blocked_wildcards_also_cover_the_collapsed_names():
     assert normalize_acl_models(["gemini/gemini/*", "openrouter/openrouter/a*"], blocked=True) == [
         "gemini/gemini/*", "gemini/*", "openrouter/openrouter/a*", "openrouter/a*",
     ]
+
+
+def test_custom_acl_entries_not_collapsed():
+    for blocked in (False, True):
+        assert normalize_acl_models(
+            ["custom_openai/custom_openai/x", "custom_openai/custom_openai/*"], blocked=blocked
+        ) == ["custom_openai/custom_openai/x", "custom_openai/custom_openai/*"]
 
 
 def test_saving_a_repaired_list_again_does_not_change_it():
