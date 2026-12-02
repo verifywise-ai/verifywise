@@ -65,7 +65,7 @@ async def resolve_endpoint(
                        e.allowed_role_ids,
                        k.encrypted_key, k.api_base, k.is_active AS key_is_active
                 FROM ai_gateway_endpoints e
-                JOIN ai_gateway_api_keys k ON e.api_key_id = k.id
+                JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.slug = :slug
             """),
             {"org_id": organization_id, "slug": endpoint_slug},
@@ -103,7 +103,7 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
                        e.allowed_role_ids,
                        k.encrypted_key, k.api_base, k.is_active AS key_is_active
                 FROM ai_gateway_endpoints e
-                JOIN ai_gateway_api_keys k ON e.api_key_id = k.id
+                JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.id = :id
             """),
             {"org_id": organization_id, "id": endpoint_id},

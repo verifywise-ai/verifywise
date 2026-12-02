@@ -49,7 +49,8 @@ def _clean_model(body: dict) -> None:
 
 
 async def _check_key_provider_match(org_id: int, provider: str, api_key_id: Optional[int]) -> None:
-    """Refuse an endpoint whose provider disagrees with its key about being a custom server.
+    """Refuse an endpoint whose key is not this organization's, or whose
+    provider disagrees with its key about being a custom server.
 
     The key row decides routing (a custom key carries the base URL), so a
     custom key under a hosted provider, or a hosted key under the custom
@@ -61,9 +62,13 @@ async def _check_key_provider_match(org_id: int, provider: str, api_key_id: Opti
 
     if api_key_id is None:
         return
+    # bool is an int subclass; "2" would reach the DB as a type error (500)
+    if isinstance(api_key_id, bool) or not isinstance(api_key_id, int):
+        raise HTTPException(status_code=400, detail="api_key_id must be an integer")
+    # Fail closed: a missing key, or one from another organization, is refused
     key = await api_keys_crud.get_api_key_by_id(org_id, api_key_id)
     if not key:
-        return
+        raise HTTPException(status_code=400, detail="API key not found")
     if (provider == CUSTOM_PROVIDER) != (key.get("provider") == CUSTOM_PROVIDER):
         raise HTTPException(
             status_code=400,

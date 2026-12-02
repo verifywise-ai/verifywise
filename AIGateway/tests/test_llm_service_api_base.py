@@ -255,3 +255,18 @@ async def test_tenant_resolver_returns_api_base_and_blank_key_for_null(monkeypat
     assert by_id["api_base"] == BASE
     assert by_id["decrypted_key"] == ""
     assert "k.api_base" in sql[1]
+
+
+async def test_resolvers_join_key_by_org(monkeypatch):
+    # An endpoint pointing at another organization's key must not resolve with it
+    org_join = "k.organization_id = e.organization_id"
+    sql = _fake_db(monkeypatch, proxy_service, _row())
+    await proxy_service.resolve_endpoint_for_key(1, "local", [])
+    await proxy_service.resolve_endpoint_by_id(1, 3)
+    tenant_sql = _fake_db(monkeypatch, tenant_proxy, _row())
+    await tenant_proxy.resolve_endpoint(1, "local", role_id=1)
+    await tenant_proxy.resolve_endpoint_by_id(1, 3)
+    statements = sql + tenant_sql
+    assert len(statements) == 4
+    for statement in statements:
+        assert f"JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND {org_join}" in statement

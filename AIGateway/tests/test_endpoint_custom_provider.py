@@ -41,7 +41,8 @@ def _client(monkeypatch, existing=None):
         return existing
 
     async def fake_key(org_id, key_id):
-        return KEYS.get(key_id)
+        # The crud reads by (organization, id): another org's key is not found
+        return KEYS.get(key_id) if org_id == 1 else None
 
     async def noop(*args, **kwargs):
         return None
@@ -144,3 +145,36 @@ def test_endpoint_blank_model_is_rejected(monkeypatch):
     client, saved = _client(monkeypatch, existing=existing)
     assert client.patch("/endpoints/7", json={"model": "  "}).status_code == 400
     assert "update" not in saved
+
+
+# ─── The key must exist in the caller's organization ────────────────────────
+
+def test_endpoint_create_rejects_other_org_key(monkeypatch):
+    client, saved = _client(monkeypatch)
+    # 99 is not a key of organization 1 (missing, or another org's)
+    res = _create(client, provider="openai", model="gpt-4o", api_key_id=99)
+    assert res.status_code == 400
+    assert res.json()["detail"] == "API key not found"
+    assert "create" not in saved
+
+
+def test_endpoint_patch_rejects_other_org_key(monkeypatch):
+    existing = {"id": 7, "provider": "openai", "model": "gpt-4o", "api_key_id": 1}
+    client, saved = _client(monkeypatch, existing=existing)
+    res = client.patch("/endpoints/7", json={"api_key_id": 99})
+    assert res.status_code == 400
+    assert res.json()["detail"] == "API key not found"
+    # A provider-only change re-checks the stored key too
+    existing["api_key_id"] = 99
+    res = client.patch("/endpoints/7", json={"provider": "anthropic"})
+    assert res.status_code == 400
+    assert "update" not in saved
+
+
+def test_endpoint_create_rejects_non_int_key_id(monkeypatch):
+    client, saved = _client(monkeypatch)
+    for bad in ("2", True, 2.0, [2]):
+        res = _create(client, api_key_id=bad)
+        assert res.status_code == 400, bad
+        assert res.json()["detail"] == "api_key_id must be an integer"
+    assert "create" not in saved

@@ -88,7 +88,10 @@ def _client(monkeypatch, existing=None):
     async def noop(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(endpoints_router.api_keys_crud, "get_api_key_by_id", noop)
+    async def hosted_key(org_id, key_id):
+        return {"id": key_id, "provider": "gemini", "api_base": None}
+
+    monkeypatch.setattr(endpoints_router.api_keys_crud, "get_api_key_by_id", hosted_key)
     monkeypatch.setattr(endpoints_router.endpoints_crud, "create_endpoint", fake_create)
     monkeypatch.setattr(endpoints_router.endpoints_crud, "update_endpoint", fake_update)
     monkeypatch.setattr(endpoints_router.endpoints_crud, "get_endpoint_by_id", fake_get)

@@ -660,7 +660,7 @@ async def list_models_for_key(request: Request):
             sql_text("""
                 SELECT e.id, e.slug, e.display_name, e.provider, e.model
                 FROM ai_gateway_endpoints e
-                JOIN ai_gateway_api_keys k ON e.api_key_id = k.id
+                JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id
                   AND e.is_active = true
                   AND k.is_active = true
