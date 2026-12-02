@@ -3,6 +3,7 @@ from typing import AsyncIterator
 
 import httpx
 import litellm
+from litellm.llms.custom_httpx.http_handler import get_ssl_configuration
 from openai import AsyncOpenAI
 
 from services.cost_service import _safe_cost, calculate_stream_cost, tool_definitions, whole_tokens
@@ -22,11 +23,13 @@ def _custom_client(api_key: str, api_base: str) -> AsyncOpenAI:
     LiteLLM's own client follows them, so a server answering 3xx could send the
     request, key included, to another host. LiteLLM uses a passed client as is
     (setting only max_retries on it); one per call keeps keys from mixing.
+    SSL follows LiteLLM's own settings (SSL_VERIFY, SSL_CERT_FILE), so an
+    internal CA works the same as for hosted calls.
     """
     return AsyncOpenAI(
         api_key=api_key or "none",
         base_url=api_base,
-        http_client=httpx.AsyncClient(follow_redirects=False),
+        http_client=httpx.AsyncClient(follow_redirects=False, verify=get_ssl_configuration()),
     )
 
 

@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 from openai import AsyncOpenAI
 
@@ -421,3 +422,23 @@ async def test_tenant_502_hides_custom_server_error(failing_tenant):
 async def test_tenant_502_keeps_hosted_error(failing_tenant, monkeypatch):
     failing_tenant.update(provider="openai", api_base=None, decrypted_key="sk")
     assert await _tenant_502s() == [SERVER_ERROR] * 3
+
+
+def test_custom_client_uses_litellm_ssl_settings(monkeypatch):
+    # Internal servers often sit behind an internal CA: the custom client must honour
+    # the same SSL_VERIFY / SSL_CERT_FILE settings LiteLLM applies to hosted calls.
+    sentinel = object()
+    seen = {}
+    real_client = httpx.AsyncClient
+
+    class RecordingClient(real_client):
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+            kwargs["verify"] = True
+            super().__init__(**kwargs)
+
+    monkeypatch.setattr(llm_service, "get_ssl_configuration", lambda: sentinel)
+    monkeypatch.setattr(llm_service.httpx, "AsyncClient", RecordingClient)
+    llm_service._custom_client("k", BASE)
+    assert seen["verify"] is sentinel
+    assert seen["follow_redirects"] is False
