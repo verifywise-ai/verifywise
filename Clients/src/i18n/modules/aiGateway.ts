@@ -651,6 +651,10 @@ export const de: Record<string, string> = {
     "Adresse eines OpenAI-kompatiblen Servers, meist mit /v1 am Ende",
   "The model id your server expects, for example meta-llama/Llama-3.1-8B-Instruct":
     "Die Modell-ID, die Ihr Server erwartet, zum Beispiel meta-llama/Llama-3.1-8B-Instruct",
+  "No key": "Kein Schlüssel",
+  "Custom (OpenAI-compatible)": "Benutzerdefiniert (OpenAI-kompatibel)",
+  "Could not reach the server at this address. The key was not checked.":
+    "Der Server unter dieser Adresse war nicht erreichbar. Der Schlüssel wurde nicht geprüft.",
 };
 
 export const fr: Record<string, string> = {
@@ -1307,6 +1311,10 @@ export const fr: Record<string, string> = {
     "Adresse d'un serveur compatible OpenAI, se terminant généralement par /v1",
   "The model id your server expects, for example meta-llama/Llama-3.1-8B-Instruct":
     "L'identifiant du modèle attendu par votre serveur, par exemple meta-llama/Llama-3.1-8B-Instruct",
+  "No key": "Aucune clé",
+  "Custom (OpenAI-compatible)": "Personnalisé (compatible OpenAI)",
+  "Could not reach the server at this address. The key was not checked.":
+    "Impossible de joindre le serveur à cette adresse. La clé n'a pas été vérifiée.",
 };
 
 export const es: Record<string, string> = {
@@ -1962,4 +1970,8 @@ export const es: Record<string, string> = {
     "Dirección de un servidor compatible con OpenAI, normalmente terminada en /v1",
   "The model id your server expects, for example meta-llama/Llama-3.1-8B-Instruct":
     "El ID de modelo que espera su servidor, por ejemplo meta-llama/Llama-3.1-8B-Instruct",
+  "No key": "Sin clave",
+  "Custom (OpenAI-compatible)": "Personalizado (compatible con OpenAI)",
+  "Could not reach the server at this address. The key was not checked.":
+    "No se pudo contactar con el servidor en esta dirección. La clave no se comprobó.",
 };

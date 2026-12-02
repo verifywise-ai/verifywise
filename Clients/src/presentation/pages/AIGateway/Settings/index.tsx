@@ -40,6 +40,7 @@ import {
   CUSTOM_OPENAI_PROVIDER,
 } from "../shared";
 import CustomizableSkeleton from "../../../components/Skeletons";
+import Alert from "../../../components/Alert";
 import VirtualKeysTab from "../VirtualKeys/index";
 import { validateApiKeyFormat } from "../../../../application/utils/apiKeyValidation";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
@@ -59,6 +60,9 @@ const TABS = [
   { label: "Guardrail settings", value: "guardrails", icon: "Shield" as const },
   { label: "Suggested risks", value: "risks", icon: "AlertTriangle" as const },
 ];
+
+/** The gateway's verify message for a key that was checked and accepted. */
+const VALID_KEY_MESSAGE = "Key is valid";
 
 const EMPTY_KEY_FORM = { key_name: "", provider: "", api_key: "", api_base: "" };
 
@@ -177,6 +181,8 @@ export default function AIGatewaySettingsPage() {
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const [keyForm, setKeyForm] = useState({ ...EMPTY_KEY_FORM });
   const [keyError, setKeyError] = useState("");
+  // Shown after a custom key is saved without being checked (server unreachable).
+  const [keyNotice, setKeyNotice] = useState("");
   const [keySubmitting, setKeySubmitting] = useState(false);
   const [keyDeleteTarget, setKeyDeleteTarget] = useState<any>(null);
   const [keyDeleting, setKeyDeleting] = useState(false);
@@ -351,6 +357,10 @@ export default function AIGatewaySettingsPage() {
 
       // Step 3: Save
       await apiServices.post("/ai-gateway/keys", { key_name: keyForm.key_name, ...keyRequest });
+      const verifyMessage = verifyRes?.data?.data?.message;
+      setKeyNotice(
+        isCustom && verifyMessage && verifyMessage !== VALID_KEY_MESSAGE ? verifyMessage : "",
+      );
       setIsKeyModalOpen(false);
       setKeyForm({ ...EMPTY_KEY_FORM });
       await loadData();
@@ -642,10 +652,21 @@ export default function AIGatewaySettingsPage() {
                       onClick={() => {
                         setKeyForm({ ...EMPTY_KEY_FORM });
                         setKeyError("");
+                        setKeyNotice("");
                         setIsKeyModalOpen(true);
                       }}
                     />
                   </Stack>
+
+                  {keyNotice && (
+                    <Alert
+                      variant="warning"
+                      body={t(keyNotice)}
+                      inline
+                      isToast
+                      onClick={() => setKeyNotice("")}
+                    />
+                  )}
 
                   {apiKeys.length === 0 ? (
                     <EmptyState
