@@ -27,6 +27,7 @@ jest.mock("../../utils/statusCode.utils", () => ({
     400: (d: any) => ({ message: "Bad Request", data: d }),
     404: (d: any) => ({ message: "Not Found", data: d }),
     500: (d: any) => ({ message: "Internal Server Error", data: d }),
+    202: (d: any) => ({ message: "Accepted", data: d }),
   },
 }));
 jest.mock("../../utils/i18n.utils", () => ({
@@ -41,13 +42,38 @@ jest.mock("../../database/db", () => ({
     transaction: jest.fn().mockResolvedValue({ commit: jest.fn(), rollback: jest.fn() }),
   },
 }));
+jest.mock("../../services/vendor.service", () => ({
+  deleteVendor: jest.fn(),
+}));
+jest.mock("../../services/vendors/riskSuggestions", () => ({
+  getVendorRiskSuggestions: jest.fn(),
+}));
 
 import { buildVendor, buildManyVendor } from "../../tests/factories/vendor.factory";
-import { getAllVendors, getVendorById, getVendorRiskSuggestions } from "../vendor.ctrl";
-import { getAllVendorsQuery, getVendorByIdQuery } from "../../utils/vendor.utils";
+import {
+  deleteVendorById,
+  getAllVendors,
+  getVendorById,
+  getVendorByProjectId,
+  getVendorRiskSuggestions,
+} from "../vendor.ctrl";
+import {
+  getAllVendorsQuery,
+  getVendorByIdQuery,
+  getVendorByProjectIdQuery,
+} from "../../utils/vendor.utils";
+import { deleteVendor } from "../../services/vendor.service";
+import { getVendorRiskSuggestions as getVendorRiskSuggestionsService } from "../../services/vendors/riskSuggestions";
 
 const mockGetAllVendorsQuery = getAllVendorsQuery as jest.MockedFunction<typeof getAllVendorsQuery>;
 const mockGetVendorByIdQuery = getVendorByIdQuery as jest.MockedFunction<typeof getVendorByIdQuery>;
+const mockGetVendorByProjectIdQuery = getVendorByProjectIdQuery as jest.MockedFunction<
+  typeof getVendorByProjectIdQuery
+>;
+const mockDeleteVendor = deleteVendor as jest.MockedFunction<typeof deleteVendor>;
+const mockRiskSuggestions = getVendorRiskSuggestionsService as jest.MockedFunction<
+  typeof getVendorRiskSuggestionsService
+>;
 
 function createMockReq(partial: Partial<Request> = {}): Partial<Request> {
   return {
@@ -160,6 +186,152 @@ describe("vendor.ctrl", () => {
 
         expect(res.status).toHaveBeenCalledWith(400);
       }
+    });
+
+    it("should return 200 with the suggestion report", async () => {
+      const report = { suggestions: [{ id: 4, risk_description: "Data retention" }] };
+      mockRiskSuggestions.mockResolvedValue(report as any);
+      const req = createMockReq({ params: { id: "7" } }) as Request;
+      const res = createMockRes();
+
+      await getVendorRiskSuggestions(req, res as Response);
+
+      expect(mockRiskSuggestions).toHaveBeenCalledWith(7, 1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: report });
+    });
+
+    it("should return 404 when the vendor is not found", async () => {
+      mockRiskSuggestions.mockResolvedValue(null);
+      const req = createMockReq({ params: { id: "7" } }) as Request;
+      const res = createMockRes();
+
+      await getVendorRiskSuggestions(req, res as Response);
+
+      expect(mockRiskSuggestions).toHaveBeenCalledWith(7, 1);
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ message: "Not Found", data: {} });
+    });
+
+    it("should return 500 when the service throws", async () => {
+      mockRiskSuggestions.mockRejectedValue(new Error("DB error"));
+      const req = createMockReq({ params: { id: "7" } }) as Request;
+      const res = createMockRes();
+
+      await getVendorRiskSuggestions(req, res as Response);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "DB error",
+      });
+    });
+  });
+
+  describe("getVendorByProjectId", () => {
+    it("should return 200 and forward the project id and organizationId", async () => {
+      const vendor = buildVendor();
+      mockGetVendorByProjectIdQuery.mockResolvedValue(vendor as any);
+      const req = createMockReq({ params: { id: "3" } }) as Request;
+      const res = createMockRes();
+
+      await getVendorByProjectId(req, res as Response);
+
+      expect(mockGetVendorByProjectIdQuery).toHaveBeenCalledWith(3, 1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: vendor });
+    });
+
+    it("should return 400 when the project id is not a positive integer", async () => {
+      const req = createMockReq({ params: { id: "abc" } }) as Request;
+      const res = createMockRes();
+
+      await getVendorByProjectId(req, res as Response);
+
+      expect(mockGetVendorByProjectIdQuery).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ message: "Bad Request", data: "Invalid project ID" });
+    });
+
+    it("should return 404 when the query returns null", async () => {
+      mockGetVendorByProjectIdQuery.mockResolvedValue(null as any);
+      const req = createMockReq({ params: { id: "3" } }) as Request;
+      const res = createMockRes();
+
+      await getVendorByProjectId(req, res as Response);
+
+      expect(mockGetVendorByProjectIdQuery).toHaveBeenCalledWith(3, 1);
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ message: "Not Found", data: [] });
+    });
+
+    it("should return 500 when the query throws", async () => {
+      mockGetVendorByProjectIdQuery.mockRejectedValue(new Error("DB error"));
+      const req = createMockReq({ params: { id: "3" } }) as Request;
+      const res = createMockRes();
+
+      await getVendorByProjectId(req, res as Response);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "DB error",
+      });
+    });
+  });
+
+  describe("deleteVendorById", () => {
+    it("should return 202 and pass the actor", async () => {
+      const deleted = buildVendor();
+      mockDeleteVendor.mockResolvedValue(deleted as any);
+      const req = createMockReq({ params: { id: "5" }, role: "Admin" } as any) as Request;
+      const res = createMockRes();
+
+      await deleteVendorById(req, res as Response);
+
+      expect(mockDeleteVendor).toHaveBeenCalledWith(5, {
+        userId: 1,
+        role: "Admin",
+        organizationId: 1,
+      });
+      expect(res.status).toHaveBeenCalledWith(202);
+      expect(res.json).toHaveBeenCalledWith({ message: "Accepted", data: deleted });
+    });
+
+    it("should return 400 when the vendor id is not a positive integer", async () => {
+      const req = createMockReq({ params: { id: "0" } }) as Request;
+      const res = createMockRes();
+
+      await deleteVendorById(req, res as Response);
+
+      expect(mockDeleteVendor).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ message: "Bad Request", data: "Invalid vendor ID" });
+    });
+
+    it("should return 404 when the service returns nothing", async () => {
+      mockDeleteVendor.mockResolvedValue(null as any);
+      const req = createMockReq({ params: { id: "5" }, role: "Admin" } as any) as Request;
+      const res = createMockRes();
+
+      await deleteVendorById(req, res as Response);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ message: "Not Found", data: {} });
+    });
+
+    it("should return 500 when the service throws", async () => {
+      mockDeleteVendor.mockRejectedValue(new Error("DB error"));
+      const req = createMockReq({ params: { id: "5" }, role: "Admin" } as any) as Request;
+      const res = createMockRes();
+
+      await deleteVendorById(req, res as Response);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "DB error",
+      });
     });
   });
 });
