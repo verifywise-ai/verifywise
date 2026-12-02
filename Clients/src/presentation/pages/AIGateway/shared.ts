@@ -277,6 +277,13 @@ const API_KEY_PROVIDER_IDS = new Set(API_KEY_PROVIDERS.map((p) => p._id));
 type ModelItem = { _id: string; name: string };
 const NO_MODEL_ITEMS: ModelItem[] = [];
 
+// The catalog never lists a custom server and its model names are typed by the
+// user, so it is offered with no models before the catalog loads and if it fails.
+const CUSTOM_ONLY_PROVIDERS = [CUSTOM_OPENAI_PROVIDER];
+const CUSTOM_ONLY_MODELS: Record<string, { id: string; mode: string }[]> = {
+  [CUSTOM_OPENAI_PROVIDER]: [],
+};
+
 /**
  * Hook: fetch models from the AI Gateway (LiteLLM registry) and provide
  * provider → model cascading data for Select components.
@@ -284,10 +291,9 @@ const NO_MODEL_ITEMS: ModelItem[] = [];
  * Returns { providers, modelsByProvider, getModelsForProvider, loading, error, reload }
  */
 export function useGatewayModels() {
-  const [providers, setProviders] = useState<string[]>([]);
-  const [modelsByProvider, setModelsByProvider] = useState<
-    Record<string, { id: string; mode: string }[]>
-  >({});
+  const [providers, setProviders] = useState<string[]>(CUSTOM_ONLY_PROVIDERS);
+  const [modelsByProvider, setModelsByProvider] =
+    useState<Record<string, { id: string; mode: string }[]>>(CUSTOM_ONLY_MODELS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -313,8 +319,7 @@ export function useGatewayModels() {
           if (models.length > 0) filtered[p] = models;
         }
 
-        // The catalog never lists a custom server; its model names are typed
-        // by the user, so it is offered after the catalog with no models.
+        // The custom server comes after the catalog providers, with no models
         setProviders([...Object.keys(filtered).sort(), CUSTOM_OPENAI_PROVIDER]);
         filtered[CUSTOM_OPENAI_PROVIDER] = [];
         setModelsByProvider(filtered);

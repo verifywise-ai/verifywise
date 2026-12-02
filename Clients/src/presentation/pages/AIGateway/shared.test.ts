@@ -141,11 +141,16 @@ describe("AIGateway shared utilities", () => {
   });
 
   describe("useGatewayModels", () => {
-    it("starts in a loading state", () => {
+    it("starts in a loading state, already offering the custom provider", () => {
+      // A custom server needs nothing from the catalog, so it is offered while the catalog loads
       mockGet.mockReturnValue(new Promise(() => {}));
       const { result } = renderHook(() => useGatewayModels());
       expect(result.current.loading).toBe(true);
-      expect(result.current.providers).toEqual([]);
+      expect(result.current.providers).toEqual(["custom_openai"]);
+      expect(result.current.providerItems).toEqual([
+        { _id: "custom_openai", name: "Custom (OpenAI-compatible)" },
+      ]);
+      expect(result.current.getModelsForProvider("custom_openai")).toEqual([]);
     });
 
     it("loads and filters providers/models on success", async () => {
@@ -297,7 +302,12 @@ describe("AIGateway shared utilities", () => {
 
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.error).toBe("Unable to load AI Gateway providers.");
-      expect(result.current.providers).toEqual([]);
+      // A custom server needs nothing from the catalog, so it is still offered
+      expect(result.current.providers).toEqual(["custom_openai"]);
+      expect(result.current.providerItems).toEqual([
+        { _id: "custom_openai", name: "Custom (OpenAI-compatible)" },
+      ]);
+      expect(result.current.modelsByProvider).toEqual({ custom_openai: [] });
     });
 
     it("does not update state after the component unmounts (abort)", async () => {
@@ -345,7 +355,7 @@ describe("AIGateway shared utilities", () => {
       mockGet.mockResolvedValue({ data: {} });
       const { result } = renderHook(() => useGatewayModels());
       await waitFor(() => expect(result.current.loading).toBe(false));
-      expect(result.current.providers).toEqual([]);
+      expect(result.current.providers).toEqual(["custom_openai"]);
       expect(result.current.error).toBeNull();
     });
   });
