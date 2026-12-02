@@ -80,6 +80,7 @@ import {
   getNISTAIRMFStatusBreakdown,
   getNISTAIRMFSubcategoryById,
   getNISTAIRMFSubcategoryRisks,
+  updateNISTAIRMFSubcategoryStatus,
 } from "../nist_ai_rmf.subcategory.ctrl";
 import {
   countNISTAIRMFSubcategoriesAssignments,
@@ -91,7 +92,9 @@ import {
   getNISTAIRMFSubcategoriesStatusBreakdown,
   getNISTAIRMFSubcategoryByIdQuery,
   getNISTAIRMFSubcategoryRisksQuery,
+  updateNISTAIRMFSubcategoryStatusByIdQuery,
 } from "../../utils/nist_ai_rmf.subcategory.utils";
+import { sequelize } from "../../database/db";
 
 const mockByCategory = getAllNISTAIRMFSubcategoriesBycategoryIdAndtitleQuery as jest.MockedFunction<
   typeof getAllNISTAIRMFSubcategoriesBycategoryIdAndtitleQuery
@@ -121,6 +124,14 @@ const mockStatusBreakdown = getNISTAIRMFSubcategoriesStatusBreakdown as jest.Moc
 const mockOverview = getNISTAIRMFDashboardOverview as jest.MockedFunction<
   typeof getNISTAIRMFDashboardOverview
 >;
+const mockUpdateStatus = updateNISTAIRMFSubcategoryStatusByIdQuery as jest.MockedFunction<
+  typeof updateNISTAIRMFSubcategoryStatusByIdQuery
+>;
+const mockTransaction = sequelize.transaction as unknown as jest.Mock;
+
+async function lastTransaction(): Promise<{ commit: jest.Mock; rollback: jest.Mock }> {
+  return mockTransaction.mock.results[0].value;
+}
 
 const subcategory = { id: 8, title: "GV-1.1" };
 const risk = { id: 3, risk_name: "Bias" };
@@ -429,6 +440,77 @@ describe("nist_ai_rmf.subcategory.ctrl", () => {
       await getNISTAIRMFOverview(req, res);
 
       expect(mockOverview).toHaveBeenCalledWith(1);
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "DB error",
+      });
+    });
+  });
+
+  describe("updateNISTAIRMFSubcategoryStatus", () => {
+    const updated = { id: 8, status: "Implemented" };
+
+    it("returns 200 and commits", async () => {
+      mockUpdateStatus.mockResolvedValue(updated as any);
+      const req = createReq({ params: { id: "8" }, body: { status: "Implemented" } });
+      const res = createRes();
+
+      await updateNISTAIRMFSubcategoryStatus(req, res);
+
+      const tx = await lastTransaction();
+      expect(mockUpdateStatus).toHaveBeenCalledWith(8, "Implemented", 1, tx);
+      expect(tx.commit).toHaveBeenCalled();
+      expect(tx.rollback).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: updated });
+    });
+
+    it("returns 400 and rolls back before the query when status is missing", async () => {
+      const req = createReq({ params: { id: "8" }, body: {} });
+      const res = createRes();
+
+      await updateNISTAIRMFSubcategoryStatus(req, res);
+
+      const tx = await lastTransaction();
+      expect(mockUpdateStatus).not.toHaveBeenCalled();
+      expect(tx.rollback).toHaveBeenCalled();
+      expect(tx.commit).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Status is required",
+      });
+    });
+
+    it("returns 400 and rolls back when the query reports an invalid status", async () => {
+      mockUpdateStatus.mockRejectedValue(new Error("Invalid status value: Banana"));
+      const req = createReq({ params: { id: "8" }, body: { status: "Banana" } });
+      const res = createRes();
+
+      await updateNISTAIRMFSubcategoryStatus(req, res);
+
+      const tx = await lastTransaction();
+      expect(mockUpdateStatus).toHaveBeenCalledWith(8, "Banana", 1, tx);
+      expect(tx.rollback).toHaveBeenCalled();
+      expect(tx.commit).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid status value: Banana",
+      });
+    });
+
+    it("returns 500 and rolls back when the query throws", async () => {
+      mockUpdateStatus.mockRejectedValue(new Error("DB error"));
+      const req = createReq({ params: { id: "8" }, body: { status: "Implemented" } });
+      const res = createRes();
+
+      await updateNISTAIRMFSubcategoryStatus(req, res);
+
+      const tx = await lastTransaction();
+      expect(tx.rollback).toHaveBeenCalled();
+      expect(tx.commit).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
