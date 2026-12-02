@@ -275,3 +275,121 @@ async def test_verify_custom_total_timeout_is_unreachable(monkeypatch):
         _request({"provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1"})
     )
     assert res["data"] == {"valid": True, "message": router.UNREACHABLE_MESSAGE}
+
+
+# ─── Editors cannot point the gateway at a custom server ─────────────────────
+
+SAVED_CUSTOM_ROW = {
+    "id": 5, "provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1", "encrypted_key": None,
+}
+
+
+async def test_create_custom_needs_admin(monkeypatch):
+    seen = _server_replies(monkeypatch)
+    crud = _crud(monkeypatch)
+    with pytest.raises(HTTPException) as exc:
+        await router.create_key(_request(_custom_body(), role="Editor"))
+    assert exc.value.status_code == 403
+    crud.create.assert_not_awaited()
+    assert seen == []
+    await router.create_key(_request(_custom_body(), role="Admin"))
+    crud.create.assert_awaited_once()
+
+
+async def test_create_hosted_still_open_to_editors(monkeypatch):
+    crud = _crud(monkeypatch)
+    await router.create_key(_request(
+        {"provider": "openai", "key_name": "k", "api_key": "sk-test"}, role="Editor",
+    ))
+    crud.create.assert_awaited_once()
+
+
+async def test_saved_verify_custom_needs_admin(monkeypatch):
+    seen = _server_replies(monkeypatch, 200)
+    _crud(monkeypatch, existing=dict(SAVED_CUSTOM_ROW))
+    with pytest.raises(HTTPException) as exc:
+        await router.verify_saved_api_key(5, _request(role="Editor"))
+    assert exc.value.status_code == 403
+    assert seen == []
+    res = await router.verify_saved_api_key(5, _request(role="Admin"))
+    assert res["data"]["valid"] is True
+    assert len(seen) == 1
+
+
+async def test_saved_verify_hosted_still_open_to_editors(monkeypatch):
+    _server_replies(monkeypatch, 200)
+    _crud(monkeypatch, existing={"id": 5, "provider": "openai", "encrypted_key": encrypt("sk")})
+    res = await router.verify_saved_api_key(5, _request(role="Editor"))
+    assert res["data"]["valid"] is True
+
+
+# ─── A server that answers but is not an OpenAI-compatible API ───────────────
+
+NOT_COMPATIBLE = (
+    "The server answered, but not as an OpenAI-compatible API. "
+    "Check the base URL, which usually ends in /v1."
+)
+
+
+@pytest.mark.parametrize("status", [404, 500, 302])
+async def test_verify_custom_other_status_is_not_compatible(monkeypatch, status):
+    _server_replies(monkeypatch, status)
+    res = await router.verify_api_key(
+        _request({"provider": "custom_openai", "api_base": "http://10.0.0.5:8000", "api_key": "k"})
+    )
+    assert res["data"] == {"valid": True, "message": NOT_COMPATIBLE}
+    assert router.NOT_COMPATIBLE_MESSAGE == NOT_COMPATIBLE
+
+
+@pytest.mark.parametrize("status, message", [
+    (200, "Key is valid"),
+    (204, "Key is valid"),
+    (429, "Key is valid (rate limited)"),
+])
+async def test_verify_custom_success_statuses(monkeypatch, status, message):
+    _server_replies(monkeypatch, status)
+    res = await router.verify_api_key(
+        _request({"provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1", "api_key": "k"})
+    )
+    assert res["data"] == {"valid": True, "message": message}
+
+
+# ─── api_key must be a string ────────────────────────────────────────────────
+
+@pytest.mark.parametrize("bad", [123, ["k"], {"k": 1}, True])
+async def test_verify_refuses_non_string_key(monkeypatch, bad):
+    seen = _server_replies(monkeypatch)
+    for body in (
+        {"provider": "openai", "api_key": bad},
+        {"provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1", "api_key": bad},
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await router.verify_api_key(_request(body))
+        assert exc.value.status_code == 400
+        assert exc.value.detail == "api_key must be a string"
+    assert seen == []
+
+
+@pytest.mark.parametrize("bad", [123, ["k"], {"k": 1}, True])
+async def test_create_refuses_non_string_key(monkeypatch, bad):
+    crud = _crud(monkeypatch)
+    for body in (
+        {"provider": "openai", "key_name": "k", "api_key": bad},
+        _custom_body(api_key=bad),
+    ):
+        with pytest.raises(HTTPException) as exc:
+            await router.create_key(_request(body))
+        assert exc.value.status_code == 400
+        assert exc.value.detail == "api_key must be a string"
+    crud.create.assert_not_awaited()
+
+
+async def test_verify_and_create_accept_null_key_for_custom(monkeypatch):
+    _server_replies(monkeypatch, 200)
+    crud = _crud(monkeypatch)
+    res = await router.verify_api_key(
+        _request({"provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1", "api_key": None})
+    )
+    assert res["data"]["valid"] is True
+    await router.create_key(_request(_custom_body(api_key=None)))
+    crud.create.assert_awaited_once()

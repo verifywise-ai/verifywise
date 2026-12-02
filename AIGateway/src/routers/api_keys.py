@@ -54,6 +54,18 @@ BASE_URL_ERROR = (
 # server could hold a request far longer).
 CUSTOM_VERIFY_TIMEOUT_SECONDS = 10.0
 UNREACHABLE_MESSAGE = "Could not reach the server at this address. The key was not checked."
+# Any status other than 2xx, 401/403 or 429: something answered, but not an OpenAI-style models list
+# (a wrong path, an error page, a redirect).
+NOT_COMPATIBLE_MESSAGE = (
+    "The server answered, but not as an OpenAI-compatible API. "
+    "Check the base URL, which usually ends in /v1."
+)
+
+
+def _require_string_key(body: dict) -> None:
+    """A present api_key must be a string (null counts as absent)."""
+    if body.get("api_key") is not None and not isinstance(body["api_key"], str):
+        raise HTTPException(status_code=400, detail="api_key must be a string")
 
 
 def _safe_api_base(raw: str) -> str:
@@ -124,9 +136,6 @@ def _google_error(resp: httpx.Response) -> tuple[str, list[str]]:
 
 def _rejects_key(provider: str, resp: httpx.Response, forbidden_rejects: bool) -> bool:
     """True when the provider refused the key itself."""
-    if provider == CUSTOM_PROVIDER:
-        # The server is the customer's own: any 401/403 is its verdict on the key.
-        return resp.status_code in (401, 403)
     if resp.status_code == 401:
         return True
     # A 403 can also mean a working key without permission to list models (an OpenAI
@@ -179,7 +188,9 @@ async def _check_provider_key(
             return {"valid": False, "message": "Invalid API key — authentication failed"}
         if status == 429:
             return {"valid": True, "message": "Key is valid (rate limited)"}
-        return {"valid": True, "message": "Key is valid"}
+        if 200 <= status < 300:
+            return {"valid": True, "message": "Key is valid"}
+        return {"valid": True, "message": NOT_COMPATIBLE_MESSAGE}
 
     config = PROVIDER_VERIFY_ENDPOINTS.get(provider)
 
@@ -211,6 +222,7 @@ async def verify_api_key(request: Request):
     require_llm_keys_admin(request)
 
     body = await request.json()
+    _require_string_key(body)
     provider = body.get("provider", "").lower()
     api_key = body.get("api_key") or ""
 
@@ -234,7 +246,10 @@ async def verify_saved_api_key(key_id: int, request: Request):
     if not key:
         raise HTTPException(status_code=404, detail="API key not found")
     provider = str(key.get("provider") or "").strip().lower()
-    if provider != CUSTOM_PROVIDER and not key.get("encrypted_key"):
+    if provider == CUSTOM_PROVIDER:
+        # The probe goes to an address the row names: like the unsaved check, Admins only.
+        require_llm_keys_admin(request)
+    elif not key.get("encrypted_key"):
         return {"data": {"valid": False, "message": "No key is stored"}}
 
     api_key = ""
@@ -283,6 +298,10 @@ async def create_key(request: Request):
     api_key = body.get("api_key")
     api_base = body.get("api_base")
     is_custom = provider == CUSTOM_PROVIDER
+    if is_custom:
+        # A base URL lets the gateway call any reachable host, so Admins only (as on update).
+        require_llm_keys_admin(request)
+    _require_string_key(body)
 
     if not provider or not key_name or (not api_key and not is_custom):
         raise HTTPException(
