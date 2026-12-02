@@ -249,11 +249,16 @@ export function ProviderIcon({ provider, size = 16 }: { provider: string; size?:
 
 // ─── Shared constants ─────────────────────────────────────────────────────────
 
+/** Provider id of a self-hosted OpenAI-compatible server (vLLM, Ollama, ...). */
+export const CUSTOM_OPENAI_PROVIDER = "custom_openai";
+export const CUSTOM_OPENAI_PROVIDER_NAME = "Custom (OpenAI-compatible)";
+
 /**
  * Providers an API key can be stored for. Must match VALID_PROVIDERS in
- * AIGateway/src/routers/api_keys.py, which rejects anything else. Each of these
- * works with a single API key; providers that also need a base URL, API version
- * or cloud credentials (Azure OpenAI, AWS Bedrock) are not supported yet.
+ * AIGateway/src/routers/api_keys.py, which rejects anything else. The custom
+ * provider takes a base URL and an optional key; the others work with a single
+ * API key. Providers that need an API version or cloud credentials (Azure
+ * OpenAI, AWS Bedrock) are not supported yet.
  */
 export const API_KEY_PROVIDERS = [
   { _id: "openai", name: "OpenAI" },
@@ -264,6 +269,7 @@ export const API_KEY_PROVIDERS = [
   { _id: "openrouter", name: "OpenRouter" },
   { _id: "together_ai", name: "Together AI" },
   { _id: "cohere", name: "Cohere" },
+  { _id: CUSTOM_OPENAI_PROVIDER, name: CUSTOM_OPENAI_PROVIDER_NAME },
 ];
 
 const API_KEY_PROVIDER_IDS = new Set(API_KEY_PROVIDERS.map((p) => p._id));
@@ -300,14 +306,17 @@ export function useGatewayModels() {
         // Only keep providers that an API key can be stored for and that have chat models
         const filtered: Record<string, { id: string; mode: string }[]> = {};
         for (const p of allProviders) {
-          if (!API_KEY_PROVIDER_IDS.has(p)) continue;
+          if (!API_KEY_PROVIDER_IDS.has(p) || p === CUSTOM_OPENAI_PROVIDER) continue;
           const models = (allModels[p] || [])
             .filter((m: any) => m.mode === "chat" || m.mode === "completion")
             .sort((a: any, b: any) => a.id.localeCompare(b.id));
           if (models.length > 0) filtered[p] = models;
         }
 
-        setProviders(Object.keys(filtered).sort());
+        // The catalog never lists a custom server; its model names are typed
+        // by the user, so it is offered after the catalog with no models.
+        setProviders([...Object.keys(filtered).sort(), CUSTOM_OPENAI_PROVIDER]);
+        filtered[CUSTOM_OPENAI_PROVIDER] = [];
         setModelsByProvider(filtered);
       }
     } catch {
@@ -350,7 +359,14 @@ export function useGatewayModels() {
   );
 
   /** Get Select-compatible provider items (memoized) */
-  const providerItems = useMemo(() => providers.map((p) => ({ _id: p, name: p })), [providers]);
+  const providerItems = useMemo(
+    () =>
+      providers.map((p) => ({
+        _id: p,
+        name: p === CUSTOM_OPENAI_PROVIDER ? CUSTOM_OPENAI_PROVIDER_NAME : p,
+      })),
+    [providers],
+  );
 
   return {
     providers,

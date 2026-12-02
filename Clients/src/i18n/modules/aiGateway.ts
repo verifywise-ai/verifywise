@@ -646,6 +646,11 @@ export const de: Record<string, string> = {
     "Prompt-Nachrichten bearbeiten, mit Variablen testen und Versionen veröffentlichen.",
   "Browse {models} LLM models across {providers} providers.":
     "{models} LLM-Modelle von {providers} Anbietern durchsuchen.",
+  "Base URL": "Basis-URL",
+  "Address of an OpenAI-compatible server, usually ending in /v1":
+    "Adresse eines OpenAI-kompatiblen Servers, meist mit /v1 am Ende",
+  "The model id your server expects, for example meta-llama/Llama-3.1-8B-Instruct":
+    "Die Modell-ID, die Ihr Server erwartet, zum Beispiel meta-llama/Llama-3.1-8B-Instruct",
 };
 
 export const fr: Record<string, string> = {
@@ -1297,6 +1302,11 @@ export const fr: Record<string, string> = {
     "Modifiez les messages du prompt, testez avec des variables et publiez des versions.",
   "Browse {models} LLM models across {providers} providers.":
     "Parcourez {models} modèles LLM de {providers} fournisseurs.",
+  "Base URL": "URL de base",
+  "Address of an OpenAI-compatible server, usually ending in /v1":
+    "Adresse d'un serveur compatible OpenAI, se terminant généralement par /v1",
+  "The model id your server expects, for example meta-llama/Llama-3.1-8B-Instruct":
+    "L'identifiant du modèle attendu par votre serveur, par exemple meta-llama/Llama-3.1-8B-Instruct",
 };
 
 export const es: Record<string, string> = {
@@ -1947,4 +1957,9 @@ export const es: Record<string, string> = {
     "Edite los mensajes del prompt, pruebe con variables y publique versiones.",
   "Browse {models} LLM models across {providers} providers.":
     "Explore {models} modelos LLM de {providers} proveedores.",
+  "Base URL": "URL base",
+  "Address of an OpenAI-compatible server, usually ending in /v1":
+    "Dirección de un servidor compatible con OpenAI, normalmente terminada en /v1",
+  "The model id your server expects, for example meta-llama/Llama-3.1-8B-Instruct":
+    "El ID de modelo que espera su servidor, por ejemplo meta-llama/Llama-3.1-8B-Instruct",
 };

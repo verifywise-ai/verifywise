@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Box, Typography, Stack, IconButton } from "@mui/material";
 import {
   Check,
@@ -28,6 +28,7 @@ import { getGatewayErrorText } from "../../../../application/utils/apiErrorReaso
 import { validateApiKeyFormat } from "../../../../application/utils/apiKeyValidation";
 import {
   API_KEY_PROVIDERS,
+  CUSTOM_OPENAI_PROVIDER,
   useGatewayModels,
   slugify,
   GATEWAY_URL,
@@ -38,6 +39,9 @@ import {
   WARNING_TEXT,
   KEY_DISPLAY_BG,
 } from "../shared";
+
+/** Onboarding covers hosted providers only; a custom server is set up in Settings. */
+const ONBOARDING_KEY_PROVIDERS = API_KEY_PROVIDERS.filter((p) => p._id !== CUSTOM_OPENAI_PROVIDER);
 
 // Spinner keyframes for loading state
 const spinKeyframes = `@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`;
@@ -409,7 +413,11 @@ export default function OnboardingOverlay({
     model: "",
     api_key_id: "",
   });
-  const { providerItems: gatewayProviders, getModelsForProvider } = useGatewayModels();
+  const { providerItems, getModelsForProvider } = useGatewayModels();
+  const gatewayProviders = useMemo(
+    () => providerItems.filter((p) => p._id !== CUSTOM_OPENAI_PROVIDER),
+    [providerItems],
+  );
   const [endpointError, setEndpointError] = useState("");
   const [endpointSubmitting, setEndpointSubmitting] = useState(false);
   const [availableKeys, setAvailableKeys] = useState<
@@ -769,7 +777,7 @@ export default function OnboardingOverlay({
             label="Provider"
             placeholder="Select provider"
             value={keyForm.provider}
-            items={API_KEY_PROVIDERS}
+            items={ONBOARDING_KEY_PROVIDERS}
             onChange={(e) => setKeyForm((p) => ({ ...p, provider: e.target.value as string }))}
             getOptionValue={(item) => item._id}
             isRequired

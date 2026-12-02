@@ -32,7 +32,13 @@ import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import palette from "../../../themes/palette";
 import { palette as vwPalette, radiusPx } from "../../../themes/palette";
-import { sectionTitleSx, useCardSx, ProviderIcon, API_KEY_PROVIDERS } from "../shared";
+import {
+  sectionTitleSx,
+  useCardSx,
+  ProviderIcon,
+  API_KEY_PROVIDERS,
+  CUSTOM_OPENAI_PROVIDER,
+} from "../shared";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import VirtualKeysTab from "../VirtualKeys/index";
 import { validateApiKeyFormat } from "../../../../application/utils/apiKeyValidation";
@@ -53,6 +59,25 @@ const TABS = [
   { label: "Guardrail settings", value: "guardrails", icon: "Shield" as const },
   { label: "Suggested risks", value: "risks", icon: "AlertTriangle" as const },
 ];
+
+const EMPTY_KEY_FORM = { key_name: "", provider: "", api_key: "", api_base: "" };
+
+/**
+ * Request bodies for verifying and saving a key. A custom server sends its base
+ * URL and, only when one was entered, its key; hosted providers never send a
+ * base URL.
+ */
+function buildKeyRequest(form: typeof EMPTY_KEY_FORM) {
+  if (form.provider !== CUSTOM_OPENAI_PROVIDER) {
+    return { provider: form.provider, api_key: form.api_key };
+  }
+  const apiKey = form.api_key.trim();
+  return {
+    provider: form.provider,
+    api_base: form.api_base.trim(),
+    ...(apiKey ? { api_key: apiKey } : {}),
+  };
+}
 
 const SEVERITY_COLORS: Record<string, string> = {
   critical: vwPalette.riskMark.critical,
@@ -150,7 +175,7 @@ export default function AIGatewaySettingsPage() {
 
   // API Key modal state
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
-  const [keyForm, setKeyForm] = useState({ key_name: "", provider: "", api_key: "" });
+  const [keyForm, setKeyForm] = useState({ ...EMPTY_KEY_FORM });
   const [keyError, setKeyError] = useState("");
   const [keySubmitting, setKeySubmitting] = useState(false);
   const [keyDeleteTarget, setKeyDeleteTarget] = useState<any>(null);
@@ -295,7 +320,9 @@ export default function AIGatewaySettingsPage() {
   }, [activeTab, loadRiskData]);
 
   const handleCreateKey = async () => {
-    if (!keyForm.key_name || !keyForm.provider || !keyForm.api_key) {
+    const isCustom = keyForm.provider === CUSTOM_OPENAI_PROVIDER;
+    const missingSecret = isCustom ? !keyForm.api_base.trim() : !keyForm.api_key;
+    if (!keyForm.key_name || !keyForm.provider || missingSecret) {
       setKeyError("All fields are required");
       return;
     }
@@ -311,10 +338,11 @@ export default function AIGatewaySettingsPage() {
     setKeyError("");
     try {
       // Step 2: Live provider verification
-      const verifyRes = await apiServices.post<Record<string, any>>("/ai-gateway/keys/verify", {
-        provider: keyForm.provider,
-        api_key: keyForm.api_key,
-      });
+      const keyRequest = buildKeyRequest(keyForm);
+      const verifyRes = await apiServices.post<Record<string, any>>(
+        "/ai-gateway/keys/verify",
+        keyRequest,
+      );
       if (verifyRes?.data?.data?.valid === false) {
         setKeyError(verifyRes.data.data.message || "API key verification failed");
         setKeySubmitting(false);
@@ -322,9 +350,9 @@ export default function AIGatewaySettingsPage() {
       }
 
       // Step 3: Save
-      await apiServices.post("/ai-gateway/keys", keyForm);
+      await apiServices.post("/ai-gateway/keys", { key_name: keyForm.key_name, ...keyRequest });
       setIsKeyModalOpen(false);
-      setKeyForm({ key_name: "", provider: "", api_key: "" });
+      setKeyForm({ ...EMPTY_KEY_FORM });
       await loadData();
     } catch (err: any) {
       setKeyError(getGatewayErrorText(err, "Failed to create API key"));
@@ -612,7 +640,7 @@ export default function AIGatewaySettingsPage() {
                       text="Add key"
                       icon={<CirclePlus size={14} strokeWidth={1.5} />}
                       onClick={() => {
-                        setKeyForm({ key_name: "", provider: "", api_key: "" });
+                        setKeyForm({ ...EMPTY_KEY_FORM });
                         setKeyError("");
                         setIsKeyModalOpen(true);
                       }}
@@ -657,7 +685,9 @@ export default function AIGatewaySettingsPage() {
                                 {key.key_name}
                               </Typography>
                               <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
-                                {key.provider} &middot; {key.masked_key}
+                                {key.provider}
+                                {key.api_base ? <> &middot; {key.api_base}</> : null} &middot;{" "}
+                                {key.masked_key || "No key"}
                               </Typography>
                             </Box>
                           </Stack>
@@ -1434,13 +1464,24 @@ export default function AIGatewaySettingsPage() {
             getOptionValue={(item) => item._id}
             isRequired
           />
+          {keyForm.provider === CUSTOM_OPENAI_PROVIDER && (
+            <Field
+              label="Base URL"
+              placeholder="http://10.0.0.5:8000/v1"
+              helperText="Address of an OpenAI-compatible server, usually ending in /v1"
+              value={keyForm.api_base}
+              onChange={(e) => setKeyForm((p) => ({ ...p, api_base: e.target.value }))}
+              autoComplete="off"
+              isRequired
+            />
+          )}
           <Field
-            label="API key"
+            label={keyForm.provider === CUSTOM_OPENAI_PROVIDER ? "API key (optional)" : "API key"}
             placeholder="sk-..."
             value={keyForm.api_key}
             onChange={(e) => setKeyForm((p) => ({ ...p, api_key: e.target.value }))}
             autoComplete="off"
-            isRequired
+            isRequired={keyForm.provider !== CUSTOM_OPENAI_PROVIDER}
           />
           {keyError && (
             <Typography sx={{ fontSize: 12, color: palette.status.error.text }}>
