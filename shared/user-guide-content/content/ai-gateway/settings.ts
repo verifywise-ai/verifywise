@@ -50,7 +50,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When you save, the gateway checks the key by calling the server\'s /models route. A key the server refuses (401 or 403) is not saved. If the server cannot be reached, the key is saved anyway and a notice tells you it was not checked. The key list has no edit form: to change the base URL of a key through the API, send the API key again with it.',
+      text: 'When you save, the gateway checks the key by calling the server\'s /models route. A key the server refuses (401 or 403) is not saved. If the server cannot be reached, or answers but not as an OpenAI-compatible API (often a base URL without /v1), the key is saved anyway and a notice tells you so. The key list has no edit form: to change the base URL of a key through the API, send the API key again with it.',
     },
     {
       type: 'callout',
