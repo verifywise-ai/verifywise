@@ -608,7 +608,8 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         )
 
         latency_ms = int((time.time() - start_time) * 1000)
-        usage = result.get("usage", {})
+        openai_body = result["response"]
+        usage = openai_body.get("usage") or {}
         cost = result.get("cost_usd", 0)
 
         await log_spend(
@@ -623,7 +624,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         )
         await reconcile_budget(org_id, estimated_cost, cost)
 
-        return JSONResponse(content=result)
+        return JSONResponse(content=openai_body)
 
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
