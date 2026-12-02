@@ -4,6 +4,7 @@ API Keys router — CRUD for provider API keys + key verification.
 Mounted at /internal/keys (behind internal key + tenant middleware).
 """
 
+import asyncio
 import logging
 from urllib.parse import urlsplit
 
@@ -49,6 +50,9 @@ BASE_URL_ERROR = (
     "This base URL is not allowed. Use an http or https address without credentials, "
     "query string or fragment."
 )
+# Total time for the custom server probe (httpx's timeout is per operation, so a slow-drip
+# server could hold a request far longer).
+CUSTOM_VERIFY_TIMEOUT_SECONDS = 10.0
 UNREACHABLE_MESSAGE = "Could not reach the server at this address. The key was not checked."
 
 
@@ -142,6 +146,15 @@ def _rejects_key(provider: str, resp: httpx.Response, forbidden_rejects: bool) -
     )
 
 
+async def _probe_custom_status(url: str, headers: dict) -> int:
+    """Status code of a GET to the custom server. The body is never read."""
+    async with httpx.AsyncClient(
+        timeout=CUSTOM_VERIFY_TIMEOUT_SECONDS, follow_redirects=False
+    ) as client:
+        async with client.stream("GET", url, headers=headers) as resp:
+            return resp.status_code
+
+
 async def _check_provider_key(
     provider: str,
     api_key: str,
@@ -151,12 +164,24 @@ async def _check_provider_key(
     """Ask the provider's models endpoint whether it accepts the key."""
     trimmed = (api_key or "").strip()
     if provider == CUSTOM_PROVIDER:
-        config = {
-            "url": lambda _k: f"{(api_base or '').rstrip('/')}/models",
-            "headers": lambda k: {"Authorization": f"Bearer {k}"} if k else {},
-        }
-    else:
-        config = PROVIDER_VERIFY_ENDPOINTS.get(provider)
+        try:
+            status = await asyncio.wait_for(
+                _probe_custom_status(
+                    f"{(api_base or '').rstrip('/')}/models",
+                    {"Authorization": f"Bearer {trimmed}"} if trimmed else {},
+                ),
+                CUSTOM_VERIFY_TIMEOUT_SECONDS,
+            )
+        except Exception:
+            # asyncio.TimeoutError included: an unreachable or slow server is not a bad key
+            return {"valid": True, "message": UNREACHABLE_MESSAGE}
+        if status in (401, 403):
+            return {"valid": False, "message": "Invalid API key — authentication failed"}
+        if status == 429:
+            return {"valid": True, "message": "Key is valid (rate limited)"}
+        return {"valid": True, "message": "Key is valid"}
+
+    config = PROVIDER_VERIFY_ENDPOINTS.get(provider)
 
     if not config:
         return {"valid": True, "message": "Provider does not support live verification"}
@@ -177,8 +202,6 @@ async def _check_provider_key(
         return {"valid": True, "message": "Key is valid"}
     except Exception:
         # Network error — assume valid (provider might be down)
-        if provider == CUSTOM_PROVIDER:
-            return {"valid": True, "message": UNREACHABLE_MESSAGE}
         return {"valid": True, "message": "Could not reach provider — key assumed valid"}
 
 
@@ -324,6 +347,13 @@ async def update_key(key_id: int, request: Request):
         # Only a custom server may clear its key (api_key "" or null stores NULL)
         if "api_base" in body:
             body["api_base"] = _safe_api_base(body["api_base"] or "")
+            if body["api_base"] != (existing.get("api_base") or "").rstrip("/") and not isinstance(
+                body.get("api_key"), str
+            ):
+                # A re-pointed URL must not inherit the stored key: it would be sent to the new host
+                raise HTTPException(
+                    status_code=400, detail="Enter the API key again when you change the base URL."
+                )
     else:
         if body.get("api_base"):
             raise HTTPException(status_code=400, detail="api_base is only for custom servers")

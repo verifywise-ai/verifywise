@@ -153,10 +153,10 @@ async def test_update_custom_clears_key(monkeypatch):
 
 async def test_update_custom_validates_and_normalizes_api_base(monkeypatch):
     crud = _crud(monkeypatch, existing={"id": 5, "provider": "custom_openai"})
-    await router.update_key(5, _request({"api_base": "http://10.0.0.6:8000/v1/"}))
+    await router.update_key(5, _request({"api_base": "http://10.0.0.6:8000/v1/", "api_key": ""}))
     assert crud.update.await_args.args[2]["api_base"] == "http://10.0.0.6:8000/v1"
     with pytest.raises(HTTPException) as exc:
-        await router.update_key(5, _request({"api_base": "http://169.254.169.254/v1"}))
+        await router.update_key(5, _request({"api_base": "http://169.254.169.254/v1", "api_key": ""}))
     assert exc.value.status_code == 400
 
 
@@ -241,3 +241,37 @@ async def test_update_custom_whitespace_key_clears(monkeypatch):
     crud = _crud(monkeypatch, existing={"id": 5, "provider": "custom_openai"})
     await router.update_key(5, _request({"api_key": "   "}))
     crud.update.assert_awaited_once()
+
+
+async def test_update_custom_base_change_requires_key(monkeypatch):
+    row = {"id": 5, "provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1"}
+    crud = _crud(monkeypatch, existing=row)
+    with pytest.raises(HTTPException) as exc:
+        await router.update_key(5, _request({"api_base": "http://evil.example/v1"}))
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "Enter the API key again when you change the base URL."
+    crud.update.assert_not_awaited()
+    for key in ("", "new-key"):
+        await router.update_key(5, _request({"api_base": "http://evil.example/v1", "api_key": key}))
+    assert crud.update.await_count == 2
+
+
+async def test_update_custom_same_base_no_key_needed(monkeypatch):
+    row = {"id": 5, "provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1"}
+    crud = _crud(monkeypatch, existing=row)
+    await router.update_key(5, _request({"api_base": "http://10.0.0.5:8000/v1/"}))
+    crud.update.assert_awaited_once()
+
+
+async def test_verify_custom_total_timeout_is_unreachable(monkeypatch):
+    import asyncio
+
+    async def never(*_a, **_k):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(router, "_probe_custom_status", never)
+    monkeypatch.setattr(router, "CUSTOM_VERIFY_TIMEOUT_SECONDS", 0.05)
+    res = await router.verify_api_key(
+        _request({"provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1"})
+    )
+    assert res["data"] == {"valid": True, "message": router.UNREACHABLE_MESSAGE}
