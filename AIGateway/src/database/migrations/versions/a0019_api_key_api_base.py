@@ -7,8 +7,10 @@ so encrypted_key becomes nullable too.
 Both changes are metadata-only in PostgreSQL (a nullable column without a
 default, and dropping NOT NULL), so the table is not rewritten.
 
-Downgrade writes an empty string into keyless rows before restoring NOT NULL,
-then drops the column.
+Downgrade first deletes custom server keys and the endpoints that use them:
+without api_base the old code would route those endpoints to a hosted provider.
+It then writes an empty string into any keyless rows left, restores NOT NULL
+and drops the column.
 
 Revision ID: a0019
 Revises: a0018
@@ -33,6 +35,14 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("SET search_path TO verifywise")
+    op.execute(
+        """
+        DELETE FROM ai_gateway_endpoints
+        WHERE provider = 'custom_openai'
+           OR api_key_id IN (SELECT id FROM ai_gateway_api_keys WHERE provider = 'custom_openai')
+        """
+    )
+    op.execute("DELETE FROM ai_gateway_api_keys WHERE provider = 'custom_openai'")
     op.execute("UPDATE ai_gateway_api_keys SET encrypted_key = '' WHERE encrypted_key IS NULL")
     op.execute("ALTER TABLE ai_gateway_api_keys ALTER COLUMN encrypted_key SET NOT NULL")
     op.execute("ALTER TABLE ai_gateway_api_keys DROP COLUMN IF EXISTS api_base")
