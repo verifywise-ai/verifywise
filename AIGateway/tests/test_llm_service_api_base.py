@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from openai import AsyncOpenAI
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -112,6 +113,7 @@ async def test_api_base_prefixes_model_and_passes_base(calls):
     assert kwargs["api_key"] == "sk-local"
     assert kwargs["fallbacks"] == [{
         "model": "openai/meta-llama/Llama-3.2-3B-Instruct", "api_key": "sk-local", "api_base": BASE,
+        "client": kwargs["client"],
     }]
 
 
@@ -138,7 +140,10 @@ async def test_stream_passes_api_base(calls):
 
 async def test_embedding_passes_api_base(calls):
     result = await llm_service.embedding("BAAI/bge-m3", ["a"], "k", api_base=BASE)
-    assert calls[0] == {"model": "openai/BAAI/bge-m3", "input": ["a"], "api_key": "k", "api_base": BASE}
+    assert calls[0] == {
+        "model": "openai/BAAI/bge-m3", "input": ["a"], "api_key": "k", "api_base": BASE,
+        "client": calls[0]["client"],
+    }
     # The stored name is reported back, not the routing prefix
     assert result["model"] == "BAAI/bge-m3"
 
@@ -159,6 +164,83 @@ async def test_custom_priced_name_costs_zero(calls):
 
     emb = await llm_service.embedding("gpt-4o-mini", ["a"], "", api_base=BASE)
     assert emb["cost_usd"] == 0.0
+
+
+# ─── Redirects and stream usage on a custom server ──────────────────────────
+
+def _assert_no_redirect_client(client, api_key):
+    # LiteLLM's own OpenAI client follows redirects; a custom server's must not,
+    # or a 3xx could send the request (and its key) to another host.
+    assert isinstance(client, AsyncOpenAI)
+    assert client._client.follow_redirects is False
+    assert str(client.base_url).rstrip("/") == BASE
+    assert client.api_key == api_key
+
+
+async def test_custom_calls_do_not_follow_redirects(calls):
+    await llm_service.chat_completion("m", MESSAGES, "sk-local", api_base=BASE, fallback_models=["m2"])
+    await _drain(llm_service.stream_chat_completion("m", MESSAGES, "", api_base=BASE))
+    await llm_service.embedding("m", ["a"], "sk-local", api_base=BASE)
+
+    chat, stream, emb = calls
+    _assert_no_redirect_client(chat["client"], "sk-local")
+    _assert_no_redirect_client(stream["client"], "none")
+    _assert_no_redirect_client(emb["client"], "sk-local")
+    # A fallback on the same server uses the same client
+    assert chat["fallbacks"][0]["client"] is chat["client"]
+    # One client per call, closed once the call is over
+    assert len({id(c["client"]) for c in calls}) == 3
+    for kwargs in calls:
+        assert kwargs["client"].is_closed()
+
+
+async def test_custom_client_closed_when_call_fails(monkeypatch):
+    seen = []
+
+    async def failing(**kwargs):
+        seen.append(kwargs["client"])
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(llm_service.litellm, "acompletion", failing)
+    monkeypatch.setattr(llm_service.litellm, "aembedding", failing)
+    with pytest.raises(llm_service.ProviderCallError):
+        await llm_service.chat_completion("m", MESSAGES, "k", api_base=BASE)
+    with pytest.raises(RuntimeError):
+        await _drain(llm_service.stream_chat_completion("m", MESSAGES, "k", api_base=BASE))
+    with pytest.raises(RuntimeError):
+        await llm_service.embedding("m", ["a"], "k", api_base=BASE)
+    assert len(seen) == 3
+    assert all(c.is_closed() for c in seen)
+
+
+async def test_hosted_calls_carry_no_client(calls):
+    await llm_service.chat_completion("gpt-4o-mini", MESSAGES, "sk")
+    await _drain(llm_service.stream_chat_completion("gpt-4o-mini", MESSAGES, "sk"))
+    await llm_service.embedding("text-embedding-3-small", ["a"], "sk")
+    assert all("client" not in kwargs for kwargs in calls)
+
+
+async def test_custom_stream_sends_no_stream_options(calls, monkeypatch):
+    # Some OpenAI-compatible servers reject stream_options; usage falls back to the estimate
+    estimated = {"prompt_tokens": 4, "completion_tokens": 2, "total_tokens": 6}
+    monkeypatch.setattr(llm_service, "calculate_stream_cost", lambda *a, **kw: (0.5, estimated))
+
+    async def no_usage(**kwargs):
+        calls.append(kwargs)
+
+        async def gen():
+            yield _Chunk(content="hello")
+        return gen()
+
+    monkeypatch.setattr(llm_service.litellm, "acompletion", no_usage)
+    chunks = await _drain(llm_service.stream_chat_completion("m", MESSAGES, "k", api_base=BASE))
+    assert "stream_options" not in calls[0]
+    final = json.loads(chunks[-2][len("data: "):])
+    assert final == {"cost_usd": 0.0, "usage": estimated}
+
+    # Hosted streams still ask for usage
+    await _drain(llm_service.stream_chat_completion("gpt-4o-mini", MESSAGES, "k"))
+    assert calls[1]["stream_options"] == {"include_usage": True}
 
 
 # ─── Budget estimate ─────────────────────────────────────────────────────────
@@ -270,3 +352,72 @@ async def test_resolvers_join_key_by_org(monkeypatch):
     assert len(statements) == 4
     for statement in statements:
         assert f"JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND {org_join}" in statement
+
+
+# ─── Tenant 502s hide a custom server's error text ───────────────────────────
+
+SERVER_ERROR = "Connection refused: http://10.0.0.5:8000/v1/chat/completions body=<internal>"
+
+
+@pytest.fixture
+def failing_tenant(monkeypatch):
+    """A tenant pipeline whose provider call fails with SERVER_ERROR."""
+    endpoint = {"id": 3, "slug": "local", "provider": "custom_openai", "model": "m",
+                "decrypted_key": "", "api_base": BASE, "fallback_endpoint_id": None}
+
+    async def resolve(*a, **kw):
+        return dict(endpoint)
+
+    async def passthrough(org, messages, *a, **kw):
+        return messages
+
+    async def noop(*a, **kw):
+        return None
+
+    async def ok(*a, **kw):
+        return True
+
+    async def fail(*a, **kw):
+        raise RuntimeError(SERVER_ERROR)
+
+    async def fail_stream(*a, **kw):
+        raise RuntimeError(SERVER_ERROR)
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(tenant_proxy, "resolve_endpoint", resolve)
+    monkeypatch.setattr(tenant_proxy, "run_guardrails", passthrough)
+    monkeypatch.setattr(tenant_proxy, "build_final_messages", lambda org, ep, msgs, md: passthrough(org, msgs))
+    monkeypatch.setattr(tenant_proxy, "estimate_endpoint_prompt_cost", lambda *a, **kw: 0.0)
+    monkeypatch.setattr(tenant_proxy, "check_org_budget", ok)
+    monkeypatch.setattr(tenant_proxy, "_finalize_spend", noop)
+    monkeypatch.setattr(tenant_proxy, "chat_completion", fail)
+    monkeypatch.setattr(tenant_proxy, "embedding", fail)
+    monkeypatch.setattr(tenant_proxy, "stream_chat_completion", fail_stream)
+    return endpoint
+
+
+async def _tenant_502s():
+    from fastapi import HTTPException
+
+    details = []
+    with pytest.raises(HTTPException) as chat:
+        await tenant_proxy.tenant_chat_completion(1, "local", MESSAGES, user_id=1)
+    details.append(chat.value)
+    with pytest.raises(HTTPException) as stream:
+        await _drain(tenant_proxy.tenant_stream_completion(1, "local", MESSAGES, user_id=1))
+    details.append(stream.value)
+    with pytest.raises(HTTPException) as emb:
+        await tenant_proxy.tenant_embedding(1, "local", "a", user_id=1)
+    details.append(emb.value)
+    assert [e.status_code for e in details] == [502, 502, 502]
+    return [e.detail for e in details]
+
+
+async def test_tenant_502_hides_custom_server_error(failing_tenant):
+    assert await _tenant_502s() == [tenant_proxy.CUSTOM_SERVER_ERROR] * 3
+    assert tenant_proxy.CUSTOM_SERVER_ERROR == "The model server returned an error."
+
+
+async def test_tenant_502_keeps_hosted_error(failing_tenant, monkeypatch):
+    failing_tenant.update(provider="openai", api_base=None, decrypted_key="sk")
+    assert await _tenant_502s() == [SERVER_ERROR] * 3

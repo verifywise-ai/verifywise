@@ -45,6 +45,13 @@ logger = logging.getLogger("uvicorn")
 
 MAX_FALLBACK_DEPTH = 3
 MAX_LOG_TEXT_LENGTH = 2048
+# A custom server's error text can carry internal hosts, paths or bodies, so callers get this instead.
+CUSTOM_SERVER_ERROR = "The model server returned an error."
+
+
+def _provider_error_detail(endpoint: dict, error: Exception) -> str:
+    """The 502 detail: a hosted provider's error text, or a fixed message for a custom server."""
+    return CUSTOM_SERVER_ERROR if endpoint.get("api_base") else str(error)
 
 
 # ─── Endpoint Resolution ─────────────────────────────────────────────────────
@@ -533,7 +540,7 @@ async def tenant_chat_completion(
                     metadata, _fallback_depth + 1,
                 )
 
-        raise HTTPException(status_code=502, detail=str(e))
+        raise HTTPException(status_code=502, detail=_provider_error_detail(endpoint, e))
 
 
 # ─── Streaming Chat Completion ────────────────────────────────────────────────
@@ -652,7 +659,7 @@ async def tenant_stream_completion(
                     yield chunk
                 return
 
-        raise HTTPException(status_code=502, detail=str(e))
+        raise HTTPException(status_code=502, detail=_provider_error_detail(endpoint, e))
 
 
 # ─── Embedding ────────────────────────────────────────────────────────────────
@@ -735,4 +742,4 @@ async def tenant_embedding(
             {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             0, latency_ms, 500, estimated_cost,
         )
-        raise HTTPException(status_code=502, detail=str(e))
+        raise HTTPException(status_code=502, detail=_provider_error_detail(endpoint, e))

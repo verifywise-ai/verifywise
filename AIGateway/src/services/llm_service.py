@@ -1,7 +1,9 @@
 import json
 from typing import AsyncIterator
 
+import httpx
 import litellm
+from openai import AsyncOpenAI
 
 from services.cost_service import _safe_cost, calculate_stream_cost, tool_definitions, whole_tokens
 
@@ -14,7 +16,21 @@ class ProviderCallError(Exception):
         self.cause = cause
 
 
-def _custom_server(model: str, api_key: str, api_base: str) -> dict:
+def _custom_client(api_key: str, api_base: str) -> AsyncOpenAI:
+    """A per-call OpenAI client for a custom server that never follows redirects.
+
+    LiteLLM's own client follows them, so a server answering 3xx could send the
+    request, key included, to another host. LiteLLM uses a passed client as is
+    (setting only max_retries on it); one per call keeps keys from mixing.
+    """
+    return AsyncOpenAI(
+        api_key=api_key or "none",
+        base_url=api_base,
+        http_client=httpx.AsyncClient(follow_redirects=False),
+    )
+
+
+def _custom_server(model: str, api_key: str, api_base: str, client: AsyncOpenAI) -> dict:
     """Routing kwargs for a custom OpenAI-compatible server.
 
     The stored model is sent as "openai/<model>" (so "openai/gpt-oss-20b"
@@ -22,7 +38,12 @@ def _custom_server(model: str, api_key: str, api_base: str) -> dict:
     the provider and passes the rest to the server unchanged. A keyless
     server still needs a non-empty key for the OpenAI client.
     """
-    return {"model": f"openai/{model}", "api_key": api_key or "none", "api_base": api_base}
+    return {
+        "model": f"openai/{model}",
+        "api_key": api_key or "none",
+        "api_base": api_base,
+        "client": client,
+    }
 
 
 async def chat_completion(
@@ -59,12 +80,13 @@ async def chat_completion(
         "drop_params": True,
         **kwargs,
     }
-    if api_base:
-        call_kwargs.update(_custom_server(model, api_key, api_base))
+    client = _custom_client(api_key, api_base) if api_base else None
+    if client is not None:
+        call_kwargs.update(_custom_server(model, api_key, api_base, client))
 
     if fallback_models:
         call_kwargs["fallbacks"] = [
-            _custom_server(m, api_key, api_base) if api_base else {"model": m, "api_key": api_key}
+            _custom_server(m, api_key, api_base, client) if client is not None else {"model": m, "api_key": api_key}
             for m in fallback_models
         ]
 
@@ -74,6 +96,9 @@ async def chat_completion(
         response = await litellm.acompletion(**call_kwargs)
     except Exception as exc:
         raise ProviderCallError(exc) from exc
+    finally:
+        if client is not None:
+            await client.close()
 
     if api_base:
         # A self-hosted server has no LiteLLM price, and a served name that
@@ -105,9 +130,14 @@ async def embedding(
     api_base: str | None = None,
 ) -> dict:
     call_kwargs = {"model": model, "input": input_text, "api_key": api_key}
-    if api_base:
-        call_kwargs.update(_custom_server(model, api_key, api_base))
-    response = await litellm.aembedding(**call_kwargs)
+    client = _custom_client(api_key, api_base) if api_base else None
+    if client is not None:
+        call_kwargs.update(_custom_server(model, api_key, api_base, client))
+    try:
+        response = await litellm.aembedding(**call_kwargs)
+    finally:
+        if client is not None:
+            await client.close()
     cost = 0.0
     if not api_base:
         try:
@@ -147,7 +177,8 @@ async def stream_chat_completion(
     2. Provider doesn't (Anthropic, Gemini, etc.) -> count tokens on accumulated text
 
     With api_base (a custom OpenAI-compatible server) usage is still counted
-    but the cost is always $0.
+    but the cost is always $0. stream_options is not sent there (some servers
+    reject it), so usage comes from the server's own chunk or the estimate.
     """
     call_kwargs = dict(
         model=model,
@@ -158,8 +189,25 @@ async def stream_chat_completion(
         drop_params=True,
         **kwargs,
     )
-    if api_base:
-        call_kwargs.update(_custom_server(model, api_key, api_base))
+    client = _custom_client(api_key, api_base) if api_base else None
+    if client is not None:
+        call_kwargs.update(_custom_server(model, api_key, api_base, client))
+        del call_kwargs["stream_options"]
+    try:
+        async for chunk in _stream_and_bill(model, messages, call_kwargs, api_base, kwargs):
+            yield chunk
+    finally:
+        if client is not None:
+            await client.close()
+
+
+async def _stream_and_bill(
+    model: str,
+    messages: list[dict],
+    call_kwargs: dict,
+    api_base: str | None,
+    kwargs: dict,
+) -> AsyncIterator[str]:
     response = await litellm.acompletion(**call_kwargs)
 
     last_chunk = None
