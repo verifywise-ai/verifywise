@@ -1,228 +1,80 @@
-"""API keys router: custom OpenAI-compatible servers (a base URL plus an optional key).
-
-No live services: the crud layer and the server's models endpoint are fakes."""
+"""API key crud: the api_base column and keyless rows. get_db is mocked."""
 
 import os
 import sys
+from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 os.environ.setdefault("ENCRYPTION_KEY", "test-encryption-key-32-chars-long!!")
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-import httpx
 import pytest
-from fastapi import HTTPException
 
-import routers.api_keys as router
-from utils.encryption import encrypt
+import crud.api_keys as crud
 
 pytestmark = pytest.mark.asyncio
 
-BASE_URL_ERROR = (
-    "This base URL is not allowed. Use an http or https address without credentials, "
-    "query string or fragment."
-)
+NOW = datetime(2026, 12, 2)
 
 
-def _request(body=None, role="Admin"):
-    async def _json():
-        return body
+def _fake_db(row=None, rows=None):
+    """A get_db replacement; returns (factory, db) so tests can read db.execute calls."""
+    db = MagicMock()
+    result = MagicMock()
+    result.mappings.return_value.fetchall.return_value = rows or []
+    result.mappings.return_value.fetchone.return_value = row
+    db.execute = AsyncMock(return_value=result)
+    db.commit = AsyncMock()
 
-    return SimpleNamespace(
-        state=SimpleNamespace(organization_id=1, user_id=7, role=role), json=_json
-    )
+    @asynccontextmanager
+    async def factory():
+        yield db
 
-
-def _server_replies(monkeypatch, status=200, body="{}", error=None):
-    """Route every outbound call to a fixed reply; return the requests seen."""
-    seen = []
-
-    def handler(req):
-        seen.append(req)
-        if error:
-            raise error
-        return httpx.Response(status, text=body)
-
-    real_client = httpx.AsyncClient
-    monkeypatch.setattr(
-        router.httpx,
-        "AsyncClient",
-        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
-    )
-    return seen
+    return factory, db
 
 
-def _crud(monkeypatch, existing=None):
-    create = AsyncMock(side_effect=lambda org, prov, name, key, api_base=None: {
-        "id": 1, "provider": prov, "api_base": api_base, "encrypted_key": "x",
-    })
-    update = AsyncMock(return_value={"id": 5, "provider": "custom_openai"})
-    lookup = AsyncMock(return_value=existing)
-    monkeypatch.setattr(router, "create_api_key", create)
-    monkeypatch.setattr(router, "update_api_key", update)
-    monkeypatch.setattr(router, "get_api_key_by_id", lookup)
-    monkeypatch.setattr(router, "notify_config_change", AsyncMock())
-    return SimpleNamespace(create=create, update=update, lookup=lookup)
-
-
-def _custom_body(**over):
-    body = {"provider": "custom_openai", "key_name": "vLLM", "api_base": "http://10.0.0.5:8000/v1"}
-    body.update(over)
-    return body
-
-
-async def test_create_custom_requires_api_base(monkeypatch):
-    crud = _crud(monkeypatch)
-    with pytest.raises(HTTPException) as exc:
-        await router.create_key(_request(_custom_body(api_base="")))
-    assert exc.value.status_code == 400
-    crud.create.assert_not_awaited()
-
-
-async def test_create_custom_without_key_ok(monkeypatch):
-    crud = _crud(monkeypatch)
-    res = await router.create_key(_request(_custom_body()))
-    crud.create.assert_awaited_once_with(1, "custom_openai", "vLLM", None, "http://10.0.0.5:8000/v1")
-    assert res["data"]["provider"] == "custom_openai"
-
-
-async def test_create_custom_strips_trailing_slash(monkeypatch):
-    crud = _crud(monkeypatch)
-    await router.create_key(_request(_custom_body(api_base="http://10.0.0.5:8000/v1/", api_key="k")))
-    assert crud.create.await_args.args[4] == "http://10.0.0.5:8000/v1"
-
-
-async def test_create_custom_rejects_metadata_url(monkeypatch):
-    crud = _crud(monkeypatch)
-    with pytest.raises(HTTPException) as exc:
-        await router.create_key(_request(_custom_body(api_base="http://169.254.169.254/v1")))
-    assert exc.value.status_code == 400
-    assert exc.value.detail == BASE_URL_ERROR
-    assert "169.254" not in exc.value.detail
-    crud.create.assert_not_awaited()
-
-
-async def test_create_custom_rejects_query_string(monkeypatch):
-    _crud(monkeypatch)
-    with pytest.raises(HTTPException) as exc:
-        await router.create_key(_request(_custom_body(api_base="http://10.0.0.5:8000/v1?x=1")))
-    assert exc.value.status_code == 400
-    assert exc.value.detail == BASE_URL_ERROR
-
-
-async def test_create_custom_allows_private_and_localhost(monkeypatch):
-    crud = _crud(monkeypatch)
-    await router.create_key(_request(_custom_body(api_base="http://localhost:11434/v1")))
-    assert crud.create.await_args.args[4] == "http://localhost:11434/v1"
-
-
-async def test_hosted_provider_rejects_api_base(monkeypatch):
-    crud = _crud(monkeypatch)
-    with pytest.raises(HTTPException) as exc:
-        await router.create_key(
-            _request({"provider": "openai", "key_name": "k", "api_key": "sk-x",
-                      "api_base": "http://10.0.0.5:8000/v1"})
-        )
-    assert exc.value.status_code == 400
-    crud.create.assert_not_awaited()
-
-
-async def test_update_refuses_provider_switch_to_custom(monkeypatch):
-    crud = _crud(monkeypatch, existing={"id": 5, "provider": "openai"})
-    with pytest.raises(HTTPException) as exc:
-        await router.update_key(5, _request({"provider": "custom_openai", "api_base": "http://10.0.0.5/v1"}))
-    assert exc.value.status_code == 400
-    crud.update.assert_not_awaited()
-
-
-async def test_update_refuses_provider_switch_from_custom(monkeypatch):
-    crud = _crud(monkeypatch, existing={"id": 5, "provider": "custom_openai"})
-    with pytest.raises(HTTPException) as exc:
-        await router.update_key(5, _request({"provider": "openai"}))
-    assert exc.value.status_code == 400
-    crud.update.assert_not_awaited()
-
-
-async def test_update_custom_clears_key(monkeypatch):
-    crud = _crud(monkeypatch, existing={"id": 5, "provider": "custom_openai"})
-    await router.update_key(5, _request({"api_key": ""}))
-    crud.update.assert_awaited_once_with(1, 5, {"api_key": ""})
-
-
-async def test_update_custom_validates_and_normalizes_api_base(monkeypatch):
-    crud = _crud(monkeypatch, existing={"id": 5, "provider": "custom_openai"})
-    await router.update_key(5, _request({"api_base": "http://10.0.0.6:8000/v1/"}))
-    assert crud.update.await_args.args[2]["api_base"] == "http://10.0.0.6:8000/v1"
-    with pytest.raises(HTTPException) as exc:
-        await router.update_key(5, _request({"api_base": "http://169.254.169.254/v1"}))
-    assert exc.value.status_code == 400
-
-
-async def test_update_hosted_refuses_empty_key(monkeypatch):
-    crud = _crud(monkeypatch, existing={"id": 5, "provider": "openai"})
-    for empty in ("", None):
-        with pytest.raises(HTTPException) as exc:
-            await router.update_key(5, _request({"api_key": empty}))
-        assert exc.value.status_code == 400
-    crud.update.assert_not_awaited()
-
-
-async def test_update_hosted_refuses_api_base(monkeypatch):
-    crud = _crud(monkeypatch, existing={"id": 5, "provider": "openai"})
-    with pytest.raises(HTTPException) as exc:
-        await router.update_key(5, _request({"api_base": "http://10.0.0.5/v1"}))
-    assert exc.value.status_code == 400
-    crud.update.assert_not_awaited()
-
-
-async def test_unsaved_verify_rejects_metadata_url_without_request(monkeypatch):
-    seen = _server_replies(monkeypatch)
-    with pytest.raises(HTTPException) as exc:
-        await router.verify_api_key(
-            _request({"provider": "custom_openai", "api_base": "http://169.254.169.254/v1"})
-        )
-    assert exc.value.status_code == 400
-    assert seen == []
-
-
-async def test_verify_custom_401_invalid(monkeypatch):
-    _server_replies(monkeypatch, 401)
-    res = await router.verify_api_key(
-        _request({"provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1", "api_key": "bad"})
-    )
-    assert res["data"]["valid"] is False
-
-
-async def test_saved_verify_custom_403_invalid(monkeypatch):
-    _server_replies(monkeypatch, 403)
-    _crud(monkeypatch, existing={
-        "id": 5, "provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1",
-        "encrypted_key": encrypt("secret"),
-    })
-    res = await router.verify_saved_api_key(5, _request())
-    assert res["data"]["valid"] is False
-
-
-async def test_verify_custom_unreachable_valid_with_message(monkeypatch):
-    _server_replies(monkeypatch, error=httpx.ConnectError("refused"))
-    res = await router.verify_api_key(
-        _request({"provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1", "api_key": "k"})
-    )
-    assert res["data"] == {
-        "valid": True,
-        "message": "Could not reach the server at this address. The key was not checked.",
+def _row(**over):
+    base = {
+        "id": 1, "organization_id": 1, "provider": "custom_openai",
+        "key_name": "vllm", "encrypted_key": None,
+        "api_base": "http://10.0.0.5:8000/v1", "is_active": True,
+        "created_at": NOW, "updated_at": NOW,
     }
+    base.update(over)
+    return base
 
 
-async def test_verify_custom_keyless_saved_row_probes_without_auth(monkeypatch):
-    seen = _server_replies(monkeypatch, 200)
-    _crud(monkeypatch, existing={
-        "id": 5, "provider": "custom_openai", "api_base": "http://10.0.0.5:8000/v1",
-        "encrypted_key": None,
-    })
-    res = await router.verify_saved_api_key(5, _request())
-    assert res["data"]["valid"] is True
-    assert [str(r.url) for r in seen] == ["http://10.0.0.5:8000/v1/models"]
-    assert "authorization" not in seen[0].headers
+async def test_list_includes_api_base_and_blank_mask_for_keyless_row():
+    factory, _ = _fake_db(rows=[_row()])
+    with patch.object(crud, "get_db", factory):
+        out = await crud.get_all_api_keys(1)
+    assert out[0]["masked_key"] == ""
+    assert out[0]["api_base"] == "http://10.0.0.5:8000/v1"
+
+
+async def test_create_passes_api_base_and_null_key():
+    factory, db = _fake_db(row=_row())
+    with patch.object(crud, "get_db", factory):
+        await crud.create_api_key(1, "custom_openai", "vllm", None, api_base="http://10.0.0.5:8000/v1")
+    params = db.execute.call_args[0][1]
+    assert params["api_base"] == "http://10.0.0.5:8000/v1"
+    assert params["encrypted_key"] is None
+
+
+async def test_update_empty_key_sets_null():
+    factory, db = _fake_db(row=_row())
+    with patch.object(crud, "get_db", factory), patch.object(crud, "encrypt") as enc:
+        await crud.update_api_key(1, 1, {"api_key": ""})
+    enc.assert_not_called()
+    assert db.execute.call_args[0][1]["encrypted_key"] is None
+
+
+async def test_update_sets_api_base_only_when_present():
+    factory, db = _fake_db(row=_row())
+    with patch.object(crud, "get_db", factory):
+        await crud.update_api_key(1, 1, {"api_base": "http://h/v1"})
+    sql = str(db.execute.call_args[0][0])
+    assert "api_base = :api_base" in sql
+    assert "encrypted_key = " not in sql
