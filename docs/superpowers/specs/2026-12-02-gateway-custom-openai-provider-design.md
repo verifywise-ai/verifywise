@@ -121,8 +121,9 @@ the customer this for the week of 2026-12-07.
   prefix collapsing). Model is trimmed; empty is refused as today.
 - Budgets: custom calls cost $0, so org budgets never stop them; rate limits and every other
   control apply. This is intended (internal model, no spend) and is stated in the guide.
-- Cost: no change expected; builder verifies the stream cost path and `estimate_prompt_cost`
-  return 0 without raising for an unknown model, and adds a test.
+- Cost: custom calls are always $0, even when the server exposes a model under a name
+  LiteLLM can price (`gpt-4o-mini`): `llm_service` forces cost 0 when `api_base` is set, and
+  the pre-call budget estimate returns 0 for an endpoint whose key has `api_base`.
 
 ### Frontend
 
