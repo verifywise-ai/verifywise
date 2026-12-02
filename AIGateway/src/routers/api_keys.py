@@ -317,6 +317,9 @@ async def update_key(key_id: int, request: Request):
             )
         body["provider"] = provider
 
+    if "api_key" in body and body["api_key"] is not None and not isinstance(body["api_key"], str):
+        raise HTTPException(status_code=400, detail="api_key must be a string")
+
     if row_is_custom:
         # Only a custom server may clear its key (api_key "" or null stores NULL)
         if "api_base" in body:
@@ -325,7 +328,7 @@ async def update_key(key_id: int, request: Request):
         if body.get("api_base"):
             raise HTTPException(status_code=400, detail="api_base is only for custom servers")
         body.pop("api_base", None)
-        if "api_key" in body and not body["api_key"]:
+        if "api_key" in body and not (body["api_key"] or "").strip():
             raise HTTPException(status_code=400, detail="api_key cannot be empty")
     updated = await update_api_key(org_id, key_id, body)
 

@@ -162,7 +162,7 @@ async def test_update_custom_validates_and_normalizes_api_base(monkeypatch):
 
 async def test_update_hosted_refuses_empty_key(monkeypatch):
     crud = _crud(monkeypatch, existing={"id": 5, "provider": "openai"})
-    for empty in ("", None):
+    for empty in ("", None, "   "):
         with pytest.raises(HTTPException) as exc:
             await router.update_key(5, _request({"api_key": empty}))
         assert exc.value.status_code == 400
@@ -226,3 +226,18 @@ async def test_verify_custom_keyless_saved_row_probes_without_auth(monkeypatch):
     assert res["data"]["valid"] is True
     assert [str(r.url) for r in seen] == ["http://10.0.0.5:8000/v1/models"]
     assert "authorization" not in seen[0].headers
+
+
+async def test_update_refuses_non_string_key(monkeypatch):
+    for existing in ("openai", "custom_openai"):
+        crud = _crud(monkeypatch, existing={"id": 5, "provider": existing})
+        with pytest.raises(HTTPException) as exc:
+            await router.update_key(5, _request({"api_key": 123}))
+        assert exc.value.status_code == 400
+        crud.update.assert_not_awaited()
+
+
+async def test_update_custom_whitespace_key_clears(monkeypatch):
+    crud = _crud(monkeypatch, existing={"id": 5, "provider": "custom_openai"})
+    await router.update_key(5, _request({"api_key": "   "}))
+    crud.update.assert_awaited_once()
