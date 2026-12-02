@@ -61,8 +61,15 @@ const TABS = [
   { label: "Suggested risks", value: "risks", icon: "AlertTriangle" as const },
 ];
 
-/** The gateway's verify message for a key that was checked and accepted. */
-const VALID_KEY_MESSAGE = "Key is valid";
+/**
+ * Verify messages for a custom server that saved but could not be confirmed.
+ * They match the gateway's UNREACHABLE_MESSAGE and NOT_COMPATIBLE_MESSAGE
+ * (AIGateway/src/routers/api_keys.py) exactly; any other message shows nothing.
+ */
+const UNREACHABLE_MESSAGE = "Could not reach the server at this address. The key was not checked.";
+const NOT_COMPATIBLE_MESSAGE =
+  "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.";
+const CUSTOM_KEY_NOTICES = new Set([UNREACHABLE_MESSAGE, NOT_COMPATIBLE_MESSAGE]);
 
 const EMPTY_KEY_FORM = { key_name: "", provider: "", api_key: "", api_base: "" };
 
@@ -358,9 +365,7 @@ export default function AIGatewaySettingsPage() {
       // Step 3: Save
       await apiServices.post("/ai-gateway/keys", { key_name: keyForm.key_name, ...keyRequest });
       const verifyMessage = verifyRes?.data?.data?.message;
-      setKeyNotice(
-        isCustom && verifyMessage && verifyMessage !== VALID_KEY_MESSAGE ? verifyMessage : "",
-      );
+      setKeyNotice(isCustom && CUSTOM_KEY_NOTICES.has(verifyMessage) ? verifyMessage : "");
       setIsKeyModalOpen(false);
       setKeyForm({ ...EMPTY_KEY_FORM });
       await loadData();

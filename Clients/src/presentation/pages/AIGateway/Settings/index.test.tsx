@@ -335,6 +335,53 @@ describe("AIGateway - Settings", () => {
     expect(screen.queryByText("Key is valid")).not.toBeInTheDocument();
   });
 
+  async function saveCustomKeyWithVerifyMessage(message: string) {
+    mockPost.mockImplementation((url: string) => {
+      if (url.includes("/keys/verify")) {
+        return Promise.resolve({ data: { data: { valid: true, message } } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add key" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    fireEvent.change(screen.getByLabelText(/^Key name/), { target: { value: "Lab vLLM" } });
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+    fireEvent.click(screen.getByRole("option", { name: "Custom (OpenAI-compatible)" }));
+    fireEvent.change(screen.getByLabelText(/^Base URL/), {
+      target: { value: "http://10.0.0.5:8000" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys",
+        expect.objectContaining({ provider: "custom_openai" }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByLabelText(/^Base URL/)).not.toBeInTheDocument();
+    });
+  }
+
+  it("shows the not-compatible notice after saving a custom key", async () => {
+    const notCompatible =
+      "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.";
+    await saveCustomKeyWithVerifyMessage(notCompatible);
+    expect(screen.getByText(notCompatible)).toBeInTheDocument();
+  });
+
+  it.each(["Key is valid (rate limited)", "Key is valid", "Some other gateway message"])(
+    "shows no notice for a custom key verified with %s",
+    async (message) => {
+      await saveCustomKeyWithVerifyMessage(message);
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+    },
+  );
+
   it("requires a base URL for the custom provider", async () => {
     renderWithProviders(<AIGatewaySettingsPage />);
     await waitFor(() => {

@@ -655,6 +655,8 @@ export const de: Record<string, string> = {
   "Custom (OpenAI-compatible)": "Benutzerdefiniert (OpenAI-kompatibel)",
   "Could not reach the server at this address. The key was not checked.":
     "Der Server unter dieser Adresse war nicht erreichbar. Der Schlüssel wurde nicht geprüft.",
+  "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
+    "Der Server hat geantwortet, aber nicht als OpenAI-kompatible API. Prüfen Sie die Basis-URL, die meist auf /v1 endet.",
 };
 
 export const fr: Record<string, string> = {
@@ -1315,6 +1317,8 @@ export const fr: Record<string, string> = {
   "Custom (OpenAI-compatible)": "Personnalisé (compatible OpenAI)",
   "Could not reach the server at this address. The key was not checked.":
     "Impossible de joindre le serveur à cette adresse. La clé n'a pas été vérifiée.",
+  "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
+    "Le serveur a répondu, mais pas comme une API compatible OpenAI. Vérifiez l'URL de base, qui se termine généralement par /v1.",
 };
 
 export const es: Record<string, string> = {
@@ -1974,4 +1978,6 @@ export const es: Record<string, string> = {
   "Custom (OpenAI-compatible)": "Personalizado (compatible con OpenAI)",
   "Could not reach the server at this address. The key was not checked.":
     "No se pudo contactar con el servidor en esta dirección. La clave no se comprobó.",
+  "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
+    "El servidor respondió, pero no como una API compatible con OpenAI. Compruebe la URL base, que suele terminar en /v1.",
 };
