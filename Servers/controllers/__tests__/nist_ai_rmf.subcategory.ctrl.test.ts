@@ -72,10 +72,16 @@ jest.mock("../../utils/frontendUrl.utils", () => ({
 
 import {
   getAllNISTAIRMFSubcategoriesBycategoryIdAndtitle,
+  getNISTAIRMFAssignments,
+  getNISTAIRMFAssignmentsByFunction,
+  getNISTAIRMFProgress,
   getNISTAIRMFSubcategoryById,
   getNISTAIRMFSubcategoryRisks,
 } from "../nist_ai_rmf.subcategory.ctrl";
 import {
+  countNISTAIRMFSubcategoriesAssignments,
+  countNISTAIRMFSubcategoriesAssignmentsByFunction,
+  countNISTAIRMFSubcategoriesProgress,
   getAllNISTAIRMFSubcategoriesBycategoryIdAndtitleQuery,
   getNISTAIRMFSubcategoryByIdQuery,
   getNISTAIRMFSubcategoryRisksQuery,
@@ -90,6 +96,16 @@ const mockById = getNISTAIRMFSubcategoryByIdQuery as jest.MockedFunction<
 const mockRisks = getNISTAIRMFSubcategoryRisksQuery as jest.MockedFunction<
   typeof getNISTAIRMFSubcategoryRisksQuery
 >;
+const mockProgress = countNISTAIRMFSubcategoriesProgress as jest.MockedFunction<
+  typeof countNISTAIRMFSubcategoriesProgress
+>;
+const mockAssignments = countNISTAIRMFSubcategoriesAssignments as jest.MockedFunction<
+  typeof countNISTAIRMFSubcategoriesAssignments
+>;
+const mockAssignmentsByFunction =
+  countNISTAIRMFSubcategoriesAssignmentsByFunction as jest.MockedFunction<
+    typeof countNISTAIRMFSubcategoriesAssignmentsByFunction
+  >;
 
 const subcategory = { id: 8, title: "GV-1.1" };
 const risk = { id: 3, risk_name: "Bias" };
@@ -194,6 +210,104 @@ describe("nist_ai_rmf.subcategory.ctrl", () => {
       await getNISTAIRMFSubcategoryRisks(req, res);
 
       expect(mockRisks).toHaveBeenCalledWith(8, 1);
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "DB error",
+      });
+    });
+  });
+
+  describe("getNISTAIRMFProgress", () => {
+    const progress = { totalSubcategories: 10, doneSubcategories: 4 };
+
+    it("returns 200 and forwards organizationId", async () => {
+      mockProgress.mockResolvedValue(progress);
+      const req = createReq();
+      const res = createRes();
+
+      await getNISTAIRMFProgress(req, res);
+
+      expect(mockProgress).toHaveBeenCalledWith(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: progress });
+    });
+
+    it("returns 500 when the count throws", async () => {
+      mockProgress.mockRejectedValue(new Error("DB error"));
+      const req = createReq();
+      const res = createRes();
+
+      await getNISTAIRMFProgress(req, res);
+
+      expect(mockProgress).toHaveBeenCalledWith(1);
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "DB error",
+      });
+    });
+  });
+
+  describe("getNISTAIRMFAssignments", () => {
+    const assignments = { totalSubcategories: 10, assignedSubcategories: 6 };
+
+    it("returns 200 and forwards organizationId", async () => {
+      mockAssignments.mockResolvedValue(assignments);
+      const req = createReq();
+      const res = createRes();
+
+      await getNISTAIRMFAssignments(req, res);
+
+      expect(mockAssignments).toHaveBeenCalledWith(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: assignments });
+    });
+
+    it("returns 500 when the count throws", async () => {
+      mockAssignments.mockRejectedValue(new Error("DB error"));
+      const req = createReq();
+      const res = createRes();
+
+      await getNISTAIRMFAssignments(req, res);
+
+      expect(mockAssignments).toHaveBeenCalledWith(1);
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "DB error",
+      });
+    });
+  });
+
+  describe("getNISTAIRMFAssignmentsByFunction", () => {
+    const byFunction = {
+      govern: { total: 4, assigned: 2 },
+      map: { total: 3, assigned: 1 },
+      measure: { total: 2, assigned: 0 },
+      manage: { total: 1, assigned: 1 },
+    };
+
+    it("returns 200 and forwards organizationId", async () => {
+      mockAssignmentsByFunction.mockResolvedValue(byFunction);
+      const req = createReq();
+      const res = createRes();
+
+      await getNISTAIRMFAssignmentsByFunction(req, res);
+
+      expect(mockAssignmentsByFunction).toHaveBeenCalledWith(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: byFunction });
+    });
+
+    it("returns 500 when the count throws", async () => {
+      mockAssignmentsByFunction.mockRejectedValue(new Error("DB error"));
+      const req = createReq();
+      const res = createRes();
+
+      await getNISTAIRMFAssignmentsByFunction(req, res);
+
+      expect(mockAssignmentsByFunction).toHaveBeenCalledWith(1);
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
