@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, jest } from "@jest/globals";
 
-const migration = require("../20261203062409-llm-keys-provider-text.js");
+const migration = require("../../database/migrations/20261203062409-llm-keys-provider-text.js");
 
 const fakeQueryInterface = (guardRows: unknown[] = []) => {
   const transaction = { id: "tx" };
