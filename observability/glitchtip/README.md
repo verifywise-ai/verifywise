@@ -32,6 +32,11 @@ workflow — add these snippets there.
       POSTGRES_PASSWORD: ${GLITCHTIP_DB_PASSWORD:?set GLITCHTIP_DB_PASSWORD}
     volumes:
       - glitchtip_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-glitchtip} -d glitchtip"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     restart: unless-stopped
 ```
 
@@ -39,7 +44,7 @@ workflow — add these snippets there.
 
 ```yaml
   glitchtip-migrate:
-    image: glitchtip/glitchtip:latest
+    image: glitchtip/glitchtip:7.0
     command: migrate
     environment: &glitchtip-env
       SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?set GLITCHTIP_SECRET_KEY}
@@ -48,7 +53,8 @@ workflow — add these snippets there.
       GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-http://localhost:8000}
       DEFAULT_FROM_EMAIL: ${GLITCHTIP_FROM_EMAIL:-glitchtip@verifywise.local}
     depends_on:
-      - glitchtip-db
+      glitchtip-db:
+        condition: service_healthy
     restart: "no"
 ```
 
@@ -56,15 +62,17 @@ workflow — add these snippets there.
 
 ```yaml
   glitchtip:
-    image: glitchtip/glitchtip:latest
-    environment: *glitchtip-env
+    image: glitchtip/glitchtip:7.0
+    environment:
+      <<: *glitchtip-env
       # Optional: reuse an existing Redis on the compose network for the task
       # queue; if unset, GlitchTip falls back to DB-backed tasks. Only add
       #   REDIS_URL: redis://redis:6379/1
       # if the stack already runs a Redis service you may point at.
       PORT: 8000
     depends_on:
-      - glitchtip-db
+      glitchtip-migrate:
+        condition: service_completed_successfully
     ports:
       # Front with the same TLS reverse proxy as Grafana (3001).
       - "8000:8000"

@@ -3,8 +3,10 @@
  *
  * Reports errors to the self-hosted GlitchTip instance (Sentry-compatible
  * protocol, see `observability/glitchtip/README.md`). Entirely opt-in: without
- * a DSN the module is a strict no-op. Every entry point never throws — capture
- * failures are swallowed so the app never degrades because of error reporting.
+ * a DSN the module is a strict no-op at runtime (the SDK is still part of the
+ * bundle — the no-op covers network/CPU, not payload size). Every entry point
+ * never throws — capture failures are swallowed so the app never degrades
+ * because of error reporting.
  *
  * PII-conscious: data collection (user info, cookies, headers, bodies, query
  * params) is disabled at init, and error payloads are redacted locally before
@@ -37,6 +39,7 @@ function sanitizeContext(context?: Record<string, unknown>): Record<string, unkn
 }
 
 let enabled = false;
+let initFailed = false;
 
 /** Whether error tracking is active (initialized with a DSN). For tests. */
 export function isErrorTrackingEnabled(): boolean {
@@ -48,7 +51,7 @@ export function initErrorTracking(): void {
   if (enabled) return;
 
   const dsn = ENV_VARs.SENTRY_DSN;
-  if (!dsn) return;
+  if (!dsn || initFailed) return;
 
   try {
     Sentry.init({
@@ -67,6 +70,7 @@ export function initErrorTracking(): void {
     enabled = true;
   } catch (err) {
     // Keep disabled; log once so a misconfiguration is visible.
+    initFailed = true;
     console.error("[ErrorTracking] Failed to initialize:", err);
   }
 }
@@ -85,8 +89,11 @@ export function captureError(error: unknown, context?: Record<string, unknown>):
       redacted.name = error.name;
       if (error.stack) redacted.stack = sanitize(error.stack);
       payload = redacted;
-    } else if (typeof error === "string") {
-      payload = sanitize(error);
+    } else {
+      // Non-Error payloads (strings, objects) are stringified and sanitized
+      // instead of passed through — the SDK must never serialize arbitrary
+      // enumerable properties verbatim.
+      payload = sanitize(String(error));
     }
     Sentry.captureException(payload, { extra: sanitizeContext(context) });
   } catch {
