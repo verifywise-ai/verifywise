@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
@@ -26,6 +26,7 @@ vi.mock("../../../../../application/repository/llmKeys.repository", () => ({
 }));
 
 import LLMKeys from "../index";
+import groqLogo from "../../../../assets/icons/ai-providers/groq.svg";
 
 const buildKey = (overrides: Partial<LLMKeysModel> = {}) =>
   LLMKeysModel.createNewKey({
@@ -578,6 +579,119 @@ describe("LLMKeys", () => {
       expect(
         screen.getByText("You changed the provider or endpoint, so enter the API key again."),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe("providers", () => {
+    const openAddForm = async (user: ReturnType<typeof userEvent.setup>) => {
+      renderWithProviders(<LLMKeys />);
+      await waitFor(() => expect(screen.getByText("No LLM keys yet")).toBeInTheDocument());
+      await user.click(screen.getByText("Add API key"));
+    };
+
+    it("offers twelve providers as a radio group labelled Provider", async () => {
+      const user = userEvent.setup();
+      await openAddForm(user);
+      const group = screen.getByRole("radiogroup", { name: "Provider" });
+      const tiles = within(group).getAllByRole("radio");
+      expect(tiles.map((tile) => tile.textContent)).toEqual([
+        "Anthropic",
+        "OpenAI",
+        "Gemini",
+        "Mistral",
+        "xAI",
+        "Cohere",
+        "Groq",
+        "DeepSeek",
+        "Together",
+        "Fireworks",
+        "OpenRouter",
+        "Custom",
+      ]);
+      expect(within(group).getByRole("radio", { name: "Anthropic" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      expect(within(group).getByRole("radio", { name: "Gemini" })).toHaveAttribute(
+        "aria-checked",
+        "false",
+      );
+    });
+
+    it("lists Gemini models with Other, hides the URL field and saves the key without a URL", async () => {
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.click(screen.getByRole("radio", { name: "Gemini" }));
+      expect(screen.getByRole("radio", { name: "Gemini" })).toHaveAttribute("aria-checked", "true");
+      expect(screen.queryByLabelText(/Endpoint URL/)).not.toBeInTheDocument();
+      // The default model is preselected.
+      expect(screen.getByText("Gemini 2.5 Flash")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("combobox"));
+      const listbox = await screen.findByRole("listbox");
+      expect(within(listbox).getByText("Gemini 2.5 Pro")).toBeInTheDocument();
+      expect(within(listbox).getByText("Other (enter manually)")).toBeInTheDocument();
+      await user.click(within(listbox).getByText("Gemini 2.5 Flash"));
+
+      await user.type(screen.getByLabelText(/^API key/), "gemini-key-1");
+      mockCreateLLMKey.mockResolvedValue({ data: { data: {} } });
+      await user.click(screen.getByText("Add key"));
+      await waitFor(() => expect(mockCreateLLMKey).toHaveBeenCalled());
+      const { body } = mockCreateLLMKey.mock.calls[0][0];
+      expect(body).toMatchObject({
+        name: "Gemini",
+        key: "gemini-key-1",
+        model: "gemini-2.5-flash",
+      });
+      expect(body.url).toBeUndefined();
+    });
+
+    it.each([
+      ["Mistral", "mistral-large-latest"],
+      ["Cohere", "command-a-03-2025"],
+      ["Groq", "llama-3.3-70b-versatile"],
+      ["DeepSeek", "deepseek-chat"],
+      ["Together", "meta-llama/Llama-3.3-70B-Instruct-Turbo"],
+      ["Fireworks", "accounts/fireworks/models/llama-v3p3-70b-instruct"],
+    ])("preselects the default model for %s", async (provider, model) => {
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.click(screen.getByRole("radio", { name: provider }));
+      await user.type(screen.getByLabelText(/^API key/), "k-1");
+      mockCreateLLMKey.mockResolvedValue({ data: { data: {} } });
+      await user.click(screen.getByText("Add key"));
+      await waitFor(() => expect(mockCreateLLMKey).toHaveBeenCalled());
+      expect(mockCreateLLMKey.mock.calls[0][0].body).toMatchObject({ name: provider, model });
+    });
+
+    it("reaches each provider by Tab and selects it with Enter or Space", async () => {
+      const user = userEvent.setup();
+      await openAddForm(user);
+      const anthropic = screen.getByRole("radio", { name: "Anthropic" });
+      anthropic.focus();
+      await user.tab();
+      expect(screen.getByRole("radio", { name: "OpenAI" })).toHaveFocus();
+      await user.tab();
+      const gemini = screen.getByRole("radio", { name: "Gemini" });
+      expect(gemini).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(gemini).toHaveAttribute("aria-checked", "true");
+      expect(anthropic).toHaveAttribute("aria-checked", "false");
+      await user.tab();
+      const mistral = screen.getByRole("radio", { name: "Mistral" });
+      expect(mistral).toHaveFocus();
+      await user.keyboard(" ");
+      expect(mistral).toHaveAttribute("aria-checked", "true");
+      expect(gemini).toHaveAttribute("aria-checked", "false");
+    });
+
+    it("shows the Groq logo on a saved Groq key", async () => {
+      mockGetLLMKeys.mockResolvedValue({
+        data: { data: [buildKey({ name: "Groq", model: "llama-3.3-70b-versatile" })] },
+      });
+      renderWithProviders(<LLMKeys />);
+      const logo = await screen.findByAltText("Groq");
+      expect(logo).toHaveAttribute("src", groqLogo);
     });
   });
 });

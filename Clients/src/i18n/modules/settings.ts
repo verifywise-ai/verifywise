@@ -817,6 +817,50 @@ export const de: Record<string, string> = {
     "OpenRouter war nicht erreichbar, um diesen Schlüssel zu prüfen.",
   "Could not reach the endpoint to check this key.":
     "Der Endpunkt war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Gemini to check this key.":
+    "Gemini war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Mistral to check this key.":
+    "Mistral war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach xAI to check this key.":
+    "xAI war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Cohere to check this key.":
+    "Cohere war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Groq to check this key.":
+    "Groq war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach DeepSeek to check this key.":
+    "DeepSeek war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Together to check this key.":
+    "Together war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Fireworks to check this key.":
+    "Fireworks war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Paste your Gemini API key": "Fügen Sie Ihren Gemini-API-Schlüssel ein",
+  "Paste your Mistral API key": "Fügen Sie Ihren Mistral-API-Schlüssel ein",
+  "Paste your xAI API key": "Fügen Sie Ihren xAI-API-Schlüssel ein",
+  "Paste your Cohere API key": "Fügen Sie Ihren Cohere-API-Schlüssel ein",
+  "Paste your Groq API key": "Fügen Sie Ihren Groq-API-Schlüssel ein",
+  "Paste your DeepSeek API key": "Fügen Sie Ihren DeepSeek-API-Schlüssel ein",
+  "Paste your Together API key": "Fügen Sie Ihren Together-API-Schlüssel ein",
+  "Paste your Fireworks API key": "Fügen Sie Ihren Fireworks-API-Schlüssel ein",
+  // LLM key form: model and provider names stay as they are.
+  "Command A": "Command A",
+  "Command R": "Command R",
+  "Command R+": "Command R+",
+  "Command R7B": "Command R7B",
+  "DeepSeek Chat": "DeepSeek Chat",
+  "DeepSeek Reasoner": "DeepSeek Reasoner",
+  "DeepSeek V3": "DeepSeek V3",
+  "Fireworks": "Fireworks",
+  "GPT-OSS 120B": "GPT-OSS 120B",
+  "Llama 3.1 8B Instant": "Llama 3.1 8B Instant",
+  "Llama 3.1 8B Instruct Turbo": "Llama 3.1 8B Instruct Turbo",
+  "Llama 3.3 70B Instruct": "Llama 3.3 70B Instruct",
+  "Llama 3.3 70B Instruct Turbo": "Llama 3.3 70B Instruct Turbo",
+  "Llama 3.3 70B Versatile": "Llama 3.3 70B Versatile",
+  "Qwen 2.5 72B Instruct Turbo": "Qwen 2.5 72B Instruct Turbo",
+  "Qwen3 235B A22B": "Qwen3 235B A22B",
+  "Qwen3 32B": "Qwen3 32B",
+  "Together": "Together",
+  "Mistral Large (latest)": "Mistral Large (neueste)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Sie haben den Anbieter oder den Endpunkt geändert. Geben Sie den API-Schlüssel daher erneut ein.",
 };
@@ -1637,6 +1681,48 @@ export const fr: Record<string, string> = {
     "Impossible de joindre OpenRouter pour vérifier cette clé.",
   "Could not reach the endpoint to check this key.":
     "Impossible de joindre le point de terminaison pour vérifier cette clé.",
+  "Could not reach Gemini to check this key.":
+    "Impossible de joindre Gemini pour vérifier cette clé.",
+  "Could not reach Mistral to check this key.":
+    "Impossible de joindre Mistral pour vérifier cette clé.",
+  "Could not reach xAI to check this key.": "Impossible de joindre xAI pour vérifier cette clé.",
+  "Could not reach Cohere to check this key.":
+    "Impossible de joindre Cohere pour vérifier cette clé.",
+  "Could not reach Groq to check this key.": "Impossible de joindre Groq pour vérifier cette clé.",
+  "Could not reach DeepSeek to check this key.":
+    "Impossible de joindre DeepSeek pour vérifier cette clé.",
+  "Could not reach Together to check this key.":
+    "Impossible de joindre Together pour vérifier cette clé.",
+  "Could not reach Fireworks to check this key.":
+    "Impossible de joindre Fireworks pour vérifier cette clé.",
+  "Paste your Gemini API key": "Collez votre clé API Gemini",
+  "Paste your Mistral API key": "Collez votre clé API Mistral",
+  "Paste your xAI API key": "Collez votre clé API xAI",
+  "Paste your Cohere API key": "Collez votre clé API Cohere",
+  "Paste your Groq API key": "Collez votre clé API Groq",
+  "Paste your DeepSeek API key": "Collez votre clé API DeepSeek",
+  "Paste your Together API key": "Collez votre clé API Together",
+  "Paste your Fireworks API key": "Collez votre clé API Fireworks",
+  // LLM key form: model and provider names stay as they are.
+  "Command A": "Command A",
+  "Command R": "Command R",
+  "Command R+": "Command R+",
+  "Command R7B": "Command R7B",
+  "DeepSeek Chat": "DeepSeek Chat",
+  "DeepSeek Reasoner": "DeepSeek Reasoner",
+  "DeepSeek V3": "DeepSeek V3",
+  "Fireworks": "Fireworks",
+  "GPT-OSS 120B": "GPT-OSS 120B",
+  "Llama 3.1 8B Instant": "Llama 3.1 8B Instant",
+  "Llama 3.1 8B Instruct Turbo": "Llama 3.1 8B Instruct Turbo",
+  "Llama 3.3 70B Instruct": "Llama 3.3 70B Instruct",
+  "Llama 3.3 70B Instruct Turbo": "Llama 3.3 70B Instruct Turbo",
+  "Llama 3.3 70B Versatile": "Llama 3.3 70B Versatile",
+  "Qwen 2.5 72B Instruct Turbo": "Qwen 2.5 72B Instruct Turbo",
+  "Qwen3 235B A22B": "Qwen3 235B A22B",
+  "Qwen3 32B": "Qwen3 32B",
+  "Together": "Together",
+  "Mistral Large (latest)": "Mistral Large (dernière version)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Vous avez changé de fournisseur ou de point de terminaison : saisissez à nouveau la clé API.",
 };
@@ -2450,6 +2536,50 @@ export const es: Record<string, string> = {
     "No se pudo contactar con OpenRouter para comprobar esta clave.",
   "Could not reach the endpoint to check this key.":
     "No se pudo contactar con el endpoint para comprobar esta clave.",
+  "Could not reach Gemini to check this key.":
+    "No se pudo contactar con Gemini para comprobar esta clave.",
+  "Could not reach Mistral to check this key.":
+    "No se pudo contactar con Mistral para comprobar esta clave.",
+  "Could not reach xAI to check this key.":
+    "No se pudo contactar con xAI para comprobar esta clave.",
+  "Could not reach Cohere to check this key.":
+    "No se pudo contactar con Cohere para comprobar esta clave.",
+  "Could not reach Groq to check this key.":
+    "No se pudo contactar con Groq para comprobar esta clave.",
+  "Could not reach DeepSeek to check this key.":
+    "No se pudo contactar con DeepSeek para comprobar esta clave.",
+  "Could not reach Together to check this key.":
+    "No se pudo contactar con Together para comprobar esta clave.",
+  "Could not reach Fireworks to check this key.":
+    "No se pudo contactar con Fireworks para comprobar esta clave.",
+  "Paste your Gemini API key": "Pega tu clave de API de Gemini",
+  "Paste your Mistral API key": "Pega tu clave de API de Mistral",
+  "Paste your xAI API key": "Pega tu clave de API de xAI",
+  "Paste your Cohere API key": "Pega tu clave de API de Cohere",
+  "Paste your Groq API key": "Pega tu clave de API de Groq",
+  "Paste your DeepSeek API key": "Pega tu clave de API de DeepSeek",
+  "Paste your Together API key": "Pega tu clave de API de Together",
+  "Paste your Fireworks API key": "Pega tu clave de API de Fireworks",
+  // LLM key form: model and provider names stay as they are.
+  "Command A": "Command A",
+  "Command R": "Command R",
+  "Command R+": "Command R+",
+  "Command R7B": "Command R7B",
+  "DeepSeek Chat": "DeepSeek Chat",
+  "DeepSeek Reasoner": "DeepSeek Reasoner",
+  "DeepSeek V3": "DeepSeek V3",
+  "Fireworks": "Fireworks",
+  "GPT-OSS 120B": "GPT-OSS 120B",
+  "Llama 3.1 8B Instant": "Llama 3.1 8B Instant",
+  "Llama 3.1 8B Instruct Turbo": "Llama 3.1 8B Instruct Turbo",
+  "Llama 3.3 70B Instruct": "Llama 3.3 70B Instruct",
+  "Llama 3.3 70B Instruct Turbo": "Llama 3.3 70B Instruct Turbo",
+  "Llama 3.3 70B Versatile": "Llama 3.3 70B Versatile",
+  "Qwen 2.5 72B Instruct Turbo": "Qwen 2.5 72B Instruct Turbo",
+  "Qwen3 235B A22B": "Qwen3 235B A22B",
+  "Qwen3 32B": "Qwen3 32B",
+  "Together": "Together",
+  "Mistral Large (latest)": "Mistral Large (más reciente)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Cambiaste el proveedor o el endpoint, así que vuelve a introducir la clave de API.",
 };

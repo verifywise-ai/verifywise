@@ -37,7 +37,7 @@ import {
   editLLMKey,
   type LLMKeyWriteBody,
 } from "../../../../application/repository/llmKeys.repository";
-import { getModelsForProvider, getRecommendedModel } from "../../../utils/providers";
+import { getLLMKeyModels, getLLMKeyRecommendedModel } from "./providerModels";
 import { LLM_KEY_ADD_PARAM } from "../../../../application/constants/llmKeyDeepLink";
 import { invalidateLLMKeyQueries, useLLMKeys } from "../../../../application/hooks/useLLMKeys";
 
@@ -45,6 +45,14 @@ import { invalidateLLMKeyQueries, useLLMKeys } from "../../../../application/hoo
 import anthropicLogo from "../../../assets/icons/anthropic_logo.svg";
 import openaiLogo from "../../../assets/icons/openai_logo.svg";
 import openrouterLogo from "../../../assets/icons/openrouter_logo.svg";
+import geminiLogo from "../../../assets/icons/ai-providers/google.svg";
+import mistralLogo from "../../../assets/icons/ai-providers/mistral.svg";
+import xaiLogo from "../../../assets/icons/ai-providers/xai.svg";
+import cohereLogo from "../../../assets/icons/ai-providers/cohere.svg";
+import groqLogo from "../../../assets/icons/ai-providers/groq.svg";
+import deepseekLogo from "../../../assets/icons/ai-providers/deepseek.svg";
+import togetherLogo from "../../../assets/icons/ai-providers/together.svg";
+import fireworksLogo from "../../../assets/icons/ai-providers/fireworks.svg";
 import {
   brand,
   text,
@@ -55,9 +63,18 @@ import {
   radiusPx,
 } from "../../../themes/palette";
 
-const PROVIDER_LOGOS: Record<string, string> = {
+/** Every provider but Custom, which shows a server icon instead. */
+const PROVIDER_LOGOS: Record<Exclude<LLMProviderName, "Custom">, string> = {
   Anthropic: anthropicLogo,
   OpenAI: openaiLogo,
+  Gemini: geminiLogo,
+  Mistral: mistralLogo,
+  xAI: xaiLogo,
+  Cohere: cohereLogo,
+  Groq: groqLogo,
+  DeepSeek: deepseekLogo,
+  Together: togetherLogo,
+  Fireworks: fireworksLogo,
   OpenRouter: openrouterLogo,
 };
 
@@ -98,6 +115,14 @@ const VERIFICATION_CODES: ReadonlySet<string> = new Set<VerificationCode>([
 const UNREACHABLE_MESSAGES: Record<LLMProviderName, string> = {
   Anthropic: "Could not reach Anthropic to check this key.",
   OpenAI: "Could not reach OpenAI to check this key.",
+  Gemini: "Could not reach Gemini to check this key.",
+  Mistral: "Could not reach Mistral to check this key.",
+  xAI: "Could not reach xAI to check this key.",
+  Cohere: "Could not reach Cohere to check this key.",
+  Groq: "Could not reach Groq to check this key.",
+  DeepSeek: "Could not reach DeepSeek to check this key.",
+  Together: "Could not reach Together to check this key.",
+  Fireworks: "Could not reach Fireworks to check this key.",
   OpenRouter: "Could not reach OpenRouter to check this key.",
   Custom: "Could not reach the endpoint to check this key.",
 };
@@ -252,7 +277,7 @@ const LLMKeys = () => {
   const modelOptions = useMemo(() => {
     if (isCustomProvider) return [];
     if (!currentProviderId) return [];
-    const models = getModelsForProvider(currentProviderId);
+    const models = getLLMKeyModels(currentProviderId);
     const options = models.map((model) => ({
       _id: model.id,
       name: model.name,
@@ -299,7 +324,8 @@ const LLMKeys = () => {
     (providerName: string) => {
       const isCustom = providerName === "Custom";
       const providerId = LLMKeysModel.getProviderIdByName(providerName as LLMProviderName);
-      const recommended = !isCustom && providerId ? getRecommendedModel(providerId) : undefined;
+      const recommended =
+        !isCustom && providerId ? getLLMKeyRecommendedModel(providerId) : undefined;
       setFormData((prev) => ({
         ...prev,
         name: providerName as LLMProviderName,
@@ -509,7 +535,7 @@ const LLMKeys = () => {
       // Check if the model is a custom one (not in the predefined list)
       const providerId = LLMKeysModel.getProviderIdByName(data.name);
       if (providerId) {
-        const models = getModelsForProvider(providerId);
+        const models = getLLMKeyModels(providerId);
         const isPresetModel = models.some((m) => m.id === data.model);
         if (!isPresetModel) {
           setIsCustomModel(true);
@@ -651,7 +677,7 @@ const LLMKeys = () => {
                         <ServerIcon size={20} color={text.tertiary} strokeWidth={1.5} />
                       ) : (
                         <img
-                          src={PROVIDER_LOGOS[key.name]}
+                          src={PROVIDER_LOGOS[key.name as Exclude<LLMProviderName, "Custom">]}
                           alt={key.name}
                           style={{ width: 20, height: 20 }}
                         />
@@ -768,7 +794,6 @@ const LLMKeys = () => {
           {/* Provider Selection with Logo */}
           <Box>
             <Typography
-              component="label"
               sx={{
                 fontSize: 13,
                 fontWeight: 500,
@@ -780,55 +805,74 @@ const LLMKeys = () => {
               Provider <span style={{ color: vwPalette.status.error.text }}>*</span>
             </Typography>
             <Box
+              role="radiogroup"
+              aria-label="Provider"
               sx={{
-                display: "flex",
+                display: "grid",
+                gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
                 gap: "8px",
                 mt: 1,
               }}
             >
-              {LLMKeysModel.PROVIDER_CONFIGS.map((provider) => (
-                <Box
-                  key={provider.id}
-                  onClick={() => handleProviderChange(provider.name)}
-                  sx={{
-                    "flex": 1,
-                    "display": "flex",
-                    "flexDirection": "column",
-                    "alignItems": "center",
-                    "gap": 1,
-                    "padding": "12px 8px",
-                    "borderRadius": radiusPx.sm,
-                    "border": "0.5px solid",
-                    "borderColor":
-                      formData.name === provider.name
-                        ? `${brand.primary}`
-                        : `${borderPalette.light}`,
-                    "backgroundColor":
-                      formData.name === provider.name
+              {LLMKeysModel.PROVIDER_CONFIGS.map((provider) => {
+                const isSelected = formData.name === provider.name;
+                return (
+                  <Box
+                    key={provider.id}
+                    role="radio"
+                    aria-checked={isSelected}
+                    tabIndex={0}
+                    onClick={() => handleProviderChange(provider.name)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleProviderChange(provider.name);
+                      }
+                    }}
+                    sx={{
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "alignItems": "center",
+                      "gap": 1,
+                      "padding": "12px 8px",
+                      "borderRadius": radiusPx.sm,
+                      "border": "0.5px solid",
+                      "borderColor": isSelected ? `${brand.primary}` : `${borderPalette.light}`,
+                      "backgroundColor": isSelected
                         ? vwPalette.status.success.bg
                         : `${background.main}`,
-                    "cursor": "pointer",
-                    "transition": "all 0.15s ease",
-                    "&:hover": {
-                      borderColor: `${brand.primary}`,
-                      backgroundColor: vwPalette.background.alt,
-                    },
-                  }}
-                >
-                  {provider.id === "custom" ? (
-                    <ServerIcon size={24} color={text.tertiary} strokeWidth={1.5} />
-                  ) : (
-                    <img
-                      src={PROVIDER_LOGOS[provider.name]}
-                      alt={provider.name}
-                      style={{ width: 24, height: 24 }}
-                    />
-                  )}
-                  <Typography sx={{ fontSize: 12, fontWeight: 500, color: `${text.secondary}` }}>
-                    {provider.name}
-                  </Typography>
-                </Box>
-              ))}
+                      "cursor": "pointer",
+                      "transition": "all 0.15s ease",
+                      "&:hover": {
+                        borderColor: `${brand.primary}`,
+                        backgroundColor: vwPalette.background.alt,
+                      },
+                      "&:focus-visible": {
+                        outline: `2px solid ${brand.primary}`,
+                        outlineOffset: "2px",
+                      },
+                    }}
+                  >
+                    {provider.name === "Custom" ? (
+                      <ServerIcon
+                        size={24}
+                        color={text.tertiary}
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <img
+                        src={PROVIDER_LOGOS[provider.name]}
+                        alt=""
+                        style={{ width: 24, height: 24 }}
+                      />
+                    )}
+                    <Typography sx={{ fontSize: 12, fontWeight: 500, color: `${text.secondary}` }}>
+                      {provider.name}
+                    </Typography>
+                  </Box>
+                );
+              })}
             </Box>
           </Box>
 
