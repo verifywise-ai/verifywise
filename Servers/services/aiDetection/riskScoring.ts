@@ -36,6 +36,8 @@ import {
   FindingForScoring,
 } from "../../utils/aiDetectionRiskScoring.utils";
 import { getLLMKeysWithKeyQuery } from "../../utils/llmKey.utils";
+import { createModelFromKey, resolveModelId } from "../../advisor/llmModelFactory";
+import { getProviderSpec } from "../../advisor/llmProviders";
 import { randomUUID } from "crypto";
 import {
   IServiceContext,
@@ -415,8 +417,12 @@ function buildLLMPrompt(
     .replace("{{dimension_scores}}", dimScores);
 }
 
-/** Providers whose model this scorer built itself before the provider registry. */
-const LEGACY_PROVIDERS = new Set(["Anthropic", "OpenAI", "OpenRouter", "Custom"]);
+/**
+ * Providers whose model this scorer still builds itself: OpenAI on the
+ * Responses API, Anthropic on its own URL. Every other registry provider,
+ * OpenRouter and Custom included, goes through the registry.
+ */
+const SCORER_BUILT_PROVIDERS = new Set(["Anthropic", "OpenAI"]);
 
 /**
  * Resolve the LLM key and create the appropriate SDK model instance. (Fix 7)
@@ -433,28 +439,24 @@ export async function resolveLLMModel(
     return null;
   }
 
-  // Loaded on first use, like the `ai` import above, to keep the SDKs off startup.
-  const { createModelFromKey } = await import("../../advisor/llmModelFactory");
-  const { getProviderSpec } = await import("../../advisor/llmProviders");
-
-  // Providers added after this scorer was written go straight through the
-  // registry: their own URL, model default and SDK.
+  // Registry providers go through the registry: their own URL (the registry
+  // default when the row has none), model default, SDK and custom headers.
   const spec = getProviderSpec(llmKey.name);
-  if (spec && !LEGACY_PROVIDERS.has(spec.name)) {
+  if (spec && !SCORER_BUILT_PROVIDERS.has(spec.name)) {
     return {
       model: createModelFromKey({
         name: llmKey.name,
         key: llmKey.key,
-        url: llmKey.url,
+        url: llmKey.url || spec.defaultUrl,
         model: llmKey.model,
         custom_headers: llmKey.custom_headers,
       }),
     };
   }
 
-  // Anthropic, OpenAI, OpenRouter, Custom and free-form legacy names keep this
-  // scorer's historical behaviour: substring detection, its own URL and model
-  // defaults, and the OpenAI Responses API.
+  // Anthropic, OpenAI and free-form legacy names keep this scorer's
+  // historical behaviour: substring detection, its own URL, the OpenAI
+  // Responses API and its gpt-4 default. Anthropic takes the registry default.
   const providerName = (llmKey.name || "").toLowerCase();
   const isAnthropic = providerName.includes("anthropic");
   let baseURL: string;
@@ -472,7 +474,9 @@ export async function resolveLLMModel(
         name: isAnthropic ? "Anthropic" : "OpenAI",
         key: llmKey.key,
         url: baseURL,
-        model: llmKey.model || (isAnthropic ? "claude-sonnet-4-5-20250514" : "gpt-4"),
+        model: isAnthropic
+          ? resolveModelId({ name: "Anthropic", model: llmKey.model })
+          : llmKey.model || "gpt-4",
       },
       { openAiApi: "responses" },
     ),
