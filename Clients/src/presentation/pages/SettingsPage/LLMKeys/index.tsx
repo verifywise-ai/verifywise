@@ -382,13 +382,16 @@ const LLMKeys = () => {
     [listedModels],
   );
 
-  // A new provider starts with no model and no list.
+  // A new provider starts with no model and no list. A new key also starts
+  // with no key, so a key pasted for one provider is never sent to the next
+  // provider's models list; an edit sends the key again anyway.
   const handleProviderChange = useCallback(
     (providerName: string) => {
       const isCustom = providerName === "Custom";
       setFormData((prev) => ({
         ...prev,
         name: providerName as LLMProviderName,
+        key: isCreateModalOpen ? "" : prev.key,
         model: "",
         url: isCustom ? (prev.name === "Custom" ? prev.url : "") : undefined,
         custom_headers: isCustom ? prev.custom_headers : undefined,
@@ -403,7 +406,7 @@ const LLMKeys = () => {
       }
       clearVerification();
     },
-    [clearVerification],
+    [clearVerification, isCreateModalOpen],
   );
 
   // Handle model selection including custom option
@@ -1057,7 +1060,7 @@ const LLMKeys = () => {
                 isRequired
                 error={fieldErrors.model}
               />
-              <Typography sx={{ fontSize: 11, color: vwPalette.text.tertiary, mt: 0.5 }}>
+              <Typography sx={{ fontSize: 11, color: vwPalette.text.tertiary, mt: "4px" }}>
                 {isCustomProvider
                   ? "Enter the exact model ID supported by your endpoint"
                   : "Enter the exact model ID from your provider's documentation"}

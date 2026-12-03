@@ -911,7 +911,7 @@ describe("LLMKeys", () => {
       expect(mockListModels).not.toHaveBeenCalled();
     });
 
-    it("clears the list and the model when the provider changes", async () => {
+    it("clears the key, the list and the model when the provider changes", async () => {
       const user = userEvent.setup();
       await openAddForm(user);
       await user.type(screen.getByLabelText(/^API key/), "sk-1");
@@ -920,14 +920,31 @@ describe("LLMKeys", () => {
       const gemini = deferred<ReturnType<typeof modelList>>();
       mockListModels.mockReturnValue(gemini.promise);
       await user.click(screen.getByRole("radio", { name: "Gemini" }));
-      expect(screen.getByRole("combobox")).toHaveTextContent("Loading models…");
-      expect(screen.getByRole("combobox")).not.toHaveTextContent("Model B");
+      expect(screen.getByLabelText(/^API key/)).toHaveValue("");
+      expect(screen.queryByRole("combobox")).not.toHaveTextContent("Model B");
       expect(screen.getByRole("button", { name: "Add key" })).toBeDisabled();
 
+      await user.type(screen.getByLabelText(/^API key/), "gm-key");
       await waitFor(() => expect(mockListModels).toHaveBeenCalledTimes(2), LIST_TIMEOUT);
-      expect(mockListModels.mock.calls[1][0].body.name).toBe("Gemini");
+      expect(mockListModels.mock.calls[1][0].body).toMatchObject({ name: "Gemini", key: "gm-key" });
       gemini.resolve(modelList([["gemini-flash", "Gemini Flash"]]));
       await waitForModels("Gemini Flash");
+    });
+
+    it("never sends the previous provider's key to the new provider's list", async () => {
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.type(screen.getByLabelText(/^API key/), "sk-openai-secret");
+      await waitForModels("Model B");
+      expect(mockListModels).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole("radio", { name: "Mistral" }));
+      // Longer than the list's debounce: a request would have gone out by now.
+      await new Promise((r) => setTimeout(r, 800));
+      expect(mockListModels).toHaveBeenCalledTimes(1);
+      for (const [input] of mockListModels.mock.calls.slice(1)) {
+        expect(input.body.key).not.toBe("sk-openai-secret");
+      }
     });
 
     it("waits for the endpoint URL before listing a Custom key's models", async () => {
