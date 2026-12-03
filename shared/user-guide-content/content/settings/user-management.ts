@@ -315,6 +315,27 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
+      text: 'To add a key, select the provider tile, paste the API key and pick a model. VerifyWise has tiles for Anthropic, OpenAI, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks and OpenRouter. None of them asks for a URL. Create the key on the provider\'s site:',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { text: '**Gemini:** aistudio.google.com/app/apikey' },
+        { text: '**Mistral:** console.mistral.ai/api-keys' },
+        { text: '**xAI:** console.x.ai' },
+        { text: '**Cohere:** dashboard.cohere.com/api-keys' },
+        { text: '**Groq:** console.groq.com/keys' },
+        { text: '**DeepSeek:** platform.deepseek.com/api_keys' },
+        { text: '**Together:** api.together.ai/settings/api-keys' },
+        { text: '**Fireworks:** fireworks.ai/account/api-keys' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'For any other OpenAI-compatible server, such as one you host yourself, choose **Custom** and enter its URL.',
+    },
+    {
+      type: 'paragraph',
       text: 'An Anthropic key that is not tied to a workspace needs the workspace ID. Enter it in **Workspace ID** (it starts with `wrkspc_`), or create the key inside a workspace in the Anthropic Console. If VerifyWise cannot finish the check (the provider is unreachable, the key may not list models, or a custom endpoint does not list the model), click **Save anyway** to save it as it is. When you edit a key and change its provider or endpoint URL, enter the API key again.',
     },
     {
