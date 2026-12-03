@@ -98,6 +98,11 @@ describe("verifyLLMKey for the list-checked providers", () => {
     });
   });
 
+  it("still matches a models/ id on a non-Gemini list as before", async () => {
+    mockFetch.mockResolvedValue(reply(200, { data: [{ id: "models/x" }] }));
+    await expect(verifyLLMKey(keyFor("Mistral", "models/x"))).resolves.toEqual({ ok: true });
+  });
+
   describe("Together", () => {
     it("reads a bare array list", async () => {
       mockFetch.mockResolvedValue(reply(200, [{ id: "Qwen/Qwen3.6-Plus" }]));

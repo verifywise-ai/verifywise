@@ -69,7 +69,7 @@ export interface LLMProviderSpec {
 
 /** One entry of a provider's models list. */
 export interface ListedModelEntry {
-  /** The id the key stores (Gemini's "models/" prefix removed). */
+  /** The id as listed (Gemini's "models/" prefix removed). */
   id: string;
   /** The provider's display name, else the id. */
   name: string;
@@ -139,6 +139,8 @@ interface ListShape {
   /** The array in the body (`{ data: [...] }`); null means the body is the array. */
   listKey: string | null;
   idField: string;
+  /** Gemini only: drop the "models/" prefix its ids carry; others keep ids as listed. */
+  stripModelsPrefix?: boolean;
   /** The display-name field; the id when unset or not a string. */
   nameField?: string;
   /**
@@ -151,7 +153,7 @@ interface ListShape {
 }
 
 const listParser =
-  ({ listKey, idField, nameField, chat, next }: ListShape) =>
+  ({ listKey, idField, stripModelsPrefix, nameField, chat, next }: ListShape) =>
   (body: string): ModelListPage | null => {
     let parsed: unknown;
     try {
@@ -167,7 +169,7 @@ const listParser =
       const entry = asObject(item);
       const rawId = entry?.[idField];
       if (!entry || typeof rawId !== "string" || rawId.length === 0) continue;
-      const id = withoutModelsPrefix(rawId);
+      const id = stripModelsPrefix ? withoutModelsPrefix(rawId) : rawId;
       const name = nameField ? nonEmptyString(entry[nameField]) : undefined;
       entries.push({ id, name: name ?? id, chat: chat(entry) && isChatModelId(id) });
     }
@@ -283,6 +285,7 @@ const SPECS: LLMProviderSpec[] = [
       parse: listParser({
         listKey: "models",
         idField: "name",
+        stripModelsPrefix: true,
         nameField: "displayName",
         chat: (entry) => includesString(entry.supportedGenerationMethods, "generateContent"),
         next: (body) => nonEmptyString(body.nextPageToken),

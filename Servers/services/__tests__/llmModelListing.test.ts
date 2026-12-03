@@ -306,6 +306,18 @@ describe("listModelsForKey", () => {
     expect(result.ok && result.models.map((m) => m.id)).toEqual(["command-a-03-2025"]);
   });
 
+  it.each([
+    ["Custom", { url: "https://gw.example/v1" }],
+    ["OpenAI", {}],
+  ] as [LLMProvider, Record<string, unknown>][])(
+    "%s: keeps models/ ids as listed",
+    async (provider, extra) => {
+      mockFetch.mockResolvedValue(reply(200, { data: [{ id: "models/x" }] }));
+      const result = await listModelsForKey(keyFor(provider, extra));
+      expect(result.ok && result.models).toEqual([{ id: "models/x", name: "models/x" }]);
+    },
+  );
+
   describe("pagination", () => {
     it("Anthropic: follows has_more with after_id and merges the pages", async () => {
       mockFetch

@@ -271,8 +271,7 @@ const verifyListed = async (
   // large leaves the model unchecked.
   const page = res.tooLarge ? null : models.parse(res.body);
   const ids = idsIn(page);
-  // Listed ids are already without Gemini's "models/" prefix.
-  if (ids && !customListHas(ids, withoutModelsPrefix(input.model))) {
+  if (ids && !customListHas(ids.map(withoutModelsPrefix), withoutModelsPrefix(input.model))) {
     // Only part of the list came back, so a missing model proves nothing.
     if (page?.next) return { ok: true };
     return fail("unreachable", "model_not_listed");
