@@ -1,4 +1,4 @@
-import { describe, it, expect, jest, beforeEach } from "@jest/globals";
+import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
 
 jest.mock("../../utils/safeOutboundUrl", () => ({ safeFetch: jest.fn() }));
 jest.mock("../../utils/logger/fileLogger", () => ({
@@ -6,7 +6,13 @@ jest.mock("../../utils/logger/fileLogger", () => ({
   default: { debug: jest.fn(), error: jest.fn() },
 }));
 
-import { listModelsForKey, MAX_MODEL_PAGES } from "../llmModelListing";
+import {
+  listModelsForKey,
+  LISTING_DEADLINE_MS,
+  MAX_MODEL_LIST_BYTES,
+  MAX_MODEL_PAGES,
+} from "../llmModelListing";
+import { MAX_BODY_BYTES } from "../llmKeyVerification";
 import { safeFetch } from "../../utils/safeOutboundUrl";
 import { getProviderSpec, isChatModelId, LLMProvider } from "../../advisor/llmProviders";
 
@@ -57,10 +63,10 @@ const rows: Row[] = [
       last_id: "claude-sonnet-4-20250514",
     },
     models: [
-      { id: "claude-sonnet-4-20250514", name: "Claude Sonnet 4" },
       { id: "claude-opus-4-1", name: "Claude Opus 4.1" },
+      { id: "claude-sonnet-4-20250514", name: "Claude Sonnet 4" },
     ],
-    defaultModel: "claude-sonnet-4-20250514",
+    defaultModel: "claude-haiku-4-5-20251001",
   },
   {
     provider: "OpenAI",
@@ -80,10 +86,10 @@ const rows: Row[] = [
       ],
     },
     models: [
-      { id: "gpt-4o-mini", name: "gpt-4o-mini" },
       { id: "gpt-4.1", name: "gpt-4.1" },
+      { id: "gpt-4o-mini", name: "gpt-4o-mini" },
     ],
-    defaultModel: "gpt-4o-mini",
+    defaultModel: "gpt-4.1-mini",
   },
   {
     provider: "OpenRouter",
@@ -109,7 +115,7 @@ const rows: Row[] = [
       { id: "y/plain", name: "No architecture" },
       { id: "openai/gpt-4o", name: "OpenAI: GPT-4o" },
     ],
-    defaultModel: "gpt-4o-mini",
+    defaultModel: "openai/gpt-4o-mini",
   },
   {
     provider: "Custom",
@@ -231,12 +237,58 @@ describe("listModelsForKey", () => {
     expect(sentUrl()).toBe("https://api.fireworks.ai/inference/v1/models");
   });
 
+  it("OpenRouter: finds its listing default in a vendor-prefixed list and puts it first", async () => {
+    mockFetch.mockResolvedValue(
+      reply(200, {
+        data: [
+          { id: "anthropic/claude-haiku-4.5", name: "Anthropic: Claude Haiku 4.5" },
+          { id: "openai/gpt-4o-mini", name: "OpenAI: GPT-4o-mini" },
+          { id: "amazon/nova-lite", name: "Amazon: Nova Lite" },
+        ],
+      }),
+    );
+    const result = await listModelsForKey(keyFor("OpenRouter"));
+    expect(result.ok && result.defaultModel).toBe("openai/gpt-4o-mini");
+    expect(result.ok && result.models.map((m) => m.id)).toEqual([
+      "openai/gpt-4o-mini",
+      "amazon/nova-lite",
+      "anthropic/claude-haiku-4.5",
+    ]);
+  });
+
+  it("keeps the registry's runtime default models unchanged", () => {
+    expect(getProviderSpec("OpenRouter")!.defaultModel).toBe("gpt-4o-mini");
+    expect(getProviderSpec("OpenAI")!.defaultModel).toBe("gpt-4o-mini");
+    expect(getProviderSpec("Anthropic")!.defaultModel).toBe("claude-sonnet-4-20250514");
+  });
+
+  it("reads a models list larger than the key check's cap, up to its own", async () => {
+    expect(MAX_MODEL_LIST_BYTES).toBe(8 * 1024 * 1024);
+    const padding = "x".repeat(MAX_BODY_BYTES + 1024);
+    const body = JSON.stringify({
+      data: [{ id: "openai/gpt-4o-mini", name: "GPT-4o-mini", description: padding }],
+    });
+    expect(body.length).toBeGreaterThan(MAX_BODY_BYTES);
+    expect(body.length).toBeLessThan(MAX_MODEL_LIST_BYTES);
+    mockFetch.mockResolvedValue(reply(200, body));
+    const result = await listModelsForKey(keyFor("OpenRouter"));
+    expect(result.ok && result.models.map((m) => m.id)).toEqual(["openai/gpt-4o-mini"]);
+  });
+
+  it("reports a models list over its own cap as unreachable", async () => {
+    mockFetch.mockResolvedValue(reply(200, "x".repeat(MAX_MODEL_LIST_BYTES + 1)));
+    await expect(listModelsForKey(keyFor("OpenRouter"))).resolves.toEqual({
+      ok: false,
+      code: "unreachable",
+    });
+  });
+
   it("returns an empty list when no chat model is left", async () => {
     mockFetch.mockResolvedValue(reply(200, { data: [{ id: "text-embedding-3-large" }] }));
     await expect(listModelsForKey(keyFor("OpenAI"))).resolves.toEqual({
       ok: true,
       models: [],
-      defaultModel: "gpt-4o-mini",
+      defaultModel: "gpt-4.1-mini",
       complete: true,
     });
   });
@@ -341,7 +393,7 @@ describe("listModelsForKey", () => {
           { id: "claude-a", name: "Claude A" },
           { id: "claude-b", name: "Claude B" },
         ],
-        defaultModel: "claude-sonnet-4-20250514",
+        defaultModel: "claude-haiku-4-5-20251001",
         complete: true,
       });
       expect(sentUrl(1)).toBe("https://api.anthropic.com/v1/models?limit=1000&after_id=claude-b");
@@ -437,8 +489,73 @@ describe("listModelsForKey", () => {
       await expect(listModelsForKey(keyFor("Anthropic"))).resolves.toEqual({
         ok: true,
         models: [{ id: "claude-b", name: "Claude B" }],
-        defaultModel: "claude-sonnet-4-20250514",
+        defaultModel: "claude-haiku-4-5-20251001",
         complete: false,
+      });
+    });
+
+    describe(`the ${LISTING_DEADLINE_MS / 1000} s listing deadline`, () => {
+      afterEach(() => jest.useRealTimers());
+
+      /** A request that answers only by failing when its signal aborts. */
+      const hangUntilAborted = async (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+          );
+        });
+
+      it("returns the pages read so far as incomplete when it passes", async () => {
+        jest.useFakeTimers();
+        mockFetch
+          .mockResolvedValueOnce(
+            reply(200, {
+              data: [{ id: "claude-b", display_name: "Claude B" }],
+              has_more: true,
+              last_id: "claude-b",
+            }),
+          )
+          .mockImplementationOnce(hangUntilAborted as any);
+        const pending = listModelsForKey(keyFor("Anthropic"));
+        await jest.advanceTimersByTimeAsync(LISTING_DEADLINE_MS);
+        await expect(pending).resolves.toEqual({
+          ok: true,
+          models: [{ id: "claude-b", name: "Claude B" }],
+          defaultModel: "claude-haiku-4-5-20251001",
+          complete: false,
+        });
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+      });
+
+      it("reports unreachable when no page was read in time", async () => {
+        jest.useFakeTimers();
+        mockFetch.mockImplementationOnce(hangUntilAborted as any);
+        const pending = listModelsForKey(keyFor("Anthropic"));
+        await jest.advanceTimersByTimeAsync(LISTING_DEADLINE_MS);
+        await expect(pending).resolves.toEqual({ ok: false, code: "unreachable" });
+      });
+
+      it("starts no page after it passes", async () => {
+        jest.useFakeTimers();
+        let page = 0;
+        mockFetch.mockImplementation(async () => {
+          page += 1;
+          // Each page answers just under the per-request timeout.
+          await new Promise((resolve) => setTimeout(resolve, LISTING_DEADLINE_MS / 2 + 1));
+          return reply(200, {
+            data: [{ id: `m-${page}`, display_name: `M ${page}` }],
+            has_more: true,
+            last_id: `m-${page}`,
+          });
+        });
+        const pending = listModelsForKey(keyFor("Anthropic"));
+        await jest.advanceTimersByTimeAsync(LISTING_DEADLINE_MS * 2);
+        const result = await pending;
+        expect(result).toMatchObject({ ok: true, complete: false });
+        // Page 2 began before the deadline (this mock ignores the abort);
+        // page 3 would begin after it, so it is never asked for.
+        expect(result.ok && result.models.map((m) => m.id)).toEqual(["m-1", "m-2"]);
+        expect(mockFetch).toHaveBeenCalledTimes(2);
       });
     });
 
@@ -564,6 +681,11 @@ describe("isChatModelId", () => {
     "gpt-4o-audio-preview",
     "playai-speech",
     "EMBED-V4",
+    "sora-2-pro",
+    "gpt-video-1",
+    "voxtral-mini-latest",
+    "babbage-002",
+    "davinci-002",
   ])("excludes %s", (id) => expect(isChatModelId(id)).toBe(false));
 
   it.each(["gpt-4o-mini", "claude-sonnet-4-20250514", "mistral-large-latest", "grok-4.7"])(

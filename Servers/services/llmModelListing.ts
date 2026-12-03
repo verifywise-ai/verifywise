@@ -5,15 +5,16 @@
  *
  * The list URL, auth headers, parser and chat filter of each provider are its
  * `models` config in `advisor/llmProviders.ts`, the same config the key check
- * reads. Requests go through the key check's `request` (`safeFetch`, timeout,
- * capped body). Paged lists are followed for at most MAX_MODEL_PAGES pages;
- * past that, or when a later page fails, the models read so far come back
- * with `complete: false`.
+ * reads. Requests go through the key check's `request` (`safeFetch`, timeout),
+ * with a body cap of MAX_MODEL_LIST_BYTES: OpenRouter's list alone is close
+ * to the key check's 1 MiB. Paged lists are followed for at most
+ * MAX_MODEL_PAGES pages and LISTING_DEADLINE_MS in all; past either, or when
+ * a later page fails, the models read so far come back with `complete: false`.
  *
  * The key is never logged, and neither are the custom headers.
  */
 import logger from "../utils/logger/fileLogger";
-import { getProviderSpec } from "../advisor/llmProviders";
+import { getProviderSpec, withParam } from "../advisor/llmProviders";
 import {
   buildHeaders,
   classifyStatus,
@@ -27,6 +28,12 @@ import {
 
 /** The most pages of a paged models list that are read. */
 export const MAX_MODEL_PAGES = 5;
+
+/** The most bytes of one models list page that are read. */
+export const MAX_MODEL_LIST_BYTES = 8 * 1024 * 1024;
+
+/** The time allowed for a whole listing, every page included. */
+export const LISTING_DEADLINE_MS = 15_000;
 
 export interface ListedModel {
   id: string;
@@ -45,7 +52,10 @@ export type LLMModelListingResult =
       ok: true;
       /** Chat models, the provider's default first when listed, then by name. */
       models: ListedModel[];
-      /** The registry's default model for the provider; null for Custom. */
+      /**
+       * The model the form picks first: the provider's listing default, else
+       * its registry default; null for Custom.
+       */
       defaultModel: string | null;
       /** False when pages were left unread. */
       complete: boolean;
@@ -79,7 +89,10 @@ const byDefaultThenName =
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   };
 
-const fetchModels = async (input: LLMKeyToList): Promise<LLMModelListingResult> => {
+const fetchModels = async (
+  input: LLMKeyToList,
+  deadline: AbortSignal,
+): Promise<LLMModelListingResult> => {
   const spec = getProviderSpec(input.name);
   if (!spec) return failed("unreachable");
   const base = input.url || spec.defaultUrl;
@@ -89,7 +102,7 @@ const fetchModels = async (input: LLMKeyToList): Promise<LLMModelListingResult> 
   const { models: config } = spec;
   const listUrl = config.url(withoutTrailingSlashes(base));
   const firstUrl = config.chatOnlyQuery
-    ? `${listUrl}${listUrl.includes("?") ? "&" : "?"}${config.chatOnlyQuery}`
+    ? withParam(listUrl, config.chatOnlyQuery.name, config.chatOnlyQuery.value)
     : listUrl;
   const headers = buildHeaders(config.auth(input.key), input.custom_headers);
 
@@ -97,7 +110,12 @@ const fetchModels = async (input: LLMKeyToList): Promise<LLMModelListingResult> 
   let url = firstUrl;
   let complete = false;
   for (let page = 1; page <= MAX_MODEL_PAGES; page++) {
-    const res = await request(url, headers);
+    // Past the deadline no further page is asked for (page 1 always is).
+    if (page > 1 && deadline.aborted) break;
+    const res = await request(url, headers, {
+      maxBytes: MAX_MODEL_LIST_BYTES,
+      signal: deadline,
+    });
     const code = res ? refusal(res) : "unreachable";
     const parsed = res && !code && !res.tooLarge ? config.parse(res.body) : null;
     if (!parsed) {
@@ -117,7 +135,7 @@ const fetchModels = async (input: LLMKeyToList): Promise<LLMModelListingResult> 
     url = config.nextUrl(firstUrl, parsed.next);
   }
 
-  const defaultModel = spec.name === "Custom" ? null : spec.defaultModel;
+  const defaultModel = spec.name === "Custom" ? null : (config.defaultModel ?? spec.defaultModel);
   return {
     ok: true,
     models: [...found.values()].sort(byDefaultThenName(defaultModel)),
@@ -129,13 +147,17 @@ const fetchModels = async (input: LLMKeyToList): Promise<LLMModelListingResult> 
 /** The chat models the key can use, or why they could not be listed. */
 export const listModelsForKey = async (input: LLMKeyToList): Promise<LLMModelListingResult> => {
   let result: LLMModelListingResult;
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), LISTING_DEADLINE_MS);
   try {
-    result = await fetchModels(input);
+    result = await fetchModels(input, deadline.signal);
   } catch (error) {
     // An auth header the key cannot be put in. The error is not logged: it
     // can quote the value.
     if (error instanceof TypeError) result = failed("invalid_key");
     else throw error;
+  } finally {
+    clearTimeout(timer);
   }
   logger.debug(
     `LLM model listing for ${input.name}: ${

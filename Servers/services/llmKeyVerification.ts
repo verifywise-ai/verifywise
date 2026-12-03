@@ -22,7 +22,8 @@
  * Every request goes through `safeFetch`: a Custom URL is admin-supplied, and
  * a URL the outbound policy refuses (loopback, metadata) counts as
  * "unreachable", which the caller can still save with skip_verification.
- * At most MAX_BODY_BYTES of an answer are read.
+ * At most MAX_BODY_BYTES of an answer are read (the model listing passes
+ * its own, larger cap).
  *
  * The key is never logged, and neither are the custom headers.
  */
@@ -42,7 +43,7 @@ export { ANTHROPIC_VERSION };
 
 export const LLM_KEY_VERIFY_TIMEOUT_MS = 8000;
 export const ANTHROPIC_WORKSPACE_HEADER = "anthropic-workspace-id";
-/** A model list larger than this is not read. */
+/** The key check reads at most this much of an answer (`request`'s default cap). */
 export const MAX_BODY_BYTES = 1024 * 1024;
 
 /**
@@ -105,14 +106,17 @@ export const buildHeaders = (
 export interface ProviderResponse {
   status: number;
   body: string;
-  /** The answer was larger than MAX_BODY_BYTES; `body` is empty. */
+  /** The answer was larger than the request's cap; `body` is empty. */
   tooLarge: boolean;
 }
 
-/** Reads at most MAX_BODY_BYTES, cancelling the stream past that. */
-const readCapped = async (response: Response): Promise<{ body: string; tooLarge: boolean }> => {
+/** Reads at most `maxBytes`, cancelling the stream past that. */
+const readCapped = async (
+  response: Response,
+  maxBytes: number,
+): Promise<{ body: string; tooLarge: boolean }> => {
   const length = Number(response.headers.get("content-length"));
-  if (Number.isFinite(length) && length > MAX_BODY_BYTES) {
+  if (Number.isFinite(length) && length > maxBytes) {
     await response.body?.cancel().catch(() => undefined);
     return { body: "", tooLarge: true };
   }
@@ -124,7 +128,7 @@ const readCapped = async (response: Response): Promise<{ body: string; tooLarge:
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_BODY_BYTES) {
+    if (total > maxBytes) {
       await reader.cancel().catch(() => undefined);
       return { body: "", tooLarge: true };
     }
@@ -133,14 +137,26 @@ const readCapped = async (response: Response): Promise<{ body: string; tooLarge:
   return { body: Buffer.concat(chunks).toString("utf8"), tooLarge: false };
 };
 
-export const request = async (url: string, headers: Headers): Promise<ProviderResponse | null> => {
+export interface RequestOptions {
+  /** The most bytes of the answer read; MAX_BODY_BYTES when unset. */
+  maxBytes?: number;
+  /** Aborts the request early, on top of its own timeout. */
+  signal?: AbortSignal;
+}
+
+export const request = async (
+  url: string,
+  headers: Headers,
+  { maxBytes = MAX_BODY_BYTES, signal }: RequestOptions = {},
+): Promise<ProviderResponse | null> => {
+  const timeout = AbortSignal.timeout(LLM_KEY_VERIFY_TIMEOUT_MS);
   try {
     const response = await safeFetch(url, {
       method: "GET",
       headers,
-      signal: AbortSignal.timeout(LLM_KEY_VERIFY_TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
-    const { body, tooLarge } = await readCapped(response).catch(() => ({
+    const { body, tooLarge } = await readCapped(response, maxBytes).catch(() => ({
       body: "",
       tooLarge: false,
     }));

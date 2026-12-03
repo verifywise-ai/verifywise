@@ -97,18 +97,25 @@ export interface LLMProviderModels {
   /** The URL of the page after `firstUrl` for a `next` token. */
   nextUrl?: (firstUrl: string, token: string) => string;
   /**
-   * A query the model listing adds to ask for chat models only. The key
-   * check leaves it off, so a stored non-chat model is still found.
+   * A query parameter the model listing adds to ask for chat models only.
+   * The key check leaves it off, so a stored non-chat model is still found.
    */
-  chatOnlyQuery?: string;
+  chatOnlyQuery?: { name: string; value: string };
+  /**
+   * The model the form's list picks first, when the provider lists it.
+   * Listing only: a key without a model still runs on the spec's
+   * `defaultModel`. Unset means the spec's `defaultModel`.
+   */
+  defaultModel?: string;
 }
 
 /**
  * Model ids that are not chat models whatever the provider says: embeddings,
- * speech, images, video, music, moderation, rerankers, guard models, OCR.
+ * speech, images, video, music, moderation, rerankers, guard models, OCR,
+ * and the legacy completion-only base models (babbage, davinci).
  */
 const NOT_CHAT_ID =
-  /embed|whisper|tts|speech|audio|transcri|dall-e|image|imagen|moderation|rerank|guard|realtime|veo|lyria|ocr/i;
+  /embed|whisper|tts|speech|audio|transcri|voxtral|dall-e|image|imagen|moderation|rerank|guard|realtime|veo|sora|video|lyria|ocr|babbage|davinci/i;
 
 /** True unless the id names a non-chat model (case-insensitive name rules). */
 export function isChatModelId(id: string): boolean {
@@ -181,7 +188,7 @@ const listParser =
 const anyEntry = () => true;
 
 /** The URL with one more query parameter, the value encoded. */
-const withParam = (url: string, name: string, value: string) =>
+export const withParam = (url: string, name: string, value: string) =>
   `${url}${url.includes("?") ? "&" : "?"}${name}=${encodeURIComponent(value)}`;
 const pageParam = (name: string) => (firstUrl: string, token: string) =>
   withParam(firstUrl, name, token);
@@ -218,6 +225,7 @@ const SPECS: LLMProviderSpec[] = [
       createAnthropic({ apiKey, baseURL, headers })(modelId),
     models: {
       url: fixedUrl("https://api.anthropic.com/v1/models?limit=1000"),
+      defaultModel: "claude-haiku-4-5-20251001",
       auth: (key) => ({ "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION }),
       parse: listParser({
         listKey: "data",
@@ -236,7 +244,11 @@ const SPECS: LLMProviderSpec[] = [
     openAiEmbeddings: true,
     jsonFallback: whenUrlSet,
     build: buildOpenAI,
-    models: { ...OPENAI_STYLE_MODELS, url: fixedUrl("https://api.openai.com/v1/models") },
+    models: {
+      ...OPENAI_STYLE_MODELS,
+      url: fixedUrl("https://api.openai.com/v1/models"),
+      defaultModel: "gpt-4.1-mini",
+    },
   },
   {
     name: "OpenRouter",
@@ -248,6 +260,8 @@ const SPECS: LLMProviderSpec[] = [
     models: {
       // The list is public; the key is sent anyway, as on every other request.
       url: fixedUrl("https://openrouter.ai/api/v1/models"),
+      // OpenRouter lists vendor-prefixed ids; the runtime default stays as is.
+      defaultModel: "openai/gpt-4o-mini",
       auth: bearer,
       parse: listParser({
         listKey: "data",
@@ -336,7 +350,7 @@ const SPECS: LLMProviderSpec[] = [
         next: (body) => nonEmptyString(body.next_page_token),
       }),
       nextUrl: pageParam("page_token"),
-      chatOnlyQuery: "endpoint=chat",
+      chatOnlyQuery: { name: "endpoint", value: "chat" },
     },
   },
   {
