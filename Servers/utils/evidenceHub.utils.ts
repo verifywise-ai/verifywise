@@ -4,8 +4,8 @@ import { EvidenceHubModel } from "../domain.layer/models/evidenceHub/evidenceHub
 import {
   getEvidenceFilesForEntity,
   getEvidenceFilesForEntities,
-  createFileEntityLink,
-  deleteFileEntityLink,
+  createFileEntityLinksBatch,
+  deleteFileEntityLinksBatch,
 } from "./files/evidenceFiles.utils";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 
@@ -300,21 +300,19 @@ export const createNewEvidenceQuery = async (
 
     const createdEvidence = result[0];
 
-    // Create file entity links for uploaded files
+    // Create file entity links for uploaded files (batched)
     if (evidence.evidence_files && Array.isArray(evidence.evidence_files)) {
-      for (const file of evidence.evidence_files) {
-        const fileId = typeof file.id === "string" ? parseInt(file.id) : file.id;
-        await createFileEntityLink(
-          organizationId,
-          fileId,
-          "evidence_hub",
-          "evidence",
-          createdEvidence.id!,
-          "evidence",
-          undefined,
-          transaction,
-        );
-      }
+      await createFileEntityLinksBatch(
+        organizationId,
+        "evidence_hub",
+        "evidence",
+        createdEvidence.id!,
+        "evidence",
+        evidence.evidence_files.map((file) => ({
+          fileId: (typeof file.id === "string" ? parseInt(file.id) : file.id) as number,
+        })),
+        transaction,
+      );
     }
 
     // Fetch evidence_files for response
@@ -380,36 +378,33 @@ export const updateEvidenceByIdQuery = async (
       },
     );
 
-    // Create file entity links for new uploaded files
+    // Create file entity links for new uploaded files (batched)
     if (evidence.evidence_files && Array.isArray(evidence.evidence_files)) {
-      for (const file of evidence.evidence_files) {
-        const fileId = typeof file.id === "string" ? parseInt(file.id) : file.id;
-        await createFileEntityLink(
-          organizationId,
-          fileId,
-          "evidence_hub",
-          "evidence",
-          id,
-          "evidence",
-          undefined,
-          transaction,
-        );
-      }
+      await createFileEntityLinksBatch(
+        organizationId,
+        "evidence_hub",
+        "evidence",
+        id,
+        "evidence",
+        evidence.evidence_files.map((file) => ({
+          fileId: (typeof file.id === "string" ? parseInt(file.id) : file.id) as number,
+        })),
+        transaction,
+      );
     }
 
-    // Remove file entity links for deleted files
+    // Remove file entity links for deleted files (batched)
     if (evidence.deleteFiles && Array.isArray(evidence.deleteFiles)) {
-      for (const fileId of evidence.deleteFiles) {
-        const fId = typeof fileId === "string" ? parseInt(fileId) : fileId;
-        await deleteFileEntityLink(
-          organizationId,
-          fId,
-          "evidence_hub",
-          "evidence",
-          id,
-          transaction,
-        );
-      }
+      await deleteFileEntityLinksBatch(
+        organizationId,
+        "evidence_hub",
+        "evidence",
+        id,
+        evidence.deleteFiles.map((fileId) =>
+          typeof fileId === "string" ? parseInt(fileId) : fileId,
+        ),
+        transaction,
+      );
     }
 
     const result = await sequelize.query(

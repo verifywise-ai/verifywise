@@ -28,7 +28,11 @@ import { STATUSES_ANSWERS, STATUSES_COMPLIANCE } from "../types/status.type";
 import { AnswerEURisksModel } from "../domain.layer/frameworks/EU-AI-Act/answerEURisks.model";
 import { validateRiskArray } from "./utility.utils";
 import { structItemInEuAiActSql, structItemInFrameworkSql } from "./euAiActStructItem.sql";
-import { getEvidenceFilesForEntities } from "./files/evidenceFiles.utils";
+import {
+  deleteFileEntityLinksBatch,
+  getEvidenceFilesForEntities,
+  linkFilesToEntityBatch,
+} from "./files/evidenceFiles.utils";
 import { logStructured } from "./logger/fileLogger";
 import { demoDueDate } from "./demoSeedFields";
 import { highRiskRolesArraySql, normalizeHighRiskRoles } from "./highRiskRoles.utils";
@@ -1911,49 +1915,37 @@ export const updateSubcontrolEUByIdQuery = async (
 
   (subcontrolResult as any).risks = [];
 
-  // Create file entity links for new evidence files
-  for (const file of evidenceUploadedFiles) {
-    await sequelize.query(
-      `INSERT INTO file_entity_links
-        (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-       VALUES (:organizationId, :fileId, 'eu_ai_act', 'subcontrol', :entityId, 'evidence', NOW())
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
-      {
-        replacements: { organizationId, fileId: parseInt(file.id), entityId: id },
-        transaction,
-      },
-    );
-  }
+  // Create file entity links for new evidence files (one batched insert)
+  await linkFilesToEntityBatch(
+    organizationId,
+    "eu_ai_act",
+    "subcontrol",
+    id,
+    "evidence",
+    evidenceUploadedFiles.map((file) => parseInt(file.id)),
+    transaction,
+  );
 
-  // Create file entity links for new feedback files
-  for (const file of feedbackUploadedFiles) {
-    await sequelize.query(
-      `INSERT INTO file_entity_links
-        (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-       VALUES (:organizationId, :fileId, 'eu_ai_act', 'subcontrol', :entityId, 'feedback', NOW())
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
-      {
-        replacements: { organizationId, fileId: parseInt(file.id), entityId: id },
-        transaction,
-      },
-    );
-  }
+  // Create file entity links for new feedback files (one batched insert)
+  await linkFilesToEntityBatch(
+    organizationId,
+    "eu_ai_act",
+    "subcontrol",
+    id,
+    "feedback",
+    feedbackUploadedFiles.map((file) => parseInt(file.id)),
+    transaction,
+  );
 
-  // Remove file entity links for deleted files
-  for (const fileId of deletedFiles) {
-    await sequelize.query(
-      `DELETE FROM file_entity_links
-       WHERE organization_id = :organizationId
-         AND file_id = :fileId
-         AND framework_type = 'eu_ai_act'
-         AND entity_type = 'subcontrol'
-         AND entity_id = :entityId`,
-      {
-        replacements: { organizationId, fileId, entityId: id },
-        transaction,
-      },
-    );
-  }
+  // Remove file entity links for deleted files (one batched delete)
+  await deleteFileEntityLinksBatch(
+    organizationId,
+    "eu_ai_act",
+    "subcontrol",
+    id,
+    deletedFiles,
+    transaction,
+  );
 
   // Handle risks if provided
   if (subcontrol.risksDelete !== undefined || subcontrol.risksMitigated !== undefined) {
@@ -2069,37 +2061,28 @@ export const addFileToAnswerEU = async (
     },
   )) as [AnswerEUModel[], number];
 
-  const answerId = answer[0][0].id;
+  const answerId = answer[0][0].id!;
 
-  // Create file entity links for new evidence files
-  for (const file of uploadedFiles) {
-    await sequelize.query(
-      `INSERT INTO file_entity_links
-        (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-       VALUES (:organizationId, :fileId, 'eu_ai_act', 'assessment', :entityId, 'evidence', NOW())
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
-      {
-        replacements: { organizationId, fileId: parseInt(file.id), entityId: answerId },
-        transaction,
-      },
-    );
-  }
+  // Create file entity links for new evidence files (one batched insert)
+  await linkFilesToEntityBatch(
+    organizationId,
+    "eu_ai_act",
+    "assessment",
+    answerId,
+    "evidence",
+    uploadedFiles.map((file) => parseInt(file.id)),
+    transaction,
+  );
 
-  // Remove file entity links for deleted files
-  for (const fileId of deletedFiles) {
-    await sequelize.query(
-      `DELETE FROM file_entity_links
-       WHERE organization_id = :organizationId
-         AND file_id = :fileId
-         AND framework_type = 'eu_ai_act'
-         AND entity_type = 'assessment'
-         AND entity_id = :entityId`,
-      {
-        replacements: { organizationId, fileId, entityId: answerId },
-        transaction,
-      },
-    );
-  }
+  // Remove file entity links for deleted files (one batched delete)
+  await deleteFileEntityLinksBatch(
+    organizationId,
+    "eu_ai_act",
+    "assessment",
+    answerId,
+    deletedFiles,
+    transaction,
+  );
 
   const question = (await sequelize.query(`SELECT * FROM questions_struct_eu WHERE id = :id`, {
     replacements: { id: answer[0][0].question_id },
@@ -2197,37 +2180,27 @@ export const updateQuestionEUByIdQuery = async (
   // Handle file operations via file_entity_links only
   // Create file entity links for new evidence files
   if (question.evidence_files && Array.isArray(question.evidence_files)) {
-    for (const file of question.evidence_files) {
-      const fileData = file as { id: string };
-      await sequelize.query(
-        `INSERT INTO file_entity_links
-          (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-         VALUES (:organizationId, :fileId, 'eu_ai_act', 'assessment', :entityId, 'evidence', NOW())
-         ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
-        {
-          replacements: { organizationId, fileId: parseInt(fileData.id), entityId: id },
-          transaction,
-        },
-      );
-    }
+    await linkFilesToEntityBatch(
+      organizationId,
+      "eu_ai_act",
+      "assessment",
+      id,
+      "evidence",
+      question.evidence_files.map((file) => parseInt((file as { id: string }).id)),
+      transaction,
+    );
   }
 
   // Remove file entity links for deleted files
   if (question.delete && Array.isArray(question.delete)) {
-    for (const fileId of question.delete) {
-      await sequelize.query(
-        `DELETE FROM file_entity_links
-         WHERE organization_id = :organizationId
-           AND file_id = :fileId
-           AND framework_type = 'eu_ai_act'
-           AND entity_type = 'assessment'
-           AND entity_id = :entityId`,
-        {
-          replacements: { organizationId, fileId, entityId: id },
-          transaction,
-        },
-      );
-    }
+    await deleteFileEntityLinksBatch(
+      organizationId,
+      "eu_ai_act",
+      "assessment",
+      id,
+      question.delete,
+      transaction,
+    );
   }
 
   // Fetch current evidence files from file_entity_links

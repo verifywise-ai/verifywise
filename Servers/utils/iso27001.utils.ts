@@ -21,6 +21,8 @@ import {
   getEvidenceFilesForEntities,
   getEvidenceFilesWithLinkIdsForEntities,
   deleteAllFileEntityLinksForEntities,
+  deleteFileEntityLinksBatch,
+  linkFilesToEntityBatch,
 } from "./files/evidenceFiles.utils";
 import { toId } from "./validations/validation.utils";
 
@@ -1145,35 +1147,26 @@ export const updateSubClauseQuery = async (
 
   (subClauseResult as any).risks = [];
 
-  // Create file entity links for new uploaded files
-  for (const file of uploadedFiles) {
-    await sequelize.query(
-      `INSERT INTO file_entity_links
-        (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-       VALUES (:organizationId, :fileId, 'iso_27001', 'subclause', :entityId, 'evidence', NOW())
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
-      {
-        replacements: { organizationId, fileId: parseInt(file.id), entityId: id },
-        transaction,
-      },
-    );
-  }
+  // Create file entity links for new uploaded files (one batched insert)
+  await linkFilesToEntityBatch(
+    organizationId,
+    "iso_27001",
+    "subclause",
+    id,
+    "evidence",
+    uploadedFiles.map((file) => parseInt(file.id)),
+    transaction,
+  );
 
-  // Remove file entity links for deleted files
-  for (const fileId of deletedFiles) {
-    await sequelize.query(
-      `DELETE FROM file_entity_links
-       WHERE organization_id = :organizationId
-         AND file_id = :fileId
-         AND framework_type = 'iso_27001'
-         AND entity_type = 'subclause'
-         AND entity_id = :entityId`,
-      {
-        replacements: { organizationId, fileId, entityId: id },
-        transaction,
-      },
-    );
-  }
+  // Remove file entity links for deleted files (one batched delete)
+  await deleteFileEntityLinksBatch(
+    organizationId,
+    "iso_27001",
+    "subclause",
+    id,
+    deletedFiles,
+    transaction,
+  );
 
   // update the risks
   const risksDeletedRaw = JSON.parse(subClause.risksDelete || "[]");
@@ -1328,34 +1321,25 @@ export const updateAnnexControlQuery = async (
   (annexControlResult as any).risks = [];
 
   // Create file entity links for new uploaded files
-  for (const file of uploadedFiles) {
-    await sequelize.query(
-      `INSERT INTO file_entity_links
-        (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-       VALUES (:organizationId, :fileId, 'iso_27001', 'annex_control', :entityId, 'evidence', NOW())
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
-      {
-        replacements: { organizationId, fileId: parseInt(file.id), entityId: id },
-        transaction,
-      },
-    );
-  }
+  await linkFilesToEntityBatch(
+    organizationId,
+    "iso_27001",
+    "annex_control",
+    id,
+    "evidence",
+    uploadedFiles.map((file) => parseInt(file.id)),
+    transaction,
+  );
 
   // Remove file entity links for deleted files
-  for (const fileId of deletedFiles) {
-    await sequelize.query(
-      `DELETE FROM file_entity_links
-       WHERE organization_id = :organizationId
-         AND file_id = :fileId
-         AND framework_type = 'iso_27001'
-         AND entity_type = 'annex_control'
-         AND entity_id = :entityId`,
-      {
-        replacements: { organizationId, fileId, entityId: id },
-        transaction,
-      },
-    );
-  }
+  await deleteFileEntityLinksBatch(
+    organizationId,
+    "iso_27001",
+    "annex_control",
+    id,
+    deletedFiles,
+    transaction,
+  );
 
   const risks = (await sequelize.query(
     `SELECT projects_risks_id FROM annexcontrols_iso27001__risks WHERE organization_id = :organizationId AND annexcontrol_id = :id`,

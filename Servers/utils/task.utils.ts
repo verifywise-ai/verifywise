@@ -151,27 +151,32 @@ export const createNewTaskQuery = async (
   (createdTask.dataValues as any)["assignees"] = [];
 
   if (assignees && assignees.length > 0) {
-    for (let assignee of assignees) {
-      // Handle both formats: string/number directly, or object with user_id property
-      const userId =
+    // Handle both formats: string/number directly, or object with user_id property
+    const validUserIds = assignees
+      .map((assignee) =>
         typeof assignee === "string" || typeof assignee === "number"
           ? Number(assignee)
-          : Number(assignee.user_id);
+          : Number(assignee.user_id),
+      )
+      .filter((userId) => !isNaN(userId) && userId > 0);
 
-      if (!isNaN(userId) && userId > 0) {
-        await sequelize.query(
-          `INSERT INTO task_assignees (organization_id, task_id, user_id) VALUES (:organization_id, :task_id, :user_id) RETURNING *`,
-          {
-            replacements: {
-              organization_id: organizationId,
-              task_id: createdTask.id,
-              user_id: userId,
-            },
-            transaction,
-          },
-        );
-        (createdTask.dataValues as any)["assignees"].push(userId);
-      }
+    if (validUserIds.length > 0) {
+      const replacements: Record<string, any> = {
+        organization_id: organizationId,
+        task_id: createdTask.id,
+      };
+      const valueClauses = validUserIds.map((userId, i) => {
+        replacements[`user_id_${i}`] = userId;
+        return `(:organization_id, :task_id, :user_id_${i})`;
+      });
+      await sequelize.query(
+        `INSERT INTO task_assignees (organization_id, task_id, user_id) VALUES ${valueClauses.join(", ")} RETURNING *`,
+        {
+          replacements,
+          transaction,
+        },
+      );
+      (createdTask.dataValues as any)["assignees"].push(...validUserIds);
     }
   }
 

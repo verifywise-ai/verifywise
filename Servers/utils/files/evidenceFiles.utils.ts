@@ -236,6 +236,114 @@ export async function createFileEntityLink(
 }
 
 /**
+ * Batched createFileEntityLink: one multi-row INSERT for many files of one
+ * entity instead of one insert per file.
+ */
+export async function createFileEntityLinksBatch(
+  organizationId: number,
+  frameworkType: string,
+  entityType: string,
+  entityId: number,
+  linkType: string = "evidence",
+  files: { fileId: number; createdBy?: number | null }[],
+  transaction?: any,
+): Promise<void> {
+  if (files.length === 0) {
+    return;
+  }
+  const replacements: Record<string, any> = {
+    organizationId,
+    frameworkType,
+    entityType,
+    entityId,
+    linkType,
+  };
+  const valueClauses = files.map((file, i) => {
+    replacements[`fileId_${i}`] = file.fileId;
+    replacements[`createdBy_${i}`] = file.createdBy ?? null;
+    return `(:organizationId, :fileId_${i}, :frameworkType, :entityType, :entityId, :linkType, :createdBy_${i}, NOW())`;
+  });
+  await sequelize.query(
+    `INSERT INTO file_entity_links
+      (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by, created_at)
+     VALUES ${valueClauses.join(", ")}
+     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
+    {
+      replacements,
+      ...(transaction && { transaction }),
+    },
+  );
+}
+
+/**
+ * Batched variant of the inline file-link inserts used by the framework save
+ * paths (no created_by column, ON CONFLICT DO NOTHING).
+ */
+export async function linkFilesToEntityBatch(
+  organizationId: number,
+  frameworkType: string,
+  entityType: string,
+  entityId: number,
+  linkType: string,
+  fileIds: number[],
+  transaction?: any,
+): Promise<void> {
+  if (fileIds.length === 0) {
+    return;
+  }
+  const replacements: Record<string, any> = {
+    organizationId,
+    frameworkType,
+    entityType,
+    entityId,
+    linkType,
+  };
+  const valueClauses = fileIds.map((fileId, i) => {
+    replacements[`fileId_${i}`] = fileId;
+    return `(:organizationId, :fileId_${i}, :frameworkType, :entityType, :entityId, :linkType, NOW())`;
+  });
+  await sequelize.query(
+    `INSERT INTO file_entity_links
+      (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
+     VALUES ${valueClauses.join(", ")}
+     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
+    {
+      replacements,
+      ...(transaction && { transaction }),
+    },
+  );
+}
+
+/**
+ * Batched deleteFileEntityLink: one DELETE ... IN (...) for many files of one
+ * entity instead of one delete per file.
+ */
+export async function deleteFileEntityLinksBatch(
+  organizationId: number,
+  frameworkType: string,
+  entityType: string,
+  entityId: number,
+  fileIds: number[],
+  transaction?: any,
+): Promise<void> {
+  if (fileIds.length === 0) {
+    return;
+  }
+  await sequelize.query(
+    `DELETE FROM file_entity_links
+     WHERE organization_id = :organizationId
+       AND file_id IN (:fileIds)
+       AND framework_type = :frameworkType
+       AND entity_type = :entityType
+       AND entity_id = :entityId`,
+    {
+      replacements: { organizationId, fileIds, frameworkType, entityType, entityId },
+      ...(transaction && { transaction }),
+    },
+  );
+}
+
+/**
  * Delete a file entity link (used when removing evidence files)
  */
 export async function deleteFileEntityLink(

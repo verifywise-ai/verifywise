@@ -1,7 +1,11 @@
 import { Transaction, QueryTypes } from "sequelize";
 import { sequelize } from "../database/db";
 import { NISTAIMRFSubcategoryModel } from "../domain.layer/frameworks/NIST-AI-RMF/nist_ai_rmf_subcategory.model";
-import { getEvidenceFilesForEntity } from "./files/evidenceFiles.utils";
+import {
+  deleteFileEntityLinksBatch,
+  getEvidenceFilesForEntity,
+  linkFilesToEntityBatch,
+} from "./files/evidenceFiles.utils";
 import { toId } from "./validations/validation.utils";
 
 /**
@@ -306,38 +310,26 @@ export const updateNISTAIRMFSubcategoryByIdQuery = async (
     }
   }
 
-  // Create file entity links for new uploaded files
-  for (const file of uploadedFiles) {
-    await sequelize.query(
-      `INSERT INTO file_entity_links
-        (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-       VALUES (:organizationId, :fileId, 'nist_ai_rmf', 'subcategory', :entityId, 'evidence', NOW())
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
-      {
-        replacements: { organizationId, fileId: parseInt(file.id), entityId: id },
-        transaction,
-      },
-    );
-  }
+  // Create file entity links for new uploaded files (one batched insert)
+  await linkFilesToEntityBatch(
+    organizationId,
+    "nist_ai_rmf",
+    "subcategory",
+    id,
+    "evidence",
+    uploadedFiles.map((file) => parseInt(file.id)),
+    transaction,
+  );
 
-  // Remove file entity links for deleted files
-  for (const fileIdStr of deletedFiles) {
-    const fileId = parseInt(fileIdStr);
-    if (!isNaN(fileId)) {
-      await sequelize.query(
-        `DELETE FROM file_entity_links
-         WHERE organization_id = :organizationId
-           AND file_id = :fileId
-           AND framework_type = 'nist_ai_rmf'
-           AND entity_type = 'subcategory'
-           AND entity_id = :entityId`,
-        {
-          replacements: { organizationId, fileId, entityId: id },
-          transaction,
-        },
-      );
-    }
-  }
+  // Remove file entity links for deleted files (one batched delete)
+  await deleteFileEntityLinksBatch(
+    organizationId,
+    "nist_ai_rmf",
+    "subcategory",
+    id,
+    deletedFiles.map((fileIdStr) => parseInt(fileIdStr)).filter((fileId) => !isNaN(fileId)),
+    transaction,
+  );
 
   // Fetch evidence_links from file_entity_links for backward compatibility with response
   const evidenceLinks = await getEvidenceFilesForEntity(

@@ -553,3 +553,24 @@ export const deleteNotificationsByEntityQuery = async (
 
   return result.length;
 };
+
+/**
+ * Batched deleteNotificationsByEntityQuery: one org-scoped DELETE for many
+ * entities of one type.
+ */
+export const deleteNotificationsByEntitiesQuery = async (
+  entityType: NotificationEntityType,
+  entityIds: number[],
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<void> => {
+  if (entityIds.length === 0) return;
+  await sequelize.query(
+    `DELETE FROM notifications
+     WHERE organization_id = :organizationId AND entity_type = :entityType AND entity_id IN (:entityIds)`,
+    {
+      replacements: { organizationId, entityType, entityIds },
+      transaction,
+    },
+  );
+};

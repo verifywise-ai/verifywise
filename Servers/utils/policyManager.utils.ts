@@ -10,7 +10,7 @@ import {
   buildPolicyUpdateReplacements,
 } from "./automation/policy.automation.utils";
 import {
-  deleteAllCustomFieldValuesForEntityQuery,
+  deleteAllCustomFieldValuesForEntitiesQuery,
   fetchCustomFieldsForEntities,
 } from "./customField.utils";
 import { findUsersNotInOrganization, parseReferencedIds } from "./user.utils";
@@ -24,7 +24,7 @@ import logger from "./logger/fileLogger";
 import { recordEntityDeletion, recordUpdateChanges } from "./changeHistory.base.utils";
 import { recordPolicyStatusChange } from "./policyApprovalDecision.utils";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
-import { deleteNotificationsByEntityQuery } from "./notification.utils";
+import { deleteNotificationsByEntitiesQuery } from "./notification.utils";
 import { NotificationEntityType } from "../domain.layer/interfaces/i.notification";
 
 /**
@@ -363,19 +363,22 @@ export const createPolicyQuery = async (
   const createdPolicy = omitReminderStamps(result[0][0]) as any;
   const policyId = createdPolicy.id;
 
-  // Insert assigned reviewers into mapping table
+  // Insert assigned reviewers into mapping table (one multi-row insert)
   if (reviewerIds.length > 0) {
-    for (const reviewerId of reviewerIds) {
-      await sequelize.query(
-        `INSERT INTO policy_manager__assigned_reviewer_ids
-         (organization_id, policy_manager_id, user_id)
-         VALUES (:organizationId, :policyId, :userId)`,
-        {
-          replacements: { organizationId, policyId, userId: reviewerId },
-          transaction,
-        },
-      );
-    }
+    const reviewerReplacements: Record<string, any> = { organizationId, policyId };
+    const reviewerClauses = reviewerIds.map((reviewerId, i) => {
+      reviewerReplacements[`userId_${i}`] = reviewerId;
+      return `(:organizationId, :policyId, :userId_${i})`;
+    });
+    await sequelize.query(
+      `INSERT INTO policy_manager__assigned_reviewer_ids
+       (organization_id, policy_manager_id, user_id)
+       VALUES ${reviewerClauses.join(", ")}`,
+      {
+        replacements: reviewerReplacements,
+        transaction,
+      },
+    );
   }
 
   // Add assigned_reviewer_ids to the returned object for consistency
@@ -522,19 +525,22 @@ export const updatePolicyByIdQuery = async (
       },
     );
 
-    // Insert new reviewer mappings
+    // Insert new reviewer mappings (one multi-row insert)
     if (reviewerIds.length > 0) {
-      for (const reviewerId of reviewerIds) {
-        await sequelize.query(
-          `INSERT INTO policy_manager__assigned_reviewer_ids
-           (organization_id, policy_manager_id, user_id)
-           VALUES (:organizationId, :policyId, :userId)`,
-          {
-            replacements: { organizationId, policyId: id, userId: reviewerId },
-            transaction,
-          },
-        );
-      }
+      const reviewerReplacements: Record<string, any> = { organizationId, policyId: id };
+      const reviewerClauses = reviewerIds.map((reviewerId, i) => {
+        reviewerReplacements[`userId_${i}`] = reviewerId;
+        return `(:organizationId, :policyId, :userId_${i})`;
+      });
+      await sequelize.query(
+        `INSERT INTO policy_manager__assigned_reviewer_ids
+         (organization_id, policy_manager_id, user_id)
+         VALUES ${reviewerClauses.join(", ")}`,
+        {
+          replacements: reviewerReplacements,
+          transaction,
+        },
+      );
     }
   } else if (policy.policy_owner_id !== undefined && effectiveOwnerId !== null) {
     // Owner changed but reviewers payload not supplied — still remove the owner
@@ -591,15 +597,18 @@ export const deletePolicyLeftoversQuery = async (
   transaction: Transaction,
 ): Promise<void> => {
   if (policyIds.length === 0) return;
-  for (const id of policyIds) {
-    await deleteAllCustomFieldValuesForEntityQuery("policy", id, organizationId, transaction);
-    await deleteNotificationsByEntityQuery(
-      NotificationEntityType.POLICY,
-      id,
-      organizationId,
-      transaction,
-    );
-  }
+  await deleteAllCustomFieldValuesForEntitiesQuery(
+    "policy",
+    policyIds,
+    organizationId,
+    transaction,
+  );
+  await deleteNotificationsByEntitiesQuery(
+    NotificationEntityType.POLICY,
+    policyIds,
+    organizationId,
+    transaction,
+  );
   const leftovers = [
     `DELETE FROM policy_folder_mappings WHERE organization_id = :organizationId AND policy_id IN (:ids)`,
     `DELETE FROM ce_marking_policies WHERE organization_id = :organizationId AND policy_id IN (:ids)`,

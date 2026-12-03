@@ -1,4 +1,4 @@
-import { Transaction } from "sequelize";
+import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { ApprovalWorkflowModel } from "../domain.layer/models/approvalWorkflow/approvalWorkflow.model";
 import { ApprovalWorkflowStepModel } from "../domain.layer/models/approvalWorkflow/approvalWorkflowStep.model";
@@ -148,6 +148,76 @@ export const getWorkflowStepsQuery = async (
 };
 
 /**
+ * Insert a workflow's steps and their approvers in two multi-row inserts.
+ * RETURNING rows are paired back to the step data by step_number, since
+ * Postgres does not guarantee RETURNING order.
+ */
+const insertWorkflowStepsAndApproversBatch = async (
+  workflowId: number,
+  steps: Array<{
+    step_name: string;
+    description?: string;
+    approver_ids: number[];
+    requires_all_approvers: boolean;
+    sla_hours?: number | null;
+    escalation_user_id?: number | null;
+  }>,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  if (steps.length === 0) return;
+
+  const stepReplacements: Record<string, any> = {
+    organizationId,
+    workflow_id: workflowId,
+  };
+  const stepClauses = steps.map((stepData, i) => {
+    stepReplacements[`step_number_${i}`] = i + 1;
+    stepReplacements[`step_name_${i}`] = stepData.step_name;
+    stepReplacements[`description_${i}`] = stepData.description || null;
+    stepReplacements[`requires_all_approvers_${i}`] = stepData.requires_all_approvers;
+    stepReplacements[`sla_hours_${i}`] = stepData.sla_hours ?? null;
+    stepReplacements[`escalation_user_id_${i}`] = stepData.escalation_user_id ?? null;
+    return `(:organizationId, :workflow_id, :step_number_${i}, :step_name_${i}, :description_${i}, :requires_all_approvers_${i}, :sla_hours_${i}, :escalation_user_id_${i}, NOW())`;
+  });
+  const insertedSteps = (await sequelize.query(
+    `INSERT INTO approval_workflow_steps
+     (organization_id, workflow_id, step_number, step_name, description, requires_all_approvers, sla_hours, escalation_user_id, created_at)
+     VALUES ${stepClauses.join(", ")}
+     RETURNING id, step_number`,
+    {
+      replacements: stepReplacements,
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  )) as { id: number; step_number: number }[];
+  const stepIdByNumber = new Map(insertedSteps.map((s) => [s.step_number, s.id]));
+
+  const approverReplacements: Record<string, any> = { organizationId };
+  const approverClauses: string[] = [];
+  steps.forEach((stepData, i) => {
+    const stepId = stepIdByNumber.get(i + 1)!;
+    for (const approverId of stepData.approver_ids) {
+      const k = approverClauses.length;
+      approverReplacements[`step_id_${k}`] = stepId;
+      approverReplacements[`approver_id_${k}`] = approverId;
+      approverClauses.push(`(:organizationId, :step_id_${k}, :approver_id_${k}, NOW())`);
+    }
+  });
+  if (approverClauses.length > 0) {
+    await sequelize.query(
+      `INSERT INTO approval_step_approvers
+       (organization_id, workflow_step_id, approver_id, created_at)
+       VALUES ${approverClauses.join(", ")}`,
+      {
+        replacements: approverReplacements,
+        transaction,
+      },
+    );
+  }
+};
+
+/**
  * Create new approval workflow
  */
 export const createApprovalWorkflowQuery = async (
@@ -190,49 +260,13 @@ export const createApprovalWorkflowQuery = async (
     },
   );
 
-  // Create steps
-  for (let i = 0; i < workflowData.steps.length; i++) {
-    const stepData = workflowData.steps[i];
-
-    const [step] = await sequelize.query(
-      `INSERT INTO approval_workflow_steps
-       (organization_id, workflow_id, step_number, step_name, description, requires_all_approvers, sla_hours, escalation_user_id, created_at)
-       VALUES (:organizationId, :workflow_id, :step_number, :step_name, :description, :requires_all_approvers, :sla_hours, :escalation_user_id, NOW())
-       RETURNING *`,
-      {
-        replacements: {
-          organizationId,
-          workflow_id: (workflow as any).id,
-          step_number: i + 1,
-          step_name: stepData.step_name,
-          description: stepData.description || null,
-          requires_all_approvers: stepData.requires_all_approvers,
-          sla_hours: stepData.sla_hours ?? null,
-          escalation_user_id: stepData.escalation_user_id ?? null,
-        },
-        mapToModel: true,
-        model: ApprovalWorkflowStepModel,
-        transaction,
-      },
-    );
-
-    // Create approvers for this step
-    for (const approverId of stepData.approver_ids) {
-      await sequelize.query(
-        `INSERT INTO approval_step_approvers
-         (organization_id, workflow_step_id, approver_id, created_at)
-         VALUES (:organizationId, :workflow_step_id, :approver_id, NOW())`,
-        {
-          replacements: {
-            organizationId,
-            workflow_step_id: (step as any).id,
-            approver_id: approverId,
-          },
-          transaction,
-        },
-      );
-    }
-  }
+  // Create steps and approvers in two multi-row inserts
+  await insertWorkflowStepsAndApproversBatch(
+    (workflow as any).id,
+    workflowData.steps,
+    organizationId,
+    transaction,
+  );
 
   // Fetch and return the complete workflow with steps
   const createdWorkflow = await getApprovalWorkflowByIdQuery(
@@ -318,49 +352,13 @@ export const updateApprovalWorkflowQuery = async (
       },
     );
 
-    // Create new steps
-    for (let i = 0; i < workflowData.steps.length; i++) {
-      const stepData = workflowData.steps[i];
-
-      const [step] = await sequelize.query(
-        `INSERT INTO approval_workflow_steps
-         (organization_id, workflow_id, step_number, step_name, description, requires_all_approvers, sla_hours, escalation_user_id, created_at)
-         VALUES (:organizationId, :workflow_id, :step_number, :step_name, :description, :requires_all_approvers, :sla_hours, :escalation_user_id, NOW())
-         RETURNING *`,
-        {
-          replacements: {
-            organizationId,
-            workflow_id: workflowId,
-            step_number: i + 1,
-            step_name: stepData.step_name,
-            description: stepData.description || null,
-            requires_all_approvers: stepData.requires_all_approvers,
-            sla_hours: stepData.sla_hours ?? null,
-            escalation_user_id: stepData.escalation_user_id ?? null,
-          },
-          mapToModel: true,
-          model: ApprovalWorkflowStepModel,
-          transaction,
-        },
-      );
-
-      // Create approvers for this step
-      for (const approverId of stepData.approver_ids) {
-        await sequelize.query(
-          `INSERT INTO approval_step_approvers
-           (organization_id, workflow_step_id, approver_id, created_at)
-           VALUES (:organizationId, :workflow_step_id, :approver_id, NOW())`,
-          {
-            replacements: {
-              organizationId,
-              workflow_step_id: (step as any).id,
-              approver_id: approverId,
-            },
-            transaction,
-          },
-        );
-      }
-    }
+    // Create new steps and approvers in two multi-row inserts
+    await insertWorkflowStepsAndApproversBatch(
+      workflowId,
+      workflowData.steps,
+      organizationId,
+      transaction,
+    );
   }
 
   return await getApprovalWorkflowByIdQuery(workflowId, organizationId, transaction);

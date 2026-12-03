@@ -14,6 +14,8 @@ jest.mock("../changeHistory.base.utils", () => ({
 }));
 jest.mock("../files/evidenceFiles.utils", () => ({
   getEvidenceFilesForEntities: jest.fn(async () => new Map()),
+  linkFilesToEntityBatch: jest.fn(async () => undefined),
+  deleteFileEntityLinksBatch: jest.fn(async () => undefined),
 }));
 
 import { sequelize } from "../../database/db";
