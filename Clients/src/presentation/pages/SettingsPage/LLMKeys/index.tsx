@@ -351,8 +351,14 @@ const LLMKeys = () => {
   const isModelTyped =
     modelList.status === "error" || (listedModels !== null && listedModels.length === 0);
 
+  // An edit that keeps the saved provider: its list never picks a model for
+  // the user, so a key saved without a model, or one switched away and back,
+  // is not silently moved to the list's default.
+  const isEditingSavedProvider = !!editedFrom && formData.name === editedFrom.name;
+
   // A new list: keep the chosen model (selected when listed, else under
-  // Other), or preselect the server's default, else the first model.
+  // Other), or preselect the server's default, else the first model. An
+  // edit preselects only once the provider differs from the saved one.
   const appliedListRef = useRef<number | null>(null);
   const currentModel = formData.model;
   useEffect(() => {
@@ -364,11 +370,12 @@ const LLMKeys = () => {
       setIsCustomModel(!models.some((m) => m.id === currentModel));
       return;
     }
+    if (isEditingSavedProvider) return;
     const preselected =
       defaultModel && models.some((m) => m.id === defaultModel) ? defaultModel : models[0].id;
     setIsCustomModel(false);
     setFormData((prev) => ({ ...prev, model: preselected }));
-  }, [modelList, currentModel, isCustomModel]);
+  }, [modelList, currentModel, isCustomModel, isEditingSavedProvider]);
 
   const modelNamePlaceholder = isCustomProvider
     ? "e.g., gpt-4, llama-3, claude-3-5-sonnet"
@@ -382,16 +389,16 @@ const LLMKeys = () => {
     [listedModels],
   );
 
-  // A new provider starts with no model and no list. A new key also starts
-  // with no key, so a key pasted for one provider is never sent to the next
-  // provider's models list; an edit sends the key again anyway.
+  // A new provider starts with no key, no model and no list, so a key typed
+  // for one provider is never sent to the next provider's models list. An
+  // edit that changes the provider needs the key again anyway.
   const handleProviderChange = useCallback(
     (providerName: string) => {
       const isCustom = providerName === "Custom";
       setFormData((prev) => ({
         ...prev,
         name: providerName as LLMProviderName,
-        key: isCreateModalOpen ? "" : prev.key,
+        key: "",
         model: "",
         url: isCustom ? (prev.name === "Custom" ? prev.url : "") : undefined,
         custom_headers: isCustom ? prev.custom_headers : undefined,
@@ -406,7 +413,7 @@ const LLMKeys = () => {
       }
       clearVerification();
     },
-    [clearVerification, isCreateModalOpen],
+    [clearVerification],
   );
 
   // Handle model selection including custom option
@@ -870,11 +877,12 @@ const LLMKeys = () => {
                     role="radio"
                     aria-checked={isSelected}
                     tabIndex={0}
-                    onClick={() => handleProviderChange(provider.name)}
+                    // Only a different provider resets the key and model.
+                    onClick={() => !isSelected && handleProviderChange(provider.name)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        handleProviderChange(provider.name);
+                        if (!isSelected) handleProviderChange(provider.name);
                       }
                     }}
                     sx={{

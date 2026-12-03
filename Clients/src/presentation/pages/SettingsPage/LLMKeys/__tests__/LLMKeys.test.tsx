@@ -947,6 +947,90 @@ describe("LLMKeys", () => {
       }
     });
 
+    const editSavedKey = async (
+      user: ReturnType<typeof userEvent.setup>,
+      saved: Partial<LLMKeysModel>,
+    ) => {
+      mockGetLLMKeys.mockResolvedValue({ data: { data: [buildKey({ key: "", ...saved })] } });
+      renderWithProviders(<LLMKeys />);
+      await waitFor(() => expect(screen.getByText(saved.name!)).toBeInTheDocument());
+      const editIcon = screen
+        .getAllByRole("button")
+        .find((btn) => btn.querySelector("svg.lucide-edit, svg.lucide-square-pen"));
+      await user.click(editIcon!);
+    };
+
+    /** Waits until a list has loaded and the model select can be used. */
+    const waitForListReady = () =>
+      waitFor(
+        () => expect(screen.getByRole("combobox")).not.toHaveAttribute("aria-disabled", "true"),
+        LIST_TIMEOUT,
+      );
+
+    it("never sends a key typed while editing to the next provider's list", async () => {
+      const user = userEvent.setup();
+      await editSavedKey(user, { name: "OpenAI", model: "model-a" });
+      await user.type(screen.getByLabelText(/^API key/), "sk-edit-secret");
+      await waitFor(() => expect(mockListModels).toHaveBeenCalledTimes(1), LIST_TIMEOUT);
+      const before = mockListModels.mock.calls.length;
+
+      await user.click(screen.getByRole("radio", { name: "Mistral" }));
+      expect(screen.getByLabelText(/^API key/)).toHaveValue("");
+      // Longer than the list's debounce: a request would have gone out by now.
+      await new Promise((r) => setTimeout(r, 800));
+      for (const [input] of mockListModels.mock.calls.slice(before)) {
+        expect(input.body.key).not.toBe("sk-edit-secret");
+      }
+    });
+
+    it("leaves the model empty for a saved key without one until the user picks", async () => {
+      const user = userEvent.setup();
+      await editSavedKey(user, { name: "OpenAI", model: null as unknown as string });
+      await waitFor(() => expect(mockListStoredModels).toHaveBeenCalledTimes(1), LIST_TIMEOUT);
+      await waitForListReady();
+      expect(screen.getByRole("combobox")).not.toHaveTextContent("Model B");
+      expect(screen.getByRole("combobox")).toHaveTextContent("Select a model");
+      expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+
+      await user.click(screen.getByRole("combobox"));
+      await user.click(within(await screen.findByRole("listbox")).getByText("Model A"));
+      expect(screen.getByRole("combobox")).toHaveTextContent("Model A");
+    });
+
+    it("does not pick the list's default after switching away from the saved provider and back", async () => {
+      const user = userEvent.setup();
+      await editSavedKey(user, { name: "OpenAI", model: "model-a" });
+      await waitForModels("Model A");
+
+      await user.click(screen.getByRole("radio", { name: "Mistral" }));
+      await user.click(screen.getByRole("radio", { name: "OpenAI" }));
+      await waitFor(() => expect(mockListStoredModels).toHaveBeenCalledTimes(2), LIST_TIMEOUT);
+      await waitForListReady();
+      expect(screen.getByRole("combobox")).not.toHaveTextContent("Model B");
+      expect(screen.getByRole("combobox")).toHaveTextContent("Select a model");
+    });
+
+    it("keeps the typed key and model when the selected provider is clicked again", async () => {
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.type(screen.getByLabelText(/^API key/), "sk-1");
+      await waitForModels("Model B");
+
+      await user.click(screen.getByRole("radio", { name: "OpenAI" }));
+      expect(screen.getByLabelText(/^API key/)).toHaveValue("sk-1");
+      expect(screen.getByRole("combobox")).toHaveTextContent("Model B");
+    });
+
+    it("preselects the list's default once an edit moves the key to another provider", async () => {
+      const user = userEvent.setup();
+      await editSavedKey(user, { name: "OpenAI", model: "model-a" });
+      await waitForModels("Model A");
+
+      await user.click(screen.getByRole("radio", { name: "Mistral" }));
+      await user.type(screen.getByLabelText(/^API key/), "ms-key");
+      await waitForModels("Model B");
+    });
+
     it("waits for the endpoint URL before listing a Custom key's models", async () => {
       const user = userEvent.setup();
       await openAddForm(user, "Custom");
