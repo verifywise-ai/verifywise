@@ -237,13 +237,15 @@ const verifyCustom = async (input: LLMKeyToVerify): Promise<LLMKeyVerificationRe
   return { ok: true };
 };
 
-const verifiers: Record<LLMProvider, (input: LLMKeyToVerify) => Promise<LLMKeyVerificationResult>> =
-  {
-    Anthropic: verifyAnthropic,
-    OpenAI: verifyOpenAI,
-    OpenRouter: verifyOpenRouter,
-    Custom: verifyCustom,
-  };
+// Providers without an entry yet get "unreachable" (cannot check) below.
+const verifiers: Partial<
+  Record<LLMProvider, (input: LLMKeyToVerify) => Promise<LLMKeyVerificationResult>>
+> = {
+  Anthropic: verifyAnthropic,
+  OpenAI: verifyOpenAI,
+  OpenRouter: verifyOpenRouter,
+  Custom: verifyCustom,
+};
 
 export const verifyLLMKey = async (input: LLMKeyToVerify): Promise<LLMKeyVerificationResult> => {
   const verify = verifiers[input.name];
