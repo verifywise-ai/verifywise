@@ -6,15 +6,15 @@ SDK protocol**, so the backend (Node/Express), frontend (React) and AI
 Gateway (FastAPI) can report exceptions with the standard Sentry SDKs —
 no app-side GlitchTip integration needed, only a `SENTRY_DSN` per service.
 
-> **TODO(metric-wiring) / app-pod follow-up:** the Sentry SDKs are **not
-> installed in app code yet** (today only `TODO: Send to error tracking
-> service` comments exist, e.g. `Clients/src/application/utils/secureLogger.utils.ts:74`
-> and the React error boundaries). The wiring contract is:
-> - Backend (`Servers`): `@sentry/node` initialized after `initObservability()`
->   in `Servers/index.ts`, reading `SENTRY_DSN`.
-> - Frontend (`Clients`): `@sentry/react` initialized in the app entry,
->   reading `VITE_SENTRY_DSN`.
-> - AI Gateway (`AIGateway`): `sentry-sdk[fastapi]` reading `SENTRY_DSN`.
+> **App-side wiring status:** backend and frontend are wired (PR for
+> #4618 item 4): `Servers/observability/errorTracking.ts` (`@sentry/node`,
+> initialized in `Servers/index.ts` when `SENTRY_DSN` is set, hooked into
+> `logFailure`) and `Clients/src/infrastructure/observability/errorTracking.ts`
+> (`@sentry/react`, initialized in `Clients/src/main.tsx` when
+> `VITE_SENTRY_DSN` is set, consumed by the React error boundaries and
+> `secureLogger`). Both no-op without a DSN and redact payloads before
+> sending. **AI Gateway (`AIGateway`) is still pending** (`sentry-sdk[fastapi]`
+> reading `SENTRY_DSN`).
 
 ## Compose services to add
 

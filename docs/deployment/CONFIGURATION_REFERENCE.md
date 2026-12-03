@@ -444,6 +444,19 @@ LOG_RETENTION_DAYS=30
 - Intended for self-hosted deployments, where you control the environment
 - Each daily file also rolls over to a new file when it reaches 10 MB; retention counts days, not files
 
+## Error tracking
+
+Optional reporting of exceptions to a self-hosted [GlitchTip](https://glitchtip.com) instance (Sentry protocol, see `observability/glitchtip/README.md`).
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `SENTRY_DSN` | Backend (`Servers/.env`): project DSN from the GlitchTip UI. Unset = error tracking disabled (local logging only, nothing leaves the process) | *(unset)* | No |
+| `VITE_SENTRY_DSN` | Frontend build-time DSN (Clients) — same gate; must point at the public TLS host reachable from browsers | *(unset)* | No |
+
+**Notes:**
+- Messages, stacks and context are redacted (`Servers/utils/logger/redact.ts`) before they are sent, and the SDKs' automatic data collection (user info, cookies, headers, bodies) is disabled — see CodeRules/06-security
+- The GlitchTip service itself lives in `docker-compose.observability.yml` (`glitchtip`, `glitchtip-db`, `glitchtip-migrate`)
+
 ---
 
 ## Docker Compose variables
