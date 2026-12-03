@@ -1,6 +1,5 @@
 import { generateText } from "ai";
-import { createOpenAI } from "@ai-sdk/openai";
-import { createAnthropic } from "@ai-sdk/anthropic";
+import { createModelFromKey } from "../advisor/llmModelFactory";
 import { getLLMKeyWithKeyByIdQuery } from "../utils/llmKey.utils";
 import { NotFoundException } from "../domain.layer/exceptions/custom.exception";
 import logger from "../utils/logger/fileLogger";
@@ -31,24 +30,14 @@ async function getModelFromKey(llmKeyId: number, organizationId: number) {
 
   if (!llmKey) throw new NotFoundException("LLM key not found", "llm_key", llmKeyId);
 
-  const keyName = ((llmKey as any).name || "").toLowerCase();
-  if (keyName.includes("anthropic") || keyName.includes("claude")) {
-    const anthropic = createAnthropic({
-      apiKey: (llmKey as any).key,
-      baseURL: (llmKey as any).url || undefined,
-    });
-    return anthropic((llmKey as any).model || "claude-sonnet-4-20250514");
-  }
-
-  const customBaseURL = (llmKey as any).url || undefined;
-  const openai = createOpenAI({
-    apiKey: (llmKey as any).key,
-    baseURL: customBaseURL,
+  const row = llmKey as any;
+  return createModelFromKey({
+    name: row.name,
+    key: row.key,
+    url: row.url,
+    model: row.model,
+    custom_headers: row.custom_headers,
   });
-  const modelId = (llmKey as any).model || "gpt-4o-mini";
-  // Only native OpenAI implements the Responses API. Any custom baseURL
-  // (OpenRouter, vLLM, Together, etc.) must use Chat Completions.
-  return customBaseURL ? openai.chat(modelId) : openai(modelId);
 }
 
 // ============================================================================

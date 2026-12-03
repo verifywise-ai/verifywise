@@ -1,7 +1,5 @@
 import { streamText, tool, stepCountIs } from "ai";
 import type { ModelMessage, ToolSet } from "ai";
-import { createAnthropic } from "@ai-sdk/anthropic";
-import { createOpenAI } from "@ai-sdk/openai";
 import { z } from "zod";
 import { getAdvisorPrompt } from "./prompts";
 import { bridgeTools } from "./toolBridge";
@@ -12,6 +10,8 @@ import {
 } from "./memory/memoryService";
 import { selectActiveTools } from "./routing";
 import { startTrace, startSpan, endSpan, endTrace, logError } from "./observability/traceManager";
+import { createModelFromKey } from "./llmModelFactory";
+import { getProviderSpec, type LLMProvider } from "./llmProviders";
 
 export interface StreamChunk {
   type: "text" | "status";
@@ -49,7 +49,7 @@ export interface AiSdkAdvisorParams {
       parameters: Record<string, unknown>;
     };
   }>;
-  provider: "Anthropic" | "OpenAI" | "OpenRouter" | "Custom";
+  provider: LLMProvider;
   headers?: Record<string, string>;
   /**
    * Session identifier used to group agent_message_history rows. When omitted,
@@ -75,34 +75,40 @@ export interface AiSdkAdvisorParams {
   enableToolSubsetting?: boolean;
 }
 
-/**
- * Create the appropriate AI SDK model instance based on provider.
- */
-export function createModel(
-  params: Pick<AiSdkAdvisorParams, "provider" | "apiKey" | "baseURL" | "model" | "headers">,
-) {
-  if (params.provider === "Anthropic") {
-    const anthropic = createAnthropic({
-      apiKey: params.apiKey,
-      baseURL: params.baseURL || undefined,
-      headers: params.headers,
-    });
-    return anthropic(params.model);
-  }
+type ModelParams = Pick<
+  AiSdkAdvisorParams,
+  "provider" | "apiKey" | "baseURL" | "model" | "headers"
+>;
 
-  // OpenAI, OpenRouter, and Custom all use the OpenAI-compatible interface.
-  // Only native OpenAI implements the Responses API — OpenRouter and most
-  // OpenAI-compatible servers only implement Chat Completions, so force
-  // .chat() for them. Calling openai(model) defaults to Responses in v3.
-  const openai = createOpenAI({
-    apiKey: params.apiKey,
-    baseURL: params.baseURL,
-    headers: params.headers,
-  });
-  if (params.provider === "OpenAI") {
-    return openai(params.model);
-  }
-  return openai.chat(params.model);
+/**
+ * Create the AI SDK model for the advisor through the shared factory.
+ *
+ * Native OpenAI is the one provider that implements the Responses API, so it
+ * is asked for explicitly even though its stored URL is always set. OpenRouter
+ * and Custom go through Chat Completions; the other providers ignore the flag.
+ */
+export function createModel(params: ModelParams) {
+  return createModelFromKey(
+    {
+      name: params.provider,
+      key: params.apiKey,
+      url: params.baseURL,
+      model: params.model,
+      custom_headers: params.headers,
+    },
+    { openAiApi: params.provider === "OpenAI" ? "responses" : "chat" },
+  );
+}
+
+/**
+ * The key the router may use for embedding-based tool selection, or
+ * undefined when the provider has no OpenAI-style embeddings endpoint (the
+ * router then falls back to keyword scoring).
+ */
+export function embeddingKeyFor(params: ModelParams) {
+  return getProviderSpec(params.provider)?.openAiEmbeddings
+    ? { apiKey: params.apiKey, baseURL: params.baseURL, headers: params.headers }
+    : undefined;
 }
 
 /**
@@ -219,8 +225,8 @@ function buildTools(
  * streamText. Falls back transparently to the full catalogue when the
  * router decides to (no match, disabled, error, etc.).
  *
- * Embedding routing is auto-enabled when the LLM provider is OpenAI-compatible
- * (OpenAI / OpenRouter / Custom). For Anthropic-only orgs, keyword scoring
+ * Embedding routing is auto-enabled when the provider's registry entry has
+ * OpenAI-style embeddings (OpenAI / OpenRouter / Custom). For the others, keyword scoring
  * is used. Either path produces the same RoutingResult shape, and embedding
  * failures fall through to keyword silently.
  *
@@ -230,16 +236,9 @@ function buildTools(
 async function buildRoutedTools(params: AiSdkAdvisorParams): Promise<ToolSet> {
   const message = extractLatestUserContent(params);
 
-  // Embedding requires an OpenAI-compatible endpoint. Anthropic doesn't
-  // expose embeddings via @ai-sdk/anthropic; for those orgs we keep keyword.
-  const embeddingKey =
-    params.provider === "OpenAI" || params.provider === "OpenRouter" || params.provider === "Custom"
-      ? {
-          apiKey: params.apiKey,
-          baseURL: params.baseURL,
-          headers: params.headers,
-        }
-      : undefined;
+  // Embedding requires an OpenAI-compatible endpoint; providers without one
+  // (Anthropic, Gemini, ...) keep keyword routing.
+  const embeddingKey = embeddingKeyFor(params);
 
   const routed = await selectActiveTools({
     message,

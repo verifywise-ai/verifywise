@@ -133,7 +133,7 @@ const analyzeDocument = async (
         apiKey: llmKey.key || "",
         baseURL: llmKey.url || getLLMProviderUrl(llmKey.name as LLMProvider),
         model: llmKey.model,
-        provider: llmKey.name as "Anthropic" | "OpenAI" | "OpenRouter" | "Custom",
+        provider: llmKey.name as LLMProvider,
         headers: llmKey.custom_headers || undefined,
       },
     });

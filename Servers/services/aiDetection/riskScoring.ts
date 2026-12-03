@@ -320,24 +320,6 @@ async function getGenerateText() {
   return _generateText;
 }
 
-let _createOpenAI: (typeof import("@ai-sdk/openai"))["createOpenAI"] | null = null;
-async function getCreateOpenAI() {
-  if (!_createOpenAI) {
-    const mod = await import("@ai-sdk/openai");
-    _createOpenAI = mod.createOpenAI;
-  }
-  return _createOpenAI;
-}
-
-let _createAnthropic: (typeof import("@ai-sdk/anthropic"))["createAnthropic"] | null = null;
-async function getCreateAnthropic() {
-  if (!_createAnthropic) {
-    const mod = await import("@ai-sdk/anthropic");
-    _createAnthropic = mod.createAnthropic;
-  }
-  return _createAnthropic;
-}
-
 // Validation sets for LLM suggested risks (Fix 7 -- hoisted to module scope)
 const VALID_CATEGORIES = new Set([
   "Strategic risk",
@@ -433,6 +415,9 @@ function buildLLMPrompt(
     .replace("{{dimension_scores}}", dimScores);
 }
 
+/** Providers whose model this scorer built itself before the provider registry. */
+const LEGACY_PROVIDERS = new Set(["Anthropic", "OpenAI", "OpenRouter", "Custom"]);
+
 /**
  * Resolve the LLM key and create the appropriate SDK model instance. (Fix 7)
  * Exported so vulnerabilityAnalyzer can reuse the same provider resolution logic.
@@ -448,11 +433,32 @@ export async function resolveLLMModel(
     return null;
   }
 
-  const providerName = (llmKey.name || "").toLowerCase();
-  const apiKey = llmKey.key;
-  let baseURL: string;
+  // Loaded on first use, like the `ai` import above, to keep the SDKs off startup.
+  const { createModelFromKey } = await import("../../advisor/llmModelFactory");
+  const { getProviderSpec } = await import("../../advisor/llmProviders");
 
-  if (providerName.includes("anthropic")) {
+  // Providers added after this scorer was written go straight through the
+  // registry: their own URL, model default and SDK.
+  const spec = getProviderSpec(llmKey.name);
+  if (spec && !LEGACY_PROVIDERS.has(spec.name)) {
+    return {
+      model: createModelFromKey({
+        name: llmKey.name,
+        key: llmKey.key,
+        url: llmKey.url,
+        model: llmKey.model,
+        custom_headers: llmKey.custom_headers,
+      }),
+    };
+  }
+
+  // Anthropic, OpenAI, OpenRouter, Custom and free-form legacy names keep this
+  // scorer's historical behaviour: substring detection, its own URL and model
+  // defaults, and the OpenAI Responses API.
+  const providerName = (llmKey.name || "").toLowerCase();
+  const isAnthropic = providerName.includes("anthropic");
+  let baseURL: string;
+  if (isAnthropic) {
     baseURL = llmKey.url || "https://api.anthropic.com/v1";
   } else if (providerName.includes("openrouter")) {
     baseURL = llmKey.url || "https://openrouter.ai/api/v1/";
@@ -460,15 +466,17 @@ export async function resolveLLMModel(
     baseURL = llmKey.url || "https://api.openai.com/v1/";
   }
 
-  if (providerName.includes("anthropic")) {
-    const createAnthropic = await getCreateAnthropic();
-    const anthropic = createAnthropic({ apiKey, baseURL: baseURL || undefined });
-    return { model: anthropic(llmKey.model || "claude-sonnet-4-5-20250514") };
-  } else {
-    const createOpenAI = await getCreateOpenAI();
-    const openai = createOpenAI({ apiKey, baseURL });
-    return { model: openai(llmKey.model || "gpt-4") };
-  }
+  return {
+    model: createModelFromKey(
+      {
+        name: isAnthropic ? "Anthropic" : "OpenAI",
+        key: llmKey.key,
+        url: baseURL,
+        model: llmKey.model || (isAnthropic ? "claude-sonnet-4-5-20250514" : "gpt-4"),
+      },
+      { openAiApi: "responses" },
+    ),
+  };
 }
 
 /**
