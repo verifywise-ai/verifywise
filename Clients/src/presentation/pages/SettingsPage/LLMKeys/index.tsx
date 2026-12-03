@@ -8,7 +8,7 @@ import {
   Collapse,
   Link,
 } from "@mui/material";
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { CustomizableButton } from "../../../components/button/customizable-button";
@@ -35,9 +35,13 @@ import {
   createLLMKey,
   deleteLLMKey,
   editLLMKey,
+  type LLMKeyModelsBody,
   type LLMKeyWriteBody,
 } from "../../../../application/repository/llmKeys.repository";
-import { getLLMKeyModels, getLLMKeyRecommendedModel } from "./providerModels";
+import {
+  useLLMKeyModels,
+  type LLMKeyModelsInput,
+} from "../../../../application/hooks/useLLMKeyModels";
 import { LLM_KEY_ADD_PARAM } from "../../../../application/constants/llmKeyDeepLink";
 import { invalidateLLMKeyQueries, useLLMKeys } from "../../../../application/hooks/useLLMKeys";
 
@@ -263,29 +267,11 @@ const LLMKeys = () => {
     [formData.name],
   );
 
-  // Get provider ID for fetching models
-  const currentProviderId = useMemo(
-    () => LLMKeysModel.getProviderIdByName(formData.name),
-    [formData.name],
-  );
-
-  // Track if user is entering a custom model
+  // "Other (enter manually)": the model is typed into a text field.
   const [isCustomModel, setIsCustomModel] = useState(false);
-  const [customModelName, setCustomModelName] = useState("");
-
-  // Get models for selected provider with "Other" option
-  const modelOptions = useMemo(() => {
-    if (isCustomProvider) return [];
-    if (!currentProviderId) return [];
-    const models = getLLMKeyModels(currentProviderId);
-    const options = models.map((model) => ({
-      _id: model.id,
-      name: model.name,
-    }));
-    // Add "Other" option at the end
-    options.push({ _id: "__custom__", name: "Other (enter manually)" });
-    return options;
-  }, [currentProviderId, isCustomProvider]);
+  // The model was picked or typed by the user, or is the edited key's saved
+  // one: a list that loads later keeps it rather than preselecting another.
+  const modelChosenRef = useRef(false);
 
   // Convert headerRows to Record for API
   const getCustomHeadersFromRows = useCallback((): Record<string, string> | null => {
@@ -319,22 +305,96 @@ const LLMKeys = () => {
     (formData.name !== editedFrom.name ||
       (formData.name === "Custom" && (formData.url ?? "") !== (editedFrom.url ?? "")));
 
-  // Reset model when provider changes, auto-selecting the recommended model
+  const isFormOpen = isCreateModalOpen || isEditModalOpen;
+
+  // What to ask the provider for: the typed key once there is one (and the
+  // URL for Custom), or the saved key while an edit leaves the key empty
+  // and keeps the provider and endpoint.
+  const modelListInput = useMemo((): LLMKeyModelsInput | null => {
+    if (!isFormOpen) return null;
+    if (!formData.key) {
+      return isEditModalOpen && keyToEdit && !destinationChanged
+        ? { kind: "stored", id: keyToEdit }
+        : null;
+    }
+    if (isCustomProvider && !formData.url?.trim()) return null;
+    if (workspaceFormatError) return null;
+    const body: LLMKeyModelsBody = { name: formData.name, key: formData.key };
+    if (isCustomProvider) {
+      body.url = formData.url;
+      body.custom_headers = getCustomHeadersFromRows();
+    } else {
+      body.custom_headers = getBuiltInHeaders();
+    }
+    return { kind: "new", body };
+  }, [
+    isFormOpen,
+    isEditModalOpen,
+    keyToEdit,
+    destinationChanged,
+    isCustomProvider,
+    workspaceFormatError,
+    formData.name,
+    formData.key,
+    formData.url,
+    getCustomHeadersFromRows,
+    getBuiltInHeaders,
+  ]);
+
+  const modelList = useLLMKeyModels(modelListInput);
+  const listedModels = modelList.status === "ready" ? modelList.list.models : null;
+  const modelListError =
+    modelList.status === "error" ? verificationErrorFrom(modelList.error) : null;
+  // The provider refused the key: said under the key field, as on save.
+  const listKeyError = modelListError?.code === "invalid_key" ? modelListError.message : undefined;
+  // No list to choose from: the model is typed in.
+  const isModelTyped =
+    modelList.status === "error" || (listedModels !== null && listedModels.length === 0);
+
+  // A new list: keep the chosen model (selected when listed, else under
+  // Other), or preselect the server's default, else the first model.
+  const appliedListRef = useRef<number | null>(null);
+  const currentModel = formData.model;
+  useEffect(() => {
+    if (modelList.status !== "ready" || appliedListRef.current === modelList.resultId) return;
+    appliedListRef.current = modelList.resultId;
+    const { models, defaultModel } = modelList.list;
+    if (models.length === 0) return;
+    if (modelChosenRef.current && (currentModel || isCustomModel)) {
+      setIsCustomModel(!models.some((m) => m.id === currentModel));
+      return;
+    }
+    const preselected =
+      defaultModel && models.some((m) => m.id === defaultModel) ? defaultModel : models[0].id;
+    setIsCustomModel(false);
+    setFormData((prev) => ({ ...prev, model: preselected }));
+  }, [modelList, currentModel, isCustomModel]);
+
+  const modelNamePlaceholder = isCustomProvider
+    ? "e.g., gpt-4, llama-3, claude-3-5-sonnet"
+    : "e.g., claude-3-5-sonnet-20241022";
+
+  const modelOptions = useMemo(
+    () => [
+      ...(listedModels ?? []).map((model) => ({ _id: model.id, name: model.name })),
+      { _id: "__custom__", name: "Other (enter manually)" },
+    ],
+    [listedModels],
+  );
+
+  // A new provider starts with no model and no list.
   const handleProviderChange = useCallback(
     (providerName: string) => {
       const isCustom = providerName === "Custom";
-      const providerId = LLMKeysModel.getProviderIdByName(providerName as LLMProviderName);
-      const recommended =
-        !isCustom && providerId ? getLLMKeyRecommendedModel(providerId) : undefined;
       setFormData((prev) => ({
         ...prev,
         name: providerName as LLMProviderName,
-        model: recommended?.id || "",
+        model: "",
         url: isCustom ? (prev.name === "Custom" ? prev.url : "") : undefined,
         custom_headers: isCustom ? prev.custom_headers : undefined,
       }));
-      setIsCustomModel(isCustom);
-      setCustomModelName("");
+      setIsCustomModel(false);
+      modelChosenRef.current = false;
       if (!isCustom) {
         setHeaderRows([]);
       }
@@ -349,12 +409,12 @@ const LLMKeys = () => {
   // Handle model selection including custom option
   const handleModelChange = useCallback(
     (modelId: string) => {
+      modelChosenRef.current = true;
       if (modelId === "__custom__") {
         setIsCustomModel(true);
         setFormData((prev) => ({ ...prev, model: "" }));
       } else {
         setIsCustomModel(false);
-        setCustomModelName("");
         setFormData((prev) => ({ ...prev, model: modelId }));
       }
       clearVerification();
@@ -362,10 +422,10 @@ const LLMKeys = () => {
     [clearVerification],
   );
 
-  // Handle custom model name input
+  // A model name typed in (Other, or no list to choose from)
   const handleCustomModelChange = useCallback(
     (value: string) => {
-      setCustomModelName(value);
+      modelChosenRef.current = true;
       setFormData((prev) => ({ ...prev, model: value }));
       clearVerification();
     },
@@ -396,7 +456,7 @@ const LLMKeys = () => {
     setIsEditModalOpen(false);
     setFormData(INITIAL_FORM_DATA);
     setIsCustomModel(false);
-    setCustomModelName("");
+    modelChosenRef.current = false;
     setHeaderRows([]);
     setWorkspaceId("");
     setKeptHeaders(null);
@@ -527,26 +587,11 @@ const LLMKeys = () => {
       });
     }
 
-    if (isCustom) {
-      setIsCustomModel(true);
-      setCustomModelName(data.model);
-      setHeaderRows(headersToRows(data.custom_headers));
-    } else {
-      // Check if the model is a custom one (not in the predefined list)
-      const providerId = LLMKeysModel.getProviderIdByName(data.name);
-      if (providerId) {
-        const models = getLLMKeyModels(providerId);
-        const isPresetModel = models.some((m) => m.id === data.model);
-        if (!isPresetModel) {
-          setIsCustomModel(true);
-          setCustomModelName(data.model);
-        } else {
-          setIsCustomModel(false);
-          setCustomModelName("");
-        }
-      }
-      setHeaderRows([]);
-    }
+    // The saved model stays chosen: once the key's list loads it is selected
+    // there, or shown under Other when the list lacks it.
+    setIsCustomModel(false);
+    modelChosenRef.current = !!data.model;
+    setHeaderRows(isCustom ? headersToRows(data.custom_headers) : []);
     setIsEditModalOpen(true);
   }, []);
 
@@ -893,60 +938,6 @@ const LLMKeys = () => {
             </Box>
           )}
 
-          {/* Model Selection - Dropdown for standard providers, free text for Custom */}
-          {isCustomProvider ? (
-            <Box>
-              <Field
-                id="llm-form-model"
-                label="Model name"
-                value={formData.model}
-                onChange={(e) => handleFormChange("model", e.target.value)}
-                placeholder="e.g., gpt-4, llama-3, claude-3-5-sonnet"
-                isRequired
-                error={fieldErrors.model}
-              />
-              <Typography sx={{ fontSize: 11, color: vwPalette.text.tertiary, mt: 0.5 }}>
-                Enter the exact model ID supported by your endpoint
-              </Typography>
-            </Box>
-          ) : (
-            <Box>
-              <Select
-                id="llm-form-model"
-                label="Model"
-                value={isCustomModel ? "__custom__" : formData.model}
-                items={modelOptions}
-                onChange={(e) => handleModelChange(e.target.value as string)}
-                placeholder="Select a model"
-                isRequired
-                error={isCustomModel ? undefined : fieldErrors.model}
-              />
-              {modelOptions.length === 0 && (
-                <Typography sx={{ fontSize: 11, color: vwPalette.text.tertiary, mt: 0.5 }}>
-                  Select a provider first to see available models
-                </Typography>
-              )}
-            </Box>
-          )}
-
-          {/* Custom Model Input (shown when "Other" is selected for standard providers) */}
-          {!isCustomProvider && isCustomModel && (
-            <Box>
-              <Field
-                id="llm-form-custom-model"
-                label="Model name"
-                value={customModelName}
-                onChange={(e) => handleCustomModelChange(e.target.value)}
-                placeholder="e.g., claude-3-5-sonnet-20241022"
-                isRequired
-                error={fieldErrors.model}
-              />
-              <Typography sx={{ fontSize: 11, color: vwPalette.text.tertiary, mt: 0.5 }}>
-                Enter the exact model ID from your provider's documentation
-              </Typography>
-            </Box>
-          )}
-
           {/* API Key Field with Helper */}
           <Box>
             <Field
@@ -958,7 +949,7 @@ const LLMKeys = () => {
               placeholder={currentProviderConfig?.keyPlaceholder || "Enter your API key"}
               autoComplete="off"
               isRequired
-              error={fieldErrors.key}
+              error={fieldErrors.key ?? listKeyError}
               helperText={
                 destinationChanged
                   ? "You changed the provider or endpoint, so enter the API key again."
@@ -999,6 +990,80 @@ const LLMKeys = () => {
               />
             )}
           </Box>
+
+          {/* Model: the key's own list, or typed in when there is none */}
+          {isModelTyped ? (
+            <Field
+              id="llm-form-custom-model"
+              label="Model name"
+              value={formData.model}
+              onChange={(e) => handleCustomModelChange(e.target.value)}
+              placeholder={modelNamePlaceholder}
+              isRequired
+              error={fieldErrors.model}
+              helperText={
+                modelList.status === "error"
+                  ? modelListError?.code === "invalid_key"
+                    ? undefined
+                    : "Couldn't load models. Enter the model name instead."
+                  : "No chat models found for this key. Enter the model name."
+              }
+            />
+          ) : (
+            <Box>
+              <Select
+                id="llm-form-model"
+                label="Model"
+                value={
+                  modelList.status !== "ready"
+                    ? ""
+                    : isCustomModel
+                      ? "__custom__"
+                      : modelOptions.some((option) => option._id === formData.model)
+                        ? formData.model
+                        : ""
+                }
+                items={modelList.status === "ready" ? modelOptions : []}
+                onChange={(e) => handleModelChange(e.target.value as string)}
+                placeholder={modelList.status === "loading" ? "Loading models…" : "Select a model"}
+                disabled={modelList.status !== "ready"}
+                isRequired
+                error={isCustomModel ? undefined : fieldErrors.model}
+              />
+              {modelList.status === "idle" && (
+                <Typography sx={{ fontSize: 11, color: vwPalette.text.tertiary, mt: "4px" }}>
+                  {isCustomProvider
+                    ? "Enter the endpoint URL and API key to load the models they offer."
+                    : "Enter the API key to load the models it can use."}
+                </Typography>
+              )}
+              {modelList.status === "ready" && !modelList.list.complete && (
+                <Typography sx={{ fontSize: 11, color: vwPalette.text.tertiary, mt: "4px" }}>
+                  Showing the first models only. Use Other to enter a different one.
+                </Typography>
+              )}
+            </Box>
+          )}
+
+          {/* Model typed in under "Other (enter manually)" */}
+          {!isModelTyped && isCustomModel && (
+            <Box>
+              <Field
+                id="llm-form-custom-model"
+                label="Model name"
+                value={formData.model}
+                onChange={(e) => handleCustomModelChange(e.target.value)}
+                placeholder={modelNamePlaceholder}
+                isRequired
+                error={fieldErrors.model}
+              />
+              <Typography sx={{ fontSize: 11, color: vwPalette.text.tertiary, mt: 0.5 }}>
+                {isCustomProvider
+                  ? "Enter the exact model ID supported by your endpoint"
+                  : "Enter the exact model ID from your provider's documentation"}
+              </Typography>
+            </Box>
+          )}
 
           {/* Workspace ID (Anthropic keys that are not tied to a workspace) */}
           {isAnthropic && (

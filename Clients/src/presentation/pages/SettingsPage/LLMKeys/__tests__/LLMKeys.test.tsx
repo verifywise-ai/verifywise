@@ -17,12 +17,16 @@ const mockGetLLMKeys = vi.fn();
 const mockCreateLLMKey = vi.fn();
 const mockEditLLMKey = vi.fn();
 const mockDeleteLLMKey = vi.fn();
+const mockListModels = vi.fn();
+const mockListStoredModels = vi.fn();
 
 vi.mock("../../../../../application/repository/llmKeys.repository", () => ({
   getLLMKeys: (...args: any[]) => mockGetLLMKeys(...args),
   createLLMKey: (...args: any[]) => mockCreateLLMKey(...args),
   editLLMKey: (...args: any[]) => mockEditLLMKey(...args),
   deleteLLMKey: (...args: any[]) => mockDeleteLLMKey(...args),
+  listLLMKeyModels: (...args: any[]) => mockListModels(...args),
+  listStoredLLMKeyModels: (...args: any[]) => mockListStoredModels(...args),
 }));
 
 import LLMKeys from "../index";
@@ -40,11 +44,51 @@ const buildKey = (overrides: Partial<LLMKeysModel> = {}) =>
     ...overrides,
   } as LLMKeysModel);
 
+/** A model list as the repository returns it. */
+const modelList = (
+  models: Array<[id: string, name: string]>,
+  defaultModel: string | null = models[0]?.[0] ?? null,
+  complete = true,
+) => ({ models: models.map(([id, name]) => ({ id, name })), defaultModel, complete });
+
+const DEFAULT_LIST = modelList(
+  [
+    ["model-a", "Model A"],
+    ["model-b", "Model B"],
+  ],
+  "model-b",
+);
+
+/** The model list loads 600 ms after the key last changed. */
+const LIST_TIMEOUT = { timeout: 3000 };
+
+/** Waits until the listed models are offered and one is preselected. */
+const waitForModels = (selected = "Model B") =>
+  waitFor(() => expect(screen.getByRole("combobox")).toHaveTextContent(selected), LIST_TIMEOUT);
+
+/** The error the network layer throws: `response` is the response body. */
+const listError = (code: string, message: string) =>
+  Object.assign(new Error(message), {
+    status: code === "unreachable" ? 409 : 400,
+    response: {
+      message: code === "unreachable" ? "Conflict" : "Bad Request",
+      data: { message, code },
+    },
+  });
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+};
+
 describe("LLMKeys", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUserRoleName = "Admin";
     mockGetLLMKeys.mockResolvedValue({ data: { data: [] } });
+    mockListModels.mockResolvedValue(DEFAULT_LIST);
+    mockListStoredModels.mockResolvedValue(DEFAULT_LIST);
   });
 
   it("shows the empty state when there are no keys", async () => {
@@ -118,8 +162,8 @@ describe("LLMKeys", () => {
 
     await user.click(screen.getByText("Custom"));
     await user.type(screen.getByLabelText(/Endpoint URL/), "https://my-proxy.example.com/v1");
-    await user.type(screen.getByLabelText(/Model name/), "llama-3");
     await user.type(screen.getByLabelText(/^API key/), "sk-custom-newkey");
+    await waitForModels();
 
     mockCreateLLMKey.mockResolvedValue({ data: { data: {} } });
     mockGetLLMKeys.mockResolvedValue({ data: { data: [buildKey({ name: "Custom" })] } });
@@ -132,6 +176,7 @@ describe("LLMKeys", () => {
     const [{ body }] = mockCreateLLMKey.mock.calls[0];
     expect(body.name).toBe("Custom");
     expect(body.url).toBe("https://my-proxy.example.com/v1");
+    expect(body.model).toBe("model-b");
   });
 
   it("does not flash the empty state while the list refreshes after adding a key", async () => {
@@ -142,8 +187,8 @@ describe("LLMKeys", () => {
     await user.click(screen.getByText("Add API key"));
     await user.click(screen.getByText("Custom"));
     await user.type(screen.getByLabelText(/Endpoint URL/), "https://my-proxy.example.com/v1");
-    await user.type(screen.getByLabelText(/Model name/), "llama-3");
     await user.type(screen.getByLabelText(/^API key/), "sk-custom-newkey");
+    await waitForModels();
 
     mockCreateLLMKey.mockResolvedValue({ data: { data: {} } });
     let resolveList!: (value: unknown) => void;
@@ -168,7 +213,9 @@ describe("LLMKeys", () => {
 
     await user.click(screen.getByText("Custom"));
     expect(screen.getByLabelText(/Endpoint URL/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Model name/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Enter the endpoint URL and API key to load the models they offer."),
+    ).toBeInTheDocument();
   });
 
   it("opens the edit modal pre-filled with existing key data", async () => {
@@ -276,23 +323,16 @@ describe("LLMKeys", () => {
   });
 
   describe("check on save", () => {
-    /** The error the network layer throws: `response` is the response body. */
-    const checkError = (code: string, message: string) =>
-      Object.assign(new Error(message), {
-        status: code === "unreachable" ? 409 : 400,
-        response: {
-          message: code === "unreachable" ? "Conflict" : "Bad Request",
-          data: { message, code },
-        },
-      });
+    const checkError = listError;
 
-    /** Opens the add form on Anthropic, with its recommended model selected. */
+    /** Opens the add form on Anthropic, with the key's default model selected. */
     const openAnthropicForm = async (user: ReturnType<typeof userEvent.setup>) => {
       renderWithProviders(<LLMKeys />);
       await waitFor(() => expect(screen.getByText("No LLM keys yet")).toBeInTheDocument());
       await user.click(screen.getByText("Add API key"));
       await user.click(screen.getByText("Anthropic"));
       await user.type(screen.getByLabelText(/^API key/), "sk-ant-usr-abc");
+      await waitForModels();
     };
 
     it("masks the API key input", async () => {
@@ -442,9 +482,18 @@ describe("LLMKeys", () => {
       await waitFor(() => expect(screen.getByText("No LLM keys yet")).toBeInTheDocument());
       await user.click(screen.getByText("Add API key"));
       await user.click(screen.getByText("Custom"));
+      // An endpoint that lists no chat models: the model is typed in.
+      mockListModels.mockResolvedValue(modelList([]));
       await user.type(screen.getByLabelText(/Endpoint URL/), "https://proxy.example.com/v1");
-      await user.type(screen.getByLabelText(/Model name/), "llama-3");
       await user.type(screen.getByLabelText(/^API key/), "sk-custom");
+      expect(
+        await screen.findByText(
+          "No chat models found for this key. Enter the model name.",
+          {},
+          LIST_TIMEOUT,
+        ),
+      ).toBeInTheDocument();
+      await user.type(screen.getByLabelText(/^Model name/), "llama-3");
       mockCreateLLMKey.mockRejectedValueOnce(
         checkError("unreachable", "llama-3 is not in this endpoint's model list."),
       );
@@ -494,6 +543,7 @@ describe("LLMKeys", () => {
       await user.click(screen.getByText("Add API key"));
       await user.click(screen.getByText("OpenAI"));
       await user.type(screen.getByLabelText(/^API key/), "sk-proj-1");
+      await waitForModels();
       mockCreateLLMKey.mockResolvedValue({ data: { data: {} } });
       await user.click(screen.getByText("Add key"));
       await waitFor(() => expect(mockCreateLLMKey).toHaveBeenCalled());
@@ -534,6 +584,7 @@ describe("LLMKeys", () => {
       ).toBeInTheDocument();
 
       await user.type(screen.getByLabelText(/^API key/), "sk-proj-new");
+      await waitForModels();
       mockEditLLMKey.mockResolvedValue({ data: { data: {} } });
       await user.click(screen.getByText("Save changes"));
       await waitFor(() => expect(mockEditLLMKey).toHaveBeenCalled());
@@ -618,22 +669,36 @@ describe("LLMKeys", () => {
       );
     });
 
-    it("lists Gemini models with Other, hides the URL field and saves the key without a URL", async () => {
+    it("lists the Gemini key's models with Other, hides the URL field and saves without a URL", async () => {
+      mockListModels.mockResolvedValue(
+        modelList(
+          [
+            ["gemini-3.8-flash", "Gemini 3.8 Flash"],
+            ["gemini-2.5-pro", "Gemini 2.5 Pro"],
+          ],
+          "gemini-3.8-flash",
+        ),
+      );
       const user = userEvent.setup();
       await openAddForm(user);
       await user.click(screen.getByRole("radio", { name: "Gemini" }));
       expect(screen.getByRole("radio", { name: "Gemini" })).toHaveAttribute("aria-checked", "true");
       expect(screen.queryByLabelText(/Endpoint URL/)).not.toBeInTheDocument();
-      // The default model is preselected.
-      expect(screen.getByText("Gemini 3.8 Flash")).toBeInTheDocument();
+
+      await user.type(screen.getByLabelText(/^API key/), "gemini-key-1");
+      await waitForModels("Gemini 3.8 Flash");
+      expect(mockListModels.mock.calls[0][0].body).toEqual({
+        name: "Gemini",
+        key: "gemini-key-1",
+        custom_headers: null,
+      });
 
       await user.click(screen.getByRole("combobox"));
       const listbox = await screen.findByRole("listbox");
       expect(within(listbox).getByText("Gemini 2.5 Pro")).toBeInTheDocument();
       expect(within(listbox).getByText("Other (enter manually)")).toBeInTheDocument();
-      await user.click(within(listbox).getByText("Gemini 3.8 Flash"));
+      await user.click(within(listbox).getByText("Gemini 2.5 Pro"));
 
-      await user.type(screen.getByLabelText(/^API key/), "gemini-key-1");
       mockCreateLLMKey.mockResolvedValue({ data: { data: {} } });
       await user.click(screen.getByText("Add key"));
       await waitFor(() => expect(mockCreateLLMKey).toHaveBeenCalled());
@@ -641,27 +706,9 @@ describe("LLMKeys", () => {
       expect(body).toMatchObject({
         name: "Gemini",
         key: "gemini-key-1",
-        model: "gemini-3.8-flash",
+        model: "gemini-2.5-pro",
       });
       expect(body.url).toBeUndefined();
-    });
-
-    it.each([
-      ["Mistral", "mistral-large-latest"],
-      ["Cohere", "command-a-03-2025"],
-      ["Groq", "openai/gpt-oss-120b"],
-      ["DeepSeek", "deepseek-flash"],
-      ["Together", "Qwen/Qwen3.6-Plus"],
-      ["Fireworks", "accounts/fireworks/models/kimi-k3"],
-    ])("preselects the default model for %s", async (provider, model) => {
-      const user = userEvent.setup();
-      await openAddForm(user);
-      await user.click(screen.getByRole("radio", { name: provider }));
-      await user.type(screen.getByLabelText(/^API key/), "k-1");
-      mockCreateLLMKey.mockResolvedValue({ data: { data: {} } });
-      await user.click(screen.getByText("Add key"));
-      await waitFor(() => expect(mockCreateLLMKey).toHaveBeenCalled());
-      expect(mockCreateLLMKey.mock.calls[0][0].body).toMatchObject({ name: provider, model });
     });
 
     it("reaches each provider by Tab and selects it with Enter or Space", async () => {
@@ -687,8 +734,17 @@ describe("LLMKeys", () => {
 
     const openEditForm = async (user: ReturnType<typeof userEvent.setup>, model: string) => {
       mockGetLLMKeys.mockResolvedValue({
-        data: { data: [buildKey({ name: "Gemini", key: "AIza-1", model })] },
+        data: { data: [buildKey({ name: "Gemini", key: "", model })] },
       });
+      mockListStoredModels.mockResolvedValue(
+        modelList(
+          [
+            ["gemini-3.8-flash", "Gemini 3.8 Flash"],
+            ["gemini-2.5-pro", "Gemini 2.5 Pro"],
+          ],
+          "gemini-3.8-flash",
+        ),
+      );
       renderWithProviders(<LLMKeys />);
       await waitFor(() => expect(screen.getByText("Gemini")).toBeInTheDocument());
       const editIcon = screen
@@ -701,14 +757,14 @@ describe("LLMKeys", () => {
     it("keeps a saved Gemini model that is in the list selected when editing", async () => {
       const user = userEvent.setup();
       await openEditForm(user, "gemini-2.5-pro");
-      expect(screen.getByRole("combobox")).toHaveTextContent("Gemini 2.5 Pro");
+      await waitForModels("Gemini 2.5 Pro");
       expect(screen.queryByLabelText(/^Model name/)).not.toBeInTheDocument();
     });
 
     it("shows a saved Gemini model that is not in the list as Other when editing", async () => {
       const user = userEvent.setup();
       await openEditForm(user, "gemini-1.0-ultra");
-      expect(screen.getByRole("combobox")).toHaveTextContent("Other (enter manually)");
+      await waitForModels("Other (enter manually)");
       expect(screen.getByLabelText(/^Model name/)).toHaveValue("gemini-1.0-ultra");
     });
 
@@ -719,6 +775,252 @@ describe("LLMKeys", () => {
       renderWithProviders(<LLMKeys />);
       const logo = await screen.findByAltText("Groq");
       expect(logo).toHaveAttribute("src", groqLogo);
+    });
+  });
+
+  describe("model list", () => {
+    const openAddForm = async (user: ReturnType<typeof userEvent.setup>, provider = "OpenAI") => {
+      renderWithProviders(<LLMKeys />);
+      await waitFor(() => expect(screen.getByText("No LLM keys yet")).toBeInTheDocument());
+      await user.click(screen.getByText("Add API key"));
+      await user.click(screen.getByRole("radio", { name: provider }));
+    };
+
+    it("loads the key's models after typing stops and preselects the default model", async () => {
+      const user = userEvent.setup();
+      await openAddForm(user);
+      expect(
+        screen.getByText("Enter the API key to load the models it can use."),
+      ).toBeInTheDocument();
+
+      await user.type(screen.getByLabelText(/^API key/), "sk-proj-1");
+      // Debounced: nothing is asked while the key is still being typed.
+      expect(mockListModels).not.toHaveBeenCalled();
+      expect(screen.getByRole("combobox")).toHaveTextContent("Loading models…");
+      expect(screen.getByRole("combobox")).toHaveAttribute("aria-disabled", "true");
+
+      // The default is the second model, so this is not just the first one.
+      await waitForModels("Model B");
+      expect(mockListModels).toHaveBeenCalledTimes(1);
+      expect(mockListModels.mock.calls[0][0].body).toEqual({
+        name: "OpenAI",
+        key: "sk-proj-1",
+        custom_headers: null,
+      });
+      expect(mockListStoredModels).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("combobox"));
+      const listbox = await screen.findByRole("listbox");
+      expect(
+        within(listbox)
+          .getAllByRole("option")
+          .map((o) => o.textContent?.trim()),
+      ).toEqual(["Model A", "Model B", "Other (enter manually)"]);
+    });
+
+    it("preselects the first model when the list has no default", async () => {
+      mockListModels.mockResolvedValue(
+        modelList(
+          [
+            ["model-x", "Model X"],
+            ["model-y", "Model Y"],
+          ],
+          null,
+        ),
+      );
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.type(screen.getByLabelText(/^API key/), "sk-proj-1");
+      await waitForModels("Model X");
+    });
+
+    it("falls back to a text field when the provider cannot be reached, and still saves", async () => {
+      mockListModels.mockRejectedValue(
+        listError("unreachable", "Could not get the model list from OpenAI."),
+      );
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.type(screen.getByLabelText(/^API key/), "sk-proj-1");
+
+      expect(
+        await screen.findByText(
+          "Couldn't load models. Enter the model name instead.",
+          {},
+          LIST_TIMEOUT,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
+      await user.type(screen.getByLabelText(/^Model name/), "gpt-custom");
+      mockCreateLLMKey.mockResolvedValue({ data: { data: {} } });
+      await user.click(screen.getByText("Add key"));
+      await waitFor(() => expect(mockCreateLLMKey).toHaveBeenCalled());
+      expect(mockCreateLLMKey.mock.calls[0][0].body).toMatchObject({
+        name: "OpenAI",
+        model: "gpt-custom",
+      });
+    });
+
+    it("shows the same fallback for a network failure", async () => {
+      mockListModels.mockRejectedValue(
+        Object.assign(new Error("Network Error"), { status: undefined, response: undefined }),
+      );
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.type(screen.getByLabelText(/^API key/), "sk-proj-1");
+      expect(
+        await screen.findByText(
+          "Couldn't load models. Enter the model name instead.",
+          {},
+          LIST_TIMEOUT,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Model name/)).toBeInTheDocument();
+    });
+
+    it("shows a refused key under the API key field", async () => {
+      const message = "The provider rejected this key. Check that you copied all of it.";
+      mockListModels.mockRejectedValue(listError("invalid_key", message));
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.type(screen.getByLabelText(/^API key/), "sk-wrong");
+
+      expect(await screen.findByText(message, {}, LIST_TIMEOUT)).toBeInTheDocument();
+      expect(screen.getByLabelText(/^API key/)).toHaveAttribute("aria-invalid", "true");
+      expect(
+        screen.queryByText("Couldn't load models. Enter the model name instead."),
+      ).not.toBeInTheDocument();
+    });
+
+    it("lists a saved key's models with the stored key when the key field is left empty", async () => {
+      mockGetLLMKeys.mockResolvedValue({
+        data: { data: [buildKey({ name: "OpenAI", key: "", model: "model-a" })] },
+      });
+      const user = userEvent.setup();
+      renderWithProviders(<LLMKeys />);
+      await waitFor(() => expect(screen.getByText("OpenAI")).toBeInTheDocument());
+      const editIcon = screen
+        .getAllByRole("button")
+        .find((btn) => btn.querySelector("svg.lucide-edit, svg.lucide-square-pen"));
+      await user.click(editIcon!);
+
+      // The saved model stays selected rather than the default.
+      await waitForModels("Model A");
+      expect(mockListStoredModels).toHaveBeenCalledTimes(1);
+      expect(mockListStoredModels.mock.calls[0][0].id).toBe("1");
+      expect(mockListModels).not.toHaveBeenCalled();
+    });
+
+    it("clears the list and the model when the provider changes", async () => {
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.type(screen.getByLabelText(/^API key/), "sk-1");
+      await waitForModels("Model B");
+
+      const gemini = deferred<ReturnType<typeof modelList>>();
+      mockListModels.mockReturnValue(gemini.promise);
+      await user.click(screen.getByRole("radio", { name: "Gemini" }));
+      expect(screen.getByRole("combobox")).toHaveTextContent("Loading models…");
+      expect(screen.getByRole("combobox")).not.toHaveTextContent("Model B");
+      expect(screen.getByRole("button", { name: "Add key" })).toBeDisabled();
+
+      await waitFor(() => expect(mockListModels).toHaveBeenCalledTimes(2), LIST_TIMEOUT);
+      expect(mockListModels.mock.calls[1][0].body.name).toBe("Gemini");
+      gemini.resolve(modelList([["gemini-flash", "Gemini Flash"]]));
+      await waitForModels("Gemini Flash");
+    });
+
+    it("waits for the endpoint URL before listing a Custom key's models", async () => {
+      const user = userEvent.setup();
+      await openAddForm(user, "Custom");
+      await user.type(screen.getByLabelText(/^API key/), "sk-custom");
+      await new Promise((r) => setTimeout(r, 800));
+      expect(mockListModels).not.toHaveBeenCalled();
+
+      await user.type(screen.getByLabelText(/Endpoint URL/), "https://proxy.example.com/v1");
+      await waitForModels();
+      expect(mockListModels).toHaveBeenCalledTimes(1);
+      expect(mockListModels.mock.calls[0][0].body).toEqual({
+        name: "Custom",
+        key: "sk-custom",
+        url: "https://proxy.example.com/v1",
+        custom_headers: null,
+      });
+    });
+
+    it("says when the list was cut short", async () => {
+      mockListModels.mockResolvedValue(modelList([["model-a", "Model A"]], "model-a", false));
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.type(screen.getByLabelText(/^API key/), "sk-1");
+      await waitForModels("Model A");
+      expect(
+        screen.getByText("Showing the first models only. Use Other to enter a different one."),
+      ).toBeInTheDocument();
+    });
+
+    it("does not show the complete list hint for a complete list", async () => {
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.type(screen.getByLabelText(/^API key/), "sk-1");
+      await waitForModels();
+      expect(
+        screen.queryByText("Showing the first models only. Use Other to enter a different one."),
+      ).not.toBeInTheDocument();
+    });
+
+    it("ignores a late answer for an earlier key", async () => {
+      const first = deferred<ReturnType<typeof modelList>>();
+      const second = deferred<ReturnType<typeof modelList>>();
+      mockListModels.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+      const user = userEvent.setup();
+      await openAddForm(user);
+
+      await user.type(screen.getByLabelText(/^API key/), "sk-old");
+      await waitFor(() => expect(mockListModels).toHaveBeenCalledTimes(1), LIST_TIMEOUT);
+      await user.type(screen.getByLabelText(/^API key/), "-new");
+      await waitFor(() => expect(mockListModels).toHaveBeenCalledTimes(2), LIST_TIMEOUT);
+      expect(mockListModels.mock.calls[1][0].body.key).toBe("sk-old-new");
+
+      // The old key's list arrives after the new key was asked for: not shown.
+      first.resolve(modelList([["old-model", "Old model"]]));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.getByRole("combobox")).toHaveTextContent("Loading models…");
+      expect(screen.queryByText("Old model")).not.toBeInTheDocument();
+
+      second.resolve(modelList([["new-model", "New model"]]));
+      await waitForModels("New model");
+    });
+
+    it("keeps a model typed under Other when the list reloads", async () => {
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.type(screen.getByLabelText(/^API key/), "sk-1");
+      await waitForModels();
+
+      await user.click(screen.getByRole("combobox"));
+      await user.click(
+        within(await screen.findByRole("listbox")).getByText("Other (enter manually)"),
+      );
+      await user.type(screen.getByLabelText(/^Model name/), "my-own-model");
+
+      await user.type(screen.getByLabelText(/^API key/), "2");
+      await waitFor(() => expect(mockListModels).toHaveBeenCalledTimes(2), LIST_TIMEOUT);
+      await waitForModels("Other (enter manually)");
+      expect(screen.getByLabelText(/^Model name/)).toHaveValue("my-own-model");
+    });
+
+    it("keeps a picked model selected when the reloaded list has it", async () => {
+      const user = userEvent.setup();
+      await openAddForm(user);
+      await user.type(screen.getByLabelText(/^API key/), "sk-1");
+      await waitForModels("Model B");
+
+      await user.click(screen.getByRole("combobox"));
+      await user.click(within(await screen.findByRole("listbox")).getByText("Model A"));
+      await user.type(screen.getByLabelText(/^API key/), "2");
+      await waitFor(() => expect(mockListModels).toHaveBeenCalledTimes(2), LIST_TIMEOUT);
+      await waitForModels("Model A");
     });
   });
 });

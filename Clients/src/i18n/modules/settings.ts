@@ -141,8 +141,17 @@ export const de: Record<string, string> = {
   "OpenAI-compatible endpoint (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)":
     "OpenAI-kompatibler Endpunkt (LiteLLM, vLLM, Ollama, Azure OpenAI usw.)",
   "Quantitative Risk Assessment": "Quantitative Risikobewertung",
-  "Select a provider first to see available models":
-    "Wählen Sie zuerst einen Anbieter aus, um verfügbare Modelle zu sehen",
+  "Loading models…": "Modelle werden geladen…",
+  "Enter the API key to load the models it can use.":
+    "Geben Sie den API-Schlüssel ein, um die Modelle zu laden, die er nutzen kann.",
+  "Enter the endpoint URL and API key to load the models they offer.":
+    "Geben Sie die Endpunkt-URL und den API-Schlüssel ein, um die verfügbaren Modelle zu laden.",
+  "Showing the first models only. Use Other to enter a different one.":
+    "Es werden nur die ersten Modelle angezeigt. Wählen Sie Andere, um ein anderes einzugeben.",
+  "Couldn't load models. Enter the model name instead.":
+    "Die Modelle konnten nicht geladen werden. Geben Sie stattdessen den Modellnamen ein.",
+  "No chat models found for this key. Enter the model name.":
+    "Für diesen Schlüssel wurden keine Chat-Modelle gefunden. Geben Sie den Modellnamen ein.",
   "Skip this file": "Diese Datei überspringen",
   "Waiting...": "Wartet...",
   "Add your first LLM API key to enable access to your VerifyWise Advisor.":
@@ -1006,8 +1015,17 @@ export const fr: Record<string, string> = {
   "OpenAI-compatible endpoint (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)":
     "Point de terminaison compatible OpenAI (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)",
   "Quantitative Risk Assessment": "Évaluation quantitative des risques",
-  "Select a provider first to see available models":
-    "Sélectionnez d'abord un fournisseur pour voir les modèles disponibles",
+  "Loading models…": "Chargement des modèles…",
+  "Enter the API key to load the models it can use.":
+    "Saisissez la clé API pour charger les modèles qu'elle peut utiliser.",
+  "Enter the endpoint URL and API key to load the models they offer.":
+    "Saisissez l'URL du point de terminaison et la clé API pour charger les modèles disponibles.",
+  "Showing the first models only. Use Other to enter a different one.":
+    "Seuls les premiers modèles sont affichés. Choisissez Autre pour en saisir un différent.",
+  "Couldn't load models. Enter the model name instead.":
+    "Impossible de charger les modèles. Saisissez plutôt le nom du modèle.",
+  "No chat models found for this key. Enter the model name.":
+    "Aucun modèle de chat trouvé pour cette clé. Saisissez le nom du modèle.",
   "Skip this file": "Ignorer ce fichier",
   "Waiting...": "En attente...",
   "Add your first LLM API key to enable access to your VerifyWise Advisor.":
@@ -1865,8 +1883,17 @@ export const es: Record<string, string> = {
   "OpenAI-compatible endpoint (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)":
     "Endpoint compatible con OpenAI (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)",
   "Quantitative Risk Assessment": "Evaluación cuantitativa de riesgos",
-  "Select a provider first to see available models":
-    "Seleccione primero un proveedor para ver los modelos disponibles",
+  "Loading models…": "Cargando modelos…",
+  "Enter the API key to load the models it can use.":
+    "Introduzca la clave de API para cargar los modelos que puede usar.",
+  "Enter the endpoint URL and API key to load the models they offer.":
+    "Introduzca la URL del endpoint y la clave de API para cargar los modelos disponibles.",
+  "Showing the first models only. Use Other to enter a different one.":
+    "Solo se muestran los primeros modelos. Elija Otro para introducir uno distinto.",
+  "Couldn't load models. Enter the model name instead.":
+    "No se pudieron cargar los modelos. Introduzca el nombre del modelo.",
+  "No chat models found for this key. Enter the model name.":
+    "No se encontraron modelos de chat para esta clave. Introduzca el nombre del modelo.",
   "Skip this file": "Omitir este archivo",
   "Waiting...": "Esperando...",
   "Add your first LLM API key to enable access to your VerifyWise Advisor.":
