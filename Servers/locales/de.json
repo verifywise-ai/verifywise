@@ -688,6 +688,7 @@
   "Invalid priority value": "Ungültiger Prioritätswert",
   "Invalid project ID": "Ungültige Projekt-ID",
   "Invalid project risk ID": "Ungültige Projektrisiko-ID",
+  "Invalid provider name. Must be one of: Anthropic, OpenAI, OpenRouter, Custom": "Ungültiger Anbietername. Muss einer der folgenden sein: Anthropic, OpenAI, OpenRouter, Custom",
   "Invalid provider name. Must be one of: {providers}": "Ungültiger Anbietername. Muss einer der folgenden sein: {providers}",
   "Invalid provider. Must be one of: {options}": "Ungültiger Anbieter. Muss einer der folgenden sein: {options}",
   "Invalid question ID": "Ungültige Frage-ID",

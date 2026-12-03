@@ -87,16 +87,38 @@ function isValidCustomHeaders(headers: unknown): headers is Record<string, strin
 }
 
 /**
+ * The providers the legacy /api/llm-keys writes take. That surface is frozen
+ * (Servers/CLAUDE.md), so providers added later are /api/v1 only.
+ */
+const LEGACY_LLM_PROVIDER_NAMES: readonly string[] = [
+  "Anthropic",
+  "OpenAI",
+  "OpenRouter",
+  "Custom",
+];
+
+/** The legacy writes' original refusal of a provider they do not take. */
+const legacyProviderRefusal = (req: Request): string =>
+  req.t!("Invalid provider name. Must be one of: Anthropic, OpenAI, OpenRouter, Custom");
+
+/**
  * The provider, key, URL and headers of a key that is not saved yet, checked
  * the way create checks them: a known provider, a URL for Custom (built-in
  * providers always get their registry URL, whatever the body says), and
  * headers that are string pairs. An error is the translated message for a 400.
+ * `legacy` limits the providers to the legacy surface's four.
  */
-const readNewKeyInput = (req: Request): { input: LLMKeyToList } | { error: string } => {
+const readNewKeyInput = (
+  req: Request,
+  { legacy = false }: { legacy?: boolean } = {},
+): { input: LLMKeyToList } | { error: string } => {
   const { name, key, url: userUrl, custom_headers } = req.body ?? {};
 
   if (!name || typeof name !== "string" || !key || typeof key !== "string") {
     return { error: req.t!("Name and key are required") };
+  }
+  if (legacy && !LEGACY_LLM_PROVIDER_NAMES.includes(name)) {
+    return { error: legacyProviderRefusal(req) };
   }
   if (!isValidLLMProvider(name)) {
     return {
@@ -276,7 +298,7 @@ const createLLMKeyWith = async (req: Request, res: Response, { verify }: WriteOp
   const functionName = "createLLMKey";
 
   const { model } = req.body;
-  const checked = readNewKeyInput(req);
+  const checked = readNewKeyInput(req, { legacy: !verify });
   if ("error" in checked) {
     return res.status(400).json(STATUS_CODE[400](checked.error));
   }
@@ -376,6 +398,11 @@ const updateLLMKeyWith = async (req: Request, res: Response, { verify }: WriteOp
 
   const { name, key, model, url: userUrl, custom_headers } = req.body;
   const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
+
+  // The legacy write keeps its original four providers and refusal.
+  if (!verify && name && !LEGACY_LLM_PROVIDER_NAMES.includes(name)) {
+    return res.status(400).json(STATUS_CODE[400](legacyProviderRefusal(req)));
+  }
 
   // Validate that name is a valid LLM provider if provided
   if (name && !isValidLLMProvider(name)) {
