@@ -141,8 +141,11 @@ interface ListShape {
   idField: string;
   /** The display-name field; the id when unset or not a string. */
   nameField?: string;
-  /** Whether an entry is a chat model, given its parsed id. */
-  chat: (entry: Json, id: string) => boolean;
+  /**
+   * Whether the provider's own fields mark the entry as a chat model. The
+   * name rules (`isChatModelId`) apply on top, for every provider.
+   */
+  chat: (entry: Json) => boolean;
   /** The next page's token in the body, if any. */
   next?: (body: Json) => string | undefined;
 }
@@ -166,13 +169,14 @@ const listParser =
       if (!entry || typeof rawId !== "string" || rawId.length === 0) continue;
       const id = withoutModelsPrefix(rawId);
       const name = nameField ? nonEmptyString(entry[nameField]) : undefined;
-      entries.push({ id, name: name ?? id, chat: chat(entry, id) });
+      entries.push({ id, name: name ?? id, chat: chat(entry) && isChatModelId(id) });
     }
     const token = root && next ? next(root) : undefined;
     return token ? { entries, next: token } : { entries };
   };
 
-const byNameRules = (_entry: Json, id: string) => isChatModelId(id);
+/** No capability field: the name rules alone decide. */
+const anyEntry = () => true;
 
 /** The URL with one more query parameter, the value encoded. */
 const withParam = (url: string, name: string, value: string) =>
@@ -184,7 +188,7 @@ const pageParam = (name: string) => (firstUrl: string, token: string) =>
 const OPENAI_STYLE_MODELS: LLMProviderModels = {
   url: modelsUnder,
   auth: bearer,
-  parse: listParser({ listKey: "data", idField: "id", chat: byNameRules }),
+  parse: listParser({ listKey: "data", idField: "id", chat: anyEntry }),
 };
 
 /**
@@ -213,12 +217,11 @@ const SPECS: LLMProviderSpec[] = [
     models: {
       url: fixedUrl("https://api.anthropic.com/v1/models?limit=1000"),
       auth: (key) => ({ "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION }),
-      // Every model Anthropic lists is a chat model.
       parse: listParser({
         listKey: "data",
         idField: "id",
         nameField: "display_name",
-        chat: () => true,
+        chat: anyEntry,
         next: (body) => (body.has_more === true ? nonEmptyString(body.last_id) : undefined),
       }),
       nextUrl: pageParam("after_id"),
@@ -248,9 +251,9 @@ const SPECS: LLMProviderSpec[] = [
         listKey: "data",
         idField: "id",
         nameField: "name",
-        chat: (entry, id) => {
+        chat: (entry) => {
           const outputs = asObject(entry.architecture)?.output_modalities;
-          return (outputs === undefined || includesString(outputs, "text")) && isChatModelId(id);
+          return outputs === undefined || includesString(outputs, "text");
         },
       }),
     },

@@ -253,6 +253,59 @@ describe("listModelsForKey", () => {
     expect(sentHeaders().get("x-team")).toBe("t1");
   });
 
+  it("Gemini: drops TTS and image models marked generateContent", async () => {
+    const gen = ["generateContent"];
+    mockFetch.mockResolvedValue(
+      reply(200, {
+        models: [
+          {
+            name: "models/gemini-3.8-flash",
+            displayName: "Gemini 3.8 Flash",
+            supportedGenerationMethods: gen,
+          },
+          {
+            name: "models/gemini-2.5-flash-preview-tts",
+            displayName: "TTS",
+            supportedGenerationMethods: gen,
+          },
+          {
+            name: "models/gemini-2.5-flash-image",
+            displayName: "Image",
+            supportedGenerationMethods: gen,
+          },
+        ],
+      }),
+    );
+    const result = await listModelsForKey(keyFor("Gemini"));
+    expect(result.ok && result.models).toEqual([
+      { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash" },
+    ]);
+  });
+
+  it("Together: drops a chat-typed guard model", async () => {
+    mockFetch.mockResolvedValue(
+      reply(200, [
+        { id: "Qwen/Qwen3.6-Plus", display_name: "Qwen3.6 Plus", type: "chat" },
+        { id: "meta-llama/Llama-Guard-4-12B", display_name: "Llama Guard 4", type: "chat" },
+      ]),
+    );
+    const result = await listModelsForKey(keyFor("Together"));
+    expect(result.ok && result.models).toEqual([{ id: "Qwen/Qwen3.6-Plus", name: "Qwen3.6 Plus" }]);
+  });
+
+  it("Cohere: applies the name rules on top of the chat endpoint", async () => {
+    mockFetch.mockResolvedValue(
+      reply(200, {
+        models: [
+          { name: "command-a-03-2025", endpoints: ["chat"] },
+          { name: "command-a-vision-image", endpoints: ["chat"] },
+        ],
+      }),
+    );
+    const result = await listModelsForKey(keyFor("Cohere"));
+    expect(result.ok && result.models.map((m) => m.id)).toEqual(["command-a-03-2025"]);
+  });
+
   describe("pagination", () => {
     it("Anthropic: follows has_more with after_id and merges the pages", async () => {
       mockFetch
