@@ -2,6 +2,7 @@ import React, { Component, ReactNode } from "react";
 import { Button } from "@mui/material";
 import { Plus } from "lucide-react";
 import { palette, radiusPx } from "../../themes/palette";
+import { captureError } from "../../../infrastructure/observability/errorTracking";
 
 interface MegaDropdownErrorBoundaryProps {
   children: ReactNode;
@@ -31,7 +32,7 @@ class MegaDropdownErrorBoundary extends Component<
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     // Log to error reporting service in production
     if (process.env.NODE_ENV === "production") {
-      // TODO: Send to error tracking service (e.g., Sentry)
+      captureError(error, { componentStack: errorInfo.componentStack });
       console.error("MegaDropdown Error:", error, errorInfo);
     } else {
       console.error("MegaDropdown crashed:", error, errorInfo);
