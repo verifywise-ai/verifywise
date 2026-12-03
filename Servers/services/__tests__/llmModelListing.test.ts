@@ -640,6 +640,36 @@ describe("listModelsForKey", () => {
       expect(mockFetch).not.toHaveBeenCalled();
     });
 
+    it("lists normally when a custom header name is malformed, sending the valid ones", async () => {
+      mockFetch.mockResolvedValue(reply(200, { data: [{ id: "m1" }] }));
+      const result = await listModelsForKey({
+        name: "Custom",
+        key: "k",
+        url: "https://gw.example/v1",
+        custom_headers: { "X Tenant": "acme", "x-tenant": "acme" },
+      });
+      expect(result).toEqual({
+        ok: true,
+        models: [{ id: "m1", name: "m1" }],
+        defaultModel: null,
+        complete: true,
+      });
+      expect(sentHeaders().get("x-tenant")).toBe("acme");
+    });
+
+    it("does not report a TypeError outside the auth header as a refused key", async () => {
+      const spec = getProviderSpec("Mistral")!;
+      const parse = jest.spyOn(spec.models, "parse").mockImplementation(() => {
+        throw new TypeError("parser bug");
+      });
+      mockFetch.mockResolvedValue(reply(200, { data: [{ id: "m1" }] }));
+      try {
+        await expect(listModelsForKey(keyFor("Mistral"))).rejects.toThrow(TypeError);
+      } finally {
+        parse.mockRestore();
+      }
+    });
+
     it("reports an unknown provider as unreachable", async () => {
       await expect(
         listModelsForKey({ name: "Nope" as LLMProvider, key: "k", url: "https://x.example" }),

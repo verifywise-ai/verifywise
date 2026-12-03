@@ -104,7 +104,16 @@ const fetchModels = async (
   const firstUrl = config.chatOnlyQuery
     ? withParam(listUrl, config.chatOnlyQuery.name, config.chatOnlyQuery.value)
     : listUrl;
-  const headers = buildHeaders(config.auth(input.key), input.custom_headers);
+  // Only setting the provider's auth header can throw here: buildHeaders
+  // leaves out a custom header it cannot set. A key the auth header cannot
+  // hold is a refused key. The error is not logged: it can quote the value.
+  let headers: Headers;
+  try {
+    headers = buildHeaders(config.auth(input.key), input.custom_headers);
+  } catch (error) {
+    if (error instanceof TypeError) return failed("invalid_key");
+    throw error;
+  }
 
   const found = new Map<string, ListedModel>();
   let url = firstUrl;
@@ -151,11 +160,6 @@ export const listModelsForKey = async (input: LLMKeyToList): Promise<LLMModelLis
   const timer = setTimeout(() => deadline.abort(), LISTING_DEADLINE_MS);
   try {
     result = await fetchModels(input, deadline.signal);
-  } catch (error) {
-    // An auth header the key cannot be put in. The error is not logged: it
-    // can quote the value.
-    if (error instanceof TypeError) result = failed("invalid_key");
-    else throw error;
   } finally {
     clearTimeout(timer);
   }
