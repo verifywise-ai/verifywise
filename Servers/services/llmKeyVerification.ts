@@ -12,6 +12,8 @@
  *   OpenAI      GET https://api.openai.com/v1/models  (model looked up in the list)
  *   OpenRouter  GET https://openrouter.ai/api/v1/key  (needs auth; /models is public)
  *   Custom      GET {url}/models                      (model looked up when a list comes back)
+ *   Others      GET their models list (`check` in `advisor/llmProviders.ts`;
+ *               model looked up in the list, a missing one is a warning)
  *
  * Every request goes through `safeFetch`: a Custom URL is admin-supplied, and
  * a URL the outbound policy refuses (loopback, metadata) counts as
@@ -23,6 +25,7 @@
 import { safeFetch } from "../utils/safeOutboundUrl";
 import logger from "../utils/logger/fileLogger";
 import { LLMProvider } from "../domain.layer/interfaces/i.llmKey";
+import { getProviderSpec, LLMProviderCheck, LLMProviderSpec } from "../advisor/llmProviders";
 
 export const LLM_KEY_VERIFY_TIMEOUT_MS = 8000;
 export const ANTHROPIC_VERSION = "2023-06-01";
@@ -44,7 +47,8 @@ export type LLMKeyVerificationCode =
  * A more specific cause, for the message:
  * - `bad_characters` (invalid_key): the key has characters no key can have.
  * - `cannot_list_models` (unreachable): the key may not list models.
- * - `model_not_listed` (unreachable): a Custom endpoint's list lacks the model.
+ * - `model_not_listed` (unreachable): the models list of a Custom endpoint or
+ *   a list-checked provider lacks the model.
  */
 export type LLMKeyVerificationReason = "bad_characters" | "cannot_list_models" | "model_not_listed";
 
@@ -237,18 +241,68 @@ const verifyCustom = async (input: LLMKeyToVerify): Promise<LLMKeyVerificationRe
   return { ok: true };
 };
 
-// Providers without an entry yet get "unreachable" (cannot check) below.
-const verifiers: Partial<
-  Record<LLMProvider, (input: LLMKeyToVerify) => Promise<LLMKeyVerificationResult>>
-> = {
-  Anthropic: verifyAnthropic,
-  OpenAI: verifyOpenAI,
-  OpenRouter: verifyOpenRouter,
-  Custom: verifyCustom,
+/** Gemini names its models "models/gemini-2.5-flash"; the key stores "gemini-2.5-flash". */
+const withoutModelsPrefix = (id: string): string =>
+  id.startsWith("models/") ? id.slice("models/".length) : id;
+
+/** A 400 that says the key itself is wrong (Gemini answers a bad key with 400, not 401). */
+const KEY_INVALID_400 = /API_KEY_INVALID|api key not valid|incorrect api key|invalid api key/i;
+
+/**
+ * The providers checked by listing their models (`check` in the registry):
+ * 401/403 and a key-invalid 400 refuse the key, other non-2xx cannot check,
+ * and a 2xx list that lacks the model is a warning the admin can save past.
+ */
+const verifyListed = async (
+  input: LLMKeyToVerify,
+  spec: LLMProviderSpec,
+  check: LLMProviderCheck,
+): Promise<LLMKeyVerificationResult> => {
+  const base = input.url || spec.defaultUrl;
+  if (!base) return unreachable;
+  const headers = buildHeaders(check.auth(input.key), input.custom_headers);
+  const res = await request(check.listUrl(withoutTrailingSlashes(base)), headers);
+  if (!res) return unreachable;
+  if (res.status === 400 && KEY_INVALID_400.test(res.body)) return fail("invalid_key");
+  const verdict = classifyStatus(res);
+  if (verdict) return verdict;
+  // The provider accepted the key; a list it cannot read or that is too
+  // large leaves the model unchecked.
+  const ids = res.tooLarge ? null : check.idsFrom(res.body);
+  if (ids && !customListHas(ids.map(withoutModelsPrefix), withoutModelsPrefix(input.model))) {
+    return fail("unreachable", "model_not_listed");
+  }
+  return { ok: true };
 };
 
+/** The registry's list check for a provider; one without a check cannot be verified. */
+const listed =
+  (name: LLMProvider) =>
+  (input: LLMKeyToVerify): Promise<LLMKeyVerificationResult> => {
+    const spec = getProviderSpec(name);
+    return spec?.check ? verifyListed(input, spec, spec.check) : Promise.resolve(unreachable);
+  };
+
+// A full Record, so adding a provider without a verifier fails to compile.
+const verifiers: Record<LLMProvider, (input: LLMKeyToVerify) => Promise<LLMKeyVerificationResult>> =
+  {
+    Anthropic: verifyAnthropic,
+    OpenAI: verifyOpenAI,
+    OpenRouter: verifyOpenRouter,
+    Custom: verifyCustom,
+    Gemini: listed("Gemini"),
+    Mistral: listed("Mistral"),
+    xAI: listed("xAI"),
+    Cohere: listed("Cohere"),
+    Groq: listed("Groq"),
+    DeepSeek: listed("DeepSeek"),
+    Together: listed("Together"),
+    Fireworks: listed("Fireworks"),
+  };
+
 export const verifyLLMKey = async (input: LLMKeyToVerify): Promise<LLMKeyVerificationResult> => {
-  const verify = verifiers[input.name];
+  // A name outside the union (unvalidated input) cannot be checked.
+  const verify = verifiers[input.name] as (typeof verifiers)[LLMProvider] | undefined;
   if (!verify) return unreachable;
   let result: LLMKeyVerificationResult;
   if (HAS_NON_KEY_CHARACTERS.test(input.key)) {

@@ -59,13 +59,61 @@ export interface LLMProviderSpec {
   /** Whether structured-output calls wrap the model in the JSON-object fallback. */
   jsonFallback: (hasUrl: boolean) => boolean;
   build: (args: LLMProviderBuildArgs) => LanguageModel;
-  /** Live key check (list models). Filled in per provider by the key-check task. */
-  check?: {
-    listUrl: (url: string) => string;
-    auth: (key: string) => Record<string, string>;
-    idsFrom: (body: string) => string[] | null;
-  };
+  /**
+   * Key check by listing models (`services/llmKeyVerification.ts`). Unset for
+   * Anthropic, OpenAI, OpenRouter and Custom, which have their own checks.
+   */
+  check?: LLMProviderCheck;
 }
+
+export interface LLMProviderCheck {
+  /**
+   * The models list URL, given the key's stored URL (else `defaultUrl`)
+   * without its trailing slashes.
+   */
+  listUrl: (url: string) => string;
+  /** The auth headers; the key's custom headers are applied over them. */
+  auth: (key: string) => Record<string, string>;
+  /** Model ids in the list body, or null when the body is not a list. */
+  idsFrom: (body: string) => string[] | null;
+}
+
+const modelsUnder = (url: string) => `${url}/models`;
+const fixedUrl = (listUrl: string) => () => listUrl;
+const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
+
+/**
+ * The string `field` of each entry in a list. `listKey` names the array in
+ * the body (`{ data: [...] }`); null means the body is the array itself.
+ */
+const idsFromList =
+  (listKey: string | null, field: string) =>
+  (body: string): string[] | null => {
+    try {
+      const parsed = JSON.parse(body) as unknown;
+      const list =
+        listKey === null
+          ? parsed
+          : parsed && typeof parsed === "object"
+            ? (parsed as Record<string, unknown>)[listKey]
+            : undefined;
+      if (!Array.isArray(list)) return null;
+      const ids = list
+        .map((m) =>
+          m && typeof m === "object" ? (m as Record<string, unknown>)[field] : undefined,
+        )
+        .filter((id): id is string => typeof id === "string");
+      return ids.length > 0 ? ids : null;
+    } catch {
+      return null;
+    }
+  };
+
+const OPENAI_STYLE_CHECK: LLMProviderCheck = {
+  listUrl: modelsUnder,
+  auth: bearer,
+  idsFrom: idsFromList("data", "id"),
+};
 
 /**
  * The OpenAI SDK path shared by OpenAI, OpenRouter and Custom. Only native
@@ -123,6 +171,12 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: never,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createGoogle({ apiKey, baseURL, headers })(modelId),
+    check: {
+      listUrl: modelsUnder,
+      auth: (key) => ({ "x-goog-api-key": key }),
+      // Names come as "models/gemini-2.5-flash"; the check strips the prefix.
+      idsFrom: idsFromList("models", "name"),
+    },
   },
   {
     name: "Mistral",
@@ -132,6 +186,7 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: never,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createMistral({ apiKey, baseURL, headers })(modelId),
+    check: OPENAI_STYLE_CHECK,
   },
   {
     name: "xAI",
@@ -143,6 +198,7 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: never,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createXai({ apiKey, baseURL, headers })(modelId),
+    check: OPENAI_STYLE_CHECK,
   },
   {
     name: "Cohere",
@@ -152,6 +208,12 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: never,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createCohere({ apiKey, baseURL, headers })(modelId),
+    check: {
+      // The models list is a v1 endpoint, whatever version the key's URL names.
+      listUrl: fixedUrl("https://api.cohere.com/v1/models"),
+      auth: bearer,
+      idsFrom: idsFromList("models", "name"),
+    },
   },
   {
     name: "Groq",
@@ -161,6 +223,7 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createGroq({ apiKey, baseURL, headers })(modelId),
+    check: OPENAI_STYLE_CHECK,
   },
   {
     name: "DeepSeek",
@@ -170,6 +233,7 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createDeepSeek({ apiKey, baseURL, headers })(modelId),
+    check: { ...OPENAI_STYLE_CHECK, listUrl: fixedUrl("https://api.deepseek.com/models") },
   },
   {
     name: "Together",
@@ -179,6 +243,7 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createTogetherAI({ apiKey, baseURL, headers })(modelId),
+    check: { ...OPENAI_STYLE_CHECK, idsFrom: idsFromList(null, "id") },
   },
   {
     name: "Fireworks",
@@ -188,6 +253,7 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createFireworks({ apiKey, baseURL, headers })(modelId),
+    check: OPENAI_STYLE_CHECK,
   },
 ];
 
