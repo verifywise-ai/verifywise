@@ -19,6 +19,7 @@ import { ILLMKey, LLMProvider } from "../domain.layer/interfaces/i.llmKey";
 import { resetVulnerabilityConsentOnProviderChangeQuery } from "../utils/aiDetectionRiskScoring.utils";
 import { LLMKeyToVerify, verifyLLMKey } from "../services/llmKeyVerification";
 import { resolveModelId } from "../advisor/llmModelFactory";
+import { LLM_PROVIDER_NAMES } from "../advisor/llmProviders";
 
 import { translateError } from "../utils/i18n.utils";
 import { roleHasPermission } from "../utils/rolePermissions.utils";
@@ -233,13 +234,13 @@ const createLLMKeyWith = async (req: Request, res: Response, { verify }: WriteOp
 
   // Validate that name is a valid LLM provider
   if (!isValidLLMProvider(name)) {
-    return res
-      .status(400)
-      .json(
-        STATUS_CODE[400](
-          req.t!("Invalid provider name. Must be one of: Anthropic, OpenAI, OpenRouter, Custom"),
-        ),
-      );
+    return res.status(400).json(
+      STATUS_CODE[400](
+        req.t!("Invalid provider name. Must be one of: {providers}", {
+          providers: LLM_PROVIDER_NAMES.join(", "),
+        }),
+      ),
+    );
   }
 
   // For Custom provider, URL is required
@@ -364,13 +365,13 @@ const updateLLMKeyWith = async (req: Request, res: Response, { verify }: WriteOp
 
   // Validate that name is a valid LLM provider if provided
   if (name && !isValidLLMProvider(name)) {
-    return res
-      .status(400)
-      .json(
-        STATUS_CODE[400](
-          req.t!("Invalid provider name. Must be one of: Anthropic, OpenAI, OpenRouter, Custom"),
-        ),
-      );
+    return res.status(400).json(
+      STATUS_CODE[400](
+        req.t!("Invalid provider name. Must be one of: {providers}", {
+          providers: LLM_PROVIDER_NAMES.join(", "),
+        }),
+      ),
+    );
   }
 
   // For Custom provider, URL is required

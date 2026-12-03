@@ -701,7 +701,7 @@
   "Invalid priority value": "Invalid priority value",
   "Invalid project ID": "Invalid project ID",
   "Invalid project risk ID": "Invalid project risk ID",
-  "Invalid provider name. Must be one of: Anthropic, OpenAI, OpenRouter, Custom": "Invalid provider name. Must be one of: Anthropic, OpenAI, OpenRouter, Custom",
+  "Invalid provider name. Must be one of: {providers}": "Invalid provider name. Must be one of: {providers}",
   "Invalid provider. Must be one of: {options}": "Invalid provider. Must be one of: {options}",
   "Invalid question ID": "Invalid question ID",
   "Invalid question type": "Invalid question type",

@@ -688,7 +688,7 @@
   "Invalid priority value": "Valeur de priorité invalide",
   "Invalid project ID": "ID de projet invalide",
   "Invalid project risk ID": "ID de risque du projet invalide",
-  "Invalid provider name. Must be one of: Anthropic, OpenAI, OpenRouter, Custom": "Nom de fournisseur invalide. Doit être l'un des suivants : Anthropic, OpenAI, OpenRouter, Custom",
+  "Invalid provider name. Must be one of: {providers}": "Nom de fournisseur invalide. Doit être l'un des suivants : {providers}",
   "Invalid provider. Must be one of: {options}": "Fournisseur invalide. Doit être l'un des suivants : {options}",
   "Invalid question ID": "ID de question invalide",
   "Invalid question type": "Type de question invalide",

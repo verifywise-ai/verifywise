@@ -19,8 +19,11 @@ jest.mock("../../utils/llmKey.utils", () => ({
   createLLMKeyQuery: jest.fn(),
   updateLLMKeyByIdQuery: jest.fn(),
   getLLMKeyWithKeyByIdQuery: jest.fn(),
+  // The real provider list, so these tests follow the registry.
   isValidLLMProvider: jest.fn((name: string) =>
-    ["Anthropic", "OpenAI", "OpenRouter", "Custom"].includes(name),
+    (
+      jest.requireActual("../../advisor/llmProviders") as { LLM_PROVIDER_NAMES: readonly string[] }
+    ).LLM_PROVIDER_NAMES.includes(name),
   ),
   getLLMProviderUrl: jest.fn((name: string) => `https://${name.toLowerCase()}.example.com`),
 }));
@@ -172,6 +175,28 @@ describe("createLLMKeyV1", () => {
     await createLLMKeyV1(req(anthropicBody), r);
     expect(r.status).toHaveBeenCalledWith(500);
     expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it("takes a key for a provider added to the registry", async () => {
+    mockVerify.mockResolvedValue({ ok: true });
+    mockCreate.mockResolvedValue({ id: 1, name: "Gemini" });
+    const r = res();
+    await createLLMKeyV1(req({ name: "Gemini", key: "AIza-1", model: "gemini-2.5-flash" }), r);
+
+    expect(mockVerify).toHaveBeenCalledWith(expect.objectContaining({ name: "Gemini" }));
+    expect(r.status).toHaveBeenCalledWith(201);
+  });
+
+  it("refuses an unknown provider and names every supported one", async () => {
+    const r = res();
+    await createLLMKeyV1(req({ name: "Perplexity", key: "k", model: "m" }), r);
+
+    expect(r.status).toHaveBeenCalledWith(400);
+    expect(sent(r).data).toBe(
+      "Invalid provider name. Must be one of: Anthropic, OpenAI, OpenRouter, Custom, " +
+        "Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks",
+    );
+    expect(mockVerify).not.toHaveBeenCalled();
   });
 });
 
