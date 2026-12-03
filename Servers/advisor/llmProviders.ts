@@ -60,78 +60,131 @@ export interface LLMProviderSpec {
   jsonFallback: (hasUrl: boolean) => boolean;
   build: (args: LLMProviderBuildArgs) => LanguageModel;
   /**
-   * Key check by listing models (`services/llmKeyVerification.ts`). Unset for
-   * Anthropic, OpenAI, OpenRouter and Custom, which have their own checks.
+   * The provider's models list: read by the key check
+   * (`services/llmKeyVerification.ts`) and by the form's model list
+   * (`services/llmModelListing.ts`), so the list URL and auth live here once.
    */
-  check?: LLMProviderCheck;
+  models: LLMProviderModels;
 }
 
-export interface LLMProviderCheck {
+/** One entry of a provider's models list. */
+export interface ListedModelEntry {
+  /** The id the key stores (Gemini's "models/" prefix removed). */
+  id: string;
+  /** The provider's display name, else the id. */
+  name: string;
+  /** Whether the model can serve chat (capability fields and name rules). */
+  chat: boolean;
+}
+
+/** One page of a models list. */
+export interface ModelListPage {
+  entries: ListedModelEntry[];
+  /** The next page's token; absent on the last page. */
+  next?: string;
+}
+
+export interface LLMProviderModels {
   /**
    * The models list URL, given the key's stored URL (else `defaultUrl`)
    * without its trailing slashes.
    */
-  listUrl: (url: string) => string;
+  url: (base: string) => string;
   /** The auth headers; the key's custom headers are applied over them. */
   auth: (key: string) => Record<string, string>;
-  /** Model ids in the list body, or null when the body is not a list. */
-  idsFrom: (body: string) => string[] | null;
+  /** The page in the body, or null when the body is not a models list. */
+  parse: (body: string) => ModelListPage | null;
+  /** The URL of the page after `firstUrl` for a `next` token. */
+  nextUrl?: (firstUrl: string, token: string) => string;
   /**
-   * Whether the body says more pages follow. A model missing from a page
-   * that is not the last one is left unchecked rather than reported.
+   * A query the model listing adds to ask for chat models only. The key
+   * check leaves it off, so a stored non-chat model is still found.
    */
-  hasMorePages?: (body: string) => boolean;
+  chatOnlyQuery?: string;
 }
+
+/**
+ * Model ids that are not chat models whatever the provider says: embeddings,
+ * speech, images, video, music, moderation, rerankers, guard models, OCR.
+ */
+const NOT_CHAT_ID =
+  /embed|whisper|tts|speech|audio|transcri|dall-e|image|imagen|moderation|rerank|guard|realtime|veo|lyria|ocr/i;
+
+/** True unless the id names a non-chat model (case-insensitive name rules). */
+export function isChatModelId(id: string): boolean {
+  return !NOT_CHAT_ID.test(id);
+}
+
+/** The Anthropic API version every request to Anthropic sends. */
+export const ANTHROPIC_VERSION = "2023-06-01";
+
+/** Gemini names its models "models/gemini-3.8-flash"; the key stores "gemini-3.8-flash". */
+export const withoutModelsPrefix = (id: string): string =>
+  id.startsWith("models/") ? id.slice("models/".length) : id;
 
 const modelsUnder = (url: string) => `${url}/models`;
 const fixedUrl = (listUrl: string) => () => listUrl;
 const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
 
-/** True when the body's `field` holds a non-empty next-page token. */
-const nextPageToken =
-  (field: string) =>
-  (body: string): boolean => {
-    try {
-      const parsed = JSON.parse(body) as unknown;
-      if (!parsed || typeof parsed !== "object") return false;
-      const token = (parsed as Record<string, unknown>)[field];
-      return typeof token === "string" && token.length > 0;
-    } catch {
-      return false;
-    }
-  };
+type Json = Record<string, unknown>;
 
-/**
- * The string `field` of each entry in a list. `listKey` names the array in
- * the body (`{ data: [...] }`); null means the body is the array itself.
- */
-const idsFromList =
-  (listKey: string | null, field: string) =>
-  (body: string): string[] | null => {
+const asObject = (value: unknown): Json | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : null;
+const nonEmptyString = (value: unknown): string | undefined =>
+  typeof value === "string" && value.length > 0 ? value : undefined;
+const includesString = (value: unknown, wanted: string): boolean =>
+  Array.isArray(value) && value.includes(wanted);
+
+interface ListShape {
+  /** The array in the body (`{ data: [...] }`); null means the body is the array. */
+  listKey: string | null;
+  idField: string;
+  /** The display-name field; the id when unset or not a string. */
+  nameField?: string;
+  /** Whether an entry is a chat model, given its parsed id. */
+  chat: (entry: Json, id: string) => boolean;
+  /** The next page's token in the body, if any. */
+  next?: (body: Json) => string | undefined;
+}
+
+const listParser =
+  ({ listKey, idField, nameField, chat, next }: ListShape) =>
+  (body: string): ModelListPage | null => {
+    let parsed: unknown;
     try {
-      const parsed = JSON.parse(body) as unknown;
-      const list =
-        listKey === null
-          ? parsed
-          : parsed && typeof parsed === "object"
-            ? (parsed as Record<string, unknown>)[listKey]
-            : undefined;
-      if (!Array.isArray(list)) return null;
-      const ids = list
-        .map((m) =>
-          m && typeof m === "object" ? (m as Record<string, unknown>)[field] : undefined,
-        )
-        .filter((id): id is string => typeof id === "string");
-      return ids.length > 0 ? ids : null;
+      parsed = JSON.parse(body);
     } catch {
       return null;
     }
+    const root = asObject(parsed);
+    const list = listKey === null ? parsed : root?.[listKey];
+    if (!Array.isArray(list)) return null;
+    const entries: ListedModelEntry[] = [];
+    for (const item of list) {
+      const entry = asObject(item);
+      const rawId = entry?.[idField];
+      if (!entry || typeof rawId !== "string" || rawId.length === 0) continue;
+      const id = withoutModelsPrefix(rawId);
+      const name = nameField ? nonEmptyString(entry[nameField]) : undefined;
+      entries.push({ id, name: name ?? id, chat: chat(entry, id) });
+    }
+    const token = root && next ? next(root) : undefined;
+    return token ? { entries, next: token } : { entries };
   };
 
-const OPENAI_STYLE_CHECK: LLMProviderCheck = {
-  listUrl: modelsUnder,
+const byNameRules = (_entry: Json, id: string) => isChatModelId(id);
+
+/** The URL with one more query parameter, the value encoded. */
+const withParam = (url: string, name: string, value: string) =>
+  `${url}${url.includes("?") ? "&" : "?"}${name}=${encodeURIComponent(value)}`;
+const pageParam = (name: string) => (firstUrl: string, token: string) =>
+  withParam(firstUrl, name, token);
+
+/** OpenAI-style `{ data: [{ id }] }`, chat by name rules. */
+const OPENAI_STYLE_MODELS: LLMProviderModels = {
+  url: modelsUnder,
   auth: bearer,
-  idsFrom: idsFromList("data", "id"),
+  parse: listParser({ listKey: "data", idField: "id", chat: byNameRules }),
 };
 
 /**
@@ -157,6 +210,19 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: never,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createAnthropic({ apiKey, baseURL, headers })(modelId),
+    models: {
+      url: fixedUrl("https://api.anthropic.com/v1/models?limit=1000"),
+      auth: (key) => ({ "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION }),
+      // Every model Anthropic lists is a chat model.
+      parse: listParser({
+        listKey: "data",
+        idField: "id",
+        nameField: "display_name",
+        chat: () => true,
+        next: (body) => (body.has_more === true ? nonEmptyString(body.last_id) : undefined),
+      }),
+      nextUrl: pageParam("after_id"),
+    },
   },
   {
     name: "OpenAI",
@@ -165,6 +231,7 @@ const SPECS: LLMProviderSpec[] = [
     openAiEmbeddings: true,
     jsonFallback: whenUrlSet,
     build: buildOpenAI,
+    models: { ...OPENAI_STYLE_MODELS, url: fixedUrl("https://api.openai.com/v1/models") },
   },
   {
     name: "OpenRouter",
@@ -173,6 +240,20 @@ const SPECS: LLMProviderSpec[] = [
     openAiEmbeddings: true,
     jsonFallback: whenUrlSet,
     build: buildOpenAI,
+    models: {
+      // The list is public; the key is sent anyway, as on every other request.
+      url: fixedUrl("https://openrouter.ai/api/v1/models"),
+      auth: bearer,
+      parse: listParser({
+        listKey: "data",
+        idField: "id",
+        nameField: "name",
+        chat: (entry, id) => {
+          const outputs = asObject(entry.architecture)?.output_modalities;
+          return (outputs === undefined || includesString(outputs, "text")) && isChatModelId(id);
+        },
+      }),
+    },
   },
   {
     name: "Custom",
@@ -181,6 +262,7 @@ const SPECS: LLMProviderSpec[] = [
     openAiEmbeddings: true,
     jsonFallback: whenUrlSet,
     build: buildOpenAI,
+    models: OPENAI_STYLE_MODELS,
   },
   {
     name: "Gemini",
@@ -190,13 +272,19 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: never,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createGoogle({ apiKey, baseURL, headers })(modelId),
-    check: {
+    models: {
       // The list is paged (50 by default); ask for the largest page.
-      listUrl: (url) => `${url}/models?pageSize=1000`,
+      url: (url) => `${url}/models?pageSize=1000`,
       auth: (key) => ({ "x-goog-api-key": key }),
-      // Names come as "models/gemini-3.8-flash"; the check strips the prefix.
-      idsFrom: idsFromList("models", "name"),
-      hasMorePages: nextPageToken("nextPageToken"),
+      // Names come as "models/gemini-3.8-flash"; the parser strips the prefix.
+      parse: listParser({
+        listKey: "models",
+        idField: "name",
+        nameField: "displayName",
+        chat: (entry) => includesString(entry.supportedGenerationMethods, "generateContent"),
+        next: (body) => nonEmptyString(body.nextPageToken),
+      }),
+      nextUrl: pageParam("pageToken"),
     },
   },
   {
@@ -207,7 +295,7 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: never,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createMistral({ apiKey, baseURL, headers })(modelId),
-    check: OPENAI_STYLE_CHECK,
+    models: OPENAI_STYLE_MODELS,
   },
   {
     name: "xAI",
@@ -219,7 +307,7 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: never,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createXai({ apiKey, baseURL, headers })(modelId),
-    check: OPENAI_STYLE_CHECK,
+    models: OPENAI_STYLE_MODELS,
   },
   {
     name: "Cohere",
@@ -229,13 +317,20 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: never,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createCohere({ apiKey, baseURL, headers })(modelId),
-    check: {
+    models: {
       // The models list is a v1 endpoint, whatever version the key's URL names.
       // It is paged (20 by default); ask for the largest page.
-      listUrl: fixedUrl("https://api.cohere.com/v1/models?page_size=1000"),
+      url: fixedUrl("https://api.cohere.com/v1/models?page_size=1000"),
       auth: bearer,
-      idsFrom: idsFromList("models", "name"),
-      hasMorePages: nextPageToken("next_page_token"),
+      parse: listParser({
+        listKey: "models",
+        idField: "name",
+        nameField: "name",
+        chat: (entry) => includesString(entry.endpoints, "chat"),
+        next: (body) => nonEmptyString(body.next_page_token),
+      }),
+      nextUrl: pageParam("page_token"),
+      chatOnlyQuery: "endpoint=chat",
     },
   },
   {
@@ -246,7 +341,7 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createGroq({ apiKey, baseURL, headers })(modelId),
-    check: OPENAI_STYLE_CHECK,
+    models: OPENAI_STYLE_MODELS,
   },
   {
     name: "DeepSeek",
@@ -256,7 +351,7 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createDeepSeek({ apiKey, baseURL, headers })(modelId),
-    check: { ...OPENAI_STYLE_CHECK, listUrl: fixedUrl("https://api.deepseek.com/models") },
+    models: { ...OPENAI_STYLE_MODELS, url: fixedUrl("https://api.deepseek.com/models") },
   },
   {
     name: "Together",
@@ -266,7 +361,16 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createTogetherAI({ apiKey, baseURL, headers })(modelId),
-    check: { ...OPENAI_STYLE_CHECK, idsFrom: idsFromList(null, "id") },
+    models: {
+      ...OPENAI_STYLE_MODELS,
+      // A bare array, each entry typed ("chat", "embedding", "image", ...).
+      parse: listParser({
+        listKey: null,
+        idField: "id",
+        nameField: "display_name",
+        chat: (entry) => entry.type === "chat",
+      }),
+    },
   },
   {
     name: "Fireworks",
@@ -276,7 +380,7 @@ const SPECS: LLMProviderSpec[] = [
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createFireworks({ apiKey, baseURL, headers })(modelId),
-    check: OPENAI_STYLE_CHECK,
+    models: OPENAI_STYLE_MODELS,
   },
 ];
 
