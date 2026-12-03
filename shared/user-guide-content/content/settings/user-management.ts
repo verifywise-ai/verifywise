@@ -315,7 +315,7 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To add a key, select the provider tile, paste the API key and pick a model. VerifyWise has tiles for Anthropic, OpenAI, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks and OpenRouter. None of them asks for a URL. Create the key on the provider\'s site:',
+      text: 'To add a key, select the provider tile and paste the API key. VerifyWise asks the provider which chat models the key can use and lists them, with a recommended model already picked. Pick another, or choose **Other** to type a model name. If the list cannot be loaded, type the model name instead. VerifyWise has tiles for Anthropic, OpenAI, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks and OpenRouter. None of them asks for a URL. Create the key on the provider\'s site:',
     },
     {
       type: 'bullet-list',
