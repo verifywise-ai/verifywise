@@ -19,6 +19,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./application/config/queryClient";
 import { initDomTranslator } from "./i18n/domTranslator";
 import { initBrowserTelemetry } from "./infrastructure/observability/browserTelemetry";
+import { initErrorTracking } from "./infrastructure/observability/errorTracking";
 import { applyTokenCssVars } from "./presentation/themes/cssVars";
 
 // Expose React and related libraries as globals for plugin UI bundles
@@ -33,6 +34,7 @@ import { applyTokenCssVars } from "./presentation/themes/cssVars";
 applyTokenCssVars();
 initDomTranslator();
 initBrowserTelemetry();
+initErrorTracking(); // error tracking (GlitchTip/Sentry), no-op unless VITE_SENTRY_DSN is set
 
 createRoot(document.getElementById("root")!).render(
   <Provider store={store}>
