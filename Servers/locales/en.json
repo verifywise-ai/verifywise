@@ -1704,6 +1704,8 @@
   "The key contains characters a key cannot have. Paste it again.": "The key contains characters a key cannot have. Paste it again.",
   "Enter the API key again when you change the provider or the endpoint.": "Enter the API key again when you change the provider or the endpoint.",
   "The key could not be checked. Try again.": "The key could not be checked. Try again.",
+  "Could not get the model list from {provider}.": "Could not get the model list from {provider}.",
+  "The model list could not be loaded. Try again.": "The model list could not be loaded. Try again.",
   "Critical incident needs a response": "Critical incident needs a response",
   "Incident {reference} in \"{useCase}\" was rated {severity}.": "Incident {reference} in \"{useCase}\" was rated {severity}.",
   "Critical incident: {reference}": "Critical incident: {reference}",

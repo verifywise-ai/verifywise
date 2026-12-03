@@ -13535,6 +13535,48 @@ export const v1V1llmKeysEndpoints: Endpoint[] = [
     ],
     tag: "v1: V1/Llm Keys",
   },
+  {
+    method: 'POST',
+    path: '/v1/llm-keys/models',
+    summary: "List the chat models a key can use, before it is saved",
+    description: "One request to the provider's own models list (Anthropic GET /v1/models, Gemini GET {url}/models, Cohere GET /v1/models?endpoint=chat, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout, paged lists followed for at most 5 pages. Only chat models are returned: the provider's own capability fields where it has them, and ids naming embeddings, speech, audio, images, moderation, reranking, guard, realtime, video or OCR models are left out. Models are sorted with defaultModel first when listed, then by name. defaultModel is the provider default the server uses (null for Custom). complete is false when pages were left unread. A refused key is a 400 with data.code invalid_key (data.reason bad_characters when the key has characters no key can have); a list that could not be read (network error, timeout, 5xx, 429, a 401/403 for a key that may not list models, a Custom URL the outbound policy refuses, or a body that is not a models list) is a 409 with data.code unreachable. The key is never returned. The body is checked as for POST /v1/llm-keys: a known provider, a url for Custom (ignored for the other providers, which use their fixed URL), custom_headers as string pairs.",
+    requiresAuth: true,
+    requestBody: {
+      "name": "Anthropic | OpenAI | OpenRouter | Custom | Gemini | Mistral | xAI | Cohere | Groq | DeepSeek | Together | Fireworks (required)",
+      "key": "string (required)",
+      "url": "string (optional)",
+      "custom_headers": "object (optional, nullable)",
+    },
+    responses: [
+      { status: 200, description: "The chat models the key can use" },
+      { status: 400, description: "Invalid body, or the provider rejected the key: data is { message, code: invalid_key, reason? }" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - requires the llmKeys.admin permission (Admin by default)" },
+      { status: 409, description: "The models list could not be read: data is { message, code: unreachable }. The form falls back to typing the model." },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Llm Keys",
+  },
+  {
+    method: 'GET',
+    path: '/v1/llm-keys/{id}/models',
+    summary: "List the chat models a saved key can use",
+    description: "One request to the provider's own models list (Anthropic GET /v1/models, Gemini GET {url}/models, Cohere GET /v1/models?endpoint=chat, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout, paged lists followed for at most 5 pages. Only chat models are returned: the provider's own capability fields where it has them, and ids naming embeddings, speech, audio, images, moderation, reranking, guard, realtime, video or OCR models are left out. Models are sorted with defaultModel first when listed, then by name. defaultModel is the provider default the server uses (null for Custom). complete is false when pages were left unread. A refused key is a 400 with data.code invalid_key (data.reason bad_characters when the key has characters no key can have); a list that could not be read (network error, timeout, 5xx, 429, a 401/403 for a key that may not list models, a Custom URL the outbound policy refuses, or a body that is not a models list) is a 409 with data.code unreachable. The key is never returned. Uses the stored key, URL and custom headers of the LLM key with this id in the caller's organization.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
+    ],
+    responses: [
+      { status: 200, description: "The chat models the key can use" },
+      { status: 400, description: "The provider rejected the stored key: data is { message, code: invalid_key, reason? }" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - requires the llmKeys.admin permission (Admin by default)" },
+      { status: 404, description: "No LLM key with this id in the organization" },
+      { status: 409, description: "The models list could not be read: data is { message, code: unreachable }. The form falls back to typing the model." },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Llm Keys",
+  },
 ];
 
 // v1: V1/Model Inventories endpoints

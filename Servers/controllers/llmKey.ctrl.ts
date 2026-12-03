@@ -17,7 +17,12 @@ import {
 } from "../utils/llmKey.utils";
 import { ILLMKey, LLMProvider } from "../domain.layer/interfaces/i.llmKey";
 import { resetVulnerabilityConsentOnProviderChangeQuery } from "../utils/aiDetectionRiskScoring.utils";
-import { LLMKeyToVerify, verifyLLMKey } from "../services/llmKeyVerification";
+import {
+  HAS_NON_KEY_CHARACTERS,
+  LLMKeyToVerify,
+  verifyLLMKey,
+} from "../services/llmKeyVerification";
+import { LLMKeyToList, listModelsForKey } from "../services/llmModelListing";
 import { resolveModelId } from "../advisor/llmModelFactory";
 import { LLM_PROVIDER_NAMES } from "../advisor/llmProviders";
 
@@ -80,6 +85,45 @@ function isValidCustomHeaders(headers: unknown): headers is Record<string, strin
   if (typeof headers !== "object" || headers === null || Array.isArray(headers)) return false;
   return Object.entries(headers).every(([k, v]) => typeof k === "string" && typeof v === "string");
 }
+
+/**
+ * The provider, key, URL and headers of a key that is not saved yet, checked
+ * the way create checks them: a known provider, a URL for Custom (built-in
+ * providers always get their registry URL, whatever the body says), and
+ * headers that are string pairs. An error is the translated message for a 400.
+ */
+const readNewKeyInput = (req: Request): { input: LLMKeyToList } | { error: string } => {
+  const { name, key, url: userUrl, custom_headers } = req.body ?? {};
+
+  if (!name || typeof name !== "string" || !key || typeof key !== "string") {
+    return { error: req.t!("Name and key are required") };
+  }
+  if (!isValidLLMProvider(name)) {
+    return {
+      error: req.t!("Invalid provider name. Must be one of: {providers}", {
+        providers: LLM_PROVIDER_NAMES.join(", "),
+      }),
+    };
+  }
+  if (name === "Custom" && (!userUrl || typeof userUrl !== "string")) {
+    return { error: req.t!("Endpoint URL is required for Custom provider") };
+  }
+  if (custom_headers !== undefined && custom_headers !== null) {
+    if (!isValidCustomHeaders(custom_headers)) {
+      return {
+        error: req.t!("custom_headers must be an object with string keys and string values"),
+      };
+    }
+  }
+  return {
+    input: {
+      name: name as LLMProvider,
+      key,
+      url: name === "Custom" ? userUrl : getLLMProviderUrl(name as LLMProvider),
+      custom_headers: custom_headers || null,
+    },
+  };
+};
 
 export const getLLMKeyStatus = async (req: Request, res: Response) => {
   const functionName = "getLLMKeyStatus";
@@ -231,58 +275,23 @@ export const createLLMKeyV1 = (req: Request, res: Response) =>
 const createLLMKeyWith = async (req: Request, res: Response, { verify }: WriteOptions) => {
   const functionName = "createLLMKey";
 
-  const { name, key, model, url: userUrl, custom_headers } = req.body;
-
-  if (!name || typeof name !== "string" || !key || typeof key !== "string") {
-    return res.status(400).json(STATUS_CODE[400](req.t!("Name and key are required")));
+  const { model } = req.body;
+  const checked = readNewKeyInput(req);
+  if ("error" in checked) {
+    return res.status(400).json(STATUS_CODE[400](checked.error));
   }
-
-  // Validate that name is a valid LLM provider
-  if (!isValidLLMProvider(name)) {
-    return res.status(400).json(
-      STATUS_CODE[400](
-        req.t!("Invalid provider name. Must be one of: {providers}", {
-          providers: LLM_PROVIDER_NAMES.join(", "),
-        }),
-      ),
-    );
-  }
-
-  // For Custom provider, URL is required
-  if (name === "Custom") {
-    if (!userUrl || typeof userUrl !== "string") {
-      return res
-        .status(400)
-        .json(STATUS_CODE[400](req.t!("Endpoint URL is required for Custom provider")));
-    }
-  }
-
-  // Validate custom_headers if provided
-  if (custom_headers !== undefined && custom_headers !== null) {
-    if (!isValidCustomHeaders(custom_headers)) {
-      return res
-        .status(400)
-        .json(
-          STATUS_CODE[400](
-            req.t!("custom_headers must be an object with string keys and string values"),
-          ),
-        );
-    }
-  }
-
-  // For Custom provider, use user-provided URL; otherwise auto-populate
-  const url = name === "Custom" ? userUrl : getLLMProviderUrl(name as LLMProvider);
+  const { name, key, url, custom_headers } = checked.input;
 
   // Checked before the transaction opens: the provider can take seconds.
   if (verify) {
     try {
       const refused = await refuseUnverifiedKey(req, res, {
-        name: name as LLMProvider,
+        name,
         key,
         // The model the Advisor will use, the provider default when none is set.
         model: resolveModelId({ name, model: typeof model === "string" ? model : null }),
         url,
-        custom_headers: custom_headers || null,
+        custom_headers,
       });
       if (refused) {
         logStructured("error", `LLM Key for ${name} failed verification`, functionName, fileName);
@@ -301,11 +310,11 @@ const createLLMKeyWith = async (req: Request, res: Response, { verify }: WriteOp
   logger.debug(`Creating LLM Key: ${name}`);
   try {
     const data: ILLMKey = {
-      name: name as LLMProvider,
+      name,
       key,
       url,
       model,
-      custom_headers: custom_headers || null,
+      custom_headers,
     };
     const llmKey = await createLLMKeyQuery(data, req.organizationId!, transaction);
     logStructured("successful", `created LLM Key ${llmKey.id}`, functionName, fileName);
@@ -552,6 +561,87 @@ const updateLLMKeyWith = async (req: Request, res: Response, { verify }: WriteOp
     logger.error("Error in updateLLMKey:", error);
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
+};
+
+/**
+ * Send the chat models a key can use: 200 with { models, defaultModel,
+ * complete }, or the key check's refusals, 400 { message, code:
+ * "invalid_key" } and 409 { message, code: "unreachable" }, so the form
+ * handles both the same way. The key is never sent back or logged.
+ */
+const sendModelList = async (req: Request, res: Response, input: LLMKeyToList) => {
+  let result;
+  try {
+    result = await listModelsForKey(input);
+  } catch (error) {
+    // Only the error's name: a fetch or header error can quote the key.
+    logger.error(`Error listing LLM models: ${(error as Error)?.name ?? "unknown error"}`);
+    return res
+      .status(500)
+      .json(STATUS_CODE[500](req.t!("The model list could not be loaded. Try again.")));
+  }
+  if (result.ok) {
+    const { models, defaultModel, complete } = result;
+    return res.status(200).json(STATUS_CODE[200]({ models, defaultModel, complete }));
+  }
+  if (result.code === "unreachable") {
+    const message = req.t!("Could not get the model list from {provider}.", {
+      provider: input.name === "Custom" ? req.t!("the endpoint") : input.name,
+    });
+    return res.status(409).json(STATUS_CODE[409]({ message, code: result.code }));
+  }
+  const badCharacters = HAS_NON_KEY_CHARACTERS.test(input.key);
+  const message = badCharacters
+    ? req.t!("The key contains characters a key cannot have. Paste it again.")
+    : req.t!("The provider rejected this key. Check that you copied all of it.");
+  return res.status(400).json(
+    STATUS_CODE[400]({
+      message,
+      code: result.code,
+      ...(badCharacters ? { reason: "bad_characters" } : {}),
+    }),
+  );
+};
+
+/**
+ * POST /api/v1/llm-keys/models: the models a key that is not saved yet can
+ * use. The body is checked the way create checks it.
+ */
+export const listLLMKeyModels = async (req: Request, res: Response) => {
+  const checked = readNewKeyInput(req);
+  if ("error" in checked) {
+    return res.status(400).json(STATUS_CODE[400](checked.error));
+  }
+  return sendModelList(req, res, checked.input);
+};
+
+/**
+ * GET /api/v1/llm-keys/:id/models: the models a saved key of the caller's
+ * organization can use, with its stored key, URL and headers. Another
+ * organization's id, or one that is not a positive integer, is a 404.
+ */
+export const listStoredLLMKeyModels = async (req: Request, res: Response) => {
+  const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const id = /^\d+$/.test(raw ?? "") ? Number(raw) : NaN;
+  const notFound = () =>
+    res.status(404).json(STATUS_CODE[404]({ message: req.t!("LLM key not found") }));
+  if (!Number.isSafeInteger(id) || id < 1) return notFound();
+
+  let stored: Awaited<ReturnType<typeof getLLMKeyWithKeyByIdQuery>>;
+  try {
+    stored = await getLLMKeyWithKeyByIdQuery(id, req.organizationId!);
+  } catch (error) {
+    logger.error(`Error loading LLM key ${id}: ${(error as Error)?.name ?? "unknown error"}`);
+    return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
+  }
+  if (!stored) return notFound();
+
+  return sendModelList(req, res, {
+    name: stored.name as LLMProvider,
+    key: stored.key,
+    url: stored.url,
+    custom_headers: stored.custom_headers,
+  });
 };
 
 export const deleteLLMKey = async (req: Request, res: Response) => {

@@ -1711,6 +1711,8 @@
   "The key contains characters a key cannot have. Paste it again.": "Der Schlüssel enthält Zeichen, die ein Schlüssel nicht enthalten kann. Fügen Sie ihn erneut ein.",
   "Enter the API key again when you change the provider or the endpoint.": "Geben Sie den API-Schlüssel erneut ein, wenn Sie den Anbieter oder den Endpunkt ändern.",
   "The key could not be checked. Try again.": "Der Schlüssel konnte nicht geprüft werden. Versuchen Sie es erneut.",
+  "Could not get the model list from {provider}.": "Die Modellliste von {provider} konnte nicht abgerufen werden.",
+  "The model list could not be loaded. Try again.": "Die Modellliste konnte nicht geladen werden. Versuchen Sie es erneut.",
   "Critical incident needs a response": "Kritischer Vorfall erfordert eine Reaktion",
   "Incident {reference} in \"{useCase}\" was rated {severity}.": "Vorfall {reference} in „{useCase}“ wurde als {severity} eingestuft.",
   "Critical incident: {reference}": "Kritischer Vorfall: {reference}",

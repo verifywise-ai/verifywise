@@ -30861,3 +30861,112 @@ paths:
       tags:
         - 'MCP sign-in'
       operationId: getAuthorizationServerMetadata
+  /v1/llm-keys/models:
+    post:
+      summary: 'List the chat models a key can use, before it is saved'
+      description: 'One request to the provider''s own models list (Anthropic GET /v1/models, Gemini GET {url}/models, Cohere GET /v1/models?endpoint=chat, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout, paged lists followed for at most 5 pages. Only chat models are returned: the provider''s own capability fields where it has them, and ids naming embeddings, speech, audio, images, moderation, reranking, guard, realtime, video or OCR models are left out. Models are sorted with defaultModel first when listed, then by name. defaultModel is the provider default the server uses (null for Custom). complete is false when pages were left unread. A refused key is a 400 with data.code invalid_key (data.reason bad_characters when the key has characters no key can have); a list that could not be read (network error, timeout, 5xx, 429, a 401/403 for a key that may not list models, a Custom URL the outbound policy refuses, or a body that is not a models list) is a 409 with data.code unreachable. The key is never returned. The body is checked as for POST /v1/llm-keys: a known provider, a url for Custom (ignored for the other providers, which use their fixed URL), custom_headers as string pairs.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - key
+              properties:
+                name:
+                  type: string
+                  enum: [Anthropic, OpenAI, OpenRouter, Custom, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks]
+                key:
+                  type: string
+                url:
+                  type: string
+                  description: 'Required for Custom; ignored for the other providers.'
+                custom_headers:
+                  type: object
+                  nullable: true
+                  additionalProperties: {type: string}
+                  description: 'Sent with the request, for every provider (e.g. anthropic-workspace-id).'
+      responses:
+        '200':
+          description: 'The chat models the key can use'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {models: {type: array, items: {type: object, properties: {id: {type: string, description: 'The model id to save'}, name: {type: string, description: 'The display name, the id when the provider has none'}}}}, defaultModel: {type: string, nullable: true}, complete: {type: boolean}}}
+        '400':
+          description: 'Invalid body, or the provider rejected the key: data is { message, code: invalid_key, reason? }'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the llmKeys.admin permission (Admin by default)'
+        '409':
+          description: 'The models list could not be read: data is { message, code: unreachable }. The form falls back to typing the model.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Llm Keys'
+      operationId: listLLMKeyModels
+      security:
+        -
+          bearerAuth: []
+  '/v1/llm-keys/{id}/models':
+    get:
+      summary: 'List the chat models a saved key can use'
+      description: 'One request to the provider''s own models list (Anthropic GET /v1/models, Gemini GET {url}/models, Cohere GET /v1/models?endpoint=chat, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout, paged lists followed for at most 5 pages. Only chat models are returned: the provider''s own capability fields where it has them, and ids naming embeddings, speech, audio, images, moderation, reranking, guard, realtime, video or OCR models are left out. Models are sorted with defaultModel first when listed, then by name. defaultModel is the provider default the server uses (null for Custom). complete is false when pages were left unread. A refused key is a 400 with data.code invalid_key (data.reason bad_characters when the key has characters no key can have); a list that could not be read (network error, timeout, 5xx, 429, a 401/403 for a key that may not list models, a Custom URL the outbound policy refuses, or a body that is not a models list) is a 409 with data.code unreachable. The key is never returned. Uses the stored key, URL and custom headers of the LLM key with this id in the caller''s organization.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: 'The chat models the key can use'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {models: {type: array, items: {type: object, properties: {id: {type: string, description: 'The model id to save'}, name: {type: string, description: 'The display name, the id when the provider has none'}}}}, defaultModel: {type: string, nullable: true}, complete: {type: boolean}}}
+        '400':
+          description: 'The provider rejected the stored key: data is { message, code: invalid_key, reason? }'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the llmKeys.admin permission (Admin by default)'
+        '404':
+          description: 'No LLM key with this id in the organization'
+        '409':
+          description: 'The models list could not be read: data is { message, code: unreachable }. The form falls back to typing the model.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Llm Keys'
+      operationId: listStoredLLMKeyModels
+      security:
+        -
+          bearerAuth: []
