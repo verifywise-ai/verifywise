@@ -181,7 +181,7 @@ describe("createLLMKeyV1", () => {
     mockVerify.mockResolvedValue({ ok: true });
     mockCreate.mockResolvedValue({ id: 1, name: "Gemini" });
     const r = res();
-    await createLLMKeyV1(req({ name: "Gemini", key: "AIza-1", model: "gemini-2.5-flash" }), r);
+    await createLLMKeyV1(req({ name: "Gemini", key: "AIza-1", model: "gemini-3.8-flash" }), r);
 
     expect(mockVerify).toHaveBeenCalledWith(expect.objectContaining({ name: "Gemini" }));
     expect(r.status).toHaveBeenCalledWith(201);
@@ -295,13 +295,30 @@ describe("createLLMKeyV1 details", () => {
 
   it.each([
     ["cannot_list_models", "This key cannot list models, so it could not be fully checked."],
-    ["model_not_listed", "claude-sonnet-4-5 is not in this endpoint's model list."],
+    ["model_not_listed", "claude-sonnet-4-5 is not in Anthropic's model list."],
   ])("answers a soft %s with a 409 and its own message", async (reason, message) => {
     mockVerify.mockResolvedValue({ ok: false, code: "unreachable", reason });
     const r = res();
     await createLLMKeyV1(req(anthropicBody), r);
     expect(r.status).toHaveBeenCalledWith(409);
     expect(sent(r).data).toEqual({ message, code: "unreachable", reason });
+  });
+
+  it.each([
+    [
+      { name: "Gemini", key: "AIza-1", model: "gemini-3.8-flash" },
+      "gemini-3.8-flash is not in Gemini's model list.",
+    ],
+    [
+      { name: "Custom", key: "k", model: "llama3", url: "https://llm.example.com/v1" },
+      "llama3 is not in this endpoint's model list.",
+    ],
+  ])("names the provider in a model_not_listed warning (%o)", async (body, message) => {
+    mockVerify.mockResolvedValue({ ok: false, code: "unreachable", reason: "model_not_listed" });
+    const r = res();
+    await createLLMKeyV1(req(body), r);
+    expect(r.status).toHaveBeenCalledWith(409);
+    expect(sent(r).data.message).toBe(message);
   });
 
   it("saves past a soft model_not_listed with skip_verification", async () => {

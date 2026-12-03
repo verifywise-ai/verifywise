@@ -191,7 +191,12 @@ const refuseUnverifiedKey = async (
       reason === "cannot_list_models"
         ? req.t!("This key cannot list models, so it could not be fully checked.")
         : reason === "model_not_listed"
-          ? req.t!("{model} is not in this endpoint's model list.", { model: input.model })
+          ? input.name === "Custom"
+            ? req.t!("{model} is not in this endpoint's model list.", { model: input.model })
+            : req.t!("{model} is not in {provider}'s model list.", {
+                model: input.model,
+                provider: input.name,
+              })
           : req.t!("Could not reach {provider} to check this key.", {
               provider: input.name === "Custom" ? req.t!("the endpoint") : input.name,
             });

@@ -1707,6 +1707,7 @@
   "This key cannot use {model}. Choose another model.": "Dieser Schlüssel kann {model} nicht verwenden. Wählen Sie ein anderes Modell.",
   "This key cannot list models, so it could not be fully checked.": "Dieser Schlüssel kann keine Modelle auflisten und konnte daher nicht vollständig geprüft werden.",
   "{model} is not in this endpoint's model list.": "{model} ist nicht in der Modellliste dieses Endpunkts.",
+  "{model} is not in {provider}'s model list.": "{model} ist nicht in der Modellliste von {provider}.",
   "The key contains characters a key cannot have. Paste it again.": "Der Schlüssel enthält Zeichen, die ein Schlüssel nicht enthalten kann. Fügen Sie ihn erneut ein.",
   "Enter the API key again when you change the provider or the endpoint.": "Geben Sie den API-Schlüssel erneut ein, wenn Sie den Anbieter oder den Endpunkt ändern.",
   "The key could not be checked. Try again.": "Der Schlüssel konnte nicht geprüft werden. Versuchen Sie es erneut.",

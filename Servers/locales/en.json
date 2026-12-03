@@ -1700,6 +1700,7 @@
   "This key cannot use {model}. Choose another model.": "This key cannot use {model}. Choose another model.",
   "This key cannot list models, so it could not be fully checked.": "This key cannot list models, so it could not be fully checked.",
   "{model} is not in this endpoint's model list.": "{model} is not in this endpoint's model list.",
+  "{model} is not in {provider}'s model list.": "{model} is not in {provider}'s model list.",
   "The key contains characters a key cannot have. Paste it again.": "The key contains characters a key cannot have. Paste it again.",
   "Enter the API key again when you change the provider or the endpoint.": "Enter the API key again when you change the provider or the endpoint.",
   "The key could not be checked. Try again.": "The key could not be checked. Try again.",
