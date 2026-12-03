@@ -11,7 +11,7 @@ import {
 import { selectActiveTools } from "./routing";
 import { startTrace, startSpan, endSpan, endTrace, logError } from "./observability/traceManager";
 import { createModelFromKey } from "./llmModelFactory";
-import { getProviderSpec, type LLMProvider } from "./llmProviders";
+import { embeddingKeyFor, type LLMProvider } from "./llmProviders";
 
 export interface StreamChunk {
   type: "text" | "status";
@@ -98,17 +98,6 @@ export function createModel(params: ModelParams) {
     },
     { openAiApi: params.provider === "OpenAI" ? "responses" : "chat" },
   );
-}
-
-/**
- * The key the router may use for embedding-based tool selection, or
- * undefined when the provider has no OpenAI-style embeddings endpoint (the
- * router then falls back to keyword scoring).
- */
-export function embeddingKeyFor(params: ModelParams) {
-  return getProviderSpec(params.provider)?.openAiEmbeddings
-    ? { apiKey: params.apiKey, baseURL: params.baseURL, headers: params.headers }
-    : undefined;
 }
 
 /**

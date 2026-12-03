@@ -3,8 +3,8 @@ import { describe, it, expect, jest } from "@jest/globals";
 // aiSdkAgent reaches the database through its memory service; these tests never query.
 jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
 
-import { createModel, embeddingKeyFor } from "../aiSdkAgent";
-import type { LLMProvider } from "../llmProviders";
+import { createModel } from "../aiSdkAgent";
+import { embeddingKeyFor, type LLMProvider } from "../llmProviders";
 
 /** The model objects carry `provider` and `modelId` at runtime. */
 const info = (model: unknown) => model as { provider: string; modelId: string };
@@ -41,7 +41,7 @@ describe("aiSdkAgent.createModel", () => {
   });
 });
 
-describe("aiSdkAgent.embeddingKeyFor", () => {
+describe("llmProviders.embeddingKeyFor", () => {
   it.each(["OpenAI", "OpenRouter", "Custom"] as const)(
     "passes the key for embeddings on %s",
     (provider) => {

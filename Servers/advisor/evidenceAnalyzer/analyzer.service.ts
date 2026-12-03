@@ -17,7 +17,7 @@ import type { QualityGrade } from "../../domain.layer/interfaces/i.evidenceAi";
 import logger from "../../utils/logger/fileLogger";
 import { generateObjectWithSelfCorrection } from "../llmSelfCorrect";
 import { createModelFromKey } from "../llmModelFactory";
-import { getProviderSpec, type LLMProvider } from "../llmProviders";
+import { embeddingKeyFor, type LLMProvider } from "../llmProviders";
 import { llmAnalysisSchema, type LLMAnalysisOutput } from "./schema";
 import { buildAnalyzerSystemPrompt, buildAnalyzerUserPrompt, ANALYZER_VERSION } from "./prompts";
 import { matchControlsSemantic, type MatchedControl } from "./controlMatcher";
@@ -246,13 +246,7 @@ export async function analyzeEvidence(input: AnalyzerInput): Promise<AnalyzerRes
   // endpoint is OpenAI's). Only enable it when the provider's registry entry
   // has OpenAI-style embeddings (OpenAI/OpenRouter/Custom). Failure to embed
   // transparently falls back to keyword.
-  const embeddingKey = getProviderSpec(input.llmKey.provider)?.openAiEmbeddings
-    ? {
-        apiKey: input.llmKey.apiKey,
-        baseURL: input.llmKey.baseURL,
-        headers: input.llmKey.headers,
-      }
-    : undefined;
+  const embeddingKey = embeddingKeyFor(input.llmKey);
 
   let controlMatches: MatchedControl[] = [];
   try {

@@ -287,3 +287,19 @@ export function getProviderSpec(name: string | null | undefined): LLMProviderSpe
   return (name && SPECS_BY_NAME.get(name)) || null;
 }
 
+/** The parts of a key the embedding call needs. */
+export interface EmbeddingKeySource {
+  provider: LLMProvider;
+  apiKey: string;
+  baseURL: string;
+  headers?: Record<string, string>;
+}
+
+/**
+ * The key to use for OpenAI-style embeddings (tool routing, control
+ * matching), or undefined when the provider has no such endpoint; callers
+ * then fall back to keyword scoring.
+ */
+export function embeddingKeyFor({ provider, apiKey, baseURL, headers }: EmbeddingKeySource) {
+  return getProviderSpec(provider)?.openAiEmbeddings ? { apiKey, baseURL, headers } : undefined;
+}

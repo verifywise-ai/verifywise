@@ -9,7 +9,10 @@ const migration = require("../../database/migrations/20261203062409-llm-keys-pro
 
 const fakeQueryInterface = (guardRows: unknown[] = []) => {
   const transaction = { id: "tx" };
-  const query = jest.fn(async (sql: string) => (/SELECT 1/.test(sql) ? guardRows : undefined));
+  // Variadic, as the migration passes (sql, options): the tests read both.
+  const query = jest.fn(async (...args: unknown[]) =>
+    /SELECT 1/.test(String(args[0])) ? guardRows : undefined,
+  );
   const sequelize = {
     QueryTypes: { SELECT: "SELECT" },
     query,
