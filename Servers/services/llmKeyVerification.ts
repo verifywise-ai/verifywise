@@ -241,7 +241,7 @@ const verifyCustom = async (input: LLMKeyToVerify): Promise<LLMKeyVerificationRe
   return { ok: true };
 };
 
-/** Gemini names its models "models/gemini-2.5-flash"; the key stores "gemini-2.5-flash". */
+/** Gemini names its models "models/gemini-3.8-flash"; the key stores "gemini-3.8-flash". */
 const withoutModelsPrefix = (id: string): string =>
   id.startsWith("models/") ? id.slice("models/".length) : id;
 
@@ -270,6 +270,8 @@ const verifyListed = async (
   // large leaves the model unchecked.
   const ids = res.tooLarge ? null : check.idsFrom(res.body);
   if (ids && !customListHas(ids.map(withoutModelsPrefix), withoutModelsPrefix(input.model))) {
+    // Only part of the list came back, so a missing model proves nothing.
+    if (check.hasMorePages?.(res.body)) return { ok: true };
     return fail("unreachable", "model_not_listed");
   }
   return { ok: true };

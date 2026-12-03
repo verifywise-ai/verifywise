@@ -15,43 +15,31 @@ import type { LLMProviderId } from "../../../../domain/models/Common/llmKeys/llm
 
 const COHERE_MODELS: ModelInfo[] = [
   { id: "command-a-03-2025", name: "Command A", recommended: true },
+  { id: "command-a-reasoning-08-2025", name: "Command A Reasoning" },
   { id: "command-r-plus-08-2024", name: "Command R+" },
   { id: "command-r-08-2024", name: "Command R" },
   { id: "command-r7b-12-2024", name: "Command R7B" },
 ];
 
 const GROQ_MODELS: ModelInfo[] = [
-  { id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B Versatile", recommended: true },
-  { id: "llama-3.1-8b-instant", name: "Llama 3.1 8B Instant" },
-  { id: "openai/gpt-oss-120b", name: "GPT-OSS 120B" },
-  { id: "qwen/qwen3-32b", name: "Qwen3 32B" },
+  { id: "openai/gpt-oss-120b", name: "GPT-OSS 120B", recommended: true },
+  { id: "openai/gpt-oss-20b", name: "GPT-OSS 20B" },
 ];
 
 const DEEPSEEK_MODELS: ModelInfo[] = [
-  { id: "deepseek-chat", name: "DeepSeek Chat", recommended: true },
-  { id: "deepseek-reasoner", name: "DeepSeek Reasoner" },
+  { id: "deepseek-flash", name: "DeepSeek Flash", recommended: true },
+  { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
 ];
 
 const TOGETHER_MODELS: ModelInfo[] = [
-  {
-    id: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
-    name: "Llama 3.3 70B Instruct Turbo",
-    recommended: true,
-  },
-  { id: "meta-llama/Meta-Llama-3.1-8B-Instruct-Turbo", name: "Llama 3.1 8B Instruct Turbo" },
-  { id: "Qwen/Qwen2.5-72B-Instruct-Turbo", name: "Qwen 2.5 72B Instruct Turbo" },
-  { id: "deepseek-ai/DeepSeek-V3", name: "DeepSeek V3" },
+  { id: "Qwen/Qwen3.6-Plus", name: "Qwen3.6 Plus", recommended: true },
+  { id: "deepseek-ai/DeepSeek-V4.1-Flash", name: "DeepSeek V4.1 Flash" },
+  { id: "moonshotai/Kimi-K3.1-Pro", name: "Kimi K3.1 Pro" },
 ];
 
 const FIREWORKS_MODELS: ModelInfo[] = [
-  {
-    id: "accounts/fireworks/models/llama-v3p3-70b-instruct",
-    name: "Llama 3.3 70B Instruct",
-    recommended: true,
-  },
-  { id: "accounts/fireworks/models/deepseek-v3", name: "DeepSeek V3" },
-  { id: "accounts/fireworks/models/qwen3-235b-a22b", name: "Qwen3 235B A22B" },
-  { id: "accounts/fireworks/models/gpt-oss-120b", name: "GPT-OSS 120B" },
+  { id: "accounts/fireworks/models/kimi-k3", name: "Kimi K3", recommended: true },
+  { id: "accounts/fireworks/models/glm-5p3-flash", name: "GLM 5.3 Flash" },
 ];
 
 /** The Mistral default, which the shared list names only by version. */
@@ -83,7 +71,7 @@ export const getLLMKeyModels = (providerId: LLMProviderId): ModelInfo[] => {
     case "openrouter":
       return getModelsForProvider(providerId);
     case "gemini":
-      return withDefault(getModelsForProvider("google"), "gemini-2.5-flash");
+      return withDefault(getModelsForProvider("google"), "gemini-3.8-flash");
     case "mistral":
       return withDefault(
         getModelsForProvider("mistral"),

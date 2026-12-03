@@ -34,11 +34,13 @@ describe("verifyLLMKey for the list-checked providers", () => {
 
   describe("Gemini", () => {
     it("lists the models with x-goog-api-key and matches a models/ id", async () => {
-      mockFetch.mockResolvedValue(reply(200, { models: [{ name: "models/gemini-2.5-flash" }] }));
-      await expect(verifyLLMKey(keyFor("Gemini", "gemini-2.5-flash"))).resolves.toEqual({
+      mockFetch.mockResolvedValue(reply(200, { models: [{ name: "models/gemini-3.8-flash" }] }));
+      await expect(verifyLLMKey(keyFor("Gemini", "gemini-3.8-flash"))).resolves.toEqual({
         ok: true,
       });
-      expect(sentUrl()).toBe("https://generativelanguage.googleapis.com/v1beta/models");
+      expect(sentUrl()).toBe(
+        "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+      );
       expect(sentHeaders().get("x-goog-api-key")).toBe("k");
       expect(sentHeaders().get("authorization")).toBeNull();
     });
@@ -50,15 +52,35 @@ describe("verifyLLMKey for the list-checked providers", () => {
           '{"error":{"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}',
         ),
       );
-      await expect(verifyLLMKey(keyFor("Gemini", "gemini-2.5-flash"))).resolves.toEqual({
+      await expect(verifyLLMKey(keyFor("Gemini", "gemini-3.8-flash"))).resolves.toEqual({
         ok: false,
         code: "invalid_key",
       });
     });
 
+    it("leaves a model missing from a page that is not the last unchecked", async () => {
+      mockFetch.mockResolvedValue(
+        reply(200, { models: [{ name: "models/gemini-3.1-pro-preview" }], nextPageToken: "p2" }),
+      );
+      await expect(verifyLLMKey(keyFor("Gemini", "gemini-3.8-flash"))).resolves.toEqual({
+        ok: true,
+      });
+    });
+
+    it("warns when the last page lacks the model", async () => {
+      mockFetch.mockResolvedValue(
+        reply(200, { models: [{ name: "models/gemini-3.1-pro-preview" }] }),
+      );
+      await expect(verifyLLMKey(keyFor("Gemini", "gemini-3.8-flash"))).resolves.toEqual({
+        ok: false,
+        code: "unreachable",
+        reason: "model_not_listed",
+      });
+    });
+
     it("keeps any other 400 as unreachable", async () => {
       mockFetch.mockResolvedValue(reply(400, { error: { status: "FAILED_PRECONDITION" } }));
-      await expect(verifyLLMKey(keyFor("Gemini", "gemini-2.5-flash"))).resolves.toEqual({
+      await expect(verifyLLMKey(keyFor("Gemini", "gemini-3.8-flash"))).resolves.toEqual({
         ok: false,
         code: "unreachable",
       });
@@ -78,10 +100,10 @@ describe("verifyLLMKey for the list-checked providers", () => {
 
   describe("Together", () => {
     it("reads a bare array list", async () => {
-      mockFetch.mockResolvedValue(reply(200, [{ id: "meta-llama/Llama-3.3-70B-Instruct-Turbo" }]));
-      await expect(
-        verifyLLMKey(keyFor("Together", "meta-llama/Llama-3.3-70B-Instruct-Turbo")),
-      ).resolves.toEqual({ ok: true });
+      mockFetch.mockResolvedValue(reply(200, [{ id: "Qwen/Qwen3.6-Plus" }]));
+      await expect(verifyLLMKey(keyFor("Together", "Qwen/Qwen3.6-Plus"))).resolves.toEqual({
+        ok: true,
+      });
     });
   });
 
@@ -91,13 +113,33 @@ describe("verifyLLMKey for the list-checked providers", () => {
       await expect(verifyLLMKey(keyFor("Cohere", "command-a-03-2025"))).resolves.toEqual({
         ok: true,
       });
-      expect(sentUrl()).toBe("https://api.cohere.com/v1/models");
+      expect(sentUrl()).toBe("https://api.cohere.com/v1/models?page_size=1000");
       expect(sentHeaders().get("authorization")).toBe("Bearer k");
+    });
+
+    it("leaves a model missing from a page that is not the last unchecked", async () => {
+      mockFetch.mockResolvedValue(
+        reply(200, { models: [{ name: "command-r7b-12-2024" }], next_page_token: "p2" }),
+      );
+      await expect(verifyLLMKey(keyFor("Cohere", "command-a-03-2025"))).resolves.toEqual({
+        ok: true,
+      });
+    });
+
+    it("warns when the last page lacks the model", async () => {
+      mockFetch.mockResolvedValue(
+        reply(200, { models: [{ name: "command-r7b-12-2024" }], next_page_token: "" }),
+      );
+      await expect(verifyLLMKey(keyFor("Cohere", "command-a-03-2025"))).resolves.toEqual({
+        ok: false,
+        code: "unreachable",
+        reason: "model_not_listed",
+      });
     });
   });
 
   describe("Groq", () => {
-    const groq = keyFor("Groq", "llama-3.3-70b-versatile");
+    const groq = keyFor("Groq", "openai/gpt-oss-120b");
 
     it("reports 401 as invalid_key", async () => {
       mockFetch.mockResolvedValue(reply(401, { error: { message: "Invalid API Key" } }));
@@ -127,10 +169,10 @@ describe("verifyLLMKey for the list-checked providers", () => {
   });
 
   it.each([
-    ["Gemini", "https://generativelanguage.googleapis.com/v1beta/models"],
+    ["Gemini", "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"],
     ["Mistral", "https://api.mistral.ai/v1/models"],
     ["xAI", "https://api.x.ai/v1/models"],
-    ["Cohere", "https://api.cohere.com/v1/models"],
+    ["Cohere", "https://api.cohere.com/v1/models?page_size=1000"],
     ["Groq", "https://api.groq.com/openai/v1/models"],
     ["DeepSeek", "https://api.deepseek.com/models"],
     ["Together", "https://api.together.xyz/v1/models"],
@@ -149,6 +191,6 @@ describe("verifyLLMKey for the list-checked providers", () => {
 
   it("accepts a valid key whose list cannot be read", async () => {
     mockFetch.mockResolvedValue(reply(200, "not json"));
-    await expect(verifyLLMKey(keyFor("DeepSeek", "deepseek-chat"))).resolves.toEqual({ ok: true });
+    await expect(verifyLLMKey(keyFor("DeepSeek", "deepseek-flash"))).resolves.toEqual({ ok: true });
   });
 });

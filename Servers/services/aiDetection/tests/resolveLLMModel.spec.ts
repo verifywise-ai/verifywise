@@ -50,15 +50,15 @@ describe("aiDetection resolveLLMModel", () => {
     const model = await resolve({
       name: "Gemini",
       url: "https://generativelanguage.googleapis.com/v1beta",
-      model: "gemini-2.5-flash",
+      model: "gemini-3.8-flash",
     });
     expect(model.provider).toContain("google");
-    expect(model.modelId).toBe("gemini-2.5-flash");
+    expect(model.modelId).toBe("gemini-3.8-flash");
   });
 
   it("uses the registry default model for a new provider without one", async () => {
     const model = await resolve({ name: "Groq", url: null, model: null });
     expect(model.provider).toContain("groq");
-    expect(model.modelId).toBe("llama-3.3-70b-versatile");
+    expect(model.modelId).toBe("openai/gpt-oss-120b");
   });
 });

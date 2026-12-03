@@ -69,10 +69,21 @@ describe("llmProviders registry", () => {
   });
 
   it("resolveModelId uses the registry default", () => {
-    expect(resolveModelId({ name: "Gemini", model: "" })).toBe("gemini-2.5-flash");
+    expect(resolveModelId({ name: "Gemini", model: "" })).toBe("gemini-3.8-flash");
     expect(resolveModelId({ name: "Anthropic" })).toBe("claude-sonnet-4-20250514");
     expect(resolveModelId({ name: "OpenAI" })).toBe("gpt-4o-mini");
     expect(resolveModelId({ name: "Gemini", model: "gemini-2.5-pro" })).toBe("gemini-2.5-pro");
+  });
+
+  it.each([
+    ["Gemini", "gemini-3.8-flash"],
+    ["Cohere", "command-a-03-2025"],
+    ["Groq", "openai/gpt-oss-120b"],
+    ["DeepSeek", "deepseek-flash"],
+    ["Together", "Qwen/Qwen3.6-Plus"],
+    ["Fireworks", "accounts/fireworks/models/kimi-k3"],
+  ])("defaults %s to %s", (name, model) => {
+    expect(resolveModelId({ name })).toBe(model);
   });
 
   it("isValidLLMProvider accepts all 12 and rejects others", () => {

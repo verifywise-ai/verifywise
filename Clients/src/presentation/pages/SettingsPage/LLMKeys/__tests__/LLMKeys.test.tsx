@@ -625,13 +625,13 @@ describe("LLMKeys", () => {
       expect(screen.getByRole("radio", { name: "Gemini" })).toHaveAttribute("aria-checked", "true");
       expect(screen.queryByLabelText(/Endpoint URL/)).not.toBeInTheDocument();
       // The default model is preselected.
-      expect(screen.getByText("Gemini 2.5 Flash")).toBeInTheDocument();
+      expect(screen.getByText("Gemini 3.8 Flash")).toBeInTheDocument();
 
       await user.click(screen.getByRole("combobox"));
       const listbox = await screen.findByRole("listbox");
       expect(within(listbox).getByText("Gemini 2.5 Pro")).toBeInTheDocument();
       expect(within(listbox).getByText("Other (enter manually)")).toBeInTheDocument();
-      await user.click(within(listbox).getByText("Gemini 2.5 Flash"));
+      await user.click(within(listbox).getByText("Gemini 3.8 Flash"));
 
       await user.type(screen.getByLabelText(/^API key/), "gemini-key-1");
       mockCreateLLMKey.mockResolvedValue({ data: { data: {} } });
@@ -641,7 +641,7 @@ describe("LLMKeys", () => {
       expect(body).toMatchObject({
         name: "Gemini",
         key: "gemini-key-1",
-        model: "gemini-2.5-flash",
+        model: "gemini-3.8-flash",
       });
       expect(body.url).toBeUndefined();
     });
@@ -649,10 +649,10 @@ describe("LLMKeys", () => {
     it.each([
       ["Mistral", "mistral-large-latest"],
       ["Cohere", "command-a-03-2025"],
-      ["Groq", "llama-3.3-70b-versatile"],
-      ["DeepSeek", "deepseek-chat"],
-      ["Together", "meta-llama/Llama-3.3-70B-Instruct-Turbo"],
-      ["Fireworks", "accounts/fireworks/models/llama-v3p3-70b-instruct"],
+      ["Groq", "openai/gpt-oss-120b"],
+      ["DeepSeek", "deepseek-flash"],
+      ["Together", "Qwen/Qwen3.6-Plus"],
+      ["Fireworks", "accounts/fireworks/models/kimi-k3"],
     ])("preselects the default model for %s", async (provider, model) => {
       const user = userEvent.setup();
       await openAddForm(user);
@@ -685,9 +685,36 @@ describe("LLMKeys", () => {
       expect(gemini).toHaveAttribute("aria-checked", "false");
     });
 
+    const openEditForm = async (user: ReturnType<typeof userEvent.setup>, model: string) => {
+      mockGetLLMKeys.mockResolvedValue({
+        data: { data: [buildKey({ name: "Gemini", key: "AIza-1", model })] },
+      });
+      renderWithProviders(<LLMKeys />);
+      await waitFor(() => expect(screen.getByText("Gemini")).toBeInTheDocument());
+      const editIcon = screen
+        .getAllByRole("button")
+        .find((btn) => btn.querySelector("svg.lucide-edit, svg.lucide-square-pen"));
+      await user.click(editIcon!);
+      expect(screen.getByText("Edit API key")).toBeInTheDocument();
+    };
+
+    it("keeps a saved Gemini model that is in the list selected when editing", async () => {
+      const user = userEvent.setup();
+      await openEditForm(user, "gemini-2.5-pro");
+      expect(screen.getByRole("combobox")).toHaveTextContent("Gemini 2.5 Pro");
+      expect(screen.queryByLabelText(/^Model name/)).not.toBeInTheDocument();
+    });
+
+    it("shows a saved Gemini model that is not in the list as Other when editing", async () => {
+      const user = userEvent.setup();
+      await openEditForm(user, "gemini-1.0-ultra");
+      expect(screen.getByRole("combobox")).toHaveTextContent("Other (enter manually)");
+      expect(screen.getByLabelText(/^Model name/)).toHaveValue("gemini-1.0-ultra");
+    });
+
     it("shows the Groq logo on a saved Groq key", async () => {
       mockGetLLMKeys.mockResolvedValue({
-        data: { data: [buildKey({ name: "Groq", model: "llama-3.3-70b-versatile" })] },
+        data: { data: [buildKey({ name: "Groq", model: "openai/gpt-oss-120b" })] },
       });
       renderWithProviders(<LLMKeys />);
       const logo = await screen.findByAltText("Groq");

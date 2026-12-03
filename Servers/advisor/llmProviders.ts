@@ -76,11 +76,30 @@ export interface LLMProviderCheck {
   auth: (key: string) => Record<string, string>;
   /** Model ids in the list body, or null when the body is not a list. */
   idsFrom: (body: string) => string[] | null;
+  /**
+   * Whether the body says more pages follow. A model missing from a page
+   * that is not the last one is left unchecked rather than reported.
+   */
+  hasMorePages?: (body: string) => boolean;
 }
 
 const modelsUnder = (url: string) => `${url}/models`;
 const fixedUrl = (listUrl: string) => () => listUrl;
 const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
+
+/** True when the body's `field` holds a non-empty next-page token. */
+const nextPageToken =
+  (field: string) =>
+  (body: string): boolean => {
+    try {
+      const parsed = JSON.parse(body) as unknown;
+      if (!parsed || typeof parsed !== "object") return false;
+      const token = (parsed as Record<string, unknown>)[field];
+      return typeof token === "string" && token.length > 0;
+    } catch {
+      return false;
+    }
+  };
 
 /**
  * The string `field` of each entry in a list. `listKey` names the array in
@@ -166,16 +185,18 @@ const SPECS: LLMProviderSpec[] = [
   {
     name: "Gemini",
     defaultUrl: "https://generativelanguage.googleapis.com/v1beta",
-    defaultModel: "gemini-2.5-flash",
+    defaultModel: "gemini-3.8-flash",
     openAiEmbeddings: false,
     jsonFallback: never,
     build: ({ apiKey, baseURL, headers, modelId }) =>
       createGoogle({ apiKey, baseURL, headers })(modelId),
     check: {
-      listUrl: modelsUnder,
+      // The list is paged (50 by default); ask for the largest page.
+      listUrl: (url) => `${url}/models?pageSize=1000`,
       auth: (key) => ({ "x-goog-api-key": key }),
-      // Names come as "models/gemini-2.5-flash"; the check strips the prefix.
+      // Names come as "models/gemini-3.8-flash"; the check strips the prefix.
       idsFrom: idsFromList("models", "name"),
+      hasMorePages: nextPageToken("nextPageToken"),
     },
   },
   {
@@ -210,15 +231,17 @@ const SPECS: LLMProviderSpec[] = [
       createCohere({ apiKey, baseURL, headers })(modelId),
     check: {
       // The models list is a v1 endpoint, whatever version the key's URL names.
-      listUrl: fixedUrl("https://api.cohere.com/v1/models"),
+      // It is paged (20 by default); ask for the largest page.
+      listUrl: fixedUrl("https://api.cohere.com/v1/models?page_size=1000"),
       auth: bearer,
       idsFrom: idsFromList("models", "name"),
+      hasMorePages: nextPageToken("next_page_token"),
     },
   },
   {
     name: "Groq",
     defaultUrl: "https://api.groq.com/openai/v1",
-    defaultModel: "llama-3.3-70b-versatile",
+    defaultModel: "openai/gpt-oss-120b",
     openAiEmbeddings: false,
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
@@ -228,7 +251,7 @@ const SPECS: LLMProviderSpec[] = [
   {
     name: "DeepSeek",
     defaultUrl: "https://api.deepseek.com",
-    defaultModel: "deepseek-chat",
+    defaultModel: "deepseek-flash",
     openAiEmbeddings: false,
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
@@ -238,7 +261,7 @@ const SPECS: LLMProviderSpec[] = [
   {
     name: "Together",
     defaultUrl: "https://api.together.xyz/v1",
-    defaultModel: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    defaultModel: "Qwen/Qwen3.6-Plus",
     openAiEmbeddings: false,
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
@@ -248,7 +271,7 @@ const SPECS: LLMProviderSpec[] = [
   {
     name: "Fireworks",
     defaultUrl: "https://api.fireworks.ai/inference/v1",
-    defaultModel: "accounts/fireworks/models/llama-v3p3-70b-instruct",
+    defaultModel: "accounts/fireworks/models/kimi-k3",
     openAiEmbeddings: false,
     jsonFallback: always,
     build: ({ apiKey, baseURL, headers, modelId }) =>
@@ -263,3 +286,4 @@ const SPECS_BY_NAME = new Map<string, LLMProviderSpec>(SPECS.map((s) => [s.name,
 export function getProviderSpec(name: string | null | undefined): LLMProviderSpec | null {
   return (name && SPECS_BY_NAME.get(name)) || null;
 }
+

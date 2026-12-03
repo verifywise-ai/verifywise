@@ -833,7 +833,7 @@ const LLMKeys = () => {
                       "display": "flex",
                       "flexDirection": "column",
                       "alignItems": "center",
-                      "gap": 1,
+                      "gap": "8px",
                       "padding": "12px 8px",
                       "borderRadius": radiusPx.sm,
                       "border": "0.5px solid",
