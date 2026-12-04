@@ -25,7 +25,7 @@ async def get_all_api_keys(organization_id: int) -> list[dict[str, Any]]:
     async with get_db() as db:
         result = await db.execute(
             text("""
-                SELECT id, provider, key_name, encrypted_key, is_active,
+                SELECT id, provider, key_name, encrypted_key, api_base, is_active,
                        created_at, updated_at
                 FROM ai_gateway_api_keys
                 WHERE organization_id = :org_id
@@ -37,7 +37,8 @@ async def get_all_api_keys(organization_id: int) -> list[dict[str, Any]]:
 
     masked = []
     for row in rows:
-        masked_key = "***"
+        # A keyless row (a custom server without auth) has nothing to mask.
+        masked_key = "***" if row["encrypted_key"] else ""
         try:
             if row["encrypted_key"]:
                 plain = decrypt(row["encrypted_key"])
@@ -50,6 +51,7 @@ async def get_all_api_keys(organization_id: int) -> list[dict[str, Any]]:
             "provider": row["provider"],
             "key_name": row["key_name"],
             "masked_key": masked_key,
+            "api_base": row["api_base"],
             "is_active": row["is_active"],
             "created_at": str(row["created_at"]),
             "updated_at": str(row["updated_at"]),
@@ -66,7 +68,7 @@ async def get_api_key_by_id(
         result = await db.execute(
             text("""
                 SELECT id, organization_id, provider, key_name, encrypted_key,
-                       is_active, created_at, updated_at
+                       api_base, is_active, created_at, updated_at
                 FROM ai_gateway_api_keys
                 WHERE organization_id = :org_id AND id = :id
             """),
@@ -82,28 +84,30 @@ async def create_api_key(
     organization_id: int,
     provider: str,
     key_name: str,
-    api_key: str,
+    api_key: Optional[str],
+    api_base: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Create a new API key (encrypts the raw key)."""
-    encrypted = encrypt(api_key.strip())
+    """Create a new API key (encrypts the raw key; a missing key is stored as NULL)."""
+    encrypted = encrypt(api_key.strip()) if api_key and api_key.strip() else None
 
     async with get_db() as db:
         result = await db.execute(
             text("""
                 INSERT INTO ai_gateway_api_keys
-                    (organization_id, provider, key_name, encrypted_key,
+                    (organization_id, provider, key_name, encrypted_key, api_base,
                      is_active, created_at, updated_at)
                 VALUES
-                    (:org_id, :provider, :key_name, :encrypted_key,
+                    (:org_id, :provider, :key_name, :encrypted_key, :api_base,
                      true, NOW(), NOW())
                 RETURNING id, organization_id, provider, key_name, encrypted_key,
-                          is_active, created_at, updated_at
+                          api_base, is_active, created_at, updated_at
             """),
             {
                 "org_id": organization_id,
                 "provider": provider,
                 "key_name": key_name,
                 "encrypted_key": encrypted,
+                "api_base": api_base,
             },
         )
         await db.commit()
@@ -128,7 +132,11 @@ async def update_api_key(
         params["key_name"] = data["key_name"]
     if "api_key" in data:
         set_clauses.append("encrypted_key = :encrypted_key")
-        params["encrypted_key"] = encrypt(data["api_key"].strip())
+        raw = (data["api_key"] or "").strip()
+        params["encrypted_key"] = encrypt(raw) if raw else None
+    if "api_base" in data:
+        set_clauses.append("api_base = :api_base")
+        params["api_base"] = data["api_base"]
 
     if not set_clauses:
         return await get_api_key_by_id(organization_id, key_id)
@@ -142,7 +150,7 @@ async def update_api_key(
                 SET """ + ", ".join(set_clauses) + """
                 WHERE organization_id = :org_id AND id = :id
                 RETURNING id, organization_id, provider, key_name, encrypted_key,
-                          is_active, created_at, updated_at
+                          api_base, is_active, created_at, updated_at
             """),
             params,
         )

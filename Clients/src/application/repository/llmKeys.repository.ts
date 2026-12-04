@@ -29,6 +29,69 @@ export async function editLLMKey({
   return response;
 }
 
+/** A chat model a key can use, as its provider lists it. */
+export interface LLMKeyModelOption {
+  id: string;
+  name: string;
+}
+
+/**
+ * The chat models a key can use. `defaultModel` is the server's default for
+ * the provider when the list has it; `complete` is false when the provider's
+ * list was cut short.
+ */
+export interface LLMKeyModelList {
+  models: LLMKeyModelOption[];
+  defaultModel: string | null;
+  complete: boolean;
+}
+
+/** What POST /v1/llm-keys/models needs: the key before it is saved. */
+export type LLMKeyModelsBody = Pick<LLMKeyWriteBody, "name" | "key" | "url" | "custom_headers">;
+
+const toModelList = (data: unknown): LLMKeyModelList => {
+  const list = (data as { data?: Partial<LLMKeyModelList> } | undefined)?.data;
+  return {
+    models: Array.isArray(list?.models) ? list.models : [],
+    defaultModel: typeof list?.defaultModel === "string" ? list.defaultModel : null,
+    complete: list?.complete !== false,
+  };
+};
+
+/**
+ * The models a key that is not saved yet can use. The provider refusing the
+ * key is a 400 with { message, code: "invalid_key" }; not reaching it is a
+ * 409 with { message, code: "unreachable" }. The form shows both itself.
+ */
+export async function listLLMKeyModels({
+  body,
+  signal,
+}: {
+  body: LLMKeyModelsBody;
+  signal?: AbortSignal;
+}): Promise<LLMKeyModelList> {
+  const response = await apiServices.post("/v1/llm-keys/models", body, {
+    signal,
+    suppressGlobalErrorToast: true,
+  });
+  return toModelList(response.data);
+}
+
+/** The models a saved key can use, with its stored key, URL and headers. */
+export async function listStoredLLMKeyModels({
+  id,
+  signal,
+}: {
+  id: string;
+  signal?: AbortSignal;
+}): Promise<LLMKeyModelList> {
+  const response = await apiServices.get(`/v1/llm-keys/${encodeURIComponent(id)}/models`, {
+    signal,
+    suppressGlobalErrorToast: true,
+  });
+  return toModelList(response.data);
+}
+
 export async function getLLMKeys(): Promise<any> {
   const response = await apiServices.get("/llm-keys");
   return response;

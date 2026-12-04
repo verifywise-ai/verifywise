@@ -152,6 +152,45 @@ describe("OnboardingOverlay", () => {
     expect(mockPost).not.toHaveBeenCalled();
   });
 
+  it("does not offer the custom provider in onboarding", async () => {
+    renderWithProviders(
+      <OnboardingOverlay
+        setupStatus={noneComplete}
+        onGetStarted={onGetStarted}
+        onStepCompleted={onStepCompleted}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Add a provider API key"));
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+    expect(screen.getByRole("option", { name: "OpenAI" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: "Custom (OpenAI-compatible)" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer the custom provider in the onboarding endpoint modal", async () => {
+    renderWithProviders(
+      <OnboardingOverlay
+        setupStatus={noneComplete}
+        onGetStarted={onGetStarted}
+        onStepCompleted={onStepCompleted}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Create an endpoint"));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Create endpoint" })).toBeInTheDocument();
+    });
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: "openai" })).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole("option", { name: "Custom (OpenAI-compatible)" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("creates an API key and calls onStepCompleted", async () => {
     mockPost.mockImplementation((url: string) => {
       if (url.includes("/keys/verify")) return Promise.resolve({ data: { data: { valid: true } } });

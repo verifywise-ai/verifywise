@@ -86,7 +86,7 @@ async def _attach_endpoint_names(db, org_id: int, role_id: int, keys: list[dict]
                 + role_filter
                 + """) AS visible
                 FROM ai_gateway_endpoints e
-                LEFT JOIN ai_gateway_api_keys k ON k.id = e.api_key_id
+                LEFT JOIN ai_gateway_api_keys k ON k.id = e.api_key_id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.id = ANY(:ids)
                 """
             ),

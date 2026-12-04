@@ -190,20 +190,40 @@ Manages API keys for LLM providers used by the AI Advisor system.
 ```
 llm_keys
 ├── id (PK, SERIAL)
-├── key (TEXT NOT NULL, UNIQUE)
-├── name (ENUM: Anthropic/OpenAI/OpenRouter)
+├── organization_id (INTEGER NOT NULL, FK organizations)
+├── key (TEXT NOT NULL)
+├── name (TEXT NOT NULL: one of the 12 provider names below)
 ├── url (TEXT)
 ├── model (TEXT NOT NULL)
-└── created_at (TIMESTAMP)
+├── custom_headers (JSONB, default NULL)
+└── created_at (TIMESTAMPTZ)
 ```
+
+`name` was the enum `enum_llm_keys_provider` (Anthropic, OpenAI, OpenRouter,
+Custom) until migration `20261203062409-llm-keys-provider-text`, which made it
+plain text. The API validates it against `LLM_PROVIDER_NAMES` in
+`Servers/advisor/llmProviders.ts`, the provider registry.
 
 ### Supported Providers
 
-| Provider | API URL |
-|----------|---------|
-| Anthropic | `https://api.anthropic.com/v1` |
-| OpenAI | `https://api.openai.com/v1/` |
-| OpenRouter | `https://openrouter.ai/api/v1/` |
+The registry (`Servers/advisor/llmProviders.ts`) holds each provider's URL,
+default model, SDK and models-list config. Built-in providers always use the
+URL below; Custom uses the URL the user enters.
+
+| Provider | API URL | Default model |
+|----------|---------|---------------|
+| Anthropic | `https://api.anthropic.com/v1` | `claude-sonnet-4-20250514` |
+| OpenAI | `https://api.openai.com/v1/` | `gpt-4o-mini` |
+| OpenRouter | `https://openrouter.ai/api/v1/` | `gpt-4o-mini` |
+| Custom | user-entered (OpenAI-compatible) | `gpt-4o-mini` |
+| Gemini | `https://generativelanguage.googleapis.com/v1beta` | `gemini-3.8-flash` |
+| Mistral | `https://api.mistral.ai/v1` | `mistral-large-latest` |
+| xAI | `https://api.x.ai/v1` | `grok-4.7` |
+| Cohere | `https://api.cohere.com/v2` | `command-a-03-2025` |
+| Groq | `https://api.groq.com/openai/v1` | `openai/gpt-oss-120b` |
+| DeepSeek | `https://api.deepseek.com` | `deepseek-flash` |
+| Together | `https://api.together.xyz/v1` | `Qwen/Qwen3.6-Plus` |
+| Fireworks | `https://api.fireworks.ai/inference/v1` | `accounts/fireworks/models/kimi-k3` |
 
 ### API Endpoints
 
@@ -211,9 +231,18 @@ llm_keys
 |--------|----------|-------------|
 | GET | `/llm-keys/` | List all keys (masked) |
 | GET | `/llm-keys/:name` | Get by provider |
-| POST | `/llm-keys/` | Create key |
-| PATCH | `/llm-keys/:id` | Update key |
+| POST | `/llm-keys/` | Create key (legacy, unchecked; Anthropic, OpenAI, OpenRouter and Custom only) |
+| PATCH | `/llm-keys/:id` | Update key (legacy, unchecked; same four providers) |
 | DELETE | `/llm-keys/:id` | Delete key |
+| POST | `/v1/llm-keys/` | Create key, checked with its provider first (all 12 providers) |
+| PATCH | `/v1/llm-keys/:id` | Update key, checked with its provider first (all 12 providers) |
+| POST | `/v1/llm-keys/models` | Chat models a key that is not saved yet can use (body: name, key, url, custom_headers) |
+| GET | `/v1/llm-keys/:id/models` | Chat models a saved key can use, with its stored key, URL and headers |
+
+The two models endpoints answer `{ models, defaultModel, complete }`. A refused
+key is a 400 with `data.code` `invalid_key`; a list that could not be read is a
+409 with `data.code` `unreachable`. All four v1 endpoints need `llmKeys.admin`.
+The listing lives in `Servers/services/llmModelListing.ts`.
 
 ### Key Masking
 
@@ -320,8 +349,13 @@ ENCRYPTION_KEY=32-byte-key-for-aes-256
 
 | File | Purpose |
 |------|---------|
-| `routes/llmKey.route.ts` | Routes |
+| `routes/llmKey.route.ts` | Legacy routes |
+| `routes/v1/llmKeys.route.ts` | v1 routes (checked writes, model lists) |
 | `controllers/llmKey.ctrl.ts` | Controller |
+| `advisor/llmProviders.ts` | Provider registry |
+| `advisor/llmModelFactory.ts` | Builds an AI SDK model from a key |
+| `services/llmKeyVerification.ts` | Key check on save |
+| `services/llmModelListing.ts` | Model list for the form |
 | `utils/llmKey.utils.ts` | Utilities |
 | `domain.layer/models/llmKey/` | Model |
 

@@ -30301,7 +30301,7 @@ paths:
   /v1/llm-keys:
     post:
       summary: 'Create an LLM key, checked with its provider first'
-      description: 'Checks the key with its provider before saving: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint whose /models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.'
+      description: 'Checks the key with its provider before saving: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint or one of the other providers whose models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.'
       requestBody:
         required: true
         content:
@@ -30315,7 +30315,7 @@ paths:
               properties:
                 name:
                   type: string
-                  enum: [Anthropic, OpenAI, OpenRouter, Custom]
+                  enum: [Anthropic, OpenAI, OpenRouter, Custom, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks]
                 key:
                   type: string
                 model:
@@ -30361,7 +30361,7 @@ paths:
   '/v1/llm-keys/{id}':
     patch:
       summary: 'Update an LLM key, checked with its provider first'
-      description: 'Checks the key with its provider before saving when the body changes the provider, key, URL, model or headers (unsent fields keep their stored values). A change of provider or endpoint must send the key again (otherwise 400, before any provider call), and drops the stored custom headers unless the body sends custom_headers. A url without a name applies only to a Custom key: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint whose /models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.'
+      description: 'Checks the key with its provider before saving when the body changes the provider, key, URL, model or headers (unsent fields keep their stored values). A change of provider or endpoint must send the key again (otherwise 400, before any provider call), and drops the stored custom headers unless the body sends custom_headers. A url without a name applies only to a Custom key: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint or one of the other providers whose models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.'
       parameters:
         -
           name: id
@@ -30377,7 +30377,7 @@ paths:
               properties:
                 name:
                   type: string
-                  enum: [Anthropic, OpenAI, OpenRouter, Custom]
+                  enum: [Anthropic, OpenAI, OpenRouter, Custom, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks]
                 key:
                   type: string
                 model:
@@ -30861,3 +30861,112 @@ paths:
       tags:
         - 'MCP sign-in'
       operationId: getAuthorizationServerMetadata
+  /v1/llm-keys/models:
+    post:
+      summary: 'List the chat models a key can use, before it is saved'
+      description: 'One request to the provider''s own models list (Anthropic GET /v1/models, Gemini GET {url}/models, Cohere GET /v1/models?endpoint=chat, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout per page, at most 8 MiB read per page, paged lists followed for at most 5 pages and 15 seconds in all. Only chat models are returned: the provider''s own capability fields where it has them, and ids naming embeddings, speech, audio, images, moderation, reranking, guard, realtime, video or OCR models, and legacy completion-only base models (babbage, davinci), are left out. Models are sorted with defaultModel first when listed, then by name. defaultModel is the model the form picks first: claude-haiku-4-5-20251001 for Anthropic, gpt-4.1-mini for OpenAI, openai/gpt-4o-mini for OpenRouter, otherwise the provider default the server uses (null for Custom); a key saved without a model still runs on the server default. complete is false when pages were left unread or the 15 seconds ran out. A refused key is a 400 with data.code invalid_key (data.reason bad_characters when the key has characters no key can have); a list that could not be read (network error, timeout, 5xx, 429, a 401/403 for a key that may not list models, a Custom URL the outbound policy refuses, or a body that is not a models list) is a 409 with data.code unreachable. The key is never returned. The body is checked as for POST /v1/llm-keys: a known provider, a url for Custom (ignored for the other providers, which use their fixed URL), custom_headers as string pairs.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - key
+              properties:
+                name:
+                  type: string
+                  enum: [Anthropic, OpenAI, OpenRouter, Custom, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks]
+                key:
+                  type: string
+                url:
+                  type: string
+                  description: 'Required for Custom; ignored for the other providers.'
+                custom_headers:
+                  type: object
+                  nullable: true
+                  additionalProperties: {type: string}
+                  description: 'Sent with the request, for every provider (e.g. anthropic-workspace-id).'
+      responses:
+        '200':
+          description: 'The chat models the key can use'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {models: {type: array, items: {type: object, properties: {id: {type: string, description: 'The model id to save'}, name: {type: string, description: 'The display name, the id when the provider has none'}}}}, defaultModel: {type: string, nullable: true}, complete: {type: boolean}}}
+        '400':
+          description: 'Invalid body, or the provider rejected the key: data is { message, code: invalid_key, reason? }'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the llmKeys.admin permission (Admin by default)'
+        '409':
+          description: 'The models list could not be read: data is { message, code: unreachable }. The form falls back to typing the model.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Llm Keys'
+      operationId: listLLMKeyModels
+      security:
+        -
+          bearerAuth: []
+  '/v1/llm-keys/{id}/models':
+    get:
+      summary: 'List the chat models a saved key can use'
+      description: 'One request to the provider''s own models list (Anthropic GET /v1/models, Gemini GET {url}/models, Cohere GET /v1/models?endpoint=chat, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout per page, at most 8 MiB read per page, paged lists followed for at most 5 pages and 15 seconds in all. Only chat models are returned: the provider''s own capability fields where it has them, and ids naming embeddings, speech, audio, images, moderation, reranking, guard, realtime, video or OCR models, and legacy completion-only base models (babbage, davinci), are left out. Models are sorted with defaultModel first when listed, then by name. defaultModel is the model the form picks first: claude-haiku-4-5-20251001 for Anthropic, gpt-4.1-mini for OpenAI, openai/gpt-4o-mini for OpenRouter, otherwise the provider default the server uses (null for Custom); a key saved without a model still runs on the server default. complete is false when pages were left unread or the 15 seconds ran out. A refused key is a 400 with data.code invalid_key (data.reason bad_characters when the key has characters no key can have); a list that could not be read (network error, timeout, 5xx, 429, a 401/403 for a key that may not list models, a Custom URL the outbound policy refuses, or a body that is not a models list) is a 409 with data.code unreachable. The key is never returned. Uses the stored key, URL and custom headers of the LLM key with this id in the caller''s organization.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: 'The chat models the key can use'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {models: {type: array, items: {type: object, properties: {id: {type: string, description: 'The model id to save'}, name: {type: string, description: 'The display name, the id when the provider has none'}}}}, defaultModel: {type: string, nullable: true}, complete: {type: boolean}}}
+        '400':
+          description: 'The provider rejected the stored key: data is { message, code: invalid_key, reason? }'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the llmKeys.admin permission (Admin by default)'
+        '404':
+          description: 'No LLM key with this id in the organization'
+        '409':
+          description: 'The models list could not be read: data is { message, code: unreachable }. The form falls back to typing the model.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Llm Keys'
+      operationId: listStoredLLMKeyModels
+      security:
+        -
+          bearerAuth: []

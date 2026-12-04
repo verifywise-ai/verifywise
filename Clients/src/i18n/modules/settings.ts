@@ -141,8 +141,17 @@ export const de: Record<string, string> = {
   "OpenAI-compatible endpoint (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)":
     "OpenAI-kompatibler Endpunkt (LiteLLM, vLLM, Ollama, Azure OpenAI usw.)",
   "Quantitative Risk Assessment": "Quantitative Risikobewertung",
-  "Select a provider first to see available models":
-    "Wählen Sie zuerst einen Anbieter aus, um verfügbare Modelle zu sehen",
+  "Loading models…": "Modelle werden geladen…",
+  "Enter the API key to load the models it can use.":
+    "Geben Sie den API-Schlüssel ein, um die Modelle zu laden, die er nutzen kann.",
+  "Enter the endpoint URL and API key to load the models they offer.":
+    "Geben Sie die Endpunkt-URL und den API-Schlüssel ein, um die verfügbaren Modelle zu laden.",
+  "Showing the first models only. Use Other to enter a different one.":
+    "Es werden nur die ersten Modelle angezeigt. Wählen Sie Andere, um ein anderes einzugeben.",
+  "Couldn't load models. Enter the model name instead.":
+    "Die Modelle konnten nicht geladen werden. Geben Sie stattdessen den Modellnamen ein.",
+  "No chat models found for this key. Enter the model name.":
+    "Für diesen Schlüssel wurden keine Chat-Modelle gefunden. Geben Sie den Modellnamen ein.",
   "Skip this file": "Diese Datei überspringen",
   "Waiting...": "Wartet...",
   "Add your first LLM API key to enable access to your VerifyWise Advisor.":
@@ -817,6 +826,48 @@ export const de: Record<string, string> = {
     "OpenRouter war nicht erreichbar, um diesen Schlüssel zu prüfen.",
   "Could not reach the endpoint to check this key.":
     "Der Endpunkt war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Gemini to check this key.":
+    "Gemini war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Mistral to check this key.":
+    "Mistral war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach xAI to check this key.":
+    "xAI war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Cohere to check this key.":
+    "Cohere war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Groq to check this key.":
+    "Groq war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach DeepSeek to check this key.":
+    "DeepSeek war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Together to check this key.":
+    "Together war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Fireworks to check this key.":
+    "Fireworks war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Paste your Gemini API key": "Fügen Sie Ihren Gemini-API-Schlüssel ein",
+  "Paste your Mistral API key": "Fügen Sie Ihren Mistral-API-Schlüssel ein",
+  "Paste your xAI API key": "Fügen Sie Ihren xAI-API-Schlüssel ein",
+  "Paste your Cohere API key": "Fügen Sie Ihren Cohere-API-Schlüssel ein",
+  "Paste your Groq API key": "Fügen Sie Ihren Groq-API-Schlüssel ein",
+  "Paste your DeepSeek API key": "Fügen Sie Ihren DeepSeek-API-Schlüssel ein",
+  "Paste your Together API key": "Fügen Sie Ihren Together-API-Schlüssel ein",
+  "Paste your Fireworks API key": "Fügen Sie Ihren Fireworks-API-Schlüssel ein",
+  // LLM key form: model and provider names stay as they are.
+  "Command A": "Command A",
+  "Command A Reasoning": "Command A Reasoning",
+  "DeepSeek Flash": "DeepSeek Flash",
+  "DeepSeek V4 Pro": "DeepSeek V4 Pro",
+  "DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash",
+  "GLM 5.3 Flash": "GLM 5.3 Flash",
+  "GPT-OSS 20B": "GPT-OSS 20B",
+  "Kimi K3": "Kimi K3",
+  "Kimi K3.1 Pro": "Kimi K3.1 Pro",
+  "Qwen3.6 Plus": "Qwen3.6 Plus",
+  "Command R": "Command R",
+  "Command R+": "Command R+",
+  "Command R7B": "Command R7B",
+  "Fireworks": "Fireworks",
+  "GPT-OSS 120B": "GPT-OSS 120B",
+  "Together": "Together",
+  "Mistral Large (latest)": "Mistral Large (neueste)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Sie haben den Anbieter oder den Endpunkt geändert. Geben Sie den API-Schlüssel daher erneut ein.",
 };
@@ -964,8 +1015,17 @@ export const fr: Record<string, string> = {
   "OpenAI-compatible endpoint (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)":
     "Point de terminaison compatible OpenAI (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)",
   "Quantitative Risk Assessment": "Évaluation quantitative des risques",
-  "Select a provider first to see available models":
-    "Sélectionnez d'abord un fournisseur pour voir les modèles disponibles",
+  "Loading models…": "Chargement des modèles…",
+  "Enter the API key to load the models it can use.":
+    "Saisissez la clé API pour charger les modèles qu'elle peut utiliser.",
+  "Enter the endpoint URL and API key to load the models they offer.":
+    "Saisissez l'URL du point de terminaison et la clé API pour charger les modèles disponibles.",
+  "Showing the first models only. Use Other to enter a different one.":
+    "Seuls les premiers modèles sont affichés. Choisissez Autre pour en saisir un différent.",
+  "Couldn't load models. Enter the model name instead.":
+    "Impossible de charger les modèles. Saisissez plutôt le nom du modèle.",
+  "No chat models found for this key. Enter the model name.":
+    "Aucun modèle de chat trouvé pour cette clé. Saisissez le nom du modèle.",
   "Skip this file": "Ignorer ce fichier",
   "Waiting...": "En attente...",
   "Add your first LLM API key to enable access to your VerifyWise Advisor.":
@@ -1637,6 +1697,46 @@ export const fr: Record<string, string> = {
     "Impossible de joindre OpenRouter pour vérifier cette clé.",
   "Could not reach the endpoint to check this key.":
     "Impossible de joindre le point de terminaison pour vérifier cette clé.",
+  "Could not reach Gemini to check this key.":
+    "Impossible de joindre Gemini pour vérifier cette clé.",
+  "Could not reach Mistral to check this key.":
+    "Impossible de joindre Mistral pour vérifier cette clé.",
+  "Could not reach xAI to check this key.": "Impossible de joindre xAI pour vérifier cette clé.",
+  "Could not reach Cohere to check this key.":
+    "Impossible de joindre Cohere pour vérifier cette clé.",
+  "Could not reach Groq to check this key.": "Impossible de joindre Groq pour vérifier cette clé.",
+  "Could not reach DeepSeek to check this key.":
+    "Impossible de joindre DeepSeek pour vérifier cette clé.",
+  "Could not reach Together to check this key.":
+    "Impossible de joindre Together pour vérifier cette clé.",
+  "Could not reach Fireworks to check this key.":
+    "Impossible de joindre Fireworks pour vérifier cette clé.",
+  "Paste your Gemini API key": "Collez votre clé API Gemini",
+  "Paste your Mistral API key": "Collez votre clé API Mistral",
+  "Paste your xAI API key": "Collez votre clé API xAI",
+  "Paste your Cohere API key": "Collez votre clé API Cohere",
+  "Paste your Groq API key": "Collez votre clé API Groq",
+  "Paste your DeepSeek API key": "Collez votre clé API DeepSeek",
+  "Paste your Together API key": "Collez votre clé API Together",
+  "Paste your Fireworks API key": "Collez votre clé API Fireworks",
+  // LLM key form: model and provider names stay as they are.
+  "Command A": "Command A",
+  "Command A Reasoning": "Command A Reasoning",
+  "DeepSeek Flash": "DeepSeek Flash",
+  "DeepSeek V4 Pro": "DeepSeek V4 Pro",
+  "DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash",
+  "GLM 5.3 Flash": "GLM 5.3 Flash",
+  "GPT-OSS 20B": "GPT-OSS 20B",
+  "Kimi K3": "Kimi K3",
+  "Kimi K3.1 Pro": "Kimi K3.1 Pro",
+  "Qwen3.6 Plus": "Qwen3.6 Plus",
+  "Command R": "Command R",
+  "Command R+": "Command R+",
+  "Command R7B": "Command R7B",
+  "Fireworks": "Fireworks",
+  "GPT-OSS 120B": "GPT-OSS 120B",
+  "Together": "Together",
+  "Mistral Large (latest)": "Mistral Large (dernière version)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Vous avez changé de fournisseur ou de point de terminaison : saisissez à nouveau la clé API.",
 };
@@ -1783,8 +1883,17 @@ export const es: Record<string, string> = {
   "OpenAI-compatible endpoint (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)":
     "Endpoint compatible con OpenAI (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)",
   "Quantitative Risk Assessment": "Evaluación cuantitativa de riesgos",
-  "Select a provider first to see available models":
-    "Seleccione primero un proveedor para ver los modelos disponibles",
+  "Loading models…": "Cargando modelos…",
+  "Enter the API key to load the models it can use.":
+    "Introduzca la clave de API para cargar los modelos que puede usar.",
+  "Enter the endpoint URL and API key to load the models they offer.":
+    "Introduzca la URL del endpoint y la clave de API para cargar los modelos disponibles.",
+  "Showing the first models only. Use Other to enter a different one.":
+    "Solo se muestran los primeros modelos. Elija Otro para introducir uno distinto.",
+  "Couldn't load models. Enter the model name instead.":
+    "No se pudieron cargar los modelos. Introduzca el nombre del modelo.",
+  "No chat models found for this key. Enter the model name.":
+    "No se encontraron modelos de chat para esta clave. Introduzca el nombre del modelo.",
   "Skip this file": "Omitir este archivo",
   "Waiting...": "Esperando...",
   "Add your first LLM API key to enable access to your VerifyWise Advisor.":
@@ -2450,6 +2559,48 @@ export const es: Record<string, string> = {
     "No se pudo contactar con OpenRouter para comprobar esta clave.",
   "Could not reach the endpoint to check this key.":
     "No se pudo contactar con el endpoint para comprobar esta clave.",
+  "Could not reach Gemini to check this key.":
+    "No se pudo contactar con Gemini para comprobar esta clave.",
+  "Could not reach Mistral to check this key.":
+    "No se pudo contactar con Mistral para comprobar esta clave.",
+  "Could not reach xAI to check this key.":
+    "No se pudo contactar con xAI para comprobar esta clave.",
+  "Could not reach Cohere to check this key.":
+    "No se pudo contactar con Cohere para comprobar esta clave.",
+  "Could not reach Groq to check this key.":
+    "No se pudo contactar con Groq para comprobar esta clave.",
+  "Could not reach DeepSeek to check this key.":
+    "No se pudo contactar con DeepSeek para comprobar esta clave.",
+  "Could not reach Together to check this key.":
+    "No se pudo contactar con Together para comprobar esta clave.",
+  "Could not reach Fireworks to check this key.":
+    "No se pudo contactar con Fireworks para comprobar esta clave.",
+  "Paste your Gemini API key": "Pega tu clave de API de Gemini",
+  "Paste your Mistral API key": "Pega tu clave de API de Mistral",
+  "Paste your xAI API key": "Pega tu clave de API de xAI",
+  "Paste your Cohere API key": "Pega tu clave de API de Cohere",
+  "Paste your Groq API key": "Pega tu clave de API de Groq",
+  "Paste your DeepSeek API key": "Pega tu clave de API de DeepSeek",
+  "Paste your Together API key": "Pega tu clave de API de Together",
+  "Paste your Fireworks API key": "Pega tu clave de API de Fireworks",
+  // LLM key form: model and provider names stay as they are.
+  "Command A": "Command A",
+  "Command A Reasoning": "Command A Reasoning",
+  "DeepSeek Flash": "DeepSeek Flash",
+  "DeepSeek V4 Pro": "DeepSeek V4 Pro",
+  "DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash",
+  "GLM 5.3 Flash": "GLM 5.3 Flash",
+  "GPT-OSS 20B": "GPT-OSS 20B",
+  "Kimi K3": "Kimi K3",
+  "Kimi K3.1 Pro": "Kimi K3.1 Pro",
+  "Qwen3.6 Plus": "Qwen3.6 Plus",
+  "Command R": "Command R",
+  "Command R+": "Command R+",
+  "Command R7B": "Command R7B",
+  "Fireworks": "Fireworks",
+  "GPT-OSS 120B": "GPT-OSS 120B",
+  "Together": "Together",
+  "Mistral Large (latest)": "Mistral Large (más reciente)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Cambiaste el proveedor o el endpoint, así que vuelve a introducir la clave de API.",
 };

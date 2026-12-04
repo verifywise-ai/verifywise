@@ -90,6 +90,7 @@ async def _get_best_api_key(db, organization_id: int) -> Optional[Tuple[str, str
         text(
             "SELECT provider, encrypted_key FROM ai_gateway_api_keys "
             "WHERE organization_id = :org_id AND is_active = true "
+            "AND LOWER(provider) <> 'custom_openai' "
             "ORDER BY updated_at DESC NULLS LAST, id DESC"
         ),
         {"org_id": organization_id},

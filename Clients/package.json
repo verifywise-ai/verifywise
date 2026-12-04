@@ -175,6 +175,6 @@
     "nanoid@3": "^3.3.17",
     "nanoid@5": "^5.1.16",
     "katex": "$katex",
-    "minimatch": "^11.0.1"
+    "minimatch": "^11.0.10"
   }
 }

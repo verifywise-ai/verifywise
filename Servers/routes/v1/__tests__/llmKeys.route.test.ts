@@ -2,7 +2,8 @@
  * /api/v1/llm-keys: the writes that check a key before saving. Auth (401),
  * the llmKeys.admin guard (403), the organization from the token, the happy
  * path, and parity: the legacy /api/llm-keys writes stay on the unchecked
- * handlers.
+ * handlers. Also the model lists (POST /models, GET /:id/models), which sit
+ * beside the /:id writes without colliding with them.
  */
 import request from "supertest";
 import express from "express";
@@ -39,6 +40,8 @@ jest.mock("../../../controllers/llmKey.ctrl", () => {
   return {
     createLLMKeyV1: record("createLLMKeyV1", 201),
     updateLLMKeyV1: record("updateLLMKeyV1", 200),
+    listLLMKeyModels: record("listLLMKeyModels", 200),
+    listStoredLLMKeyModels: record("listStoredLLMKeyModels", 200),
     createLLMKey: record("createLLMKey", 201),
     updateLLMKey: record("updateLLMKey", 200),
     deleteLLMKey: record("deleteLLMKey", 200),
@@ -66,6 +69,8 @@ describe("/api/v1/llm-keys", () => {
   it.each([
     ["POST /", (r: any) => r.post("/api/v1/llm-keys").send(body)],
     ["PATCH /:id", (r: any) => r.patch("/api/v1/llm-keys/1").send(body)],
+    ["POST /models", (r: any) => r.post("/api/v1/llm-keys/models").send(body)],
+    ["GET /:id/models", (r: any) => r.get("/api/v1/llm-keys/1/models")],
   ])("needs a token on %s", async (_label, send) => {
     const res = await send(request(app));
     expect(res.status).toBe(401);
@@ -76,6 +81,8 @@ describe("/api/v1/llm-keys", () => {
     it.each([
       ["POST /", (r: any) => r.post("/api/v1/llm-keys").send(body)],
       ["PATCH /:id", (r: any) => r.patch("/api/v1/llm-keys/1").send(body)],
+      ["POST /models", (r: any) => r.post("/api/v1/llm-keys/models").send(body)],
+      ["GET /:id/models", (r: any) => r.get("/api/v1/llm-keys/1/models")],
     ])("is refused on %s", async (_label, send) => {
       const res = await send(request(app)).set("authorization", "Bearer t").set("x-role", role);
       expect(res.status).toBe(403);
@@ -103,6 +110,32 @@ describe("/api/v1/llm-keys", () => {
       .send(body);
     expect(res.status).toBe(200);
     expect(calls[0]).toMatchObject({ handler: "updateLLMKeyV1", organizationId: 6 });
+  });
+
+  it("lets an Admin list a new key's models, in the token's organization", async () => {
+    const res = await request(app)
+      .post("/api/v1/llm-keys/models")
+      .set("authorization", "Bearer t")
+      .set("x-org", "5")
+      .send(body);
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([{ handler: "listLLMKeyModels", organizationId: 5, body }]);
+  });
+
+  it("lets an Admin list a saved key's models, in the token's organization", async () => {
+    const res = await request(app)
+      .get("/api/v1/llm-keys/3/models")
+      .set("authorization", "Bearer t")
+      .set("x-org", "6");
+    expect(res.status).toBe(200);
+    expect(calls[0]).toMatchObject({ handler: "listStoredLLMKeyModels", organizationId: 6 });
+  });
+
+  it("keeps /models and /:id apart: PATCH /models is an update, GET /:id is not served", async () => {
+    await request(app).patch("/api/v1/llm-keys/models").set("authorization", "Bearer t").send(body);
+    const read = await request(app).get("/api/v1/llm-keys/3").set("authorization", "Bearer t");
+    expect(calls.map((c) => c.handler)).toEqual(["updateLLMKeyV1"]);
+    expect(read.status).toBe(404);
   });
 
   it("serves no reads or delete: those did not change and stay on /api/llm-keys", async () => {

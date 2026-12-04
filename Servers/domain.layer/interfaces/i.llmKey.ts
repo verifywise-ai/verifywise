@@ -1,4 +1,6 @@
-export type LLMProvider = "Anthropic" | "OpenAI" | "OpenRouter" | "Custom";
+import type { LLMProvider } from "../../advisor/llmProviders";
+
+export type { LLMProvider };
 export interface ILLMKey {
   id?: number;
   key: string;

@@ -1,6 +1,6 @@
 # AIGateway — LLM Gateway Service
 
-> **Last Updated:** 2026-11-28
+> **Last Updated:** 2026-12-02
 
 ---
 
@@ -95,6 +95,8 @@ cd src && uvicorn app:app --host 0.0.0.0 --port 8100 --reload   # Development
 ## Express Proxy
 
 Express backend at `Servers/routes/aiGateway.route.ts` proxies `/api/ai-gateway/*` to `/internal/*` on the gateway (`http://ai_gateway:8100`) with JWT auth forwarding (`x-organization-id`, `x-user-id`, `x-role` headers). For writes under `/keys` it also sends `x-can-manage-llm-keys: true` when the caller holds the `llmKeys.admin` permission (resolved in `resolveLlmKeysPermission`; a client-supplied value is always stripped). The key routes accept that header as well as the built-in role names (`require_llm_keys_admin` / `require_llm_keys_writer` in `utils/auth.py`), so custom roles can manage provider keys. `Servers/routes/virtualKeyProxy.route.ts` forwards `/v1/*` to the gateway's `/v1/*`; virtual-key auth happens in the gateway. It is mounted at `/v1`, so it puts the prefix back with `pathRewrite`. `app.ts` skips the JSON body parser for `/v1/` so the raw body reaches the gateway (`fixRequestBody` stays as a guard if a parser ever runs first), and mounts the route before the global per-IP limiter with its own `virtualKeyProxyLimiter` (3000/min per IP; per-key RPM and budget are enforced by the gateway). Deployments must route `/v1/` to the backend (Ansible nginx template, `Clients/nginx.conf`, both Kubernetes ingresses) with buffering off for streamed responses.
+
+Custom OpenAI-compatible servers: `custom_openai` is in `VALID_PROVIDERS`. `ai_gateway_api_keys` has a nullable `api_base` column and a nullable `encrypted_key` (migration `a0019`), so a keyless server works. `api_base` is allowed only for `custom_openai`; a hosted-provider key never receives it. `_safe_api_base` validates it with `assert_safe_outbound_url` (private addresses and localhost allowed, metadata addresses refused) and strips a trailing slash. The `openai/` prefix and `api_base` are added only inside `services/llm_service.py` at call time (with `api_key="none"` for a keyless server); the stored endpoint model is exactly what the user typed, and when `api_base` is unset the LiteLLM kwargs are unchanged. Custom calls cost 0 (`estimate_endpoint_prompt_cost`), even when LiteLLM can price the model name, so budgets do not limit them; token counts are logged. An endpoint's provider must match its key's provider, and endpoint-to-key joins require the same organization. The public `/v1/embeddings` returns the OpenAI response body as is.
 
 Endpoint models are stored as `<provider>/<model>` with the prefix once. LiteLLM lists many models with the prefix already, so the endpoint form and `utils/endpoint_model.normalize_endpoint_model` (applied on create and update) never add it twice.
 

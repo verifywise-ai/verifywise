@@ -601,8 +601,6 @@ export const createNewProjectQuery = async (
   );
   const createdProject = result[0];
   withLegacyHighRiskRole(createdProject);
-  console.log("Project created with ID:", createdProject.id);
-  console.log("createdProject.approval_workflow_id:", (createdProject as any).approval_workflow_id);
   (createdProject.dataValues as any)["members"] = [];
   for (let member of memberIds) {
     await sequelize.query(
