@@ -26,6 +26,7 @@ import {
   linkFilesToEntityBatch,
 } from "./files/evidenceFiles.utils";
 import { toId } from "./validations/validation.utils";
+import { organizationRiskIdsQuery } from "./risk.utils";
 
 const getDemoSubClauses = (): object[] => {
   const subClauses = [];
@@ -1169,6 +1170,10 @@ export const updateSubClauseQuery = async (
   let currentRisks = risks[0].map((r) => r.projects_risks_id!);
   currentRisks = currentRisks.filter((r) => !risksDeleted.includes(r));
   currentRisks = currentRisks.concat(risksMitigated);
+  // Keep only the organization's risks (another organization's id is never
+  // linked; one stored before this check is dropped on the next save).
+  const ownRisks = await organizationRiskIdsQuery(currentRisks, organizationId, transaction);
+  currentRisks = [...new Set(currentRisks)].filter((riskId) => ownRisks.has(riskId));
 
   await sequelize.query(
     `DELETE FROM subclauses_iso27001__risks WHERE organization_id = :organizationId AND subclause_id = :id;`,
@@ -1334,6 +1339,10 @@ export const updateAnnexControlQuery = async (
   let currentRisks = risks[0].map((r) => r.projects_risks_id!);
   currentRisks = currentRisks.filter((r) => !risksDeleted.includes(r));
   currentRisks = currentRisks.concat(risksMitigated);
+  // Keep only the organization's risks (another organization's id is never
+  // linked; one stored before this check is dropped on the next save).
+  const ownRisks = await organizationRiskIdsQuery(currentRisks, organizationId, transaction);
+  currentRisks = [...new Set(currentRisks)].filter((riskId) => ownRisks.has(riskId));
 
   await sequelize.query(
     `DELETE FROM annexcontrols_iso27001__risks WHERE organization_id = :organizationId AND annexcontrol_id = :id;`,

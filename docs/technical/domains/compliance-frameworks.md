@@ -408,10 +408,13 @@ controls_eu__risks
 └── risk_id (FK)
 ```
 
-A NIST AI RMF subcategory save (`updateNISTAIRMFSubcategoryByIdQuery`) links
-only risks of the caller's organization (`organizationRiskIdsQuery`): another
-organization's risk id in `risksMitigated` is dropped, and a link stored before
-this check is dropped on the next save. The linked risks are added to
+Every requirement save links only risks of the caller's organization
+(`organizationRiskIdsQuery`): NIST AI RMF subcategories
+(`updateNISTAIRMFSubcategoryByIdQuery`), ISO 42001 subclauses and annex
+categories, ISO 27001 subclauses and annex controls, EU AI Act subcontrols and
+assessment answers, and the bundled frameworks' `updateImplQuery`. Another
+organization's risk id in `risksMitigated` is dropped, a repeated id is linked
+once, and a link stored before this check is dropped on the next save. A NIST save also adds the linked risks to
 `frameworks_risks` (NIST AI RMF, id 4) in one statement. That table's key is
 `(risk_id, framework_id)` without the organization, so before 2026-12 a row
 written for another organization's risk blocked that organization's own NIST

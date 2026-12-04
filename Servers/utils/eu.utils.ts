@@ -39,6 +39,7 @@ import { demoDueDate } from "./demoSeedFields";
 import { highRiskRolesArraySql, normalizeHighRiskRoles } from "./highRiskRoles.utils";
 import { recordUpdateChanges, writtenValues } from "./changeHistory.base.utils";
 import { ProjectViewer, projectVisibilitySql } from "./projectVisibility.utils";
+import { organizationRiskIdsQuery } from "./risk.utils";
 
 // Skips the questions moved to EU AI Act (organization), as createNewAnswersEUQuery
 // does, so the two stay paired by position.
@@ -1941,6 +1942,10 @@ export const updateSubcontrolEUByIdQuery = async (
     let currentRisks = risks[0].map((r) => r.projects_risks_id!);
     currentRisks = currentRisks.filter((r) => !risksDeleted.includes(r));
     currentRisks = currentRisks.concat(risksMitigated);
+    // Keep only the organization's risks (another organization's id is never
+    // linked; one stored before this check is dropped on the next save).
+    const ownRisks = await organizationRiskIdsQuery(currentRisks, organizationId, transaction);
+    currentRisks = [...new Set(currentRisks)].filter((riskId) => ownRisks.has(riskId));
 
     await sequelize.query(
       `DELETE FROM subcontrols_eu__risks WHERE organization_id = :organizationId AND subcontrol_id = :id;`,
@@ -2201,6 +2206,10 @@ export const updateQuestionEUByIdQuery = async (
   currentRisks = currentRisks.concat(
     validateRiskArray(question.risksMitigated || [], "risksMitigated"),
   );
+  // Keep only the organization's risks (another organization's id is never
+  // linked; one stored before this check is dropped on the next save).
+  const ownRisks = await organizationRiskIdsQuery(currentRisks, organizationId, transaction);
+  currentRisks = [...new Set(currentRisks)].filter((riskId) => ownRisks.has(riskId));
 
   await sequelize.query(
     `DELETE FROM answers_eu__risks WHERE organization_id = :organizationId AND answer_id = :id;`,

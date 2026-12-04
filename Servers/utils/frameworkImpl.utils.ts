@@ -3,6 +3,7 @@ import { sequelize } from "../database/db";
 import { FrameworkConfig, getConfigById } from "./frameworkRegistry.utils";
 import { deleteFileEntityLinksBatch, linkFilesToEntityBatch } from "./files/evidenceFiles.utils";
 import logger from "./logger/fileLogger";
+import { organizationRiskIdsQuery } from "./risk.utils";
 
 /**
  * Generic read/write helpers for the impl tables of the 25 bundled
@@ -501,6 +502,10 @@ export async function updateImplQuery(
   let nextRiskIds = existing.map((r) => r.projects_risks_id);
   nextRiskIds = nextRiskIds.filter((r) => !risksDeleted.includes(r));
   nextRiskIds = Array.from(new Set(nextRiskIds.concat(risksMitigated)));
+  // Keep only the organization's risks (another organization's id is never
+  // linked; one stored before this check is dropped on the next save).
+  const ownRisks = await organizationRiskIdsQuery(nextRiskIds, organizationId, transaction);
+  nextRiskIds = nextRiskIds.filter((riskId) => ownRisks.has(riskId));
   logger.debug(
     `[fw] updateImplQuery risks: existing=${existing.length} deleted=${risksDeleted.length} mitigated=${risksMitigated.length} next=${nextRiskIds.length}`,
   );
