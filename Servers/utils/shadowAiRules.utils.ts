@@ -21,17 +21,54 @@ function safeJsonParse<T>(value: unknown, fallback: T): T {
 }
 
 /**
+ * Recipients as stored and read: only users who are members of the rule's
+ * organization. A user from another organization, or one who has left it, is
+ * never a recipient, so alert emails stay inside the organization.
+ */
+const RECIPIENTS_SQL = `COALESCE(
+         (SELECT json_agg(rn.user_id ORDER BY rn.user_id)
+          FROM shadow_ai_rule_notifications rn
+          JOIN organization_members om
+            ON om.organization_id = rn.organization_id AND om.user_id = rn.user_id
+          WHERE rn.organization_id = r.organization_id AND rn.rule_id = r.id),
+         '[]'
+       )`;
+
+/**
+ * Store a rule's recipients in one statement, keeping only members of the
+ * organization. Returns the ids stored.
+ */
+async function insertRuleRecipients(
+  organizationId: number,
+  ruleId: number,
+  userIds: unknown[],
+  transaction?: Transaction,
+): Promise<number[]> {
+  const ids = [...new Set(userIds.map(Number))].filter((id) => Number.isInteger(id) && id > 0);
+  if (ids.length === 0) return [];
+  const [rows] = await sequelize.query(
+    `INSERT INTO shadow_ai_rule_notifications (organization_id, rule_id, user_id)
+     SELECT :organizationId, :ruleId, om.user_id
+       FROM organization_members om
+      WHERE om.organization_id = :organizationId AND om.user_id IN (:ids)
+     ON CONFLICT (organization_id, rule_id, user_id) DO NOTHING
+     RETURNING user_id`,
+    {
+      replacements: { organizationId, ruleId, ids },
+      ...(transaction ? { transaction } : {}),
+    },
+  );
+  const stored = new Set((rows as { user_id: number }[]).map((row) => Number(row.user_id)));
+  return ids.filter((id) => stored.has(id));
+}
+
+/**
  * Get all active rules for an organization.
  */
 export async function getActiveRulesQuery(organizationId: number): Promise<IShadowAiRule[]> {
   const [rows] = await sequelize.query(
     `SELECT r.*,
-       COALESCE(
-         (SELECT json_agg(rn.user_id)
-          FROM shadow_ai_rule_notifications rn
-          WHERE rn.organization_id = r.organization_id AND rn.rule_id = r.id),
-         '[]'
-       ) as notification_user_ids
+       ${RECIPIENTS_SQL} as notification_user_ids
      FROM shadow_ai_rules r
      WHERE r.organization_id = :organizationId AND r.is_active = true
      ORDER BY r.created_at DESC`,
@@ -52,12 +89,7 @@ export async function getActiveRulesQuery(organizationId: number): Promise<IShad
 export async function getAllRulesQuery(organizationId: number): Promise<IShadowAiRule[]> {
   const [rows] = await sequelize.query(
     `SELECT r.*,
-       COALESCE(
-         (SELECT json_agg(rn.user_id)
-          FROM shadow_ai_rule_notifications rn
-          WHERE rn.organization_id = r.organization_id AND rn.rule_id = r.id),
-         '[]'
-       ) as notification_user_ids
+       ${RECIPIENTS_SQL} as notification_user_ids
      FROM shadow_ai_rules r
      WHERE r.organization_id = :organizationId
      ORDER BY r.created_at DESC`,
@@ -114,26 +146,21 @@ export async function createRuleQuery(
 
   const created = (result as any[])[0];
 
-  // Insert notification recipients
-  if (rule.notification_user_ids && rule.notification_user_ids.length > 0) {
-    for (const userId of rule.notification_user_ids) {
-      await sequelize.query(
-        `INSERT INTO shadow_ai_rule_notifications (organization_id, rule_id, user_id)
-         VALUES (:organizationId, :ruleId, :userId)
-         ON CONFLICT (organization_id, rule_id, user_id) DO NOTHING`,
-        {
-          replacements: { organizationId, ruleId: created.id, userId },
-          ...(transaction ? { transaction } : {}),
-        },
-      );
-    }
-  }
+  // Notification recipients: members of the organization only.
+  const recipients = Array.isArray(rule.notification_user_ids)
+    ? await insertRuleRecipients(
+        organizationId,
+        created.id,
+        rule.notification_user_ids,
+        transaction,
+      )
+    : [];
 
   return {
     ...created,
     actions: safeJsonParse(created.actions, []),
     trigger_config: safeJsonParse(created.trigger_config, {}),
-    notification_user_ids: rule.notification_user_ids || [],
+    notification_user_ids: recipients,
   };
 }
 
@@ -202,7 +229,8 @@ export async function updateRuleQuery(
   const results = rows as any[];
   if (results.length === 0) return null;
 
-  // Update notification recipients if provided
+  // Update notification recipients if provided (members of the organization only)
+  let recipients: number[] = [];
   if (updates.notification_user_ids !== undefined) {
     await sequelize.query(
       `DELETE FROM shadow_ai_rule_notifications WHERE organization_id = :organizationId AND rule_id = :ruleId`,
@@ -212,17 +240,14 @@ export async function updateRuleQuery(
       },
     );
 
-    for (const userId of updates.notification_user_ids) {
-      await sequelize.query(
-        `INSERT INTO shadow_ai_rule_notifications (organization_id, rule_id, user_id)
-         VALUES (:organizationId, :ruleId, :userId)
-         ON CONFLICT (organization_id, rule_id, user_id) DO NOTHING`,
-        {
-          replacements: { organizationId, ruleId, userId },
-          ...(transaction ? { transaction } : {}),
-        },
-      );
-    }
+    recipients = Array.isArray(updates.notification_user_ids)
+      ? await insertRuleRecipients(
+          organizationId,
+          ruleId,
+          updates.notification_user_ids,
+          transaction,
+        )
+      : [];
   }
 
   const r = results[0];
@@ -230,7 +255,7 @@ export async function updateRuleQuery(
     ...r,
     actions: safeJsonParse(r.actions, []),
     trigger_config: safeJsonParse(r.trigger_config, {}),
-    notification_user_ids: updates.notification_user_ids || [],
+    notification_user_ids: recipients,
   };
 }
 
