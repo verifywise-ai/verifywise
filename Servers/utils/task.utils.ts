@@ -19,7 +19,12 @@ import {
   buildTaskReplacements,
   buildTaskUpdateReplacements,
 } from "./automation/task.automation.utils";
-import { runEventAutomations } from "./automation/automationActions.utils";
+import {
+  enqueueAutomationActions,
+  getEventAutomationActionsQuery,
+  runEventAutomations,
+} from "./automation/automationActions.utils";
+import { insertRows } from "./insertRows.utils";
 import {
   EntityType,
   getEntityLinksForTasksQuery,
@@ -101,6 +106,96 @@ const taskPeopleNames = async (
     creator_name: creator[0][0]?.full_name ?? "",
     assignee_names: assignees[0].map((a) => a.full_name).join(", "),
   };
+};
+
+/**
+ * Creates many tasks, each with its assignees, as createNewTaskQuery does one
+ * by one, in a fixed number of statements: their ids are taken from the
+ * sequence first so each assignee and automation event matches its task.
+ * Each task's task_added automations are enqueued in the order given.
+ * Returns the new ids in the order given.
+ */
+export const createNewTasksQuery = async (
+  tasks: Array<{ task: ITask; assigneeIds: number[] }>,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<number[]> => {
+  if (tasks.length === 0) return [];
+  const idRows = (await sequelize.query(
+    `SELECT nextval(pg_get_serial_sequence('tasks', 'id'))::int AS id
+       FROM generate_series(1, :count)`,
+    { replacements: { count: tasks.length }, type: QueryTypes.SELECT, transaction },
+  )) as { id: number }[];
+  const ids = idRows.map((r) => r.id);
+
+  const created = (await insertRows(
+    "tasks",
+    tasks.map(({ task }, i) => ({
+      id: ids[i],
+      organization_id: organizationId,
+      title: task.title,
+      description: task.description || null,
+      creator_id: task.creator_id,
+      due_date: task.due_date || null,
+      priority: task.priority || TaskPriority.MEDIUM,
+      status: task.status || TaskStatus.OPEN,
+      categories: JSON.stringify(task.categories || []),
+      is_demo: task.is_demo || false,
+    })),
+    { transaction, returning: ["*"], model: TasksModel },
+  )) as TasksModel[];
+  const byId = new Map(created.map((t) => [Number(t.id), t]));
+
+  const assignees = tasks.map(({ assigneeIds }) => [
+    ...new Set(assigneeIds.map(Number).filter((id) => !isNaN(id) && id > 0)),
+  ]);
+  await insertRows(
+    "task_assignees",
+    assignees.flatMap((userIds, i) =>
+      userIds.map((user_id) => ({ organization_id: organizationId, task_id: ids[i], user_id })),
+    ),
+    { transaction },
+  );
+
+  const actions = await getEventAutomationActionsQuery(organizationId, "task_added", transaction);
+  if (actions.length > 0) {
+    const userIds = [
+      ...new Set([
+        ...tasks.map(({ task }) => task.creator_id).filter((id): id is number => !!id),
+        ...assignees.flat(),
+      ]),
+    ];
+    const names = new Map<number, string | null>();
+    if (userIds.length > 0) {
+      const rows = (await sequelize.query(
+        `SELECT id, name || ' ' || surname AS full_name FROM users WHERE id IN (:userIds)`,
+        { replacements: { userIds }, type: QueryTypes.SELECT, transaction },
+      )) as { id: number; full_name: string | null }[];
+      for (const row of rows) names.set(row.id, row.full_name);
+    }
+    for (let i = 0; i < ids.length; i++) {
+      const task = byId.get(ids[i])!;
+      const creatorId = task.creator_id;
+      const replacements = buildTaskReplacements({
+        ...task.dataValues,
+        assignees: assignees[i],
+        creator_name: (creatorId ? names.get(creatorId) : null) ?? "",
+        assignee_names: assignees[i]
+          .filter((id) => names.has(id))
+          .map((id) => names.get(id))
+          .join(", "),
+      });
+      await enqueueAutomationActions(
+        actions,
+        replacements,
+        organizationId,
+        transaction,
+        `task_added, task ${ids[i]}`,
+      );
+    }
+  }
+
+  return ids;
 };
 
 // Create a new task

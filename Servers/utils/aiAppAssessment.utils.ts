@@ -7,7 +7,7 @@ import {
   ValidationException,
 } from "../domain.layer/exceptions/custom.exception";
 import { notifyAiAppAssessmentsAssigned } from "../services/inAppNotification.service";
-import { updateAiAppByIdQuery } from "./aiApp.utils";
+import { applyAiAppUpdateQuery } from "./aiApp.utils";
 import { createStyledWorkbook, workbookToBuffer } from "./aiAppImport.utils";
 import logger from "./logger/fileLogger";
 import {
@@ -445,7 +445,7 @@ async function completeAssessment(
   );
   if ((updated as unknown[]).length === 0) return false;
 
-  await updateAiAppByIdQuery(
+  await applyAiAppUpdateQuery(
     assessment.aiAppId,
     { risk_score: score },
     organizationId,

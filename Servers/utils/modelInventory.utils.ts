@@ -205,24 +205,29 @@ export async function insertModelProjectLinks(
   organizationId: number,
   transaction: Transaction,
 ) {
-  for (const projectId of projectIds) {
-    await sequelize.query(
-      `INSERT INTO model_inventories_projects_frameworks (organization_id, model_inventory_id, project_id)
-       SELECT :organization_id, :model_inventory_id, :project_id
-        WHERE NOT EXISTS (
-          SELECT 1 FROM model_inventories_projects_frameworks
-           WHERE organization_id = :organization_id AND model_inventory_id = :model_inventory_id
-             AND project_id = :project_id AND framework_id IS NULL);`,
-      {
-        replacements: {
-          organization_id: organizationId,
-          model_inventory_id: modelInventoryId,
-          project_id: projectId,
-        },
-        transaction,
+  const ids = [...new Set(projectIds)];
+  if (ids.length === 0) return;
+  // One statement for all use cases, in the order given; a use case of
+  // another organization is never linked.
+  await sequelize.query(
+    `INSERT INTO model_inventories_projects_frameworks (organization_id, model_inventory_id, project_id)
+     SELECT :organization_id, :model_inventory_id, p.id
+       FROM unnest(ARRAY[:project_ids]::int[]) WITH ORDINALITY AS t(project_id, ord)
+       JOIN projects p ON p.id = t.project_id AND p.organization_id = :organization_id
+      WHERE NOT EXISTS (
+        SELECT 1 FROM model_inventories_projects_frameworks
+         WHERE organization_id = :organization_id AND model_inventory_id = :model_inventory_id
+           AND project_id = p.id AND framework_id IS NULL)
+      ORDER BY t.ord;`,
+    {
+      replacements: {
+        organization_id: organizationId,
+        model_inventory_id: modelInventoryId,
+        project_ids: ids,
       },
-    );
-  }
+      transaction,
+    },
+  );
 }
 
 /**
@@ -237,21 +242,22 @@ export async function insertModelFrameworkLinks(
   organizationId: number,
   transaction: Transaction,
 ) {
-  for (const frameworkId of frameworkIds) {
-    await sequelize.query(
-      `INSERT INTO model_inventories_projects_frameworks (organization_id, model_inventory_id, project_id, framework_id)
-       VALUES (:organization_id, :model_inventory_id, NULL, :framework_id)
-       ON CONFLICT (model_inventory_id, framework_id) WHERE framework_id IS NOT NULL DO NOTHING;`,
-      {
-        replacements: {
-          organization_id: organizationId,
-          model_inventory_id: modelInventoryId,
-          framework_id: frameworkId,
-        },
-        transaction,
+  if (frameworkIds.length === 0) return;
+  await sequelize.query(
+    `INSERT INTO model_inventories_projects_frameworks (organization_id, model_inventory_id, project_id, framework_id)
+     SELECT :organization_id, :model_inventory_id, NULL, t.framework_id
+       FROM unnest(ARRAY[:framework_ids]::int[]) WITH ORDINALITY AS t(framework_id, ord)
+      ORDER BY t.ord
+     ON CONFLICT (model_inventory_id, framework_id) WHERE framework_id IS NOT NULL DO NOTHING;`,
+    {
+      replacements: {
+        organization_id: organizationId,
+        model_inventory_id: modelInventoryId,
+        framework_ids: frameworkIds,
       },
-    );
-  }
+      transaction,
+    },
+  );
 }
 
 export const createNewModelInventoryQuery = async (

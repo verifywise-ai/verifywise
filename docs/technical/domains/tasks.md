@@ -413,6 +413,12 @@ get_task_executive_summary()
 9. Response with full task data + assignees
 ```
 
+Many tasks at once (activating a governance scenario) go through
+`createNewTasksQuery` (`utils/task.utils.ts`): the same rows, assignees and
+`task_added` automations as `createNewTaskQuery` per task, in a fixed number of
+statements. Ids are taken from the sequence first so each assignee and
+automation event matches its task.
+
 ### Update Task Flow
 
 ```
