@@ -9,6 +9,4 @@ export const ENV_VARs = {
   CLIENT_ID: import.meta.env.VITE_SLACK_CLIENT_ID ?? "9505327005334.9509956753907",
   SLACK_URL: import.meta.env.VITE_SLACK_URL ?? "https://slack.com/oauth/v2/authorize",
   IS_SLACK_VISIBLE: import.meta.env.VITE_IS_SLACK_VISIBLE ?? "true",
-  // GlitchTip/Sentry DSN for client error tracking; empty = disabled.
-  SENTRY_DSN: import.meta.env.VITE_SENTRY_DSN ?? "",
 };

@@ -1,7 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from "react";
 import { Box, Typography, Button, Card, CardContent } from "@mui/material";
 import { AlertCircle, RotateCcw } from "lucide-react";
-import { captureError } from "../../../infrastructure/observability/errorTracking";
 
 interface Props {
   children: ReactNode;
@@ -36,9 +35,10 @@ class DashboardErrorBoundary extends Component<Props, State> {
     // Log the error to console for development
     console.error("Dashboard Error Boundary caught an error:", error, errorInfo);
 
-    // In production, send to error tracking service
+    // In production, send to error tracking service (Sentry, etc.)
     if (process.env.NODE_ENV === "production") {
-      captureError(error, { componentStack: errorInfo.componentStack });
+      // TODO: Send to error tracking service
+      // errorTrackingService.captureException(error, { extra: errorInfo });
     }
 
     this.setState({
