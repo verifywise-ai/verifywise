@@ -9,6 +9,7 @@ import {
 } from "../domain.layer/interfaces/i.notification";
 import { EMAIL_TEMPLATES } from "../constants/emailTemplates";
 import { frontendBaseUrl } from "../utils/frontendUrl.utils";
+import { logStructuredError } from "../utils/logger/fileLogger";
 
 interface Notification {
   title: string;
@@ -56,13 +57,6 @@ export const sendNotification = async (
   notification: Notification,
 ): Promise<void> => {
   try {
-    console.log(`📤 Sending notification (DB + Redis):`, {
-      organizationId,
-      userId,
-      type: notification.type,
-      title: notification.title,
-    });
-
     // Map notification type to email template
     const emailTemplateMap: Record<Notification["type"], string> = {
       approval_request: EMAIL_TEMPLATES.APPROVAL_REQUESTED,
@@ -95,10 +89,13 @@ export const sendNotification = async (
         },
       },
     );
-
-    console.log(`✅ Notification stored and published`);
   } catch (error) {
-    console.error("❌ Error sending notification:", error);
+    logStructuredError(
+      "Error sending notification",
+      error,
+      "sendNotification",
+      "notification.service.ts",
+    );
     throw error;
   }
 };
@@ -114,13 +111,6 @@ export const sendNotificationWithContext = async (
   templateVariables: Record<string, string>,
 ): Promise<void> => {
   try {
-    console.log(`📤 Sending notification with context (DB + Redis):`, {
-      organizationId,
-      userId,
-      type: notification.type,
-      title: notification.title,
-    });
-
     // Map notification type to email template
     const emailTemplateMap: Record<Notification["type"], string> = {
       approval_request: EMAIL_TEMPLATES.APPROVAL_REQUESTED,
@@ -149,10 +139,13 @@ export const sendNotificationWithContext = async (
         variables: templateVariables,
       },
     );
-
-    console.log(`✅ Notification with context stored and published`);
   } catch (error) {
-    console.error("❌ Error sending notification with context:", error);
+    logStructuredError(
+      "Error sending notification with context",
+      error,
+      "sendNotificationWithContext",
+      "notification.service.ts",
+    );
     throw error;
   }
 };
@@ -177,10 +170,6 @@ const getApproversForStep = async (
   requestId: number,
   stepNumber: number,
 ): Promise<ApproverInfo[]> => {
-  console.log(
-    `🔍 Fetching approvers for step ${stepNumber}, request ${requestId}, tenant ${organizationId}`,
-  );
-
   const approvers = (await sequelize.query(
     `SELECT DISTINCT asa.approver_id, u.name as approver_name
      FROM approval_step_approvers asa
@@ -198,10 +187,6 @@ const getApproversForStep = async (
     },
   )) as ApproverInfo[];
 
-  console.log(
-    `✅ Found ${approvers.length} approvers:`,
-    approvers.map((a) => a.approver_id),
-  );
   return approvers;
 };
 
@@ -247,10 +232,6 @@ export const notifyStepApprovers = async (
     // Get approval context (requester name, workflow name, total steps)
     const context = await getApprovalContext(organizationId, requestId);
 
-    console.log(
-      `Notifying ${approvers.length} approvers for Step ${stepNumber} of request: ${requestName}`,
-    );
-
     // The approver decides in the approvals modal, opened on this request.
     const requestPath = approvalRequestPath(requestId);
     const approvalUrl = `${frontendBaseUrl()}${requestPath}`;
@@ -280,7 +261,12 @@ export const notifyStepApprovers = async (
 
     await Promise.all(notificationPromises);
   } catch (error) {
-    console.error("Error notifying step approvers:", error);
+    logStructuredError(
+      "Error notifying step approvers",
+      error,
+      "notifyStepApprovers",
+      "notification.service.ts",
+    );
     throw error;
   }
 };
@@ -333,7 +319,12 @@ export const notifyRequesterRejected = async (
       },
     );
   } catch (error) {
-    console.error("Error notifying requester of rejection:", error);
+    logStructuredError(
+      "Error notifying requester of rejection",
+      error,
+      "notifyRequesterRejected",
+      "notification.service.ts",
+    );
     throw error;
   }
 };
@@ -403,7 +394,12 @@ export const notifyRequesterStepCompleted = async (
       },
     );
   } catch (error) {
-    console.error("Error notifying requester of step completion:", error);
+    logStructuredError(
+      "Error notifying requester of step completion",
+      error,
+      "notifyRequesterStepCompleted",
+      "notification.service.ts",
+    );
     throw error;
   }
 };

@@ -40,7 +40,7 @@ import { AutomationModel } from "../domain.layer/models/automation/automation.mo
 import { addOrganizationMemberQuery } from "./organizationMember.utils";
 import { formatEntityFieldChanges, recordEntityFieldChangeBulk } from "./changeHistory.base.utils";
 import { runInSavepoint } from "../config/changeHistory.config";
-import logger from "./logger/fileLogger";
+import logger, { logStructuredError } from "./logger/fileLogger";
 import { revokeUserOrganizationTokens } from "./refreshToken.utils";
 
 /**
@@ -103,7 +103,12 @@ export const getUserByEmailQuery = async (email: string): Promise<UserModel | nu
 
     return (userObj as UserModel | undefined) ?? null;
   } catch (error) {
-    console.error("Error getting user by email:", error);
+    logStructuredError(
+      "Error getting user by email",
+      error,
+      "getUserByEmailQuery",
+      "user.utils.ts",
+    );
     throw error;
   }
 };
@@ -338,7 +343,7 @@ export const createNewUserQuery = async (
     created.role_id = membership.roleId;
     return created;
   } catch (error) {
-    console.error("Error creating new user:", error);
+    logStructuredError("Error creating new user", error, "createNewUserQuery", "user.utils.ts");
     throw error;
   }
 };
@@ -689,7 +694,12 @@ export const checkUserExistsQuery = async (): Promise<boolean> => {
     });
     return result[0].count > 0;
   } catch (error) {
-    console.error("Error checking user existence:", error);
+    logStructuredError(
+      "Error checking user existence",
+      error,
+      "checkUserExistsQuery",
+      "user.utils.ts",
+    );
     throw error;
   }
 };
