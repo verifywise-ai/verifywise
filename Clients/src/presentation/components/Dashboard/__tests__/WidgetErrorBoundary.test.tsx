@@ -3,6 +3,11 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 import WidgetErrorBoundary from "../WidgetErrorBoundary";
+import { captureError } from "../../../../infrastructure/observability/errorTracking";
+
+vi.mock("../../../../infrastructure/observability/errorTracking", () => ({
+  captureError: vi.fn(),
+}));
 
 // Suppress console.error output from the error boundary during tests
 const originalConsoleError = console.error;
@@ -22,6 +27,10 @@ function BadChild(): React.ReactElement {
 }
 
 describe("WidgetErrorBoundary Component", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("renders children when no error occurs", () => {
     renderWithProviders(
       <WidgetErrorBoundary widgetId="test-widget">
@@ -81,5 +90,39 @@ describe("WidgetErrorBoundary Component", () => {
 
     // After retry, child should render successfully
     expect(screen.getByText("Recovered")).toBeInTheDocument();
+  });
+
+  it("reports the error to error tracking in production", () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      renderWithProviders(
+        <WidgetErrorBoundary widgetId="tracked-widget" widgetTitle="Charts">
+          <BadChild />
+        </WidgetErrorBoundary>,
+      );
+    } finally {
+      process.env.NODE_ENV = originalNodeEnv;
+    }
+
+    expect(captureError).toHaveBeenCalledTimes(1);
+    expect(captureError).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({
+        widgetId: "tracked-widget",
+        widgetTitle: "Charts",
+        componentStack: expect.any(String),
+      }),
+    );
+  });
+
+  it("does not report errors to error tracking outside production", () => {
+    renderWithProviders(
+      <WidgetErrorBoundary widgetId="untracked-widget">
+        <BadChild />
+      </WidgetErrorBoundary>,
+    );
+
+    expect(captureError).not.toHaveBeenCalled();
   });
 });

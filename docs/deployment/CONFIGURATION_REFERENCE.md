@@ -444,6 +444,25 @@ LOG_RETENTION_DAYS=30
 - Intended for self-hosted deployments, where you control the environment
 - Each daily file also rolls over to a new file when it reaches 10 MB; retention counts days, not files
 
+## Error tracking
+
+Optional reporting of exceptions to a self-hosted [GlitchTip](https://glitchtip.com) instance (Sentry protocol, see `observability/glitchtip/README.md`).
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `SENTRY_DSN` | Backend (`Servers/.env`): project DSN from the GlitchTip UI. Unset = error tracking disabled (local logging only, nothing leaves the process) | *(unset)* | No |
+| `VITE_SENTRY_DSN` | Frontend build-time DSN (Clients) — same gate; must point at the public TLS host reachable from browsers | *(unset)* | No |
+| `GLITCHTIP_SECRET_KEY` | Django secret key for the GlitchTip service itself | *(required)* | Yes (stack) |
+| `GLITCHTIP_DB_USER` / `GLITCHTIP_DB_PASSWORD` | Dedicated Postgres credentials for GlitchTip (never the app DB) | `glitchtip` / *(required)* | Yes (stack) |
+| `GLITCHTIP_DOMAIN` | Public URL of the GlitchTip web UI / DSN host | `http://localhost:8000` | No |
+| `GLITCHTIP_EMAIL_URL` | GlitchTip notification email backend (`consolemail://` = log only) | `consolemail://` | No |
+| `GLITCHTIP_FROM_EMAIL` | Sender for GlitchTip notification emails | `glitchtip@verifywise.local` | No |
+| `GLITCHTIP_ADMIN_TOKEN` | Smoke-suite/CI API token (created in the GlitchTip UI, not in git) | *(unset)* | No |
+
+**Notes:**
+- Messages, stacks and context are redacted (`Servers/utils/logger/redact.ts`) before they are sent, and the SDKs' automatic data collection (user info, cookies, headers, bodies) is disabled — see CodeRules/06-security
+- The GlitchTip service itself lives in `docker-compose.observability.yml` (`glitchtip`, `glitchtip-db`, `glitchtip-migrate`)
+
 ---
 
 ## Docker Compose variables

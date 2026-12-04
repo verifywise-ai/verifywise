@@ -1,6 +1,7 @@
 import { Component, ErrorInfo, ReactNode } from "react";
 import { Box, Card, CardContent, Typography, Button } from "@mui/material";
 import { AlertCircle, RotateCcw } from "lucide-react";
+import { captureError } from "../../../infrastructure/observability/errorTracking";
 
 interface Props {
   children: ReactNode;
@@ -38,10 +39,11 @@ class WidgetErrorBoundary extends Component<Props, State> {
 
     // In production, send to error tracking service
     if (process.env.NODE_ENV === "production") {
-      // TODO: Send to error tracking service
-      // errorTrackingService.captureException(error, {
-      //   extra: { widgetId: this.props.widgetId, ...errorInfo }
-      // });
+      captureError(error, {
+        widgetId: this.props.widgetId,
+        widgetTitle: this.props.widgetTitle,
+        componentStack: errorInfo.componentStack,
+      });
     }
 
     this.setState({

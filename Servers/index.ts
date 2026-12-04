@@ -14,6 +14,7 @@ import { startTimeoutHandler } from "./advisor/approval/timeoutHandler";
 import { bootstrapAgentNetwork } from "./advisor/network/agentNetwork";
 import { registerAllWorkflows } from "./services/workflows";
 import { initObservability, shutdownObservability } from "./observability/otel";
+import { initErrorTracking, shutdownErrorTracking } from "./observability/errorTracking";
 import {
   startAiDetectionProgressCleanup,
   stopAiDetectionProgressCleanup,
@@ -42,6 +43,9 @@ try {
       logStructuredError("Failed to initialize observability", error, "startup", "index.ts");
     }
   })();
+
+  // Error tracking (Sentry protocol / GlitchTip). No-op without SENTRY_DSN.
+  initErrorTracking();
 
   // Adding background jobs in the Queue
   (async () => {
@@ -182,6 +186,12 @@ try {
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
         getTenantAwareLogger().error(`Error shutting down observability: ${message}`);
+      }
+
+      try {
+        await shutdownErrorTracking();
+      } catch (err: unknown) {
+        console.error("Error shutting down error tracking:", err);
       }
 
       process.exit(0);

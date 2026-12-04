@@ -16,6 +16,8 @@
  * Principles: KISS, Defensive Programming, GDPR/Compliance-Safe
  */
 
+import { captureMessage } from "../../infrastructure/observability/errorTracking";
+
 type LogLevel = "info" | "warn" | "error";
 
 interface SecureLogOptions {
@@ -71,8 +73,8 @@ export const secureLog = ({
   // In production, you might want to send errors to a monitoring service
   // without exposing them in browser console
   if (level === "error") {
-    // TODO: Send to monitoring service (Sentry, DataDog, etc.)
-    // Example: Sentry.captureMessage(formattedMessage, 'error');
+    // Send to error tracking (GlitchTip/Sentry); the message is already UI-safe.
+    captureMessage(formattedMessage);
 
     // For now, silent in production (or show generic message)
     console.error("[Error] An error occurred. Please contact support if the issue persists.");

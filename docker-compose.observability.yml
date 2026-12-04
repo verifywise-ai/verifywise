@@ -107,7 +107,54 @@ services:
       - loki
     restart: unless-stopped
 
+  # GlitchTip (self-hosted, Sentry-protocol error tracking) — receives the
+  # exceptions the VerifyWise apps report via @sentry/node / @sentry/react
+  # when a SENTRY_DSN / VITE_SENTRY_DSN is configured. See
+  # observability/glitchtip/README.md for the DSN wiring contract.
+  glitchtip-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: glitchtip
+      POSTGRES_USER: ${GLITCHTIP_DB_USER:-glitchtip}
+      POSTGRES_PASSWORD: ${GLITCHTIP_DB_PASSWORD:?set GLITCHTIP_DB_PASSWORD}
+    volumes:
+      - glitchtip_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-glitchtip} -d glitchtip"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  glitchtip-migrate:
+    image: glitchtip/glitchtip:7.0
+    command: migrate
+    environment: &glitchtip-env
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:?set GLITCHTIP_SECRET_KEY}
+      DATABASE_URL: postgres://${GLITCHTIP_DB_USER:-glitchtip}:${GLITCHTIP_DB_PASSWORD:?}@glitchtip-db:5432/glitchtip
+      EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-http://localhost:8000}
+      DEFAULT_FROM_EMAIL: ${GLITCHTIP_FROM_EMAIL:-glitchtip@verifywise.local}
+    depends_on:
+      glitchtip-db:
+        condition: service_healthy
+    restart: "no"
+
+  glitchtip:
+    image: glitchtip/glitchtip:7.0
+    environment:
+      <<: *glitchtip-env
+      PORT: 8000
+    depends_on:
+      glitchtip-migrate:
+        condition: service_completed_successfully
+    ports:
+      # Front with the same TLS reverse proxy as Grafana (3001).
+      - "8000:8000"
+    restart: unless-stopped
+
 volumes:
   prometheus_data:
   loki_data:
   grafana_data:
+  glitchtip_db_data:
