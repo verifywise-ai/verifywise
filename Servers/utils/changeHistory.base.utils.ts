@@ -28,6 +28,7 @@ import {
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 import logger from "./logger/fileLogger";
 import { appendToAuditLedger } from "./auditLedger.utils";
+import { insertRows } from "./insertRows.utils";
 
 /**
  * Escapes a PostgreSQL identifier safely (for table/column names)
@@ -243,6 +244,55 @@ export const recordEntityChangeBulk = async (
 };
 
 /**
+ * Record field changes made by one user to many entities of one type, each
+ * with its own old and new values, in one INSERT per 1000 rows: the rows
+ * recordMultipleFieldChanges would write one at a time for each entity.
+ * Audit ledger entries are appended one at a time after the commit, as in
+ * recordEntityChangeBulk.
+ */
+export const recordFieldChangesBulk = async (
+  entityType: EntityType,
+  changes: Array<{ entityId: number; fieldName: string; oldValue: string; newValue: string }>,
+  changedByUserId: number,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  if (changes.length === 0) return;
+  const config = getEntityConfig(entityType);
+  await insertRows(
+    config.tableName,
+    changes.map((change) => ({
+      organization_id: organizationId,
+      [config.foreignKeyField]: change.entityId,
+      action: "updated",
+      field_name: change.fieldName || null,
+      old_value: change.oldValue || null,
+      new_value: change.newValue || null,
+      changed_by_user_id: changedByUserId,
+    })),
+    { transaction, sqlValues: { changed_at: "NOW()" } },
+  );
+
+  transaction.afterCommit(() => {
+    void (async () => {
+      for (const change of changes) {
+        await appendToAuditLedger({
+          organizationId,
+          entryType: "change_history",
+          userId: changedByUserId,
+          entityType,
+          entityId: change.entityId,
+          action: "updated",
+          fieldName: change.fieldName || null,
+          oldValue: change.oldValue || null,
+          newValue: change.newValue || null,
+        }).catch((err) => logger.error(`[audit_ledger] write failed: ${err}`));
+      }
+    })();
+  });
+};
+
+/**
  * Record the same field change on many entities of one type in a single
  * INSERT, for unattended jobs that touch many rows at once. Rows carry a null
  * actor and changed_by_system = true, so the history panel shows "System"
@@ -403,7 +453,20 @@ export const trackEntityChanges = async (
   oldData: any,
   newData: any,
   context?: FormatterContext,
+  formatCache?: Map<string, Promise<string>>,
 ): Promise<Array<{ fieldName: string; oldValue: string; newValue: string }>> => {
+  // A bulk edit diffs many rows with the same values: with a cache each
+  // distinct value is formatted (and looked up) once for the whole batch.
+  const format = (field: string, value: unknown): Promise<string> => {
+    if (!formatCache) return formatFieldValue(entityType, field, value, context);
+    const key = `${field}\u0000${typeof value}\u0000${JSON.stringify(value)}`;
+    let formatted = formatCache.get(key);
+    if (!formatted) {
+      formatted = formatFieldValue(entityType, field, value, context);
+      formatCache.set(key, formatted);
+    }
+    return formatted;
+  };
   const changes: Array<{
     fieldName: string;
     oldValue: string;
@@ -424,8 +487,8 @@ export const trackEntityChanges = async (
     if (compare && compare(oldValue) === compare(newValue)) continue;
 
     // Format values for comparison
-    const oldValueStr = await formatFieldValue(entityType, field, oldValue, context);
-    const newValueStr = await formatFieldValue(entityType, field, newValue, context);
+    const oldValueStr = await format(field, oldValue);
+    const newValueStr = await format(field, newValue);
 
     // Record change if values differ (by the field's comparison key when it has one)
     if (compare || oldValueStr !== newValueStr) {

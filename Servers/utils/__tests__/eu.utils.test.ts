@@ -5,7 +5,7 @@ jest.mock("../../database/db", () => ({
 }));
 
 import {
-  createNewSubControlsQuery,
+  buildEuSubControlRows,
   deriveControlStatus,
   findUsersNotInOrganization,
   getVisibleEuCategoryIdsForProject,
@@ -68,63 +68,59 @@ describe("findUsersNotInOrganization", () => {
   });
 });
 
-describe("createNewSubControlsQuery", () => {
-  const transaction = {} as any;
+describe("buildEuSubControlRows", () => {
   const DEMO_OWNER = 42;
-
-  /** First call is the struct lookup; the rest are the per-subcontrol inserts. */
-  const mockStructThenInserts = (metaIds: number[]) => {
-    mockQuery.mockResolvedValueOnce([metaIds.map((id) => ({ id }))] as any);
-    for (const id of metaIds) mockQuery.mockResolvedValueOnce([{ id }] as any);
+  const base = {
+    organizationId: 1,
+    enable_ai_data_insertion: false,
+    is_mock_data: false,
+    isDemo: false,
   };
 
-  const sqlOf = (callIndex: number) => mockQuery.mock.calls[callIndex][0];
-  const replacementsOf = (callIndex: number) =>
-    (mockQuery.mock.calls[callIndex][1] as any).replacements;
+  it("builds one row per struct subcontrol, in struct order, under the control", () => {
+    const rows = buildEuSubControlRows([11, 12], [], 3, base);
 
-  beforeEach(() => {
-    mockQuery.mockReset();
+    expect(rows.map((r) => r.subcontrol_meta_id)).toEqual([11, 12]);
+    expect(rows.every((r) => r.control_id === 3 && r.organization_id === 1)).toBe(true);
   });
 
-  it("reads the struct rows in id order so demo text pairs with the right subcontrol", async () => {
-    mockStructThenInserts([1, 2]);
+  it("walks statuses in order from the offset and marks rows as demo", () => {
+    const rows = buildEuSubControlRows([1, 2, 3], [], 3, {
+      ...base,
+      is_mock_data: true,
+      isDemo: true,
+      demoOwner: DEMO_OWNER,
+      statusOffset: 1,
+    });
 
-    await createNewSubControlsQuery(7, [], 3, false, 1, transaction, false, false);
-
-    expect(sqlOf(0)).toContain("ORDER BY id");
-  });
-
-  it("walks statuses in order from the offset and marks rows as demo", async () => {
-    mockStructThenInserts([1, 2, 3]);
-
-    await createNewSubControlsQuery(7, [], 3, false, 1, transaction, true, true, DEMO_OWNER, 1);
-
-    expect(replacementsOf(1)).toMatchObject({
+    expect(rows[0]).toMatchObject({
       status: STATUSES_COMPLIANCE[1],
       owner: DEMO_OWNER,
       is_demo: true,
     });
-    expect(replacementsOf(2)).toMatchObject({ status: STATUSES_COMPLIANCE[2] });
-    expect(replacementsOf(3)).toMatchObject({ status: STATUSES_COMPLIANCE[0] });
+    expect(rows[1]).toMatchObject({ status: STATUSES_COMPLIANCE[2] });
+    expect(rows[2]).toMatchObject({ status: STATUSES_COMPLIANCE[0] });
   });
 
-  it("leaves owner unset and starts at 'Waiting' for a real project", async () => {
-    mockStructThenInserts([1, 2]);
+  it("leaves owner unset and starts at 'Waiting' for a real project", () => {
+    const rows = buildEuSubControlRows([1, 2], [], 3, { ...base, demoOwner: DEMO_OWNER });
 
-    await createNewSubControlsQuery(7, [], 3, false, 1, transaction, false, false, DEMO_OWNER);
-
-    expect(replacementsOf(1)).toMatchObject({ status: "Waiting", owner: null, is_demo: false });
-    expect(replacementsOf(2)).toMatchObject({ status: "Waiting", owner: null, is_demo: false });
+    for (const row of rows) {
+      expect(row).toMatchObject({ status: "Waiting", owner: null, due_date: null, is_demo: false });
+    }
   });
 
-  it("falls back to null demo text beyond the demo array", async () => {
-    mockStructThenInserts([1, 2]);
-    const demo = [{ implementation_details: "first" }];
+  it("falls back to null demo text beyond the demo array", () => {
+    const rows = buildEuSubControlRows([1, 2], [{ implementation_details: "first" }], 3, {
+      ...base,
+      enable_ai_data_insertion: true,
+      is_mock_data: true,
+      isDemo: true,
+      demoOwner: DEMO_OWNER,
+    });
 
-    await createNewSubControlsQuery(7, demo, 3, true, 1, transaction, true, true, DEMO_OWNER);
-
-    expect(replacementsOf(1)).toMatchObject({ implementation_details: "first" });
-    expect(replacementsOf(2)).toMatchObject({ implementation_details: null });
+    expect(rows[0]).toMatchObject({ implementation_details: "first" });
+    expect(rows[1]).toMatchObject({ implementation_details: null });
   });
 });
 

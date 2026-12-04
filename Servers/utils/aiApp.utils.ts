@@ -311,13 +311,17 @@ export async function getAiAppByIdQuery(
   };
 }
 
-export async function createAiAppQuery(
+/**
+ * Creates an AI app with its links and returns its id, without reading the
+ * app back: for callers that do not use the result (imports, seeding).
+ */
+export async function insertAiAppQuery(
   data: IAIAppCreatePayload,
   organizationId: number,
   transaction: Transaction,
   /** Who created it, for the lifecycle change history; null for the system. */
   changedBy: number | null = null,
-): Promise<IAIAppDetail> {
+): Promise<number> {
   const app = AiAppModel.createNewAiApp(organizationId, data);
   await app.validateAiAppData();
 
@@ -382,28 +386,43 @@ export async function createAiAppQuery(
     );
   }
 
-  const detail = await getAiAppByIdQuery(createdApp.id, organizationId, transaction);
+  return createdApp.id;
+}
+
+export async function createAiAppQuery(
+  data: IAIAppCreatePayload,
+  organizationId: number,
+  transaction: Transaction,
+  /** Who created it, for the lifecycle change history; null for the system. */
+  changedBy: number | null = null,
+): Promise<IAIAppDetail> {
+  const id = await insertAiAppQuery(data, organizationId, transaction, changedBy);
+  const detail = await getAiAppByIdQuery(id, organizationId, transaction);
   if (!detail) {
-    throw new NotFoundException("AI App not found after creation", "AiApp", createdApp.id);
+    throw new NotFoundException("AI App not found after creation", "AiApp", id);
   }
   return detail;
 }
 
-export async function updateAiAppByIdQuery(
+/**
+ * Updates an AI app of the organization without reading it back: false when
+ * there is no such app. For callers that do not use the result.
+ */
+export async function applyAiAppUpdateQuery(
   id: number,
   data: IAIAppUpdatePayload,
   organizationId: number,
   transaction: Transaction,
   /** Who changed it, for the lifecycle change history; null for the system. */
   changedBy: number | null = null,
-): Promise<IAIAppDetail | null> {
+): Promise<boolean> {
   const [existingRows] = await sequelize.query(
     `SELECT * FROM ai_apps WHERE organization_id = :organizationId AND id = :id`,
     { replacements: { organizationId, id }, transaction },
   );
 
   const apps = existingRows as any[];
-  if (apps.length === 0) return null;
+  if (apps.length === 0) return false;
 
   const existingApp = AiAppModel.fromJSON(apps[0]);
   AiAppModel.updateAiApp(existingApp, data);
@@ -430,9 +449,7 @@ export async function updateAiAppByIdQuery(
     }
   }
 
-  if (setClauses.length === 0) {
-    return getAiAppByIdQuery(id, organizationId, transaction);
-  }
+  if (setClauses.length === 0) return true;
 
   setClauses.push("updated_at = NOW()");
 
@@ -447,6 +464,20 @@ export async function updateAiAppByIdQuery(
     await syncAiAppStageWithStatus(organizationId, id, data.status, changedBy, transaction);
   }
 
+  return true;
+}
+
+export async function updateAiAppByIdQuery(
+  id: number,
+  data: IAIAppUpdatePayload,
+  organizationId: number,
+  transaction: Transaction,
+  /** Who changed it, for the lifecycle change history; null for the system. */
+  changedBy: number | null = null,
+): Promise<IAIAppDetail | null> {
+  if (!(await applyAiAppUpdateQuery(id, data, organizationId, transaction, changedBy))) {
+    return null;
+  }
   return getAiAppByIdQuery(id, organizationId, transaction);
 }
 

@@ -53,6 +53,7 @@ jest.mock("../../utils/approvalRequest.utils", () => ({
   getPendingApprovalRequestIdQuery: jest.fn(),
   withdrawApprovalRequestQuery: jest.fn(),
   getApprovalStatusQuery: jest.fn(),
+  getApprovalStatusesForEntitiesQuery: jest.fn().mockResolvedValue(new Map()),
   createPendingFrameworksForApprovedUseCase: jest.fn(),
 }));
 jest.mock("../../utils/useCaseChangeHistory.utils", () => ({

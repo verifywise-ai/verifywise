@@ -7,7 +7,9 @@ import { uploadFile } from "../utils/fileUpload.utils";
 import { RequestWithFile, UploadedFile } from "../utils/question.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import {
+  countAnnexCategoriesISOByProjectFrameworkIds,
   countAnnexCategoriesISOByProjectId,
+  countSubClausesISOByProjectFrameworkIds,
   countSubClausesISOByProjectId,
   countSubClauseAssignmentsISOByProjectId,
   countAnnexCategoryAssignmentsISOByProjectId,
@@ -1331,24 +1333,23 @@ export async function getAllProjectsClausesProgress(req: Request, res: Response)
 
     const projects = await getAllProjectsQuery({ userId, role }, req.organizationId!);
     if (projects && projects.length > 0) {
-      await Promise.all(
-        projects.map(async (project) => {
-          const projectFrameworkId = (
-            project as unknown as { dataValues: IProjectAttributes }
-          ).dataValues.framework
-            ?.filter((f) => f.framework_id === 2)
-            .map((f) => f.project_framework_id)[0];
-          if (!projectFrameworkId) {
-            return;
-          }
-          const { totalSubclauses, doneSubclauses } = await countSubClausesISOByProjectId(
-            projectFrameworkId,
-            req.organizationId!,
-          );
-          allSubclauses += parseInt(totalSubclauses);
-          allDoneSubclauses += parseInt(doneSubclauses);
-        }),
+      // one batched count instead of one query per project framework
+      const projectFrameworkIds = projects
+        .map(
+          (project) =>
+            (project as unknown as { dataValues: IProjectAttributes }).dataValues.framework
+              ?.filter((f) => f.framework_id === 2)
+              .map((f) => f.project_framework_id)[0],
+        )
+        .filter((id): id is number => typeof id === "number");
+      const counts = await countSubClausesISOByProjectFrameworkIds(
+        projectFrameworkIds,
+        req.organizationId!,
       );
+      for (const count of counts.values()) {
+        allSubclauses += count.totalSubclauses;
+        allDoneSubclauses += count.doneSubclauses;
+      }
 
       await logSuccess({
         eventType: "Read",
@@ -1415,22 +1416,23 @@ export async function getAllProjectsAnnxesProgress(req: Request, res: Response):
 
     const projects = await getAllProjectsQuery({ userId, role }, req.organizationId!);
     if (projects && projects.length > 0) {
-      await Promise.all(
-        projects.map(async (project) => {
-          const projectFrameworkId = (
-            project as unknown as { dataValues: IProjectAttributes }
-          ).dataValues.framework
-            ?.filter((f) => f.framework_id === 2)
-            .map((f) => f.project_framework_id)[0];
-          if (!projectFrameworkId) {
-            return;
-          }
-          const { totalAnnexcategories, doneAnnexcategories } =
-            await countAnnexCategoriesISOByProjectId(projectFrameworkId, req.organizationId!);
-          allAnnexcategories += parseInt(totalAnnexcategories);
-          allDoneAnnexcategories += parseInt(doneAnnexcategories);
-        }),
+      // one batched count instead of one query per project framework
+      const projectFrameworkIds = projects
+        .map(
+          (project) =>
+            (project as unknown as { dataValues: IProjectAttributes }).dataValues.framework
+              ?.filter((f) => f.framework_id === 2)
+              .map((f) => f.project_framework_id)[0],
+        )
+        .filter((id): id is number => typeof id === "number");
+      const counts = await countAnnexCategoriesISOByProjectFrameworkIds(
+        projectFrameworkIds,
+        req.organizationId!,
       );
+      for (const count of counts.values()) {
+        allAnnexcategories += count.totalAnnexcategories;
+        allDoneAnnexcategories += count.doneAnnexcategories;
+      }
 
       await logSuccess({
         eventType: "Read",

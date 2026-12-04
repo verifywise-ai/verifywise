@@ -27,6 +27,8 @@ jest.mock("../files/evidenceFiles.utils", () => ({
   getEvidenceFilesForEntity: jest.fn().mockResolvedValue([]),
   getEvidenceFilesForEntities: jest.fn().mockResolvedValue([]),
   deleteAllFileEntityLinksForEntities: jest.fn().mockResolvedValue(undefined),
+  linkFilesToEntityBatch: jest.fn().mockResolvedValue(undefined),
+  deleteFileEntityLinksBatch: jest.fn().mockResolvedValue(undefined),
 }));
 
 const mockQuery = sequelize.query as jest.Mock;

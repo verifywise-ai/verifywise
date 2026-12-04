@@ -7,6 +7,7 @@ jest.mock("../../utils/risk.utils", () => ({
   getRisksByFrameworkQuery: jest.fn(),
   getRisksByProjectQuery: jest.fn(),
   updateRiskByIdQuery: jest.fn(),
+  setRisksFieldInBulkQuery: jest.fn(async () => []),
   archiveRiskQuery: jest.fn(),
   archiveRisksInBulkQuery: jest.fn(async () => []),
   recordRiskSnapshots: jest.fn(),
@@ -35,7 +36,7 @@ jest.mock("../../utils/bulkAction.utils", () => ({
   parseBulkIds: jest.fn((ids: number[]) => ids),
   assertOrgOwnsIds: jest.fn().mockResolvedValue(undefined),
   withBulkTransaction: jest.fn().mockImplementation(async (_opts: any, fn: any) => {
-    const transaction = { commit: jest.fn(), rollback: jest.fn() };
+    const transaction = { commit: jest.fn(), rollback: jest.fn(), afterCommit: jest.fn() };
     return fn(transaction);
   }),
 }));
@@ -553,7 +554,10 @@ describe("risks.ctrl", () => {
         buildRisk({ id: 1 }),
         buildRisk({ id: 2 }),
       ]);
-      mockUpdate.mockImplementation(async (id: number) => buildRisk({ id }) as any);
+      const { setRisksFieldInBulkQuery } = require("../../utils/risk.utils");
+      (setRisksFieldInBulkQuery as jest.Mock<any>).mockImplementation(async (ids: number[]) =>
+        ids.map((id) => buildRisk({ id, risk_owner: 3 })),
+      );
       const req = createReq({ body: { ids: [1, 2], action: "set_owner", ownerId: 3 } });
       const res = createRes();
       await bulkUpdateProjectRisks(req, res);
@@ -561,6 +565,14 @@ describe("risks.ctrl", () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({ data: { updated: 2, changed: 2, action: "set_owner" } }),
       );
+      // One write for both risks, not one updateRiskByIdQuery each.
+      expect(setRisksFieldInBulkQuery).toHaveBeenCalledTimes(1);
+      expect((setRisksFieldInBulkQuery as jest.Mock<any>).mock.calls[0].slice(0, 3)).toEqual([
+        [1, 2],
+        { risk_owner: 3 },
+        1,
+      ]);
+      expect(mockUpdate).not.toHaveBeenCalled();
     });
     it("should return 200 for archive action", async () => {
       const { archiveRisksInBulkQuery } = require("../../utils/risk.utils");

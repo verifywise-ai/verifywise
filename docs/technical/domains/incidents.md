@@ -905,6 +905,21 @@ and nothing is written. `total_incidents` is then set to the number of linked
 ids, not the caller's count. Until 2026-11 another organization's incident id
 was stored and returned, and a non-numeric id answered 500.
 
+`linkedPolicies` and `linkedEvidences` are checked the same way
+(`checkLinkedIds`): policy ids must be rows of `policy_manager`, file ids rows
+of `files`, in the caller's organization, or the update answers 400 ("Linked
+policies must be a list of policy ids." / "Some linked policies do not exist
+in your organization.", and the evidence equivalents) and writes nothing.
+`policies_linked` and `evidence_linked` are set from the lists, not the
+caller's counts. Each kind of link is replaced with one DELETE and one INSERT.
+`GET` joins policy and evidence links to their rows in the organization, so a
+link to a deleted file or another organization's row is not returned.
+Conformity steps in `conformitySteps` are matched to this use case's CE
+marking (`ce_marking_id`) on read and update; a step id of another use case is
+ignored like an unknown one. Until 2026-12 any step of the organization could
+be edited through any use case the caller could edit, and policy and file ids
+were stored unchecked.
+
 Links to deleted incidents are removed by the foreign key
 (`fk_ce_incidents_incident`, `ON DELETE CASCADE`). `GET` also reads the links
 joined to `ai_incident_managements` in the same organization, so a link stored

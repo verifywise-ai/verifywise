@@ -3,6 +3,7 @@ import { Box, Stack, Typography, CircularProgress } from "@mui/material";
 import { VWLink } from "../../../../components/Link";
 import axios from "axios";
 import { ENV_VARs } from "../../../../../../env.vars";
+import { trustCentreAuthHeaders } from "../../../../../application/tools/trustCentreAuthHeaders";
 import { palette } from "../../../../themes/palette";
 
 interface AITrustCentreHeaderProps {
@@ -17,7 +18,7 @@ const AITrustCentreHeader: React.FC<AITrustCentreHeaderProps> = ({ data, hash })
     if (!hash) return;
     setLoading(true);
     axios
-      .get(`${ENV_VARs.URL}/api/aiTrustCentre/${hash}/logo`)
+      .get(`${ENV_VARs.URL}/api/aiTrustCentre/${hash}/logo`, { headers: trustCentreAuthHeaders() })
       .then((response) => {
         // Extract the buffer and type
         const logoData = response?.data?.data?.logo;

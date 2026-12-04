@@ -22,21 +22,22 @@ describe("countFrameworkInventory", () => {
   it("returns count from framework struct tables for known frameworks", async () => {
     mockQuery.mockResolvedValueOnce([[{ cnt: "150" }]]);
 
-    const result = await countFrameworkInventory(1);
+    const result = await countFrameworkInventory(1, 5);
 
     expect(result).toBe(150);
     expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining("subcontrols_struct_eu"));
   });
 
-  it("falls back to mapped source identifiers for unknown frameworks", async () => {
+  it("falls back to the organization's mapped source identifiers for unknown frameworks", async () => {
     mockQuery.mockResolvedValueOnce([[{ cnt: "7" }]]);
 
-    const result = await countFrameworkInventory(999);
+    const result = await countFrameworkInventory(999, 5);
 
     expect(result).toBe(7);
-    expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining("governance_control_mappings"), {
-      replacements: { frameworkId: 999 },
-    });
+    const [sql, options] = mockQuery.mock.calls[0];
+    expect(sql).toContain("governance_control_mappings");
+    expect(sql).toContain("organization_id = :organizationId");
+    expect(options).toEqual({ replacements: { frameworkId: 999, organizationId: 5 } });
   });
 });
 

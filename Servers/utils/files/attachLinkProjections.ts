@@ -55,83 +55,103 @@ interface LinkRow {
   group_label: string | null;
 }
 
-const resolveHierarchy = async (
-  organizationId: number,
-  link: LinkRow,
-): Promise<Pick<FileEntityLinkProjection, "parent_id" | "sub_id" | "meta_id">> => {
-  const out = {
-    parent_id: null as number | null,
-    sub_id: null as number | null,
-    meta_id: link.entity_id as number,
-  };
+type Hierarchy = Pick<FileEntityLinkProjection, "parent_id" | "sub_id" | "meta_id">;
+
+/**
+ * Which hierarchy lookup a link needs. Mirrors the per-entity-type rules: only
+ * subclauses depend on framework_type (ISO 27001 has its own tables; every
+ * other framework_type reads the ISO 42001 ones).
+ */
+const hierarchyGroup = (link: LinkRow): string | null => {
   switch (link.entity_type) {
-    case "subcontrol": {
-      const r = (await sequelize.query(
-        `SELECT c.control_meta_id as parent_id
-         FROM subcontrols_eu s
-         JOIN controls_eu c ON s.control_id = c.id AND c.organization_id = :organizationId
-         WHERE s.organization_id = :organizationId AND s.id = :entityId`,
-        { replacements: { organizationId, entityId: link.entity_id } },
-      )) as [any[], number];
-      if (r[0][0]) out.parent_id = r[0][0].parent_id;
-      break;
-    }
-    case "assessment": {
-      const r = (await sequelize.query(
-        `SELECT topic.id AS topic_id, subtopic.id AS subtopic_id
-         FROM answers_eu ans
-         JOIN questions_struct_eu question ON question.id = ans.question_id
-         JOIN subtopics_struct_eu subtopic ON subtopic.id = question.subtopic_id
-         JOIN topics_struct_eu topic ON topic.id = subtopic.topic_id
-         WHERE ans.organization_id = :organizationId AND ans.id = :entityId`,
-        { replacements: { organizationId, entityId: link.entity_id } },
-      )) as [any[], number];
-      if (r[0][0]) {
-        out.parent_id = r[0][0].topic_id;
-        out.sub_id = r[0][0].subtopic_id;
-      }
-      break;
-    }
-    case "subclause": {
-      const table = link.framework_type === "iso_27001" ? "subclauses_iso27001" : "subclauses_iso";
-      const structTable =
-        link.framework_type === "iso_27001"
-          ? "subclauses_struct_iso27001"
-          : "subclauses_struct_iso";
-      const r = (await sequelize.query(
-        `SELECT scs.clause_id as clause_id
-         FROM ${table} sc
-         JOIN ${structTable} scs ON scs.id = sc.subclause_meta_id
-         WHERE sc.organization_id = :organizationId AND sc.id = :entityId`,
-        { replacements: { organizationId, entityId: link.entity_id } },
-      )) as [any[], number];
-      if (r[0][0]) out.parent_id = r[0][0].clause_id;
-      break;
-    }
-    case "annex_control": {
-      const r = (await sequelize.query(
-        `SELECT acs.annex_id as annex_id
-         FROM annexcontrols_iso27001 ac
-         JOIN annexcontrols_struct_iso27001 acs ON acs.id = ac.annexcontrol_meta_id
-         WHERE ac.organization_id = :organizationId AND ac.id = :entityId`,
-        { replacements: { organizationId, entityId: link.entity_id } },
-      )) as [any[], number];
-      if (r[0][0]) out.parent_id = r[0][0].annex_id;
-      break;
-    }
-    case "annex_category": {
-      const r = (await sequelize.query(
-        `SELECT acs.annex_id as annex_id
-         FROM annexcategories_iso ac
-         JOIN annexcategories_struct_iso acs ON acs.id = ac.annexcategory_meta_id
-         WHERE ac.organization_id = :organizationId AND ac.id = :entityId`,
-        { replacements: { organizationId, entityId: link.entity_id } },
-      )) as [any[], number];
-      if (r[0][0]) out.parent_id = r[0][0].annex_id;
-      break;
+    case "subcontrol":
+    case "assessment":
+    case "annex_control":
+    case "annex_category":
+      return link.entity_type;
+    case "subclause":
+      return link.framework_type === "iso_27001" ? "subclause_iso27001" : "subclause_iso";
+    default:
+      return null;
+  }
+};
+
+/**
+ * Per group: one org-scoped query over all entity ids, returning
+ * `entity_id` plus the hierarchy columns. Table names are constants.
+ */
+const HIERARCHY_QUERIES: Record<string, string> = {
+  subcontrol: `SELECT s.id AS entity_id, c.control_meta_id AS parent_id, NULL AS sub_id
+     FROM subcontrols_eu s
+     JOIN controls_eu c ON s.control_id = c.id AND c.organization_id = :organizationId
+     WHERE s.organization_id = :organizationId AND s.id IN (:entityIds)`,
+  assessment: `SELECT ans.id AS entity_id, topic.id AS parent_id, subtopic.id AS sub_id
+     FROM answers_eu ans
+     JOIN questions_struct_eu question ON question.id = ans.question_id
+     JOIN subtopics_struct_eu subtopic ON subtopic.id = question.subtopic_id
+     JOIN topics_struct_eu topic ON topic.id = subtopic.topic_id
+     WHERE ans.organization_id = :organizationId AND ans.id IN (:entityIds)`,
+  subclause_iso27001: `SELECT sc.id AS entity_id, scs.clause_id AS parent_id, NULL AS sub_id
+     FROM subclauses_iso27001 sc
+     JOIN subclauses_struct_iso27001 scs ON scs.id = sc.subclause_meta_id
+     WHERE sc.organization_id = :organizationId AND sc.id IN (:entityIds)`,
+  subclause_iso: `SELECT sc.id AS entity_id, scs.clause_id AS parent_id, NULL AS sub_id
+     FROM subclauses_iso sc
+     JOIN subclauses_struct_iso scs ON scs.id = sc.subclause_meta_id
+     WHERE sc.organization_id = :organizationId AND sc.id IN (:entityIds)`,
+  annex_control: `SELECT ac.id AS entity_id, acs.annex_id AS parent_id, NULL AS sub_id
+     FROM annexcontrols_iso27001 ac
+     JOIN annexcontrols_struct_iso27001 acs ON acs.id = ac.annexcontrol_meta_id
+     WHERE ac.organization_id = :organizationId AND ac.id IN (:entityIds)`,
+  annex_category: `SELECT ac.id AS entity_id, acs.annex_id AS parent_id, NULL AS sub_id
+     FROM annexcategories_iso ac
+     JOIN annexcategories_struct_iso acs ON acs.id = ac.annexcategory_meta_id
+     WHERE ac.organization_id = :organizationId AND ac.id IN (:entityIds)`,
+};
+
+/**
+ * Resolves the navigation hierarchy of every link with one query per group
+ * instead of one per link. Keyed by `${group}:${entity_id}`; a link with no
+ * row (or no group) keeps the defaults: parent/sub null, meta = entity id.
+ */
+const resolveHierarchies = async (
+  organizationId: number,
+  links: LinkRow[],
+): Promise<Map<string, { parent_id: number | null; sub_id: number | null }>> => {
+  const idsByGroup = new Map<string, Set<number>>();
+  for (const link of links) {
+    const group = hierarchyGroup(link);
+    if (!group) continue;
+    if (!idsByGroup.has(group)) idsByGroup.set(group, new Set());
+    idsByGroup.get(group)!.add(Number(link.entity_id));
+  }
+
+  const resolved = new Map<string, { parent_id: number | null; sub_id: number | null }>();
+  for (const [group, ids] of idsByGroup) {
+    const rows = (await sequelize.query(HIERARCHY_QUERIES[group], {
+      replacements: { organizationId, entityIds: Array.from(ids) },
+    })) as [Array<{ entity_id: number; parent_id: number | null; sub_id: number | null }>, number];
+    for (const row of rows[0]) {
+      resolved.set(`${group}:${Number(row.entity_id)}`, {
+        parent_id: row.parent_id ?? null,
+        sub_id: row.sub_id ?? null,
+      });
     }
   }
-  return out;
+  return resolved;
+};
+
+const hierarchyFor = (
+  resolved: Map<string, { parent_id: number | null; sub_id: number | null }>,
+  link: LinkRow,
+): Hierarchy => {
+  const group = hierarchyGroup(link);
+  const hit = group ? resolved.get(`${group}:${Number(link.entity_id)}`) : undefined;
+  return {
+    parent_id: hit?.parent_id ?? null,
+    sub_id: hit?.sub_id ?? null,
+    meta_id: link.entity_id as number,
+  };
 };
 
 /**
@@ -220,6 +240,8 @@ export async function attachLinkProjections<T extends { id: number | string; sou
     }
   }
 
+  const hierarchies = await resolveHierarchies(organizationId, linksResult[0]);
+
   for (const file of files) {
     const f = file as any;
     f.entity_links = [];
@@ -230,7 +252,7 @@ export async function attachLinkProjections<T extends { id: number | string; sou
 
     const projections: FileEntityLinkProjection[] = [];
     for (const link of links) {
-      const hierarchy = await resolveHierarchy(organizationId, link);
+      const hierarchy = hierarchyFor(hierarchies, link);
       const isEvidenceHub =
         link.framework_type === "evidence_hub" && link.entity_type === "evidence";
       const groupLabel = isEvidenceHub
