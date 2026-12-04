@@ -6,8 +6,12 @@ jest.mock("../database/db", () => ({
   },
 }));
 
+// Visible categories per project framework id; unlisted ids see `[1, 2]`.
+let mockVisible: Record<number, number[]> = {};
 jest.mock("./eu.utils", () => ({
-  getVisibleEuCategoryIdsForProject: jest.fn().mockResolvedValue([1, 2]),
+  getVisibleEuCategoryIdsForProjects: jest.fn(
+    async (ids: number[]) => new Map(ids.map((id) => [id, mockVisible[id] ?? [1, 2]])),
+  ),
 }));
 
 // readiness.utils.ts imports `logger` as a default export from this path.
@@ -30,13 +34,15 @@ import {
   getReadinessCalculationQuery,
   deleteReadinessCalculationQuery,
   getOwnCalculationVisibilityQuery,
+  getControlEvidenceMetricsQuery,
+  upsertControlScoresBulkQuery,
 } from "./readiness.utils";
-import { getVisibleEuCategoryIdsForProject } from "./eu.utils";
+import { getVisibleEuCategoryIdsForProjects } from "./eu.utils";
 
 describe("getApplicableControlsWithRequirementsQuery — EU AI Act", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    (getVisibleEuCategoryIdsForProject as jest.Mock).mockResolvedValue([1, 2]);
+    mockVisible = {};
   });
 
   const mockProjectFramework = () => {
@@ -86,7 +92,7 @@ describe("getApplicableControlsWithRequirementsQuery — EU AI Act", () => {
     expect(sql).toContain("'Done'");
     expect(options.replacements).toMatchObject({
       organizationId: 1,
-      projectFrameworkId: 10,
+      pfIds: [10],
       visibleCategoryIds: [1, 2],
     });
   });
@@ -97,13 +103,13 @@ describe("getApplicableControlsWithRequirementsQuery — EU AI Act", () => {
 
     await getApplicableControlsWithRequirementsQuery("eu_ai_act", 1, 7);
 
-    expect(getVisibleEuCategoryIdsForProject).toHaveBeenCalledWith(10, 1);
+    expect(getVisibleEuCategoryIdsForProjects).toHaveBeenCalledWith([10], 1);
     expect(mockQuery.mock.calls[1][0]).toContain("control_category_id IN (:visibleCategoryIds)");
   });
 
   it("returns no controls when the project has no visible categories", async () => {
     mockProjectFramework();
-    (getVisibleEuCategoryIdsForProject as jest.Mock).mockResolvedValue([]);
+    mockVisible = { 10: [] };
 
     const result = await getApplicableControlsWithRequirementsQuery("eu_ai_act", 1, 7);
 
@@ -169,18 +175,181 @@ describe("getApplicableControlsWithRequirementsQuery — ISO 42001", () => {
 describe("getApplicableControlsWithRequirementsQuery — organization-wide", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    (getVisibleEuCategoryIdsForProject as jest.Mock).mockResolvedValue([1]);
+    mockVisible = {};
   });
 
-  it("sums completion across every project framework", async () => {
+  it("counts project frameworks that see the same categories in one query", async () => {
+    mockVisible = { 10: [2, 1], 20: [1, 2] };
     mockQuery.mockResolvedValueOnce([[{ id: 10 }, { id: 20 }]]); // two project frameworks
-    mockQuery.mockResolvedValueOnce([[{ control_id: 1, total: "2", done: "2" }]]); // pf 10
-    mockQuery.mockResolvedValueOnce([[{ control_id: 1, total: "2", done: "0" }]]); // pf 20
+    mockQuery.mockResolvedValueOnce([[{ control_id: 1, total: "4", done: "2" }]]);
 
     const result = await getApplicableControlsWithRequirementsQuery("eu_ai_act", 1, null);
 
     // 2 done of 4 total
     expect(result).toEqual([{ control_id: 1, requirements_score: 50 }]);
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+    expect(mockQuery.mock.calls[1][1].replacements.pfIds).toEqual([10, 20]);
+  });
+
+  it("sums completion across project frameworks that see different categories", async () => {
+    mockVisible = { 10: [1], 20: [1, 3], 30: [] };
+    mockQuery.mockResolvedValueOnce([[{ id: 10 }, { id: 20 }, { id: 30 }]]);
+    mockQuery.mockResolvedValueOnce([[{ control_id: 1, total: "2", done: "2" }]]); // pf 10
+    mockQuery.mockResolvedValueOnce([
+      [
+        { control_id: 1, total: "2", done: "0" },
+        { control_id: 3, total: "1", done: "1" },
+      ],
+    ]); // pf 20
+
+    const result = await getApplicableControlsWithRequirementsQuery("eu_ai_act", 1, null);
+
+    expect(result).toEqual([
+      { control_id: 1, requirements_score: 50 },
+      { control_id: 3, requirements_score: 100 },
+    ]);
+    // pf 30 sees nothing and is not queried
+    expect(mockQuery).toHaveBeenCalledTimes(3);
+    expect(mockQuery.mock.calls[1][1].replacements).toMatchObject({
+      pfIds: [10],
+      visibleCategoryIds: [1],
+    });
+    expect(mockQuery.mock.calls[2][1].replacements).toMatchObject({
+      pfIds: [20],
+      visibleCategoryIds: [1, 3],
+    });
+  });
+
+  it("reads ISO 42001 completion of every project framework in one query", async () => {
+    mockQuery.mockResolvedValueOnce([[{ id: 11 }, { id: 21 }]]);
+    mockQuery.mockResolvedValueOnce([[{ control_id: 5, total: "4", done: "3" }]]);
+
+    const result = await getApplicableControlsWithRequirementsQuery("iso_42001", 1, null);
+
+    expect(result).toEqual([{ control_id: 5, requirements_score: 75 }]);
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+    expect(mockQuery.mock.calls[1][1].replacements).toMatchObject({
+      organizationId: 1,
+      projectFrameworkIds: [11, 21],
+    });
+  });
+});
+
+describe("getControlEvidenceMetricsQuery", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery.mockReset();
+  });
+
+  it("runs no query for no controls", async () => {
+    const result = await getControlEvidenceMetricsQuery([], "eu_ai_act", 1);
+
+    expect(result.size).toBe(0);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it("reads every control in one org-scoped query and defaults the ones with no links", async () => {
+    mockQuery.mockResolvedValueOnce([
+      [{ control_id: 4, evidence_count: "2", avg_quality: "87.5", days_since_latest: 3 }],
+    ]);
+
+    const result = await getControlEvidenceMetricsQuery([4, 9], "eu_ai_act", 1);
+
+    expect(result.get(4)).toEqual({ evidence_count: 2, avg_quality: 87.5, days_since_latest: 3 });
+    expect(result.get(9)).toEqual({ evidence_count: 0, avg_quality: 0, days_since_latest: null });
+    const [sql, options] = mockQuery.mock.calls[0];
+    expect(sql).toContain("fel.organization_id = :organizationId");
+    expect(sql).toContain("eaa.organization_id = :organizationId");
+    expect(sql).toContain("GROUP BY fel.entity_id");
+    expect(options.replacements).toEqual({
+      controlIds: [4, 9],
+      frameworkType: "eu_ai_act",
+      organizationId: 1,
+    });
+  });
+});
+
+describe("upsertControlScoresBulkQuery", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery.mockReset();
+  });
+
+  const score = (control_id: number, overall_score = 50) => ({
+    control_id,
+    evidence_quality_score: 10,
+    evidence_count_score: 20,
+    evidence_recency_score: 30,
+    requirements_score: 40,
+    overall_score,
+    readiness_level: "needs_work",
+    recommendations: control_id % 2 ? ["Upload evidence documents for this control"] : null,
+  });
+  const scope = { project_id: 7, created_by: 3, visibility: "private" };
+
+  it("upserts all controls in one statement and maps the stored rows by control id", async () => {
+    // RETURNING order is not the VALUES order
+    mockQuery.mockResolvedValueOnce([
+      [
+        { control_id: 2, overall_score: 60 },
+        { control_id: 1, overall_score: 50 },
+      ],
+    ]);
+
+    const stored = await upsertControlScoresBulkQuery("eu_ai_act", 1, scope, [
+      score(1),
+      score(2, 60),
+    ]);
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    expect(stored.get(1)).toEqual({ control_id: 1, overall_score: 50 });
+    expect(stored.get(2)).toEqual({ control_id: 2, overall_score: 60 });
+    const [sql, options] = mockQuery.mock.calls[0];
+    expect(sql).toContain(
+      "ON CONFLICT (control_id, framework_type, COALESCE(project_id, 0), COALESCE(created_by, 0), organization_id)",
+    );
+    expect(options.replacements).toMatchObject({
+      organizationId: 1,
+      frameworkType: "eu_ai_act",
+      projectId: 7,
+      createdBy: 3,
+      visibility: "private",
+      controlId_0: 1,
+      recommendations_0: JSON.stringify(["Upload evidence documents for this control"]),
+      controlId_1: 2,
+      recommendations_1: null,
+    });
+  });
+
+  it("keeps the last score of a control given twice", async () => {
+    mockQuery.mockResolvedValueOnce([[{ control_id: 1 }]]);
+
+    await upsertControlScoresBulkQuery("eu_ai_act", 1, scope, [score(1, 10), score(1, 90)]);
+
+    const { replacements } = mockQuery.mock.calls[0][1];
+    expect(replacements.overallScore_0).toBe(90);
+    expect(replacements).not.toHaveProperty("controlId_1");
+  });
+
+  it("splits large inputs into chunks", async () => {
+    mockQuery.mockResolvedValue([[]]);
+
+    await upsertControlScoresBulkQuery(
+      "eu_ai_act",
+      1,
+      scope,
+      Array.from({ length: 1001 }, (_, i) => score(i + 1)),
+    );
+
+    expect(mockQuery).toHaveBeenCalledTimes(3);
+    expect(mockQuery.mock.calls[2][1].replacements.controlId_0).toBe(1001);
+  });
+
+  it("runs no query for no scores", async () => {
+    const stored = await upsertControlScoresBulkQuery("eu_ai_act", 1, scope, []);
+
+    expect(stored.size).toBe(0);
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 });
 

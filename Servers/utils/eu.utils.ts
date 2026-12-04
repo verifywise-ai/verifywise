@@ -980,101 +980,17 @@ export const getSubControlsByIdQuery = async (
   transaction: Transaction | null = null,
   viewer?: ProjectViewer,
 ) => {
-  const conditions: string[] = [
-    "sc.organization_id = :organizationId",
-    "sc.control_id = :control_id",
-  ];
-  const replacements: any = { organizationId, control_id: subControlId };
-
-  const filterFields: { key: "owner" | "approver"; value: number | undefined }[] = [
-    { key: "owner", value: owner },
-    { key: "approver", value: approver },
-  ];
-  for (const { key, value } of filterFields) {
-    if (value !== undefined) {
-      conditions.push(`c.${key} = :${key}`);
-      replacements[key] = value;
-    }
-  }
-
-  if (dueDateFilter !== undefined) {
-    conditions.push(
-      `c.due_date IS NOT NULL AND c.due_date >= CURRENT_DATE AND c.due_date <= CURRENT_DATE + :dueDateFilter * INTERVAL '1 day'`,
-    );
-    replacements.dueDateFilter = dueDateFilter;
-  }
-
-  const whereClause = conditions.join(" AND ");
-  const copiedFrom = copiedFromJoinSql("sc", viewer);
-
-  const subControls = (await sequelize.query(
-    `SELECT
-      scs.title AS title,
-      scs.description AS description,
-      scs.order_no AS order_no,
-      sc.id AS id,
-      sc.status AS status,
-      sc.approver AS approver,
-      sc.risk_review AS risk_review,
-      sc.owner AS owner,
-      sc.reviewer AS reviewer,
-      sc.due_date AS due_date,
-      sc.implementation_details AS implementation_details,
-      sc.control_id AS control_id,
-      sc.is_demo AS is_demo,
-      sc.evidence_description AS evidence_description,
-      sc.feedback_description AS feedback_description,
-      sc.created_at AS created_at,
-      ${copiedFromColumnsSql("sc")}
-    FROM subcontrols_eu sc
-      JOIN subcontrols_struct_eu scs ON sc.subcontrol_meta_id = scs.id
-      JOIN controls_eu c ON c.id = sc.control_id AND c.organization_id = sc.organization_id
-      ${copiedFrom.sql}
-    WHERE ${whereClause}
-    ORDER BY created_at DESC, id ASC;`,
-    {
-      replacements: { ...replacements, ...copiedFrom.replacements },
-      ...(transaction && { transaction }),
-    },
-  )) as [Partial<SubcontrolEUModel | ControlStructEUModel>[], number];
-
-  // Batch fetch evidence and feedback files from file_entity_links
-  const subcontrolIds = subControls[0].map((sc) => sc.id!).filter(Boolean);
-  const evidenceFilesMap = await getEvidenceFilesForEntities(
+  // Same rows, order and shape as the batched reader, which loads the risks of
+  // every subcontrol in one query instead of one query per subcontrol.
+  return getSubControlsByControlIdsQuery(
+    [subControlId],
+    owner,
+    approver,
+    dueDateFilter,
     organizationId,
-    "eu_ai_act",
-    "subcontrol",
-    subcontrolIds,
-    "evidence",
+    transaction,
+    viewer,
   );
-  const feedbackFilesMap = await getEvidenceFilesForEntities(
-    organizationId,
-    "eu_ai_act",
-    "subcontrol",
-    subcontrolIds,
-    "feedback",
-  );
-
-  // Load risks for each subcontrol
-  for (let subControl of subControls[0]) {
-    (subControl as any).risks = [];
-    // Attach evidence and feedback files from file_entity_links
-    (subControl as any).evidence_files = evidenceFilesMap.get(subControl.id!) || [];
-    (subControl as any).feedback_files = feedbackFilesMap.get(subControl.id!) || [];
-
-    const risks = (await sequelize.query(
-      `SELECT projects_risks_id FROM subcontrols_eu__risks WHERE organization_id = :organizationId AND subcontrol_id = :id`,
-      {
-        replacements: { organizationId, id: subControl.id },
-        ...(transaction && { transaction }),
-      },
-    )) as [{ projects_risks_id: number }[], number];
-    for (let risk of risks[0]) {
-      (subControl as any).risks.push(risk.projects_risks_id);
-    }
-  }
-
-  return subControls[0];
 };
 
 /**
@@ -1214,7 +1130,7 @@ export const getSubControlsByControlIdsQuery = async (
   const riskRows = (
     subcontrolIds.length > 0
       ? await sequelize.query(
-          `SELECT subcontrol_id, projects_risks_id FROM subcontrols_eu__risks WHERE organization_id = :organizationId AND subcontrol_id IN (:subcontrolIds)`,
+          `SELECT subcontrol_id, projects_risks_id FROM subcontrols_eu__risks WHERE organization_id = :organizationId AND subcontrol_id IN (:subcontrolIds) ORDER BY subcontrol_id, projects_risks_id`,
           {
             replacements: { organizationId, subcontrolIds },
             type: QueryTypes.SELECT,
@@ -1360,6 +1276,64 @@ export const getVisibleEuCategoryIdsForProject = async (
   // undefined (reading 'tier')" and failed whole report runs.
   if (!project) return [];
 
+  return getVisibleEuCategoryIdsForProfile(project, transaction);
+};
+
+type EuVisibilityProfile = { roles: string[] | null; tier: string; framework_id: number };
+
+/**
+ * Batched getVisibleEuCategoryIdsForProject: the visible category ids of many
+ * project frameworks. One query reads every pairing's tier, roles and
+ * framework; the visibility rule then runs once per distinct (framework, tier,
+ * role set), since pairings that share them see the same categories. A
+ * pairing that does not exist in the organization maps to [], as in the single
+ * version.
+ */
+export const getVisibleEuCategoryIdsForProjects = async (
+  projectFrameworkIds: number[],
+  organizationId: number,
+  transaction: Transaction | null = null,
+): Promise<Map<number, number[]>> => {
+  const result = new Map<number, number[]>();
+  if (projectFrameworkIds.length === 0) return result;
+
+  const profiles = (await sequelize.query(
+    `SELECT pf.id AS projects_frameworks_id, p.high_risk_roles AS roles,
+            p.ai_risk_classification AS tier, pf.framework_id
+     FROM projects p
+     JOIN projects_frameworks pf ON pf.project_id = p.id
+       AND pf.organization_id = p.organization_id
+     WHERE pf.id IN (:projectFrameworkIds)
+       AND pf.organization_id = :organizationId`,
+    {
+      replacements: { projectFrameworkIds, organizationId },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as (EuVisibilityProfile & { projects_frameworks_id: number })[];
+
+  const byProfile = new Map<string, { profile: EuVisibilityProfile; pfIds: number[] }>();
+  for (const row of profiles) {
+    const roleKey = [...normalizeHighRiskRoles(row.roles)].sort().join(",");
+    const key = `${row.framework_id}|${row.tier ?? ""}|${roleKey}`;
+    const group = byProfile.get(key);
+    if (group) group.pfIds.push(Number(row.projects_frameworks_id));
+    else byProfile.set(key, { profile: row, pfIds: [Number(row.projects_frameworks_id)] });
+  }
+
+  for (const id of projectFrameworkIds) result.set(id, []);
+  for (const { profile, pfIds } of byProfile.values()) {
+    const visible = await getVisibleEuCategoryIdsForProfile(profile, transaction);
+    for (const id of pfIds) result.set(id, visible);
+  }
+  return result;
+};
+
+/** The visibility rule itself, for one pairing's tier, roles and framework. */
+const getVisibleEuCategoryIdsForProfile = async (
+  project: EuVisibilityProfile,
+  transaction: Transaction | null,
+): Promise<number[]> => {
   const ROLE_FILTERED_TIERS = new Set(["High risk", "GPAI"]);
   const applyRoleFilter = ROLE_FILTERED_TIERS.has(project.tier);
   // ANY('{}'::text[]) matches nothing: a use case with no role sees no
