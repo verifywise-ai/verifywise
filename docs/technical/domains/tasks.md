@@ -417,7 +417,10 @@ Many tasks at once (activating a governance scenario) go through
 `createNewTasksQuery` (`utils/task.utils.ts`): the same rows, assignees and
 `task_added` automations as `createNewTaskQuery` per task, in a fixed number of
 statements. Ids are taken from the sequence first so each assignee and
-automation event matches its task.
+automation event matches its task. Only members of the organization are assigned: the
+activation answers 400 "Assigned owners must be members of this organization."
+for an `ownerAssignments` user who is not one, and a use case owner who has
+left gets no assignment.
 
 ### Update Task Flow
 

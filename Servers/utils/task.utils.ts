@@ -112,6 +112,7 @@ const taskPeopleNames = async (
  * Creates many tasks, each with its assignees, as createNewTaskQuery does one
  * by one, in a fixed number of statements: their ids are taken from the
  * sequence first so each assignee and automation event matches its task.
+ * An assignee who is not a member of the organization is left out.
  * Each task's task_added automations are enqueued in the order given.
  * Returns the new ids in the order given.
  */
@@ -146,9 +147,21 @@ export const createNewTasksQuery = async (
   )) as TasksModel[];
   const byId = new Map(created.map((t) => [Number(t.id), t]));
 
-  const assignees = tasks.map(({ assigneeIds }) => [
-    ...new Set(assigneeIds.map(Number).filter((id) => !isNaN(id) && id > 0)),
+  // Only members of the organization are assigned, read in one query.
+  const requested = tasks.map(({ assigneeIds }) => [
+    ...new Set(assigneeIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)),
   ]);
+  const candidates = [...new Set(requested.flat())];
+  const members = new Set<number>();
+  if (candidates.length > 0) {
+    const rows = (await sequelize.query(
+      `SELECT user_id FROM organization_members
+        WHERE organization_id = :organizationId AND user_id IN (:candidates)`,
+      { replacements: { organizationId, candidates }, type: QueryTypes.SELECT, transaction },
+    )) as { user_id: number }[];
+    for (const row of rows) members.add(row.user_id);
+  }
+  const assignees = requested.map((userIds) => userIds.filter((id) => members.has(id)));
   await insertRows(
     "task_assignees",
     assignees.flatMap((userIds, i) =>

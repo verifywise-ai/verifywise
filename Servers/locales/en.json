@@ -208,6 +208,7 @@
   "Assessment updated successfully": "Assessment updated successfully",
   "assessment_ids must be a list of 1 to 1000 valid IDs": "assessment_ids must be a list of 1 to 1000 valid IDs",
   "assigned_reviewer_ids must be an array": "assigned_reviewer_ids must be an array",
+  "Assigned owners must be members of this organization.": "Assigned owners must be members of this organization.",
   "Assignment ID must be a positive integer": "Assignment ID must be a positive integer",
   "assignments must be an array": "assignments must be an array",
   "at least {score} (rules only)": "at least {score} (rules only)",
