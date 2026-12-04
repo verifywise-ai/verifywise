@@ -79,33 +79,22 @@ const addVisibilityLogic = (
 
 /**
  * The creator's and assignees' names a task automation's email shows
- * (`assignees` is the id list the task queries attach to the row). Names are
- * resolved only for members of the task's organization.
+ * (`assignees` is the id list the task queries attach to the row).
  */
 const taskPeopleNames = async (
-  task: { creator_id?: number | null; assignees?: number[]; organization_id?: number },
+  task: { creator_id?: number | null; assignees?: number[] },
   transaction?: Transaction,
 ): Promise<{ creator_name: string; assignee_names: string }> => {
   const creator = (await sequelize.query(
-    `SELECT u.name || ' ' || u.surname AS full_name FROM users u
-     JOIN organization_members om ON om.user_id = u.id AND om.organization_id = :organizationId
-     WHERE u.id = :creator_id;`,
-    {
-      replacements: { creator_id: task.creator_id, organizationId: task.organization_id },
-      transaction,
-    },
+    `SELECT name || ' ' || surname AS full_name FROM users WHERE id = :creator_id;`,
+    { replacements: { creator_id: task.creator_id }, transaction },
   )) as [{ full_name: string }[], number];
   const assigneeIds = task.assignees;
   const assignees: [{ full_name: string }[], number] =
     assigneeIds && assigneeIds.length > 0
       ? ((await sequelize.query(
-          `SELECT u.name || ' ' || u.surname AS full_name FROM users u
-           JOIN organization_members om ON om.user_id = u.id AND om.organization_id = :organizationId
-           WHERE u.id = ANY(ARRAY[:assignee_ids]::INTEGER[]);`,
-          {
-            replacements: { assignee_ids: assigneeIds, organizationId: task.organization_id },
-            transaction,
-          },
+          `SELECT name || ' ' || surname AS full_name FROM users WHERE id = ANY(ARRAY[:assignee_ids]::INTEGER[]);`,
+          { replacements: { assignee_ids: assigneeIds }, transaction },
         )) as [{ full_name: string }[], number])
       : [[], 0];
   return {
@@ -468,11 +457,9 @@ export const getTaskByIdQuery = async (
     (task.dataValues as any)["assignees"] = assignees.map((a: any) => a.user_id);
 
     const creator_name = (await sequelize.query(
-      `SELECT u.name || ' ' || u.surname AS full_name FROM users u
-       JOIN organization_members om ON om.user_id = u.id AND om.organization_id = :organizationId
-       WHERE u.id = :creator_id;`,
+      `SELECT name || ' ' || surname AS full_name FROM users WHERE id = :creator_id;`,
       {
-        replacements: { creator_id: task.dataValues.creator_id, organizationId },
+        replacements: { creator_id: task.dataValues.creator_id },
       },
     )) as [{ full_name: string }[], number];
     (task.dataValues as any)["creator_name"] = creator_name[0][0]?.full_name ?? "";
@@ -480,11 +467,9 @@ export const getTaskByIdQuery = async (
     const assignee_names: [{ full_name: string }[], number] =
       assigneeIds && assigneeIds.length > 0
         ? ((await sequelize.query(
-            `SELECT u.name || ' ' || u.surname AS full_name FROM users u
-             JOIN organization_members om ON om.user_id = u.id AND om.organization_id = :organizationId
-             WHERE u.id = ANY(ARRAY[:assignee_ids]::INTEGER[]);`,
+            `SELECT name || ' ' || surname AS full_name FROM users WHERE id = ANY(ARRAY[:assignee_ids]::INTEGER[]);`,
             {
-              replacements: { assignee_ids: assigneeIds, organizationId },
+              replacements: { assignee_ids: assigneeIds },
             },
           )) as [{ full_name: string }[], number])
         : [[], 0];

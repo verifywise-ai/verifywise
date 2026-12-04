@@ -511,67 +511,6 @@ export const countAnswersByProjectId = async (
 };
 
 /**
- * Batched countSubControlsByProjectId for many projects: one GROUP BY query
- * instead of one per project.
- */
-export const countSubControlsByProjectIdsQuery = async (
-  projectIds: number[],
-  organizationId: number,
-): Promise<Map<number, { totalSubcontrols: number; doneSubcontrols: number }>> => {
-  const counts = new Map<number, { totalSubcontrols: number; doneSubcontrols: number }>();
-  if (projectIds.length === 0) return counts;
-  const rows = await sequelize.query<{ project_id: number; total: number; done: number }>(
-    `SELECT cc.project_id, COUNT(sc.id)::int AS total, COUNT(CASE WHEN sc.status = 'Done' THEN 1 END)::int AS done FROM
-      controlcategories cc JOIN controls c ON cc.id = c.control_category_id AND c.organization_id = :organizationId
-        JOIN subcontrols sc ON c.id = sc.control_id AND sc.organization_id = :organizationId
-      WHERE cc.organization_id = :organizationId AND cc.project_id IN (:projectIds)
-      GROUP BY cc.project_id`,
-    {
-      replacements: { organizationId, projectIds },
-      type: QueryTypes.SELECT,
-    },
-  );
-  for (const row of rows) {
-    counts.set(Number(row.project_id), {
-      totalSubcontrols: row.total,
-      doneSubcontrols: row.done,
-    });
-  }
-  return counts;
-};
-
-/**
- * Batched countAnswersByProjectId for many projects: one GROUP BY query
- * instead of one per project.
- */
-export const countAnswersByProjectIdsQuery = async (
-  projectIds: number[],
-  organizationId: number,
-): Promise<Map<number, { totalAssessments: number; answeredAssessments: number }>> => {
-  const counts = new Map<number, { totalAssessments: number; answeredAssessments: number }>();
-  if (projectIds.length === 0) return counts;
-  const rows = await sequelize.query<{ project_id: number; total: number; done: number }>(
-    `SELECT a.project_id, COUNT(q.id)::int AS total, COUNT(CASE WHEN q.status = 'Done' THEN 1 END)::int AS done FROM
-      assessments a JOIN topics t ON a.id = t.assessment_id AND t.organization_id = :organizationId
-        JOIN subtopics st ON t.id = st.topic_id AND st.organization_id = :organizationId
-          JOIN questions q ON st.id = q.subtopic_id AND q.organization_id = :organizationId
-      WHERE a.organization_id = :organizationId AND a.project_id IN (:projectIds)
-      GROUP BY a.project_id`,
-    {
-      replacements: { organizationId, projectIds },
-      type: QueryTypes.SELECT,
-    },
-  );
-  for (const row of rows) {
-    counts.set(Number(row.project_id), {
-      totalAssessments: row.total,
-      answeredAssessments: row.done,
-    });
-  }
-  return counts;
-};
-
-/**
  * Server-decided fields of a new use case (#5187). Never read from the
  * project object, which the legacy create endpoint fills from the request
  * body: every new use case starts planned, and opening an approval request

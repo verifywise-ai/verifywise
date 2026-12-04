@@ -3,12 +3,13 @@ jest.setTimeout(180000);
 /**
  * Integration tests for the Step 3 hot-list N+1 batching:
  * projects, tasks, vendors, approval workflows, approval request detail,
- * model inventory, datasets, and calculateProgress.
+ * model inventory, and datasets.
  *
  * Each test verifies the response content/shape and, where relevant, that the
  * query count stays constant as the dataset grows.
  */
 
+import { QueryTypes } from "sequelize";
 import { sequelize } from "../../database/db";
 import { cleanupDatabase, createTestOrganization, createTestUser, seedFrameworks } from "./helpers";
 import {
@@ -16,15 +17,10 @@ import {
   createTestTask,
   createTestVendor,
   createTestModelInventory,
-  createTestAssessment,
   createTestProjectFramework,
   assignTaskToUser,
   linkVendorToProject,
 } from "../factories";
-import {
-  cleanupLegacyTenantTables,
-  ensureLegacyTenantTables,
-} from "./legacy-schema/legacyTenantTables";
 import { getAllProjects } from "../../controllers/project.ctrl";
 import { getTasksQuery } from "../../utils/task.utils";
 import { getAllVendorsQuery, getVendorByProjectIdQuery } from "../../utils/vendor.utils";
@@ -32,7 +28,6 @@ import { getAllApprovalWorkflowsQuery } from "../../utils/approvalWorkflow.utils
 import { getApprovalRequestByIdQuery } from "../../utils/approvalRequest.utils";
 import { getAllModelInventoriesQuery } from "../../utils/modelInventory.utils";
 import { getAllDatasetsQuery } from "../../utils/dataset.utils";
-import { calculateProgress } from "../../controllers/user.ctrl";
 
 function mockRes() {
   const res: any = { statusCode: 0, body: null };
@@ -71,6 +66,23 @@ async function insertMembers(org: number, projectId: number, userIds: number[]) 
   }
 }
 
+/**
+ * Cross-tenant decoys: rows of another organization that point at this
+ * organization's parent ids. Only an organization_id filter on the child
+ * query keeps them out; a parent-id filter alone does not.
+ */
+async function decoyOrg() {
+  const orgB = await createTestOrganization("Decoy org");
+  const userB = await createTestUser(
+    orgB,
+    1,
+    `decoy-${Date.now()}-${Math.random()}@test.com`,
+    "Password123!",
+  );
+  const projectB = await createTestProject(orgB, userB);
+  return { orgB, userB, projectB };
+}
+
 async function insertApprovalRequest(
   org: number,
   entityId: number,
@@ -94,79 +106,8 @@ async function insertApprovalRequest(
   );
 }
 
-/** 2 categories x 2 controls x 3 subcontrols (every third Done) per project */
-async function seedControlsData(org: number, projectId: number) {
-  for (let c = 0; c < 2; c++) {
-    const [catRows] = await sequelize.query(
-      `INSERT INTO controlcategories (organization_id, project_id, title, order_no) VALUES (:org, :pid, :t, :o) RETURNING id`,
-      { replacements: { org, pid: projectId, t: `Cat ${c}`, o: c } },
-    );
-    const catId = (catRows as any[])[0].id;
-    for (let k = 0; k < 2; k++) {
-      const [ctrlRows] = await sequelize.query(
-        `INSERT INTO controls (organization_id, control_category_id, title, order_no) VALUES (:org, :cid, :t, :o) RETURNING id`,
-        { replacements: { org, cid: catId, t: `Ctrl ${c}-${k}`, o: k } },
-      );
-      const ctrlId = (ctrlRows as any[])[0].id;
-      for (let s = 0; s < 3; s++) {
-        await sequelize.query(
-          `INSERT INTO subcontrols (organization_id, control_id, title, status, order_no) VALUES (:org, :cid, :t, :st, :o)`,
-          {
-            replacements: {
-              org,
-              cid: ctrlId,
-              t: `Sub ${c}-${k}-${s}`,
-              st: s % 3 === 0 ? "Done" : "In progress",
-              o: s,
-            },
-          },
-        );
-      }
-    }
-  }
-}
-
-/** 1 assessment, 2 topics x 2 subtopics x 3 questions (even answered) */
-async function seedAssessmentData(org: number, projectId: number) {
-  const assessmentId = await createTestAssessment(org, { project_id: projectId });
-  for (let t = 0; t < 2; t++) {
-    const [topicRows] = await sequelize.query(
-      `INSERT INTO topics (organization_id, assessment_id, title, order_no) VALUES (:org, :aid, :tt, :o) RETURNING id`,
-      { replacements: { org, aid: assessmentId, tt: `T${t}`, o: t } },
-    );
-    const topicId = (topicRows as any[])[0].id;
-    for (let s = 0; s < 2; s++) {
-      const [subRows] = await sequelize.query(
-        `INSERT INTO subtopics (organization_id, topic_id, title, order_no) VALUES (:org, :tid, :tt, :o) RETURNING id`,
-        { replacements: { org, tid: topicId, tt: `S${t}-${s}`, o: s } },
-      );
-      const subId = (subRows as any[])[0].id;
-      for (let q = 0; q < 3; q++) {
-        await sequelize.query(
-          `INSERT INTO questions (organization_id, subtopic_id, question, hint, priority_level, answer_type, input_type, evidence_required, is_required, answer, order_no)
-           VALUES (:org, :sid, :qq, 'h', 'high priority', 'Long text', 'Tiptap area', false, true, :ans, :o)`,
-          {
-            replacements: {
-              org,
-              sid: subId,
-              qq: `Q${t}-${s}-${q}`,
-              ans: q % 2 === 0 ? "answered" : "",
-              o: q,
-            },
-          },
-        );
-      }
-    }
-  }
-}
-
-beforeAll(async () => {
-  await ensureLegacyTenantTables();
-});
-
 afterEach(async () => {
   await cleanupDatabase();
-  await cleanupLegacyTenantTables();
 });
 
 describe("GET /api/projects (getAllProjects)", () => {
@@ -184,6 +125,11 @@ describe("GET /api/projects (getAllProjects)", () => {
       await insertMembers(org, pid, [admin, member]);
     }
     await createTestProjectFramework(org, p2, 1);
+
+    const { orgB, userB } = await decoyOrg();
+    await insertMembers(orgB, p2, [userB]);
+    await createTestProjectFramework(orgB, p4, 2);
+    await insertApprovalRequest(orgB, p4, "Pending", userB, 0);
 
     await insertApprovalRequest(org, p1, "Pending", admin, 0);
     // rejected then withdrawn re-review: stays rejected
@@ -203,7 +149,6 @@ describe("GET /api/projects (getAllProjects)", () => {
     expect(res.statusCode).toBe(200);
     expect(counter.count).toBe(6);
 
-    const byTitle = new Map(res.body.data.map((p: any) => [p.uc_id ?? p.id, p]));
     const byId = new Map(res.body.data.map((p: any) => [p.id, p]));
 
     const proj1: any = byId.get(p1);
@@ -225,7 +170,8 @@ describe("GET /api/projects (getAllProjects)", () => {
     expect(proj4.has_pending_approval).toBe(false);
     expect(proj4.approval_status).toBeNull();
     expect(proj4.framework).toEqual([]);
-    expect(byTitle.size).toBe(4);
+    expect(proj4.members.sort()).toEqual([admin, member].sort());
+    expect(byId.size).toBe(4);
   });
 
   it("keeps a constant query count as projects grow", async () => {
@@ -278,6 +224,9 @@ describe("GET /api/tasks (getTasksQuery)", () => {
       );
     }
 
+    const { orgB, userB } = await decoyOrg();
+    await assignTaskToUser(orgB, taskIds[0], userB);
+
     const { counter, restore } = countQueries();
     const tasks = await getTasksQuery({ userId: admin, role: "Admin" }, org);
     restore();
@@ -315,7 +264,7 @@ describe("GET /api/tasks (getTasksQuery)", () => {
 });
 
 describe("GET /api/vendors", () => {
-  it("attaches projects and org-scoped reviewer names in batched reads", async () => {
+  it("attaches projects and reviewer names in batched reads", async () => {
     const org = await createTestOrganization();
     const reviewer = await createTestUser(org, 1, `vr-${Date.now()}@test.com`, "Password123!");
     const outsiderOrg = await createTestOrganization("Other org");
@@ -341,6 +290,9 @@ describe("GET /api/vendors", () => {
       replacements: { r: outsider, vid: v3 },
     });
 
+    const { orgB, projectB } = await decoyOrg();
+    await linkVendorToProject(orgB, v1, projectB);
+
     const { counter, restore } = countQueries();
     const vendors = (await getAllVendorsQuery(org)) as any[];
     restore();
@@ -354,8 +306,13 @@ describe("GET /api/vendors", () => {
     expect(byName.get("With reviewer").projects).toEqual([project]);
     expect(byName.get("No reviewer").reviewer_name).toBe("");
     expect(byName.get("No reviewer").projects).toEqual([]);
-    // no cross-org name leak
-    expect(byName.get("Cross-org reviewer").reviewer_name).toBe("");
+    // Names resolve by user id with no membership filter, as on develop: a
+    // reviewer who belongs to another organization still shows their name.
+    const [outsiderRow] = (await sequelize.query(
+      `SELECT name || ' ' || surname AS full_name FROM users WHERE id = :id`,
+      { replacements: { id: outsider }, type: QueryTypes.SELECT },
+    )) as { full_name: string }[];
+    expect(byName.get("Cross-org reviewer").reviewer_name).toBe(outsiderRow.full_name);
   });
 
   it("getVendorByProjectIdQuery returns vendors in one read", async () => {
@@ -366,12 +323,10 @@ describe("GET /api/vendors", () => {
       const vid = await createTestVendor(org, { vendor_name: `VP Vendor ${i}` });
       await linkVendorToProject(org, vid, project);
     }
-    // decoy in another org with the same project id pattern
-    const orgB = await createTestOrganization();
-    const userB = await createTestUser(orgB, 1, `vpb-${Date.now()}@test.com`, "Password123!");
-    const projectB = await createTestProject(orgB, userB);
+    // org B vendor linked to org A's project id
+    const { orgB } = await decoyOrg();
     const decoy = await createTestVendor(orgB, { vendor_name: "Decoy" });
-    await linkVendorToProject(orgB, decoy, projectB);
+    await linkVendorToProject(orgB, decoy, project);
 
     const { counter, restore } = countQueries();
     const vendors = (await getVendorByProjectIdQuery(project, org)) as any[];
@@ -419,8 +374,14 @@ describe("approval workflows and request detail", () => {
     const org = await createTestOrganization();
     const admin = await createTestUser(org, 1, `wa-${Date.now()}@test.com`, "Password123!");
     const member = await createTestUser(org, 3, `wm-${Date.now()}@test.com`, "Password123!");
-    await seedWorkflow(org, admin, member, "WF A");
+    const { stepIds } = await seedWorkflow(org, admin, member, "WF A");
     await seedWorkflow(org, admin, member, "WF B");
+    const { orgB, userB } = await decoyOrg();
+    await sequelize.query(
+      `INSERT INTO approval_step_approvers (organization_id, workflow_step_id, approver_id, created_at)
+       VALUES (:orgB, :step, :userB, NOW())`,
+      { replacements: { orgB, step: stepIds[0], userB } },
+    );
 
     const { counter, restore } = countQueries();
     const workflows = await getAllApprovalWorkflowsQuery(org);
@@ -435,7 +396,6 @@ describe("approval workflows and request detail", () => {
       expect(steps[0].step_number).toBe(1);
       expect(steps[1].step_number).toBe(2);
       for (const step of steps) {
-        expect(step.dataValues.approvals ?? step.dataValues.approvers).toBeDefined();
         const approvers = step.dataValues.approvers;
         expect(approvers.map((a: any) => a.approver_id).sort()).toEqual([admin, member].sort());
       }
@@ -474,6 +434,17 @@ describe("approval workflows and request detail", () => {
       );
     }
 
+    const [firstStep] = (await sequelize.query(
+      `SELECT id FROM approval_request_steps WHERE request_id = :rid ORDER BY step_number LIMIT 1`,
+      { replacements: { rid: requestId }, type: QueryTypes.SELECT },
+    )) as { id: number }[];
+    const { orgB, userB } = await decoyOrg();
+    await sequelize.query(
+      `INSERT INTO approval_request_step_approvals (organization_id, request_step_id, approver_id, approval_result, created_at)
+       VALUES (:orgB, :sid, :userB, 'Pending', NOW())`,
+      { replacements: { orgB, sid: firstStep.id, userB } },
+    );
+
     const { counter, restore } = countQueries();
     const detail = await getApprovalRequestByIdQuery(requestId, org);
     restore();
@@ -499,6 +470,13 @@ describe("model inventory and datasets lists", () => {
       `INSERT INTO model_inventories_projects_frameworks (organization_id, model_inventory_id, project_id, framework_id)
        VALUES (:org, :mid, :pid, NULL)`,
       { replacements: { org, mid: m1, pid: project } },
+    );
+
+    const { orgB, projectB } = await decoyOrg();
+    await sequelize.query(
+      `INSERT INTO model_inventories_projects_frameworks (organization_id, model_inventory_id, project_id, framework_id)
+       VALUES (:orgB, :mid, :pid, NULL)`,
+      { replacements: { orgB, mid: m1, pid: projectB } },
     );
 
     const { counter, restore } = countQueries();
@@ -533,6 +511,19 @@ describe("model inventory and datasets lists", () => {
       { replacements: { org, ds: dsId, mid: model } },
     );
 
+    const { orgB, userB, projectB } = await decoyOrg();
+    const modelB = await createTestModelInventory(orgB, { model: "Decoy model" });
+    void userB;
+    await sequelize.query(
+      `INSERT INTO dataset_projects (organization_id, dataset_id, project_id, created_at) VALUES (:orgB, :ds, :pid, NOW())`,
+      { replacements: { orgB, ds: dsId, pid: projectB } },
+    );
+    await sequelize.query(
+      `INSERT INTO dataset_model_inventories (organization_id, dataset_id, model_inventory_id, relationship_type, created_at)
+       VALUES (:orgB, :ds, :mid, 'training', NOW())`,
+      { replacements: { orgB, ds: dsId, mid: modelB } },
+    );
+
     const { counter, restore } = countQueries();
     const datasets = (await getAllDatasetsQuery(org)) as any[];
     restore();
@@ -541,82 +532,5 @@ describe("model inventory and datasets lists", () => {
     expect(datasets).toHaveLength(1);
     expect(datasets[0].dataValues.models).toEqual([model]);
     expect(datasets[0].dataValues.projects).toEqual([project]);
-  });
-});
-
-describe("GET /api/users/:id/calculate-progress", () => {
-  it("returns per-project and total progress from two aggregate queries", async () => {
-    const org = await createTestOrganization();
-    const user = await createTestUser(org, 3, `cp-${Date.now()}@test.com`, "Password123!");
-    const p1 = await createTestProject(org, user);
-    const p2 = await createTestProject(org, user);
-    const p3 = await createTestProject(org, user); // no data
-    for (const pid of [p1, p2, p3]) {
-      await insertMembers(org, pid, [user]);
-    }
-    await seedControlsData(org, p1);
-    await seedAssessmentData(org, p1);
-    await seedControlsData(org, p2);
-
-    const { counter, restore } = countQueries();
-    const req: any = { params: { id: String(user) }, userId: user, organizationId: org };
-    const res = mockRes();
-    await calculateProgress(req, res);
-    restore();
-
-    expect(res.statusCode).toBe(200);
-    expect(counter.count).toBe(3); // user projects + 2 aggregates
-
-    const body = res.body;
-    const controlsByProject = new Map(body.controlsMetadata.map((m: any) => [m.projectId, m]));
-    // 2 categories x 2 controls x 3 subcontrols, every third Done
-    expect(controlsByProject.get(p1)).toMatchObject({ totalSubControls: 12, doneSubControls: 4 });
-    expect(controlsByProject.get(p2)).toMatchObject({ totalSubControls: 12, doneSubControls: 4 });
-    expect(controlsByProject.get(p3)).toMatchObject({ totalSubControls: 0, doneSubControls: 0 });
-
-    const assessmentsByProject = new Map(
-      body.assessmentsMetadata.map((m: any) => [m.projectId, m]),
-    );
-    // 2 topics x 2 subtopics x 3 questions, q=0 and q=2 answered per subtopic
-    expect(assessmentsByProject.get(p1)).toMatchObject({
-      totalAssessments: 12,
-      doneAssessments: 8,
-    });
-    expect(assessmentsByProject.get(p2)).toMatchObject({
-      totalAssessments: 0,
-      doneAssessments: 0,
-    });
-
-    expect(body.allTotalSubControls).toBe(24);
-    expect(body.allDoneSubControls).toBe(8);
-    expect(body.allTotalAssessments).toBe(12);
-    expect(body.allDoneAssessments).toBe(8);
-  });
-
-  it("does not count another organization's data", async () => {
-    const orgA = await createTestOrganization("Org A");
-    const userA = await createTestUser(orgA, 3, `cpa-${Date.now()}@test.com`, "Password123!");
-    const projectA = await createTestProject(orgA, userA);
-    await insertMembers(orgA, projectA, [userA]);
-    await seedControlsData(orgA, projectA);
-    await seedAssessmentData(orgA, projectA);
-
-    // Org B has a user with a project of the same shape
-    const orgB = await createTestOrganization("Org B");
-    const userB = await createTestUser(orgB, 3, `cpb-${Date.now()}@test.com`, "Password123!");
-    const projectB = await createTestProject(orgB, userB);
-    await insertMembers(orgB, projectB, [userB]);
-    await seedControlsData(orgB, projectB);
-    await seedAssessmentData(orgB, projectB);
-
-    const req: any = { params: { id: String(userA) }, userId: userA, organizationId: orgA };
-    const res = mockRes();
-    await calculateProgress(req, res);
-
-    expect(res.statusCode).toBe(200);
-    expect(res.body.allTotalSubControls).toBe(12);
-    expect(res.body.allTotalAssessments).toBe(12);
-    expect(res.body.controlsMetadata).toHaveLength(1);
-    expect(res.body.controlsMetadata[0].projectId).toBe(projectA);
   });
 });

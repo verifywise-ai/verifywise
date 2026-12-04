@@ -332,32 +332,6 @@ export const getAnnexesReportQuery = async (
   return annexes[0];
 };
 
-export const annexCategoriesQuery = async (
-  projectFrameworkId: number,
-  annexId: number,
-  organizationId: number,
-  transaction: Transaction | null = null,
-) => {
-  const annexCategories = await sequelize.query(
-    `SELECT acs.id, acs.title, acs.description, acs.order_no, ac.status, ac.is_applicable, ac.justification_for_exclusion, ac.implementation_description
-       FROM annexcategories_struct_iso acs
-       JOIN annexcategories_iso ac ON acs.id = ac.annexcategory_meta_id AND ac.organization_id = :organizationId
-       WHERE acs.annex_id = :id AND ac.projects_frameworks_id = :projects_frameworks_id
-       ORDER BY acs.order_no, acs.id;`,
-    {
-      replacements: {
-        id: annexId,
-        projects_frameworks_id: projectFrameworkId,
-        organizationId,
-      },
-      type: QueryTypes.SELECT,
-      ...(transaction ? { transaction } : {}),
-    },
-  );
-
-  return annexCategories;
-};
-
 /**
  * Control categories with their controls, for the report's compliance section.
  *
@@ -486,30 +460,6 @@ export const getClausesReportQuery = async (
   return clauses[0];
 };
 
-export const subClausesQuery = async (
-  projectFrameworkId: number,
-  clauseId: number,
-  organizationId: number,
-  transaction: Transaction | null = null,
-) => {
-  return await sequelize.query(
-    `SELECT scs.id, scs.subclause_id, scs.title, scs.order_no, scs.summary, sc.status, sc.implementation_description
-     FROM subclauses_struct_iso scs
-     JOIN subclauses_iso sc ON scs.id = sc.subclause_meta_id AND sc.organization_id = :organizationId
-     WHERE scs.clause_id = :clause_id AND sc.projects_frameworks_id = :projects_frameworks_id
-     ORDER BY scs.order_no, scs.id;`,
-    {
-      replacements: {
-        clause_id: clauseId,
-        projects_frameworks_id: projectFrameworkId,
-        organizationId,
-      },
-      type: QueryTypes.SELECT,
-      ...(transaction ? { transaction } : {}),
-    },
-  );
-};
-
 // =====================================================================
 // ISO 27001 (framework_id 3)
 //
@@ -542,7 +492,7 @@ export const getClausesReportQueryISO27001 = async (
   })) as [ISO27001ClauseStructModel[], number];
 
   // One query for every clause's subclauses, grouped in memory (was one
-  // query per clause). Same INNER JOIN as subClausesISO27001Query.
+  // query per clause). INNER JOIN to the pairing's subclause rows.
   const subClauseRows = (await sequelize.query(
     `SELECT scs.clause_id AS clause_id, sc.id, scs.title, scs.subclause_id, scs.order_no, scs.requirement_summary,
             sc.status, sc.implementation_description
@@ -577,38 +527,6 @@ export const getClausesReportQueryISO27001 = async (
 };
 
 /**
- * INNER JOIN, matching subClausesQuery: only subclauses this pairing actually
- * holds a row for belong in the report. The ISO 27001 screen loader uses the
- * same inner join (iso27001.utils.ts getAllClausesWithSubClauseQuery); the
- * LEFT JOIN it uses for annex controls exists to render the unstarted ones,
- * which a status report has nothing to say about.
- */
-export const subClausesISO27001Query = async (
-  projectFrameworkId: number,
-  clauseId: number,
-  organizationId: number,
-  transaction: Transaction | null = null,
-) => {
-  return await sequelize.query(
-    `SELECT sc.id, scs.title, scs.subclause_id, scs.order_no, scs.requirement_summary,
-            sc.status, sc.implementation_description
-     FROM subclauses_struct_iso27001 scs
-     JOIN subclauses_iso27001 sc ON scs.id = sc.subclause_meta_id AND sc.organization_id = :organizationId
-     WHERE scs.clause_id = :clause_id AND sc.projects_frameworks_id = :projects_frameworks_id
-     ORDER BY scs.order_no, scs.id;`,
-    {
-      replacements: {
-        clause_id: clauseId,
-        projects_frameworks_id: projectFrameworkId,
-        organizationId,
-      },
-      type: QueryTypes.SELECT,
-      ...(transaction ? { transaction } : {}),
-    },
-  );
-};
-
-/**
  * Annexes with their controls for the clauses-and-annexes section —
  * ISO 27001 (framework_id 3) ONLY.
  */
@@ -623,7 +541,7 @@ export const getAnnexesReportQueryISO27001 = async (
   })) as [ISO27001AnnexStructModel[], number];
 
   // One query for every annex's controls, grouped in memory (was one query
-  // per annex). Same join as annexControlsISO27001Query.
+  // per annex). INNER JOIN to the pairing's annex control rows.
   const annexControlRows = (await sequelize.query(
     `SELECT acs.annex_id AS annex_id, ac.id, acs.control_id, acs.title, acs.description, acs.order_no,
             ac.status, ac.implementation_description
@@ -658,35 +576,4 @@ export const getAnnexesReportQueryISO27001 = async (
     (annex as any).annexCategories = controlsByAnnex.get(annex.id!) ?? [];
   }
   return annexes[0];
-};
-
-/**
- * `acs.annex_id` is the FK to annex_struct_iso27001.id — an INTEGER, unlike
- * annexcategories_struct_iso27001.annex_id, which is a display string ("A.5")
- * on a table this path does not touch. Mirrors the join in
- * iso27001.utils.ts getAllAnnexesWithSubAnnexQuery.
- */
-export const annexControlsISO27001Query = async (
-  projectFrameworkId: number,
-  annexId: number,
-  organizationId: number,
-  transaction: Transaction | null = null,
-) => {
-  return await sequelize.query(
-    `SELECT ac.id, acs.control_id, acs.title, acs.description, acs.order_no,
-            ac.status, ac.implementation_description
-       FROM annexcontrols_struct_iso27001 acs
-       JOIN annexcontrols_iso27001 ac ON acs.id = ac.annexcontrol_meta_id AND ac.organization_id = :organizationId
-      WHERE acs.annex_id = :annex_id AND ac.projects_frameworks_id = :projects_frameworks_id
-      ORDER BY acs.order_no, acs.id;`,
-    {
-      replacements: {
-        annex_id: annexId,
-        projects_frameworks_id: projectFrameworkId,
-        organizationId,
-      },
-      type: QueryTypes.SELECT,
-      ...(transaction ? { transaction } : {}),
-    },
-  );
 };

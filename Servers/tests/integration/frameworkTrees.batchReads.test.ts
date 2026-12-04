@@ -17,10 +17,6 @@ import {
   createTestFileEntityLink,
 } from "../factories";
 import {
-  cleanupLegacyTenantTables,
-  ensureLegacyTenantTables,
-} from "./legacy-schema/legacyTenantTables";
-import {
   getAssessmentsEUByProjectIdQuery,
   getComplianceEUByProjectIdQuery,
   countAnswersEUByProjectFrameworkIds,
@@ -145,13 +141,8 @@ async function seedIso42001Data(org: number, pfId: number) {
   );
 }
 
-beforeAll(async () => {
-  await ensureLegacyTenantTables();
-});
-
 afterEach(async () => {
   await cleanupDatabase();
-  await cleanupLegacyTenantTables();
 });
 
 describe("EU AI Act trees", () => {
@@ -246,12 +237,23 @@ describe("EU AI Act trees", () => {
   it("progress counts match per-pairing truth and stay org-scoped", async () => {
     const org = await createTestOrganization();
     const user = await createTestUser(org, 1, `eup-${Date.now()}@test.com`, "Password123!");
+    // A project with no framework first, so project ids and pairing ids
+    // differ and a map keyed by the wrong one cannot pass by coincidence.
+    await createTestProject(org, user);
     const p1 = await createTestProject(org, user);
     const p2 = await createTestProject(org, user);
     const pf1 = await createTestProjectFramework(org, p1, 1);
     const pf2 = await createTestProjectFramework(org, p2, 1);
     await seedEuData(org, p1, pf1, user);
     await seedEuData(org, p2, pf2, user);
+    expect(pf1).not.toBe(p1);
+    // A tier and role, so the visibility narrowing has categories to keep
+    // (with neither, almost every category is hidden).
+    await sequelize.query(
+      `UPDATE projects SET ai_risk_classification = 'High risk', high_risk_roles = ARRAY['Provider']
+       WHERE organization_id = :org AND id IN (:ids)`,
+      { replacements: { org, ids: [p1, p2] } },
+    );
 
     // decoy org whose data must not leak into org's counts
     const orgB = await createTestOrganization("EU decoy");
@@ -273,28 +275,30 @@ describe("EU AI Act trees", () => {
          SELECT id FROM assessments WHERE organization_id = :org AND projects_frameworks_id = :pf)`,
       { replacements: { org, pf: pf1 } },
     );
-    expect(answers.get(p1)).toEqual({
+    expect(answers.get(pf1)).toBeDefined();
+    expect(answers.get(pf1)).toEqual({
       totalAssessments: (truth as any[])[0].total,
       answeredAssessments: (truth as any[])[0].done,
     });
-    expect(answers.get(p1)).toEqual(answers.get(p2));
+    expect(answers.get(pf2)).toEqual(answers.get(pf1));
 
     // parity with the original per-pairing implementations (kept for
     // single-pairing callers), including the visibility narrowing
     const single = await countSubControlsEUByProjectId(pf1, org);
-    expect(subcontrols.get(p1) ?? { totalSubcontrols: 0, doneSubcontrols: 0 }).toEqual({
+    expect(parseInt(single.totalSubcontrols, 10)).toBeGreaterThan(0);
+    expect(subcontrols.get(pf1)).toEqual({
       totalSubcontrols: parseInt(single.totalSubcontrols, 10),
       doneSubcontrols: parseInt(single.doneSubcontrols, 10),
     });
     const singleAnswers = await countAnswersEUByProjectId(pf1, org);
-    expect(answers.get(p1)).toEqual({
+    expect(answers.get(pf1)).toEqual({
       totalAssessments: parseInt(singleAnswers.totalAssessments, 10),
       answeredAssessments: parseInt(singleAnswers.answeredAssessments, 10),
     });
 
     // a pairing from another org yields nothing
-    const cross = await countAnswersEUByProjectFrameworkIds([pfB], org);
-    expect(cross.size).toBe(0);
+    expect((await countAnswersEUByProjectFrameworkIds([pfB], org)).size).toBe(0);
+    expect((await countSubControlsEUByProjectFrameworkIds([pfB], org)).size).toBe(0);
   });
 });
 
@@ -422,12 +426,14 @@ describe("ISO 27001 / ISO 42001 trees", () => {
   it("ISO progress counts are batched per project framework", async () => {
     const org = await createTestOrganization();
     const user = await createTestUser(org, 1, `ipp-${Date.now()}@test.com`, "Password123!");
+    await createTestProject(org, user); // keeps project ids and pairing ids apart
     const p1 = await createTestProject(org, user);
     const p2 = await createTestProject(org, user);
     const pf1 = await createTestProjectFramework(org, p1, 3);
     const pf2 = await createTestProjectFramework(org, p2, 3);
     await seedIso27001Data(org, pf1);
     await seedIso27001Data(org, pf2);
+    expect(pf1).not.toBe(p1);
 
     const { counter, restore } = countQueries();
     const counts = await countSubClausesISOByProjectFrameworkIds([pf1, pf2], org);
@@ -439,10 +445,11 @@ describe("ISO 27001 / ISO 42001 trees", () => {
        FROM subclauses_iso27001 WHERE organization_id = :org AND projects_frameworks_id = :pf`,
       { replacements: { org, pf: pf1 } },
     );
-    expect(counts.get(p1)).toEqual({
+    expect(counts.get(pf1)).toBeDefined();
+    expect(counts.get(pf1)).toEqual({
       totalSubclauses: (truth as any[])[0].total,
       doneSubclauses: (truth as any[])[0].done,
     });
-    expect(counts.get(p2)).toEqual(counts.get(p1));
+    expect(counts.get(pf2)).toEqual(counts.get(pf1));
   });
 });

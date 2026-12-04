@@ -59,7 +59,7 @@ export const getAllVendorsQuery = async (organizationId: number): Promise<IVendo
     }
   }
 
-  // Reviewer names resolved only for members of this organization
+  // Reviewer names for all vendors in one read
   const reviewerIds = [
     ...new Set(
       (vendors as VendorModel[])
@@ -70,11 +70,9 @@ export const getAllVendorsQuery = async (organizationId: number): Promise<IVendo
   const reviewerRows = (
     reviewerIds.length > 0
       ? await sequelize.query(
-          `SELECT u.id, u.name || ' ' || u.surname AS full_name FROM users u
-           JOIN organization_members om ON om.user_id = u.id AND om.organization_id = :organizationId
-           WHERE u.id IN (:reviewerIds)`,
+          `SELECT id, name || ' ' || surname AS full_name FROM users WHERE id IN (:reviewerIds)`,
           {
-            replacements: { organizationId, reviewerIds },
+            replacements: { reviewerIds },
             type: QueryTypes.SELECT,
           },
         )
