@@ -7,6 +7,7 @@ import {
   linkFilesToEntityBatch,
 } from "./files/evidenceFiles.utils";
 import { toId } from "./validations/validation.utils";
+import { organizationRiskIdsQuery } from "./risk.utils";
 
 /**
  * Get all subcategories for a category (using function and category_id from struct)
@@ -248,8 +249,12 @@ export const updateNISTAIRMFSubcategoryByIdQuery = async (
   currentRisks = currentRisks.filter((r) => !risksDeleted.includes(r));
   currentRisks = currentRisks.concat(risksMitigated);
 
-  // Remove duplicates
-  currentRisks = [...new Set(currentRisks)];
+  // Remove duplicates, and keep only the organization's risks: an id of
+  // another organization is never linked (nor counted for frameworks_risks,
+  // whose key has no organization), and one stored before this check is
+  // dropped on the next save.
+  const ownRisks = await organizationRiskIdsQuery(currentRisks, organizationId, transaction);
+  currentRisks = [...new Set(currentRisks)].filter((riskId) => ownRisks.has(riskId));
 
   // Delete old associations
   await sequelize.query(
@@ -284,30 +289,26 @@ export const updateNISTAIRMFSubcategoryByIdQuery = async (
       (subcategoryResult as any).risks.push(risk.projects_risks_id);
     }
 
-    // Add NIST AI RMF framework (id=4) to applicable_frameworks for all linked risks
-    // This runs within the same transaction, so it will roll back if the save fails
+    // Add NIST AI RMF framework (id=4) to applicable_frameworks for all linked
+    // risks, in one statement. This runs within the same transaction, so it
+    // rolls back if the save fails. The risks were checked above; the
+    // organization filter here repeats it.
     const NIST_AI_RMF_FRAMEWORK_ID = 4;
-    for (const riskId of currentRisks) {
-      // Check if the framework association already exists
-      const existingAssoc = await sequelize.query(
-        `SELECT 1 FROM frameworks_risks WHERE organization_id = :organizationId AND risk_id = :riskId AND framework_id = :frameworkId`,
-        {
-          replacements: { organizationId, riskId, frameworkId: NIST_AI_RMF_FRAMEWORK_ID },
-          transaction,
+    await sequelize.query(
+      `INSERT INTO frameworks_risks (organization_id, risk_id, framework_id)
+       SELECT :organizationId, r.id, :frameworkId
+         FROM risks r
+        WHERE r.organization_id = :organizationId AND r.id IN (:riskIds)
+       ON CONFLICT (risk_id, framework_id) DO NOTHING`,
+      {
+        replacements: {
+          organizationId,
+          riskIds: currentRisks,
+          frameworkId: NIST_AI_RMF_FRAMEWORK_ID,
         },
-      );
-
-      // Only insert if association doesn't exist
-      if ((existingAssoc[0] as any[]).length === 0) {
-        await sequelize.query(
-          `INSERT INTO frameworks_risks (organization_id, risk_id, framework_id) VALUES (:organizationId, :riskId, :frameworkId)`,
-          {
-            replacements: { organizationId, riskId, frameworkId: NIST_AI_RMF_FRAMEWORK_ID },
-            transaction,
-          },
-        );
-      }
-    }
+        transaction,
+      },
+    );
   }
 
   // Create file entity links for new uploaded files (one batched insert)

@@ -408,6 +408,15 @@ controls_eu__risks
 └── risk_id (FK)
 ```
 
+A NIST AI RMF subcategory save (`updateNISTAIRMFSubcategoryByIdQuery`) links
+only risks of the caller's organization (`organizationRiskIdsQuery`): another
+organization's risk id in `risksMitigated` is dropped, and a link stored before
+this check is dropped on the next save. The linked risks are added to
+`frameworks_risks` (NIST AI RMF, id 4) in one statement. That table's key is
+`(risk_id, framework_id)` without the organization, so before 2026-12 a row
+written for another organization's risk blocked that organization's own NIST
+save with a key violation.
+
 ### Risk Link Data
 
 ```typescript

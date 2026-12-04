@@ -1315,6 +1315,25 @@ export const setRisksFieldInBulkQuery = async (
   return updated;
 };
 
+/**
+ * The ids among `ids` that are risks of the organization, in one query. A
+ * framework requirement only links to its own organization's risks: an id of
+ * another organization (or none) is dropped before the link is written.
+ */
+export const organizationRiskIdsQuery = async (
+  ids: number[],
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<Set<number>> => {
+  const unique = [...new Set(ids.map(Number))];
+  if (unique.length === 0) return new Set();
+  const rows = await sequelize.query<{ id: number }>(
+    `SELECT id FROM risks WHERE organization_id = :organizationId AND id IN (:ids)`,
+    { replacements: { organizationId, ids: unique }, type: QueryTypes.SELECT, transaction },
+  );
+  return new Set(rows.map((row) => Number(row.id)));
+};
+
 /** Same risk categories, ignoring order and duplicates. */
 export const sameRiskCategories = (stored: unknown, next: string[]): boolean => {
   const a = new Set(storedRiskCategories(stored));
