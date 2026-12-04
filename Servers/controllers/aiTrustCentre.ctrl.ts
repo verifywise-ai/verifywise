@@ -100,6 +100,9 @@ export async function getAITrustCentrePublicPage(req: Request, res: Response) {
       return res.status(404).json(STATUS_CODE[404]({ message: req.t!("Organization not found") }));
     }
     const result = await getAITrustCentrePublicPageQuery(org.id);
+    if (!result) {
+      return res.status(404).json(STATUS_CODE[404](req.t!("AI Trust Centre not found")));
+    }
 
     logStructured(
       "successful",

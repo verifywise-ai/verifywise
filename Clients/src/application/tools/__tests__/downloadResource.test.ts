@@ -3,6 +3,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("../../../../env.vars", () => ({
   ENV_VARs: { URL: "http://localhost:3000" },
 }));
+vi.mock("../trustCentreAuthHeaders", () => ({
+  trustCentreAuthHeaders: () => ({ Authorization: "Bearer tok-1" }),
+}));
 
 import { downloadResource } from "../downloadResource";
 
@@ -47,7 +50,10 @@ describe("downloadResource", () => {
 
     expect(mockFetch).toHaveBeenCalledWith(
       "http://localhost:3000/api/aiTrustCentre/tenant-abc/resources/res-123",
-      expect.objectContaining({ method: "GET" }),
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ Authorization: "Bearer tok-1" }),
+      }),
     );
     expect(mockClick).toHaveBeenCalled();
   });

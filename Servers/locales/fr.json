@@ -140,6 +140,7 @@
   "AI Gateway: virtual key \"{keyName}\" budget exhausted": "AI Gateway : budget de la clé virtuelle « {keyName} » épuisé",
   "AI lifecycle phase is required": "La phase du cycle de vie de l'IA est requise",
   "AI Project is required": "Le projet IA est requis",
+  "AI Trust Centre not found": "AI Trust Centre introuvable",
   "AI Trust Centre overview retrieved successfully": "Aperçu de l'AI Trust Centre récupéré avec succès",
   "AI Trust Centre overview updated successfully": "Aperçu de l'AI Trust Centre mis à jour avec succès",
   "AI Trust Centre public page retrieved successfully": "Page publique de l'AI Trust Centre récupérée avec succès",

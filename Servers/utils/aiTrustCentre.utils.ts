@@ -70,7 +70,9 @@ export const getAITrustCentrePublicPageQuery = async (organizationId: number) =>
     | "terms_and_contact_visible"
     | "resources_visible"
     | "subprocessor_visible";
-  const visibleRow = visible[0][0] as Record<VisibleKeys, boolean>;
+  const visibleRow = visible[0][0] as Record<VisibleKeys, boolean> | undefined;
+  // The organization never set up a trust centre: there is no page.
+  if (!visibleRow) return null;
 
   const keysQueryMap = {
     intro_visible: `

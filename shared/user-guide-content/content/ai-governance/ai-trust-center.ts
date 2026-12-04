@@ -85,7 +85,7 @@ export const aiTrustCenterContent: ArticleContent = {
         { bold: 'Branding', text: 'Upload your logo and customize the header color to match your brand' },
         { bold: 'Title', text: 'Set a custom title for your AI trust center page' },
         { bold: 'Section toggles', text: 'Enable or disable individual sections to control what visitors see' },
-        { bold: 'Visibility', text: 'Set the trust center to Published or Unpublished on the Settings tab. When it is published, anyone with its public link can view it. Select **Preview mode** to open the public page and copy its address' },
+        { bold: 'Visibility', text: 'Set the trust center to Published or Unpublished on the Settings tab. When it is published, anyone with its public link can view it. When it is unpublished, the link shows visitors nothing, but you and the rest of your organization can still open it while signed in. Select **Preview mode** to open the public page and copy its address' },
       ],
     },
     {

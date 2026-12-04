@@ -1,4 +1,5 @@
 import { ENV_VARs } from "../../../env.vars";
+import { trustCentreAuthHeaders } from "./trustCentreAuthHeaders";
 
 export const downloadResource = async (resourceId: string, tenantHash: string): Promise<void> => {
   try {
@@ -12,6 +13,7 @@ export const downloadResource = async (resourceId: string, tenantHash: string): 
       method: "GET",
       headers: {
         "Content-Type": "application/pdf",
+        ...trustCentreAuthHeaders(),
       },
     });
 

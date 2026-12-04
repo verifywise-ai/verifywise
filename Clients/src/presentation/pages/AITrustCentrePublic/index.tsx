@@ -16,6 +16,7 @@ import AITrustCentreHeader from "./Components/Header/AITrustCentreHeader";
 import axios from "axios";
 import { useParams } from "react-router";
 import { ENV_VARs } from "../../../../env.vars";
+import { trustCentreAuthHeaders } from "../../../application/tools/trustCentreAuthHeaders";
 import { palette } from "../../themes/palette";
 
 const AITrustCentrePublic: React.FC = () => {
@@ -38,7 +39,7 @@ const AITrustCentrePublic: React.FC = () => {
     setLoading(true);
     setError(null);
     axios
-      .get(`${ENV_VARs.URL}/api/aiTrustCentre/${hash}`)
+      .get(`${ENV_VARs.URL}/api/aiTrustCentre/${hash}`, { headers: trustCentreAuthHeaders() })
       .then((response) => {
         if (response?.data) {
           setData(response?.data?.data?.trustCentre);
