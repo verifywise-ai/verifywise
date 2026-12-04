@@ -2,6 +2,7 @@ import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { TaskStatus } from "../domain.layer/enums/task-status.enum";
 import { projectVisibilitySql } from "./projectVisibility.utils";
+import { insertRows } from "./insertRows.utils";
 
 /**
  * Valid entity types for task entity links
@@ -141,36 +142,75 @@ export async function taskLinkRefusalQuery(
   organizationId: number,
   transaction?: Transaction,
 ): Promise<TaskLinkRefusal | null> {
+  const refusals = await taskLinkRefusalsQuery(
+    [entityId],
+    entityType,
+    viewer,
+    organizationId,
+    transaction,
+  );
+  // null (allowed) is a value here, so no ?? fallback.
+  const refusal = refusals.get(entityId);
+  return refusal === undefined ? "forbidden" : refusal;
+}
+
+/**
+ * taskLinkRefusalQuery for several entities of one type, in at most one query:
+ * the refusal (or null) of each id. An id missing from the organization is
+ * "forbidden" for incidents and requirements; vendors, models and policies are
+ * never refused here (their existence is checked by existingEntityIdsQuery).
+ */
+export async function taskLinkRefusalsQuery(
+  entityIds: number[],
+  entityType: EntityType,
+  viewer: { userId: number; role: string },
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<Map<number, TaskLinkRefusal | null>> {
+  const ids = [...new Set(entityIds)];
+  const refusals = new Map<number, TaskLinkRefusal | null>(
+    ids.map((id) => [id, "forbidden" as TaskLinkRefusal | null]),
+  );
+  if (ids.length === 0) return refusals;
+
   if (entityType === "incident") {
-    const rows = await sequelize.query<{ archived: boolean | null }>(
-      `SELECT archived FROM ai_incident_managements
-        WHERE organization_id = :organizationId AND id = :entityId`,
-      { replacements: { organizationId, entityId }, type: QueryTypes.SELECT, transaction },
+    const rows = await sequelize.query<{ id: number; archived: boolean | null }>(
+      `SELECT id, archived FROM ai_incident_managements
+        WHERE organization_id = :organizationId AND id IN (:entityIds)`,
+      { replacements: { organizationId, entityIds: ids }, type: QueryTypes.SELECT, transaction },
     );
-    if (rows.length === 0) return "forbidden";
-    return rows[0].archived === true ? "archived_incident" : null;
+    for (const row of rows) {
+      refusals.set(Number(row.id), row.archived === true ? "archived_incident" : null);
+    }
+    return refusals;
   }
-  if (ORGANIZATION_WIDE_LINK_TYPES.includes(entityType)) return null;
+  if (ORGANIZATION_WIDE_LINK_TYPES.includes(entityType)) {
+    for (const id of ids) refusals.set(id, null);
+    return refusals;
+  }
 
   const { source, frameworkKey, parentScope } = requirementSql(entityType);
   const visibility = projectVisibilitySql("p", viewer);
-  const rows = await sequelize.query<{ allowed: boolean | null }>(
-    `SELECT (TRUE${visibility.sql}) AS allowed
+  const rows = await sequelize.query<{ id: number; allowed: boolean | null }>(
+    `SELECT e.id, (TRUE${visibility.sql}) AS allowed
        FROM ${source}
        JOIN projects_frameworks pf ON pf.id = ${frameworkKey}
        JOIN projects p ON p.id = pf.project_id
-      WHERE e.id = :entityId
+      WHERE e.id IN (:entityIds)
         AND e.organization_id = :organizationId ${parentScope}
         AND pf.organization_id = :organizationId
         AND p.organization_id = :organizationId`,
     {
-      replacements: { entityId, organizationId, ...visibility.replacements },
+      replacements: { entityIds: ids, organizationId, ...visibility.replacements },
       type: QueryTypes.SELECT,
       transaction,
     },
   );
   // A NULL owner makes the comparison NULL, which is no access.
-  return rows[0]?.allowed === true ? null : "forbidden";
+  for (const row of rows) {
+    if (row.allowed === true) refusals.set(Number(row.id), null);
+  }
+  return refusals;
 }
 
 /**
@@ -257,6 +297,26 @@ export async function entityExistsQuery(
   );
 
   return result[0]?.exists ?? false;
+}
+
+/** The ids among `entityIds` that exist in the organization, in one query. */
+export async function existingEntityIdsQuery(
+  entityIds: number[],
+  entityType: EntityType,
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<Set<number>> {
+  if (entityIds.length === 0) return new Set();
+  const tableName = getEntityTableName(entityType);
+  const rows = await sequelize.query<{ id: number }>(
+    `SELECT id FROM ${tableName} WHERE organization_id = :organizationId AND id IN (:entityIds)`,
+    {
+      replacements: { organizationId, entityIds: [...new Set(entityIds)] },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  );
+  return new Set(rows.map((row) => Number(row.id)));
 }
 
 /**
@@ -502,6 +562,12 @@ export async function deleteAllTaskEntityLinksQuery(
  * archived incident throws ArchivedIncidentLinkError (the caller answers 409
  * and rolls back), as POST /tasks/:id/entities refuses it. A link the task
  * already has is never checked again, so links made before archiving stay.
+ * Any other error propagates: a failed statement aborts the caller's
+ * transaction, so the save cannot go on without the link.
+ *
+ * Runs one query for the links the task already has, one per entity type
+ * asked for (existence and access together) and one insert, whatever the
+ * number of links. A link given twice is made once, with the first name given.
  *
  * @returns the number of links actually inserted
  */
@@ -512,58 +578,88 @@ export async function persistTaskEntityLinks(
   organizationId: number,
   transaction?: Transaction,
 ): Promise<number> {
-  let persisted = 0;
+  const key = (entityType: string, entityId: number) => `${entityType}:${entityId}`;
+  const wanted = new Map<
+    string,
+    { entity_id: number; entity_type: EntityType; entity_name: string | null }
+  >();
   for (const link of entityLinks) {
-    try {
-      const entityId = Number(link.entity_id);
-      if (!entityId || Number.isNaN(entityId)) continue;
-      if (!link.entity_type || !isValidEntityType(link.entity_type)) continue;
+    const entityId = Number(link.entity_id);
+    if (!entityId || Number.isNaN(entityId)) continue;
+    if (!link.entity_type || !isValidEntityType(link.entity_type)) continue;
+    const linkKey = key(link.entity_type, entityId);
+    if (wanted.has(linkKey)) continue;
+    wanted.set(linkKey, {
+      entity_id: entityId,
+      entity_type: link.entity_type,
+      entity_name: link.entity_name || null,
+    });
+  }
+  if (wanted.size === 0) return 0;
 
-      const exists = await entityExistsQuery(
-        entityId,
-        link.entity_type,
+  // Links the task already has are kept as they are and never checked again.
+  const existing = await sequelize.query<{ entity_type: string; entity_id: number }>(
+    `SELECT entity_type, entity_id FROM task_entity_links
+      WHERE organization_id = :organizationId AND task_id = :taskId
+        AND entity_type IN (:entityTypes)`,
+    {
+      replacements: {
         organizationId,
-        transaction,
-      );
-      if (!exists) continue;
-
-      const alreadyLinked = await linkExistsQuery(
         taskId,
-        entityId,
-        link.entity_type,
-        organizationId,
-        transaction,
-      );
-      if (alreadyLinked) continue;
+        entityTypes: [...new Set([...wanted.values()].map((link) => link.entity_type))],
+      },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  );
+  for (const row of existing) wanted.delete(key(row.entity_type, Number(row.entity_id)));
+  if (wanted.size === 0) return 0;
 
-      const refusal = await taskLinkRefusalQuery(
-        entityId,
-        link.entity_type,
-        viewer,
-        organizationId,
-        transaction,
-      );
+  const idsByType = new Map<EntityType, number[]>();
+  for (const link of wanted.values()) {
+    const ids = idsByType.get(link.entity_type) ?? [];
+    ids.push(link.entity_id);
+    idsByType.set(link.entity_type, ids);
+  }
+
+  const linkable = new Set<string>();
+  for (const [entityType, ids] of idsByType) {
+    // Incidents and requirements: the refusal query finds only rows of the
+    // organization, so an id it does not find is refused. Vendors, models and
+    // policies are never refused, so only their existence is checked.
+    if (entityType !== "incident" && ORGANIZATION_WIDE_LINK_TYPES.includes(entityType)) {
+      const found = await existingEntityIdsQuery(ids, entityType, organizationId, transaction);
+      for (const id of found) linkable.add(key(entityType, id));
+      continue;
+    }
+    const refusals = await taskLinkRefusalsQuery(
+      ids,
+      entityType,
+      viewer,
+      organizationId,
+      transaction,
+    );
+    for (const [id, refusal] of refusals) {
       if (refusal === "archived_incident") throw new ArchivedIncidentLinkError();
-      if (refusal) continue;
-
-      await createTaskEntityLinkQuery(
-        {
-          task_id: taskId,
-          entity_id: entityId,
-          entity_type: link.entity_type as EntityType,
-          entity_name: link.entity_name || undefined,
-        },
-        organizationId,
-        transaction,
-      );
-      persisted++;
-    } catch (error) {
-      // An archived incident fails the save; anything else skips the link.
-      if (error instanceof ArchivedIncidentLinkError) throw error;
-      console.error("persistTaskEntityLinks: failed to persist link", error);
+      if (refusal === null) linkable.add(key(entityType, id));
     }
   }
-  return persisted;
+
+  const rows = [...wanted.entries()]
+    .filter(([linkKey]) => linkable.has(linkKey))
+    .map(([, link]) => ({
+      organization_id: organizationId,
+      task_id: taskId,
+      entity_id: link.entity_id,
+      entity_type: link.entity_type,
+      entity_name: link.entity_name,
+    }));
+  const inserted = await insertRows("task_entity_links", rows, {
+    transaction,
+    returning: ["id"],
+    sqlValues: { created_at: "NOW()", updated_at: "NOW()" },
+  });
+  return inserted.length;
 }
 
 /**

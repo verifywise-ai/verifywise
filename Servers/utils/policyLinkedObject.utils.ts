@@ -251,6 +251,20 @@ export const deletePolicyLinkedObjectQuery = async (
  * Unlink one risk from every policy in the organization. Used when a risk is
  * archived and by DELETE /policy-linked/risk/:riskId.
  */
+/** unlinkRiskFromAllPoliciesQuery for many risks, in one statement. */
+export const unlinkRisksFromAllPoliciesQuery = async (
+  riskIds: number[],
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<void> => {
+  if (riskIds.length === 0) return;
+  await sequelize.query(
+    `DELETE FROM policy_linked_objects
+      WHERE organization_id = :organizationId AND object_type = 'risk' AND object_id IN (:riskIds)`,
+    { replacements: { organizationId, riskIds }, transaction },
+  );
+};
+
 export const unlinkRiskFromAllPoliciesQuery = async (
   riskId: number,
   organizationId: number,

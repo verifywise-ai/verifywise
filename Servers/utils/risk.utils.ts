@@ -26,7 +26,11 @@ import { toRiskCalendarDate } from "./riskCalendarDate.utils";
 import { storedRiskCategories } from "./riskCategory.utils";
 import { recordProjectRiskDeletion } from "./projectRiskChangeHistory.utils";
 import { EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID, getStructureById } from "../structures";
-import { unlinkRiskFromAllPoliciesQuery } from "./policyLinkedObject.utils";
+import {
+  unlinkRiskFromAllPoliciesQuery,
+  unlinkRisksFromAllPoliciesQuery,
+} from "./policyLinkedObject.utils";
+import { recordEntityDeletionBulk } from "./changeHistory.base.utils";
 import {
   accessibleProjectIdSql,
   getAccessibleProjectIdsQuery,
@@ -1268,6 +1272,49 @@ export const getActiveRisksByIdsQuery = async (
   );
 };
 
+/**
+ * Set the owner or the categories of several active risks of the
+ * organization in one UPDATE: the write updateRiskByIdQuery makes for a bulk
+ * edit (the same column formats), for all of them at once. Runs as the system
+ * viewer: the caller has already checked, in this transaction, that the user
+ * may edit every id. Returns the updated rows; a missing or archived id is
+ * absent.
+ */
+export const setRisksFieldInBulkQuery = async (
+  ids: number[],
+  change: { risk_owner: number } | { risk_category: string[] },
+  organizationId: number,
+  transaction: Transaction,
+): Promise<RiskModel[]> => {
+  const uniqueIds = [...new Set(ids.map(Number))];
+  if (uniqueIds.length === 0) return [];
+  const setClause =
+    "risk_owner" in change
+      ? "risk_owner = :value"
+      : "risk_category = :value::enum_projectrisks_risk_category[]";
+  const value =
+    "risk_owner" in change ? change.risk_owner : `{${(change.risk_category || []).join(",")}}`;
+  const visibility = riskVisibilitySql("risks", SYSTEM_RISK_VIEWER);
+  const updated: RiskModel[] = [];
+  for (let offset = 0; offset < uniqueIds.length; offset += ARCHIVE_CHUNK) {
+    const chunk = uniqueIds.slice(offset, offset + ARCHIVE_CHUNK);
+    // With a model, the query returns the mapped rows themselves.
+    const rows = (await sequelize.query(
+      `UPDATE risks SET ${setClause}
+        WHERE organization_id = :organizationId AND id IN (:ids) AND is_deleted = false${visibility.sql}
+        RETURNING *`,
+      {
+        replacements: { value, ids: chunk, organizationId, ...visibility.replacements },
+        mapToModel: true,
+        model: RiskModel,
+        transaction,
+      },
+    )) as unknown as RiskModel[];
+    updated.push(...rows);
+  }
+  return updated;
+};
+
 /** Same risk categories, ignoring order and duplicates. */
 export const sameRiskCategories = (stored: unknown, next: string[]): boolean => {
   const a = new Set(storedRiskCategories(stored));
@@ -1416,16 +1463,21 @@ export const archiveRiskQuery = async (
   return archived;
 };
 
+/** Ids per archive UPDATE: bounds statement size for very large selections. */
+const ARCHIVE_CHUNK = 1000;
+
 /**
- * Archive several risks as one bulk action: each goes through archiveRiskQuery
- * (change history, policy unlinks), then the history snapshots are recorded
- * and the org's "risk deleted" automation runs once for the batch. Shared by
- * the bulk archive (PATCH /projectRisks/bulk), the v1 use case delete and the
- * advisor's use case delete.
+ * Archive several risks as one bulk action: the same soft delete, change
+ * history and policy unlinks as archiveRiskQuery, written for all of them at
+ * once (one UPDATE per 1000 ids, one history INSERT, one unlink), then the
+ * history snapshots are recorded and the org's "risk deleted" automation runs
+ * once for the batch. Shared by the bulk archive (PATCH /projectRisks/bulk),
+ * the v1 use case delete and the advisor's use case delete.
  *
  * Runs as the system viewer: every caller has already decided which ids the
- * user may archive, in the same transaction. Returns the archived rows; an id
- * that is missing or already archived is skipped.
+ * user may archive, in the same transaction. Returns the archived rows in the
+ * order of `ids`; an id that is missing, already archived or repeated is
+ * skipped.
  */
 export const archiveRisksInBulkQuery = async (
   ids: number[],
@@ -1433,24 +1485,44 @@ export const archiveRisksInBulkQuery = async (
   userId: number | undefined,
   transaction: Transaction,
 ): Promise<RiskModel[]> => {
-  const archivedRows: RiskModel[] = [];
-  for (const id of ids) {
-    const archived = await archiveRiskQuery(id, organizationId, userId, transaction, {
-      viewer: SYSTEM_RISK_VIEWER,
-      recordSnapshots: false,
-      runAutomations: false,
-    });
-    if (archived) archivedRows.push(archived);
+  const uniqueIds = [...new Set(ids.map(Number))];
+  if (uniqueIds.length === 0) return [];
+
+  const visibility = riskVisibilitySql("risks", SYSTEM_RISK_VIEWER);
+  const archivedById = new Map<number, RiskModel>();
+  for (let offset = 0; offset < uniqueIds.length; offset += ARCHIVE_CHUNK) {
+    const chunk = uniqueIds.slice(offset, offset + ARCHIVE_CHUNK);
+    const [rows] = (await sequelize.query(
+      `UPDATE risks SET is_deleted = true, deleted_at = NOW(), updated_at = NOW()
+        WHERE organization_id = :organizationId AND id IN (:ids) AND is_deleted = false${visibility.sql}
+        RETURNING *`,
+      {
+        replacements: { ids: chunk, organizationId, ...visibility.replacements },
+        mapToModel: true,
+        transaction,
+      },
+    )) as [RiskModel[], number];
+    for (const row of rows) archivedById.set(Number(row.id), row);
   }
-  if (archivedRows.length > 0) {
-    await recordRiskSnapshots(organizationId, transaction);
-    await enqueueBulkRiskAutomation(
-      "risk_deleted",
-      archivedRows.map((row) => ({ before: row, after: row })),
-      organizationId,
-      transaction,
-    );
+  const archivedRows = uniqueIds
+    .map((id) => archivedById.get(id))
+    .filter((row): row is RiskModel => row !== undefined);
+  if (archivedRows.length === 0) return [];
+
+  const archivedIds = archivedRows.map((row) => Number(row.id));
+  if (userId) {
+    await recordEntityDeletionBulk("risk", archivedIds, userId, organizationId, transaction);
   }
+  // An archived risk is no longer linked to any policy (R-M8).
+  await unlinkRisksFromAllPoliciesQuery(archivedIds, organizationId, transaction);
+
+  await recordRiskSnapshots(organizationId, transaction);
+  await enqueueBulkRiskAutomation(
+    "risk_deleted",
+    archivedRows.map((row) => ({ before: row, after: row })),
+    organizationId,
+    transaction,
+  );
   return archivedRows;
 };
 

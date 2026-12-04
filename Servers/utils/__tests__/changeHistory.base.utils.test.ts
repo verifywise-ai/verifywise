@@ -6,6 +6,7 @@ import {
   recordEntityDeletion,
   recordEntityDeletionBulk,
   recordEntityFieldChangeBulk,
+  recordFieldChangesBulk,
   trackEntityChanges,
 } from "../changeHistory.base.utils";
 import { sequelize } from "../../database/db";
@@ -402,5 +403,104 @@ describe("trackEntityChanges: use case approval workflow", () => {
     expect(changes).toEqual([
       { fieldName: "Approval workflow", oldValue: "Sign-off", newValue: "-" },
     ]);
+  });
+});
+
+describe("recordFieldChangesBulk", () => {
+  const changes = [
+    { entityId: 11, fieldName: "Risk owner", oldValue: "Ada A", newValue: "Bo B" },
+    { entityId: 12, fieldName: "Risk owner", oldValue: "-", newValue: "Bo B" },
+  ];
+
+  it("writes every change in one INSERT, each with its own values, as recordEntityChange would", async () => {
+    const tx = makeTransaction();
+    await recordFieldChangesBulk("risk", changes, 3, 1, tx as any);
+
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const [sql, opts] = mockQuery.mock.calls[0];
+    expect(sql).toContain("INSERT INTO project_risk_change_history");
+    expect(sql).toContain("changed_at");
+    expect(opts.transaction).toBe(tx);
+    expect(opts.replacements).toEqual({
+      organization_id_0: 1,
+      project_risk_id_0: 11,
+      action_0: "updated",
+      field_name_0: "Risk owner",
+      old_value_0: "Ada A",
+      new_value_0: "Bo B",
+      changed_by_user_id_0: 3,
+      organization_id_1: 1,
+      project_risk_id_1: 12,
+      action_1: "updated",
+      field_name_1: "Risk owner",
+      old_value_1: "-",
+      new_value_1: "Bo B",
+      changed_by_user_id_1: 3,
+    });
+  });
+
+  it("appends one ledger entry per change, only after the commit", async () => {
+    const tx = makeTransaction();
+    await recordFieldChangesBulk("risk", changes, 3, 1, tx as any);
+    expect(mockAppend).not.toHaveBeenCalled();
+
+    tx.hooks.forEach((hook) => hook());
+    await flush();
+    await flush();
+    expect(mockAppend.mock.calls.map(([entry]) => [entry.entityId, entry.oldValue])).toEqual([
+      [11, "Ada A"],
+      [12, "-"],
+    ]);
+    expect(mockAppend.mock.calls[0][0]).toMatchObject({
+      organizationId: 1,
+      userId: 3,
+      entityType: "risk",
+      action: "updated",
+      fieldName: "Risk owner",
+      newValue: "Bo B",
+    });
+  });
+
+  it("writes nothing for no changes", async () => {
+    const tx = makeTransaction();
+    await recordFieldChangesBulk("risk", [], 3, 1, tx as any);
+    expect(mockQuery).not.toHaveBeenCalled();
+    expect(tx.afterCommit).not.toHaveBeenCalled();
+  });
+});
+
+describe("trackEntityChanges with a format cache", () => {
+  it("looks each distinct user up once across many diffs, with the same result", async () => {
+    mockQuery.mockImplementation(async (sql: string, opts: any) =>
+      String(sql).includes("FROM users")
+        ? [{ id: opts.replacements.userId, name: "U", surname: String(opts.replacements.userId) }]
+        : [[], 0],
+    );
+    const pairs = [
+      [{ risk_owner: 5 }, { risk_owner: 9 }],
+      [{ risk_owner: 6 }, { risk_owner: 9 }],
+      [{ risk_owner: 5 }, { risk_owner: 9 }],
+    ];
+    const uncached = [];
+    for (const [before, after] of pairs)
+      uncached.push(await trackEntityChanges("risk", before, after));
+    const lookupsUncached = mockQuery.mock.calls.filter(([sql]) =>
+      String(sql).includes("FROM users"),
+    ).length;
+    mockQuery.mockClear();
+
+    const cache = new Map<string, Promise<string>>();
+    const cached = [];
+    for (const [before, after] of pairs) {
+      cached.push(await trackEntityChanges("risk", before, after, undefined, cache));
+    }
+    const lookupsCached = mockQuery.mock.calls.filter(([sql]) =>
+      String(sql).includes("FROM users"),
+    ).length;
+
+    expect(cached).toEqual(uncached);
+    expect(cached[0]).toEqual([{ fieldName: "Risk owner", oldValue: "U 5", newValue: "U 9" }]);
+    expect(lookupsUncached).toBe(6);
+    expect(lookupsCached).toBe(3); // users 5, 9 and 6
   });
 });

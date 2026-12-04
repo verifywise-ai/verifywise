@@ -156,8 +156,11 @@ Links are written by `POST /tasks/:id/entities` and, inside the task's own
 transaction, by `entity_links` on task create and update
 (`persistTaskEntityLinks`: additive, skips anything invalid or not allowed
 instead of failing the save, except an archived incident, and never re-checks
-a link the task already has). `taskLinkRefusalQuery` is the one access check:
-it answers null (allowed), `"archived_incident"` or `"forbidden"`.
+a link the task already has; a database error fails the save). It runs one
+query for the task's existing links, one per entity type asked for and one
+insert, whatever the number of links. `taskLinkRefusalQuery` is the one
+access check (`taskLinkRefusalsQuery` for several ids of one type): it
+answers null (allowed), `"archived_incident"` or `"forbidden"`.
 
 **Incidents.** Every member reads incidents, so linking one needs no use case
 access. An archived incident cannot be linked: `POST /tasks/:id/entities`

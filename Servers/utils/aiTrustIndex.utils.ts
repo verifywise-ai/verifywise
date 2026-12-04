@@ -161,38 +161,47 @@ export async function trackAppQuery(organizationId: number, slugRaw: string, use
   return { tracked: true };
 }
 
+/**
+ * Track several apps for the organization: the active ones are inserted in one
+ * statement (an app already tracked is left as it is), the rest are skipped.
+ * `tracked` and `skipped` keep the order of the request; a slug given twice
+ * counts once. Two statements whatever the number of slugs.
+ */
 export async function trackAppsBulkQuery(
   organizationId: number,
   slugsRaw: string[],
   userId: number,
 ) {
   const slugs = Array.from(new Set(slugsRaw.map(normalizeSlug))).slice(0, 200);
-  const tracked: string[] = [];
-  const skipped: string[] = [];
+  if (slugs.length === 0) return { tracked: [] as string[], skipped: [] as string[] };
+  const inserted = new Set<string>();
   await sequelize.transaction(async (transaction) => {
-    for (const slug of slugs) {
-      const active = (await sequelize.query(
-        `SELECT 1 FROM ai_trust_index_apps WHERE slug = :slug AND is_active = TRUE;`,
-        { replacements: { slug }, type: QueryTypes.SELECT, transaction },
-      )) as unknown[];
-      if (!active.length) {
-        skipped.push(slug);
-        continue;
-      }
-      // RETURNING makes "inserted vs. already-tracked" deterministic: a conflict
-      // (DO NOTHING) returns zero rows; a real insert returns one row.
-      const inserted = (await sequelize.query(
-        `INSERT INTO ai_trust_index_tracked_apps (organization_id, app_slug, tracked_by, created_at)
-         VALUES (:organizationId, :slug, :userId, NOW())
-         ON CONFLICT (organization_id, app_slug) DO NOTHING
-         RETURNING id;`,
-        { replacements: { organizationId, slug, userId }, type: QueryTypes.SELECT, transaction },
-      )) as unknown[];
-      if (inserted.length) tracked.push(slug);
-      else skipped.push(slug);
-    }
+    // The index is global (no organization column); tracking is per organization.
+    const active = (await sequelize.query<{ slug: string }>(
+      `SELECT slug FROM ai_trust_index_apps WHERE slug IN (:slugs) AND is_active = TRUE;`,
+      { replacements: { slugs }, type: QueryTypes.SELECT, transaction },
+    )) as { slug: string }[];
+    if (active.length === 0) return;
+    // RETURNING makes "inserted vs. already-tracked" deterministic: a conflict
+    // (DO NOTHING) returns no row for that slug.
+    const rows = (await sequelize.query<{ app_slug: string }>(
+      `INSERT INTO ai_trust_index_tracked_apps (organization_id, app_slug, tracked_by, created_at)
+       SELECT :organizationId, slug, :userId, NOW()
+         FROM unnest(ARRAY[:activeSlugs]::varchar[]) AS slug
+       ON CONFLICT (organization_id, app_slug) DO NOTHING
+       RETURNING app_slug;`,
+      {
+        replacements: { organizationId, userId, activeSlugs: active.map((row) => row.slug) },
+        type: QueryTypes.SELECT,
+        transaction,
+      },
+    )) as { app_slug: string }[];
+    for (const row of rows) inserted.add(row.app_slug);
   });
-  return { tracked, skipped };
+  return {
+    tracked: slugs.filter((slug) => inserted.has(slug)),
+    skipped: slugs.filter((slug) => !inserted.has(slug)),
+  };
 }
 
 export async function untrackAppQuery(organizationId: number, slugRaw: string) {

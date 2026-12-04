@@ -13,6 +13,10 @@ jest.mock("../user.utils", () => ({
 jest.mock("../projectRiskChangeHistory.utils", () => ({
   recordProjectRiskDeletion: jest.fn().mockResolvedValue(undefined),
 }));
+jest.mock("../changeHistory.base.utils", () => ({
+  ...jest.requireActual("../changeHistory.base.utils"),
+  recordEntityDeletionBulk: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("../logger/fileLogger", () => ({
   __esModule: true,
   default: { info: jest.fn(), error: jest.fn(), warn: jest.fn(), debug: jest.fn() },
@@ -22,6 +26,7 @@ import { sequelize } from "../../database/db";
 import logger from "../logger/fileLogger";
 import { recordSnapshotIfChanged } from "../history/riskHistory.utils";
 import { recordProjectRiskDeletion } from "../projectRiskChangeHistory.utils";
+import { recordEntityDeletionBulk } from "../changeHistory.base.utils";
 import { enqueueAutomationAction } from "../../services/automations/automationProducer";
 import {
   archiveRiskQuery,
@@ -44,6 +49,7 @@ import { SYSTEM_RISK_VIEWER } from "../riskVisibility.utils";
 const mockQuery = sequelize.query as jest.Mock;
 const mockSnapshot = recordSnapshotIfChanged as jest.Mock;
 const mockRecordDeletion = recordProjectRiskDeletion as jest.Mock;
+const mockRecordDeletionBulk = recordEntityDeletionBulk as jest.Mock;
 const mockEnqueue = enqueueAutomationAction as jest.Mock;
 const TX = { id: "tx" } as never;
 
@@ -133,13 +139,17 @@ describe("archiveRiskQuery", () => {
 });
 
 describe("archiveRisksInBulkQuery", () => {
-  /** Ids in `archivable` come back from the soft delete; the rest are missing or archived. */
+  /** Ids in `archivable` come back from the soft delete (in reverse); the rest are missing or archived. */
   function arrange(archivable: number[]) {
     mockQuery.mockImplementation(async (sql: string, opts: any) => {
       if (sql.includes("FROM automation_triggers")) return [];
       if (sql.startsWith("UPDATE risks SET is_deleted = true")) {
-        const id = opts.replacements.id;
-        return [archivable.includes(id) ? [{ id, risk_owner: 2, risk_approval: 3 }] : [], 0];
+        const ids: number[] = opts.replacements.ids;
+        const rows = ids
+          .filter((id) => archivable.includes(id))
+          .map((id) => ({ id, risk_owner: 2, risk_approval: 3 }))
+          .reverse();
+        return [rows, rows.length];
       }
       return [[], 0];
     });
@@ -149,25 +159,66 @@ describe("archiveRisksInBulkQuery", () => {
       String(sql).startsWith("UPDATE risks SET is_deleted = true"),
     );
 
-  it("archives each risk as the system, records history, and snapshots once", async () => {
+  beforeEach(() => mockRecordDeletionBulk.mockClear());
+
+  it("archives every risk in one statement as the system, in input order", async () => {
     arrange([10, 12]);
 
-    const rows = await archiveRisksInBulkQuery([10, 11, 12], 4, 9, TX);
+    const rows = await archiveRisksInBulkQuery([12, 11, 10, 12], 4, 9, TX);
 
-    expect(rows.map((row) => row.id)).toEqual([10, 12]);
-    expect(archiveUpdates()).toHaveLength(3);
+    expect(rows.map((row) => row.id)).toEqual([12, 10]);
+    expect(archiveUpdates()).toHaveLength(1);
+    const [sql, opts] = archiveUpdates()[0] as [string, any];
+    expect(sql).toContain("organization_id = :organizationId");
+    expect(sql).toContain("is_deleted = false");
     // No visibility fragment: the caller already decided which ids may go.
-    for (const [sql] of archiveUpdates()) expect(String(sql)).not.toContain("visibilityUserId");
-    expect(mockRecordDeletion).toHaveBeenCalledTimes(2);
-    expect(mockRecordDeletion).toHaveBeenCalledWith(10, 9, 4, TX);
-    expect(deletesFrom("policy_linked_objects")).toHaveLength(2);
-    // The per-risk snapshots are skipped and taken once for the batch.
-    expect(mockSnapshot.mock.calls.length).toBeGreaterThan(0);
+    expect(sql).not.toContain("visibilityUserId");
+    expect(opts.replacements).toMatchObject({ ids: [12, 11, 10], organizationId: 4 });
+    expect(opts.transaction).toBe(TX);
+  });
+
+  it("records history and unlinks policies for the archived risks only, once each", async () => {
+    arrange([10, 12]);
+
+    await archiveRisksInBulkQuery([10, 11, 12], 4, 9, TX);
+
+    expect(mockRecordDeletion).not.toHaveBeenCalled();
+    expect(mockRecordDeletionBulk).toHaveBeenCalledTimes(1);
+    expect(mockRecordDeletionBulk).toHaveBeenCalledWith("risk", [10, 12], 9, 4, TX);
+    const unlinks = deletesFrom("policy_linked_objects");
+    expect(unlinks).toHaveLength(1);
+    expect((unlinks[0][1] as any).replacements).toEqual({ organizationId: 4, riskIds: [10, 12] });
+  });
+
+  it("records no history without a user", async () => {
+    arrange([10]);
+
+    await archiveRisksInBulkQuery([10], 4, undefined, TX);
+
+    expect(mockRecordDeletionBulk).not.toHaveBeenCalled();
+    expect(deletesFrom("policy_linked_objects")).toHaveLength(1);
+  });
+
+  it("takes the history snapshots once for the batch", async () => {
+    arrange([10, 11, 12]);
+    await archiveRisksInBulkQuery([10, 11, 12], 4, 9, TX);
     const perBatch = mockSnapshot.mock.calls.length;
+    expect(perBatch).toBeGreaterThan(0);
+
     mockSnapshot.mockClear();
     arrange([10]);
     await archiveRisksInBulkQuery([10], 4, 9, TX);
     expect(mockSnapshot.mock.calls.length).toBe(perBatch);
+  });
+
+  it("splits very large selections into chunks of 1000 ids", async () => {
+    const ids = Array.from({ length: 2001 }, (_, i) => i + 1);
+    arrange(ids);
+
+    const rows = await archiveRisksInBulkQuery(ids, 4, 9, TX);
+
+    expect(archiveUpdates()).toHaveLength(3);
+    expect(rows.map((row) => row.id)).toEqual(ids);
   });
 
   it("does nothing else when no risk was archived", async () => {
@@ -176,6 +227,8 @@ describe("archiveRisksInBulkQuery", () => {
     await expect(archiveRisksInBulkQuery([10], 4, 9, TX)).resolves.toEqual([]);
 
     expect(mockSnapshot).not.toHaveBeenCalled();
+    expect(mockRecordDeletionBulk).not.toHaveBeenCalled();
+    expect(deletesFrom("policy_linked_objects")).toHaveLength(0);
     expect(sqlCalls().some((sql) => sql.includes("FROM automation_triggers"))).toBe(false);
   });
 
