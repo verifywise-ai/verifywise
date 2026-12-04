@@ -17,7 +17,7 @@ import { spawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
-import logger from "../utils/logger/fileLogger";
+import logger, { logStructuredError } from "../utils/logger/fileLogger";
 import {
   IScan,
   IServiceContext,
@@ -2103,8 +2103,6 @@ async function executeScan(
 
       // Add license information to findings
       if (findingInputs.length > 0) {
-        console.log(`[LICENSE] Processing ${findingInputs.length} findings for license info`);
-        let licensesFound = 0;
         // Batch license lookups (limit concurrent requests)
         const licensePromises = findingInputs.map(async (finding) => {
           try {
@@ -2118,19 +2116,17 @@ async function executeScan(
               finding.license_name = license.licenseName;
               finding.license_risk = license.licenseRisk;
               finding.license_source = license.licenseSource;
-              licensesFound++;
-              console.log(
-                `[LICENSE] Found license for ${finding.name} (${finding.provider}): ${license.licenseId}`,
-              );
-            } else {
-              console.log(`[LICENSE] No license found for ${finding.name} (${finding.provider})`);
             }
           } catch (err) {
-            console.log(`[LICENSE] Error looking up license for ${finding.name}: ${err}`);
+            logStructuredError(
+              `License lookup failed for ${finding.name}`,
+              err,
+              "executeScan",
+              "aiDetection.service.ts",
+            );
           }
         });
         await Promise.all(licensePromises);
-        console.log(`[LICENSE] Total licenses found: ${licensesFound}/${findingInputs.length}`);
 
         applySuppressions(findingInputs, suppressionRules);
         storedFindingsCount += await createFindingsBatchQuery(

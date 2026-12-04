@@ -111,6 +111,15 @@ def enforce_model_provider_acls(vk: dict, endpoint: dict):
 
 # ─── Endpoint Resolution ─────────────────────────────────────────────────────
 
+def decrypt_endpoint_key(encrypted_key: Optional[str]) -> str:
+    """The provider key for a resolved endpoint; "" for a keyless custom server.
+
+    A custom server's key row may store no key (NULL), and decrypt raises on
+    empty input, so a missing key is never passed to it.
+    """
+    return decrypt_api_key(encrypted_key) if encrypted_key else ""
+
+
 async def resolve_endpoint_for_key(
     organization_id: int,
     endpoint_slug: str,
@@ -125,9 +134,9 @@ async def resolve_endpoint_for_key(
                        e.rate_limit_rpm, e.prompt_id, e.prompt_label,
                        e.fallback_endpoint_id, e.is_active,
                        e.cache_enabled, e.cache_ttl_seconds,
-                       k.encrypted_key, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
                 FROM ai_gateway_endpoints e
-                JOIN ai_gateway_api_keys k ON e.api_key_id = k.id
+                JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.slug = :slug
             """),
             {"org_id": organization_id, "slug": endpoint_slug},
@@ -141,8 +150,7 @@ async def resolve_endpoint_for_key(
             raise ValueError(f"API key is inactive for endpoint: {endpoint_slug}")
         if allowed_endpoint_ids and row["id"] not in allowed_endpoint_ids:
             raise ValueError(f"Virtual key does not have access to endpoint: {endpoint_slug}")
-        decrypted_key = decrypt_api_key(row["encrypted_key"])
-        return {**dict(row), "decrypted_key": decrypted_key}
+        return {**dict(row), "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
 
 
 async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Optional[dict]:
@@ -153,9 +161,9 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
                 SELECT e.id, e.slug, e.display_name, e.provider, e.model,
                        e.is_active, e.fallback_endpoint_id,
                        e.cache_enabled, e.cache_ttl_seconds,
-                       k.encrypted_key, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
                 FROM ai_gateway_endpoints e
-                JOIN ai_gateway_api_keys k ON e.api_key_id = k.id
+                JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.id = :id
             """),
             {"org_id": organization_id, "id": endpoint_id},
@@ -163,7 +171,7 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
         row = result.mappings().fetchone()
         if not row or not row["is_active"] or not row["key_is_active"]:
             return None
-        return {**dict(row), "decrypted_key": decrypt_api_key(row["encrypted_key"])}
+        return {**dict(row), "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
 
 
 # ─── Budget Enforcement ──────────────────────────────────────────────────────

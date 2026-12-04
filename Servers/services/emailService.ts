@@ -1,6 +1,7 @@
 import { compileMjmlToHtml } from "../tools/mjmlCompiler";
 import { EmailProviderFactory } from "./email/providers/EmailProviderFactory";
 import { EmailProvider, validateEmailOptions, RefreshableCredentials } from "./email/types";
+import { getTenantAwareLogger, logStructuredError } from "../utils/logger/fileLogger";
 
 // Initialize email provider based on configuration
 let emailProvider: EmailProvider;
@@ -9,7 +10,9 @@ const initializeEmailProvider = () => {
   if (!emailProvider) {
     const providerType = EmailProviderFactory.getProviderType();
     emailProvider = EmailProviderFactory.createProvider(providerType);
-    console.log(`Email service initialized with ${emailProvider.getProviderName()} provider`);
+    getTenantAwareLogger().info(
+      `Email service initialized with ${emailProvider.getProviderName()} provider`,
+    );
   }
   return emailProvider;
 };
@@ -22,7 +25,9 @@ const refreshCredentialsIfNeeded = async (provider: EmailProvider): Promise<void
     const refreshableProvider = provider as EmailProvider & RefreshableCredentials;
 
     if (refreshableProvider.needsCredentialRefresh()) {
-      console.log(`Refreshing credentials for provider: ${provider.getProviderName()}`);
+      getTenantAwareLogger().info(
+        `Refreshing credentials for provider: ${provider.getProviderName()}`,
+      );
       await refreshableProvider.refreshCredentials();
     }
   }
@@ -121,14 +126,23 @@ export const refreshEmailProviderCredentials = async (): Promise<boolean> => {
     if ("refreshCredentials" in provider) {
       const refreshableProvider = provider as EmailProvider & RefreshableCredentials;
       await refreshableProvider.refreshCredentials();
-      console.log(`Credentials refreshed successfully for ${provider.getProviderName()}`);
+      getTenantAwareLogger().info(
+        `Credentials refreshed successfully for ${provider.getProviderName()}`,
+      );
       return true;
     } else {
-      console.log(`Provider ${provider.getProviderName()} does not support credential rotation`);
+      getTenantAwareLogger().warn(
+        `Provider ${provider.getProviderName()} does not support credential rotation`,
+      );
       return false;
     }
   } catch (error) {
-    console.error("Failed to refresh email provider credentials:", error);
+    logStructuredError(
+      "Failed to refresh email provider credentials",
+      error,
+      "refreshEmailProviderCredentials",
+      "emailService.ts",
+    );
     throw error;
   }
 };

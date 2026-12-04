@@ -14,16 +14,18 @@ def normalize_endpoint_model(provider: Optional[str], model: Optional[str]) -> O
     Collapsing stops at a name LiteLLM knows. OpenRouter model ids are
     "<vendor>/<model>" and "openrouter" is itself a vendor
     ("openrouter/openrouter/auto"), so an OpenRouter name is never cut below
-    three parts. Everything else is returned unchanged.
+    three parts. A custom server's model is whatever the server serves, so it
+    is never repaired. Everything else is returned unchanged.
     """
     # Imported here: routers import this module, so a top-level import of a
     # router from it would tie the two together at load time.
-    from routers.api_keys import VALID_PROVIDERS
+    from routers.api_keys import CUSTOM_PROVIDER, VALID_PROVIDERS
 
     if (
         not isinstance(provider, str)
         or not isinstance(model, str)
         or provider not in VALID_PROVIDERS
+        or provider == CUSTOM_PROVIDER
     ):
         return model
     prefix = f"{provider}/"
@@ -46,8 +48,9 @@ def normalize_acl_models(entries: list[str], blocked: bool) -> list[str]:
     kept as typed (collapsing it would widen access); a blocked one is
     followed by its fully collapsed form.
     Order is kept and duplicates are dropped, so saving a list twice is stable.
+    Custom server entries are kept as typed, like custom endpoint models.
     """
-    from routers.api_keys import VALID_PROVIDERS
+    from routers.api_keys import CUSTOM_PROVIDER, VALID_PROVIDERS
 
     result: list[str] = []
     for entry in entries:
@@ -59,7 +62,12 @@ def normalize_acl_models(entries: list[str], blocked: bool) -> list[str]:
             continue
         result.append(entry)
         prefix = f"{provider}/"
-        if blocked and provider in VALID_PROVIDERS and entry.startswith(prefix + prefix):
+        if (
+            blocked
+            and provider in VALID_PROVIDERS
+            and provider != CUSTOM_PROVIDER
+            and entry.startswith(prefix + prefix)
+        ):
             collapsed = entry
             while collapsed.startswith(prefix + prefix):
                 collapsed = collapsed[len(prefix):]

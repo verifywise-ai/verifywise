@@ -51,7 +51,7 @@ async def get_all_endpoints(org_id: int, role_id: Optional[int] = None) -> list[
                     e.cache_enabled,
                     e.cache_ttl_seconds
                 FROM ai_gateway_endpoints e
-                LEFT JOIN ai_gateway_api_keys ak ON e.api_key_id = ak.id
+                LEFT JOIN ai_gateway_api_keys ak ON e.api_key_id = ak.id AND ak.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id
                 """ + role_filter + """
                 ORDER BY e.created_at DESC
@@ -109,7 +109,7 @@ async def get_endpoint_by_id(
                     e.cache_enabled,
                     e.cache_ttl_seconds
                 FROM ai_gateway_endpoints e
-                LEFT JOIN ai_gateway_api_keys ak ON e.api_key_id = ak.id
+                LEFT JOIN ai_gateway_api_keys ak ON e.api_key_id = ak.id AND ak.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id
                   AND e.id = :id
                 """ + role_filter + """

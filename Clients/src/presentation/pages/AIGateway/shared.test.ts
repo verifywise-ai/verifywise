@@ -141,11 +141,16 @@ describe("AIGateway shared utilities", () => {
   });
 
   describe("useGatewayModels", () => {
-    it("starts in a loading state", () => {
+    it("starts in a loading state, already offering the custom provider", () => {
+      // A custom server needs nothing from the catalog, so it is offered while the catalog loads
       mockGet.mockReturnValue(new Promise(() => {}));
       const { result } = renderHook(() => useGatewayModels());
       expect(result.current.loading).toBe(true);
-      expect(result.current.providers).toEqual([]);
+      expect(result.current.providers).toEqual(["custom_openai"]);
+      expect(result.current.providerItems).toEqual([
+        { _id: "custom_openai", name: "Custom (OpenAI-compatible)" },
+      ]);
+      expect(result.current.getModelsForProvider("custom_openai")).toEqual([]);
     });
 
     it("loads and filters providers/models on success", async () => {
@@ -170,8 +175,9 @@ describe("AIGateway shared utilities", () => {
 
       await waitFor(() => expect(result.current.loading).toBe(false));
 
-      // empty-provider had no chat/completion models so it's filtered out
-      expect(result.current.providers).toEqual(["anthropic", "openai"]);
+      // empty-provider had no chat/completion models so it's filtered out;
+      // the custom provider is always offered after the catalog providers
+      expect(result.current.providers).toEqual(["anthropic", "openai", "custom_openai"]);
       expect(result.current.modelsByProvider.openai.map((m) => m.id)).toEqual([
         "gpt-3.5-turbo-instruct",
         "gpt-4o",
@@ -182,6 +188,7 @@ describe("AIGateway shared utilities", () => {
       expect(result.current.providerItems).toEqual([
         { _id: "anthropic", name: "anthropic" },
         { _id: "openai", name: "openai" },
+        { _id: "custom_openai", name: "Custom (OpenAI-compatible)" },
       ]);
       expect(result.current.getModelsForProvider("anthropic")).toEqual([
         { _id: "anthropic/claude-3-opus", name: "claude-3-opus" },
@@ -259,8 +266,33 @@ describe("AIGateway shared utilities", () => {
 
       await waitFor(() => expect(result.current.loading).toBe(false));
 
-      expect(result.current.providers).toEqual(["cohere", "openai"]);
+      expect(result.current.providers).toEqual(["cohere", "openai", "custom_openai"]);
       expect(result.current.getModelsForProvider("bedrock")).toEqual([]);
+    });
+
+    it("offers the custom provider with no catalog models", async () => {
+      // The LiteLLM catalog never lists custom_openai; a custom server's
+      // models are typed by the user, so the provider has an empty list.
+      mockGet.mockResolvedValue({
+        data: {
+          data: {
+            providers: ["openai"],
+            models: { openai: [{ id: "gpt-4o", mode: "chat" }] },
+          },
+        },
+      });
+
+      const { result } = renderHook(() => useGatewayModels());
+
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      expect(result.current.providers).toContain("custom_openai");
+      expect(result.current.providerItems).toContainEqual({
+        _id: "custom_openai",
+        name: "Custom (OpenAI-compatible)",
+      });
+      expect(result.current.modelsByProvider.custom_openai).toEqual([]);
+      expect(result.current.getModelsForProvider("custom_openai")).toEqual([]);
     });
 
     it("sets an error message when the request fails", async () => {
@@ -270,7 +302,12 @@ describe("AIGateway shared utilities", () => {
 
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.error).toBe("Unable to load AI Gateway providers.");
-      expect(result.current.providers).toEqual([]);
+      // A custom server needs nothing from the catalog, so it is still offered
+      expect(result.current.providers).toEqual(["custom_openai"]);
+      expect(result.current.providerItems).toEqual([
+        { _id: "custom_openai", name: "Custom (OpenAI-compatible)" },
+      ]);
+      expect(result.current.modelsByProvider).toEqual({ custom_openai: [] });
     });
 
     it("does not update state after the component unmounts (abort)", async () => {
@@ -318,7 +355,7 @@ describe("AIGateway shared utilities", () => {
       mockGet.mockResolvedValue({ data: {} });
       const { result } = renderHook(() => useGatewayModels());
       await waitFor(() => expect(result.current.loading).toBe(false));
-      expect(result.current.providers).toEqual([]);
+      expect(result.current.providers).toEqual(["custom_openai"]);
       expect(result.current.error).toBeNull();
     });
   });

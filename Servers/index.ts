@@ -21,7 +21,7 @@ import {
 import { warnIfGatewayKeyMissing } from "./utils/aiGatewayKeyCheck";
 import { syncFrameworkText } from "./services/frameworkTextSync/sync";
 import { warnIfLocalOverrideIgnored } from "./extensions/jira-incidents/siteUrl";
-import logger from "./utils/logger/fileLogger";
+import logger, { getTenantAwareLogger, logStructuredError } from "./utils/logger/fileLogger";
 import { startSyslogListener, SyslogListenerHandle } from "./services/shadowAiSyslog/listener";
 
 const DEFAULT_PORT = "3000";
@@ -39,7 +39,7 @@ try {
     try {
       await initObservability();
     } catch (error) {
-      console.error("Failed to initialize observability:", error);
+      logStructuredError("Failed to initialize observability", error, "startup", "index.ts");
     }
   })();
 
@@ -48,7 +48,7 @@ try {
     try {
       await addAllJobs();
     } catch (error) {
-      console.error("Failed to add background jobs:", error);
+      logStructuredError("Failed to add background jobs", error, "startup", "index.ts");
     }
   })();
 
@@ -57,7 +57,7 @@ try {
     try {
       await setupNotificationSubscriber();
     } catch (error) {
-      console.error("Failed to setup notification subscriber:", error);
+      logStructuredError("Failed to setup notification subscriber", error, "startup", "index.ts");
     }
   })();
 
@@ -68,26 +68,26 @@ try {
         checkAndRunMigration,
         printValidationReport,
       } = require("./scripts/migrateToSharedSchema");
-      console.log("🔄 Checking for pending data migrations...");
+      getTenantAwareLogger().info("Checking for pending data migrations...");
       const result = await checkAndRunMigration();
 
       if (result.status === "completed" || result.status === "already_completed") {
-        console.log("✅ Data migration already completed");
+        getTenantAwareLogger().info("Data migration already completed");
       } else if (result.status === "just_completed") {
-        console.log("✅ Data migration completed successfully!");
-        console.log(`   Organizations migrated: ${result.organizationsMigrated}`);
-        console.log(`   Total rows migrated: ${result.rowsMigrated}`);
+        getTenantAwareLogger().info("Data migration completed successfully");
+        getTenantAwareLogger().info(`Organizations migrated: ${result.organizationsMigrated}`);
+        getTenantAwareLogger().info(`Total rows migrated: ${result.rowsMigrated}`);
         if (result.validationReport) {
           printValidationReport(result.validationReport);
         }
       } else if (result.status === "failed") {
-        console.error("❌ Data migration failed:", result.error);
-        console.log("⚠️  Server will start but old tenant data may not be accessible");
+        logStructuredError("Data migration failed", result.error, "startup", "index.ts");
+        getTenantAwareLogger().warn("Server will start but old tenant data may not be accessible");
       } else if (result.status === "no_tenants") {
-        console.log("ℹ️  No tenant schemas found, skipping migration");
+        getTenantAwareLogger().info("No tenant schemas found, skipping migration");
       }
     } catch (error) {
-      console.error("Data migration check failed:", error);
+      logStructuredError("Data migration check failed", error, "startup", "index.ts");
       // Server continues to start even if migration check fails
     }
 
@@ -96,7 +96,7 @@ try {
       const { devAutoBootstrap } = require("./utils/devAutoBootstrap");
       await devAutoBootstrap();
     } catch (error) {
-      console.error("❌ Dev auto-bootstrap failed:", error);
+      logStructuredError("Dev auto-bootstrap failed", error, "startup", "index.ts");
       // When DEV_AUTO_BOOTSTRAP is explicitly on, fail fast so devs notice
       if (process.env.NODE_ENV !== "production" && process.env.DEV_AUTO_BOOTSTRAP === "true") {
         process.exit(1);
@@ -127,7 +127,7 @@ try {
   warnIfLocalOverrideIgnored(process.env, (message) => logger.warn(message));
 
   const server = app.listen(port, () => {
-    console.log(`Server running on port http://${host}:${port}/`);
+    getTenantAwareLogger().info(`Server running on port http://${host}:${port}/`);
   });
 
   // Shadow AI syslog listener (off unless SHADOW_AI_SYSLOG_ENABLED=true). A
@@ -142,52 +142,58 @@ try {
     });
 
   async function shutdown(signal: string): Promise<void> {
-    console.log(`\n${signal} received — shutting down gracefully`);
+    getTenantAwareLogger().info(`${signal} received — shutting down gracefully`);
 
     server.close(async () => {
-      console.log("HTTP server closed");
+      getTenantAwareLogger().info("HTTP server closed");
 
       try {
         await syslogListener?.close();
       } catch (err: unknown) {
-        console.error("Error closing Shadow AI syslog listener:", err);
+        logStructuredError("Error closing Shadow AI syslog listener", err, "shutdown", "index.ts");
       }
 
       stopAiDetectionProgressCleanup();
 
       try {
         await closeNotificationSubscriber();
-        console.log("Notification subscriber closed");
+        getTenantAwareLogger().info("Notification subscriber closed");
       } catch (err: unknown) {
-        console.error("Error closing notification subscriber:", err);
+        logStructuredError("Error closing notification subscriber", err, "shutdown", "index.ts");
       }
 
       try {
         await redisClient.quit();
-        console.log("Redis connection closed");
+        getTenantAwareLogger().info("Redis connection closed");
       } catch (err: unknown) {
-        console.error("Error closing Redis connection:", err);
+        logStructuredError("Error closing Redis connection", err, "shutdown", "index.ts");
       }
 
       try {
         await sequelize.close();
-        console.log("Database connection closed");
+        getTenantAwareLogger().info("Database connection closed");
       } catch (err: unknown) {
-        console.error("Error closing database connection:", err);
+        logStructuredError("Error closing database connection", err, "shutdown", "index.ts");
       }
 
       try {
         await shutdownObservability();
-        console.log("Observability exporters flushed");
+        getTenantAwareLogger().info("Observability exporters flushed");
       } catch (err: unknown) {
-        console.error("Error shutting down observability:", err);
+        const message = err instanceof Error ? err.message : String(err);
+        getTenantAwareLogger().error(`Error shutting down observability: ${message}`);
       }
 
       process.exit(0);
     });
 
     setTimeout(() => {
-      console.error("Graceful shutdown timed out — forcing exit");
+      logStructuredError(
+        "Graceful shutdown timed out — forcing exit",
+        new Error("shutdown exceeded 10s"),
+        "shutdown",
+        "index.ts",
+      );
       process.exit(1);
     }, 10000).unref();
   }
@@ -195,5 +201,5 @@ try {
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("SIGINT", () => shutdown("SIGINT"));
 } catch (error) {
-  console.error("Error setting up the server:", error);
+  logStructuredError("Error setting up the server", error, "main", "index.ts");
 }
