@@ -242,7 +242,7 @@ async def test_embeddings_maps_provider_error_to_stable_502(monkeypatch, fake_re
     monkeypatch.setattr(proxy_router, "authenticate_virtual_key", lambda *_a, **_k: _vk())
     monkeypatch.setattr(proxy_router, "resolve_endpoint_for_key", lambda *_a, **_k: _endpoint())
     monkeypatch.setattr(proxy_router, "run_guardrails", lambda *_a, **_k: _messages())
-    monkeypatch.setattr(proxy_router, "estimate_prompt_cost", lambda *_a, **_k: 0.0)
+    monkeypatch.setattr(proxy_router, "estimate_endpoint_prompt_cost", lambda *_a, **_k: 0.0)
     monkeypatch.setattr(proxy_router, "check_org_budget", lambda *_a, **_k: _budget())
     monkeypatch.setattr(proxy_router, "embedding", failing_embedding)
 

@@ -73,6 +73,21 @@ def estimate_prompt_cost(
         return 0.0
 
 
+def estimate_endpoint_prompt_cost(
+    endpoint: dict, messages: list[dict], max_tokens: int = 4096,
+    tools: Optional[list[dict]] = None,
+) -> float:
+    """estimate_prompt_cost for a resolved endpoint.
+
+    An endpoint on a custom OpenAI-compatible server (its key has an
+    api_base) is never priced, even when the server names a model LiteLLM
+    knows, so it reserves nothing against the budget.
+    """
+    if endpoint.get("api_base"):
+        return 0.0
+    return estimate_prompt_cost(endpoint["model"], messages, max_tokens, tools)
+
+
 def whole_tokens(value) -> Optional[int]:
     """A token count as a non-negative int (12.0 counts as 12), or None when
     it is missing or not a whole number."""
