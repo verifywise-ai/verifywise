@@ -1,5 +1,6 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
+import { insertRows, idsInOrder } from "./insertRows.utils";
 import { ProjectFrameworksModel } from "../domain.layer/models/projectFrameworks/projectFrameworks.model";
 import { STATUSES } from "../types/status.type";
 import { demoDueDate } from "./demoSeedFields";
@@ -909,44 +910,35 @@ export const createNewSubClausesQuery = async (
   demoOwner: number | null = null,
   isDemo: boolean = false,
 ) => {
-  const subClauseIds = [];
-  let ctr = 0;
-  for (let _subClauseId of subClauses) {
-    const subClauseId = (await sequelize.query(
-      `INSERT INTO subclauses_iso27001 (
-        organization_id, subclause_meta_id, projects_frameworks_id, implementation_description, auditor_feedback, status, owner, reviewer, approver, due_date, is_demo
-      ) VALUES (
-        :organizationId, :subclause_meta_id, :projects_frameworks_id, :implementation_description, :auditor_feedback, :status, :owner, :reviewer, :approver, :due_date, :is_demo
-      ) RETURNING id;`,
-      {
-        replacements: {
-          organizationId,
-          subclause_meta_id: _subClauseId,
-          projects_frameworks_id: projectFrameworkId,
-          // The struct tables are seeded by migrations and can hold more rows
-          // than the structure file's demo text covers (ISO 27001:2022 added a
-          // sub-clause), so index defensively rather than crashing the seed.
-          implementation_description: enable_ai_data_insertion
-            ? (demoSubClauses[ctr]?.implementation_description ?? "")
-            : null,
-          auditor_feedback: enable_ai_data_insertion
-            ? (demoSubClauses[ctr]?.auditor_feedback ?? "")
-            : null,
-          // Walk STATUSES in order so the demo covers every status and looks the
-          // same on every seed; a real project starts at "Not started".
-          status: is_mock_data ? STATUSES[ctr % STATUSES.length] : "Not started",
-          owner: is_mock_data ? demoOwner : null,
-          reviewer: is_mock_data ? demoOwner : null,
-          approver: is_mock_data ? demoOwner : null,
-          due_date: is_mock_data ? demoDueDate(ctr) : null,
-          is_demo: isDemo,
-        },
-        transaction,
-      },
-    )) as [{ id: number }[], number];
-    subClauseIds.push(subClauseId[0][0].id);
-    ctr++;
-  }
+  // One multi-row INSERT instead of one per row. The returned ids are put
+  // back in input order, matched by meta id.
+  const rows = subClauses.map((metaId, ctr) => ({
+    organization_id: organizationId,
+    subclause_meta_id: metaId,
+    projects_frameworks_id: projectFrameworkId,
+    // The struct tables are seeded by migrations and can hold more rows
+    // than the structure file's demo text covers (ISO 27001:2022 added a
+    // sub-clause), so index defensively rather than crashing the seed.
+    implementation_description: enable_ai_data_insertion
+      ? (demoSubClauses[ctr]?.implementation_description ?? "")
+      : null,
+    auditor_feedback: enable_ai_data_insertion
+      ? (demoSubClauses[ctr]?.auditor_feedback ?? "")
+      : null,
+    // Walk STATUSES in order so the demo covers every status and looks the
+    // same on every seed; a real project starts at "Not started".
+    status: is_mock_data ? STATUSES[ctr % STATUSES.length] : "Not started",
+    owner: is_mock_data ? demoOwner : null,
+    reviewer: is_mock_data ? demoOwner : null,
+    approver: is_mock_data ? demoOwner : null,
+    due_date: is_mock_data ? demoDueDate(ctr) : null,
+    is_demo: isDemo,
+  }));
+  const inserted = await insertRows("subclauses_iso27001", rows, {
+    transaction,
+    returning: ["id", "subclause_meta_id"],
+  });
+  const subClauseIds = idsInOrder(inserted, "subclause_meta_id", subClauses);
   return subClauseIds;
 };
 
@@ -1003,41 +995,32 @@ export const createNewAnnexControlsQuery = async (
   demoOwner: number | null = null,
   isDemo: boolean = false,
 ) => {
-  const annexControlIds = [];
-  let ctr = 0;
-  for (let _annexControlId of annexControls) {
-    const annexControlId = (await sequelize.query(
-      `INSERT INTO annexcontrols_iso27001 (
-        organization_id, annexcontrol_meta_id, projects_frameworks_id, implementation_description, auditor_feedback, status, owner, reviewer, approver, due_date, is_demo
-      ) VALUES (
-        :organizationId, :annexcontrol_meta_id, :projects_frameworks_id, :implementation_description, :auditor_feedback, :status, :owner, :reviewer, :approver, :due_date, :is_demo
-      ) RETURNING id;`,
-      {
-        replacements: {
-          organizationId,
-          annexcontrol_meta_id: _annexControlId,
-          projects_frameworks_id: projectFrameworkId,
-          implementation_description: enable_ai_data_insertion
-            ? (demoAnnexControls[ctr]?.implementation_description ?? "")
-            : null,
-          auditor_feedback: enable_ai_data_insertion
-            ? (demoAnnexControls[ctr]?.auditor_feedback ?? "")
-            : null,
-          // Walk STATUSES in order so the demo covers every status and looks the
-          // same on every seed; a real project starts at "Not started".
-          status: is_mock_data ? STATUSES[ctr % STATUSES.length] : "Not started",
-          owner: is_mock_data ? demoOwner : null,
-          reviewer: is_mock_data ? demoOwner : null,
-          approver: is_mock_data ? demoOwner : null,
-          due_date: is_mock_data ? demoDueDate(ctr) : null,
-          is_demo: isDemo,
-        },
-        transaction,
-      },
-    )) as [{ id: number }[], number];
-    annexControlIds.push(annexControlId[0][0].id);
-    ctr++;
-  }
+  // One multi-row INSERT instead of one per row. The returned ids are put
+  // back in input order, matched by meta id.
+  const rows = annexControls.map((metaId, ctr) => ({
+    organization_id: organizationId,
+    annexcontrol_meta_id: metaId,
+    projects_frameworks_id: projectFrameworkId,
+    implementation_description: enable_ai_data_insertion
+      ? (demoAnnexControls[ctr]?.implementation_description ?? "")
+      : null,
+    auditor_feedback: enable_ai_data_insertion
+      ? (demoAnnexControls[ctr]?.auditor_feedback ?? "")
+      : null,
+    // Walk STATUSES in order so the demo covers every status and looks the
+    // same on every seed; a real project starts at "Not started".
+    status: is_mock_data ? STATUSES[ctr % STATUSES.length] : "Not started",
+    owner: is_mock_data ? demoOwner : null,
+    reviewer: is_mock_data ? demoOwner : null,
+    approver: is_mock_data ? demoOwner : null,
+    due_date: is_mock_data ? demoDueDate(ctr) : null,
+    is_demo: isDemo,
+  }));
+  const inserted = await insertRows("annexcontrols_iso27001", rows, {
+    transaction,
+    returning: ["id", "annexcontrol_meta_id"],
+  });
+  const annexControlIds = idsInOrder(inserted, "annexcontrol_meta_id", annexControls);
   return annexControlIds;
 };
 

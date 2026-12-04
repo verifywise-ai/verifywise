@@ -1,5 +1,6 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
+import { insertRows, idsInOrder } from "./insertRows.utils";
 import { ClauseStructISOModel } from "../domain.layer/frameworks/ISO-42001/clauseStructISO.model";
 import { SubClauseStructISOModel } from "../domain.layer/frameworks/ISO-42001/subClauseStructISO.model";
 import {
@@ -901,41 +902,32 @@ export const createNewSubClausesQuery = async (
   demoOwner: number | null = null,
   isDemo: boolean = false,
 ) => {
-  const subClauseIds = [];
-  let ctr = 0;
-  for (let _subClauseId of subClauses) {
-    const subClauseId = (await sequelize.query(
-      `INSERT INTO subclauses_iso (
-        organization_id, subclause_meta_id, projects_frameworks_id, implementation_description, auditor_feedback, status, owner, reviewer, approver, due_date, is_demo
-      ) VALUES (
-        :organizationId, :subclause_meta_id, :projects_frameworks_id, :implementation_description, :auditor_feedback, :status, :owner, :reviewer, :approver, :due_date, :is_demo
-      ) RETURNING id;`,
-      {
-        replacements: {
-          organizationId,
-          subclause_meta_id: _subClauseId,
-          projects_frameworks_id: projectFrameworkId,
-          implementation_description: enable_ai_data_insertion
-            ? (demoSubClauses[ctr]?.implementation_description ?? "")
-            : null,
-          auditor_feedback: enable_ai_data_insertion
-            ? (demoSubClauses[ctr]?.auditor_feedback ?? "")
-            : null,
-          // Walk STATUSES in order so the demo covers every status and looks the
-          // same on every seed; a real project starts at "Not started".
-          status: is_mock_data ? STATUSES[ctr % STATUSES.length] : "Not started",
-          owner: is_mock_data ? demoOwner : null,
-          reviewer: is_mock_data ? demoOwner : null,
-          approver: is_mock_data ? demoOwner : null,
-          due_date: is_mock_data ? demoDueDate(ctr) : null,
-          is_demo: isDemo,
-        },
-        transaction,
-      },
-    )) as [{ id: number }[], number];
-    subClauseIds.push(subClauseId[0][0].id);
-    ctr++;
-  }
+  // One multi-row INSERT instead of one per row. The returned ids are put
+  // back in input order, matched by meta id.
+  const rows = subClauses.map((metaId, ctr) => ({
+    organization_id: organizationId,
+    subclause_meta_id: metaId,
+    projects_frameworks_id: projectFrameworkId,
+    implementation_description: enable_ai_data_insertion
+      ? (demoSubClauses[ctr]?.implementation_description ?? "")
+      : null,
+    auditor_feedback: enable_ai_data_insertion
+      ? (demoSubClauses[ctr]?.auditor_feedback ?? "")
+      : null,
+    // Walk STATUSES in order so the demo covers every status and looks the
+    // same on every seed; a real project starts at "Not started".
+    status: is_mock_data ? STATUSES[ctr % STATUSES.length] : "Not started",
+    owner: is_mock_data ? demoOwner : null,
+    reviewer: is_mock_data ? demoOwner : null,
+    approver: is_mock_data ? demoOwner : null,
+    due_date: is_mock_data ? demoDueDate(ctr) : null,
+    is_demo: isDemo,
+  }));
+  const inserted = await insertRows("subclauses_iso", rows, {
+    transaction,
+    returning: ["id", "subclause_meta_id"],
+  });
+  const subClauseIds = idsInOrder(inserted, "subclause_meta_id", subClauses);
   return subClauseIds;
 };
 
@@ -996,47 +988,38 @@ export const createNewAnnexeCategoriesQuery = async (
   demoOwner: number | null = null,
   isDemo: boolean = false,
 ) => {
-  const annexCategoryIds = [];
-  let ctr = 0;
-  for (let _annexCategoryId of annexCategories) {
-    const annexCategoryId = (await sequelize.query(
-      `INSERT INTO annexcategories_iso (
-        organization_id, annexcategory_meta_id, projects_frameworks_id, is_applicable, justification_for_exclusion, implementation_description, auditor_feedback, status, owner, reviewer, approver, due_date, is_demo
-      ) VALUES (
-        :organizationId, :annexcategory_meta_id, :projects_frameworks_id, :is_applicable, :justification_for_exclusion, :implementation_description, :auditor_feedback, :status, :owner, :reviewer, :approver, :due_date, :is_demo
-      ) RETURNING id;`,
-      {
-        replacements: {
-          organizationId,
-          annexcategory_meta_id: _annexCategoryId,
-          projects_frameworks_id: projectFrameworkId,
-          is_applicable: enable_ai_data_insertion
-            ? (demoAnnexCategories[ctr]?.is_applicable ?? true)
-            : null,
-          justification_for_exclusion: enable_ai_data_insertion
-            ? (demoAnnexCategories[ctr]?.justification_for_exclusion ?? "")
-            : null,
-          implementation_description: enable_ai_data_insertion
-            ? (demoAnnexCategories[ctr]?.implementation_description ?? "")
-            : null,
-          auditor_feedback: enable_ai_data_insertion
-            ? (demoAnnexCategories[ctr]?.auditor_feedback ?? "")
-            : null,
-          // Walk STATUSES in order so the demo covers every status and looks the
-          // same on every seed; a real project starts at "Not started".
-          status: is_mock_data ? STATUSES[ctr % STATUSES.length] : "Not started",
-          owner: is_mock_data ? demoOwner : null,
-          reviewer: is_mock_data ? demoOwner : null,
-          approver: is_mock_data ? demoOwner : null,
-          due_date: is_mock_data ? demoDueDate(ctr) : null,
-          is_demo: isDemo,
-        },
-        transaction,
-      },
-    )) as [{ id: number }[], number];
-    annexCategoryIds.push(annexCategoryId[0][0].id);
-    ctr++;
-  }
+  // One multi-row INSERT instead of one per row. The returned ids are put
+  // back in input order, matched by meta id.
+  const rows = annexCategories.map((metaId, ctr) => ({
+    organization_id: organizationId,
+    annexcategory_meta_id: metaId,
+    projects_frameworks_id: projectFrameworkId,
+    is_applicable: enable_ai_data_insertion
+      ? (demoAnnexCategories[ctr]?.is_applicable ?? true)
+      : null,
+    justification_for_exclusion: enable_ai_data_insertion
+      ? (demoAnnexCategories[ctr]?.justification_for_exclusion ?? "")
+      : null,
+    implementation_description: enable_ai_data_insertion
+      ? (demoAnnexCategories[ctr]?.implementation_description ?? "")
+      : null,
+    auditor_feedback: enable_ai_data_insertion
+      ? (demoAnnexCategories[ctr]?.auditor_feedback ?? "")
+      : null,
+    // Walk STATUSES in order so the demo covers every status and looks the
+    // same on every seed; a real project starts at "Not started".
+    status: is_mock_data ? STATUSES[ctr % STATUSES.length] : "Not started",
+    owner: is_mock_data ? demoOwner : null,
+    reviewer: is_mock_data ? demoOwner : null,
+    approver: is_mock_data ? demoOwner : null,
+    due_date: is_mock_data ? demoDueDate(ctr) : null,
+    is_demo: isDemo,
+  }));
+  const inserted = await insertRows("annexcategories_iso", rows, {
+    transaction,
+    returning: ["id", "annexcategory_meta_id"],
+  });
+  const annexCategoryIds = idsInOrder(inserted, "annexcategory_meta_id", annexCategories);
   return annexCategoryIds;
 };
 

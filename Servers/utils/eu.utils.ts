@@ -1,5 +1,6 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
+import { insertRows, idsInOrder } from "./insertRows.utils";
 import { AnswerEU, AnswerEUModel } from "../domain.layer/frameworks/EU-AI-Act/answerEU.model";
 import {
   AssessmentEU,
@@ -1484,32 +1485,26 @@ export const createNewAnswersEUQuery = async (
       transaction,
     },
   );
-  let createdAnswers: (AnswerEUModel | QuestionStructEUModel)[] = [];
-  let ctr = 0;
-  for (let question of questions) {
-    const result = await sequelize.query(
-      `INSERT INTO answers_eu(organization_id, assessment_id, question_id, answer, status, is_demo) VALUES (
-        :organizationId, :assessment_id, :question_id, :answer, :status, :is_demo
-      ) RETURNING *;`,
-      {
-        replacements: {
-          organizationId,
-          assessment_id: assessmentId,
-          question_id: question.id!,
-          answer: enable_ai_data_insertion ? demoAnswers[ctr] : null,
-          // Walk the statuses in order so the demo covers every status and looks
-          // the same on every seed; a real project starts at "Not started".
-          status: is_mock_data ? STATUSES_ANSWERS[ctr % STATUSES_ANSWERS.length] : "Not started",
-          is_demo: isDemo,
-        },
-        mapToModel: true,
-        model: AnswerEUModel,
-        transaction,
-      },
-    );
-    createdAnswers = createdAnswers.concat(Object.assign({}, result[0], question));
-    ctr++;
-  }
+  // One multi-row INSERT for all answers. RETURNING order is not promised, so
+  // the stored rows are matched back to their question.
+  const stored = (await insertRows(
+    "answers_eu",
+    questions.map((question, ctr) => ({
+      organization_id: organizationId,
+      assessment_id: assessmentId,
+      question_id: question.id!,
+      answer: enable_ai_data_insertion ? demoAnswers[ctr] : null,
+      // Walk the statuses in order so the demo covers every status and looks
+      // the same on every seed; a real project starts at "Not started".
+      status: is_mock_data ? STATUSES_ANSWERS[ctr % STATUSES_ANSWERS.length] : "Not started",
+      is_demo: isDemo,
+    })),
+    { transaction, returning: ["*"], model: AnswerEUModel },
+  )) as AnswerEUModel[];
+  const storedByQuestion = new Map(stored.map((answer) => [Number(answer.question_id), answer]));
+  const createdAnswers: (AnswerEUModel | QuestionStructEUModel)[] = questions.map((question) =>
+    Object.assign({}, storedByQuestion.get(Number(question.id)), question),
+  );
   if (enable_ai_data_insertion) {
     logStructured(
       "successful",
@@ -1568,53 +1563,86 @@ export const createNewControlsQuery = async (
     },
   )) as [{ id: number; owner: number | null; is_demo: boolean }[], number];
   const { id: projectFrameworkId, owner: projectOwner, is_demo: isDemo } = projectFramework[0][0];
-  let controlIds: number[] = [];
+  // One INSERT for every control, matched back to its struct row by meta id.
+  const insertedControls = await insertRows(
+    "controls_eu",
+    controlsStruct.map((controlStruct, ctr) => ({
+      organization_id: organizationId,
+      control_meta_id: controlStruct.id!,
+      implementation_details: enable_ai_data_insertion
+        ? (demoControls[ctr]?.implementation_details ?? null)
+        : null,
+      // Walk the statuses in order so the demo covers every status and looks the
+      // same on every seed; a real project starts at "Waiting", the first value
+      // of enum_controls_status.
+      status: is_mock_data ? STATUSES_COMPLIANCE[ctr % STATUSES_COMPLIANCE.length] : "Waiting",
+      owner: is_mock_data ? projectOwner : null,
+      reviewer: is_mock_data ? projectOwner : null,
+      approver: is_mock_data ? projectOwner : null,
+      due_date: is_mock_data ? demoDueDate(ctr) : null,
+      projects_frameworks_id: projectFrameworkId,
+      is_demo: isDemo,
+    })),
+    { transaction, returning: ["id", "control_meta_id"] },
+  );
+  const controlIds = idsInOrder(
+    insertedControls,
+    "control_meta_id",
+    controlsStruct.map((controlStruct) => controlStruct.id!),
+  );
+
+  // Every subcontrol of every control: one struct read, one INSERT. Ordered
+  // by id within each control because demo subcontrols are paired by position.
+  const subControlStruct = (
+    controlsStruct.length > 0
+      ? await sequelize.query(
+          `SELECT id, control_id FROM subcontrols_struct_eu
+            WHERE control_id IN (:controlMetaIds) ORDER BY control_id, id`,
+          {
+            replacements: { controlMetaIds: controlsStruct.map((c) => c.id!) },
+            type: QueryTypes.SELECT,
+            transaction,
+          },
+        )
+      : []
+  ) as { id: number; control_id: number }[];
+  const subControlMetaIdsByControl = new Map<number, number[]>();
+  for (const row of subControlStruct) {
+    const bucket = subControlMetaIdsByControl.get(Number(row.control_id));
+    if (bucket) bucket.push(Number(row.id));
+    else subControlMetaIdsByControl.set(Number(row.control_id), [Number(row.id)]);
+  }
+  const subControlRows: Record<string, unknown>[] = [];
   // Subcontrols continue one walk across the whole framework rather than
   // restarting per control, which would pile most rows onto the first status.
   let subControlStatusOffset = 0;
   for (const [ctr, controlStruct] of controlsStruct.entries()) {
-    const result = await sequelize.query(
-      `INSERT INTO controls_eu(organization_id, control_meta_id, implementation_details, status, owner, reviewer, approver, due_date, projects_frameworks_id, is_demo) VALUES (
-        :organizationId, :control_meta_id, :implementation_details, :status, :owner, :reviewer, :approver, :due_date, :projects_frameworks_id, :is_demo
-      ) RETURNING id;`,
-      {
-        replacements: {
-          organizationId,
-          control_meta_id: controlStruct.id!,
-          implementation_details: enable_ai_data_insertion
-            ? (demoControls[ctr]?.implementation_details ?? null)
-            : null,
-          // Walk the statuses in order so the demo covers every status and looks
-          // the same on every seed; a real project starts at "Waiting", the first
-          // value of enum_controls_status.
-          status: is_mock_data ? STATUSES_COMPLIANCE[ctr % STATUSES_COMPLIANCE.length] : "Waiting",
-          owner: is_mock_data ? projectOwner : null,
-          reviewer: is_mock_data ? projectOwner : null,
-          approver: is_mock_data ? projectOwner : null,
-          due_date: is_mock_data ? demoDueDate(ctr) : null,
-          projects_frameworks_id: projectFrameworkId,
-          is_demo: isDemo,
-        },
-        mapToModel: true,
-        model: ControlEUModel,
-        transaction,
-      },
+    const subControlMetaIds = subControlMetaIdsByControl.get(controlStruct.id!) ?? [];
+    const demoSubControls = demoControls[ctr]?.subControls || [];
+    // A count mismatch means the struct row and the demo entry paired with it
+    // by position are not the same control: the two arrays have drifted out of
+    // alignment and the demo text is landing on the wrong subcontrols.
+    if (enable_ai_data_insertion && demoSubControls.length !== subControlMetaIds.length) {
+      logStructured(
+        "error",
+        `control_meta ${controlStruct.id}: ${subControlMetaIds.length} subcontrols in subcontrols_struct_eu vs ${demoSubControls.length} in the paired demo control`,
+        "createNewControlsQuery",
+        "eu.utils.ts",
+      );
+    }
+    subControlRows.push(
+      ...buildEuSubControlRows(subControlMetaIds, demoSubControls, controlIds[ctr], {
+        organizationId,
+        enable_ai_data_insertion,
+        is_mock_data,
+        isDemo,
+        demoOwner: projectOwner,
+        statusOffset: subControlStatusOffset,
+      }),
     );
-    controlIds.push(result[0].id!);
-    const subControls = await createNewSubControlsQuery(
-      controlStruct.id!,
-      demoControls[ctr]?.subControls || [],
-      result[0].id!,
-      enable_ai_data_insertion,
-      organizationId,
-      transaction,
-      is_mock_data,
-      isDemo,
-      projectOwner,
-      subControlStatusOffset,
-    );
-    subControlStatusOffset += subControls.length;
+    subControlStatusOffset += subControlMetaIds.length;
   }
+  await insertRows("subcontrols_eu", subControlRows, { transaction });
   if (enable_ai_data_insertion) {
     logStructured(
       "successful",
@@ -1627,77 +1655,49 @@ export const createNewControlsQuery = async (
   return compliances;
 };
 
-export const createNewSubControlsQuery = async (
-  controlStructId: number,
+/**
+ * The subcontrols_eu rows of one control, in struct order. Demo text is paired
+ * with the struct rows by position, and statuses and due dates walk on from
+ * `statusOffset` so one walk spans the whole framework.
+ */
+export const buildEuSubControlRows = (
+  subControlMetaIds: number[],
   demoSubControls: any[],
   controlId: number,
-  enable_ai_data_insertion: boolean,
-  organizationId: number,
-  transaction: Transaction,
-  is_mock_data: boolean,
-  isDemo: boolean,
-  demoOwner: number | null = null,
-  statusOffset: number = 0,
-) => {
-  // Ordered for the same reason as controls_struct_eu above: demoSubControls is
-  // matched to these rows by position.
-  const subControlMetaIds = await sequelize.query(
-    `SELECT id FROM subcontrols_struct_eu WHERE control_id = :control_id ORDER BY id`,
-    {
-      replacements: { control_id: controlStructId },
-      transaction,
-    },
-  );
-  // A count mismatch here means the struct row and the demo entry it was paired
-  // with by position are not the same control — i.e. the two arrays have drifted
-  // out of alignment and the demo text is landing on the wrong subcontrols.
-  if (enable_ai_data_insertion && demoSubControls.length !== subControlMetaIds[0].length) {
-    logStructured(
-      "error",
-      `control_meta ${controlStructId}: ${subControlMetaIds[0].length} subcontrols in subcontrols_struct_eu vs ${demoSubControls.length} in the paired demo control`,
-      "createNewSubControlsQuery",
-      "eu.utils.ts",
-    );
-  }
-  let ctr = 0;
-  let createdSubControls: SubcontrolEUModel[] = [];
-  for (let subControl of subControlMetaIds[0] as { id: number }[]) {
-    const result = await sequelize.query(
-      `INSERT INTO subcontrols_eu(organization_id, control_id, subcontrol_meta_id, implementation_details, evidence_description, feedback_description, status, owner, reviewer, approver, due_date, is_demo) VALUES (
-        :organizationId, :control_id, :subcontrol_meta_id, :implementation_details, :evidence_description, :feedback_description, :status, :owner, :reviewer, :approver, :due_date, :is_demo
-      ) RETURNING *`,
-      {
-        replacements: {
-          organizationId,
-          control_id: controlId,
-          subcontrol_meta_id: subControl.id,
-          implementation_details: enable_ai_data_insertion
-            ? (demoSubControls[ctr]?.implementation_details ?? null)
-            : null,
-          evidence_description: enable_ai_data_insertion
-            ? (demoSubControls[ctr]?.evidence_description ?? null)
-            : null,
-          feedback_description: enable_ai_data_insertion
-            ? (demoSubControls[ctr]?.feedback_description ?? null)
-            : null,
-          status: is_mock_data
-            ? STATUSES_COMPLIANCE[(statusOffset + ctr) % STATUSES_COMPLIANCE.length]
-            : "Waiting",
-          owner: is_mock_data ? demoOwner : null,
-          reviewer: is_mock_data ? demoOwner : null,
-          approver: is_mock_data ? demoOwner : null,
-          due_date: is_mock_data ? demoDueDate(statusOffset + ctr) : null,
-          is_demo: isDemo,
-        },
-        mapToModel: true,
-        model: SubcontrolEUModel,
-        transaction,
-      },
-    );
-    createdSubControls = createdSubControls.concat(result);
-    ctr++;
-  }
-  return createdSubControls;
+  options: {
+    organizationId: number;
+    enable_ai_data_insertion: boolean;
+    is_mock_data: boolean;
+    isDemo: boolean;
+    demoOwner?: number | null;
+    statusOffset?: number;
+  },
+): Record<string, unknown>[] => {
+  const { organizationId, enable_ai_data_insertion, is_mock_data, isDemo } = options;
+  const demoOwner = options.demoOwner ?? null;
+  const statusOffset = options.statusOffset ?? 0;
+  return subControlMetaIds.map((subControlMetaId, ctr) => ({
+    organization_id: organizationId,
+    control_id: controlId,
+    subcontrol_meta_id: subControlMetaId,
+    implementation_details: enable_ai_data_insertion
+      ? (demoSubControls[ctr]?.implementation_details ?? null)
+      : null,
+    evidence_description: enable_ai_data_insertion
+      ? (demoSubControls[ctr]?.evidence_description ?? null)
+      : null,
+    feedback_description: enable_ai_data_insertion
+      ? (demoSubControls[ctr]?.feedback_description ?? null)
+      : null,
+    status: is_mock_data
+      ? STATUSES_COMPLIANCE[(statusOffset + ctr) % STATUSES_COMPLIANCE.length]
+      : "Waiting",
+    owner: is_mock_data ? demoOwner : null,
+    reviewer: is_mock_data ? demoOwner : null,
+    approver: is_mock_data ? demoOwner : null,
+    due_date: is_mock_data ? demoDueDate(statusOffset + ctr) : null,
+    is_demo: isDemo,
+  }));
 };
 
 export const createEUFrameworkQuery = async (
@@ -2345,17 +2345,17 @@ export const deleteComplianeEUByProjectIdQuery = async (
     );
   }
 
-  for (let control of controlIds[0]) {
-    // Delete controls_eu__risks first (FK: control_id -> controls_eu.id)
-    await sequelize.query(
-      `DELETE FROM controls_eu__risks WHERE organization_id = :organizationId AND control_id = :control_id`,
-      { replacements: { organizationId, control_id: control.id }, transaction },
-    );
-    await sequelize.query(
-      `DELETE FROM subcontrols_eu WHERE organization_id = :organizationId AND control_id = :control_id`,
-      { replacements: { organizationId, control_id: control.id }, transaction },
-    );
-  }
+  // Children of every control in one statement each, before the controls
+  // (FK: control_id -> controls_eu.id).
+  const allControlIds = controlIds[0].map((c) => c.id);
+  await sequelize.query(
+    `DELETE FROM controls_eu__risks WHERE organization_id = :organizationId AND control_id IN (:controlIds)`,
+    { replacements: { organizationId, controlIds: allControlIds }, transaction },
+  );
+  await sequelize.query(
+    `DELETE FROM subcontrols_eu WHERE organization_id = :organizationId AND control_id IN (:controlIds)`,
+    { replacements: { organizationId, controlIds: allControlIds }, transaction },
+  );
   const result = await sequelize.query(
     `DELETE FROM controls_eu WHERE organization_id = :organizationId AND projects_frameworks_id = :projects_frameworks_id RETURNING *`,
     {
