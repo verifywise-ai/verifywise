@@ -19,8 +19,11 @@ jest.mock("../../utils/llmKey.utils", () => ({
   createLLMKeyQuery: jest.fn(),
   updateLLMKeyByIdQuery: jest.fn(),
   getLLMKeyWithKeyByIdQuery: jest.fn(),
+  // The real provider list, so these tests follow the registry.
   isValidLLMProvider: jest.fn((name: string) =>
-    ["Anthropic", "OpenAI", "OpenRouter", "Custom"].includes(name),
+    (
+      jest.requireActual("../../advisor/llmProviders") as { LLM_PROVIDER_NAMES: readonly string[] }
+    ).LLM_PROVIDER_NAMES.includes(name),
   ),
   getLLMProviderUrl: jest.fn((name: string) => `https://${name.toLowerCase()}.example.com`),
 }));
@@ -173,6 +176,28 @@ describe("createLLMKeyV1", () => {
     expect(r.status).toHaveBeenCalledWith(500);
     expect(mockCreate).not.toHaveBeenCalled();
   });
+
+  it("takes a key for a provider added to the registry", async () => {
+    mockVerify.mockResolvedValue({ ok: true });
+    mockCreate.mockResolvedValue({ id: 1, name: "Gemini" });
+    const r = res();
+    await createLLMKeyV1(req({ name: "Gemini", key: "AIza-1", model: "gemini-3.8-flash" }), r);
+
+    expect(mockVerify).toHaveBeenCalledWith(expect.objectContaining({ name: "Gemini" }));
+    expect(r.status).toHaveBeenCalledWith(201);
+  });
+
+  it("refuses an unknown provider and names every supported one", async () => {
+    const r = res();
+    await createLLMKeyV1(req({ name: "Perplexity", key: "k", model: "m" }), r);
+
+    expect(r.status).toHaveBeenCalledWith(400);
+    expect(sent(r).data).toBe(
+      "Invalid provider name. Must be one of: Anthropic, OpenAI, OpenRouter, Custom, " +
+        "Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks",
+    );
+    expect(mockVerify).not.toHaveBeenCalled();
+  });
 });
 
 describe("updateLLMKeyV1", () => {
@@ -270,13 +295,30 @@ describe("createLLMKeyV1 details", () => {
 
   it.each([
     ["cannot_list_models", "This key cannot list models, so it could not be fully checked."],
-    ["model_not_listed", "claude-sonnet-4-5 is not in this endpoint's model list."],
+    ["model_not_listed", "claude-sonnet-4-5 is not in Anthropic's model list."],
   ])("answers a soft %s with a 409 and its own message", async (reason, message) => {
     mockVerify.mockResolvedValue({ ok: false, code: "unreachable", reason });
     const r = res();
     await createLLMKeyV1(req(anthropicBody), r);
     expect(r.status).toHaveBeenCalledWith(409);
     expect(sent(r).data).toEqual({ message, code: "unreachable", reason });
+  });
+
+  it.each([
+    [
+      { name: "Gemini", key: "AIza-1", model: "gemini-3.8-flash" },
+      "gemini-3.8-flash is not in Gemini's model list.",
+    ],
+    [
+      { name: "Custom", key: "k", model: "llama3", url: "https://llm.example.com/v1" },
+      "llama3 is not in this endpoint's model list.",
+    ],
+  ])("names the provider in a model_not_listed warning (%o)", async (body, message) => {
+    mockVerify.mockResolvedValue({ ok: false, code: "unreachable", reason: "model_not_listed" });
+    const r = res();
+    await createLLMKeyV1(req(body), r);
+    expect(r.status).toHaveBeenCalledWith(409);
+    expect(sent(r).data.message).toBe(message);
   });
 
   it("saves past a soft model_not_listed with skip_verification", async () => {
@@ -441,4 +483,36 @@ describe("legacy writes", () => {
     expect(mockVerify).not.toHaveBeenCalled();
     expect(mockStored).not.toHaveBeenCalled();
   });
+
+  // The legacy surface is frozen: it keeps the four original providers and
+  // their original refusal; the new providers are /api/v1 only.
+  const legacyRefusal = {
+    message: "Bad Request",
+    data: "Invalid provider name. Must be one of: Anthropic, OpenAI, OpenRouter, Custom",
+  };
+
+  it("createLLMKey refuses a provider added after the legacy contract with the original 400", async () => {
+    const r = res();
+    await createLLMKey(req({ name: "Gemini", key: "AIza-1" }), r);
+    expect(r.status).toHaveBeenCalledWith(400);
+    expect(sent(r)).toEqual(legacyRefusal);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it("updateLLMKey refuses a provider added after the legacy contract with the original 400", async () => {
+    const r = res();
+    await updateLLMKey(req({ name: "Gemini", key: "AIza-1" }, { id: "3" }), r);
+    expect(r.status).toHaveBeenCalledWith(400);
+    expect(sent(r)).toEqual(legacyRefusal);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it.each(["Anthropic", "OpenAI", "OpenRouter"])(
+    "createLLMKey still takes the original provider %s",
+    async (name) => {
+      const r = res();
+      await createLLMKey(req({ name, key: "k-1" }), r);
+      expect(r.status).toHaveBeenCalledWith(201);
+    },
+  );
 });

@@ -103,6 +103,11 @@ describe("verifyLLMKey", () => {
       expect(sentHeaders().get("authorization")).toBe("Bearer sk-proj-secret");
     });
 
+    it("matches a listed models/ id as stored, without stripping the prefix", async () => {
+      mockFetch.mockResolvedValue(reply(200, { data: [{ id: "models/x" }] }));
+      await expect(verifyLLMKey({ ...openai, model: "models/x" })).resolves.toEqual({ ok: true });
+    });
+
     it("reports a model missing from the list as model_unavailable", async () => {
       mockFetch.mockResolvedValue(reply(200, { data: [{ id: "gpt-4.1" }] }));
       await expect(verifyLLMKey(openai)).resolves.toEqual({
@@ -181,6 +186,11 @@ describe("verifyLLMKey", () => {
       mockFetch.mockResolvedValue(reply(200, { data: [{ id: "llama-3" }] }));
       await expect(verifyLLMKey(custom)).resolves.toEqual({ ok: true });
       expect(mockFetch.mock.calls[0][0]).toBe("https://proxy.example.com/v1/models");
+    });
+
+    it("matches a listed models/ id as stored, without stripping the prefix", async () => {
+      mockFetch.mockResolvedValue(reply(200, { data: [{ id: "models/x" }] }));
+      await expect(verifyLLMKey({ ...custom, model: "models/x" })).resolves.toEqual({ ok: true });
     });
 
     it("warns, without refusing, when the model is missing from the list", async () => {

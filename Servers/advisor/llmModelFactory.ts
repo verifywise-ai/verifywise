@@ -1,7 +1,7 @@
-import { createAnthropic } from "@ai-sdk/anthropic";
-import { createOpenAI } from "@ai-sdk/openai";
+import { getProviderSpec, type LanguageModel } from "./llmProviders";
 
-export type LLMProvider = "Anthropic" | "OpenAI";
+/** What `detectProvider` infers from a free-form key name. */
+export type DetectedProvider = "Anthropic" | "OpenAI";
 
 /** Raw `llm_keys` row shape. There is no `provider` column — it is inferred. */
 export interface LLMKeyRow {
@@ -12,9 +12,18 @@ export interface LLMKeyRow {
   custom_headers?: Record<string, string> | null;
 }
 
-export function detectProvider(name: string | null | undefined): LLMProvider {
+export function detectProvider(name: string | null | undefined): DetectedProvider {
   const n = (name || "").toLowerCase();
   return n.includes("anthropic") || n.includes("claude") ? "Anthropic" : "OpenAI";
+}
+
+/**
+ * The registry entry for a row: an exact match on the stored provider name,
+ * else the Anthropic or OpenAI entry `detectProvider` infers from a free-form
+ * name (rows written before the name was a fixed list).
+ */
+function specFor(name: string | null | undefined) {
+  return getProviderSpec(name) ?? getProviderSpec(detectProvider(name))!;
 }
 
 /**
@@ -25,39 +34,35 @@ export function detectProvider(name: string | null | undefined): LLMProvider {
  * silently losing the default-substitution case.
  */
 export function resolveModelId(row: Pick<LLMKeyRow, "name" | "model">): string {
-  return (
-    row.model ||
-    (detectProvider(row.name) === "Anthropic" ? "claude-sonnet-4-20250514" : "gpt-4o-mini")
-  );
+  return row.model || specFor(row.name).defaultModel;
 }
 
 /**
  * Build an AI SDK model from a raw llm_keys row.
  *
- * The openai.chat() branch is load-bearing: only native OpenAI implements the
- * Responses API, so any custom baseURL (OpenRouter, vLLM, Together) must go
- * through Chat Completions or every call fails.
+ * For the OpenAI SDK path (OpenAI, OpenRouter, Custom and unknown names) the
+ * openai.chat() branch is load-bearing: only native OpenAI implements the
+ * Responses API, so any custom baseURL (OpenRouter, vLLM) must go through
+ * Chat Completions or every call fails.
  *
- * Note: llm_keys.url is auto-populated for every non-Custom provider
- * (llmKey.ctrl.ts:155,263), so in practice baseURL is set for nearly every key
- * and this routes almost all traffic through Chat Completions — including
- * native OpenAI. That is deliberate: Chat Completions is universally
- * supported, and it is the path aiSummarizer has been using in production.
- * The bare-callable branch remains for keys with genuinely no url.
+ * Note: llm_keys.url is auto-populated for every non-Custom provider, so in
+ * practice baseURL is set for nearly every key and this routes almost all
+ * OpenAI traffic through Chat Completions — including native OpenAI. That is
+ * deliberate: Chat Completions is universally supported, and it is the path
+ * aiSummarizer has been using in production. The bare-callable (Responses)
+ * branch remains for keys with genuinely no url, or when a caller asks for
+ * it with `openAiApi: "responses"`.
  */
-export function createModelFromKey(row: LLMKeyRow) {
-  const headers = row.custom_headers || undefined;
+export function createModelFromKey(
+  row: LLMKeyRow,
+  opts: { openAiApi?: "chat" | "responses" } = {},
+): LanguageModel {
   const baseURL = row.url || undefined;
-  const modelId = resolveModelId(row);
-
-  if (detectProvider(row.name) === "Anthropic") {
-    return createAnthropic({
-      apiKey: row.key,
-      baseURL,
-      headers,
-    })(modelId);
-  }
-
-  const openai = createOpenAI({ apiKey: row.key, baseURL, headers });
-  return baseURL ? openai.chat(modelId) : openai(modelId);
+  return specFor(row.name).build({
+    apiKey: row.key,
+    baseURL,
+    headers: row.custom_headers || undefined,
+    modelId: resolveModelId(row),
+    openAiApi: opts.openAiApi ?? (baseURL ? "chat" : "responses"),
+  });
 }
