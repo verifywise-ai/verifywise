@@ -48,6 +48,9 @@ mcp>=2.3.0
 filelock>=4.3.1,<4.3.2
 
 # Observability — OpenTelemetry metrics + logs (pushed to central OTLP collector)
-opentelemetry-api>=1.45.2
-opentelemetry-sdk>=1.45.2
-opentelemetry-exporter-otlp-proto-http>=1.45.2
+# Capped below 1.46: 1.46.0 made opentelemetry._logs.get_logger() keyword-only,
+# and FastAPI 0.165.x's native telemetry still calls it positionally, so every
+# request fails with a TypeError. Lift the cap once FastAPI supports 1.46.
+opentelemetry-api>=1.45.2,<1.46
+opentelemetry-sdk>=1.45.2,<1.46
+opentelemetry-exporter-otlp-proto-http>=1.45.2,<1.46
