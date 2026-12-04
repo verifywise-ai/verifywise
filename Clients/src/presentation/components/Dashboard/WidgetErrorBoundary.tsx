@@ -36,14 +36,6 @@ class WidgetErrorBoundary extends Component<Props, State> {
     // Log the error for debugging
     console.error(`Widget ${this.props.widgetId} crashed:`, error, errorInfo);
 
-    // In production, send to error tracking service
-    if (process.env.NODE_ENV === "production") {
-      // TODO: Send to error tracking service
-      // errorTrackingService.captureException(error, {
-      //   extra: { widgetId: this.props.widgetId, ...errorInfo }
-      // });
-    }
-
     this.setState({
       error,
       errorInfo,
