@@ -23,7 +23,6 @@ import { SubClauseISORisks } from "../domain.layer/frameworks/ISO-42001/subClaus
 import { validateRiskArray } from "./utility.utils";
 import {
   getEvidenceFilesForEntity,
-  getEvidenceFilesForEntities,
   getEvidenceFilesWithLinkIdsForEntities,
   deleteAllFileEntityLinksForEntities,
   deleteFileEntityLinksBatch,
@@ -263,76 +262,6 @@ export const getAllClausesWithSubClauseQuery = async (
     ).subClauses = subClausesByClause.get(clause.id!) ?? [];
   }
   return clauses[0];
-};
-
-export const getAllAnnexesWithSubAnnexQuery = async (
-  projectFrameworkId: number,
-  organizationId: number,
-  transaction: Transaction | null = null,
-) => {
-  const annexes = (await sequelize.query(`SELECT * FROM annex_struct_iso ORDER BY id;`, {
-    mapToModel: true,
-    ...(transaction ? { transaction } : {}),
-  })) as [AnnexStructISOModel[], number];
-
-  // Collect all annex category IDs for batch file fetch
-  const allAnnexCategoryIds: number[] = [];
-
-  for (let annex of annexes[0]) {
-    const annexCategories = (await sequelize.query(
-      `SELECT acs.id, acs.title, acs.description, acs.guidance, acs.sub_id, acs.order_no, acs.annex_id,
-              ac.id as instance_id, ac.is_applicable, ac.justification_for_exclusion, ac.implementation_description,
-              ac.status, ac.owner, ac.reviewer, ac.approver, ac.due_date, ac.auditor_feedback,
-              ac.projects_frameworks_id, ac.created_at, ac.is_demo
-         FROM annexcategories_struct_iso acs
-         LEFT JOIN annexcategories_iso ac
-           ON acs.id = ac.annexcategory_meta_id
-          AND ac.organization_id = :organizationId
-          AND ac.projects_frameworks_id = :projects_frameworks_id
-        WHERE acs.annex_id = :annex_id
-        ORDER BY acs.order_no, acs.id;`,
-      {
-        replacements: {
-          organizationId,
-          annex_id: annex.id,
-          projects_frameworks_id: projectFrameworkId,
-        },
-        mapToModel: false, // This is a mixed result, not a single model
-        ...(transaction ? { transaction } : {}),
-      },
-    )) as [any[], number];
-
-    (annex as any).annexcategories = annexCategories[0];
-
-    // Collect IDs for batch fetch
-    for (const ac of annexCategories[0]) {
-      if (ac.instance_id) {
-        allAnnexCategoryIds.push(ac.instance_id);
-      }
-    }
-  }
-
-  // Batch fetch evidence files from file_entity_links
-  if (allAnnexCategoryIds.length > 0) {
-    const filesMap = await getEvidenceFilesForEntities(
-      organizationId,
-      "iso_42001",
-      "annex_category",
-      allAnnexCategoryIds,
-      "evidence",
-    );
-
-    // Attach files to annex categories
-    for (const annex of annexes[0]) {
-      for (const ac of (annex as any).annexcategories || []) {
-        if (ac.instance_id) {
-          ac.evidence_links = filesMap.get(ac.instance_id) || [];
-        }
-      }
-    }
-  }
-
-  return annexes[0];
 };
 
 export const getClauseById = async (clauseId: number, transaction: Transaction | null = null) => {

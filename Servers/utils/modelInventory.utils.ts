@@ -107,29 +107,6 @@ export const getAllModelInventoriesQuery = async (organizationId: number) => {
   return modelInventories;
 };
 
-export const getModelsByOrganizationIdQuery = async (organizationId: number) => {
-  const modelInventory = await sequelize.query(
-    `SELECT * FROM model_inventories WHERE organization_id = :organizationId`,
-    {
-      replacements: { organizationId },
-      mapToModel: true,
-      model: ModelInventoryModel,
-    },
-  );
-  for (const model of modelInventory) {
-    (model.dataValues as any).projects = [];
-    (model.dataValues as any).frameworks = [];
-    const projectFrameworks = (await sequelize.query(
-      `SELECT project_id, framework_id FROM model_inventories_projects_frameworks WHERE organization_id = :organizationId AND model_inventory_id = :model_inventory_id`,
-      {
-        replacements: { organizationId, model_inventory_id: model.id },
-      },
-    )) as [IModelInventoryProjectFramework[], number];
-    assignModelLinks(model, projectFrameworks[0]);
-  }
-  return modelInventory;
-};
-
 export const getModelInventoryByIdQuery = async (
   id: number,
   organizationId: number,

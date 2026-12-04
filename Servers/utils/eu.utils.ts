@@ -565,88 +565,11 @@ export const getSubTopicsByTopicStructIdsQuery = async (
   return subtopicStruct;
 };
 
-export const getAllQuestionsQuery = async (
-  subtopicId: number,
-  assessmentId: number,
-  organizationId: number,
-  transaction: Transaction | null = null,
-  viewer?: ProjectViewer,
-) => {
-  const copiedFrom = copiedFromJoinSql("a", viewer);
-  const result = (await sequelize.query(
-    `SELECT
-      q.id AS question_id,
-      q.order_no AS order_no,
-      q.question AS question,
-      q.hint AS hint,
-      q.priority_level AS priority_level,
-      q.answer_type AS answer_type,
-      q.input_type AS input_type,
-      q.evidence_required AS evidence_required,
-      q.is_required AS is_required,
-      q.subtopic_id AS subtopic_id,
-      a.id AS answer_id,
-      a.assessment_id AS assessment_id,
-      a.answer AS answer,
-      a.dropdown_options AS dropdown_options,
-      a.status AS status,
-      a.created_at AS created_at,
-      a.is_demo AS is_demo,
-      ${copiedFromColumnsSql("a")}
-    FROM questions_struct_eu q JOIN answers_eu a ON q.id = a.question_id
-      JOIN assessments s ON s.organization_id = a.organization_id AND s.id = a.assessment_id
-      JOIN projects_frameworks pf ON pf.organization_id = s.organization_id AND pf.id = s.projects_frameworks_id
-      ${copiedFrom.sql}
-      WHERE
-      a.organization_id = :organizationId AND q.subtopic_id = :subtopic_id AND a.assessment_id = :assessment_id
-        AND ${structItemInFrameworkSql("q", "pf.framework_id")}
-      ORDER BY created_at DESC, question_id ASC;`,
-    {
-      replacements: {
-        organizationId,
-        subtopic_id: subtopicId,
-        assessment_id: assessmentId,
-        ...copiedFrom.replacements,
-      },
-      ...(transaction && { transaction }),
-    },
-  )) as [Partial<QuestionStructEUModel & AnswerEU & { answer_id: number }>[], number];
-  const questionAnswers = result[0];
-
-  // Batch fetch evidence files from file_entity_links
-  const answerIds = questionAnswers.map((q) => q.answer_id!).filter(Boolean);
-  const evidenceFilesMap = await getEvidenceFilesForEntities(
-    organizationId,
-    "eu_ai_act",
-    "assessment",
-    answerIds,
-    "evidence",
-  );
-
-  for (let questionAnswer of questionAnswers) {
-    (questionAnswer as any).risks = [];
-    // Attach evidence files from file_entity_links
-    (questionAnswer as any).evidence_files = evidenceFilesMap.get(questionAnswer.answer_id!) || [];
-
-    const risks = (await sequelize.query(
-      `SELECT projects_risks_id FROM answers_eu__risks WHERE organization_id = :organizationId AND answer_id = :id`,
-      {
-        replacements: { organizationId, id: questionAnswer.answer_id },
-        transaction,
-      },
-    )) as [{ projects_risks_id: number }[], number];
-    for (let risk of risks[0]) {
-      (questionAnswer as any).risks.push(risk.projects_risks_id);
-    }
-  }
-  return questionAnswers;
-};
-
 /**
  * All question-answers of several struct subtopics of one assessment in three
  * queries (select, evidence files, risks) instead of three per subtopic.
  * Same row shape and ORDER BY created_at DESC, question_id ASC per subtopic
- * as getAllQuestionsQuery.
+ * as the per-subtopic loader it replaced.
  */
 export const getQuestionsBySubTopicStructIdsQuery = async (
   subtopicIds: number[],

@@ -199,10 +199,10 @@ export const getAssessmentReportQuery = async (
 
   // One flat read of the topic -> subtopic -> question tree.
   //
-  // Deliberately NOT getAllTopicsQuery + getAllSubTopicsQuery +
-  // getAllQuestionsQuery, which is the Assessment screen's loader: it issues a
-  // query per subtopic and, inside each, pulls every answer's evidence files
-  // and linked risks. Measured on 2026-07-29 that cost 129 queries for one
+  // Deliberately NOT the Assessment screen's loader
+  // (getQuestionsBySubTopicStructIdsQuery and the topic and subtopic reads),
+  // which pulls every answer's evidence files and linked risks; the old
+  // per-subtopic version issued a query per subtopic. Measured on 2026-07-29 that cost 129 queries for one
   // project, and the report reads none of the evidence or risk data — the
   // section renders question, answer and status. A report covers every pairing
   // in its scope, so the cost multiplies by the organization's project count.
@@ -468,7 +468,7 @@ export const getClausesReportQuery = async (
 // table. The four functions below are therefore whole twins of the four
 // above rather than a framework parameter on them, and their table names and
 // join shape mirror utils/iso27001.utils.ts (getAllClausesWithSubClauseQuery,
-// getAllAnnexesWithSubAnnexQuery) — the queries the ISO 27001 screens
+// getAllAnnexesWithControlsQuery) — the queries the ISO 27001 screens
 // themselves run.
 //
 // They deliberately return the SAME shape as the ISO 42001 pair — clauses
