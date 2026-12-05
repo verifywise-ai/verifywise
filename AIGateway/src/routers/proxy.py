@@ -13,6 +13,7 @@ These endpoints handle the full request lifecycle:
     6. Log spend + reconcile budget
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -36,8 +37,10 @@ from services.proxy_service import (
     get_guardrail_config,
 )
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
-from services.cost_service import estimate_endpoint_prompt_cost, tool_definitions, whole_tokens
-from services.llm_service import chat_completion, embedding, stream_chat_completion
+from services.cost_service import (
+    calculate_stream_cost, estimate_endpoint_prompt_cost, tool_definitions, whole_tokens,
+)
+from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
 
 logger = logging.getLogger("uvicorn")
 
@@ -86,6 +89,20 @@ def _build_llm_kwargs(body: ProxyChatRequest, endpoint: dict) -> dict:
         kwargs["top_p"] = body.top_p
     kwargs.update(_tool_params(body))
     return kwargs
+
+
+def _failed_call_cost(timed_out: bool, estimated_cost: float) -> tuple[float, Optional[dict]]:
+    """Cost and spend-log metadata of a failed provider call.
+
+    A call that errored costs nothing. A call the gateway cut off at the
+    timeout has an unknown outcome: the provider may have processed the prompt
+    and generated output it still bills. Such a call keeps its budget
+    reservation, recorded as an estimated cost; recording 0 would let slow
+    calls be repeated without ever counting against the budget.
+    """
+    if timed_out and estimated_cost > 0:
+        return estimated_cost, {"timed_out": True, "cost_estimated": True}
+    return 0, None
 
 
 def _response_text(message: Optional[dict]) -> Optional[str]:
@@ -339,16 +356,20 @@ async def _handle_completion(
 
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
+        timed_out = is_provider_timeout(e)
+        failed_cost, failed_metadata = _failed_call_cost(timed_out, estimated_cost)
 
         # Log failed request
         await log_spend(
             organization_id=org_id, endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"], provider=endpoint["provider"],
             model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
-            total_tokens=0, cost_usd=0, latency_ms=latency_ms, status_code=500,
+            total_tokens=0, cost_usd=failed_cost, latency_ms=latency_ms,
+            status_code=504 if timed_out else 500,
+            metadata=failed_metadata,
             agent_run_id=agent_run_id,
         )
-        await reconcile_budget(org_id, estimated_cost, 0)
+        await reconcile_budget(org_id, estimated_cost, failed_cost)
 
         # Fallback — don't cache fallback responses against original endpoint
         if endpoint.get("fallback_endpoint_id") and _depth < MAX_FALLBACK_DEPTH:
@@ -363,7 +384,51 @@ async def _handle_completion(
                 )
 
         logger.error(f"LLM provider error: {e}")
+        if timed_out:
+            raise HTTPException(status_code=504, detail="LLM provider timed out")
         raise HTTPException(status_code=502, detail="LLM provider request failed")
+
+
+# Stream accounting still running after its response task ended. The set keeps
+# each task referenced until it is done.
+_stream_accounting: set[asyncio.Task] = set()
+
+
+async def _finish_detached(work) -> None:
+    """Run a stream's accounting to the end even if the response task is
+    cancelled, as it is when the client disconnects: the cancellation reaches
+    every await in the generator's cleanup, so the writes run in a task of
+    their own."""
+    task = asyncio.ensure_future(work)
+    _stream_accounting.add(task)
+    task.add_done_callback(_stream_accounting.discard)
+    await asyncio.shield(task)
+
+
+async def wait_for_stream_accounting(timeout: Optional[float] = None) -> bool:
+    """Wait for stream accounting that outlived its response (shutdown, tests).
+
+    Returns False if some is still running after `timeout` seconds. The tasks
+    are left running, never cancelled: a half-written settlement is worse
+    than a late one.
+    """
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while _stream_accounting:
+        remaining = None if deadline is None else deadline - time.monotonic()
+        if remaining is not None and remaining <= 0:
+            return False
+        await asyncio.wait(list(_stream_accounting), timeout=remaining)
+    return True
+
+
+def _streamed_text(content: list[str], tool_calls: dict[int, dict]) -> str:
+    """What the model wrote so far: content plus tool-call names and arguments."""
+    parts = list(content)
+    for call in _finished_tool_calls(tool_calls):
+        fn = call.get("function") or {}
+        parts.append(_delta_text(fn.get("name")))
+        parts.append(_delta_text(fn.get("arguments")))
+    return "".join(parts)
 
 
 async def _handle_stream(
@@ -383,6 +448,13 @@ async def _handle_stream(
         final_model = endpoint["model"]
         acc = []
         streamed_tool_calls: dict[int, dict] = {}
+        # How the stream ended. Neither set means it was cut off from outside:
+        # the client disconnected and the server cancelled this task.
+        completed = False
+        failed = False
+        # The provider's own cost arrived (the chunk before [DONE]). From then
+        # on the stream is paid for exactly, whenever the client leaves.
+        billed = False
 
         try:
             async for chunk_str in stream_chat_completion(
@@ -404,14 +476,15 @@ async def _handle_stream(
                         choices = chunk.get("choices") or []
                         delta_obj = (choices[0].get("delta") or {}) if choices else {}
                         delta = delta_obj.get("content")
-                        if delta and capture_response:
+                        # Kept for every stream, not only when the response is
+                        # logged: a cut-off stream is billed from this text.
+                        if isinstance(delta, str) and delta:
                             acc.append(delta)
-                        if capture_response:
-                            _merge_tool_call_deltas(streamed_tool_calls, delta_obj.get("tool_calls"))
-                            if delta_obj.get("function_call"):
-                                _merge_tool_call_deltas(
-                                    streamed_tool_calls, [{"function": delta_obj["function_call"]}], legacy=True,
-                                )
+                        _merge_tool_call_deltas(streamed_tool_calls, delta_obj.get("tool_calls"))
+                        if delta_obj.get("function_call"):
+                            _merge_tool_call_deltas(
+                                streamed_tool_calls, [{"function": delta_obj["function_call"]}], legacy=True,
+                            )
                         # The final cost chunk can carry "usage": null or null
                         # counts; only whole numbers may reach the spend log sums.
                         usage = chunk.get("usage")
@@ -423,34 +496,67 @@ async def _handle_stream(
                         # reconcile_budget, which both apply _safe_cost.
                         if isinstance(cost_usd, (int, float)) and not isinstance(cost_usd, bool):
                             total_cost = cost_usd
+                        if "cost_usd" in chunk:
+                            billed = True
                         if isinstance(chunk.get("model"), str):
                             final_model = chunk["model"]
                     except Exception as parse_err:
                         # This side path only feeds the spend log and usage;
                         # a chunk it cannot read must never end the client's stream.
                         logger.debug(f"Could not parse stream chunk for logging: {parse_err}")
+            completed = True
 
         except Exception as e:
+            failed = True
             logger.error(f"Stream error: {e}")
             yield f"data: {json.dumps({'error': 'LLM provider stream failed'})}\n\n"
         finally:
             latency_ms = int((time.time() - start_time) * 1000)
-            await log_spend(
-                organization_id=org_id, endpoint_id=endpoint["id"],
-                virtual_key_id=vk["id"], provider=endpoint["provider"],
-                model=final_model,
-                prompt_tokens=total_prompt, completion_tokens=total_completion,
-                total_tokens=total_prompt + total_completion,
-                cost_usd=total_cost, latency_ms=latency_ms,
-                metadata={"virtual_key_id": str(vk["id"])},
-                agent_run_id=agent_run_id,
-                request_messages=stored_request,
-                response_text=_response_text({
-                    "content": "".join(acc) or None,
-                    "tool_calls": _finished_tool_calls(streamed_tool_calls),
-                }) if capture_response else None,
-            )
-            await reconcile_budget(org_id, estimated_cost, total_cost)
+            metadata = {"virtual_key_id": str(vk["id"])}
+            client_aborted = not completed and not failed and not billed
+            if client_aborted:
+                metadata["client_aborted"] = True
+                # The provider's usage and cost come in the last chunks, which
+                # never arrived. It still bills the prompt and what it
+                # generated, so count the prompt and the text streamed so far,
+                # as for a provider that sends no usage. The prompt counts even
+                # when nothing was streamed yet: otherwise a client that always
+                # disconnects before the first token would never touch its budget.
+                try:
+                    total_cost, usage = calculate_stream_cost(
+                        endpoint["model"], messages, _streamed_text(acc, streamed_tool_calls),
+                        tools=tool_definitions(kwargs),
+                    )
+                    total_prompt = usage["prompt_tokens"]
+                    total_completion = usage["completion_tokens"]
+                except Exception as estimate_err:
+                    logger.warning(f"Could not estimate the cost of a cut-off stream: {estimate_err}")
+                if endpoint.get("api_base"):
+                    total_cost = 0.0  # a custom server is never priced
+                logger.info(
+                    f"Client disconnected mid-stream: endpoint_id={endpoint['id']} "
+                    f"completion_tokens={total_completion}"
+                )
+
+            async def _account():
+                await log_spend(
+                    organization_id=org_id, endpoint_id=endpoint["id"],
+                    virtual_key_id=vk["id"], provider=endpoint["provider"],
+                    model=final_model,
+                    prompt_tokens=total_prompt, completion_tokens=total_completion,
+                    total_tokens=total_prompt + total_completion,
+                    cost_usd=total_cost, latency_ms=latency_ms,
+                    metadata=metadata,
+                    agent_run_id=agent_run_id,
+                    request_messages=stored_request,
+                    response_text=_response_text({
+                        "content": "".join(acc) or None,
+                        "tool_calls": _finished_tool_calls(streamed_tool_calls),
+                    }) if capture_response else None,
+                )
+                await reconcile_budget(org_id, estimated_cost, total_cost)
+
+            await _finish_detached(_account())
 
     return StreamingResponse(_stream_generator(), media_type="text/event-stream")
 
@@ -628,15 +734,21 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
 
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
+        timed_out = is_provider_timeout(e)
+        failed_cost, failed_metadata = _failed_call_cost(timed_out, estimated_cost)
         await log_spend(
             organization_id=org_id, endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"], provider=endpoint["provider"],
             model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
-            total_tokens=0, cost_usd=0, latency_ms=latency_ms, status_code=500,
+            total_tokens=0, cost_usd=failed_cost, latency_ms=latency_ms,
+            status_code=504 if timed_out else 500,
+            metadata=failed_metadata,
             agent_run_id=agent_run_id,
         )
-        await reconcile_budget(org_id, estimated_cost, 0)
+        await reconcile_budget(org_id, estimated_cost, failed_cost)
         logger.error(f"Embedding error: {e}")
+        if timed_out:
+            raise HTTPException(status_code=504, detail="Embedding request timed out")
         raise HTTPException(status_code=502, detail="Embedding request failed")
 
 
