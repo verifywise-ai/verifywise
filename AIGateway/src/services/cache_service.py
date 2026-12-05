@@ -65,7 +65,9 @@ def generate_cache_key(
     payload: dict = {
         "model": model,
         "messages": [_canonical_message(m) for m in messages],
-        "temperature": temperature,
+        # An endpoint's default comes from a DECIMAL column, which json.dumps
+        # refuses; as a float it hashes like the same value sent by a client.
+        "temperature": float(temperature) if temperature is not None else None,
         "max_tokens": max_tokens,
     }
     if top_p is not None:
