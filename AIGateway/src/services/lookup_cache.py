@@ -11,7 +11,8 @@ An entry is served only while two things hold:
    next request.
 2. The entry is younger than LOOKUP_CACHE_TTL_SECONDS. That bounds the life
    of a row changed without invalidate(): directly in the database, or when
-   the version could not be raised because Redis was down at that moment.
+   the version could not be raised because the process that saved the
+   change could not reach Redis (it tries three times, then logs an error).
 
 The version is read before the row is loaded, so a change that lands while a
 row loads leaves that entry on the old version and it is discarded. When the
@@ -39,6 +40,8 @@ logger = logging.getLogger("uvicorn")
 
 VERSION_KEY = "gw:config:version"
 MAX_ENTRIES = 10_000
+INVALIDATE_ATTEMPTS = 3
+INVALIDATE_RETRY_SECONDS = 0.1
 
 # (namespace, key) -> (value, version, loaded_at); oldest first.
 _entries: "OrderedDict[tuple[str, Hashable], tuple[Any, int, float]]" = OrderedDict()
@@ -164,14 +167,22 @@ async def invalidate() -> None:
         memo.clear()
     if settings.lookup_cache_ttl_seconds <= 0:
         return
-    try:
-        redis = await get_redis()
-        await redis.incr(VERSION_KEY)
-    except Exception as e:
-        logger.warning(
-            "Could not raise the lookup cache version: other gateway processes may serve "
-            f"the previous configuration for up to {settings.lookup_cache_ttl_seconds:g}s ({e})"
-        )
+    error: Optional[Exception] = None
+    for attempt in range(INVALIDATE_ATTEMPTS):
+        if attempt:
+            await asyncio.sleep(INVALIDATE_RETRY_SECONDS)
+        try:
+            redis = await get_redis()
+            await redis.incr(VERSION_KEY)
+            return
+        except Exception as e:
+            error = e
+    # A process that cannot reach Redis either reads the database on every
+    # request, so this matters only for one that can while this one cannot.
+    logger.error(
+        "Could not raise the lookup cache version: other gateway processes may serve "
+        f"the previous configuration for up to {settings.lookup_cache_ttl_seconds:g}s ({error})"
+    )
 
 
 def invalidates(write: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:

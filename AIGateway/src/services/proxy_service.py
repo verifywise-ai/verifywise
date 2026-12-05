@@ -270,6 +270,10 @@ async def enforce_rate_limits(endpoint: dict, vk: dict):
 
 # ─── Spend Logging ───────────────────────────────────────────────────────────
 
+# The endpoint and the virtual key are looked up as the row is written: one
+# deleted since the call was made is stored as NULL, as ON DELETE SET NULL
+# leaves the rows written before the delete. Inserting the id would violate
+# the foreign key and lose the row.
 SPEND_INSERT = text("""
     INSERT INTO ai_gateway_spend_logs
         (organization_id, endpoint_id, provider, model,
@@ -277,9 +281,12 @@ SPEND_INSERT = text("""
          cost_usd, latency_ms, status_code, metadata, virtual_key_id,
          agent_run_id, request_messages, response_text)
     VALUES
-        (:org_id, :endpoint_id, :provider, :model,
+        (:org_id,
+         (SELECT id FROM ai_gateway_endpoints WHERE id = :endpoint_id),
+         :provider, :model,
          :prompt_tokens, :completion_tokens, :total_tokens,
-         :cost_usd, :latency_ms, :status_code, CAST(:metadata AS jsonb), :vk_id,
+         :cost_usd, :latency_ms, :status_code, CAST(:metadata AS jsonb),
+         (SELECT id FROM ai_gateway_virtual_keys WHERE id = :vk_id),
          :agent_run_id, CAST(:request_messages AS jsonb), :response_text)
 """)
 

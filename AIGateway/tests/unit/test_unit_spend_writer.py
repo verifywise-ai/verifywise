@@ -120,6 +120,38 @@ async def test_when_the_database_refuses_a_batch_each_call_is_written_on_its_own
     assert reconciled == [(1, 0.05, 0.01), (1, 0.05, 0.02), (1, 0.05, 0.03)]
 
 
+async def test_one_calls_budget_write_failing_does_not_cost_the_others_theirs(monkeypatch):
+    logged, reconciled = [], []
+
+    async def log_spend(**spend):
+        logged.append(spend["cost_usd"])
+
+    async def reconcile_budget(org_id, estimated, actual):
+        if actual == 0.02:
+            raise RuntimeError("deadlock detected")
+        reconciled.append(actual)
+
+    async def refuse(batch):
+        raise RuntimeError("batch refused")
+
+    monkeypatch.setattr(spend_writer, "_write_together", refuse)
+    monkeypatch.setattr(spend_writer, "log_spend", log_spend)
+    monkeypatch.setattr(spend_writer, "reconcile_budget", reconcile_budget)
+
+    await spend_writer.write([_settlement(cost=0.01), _settlement(cost=0.02), _settlement(cost=0.03)])
+    assert logged == [0.01, 0.02, 0.03]
+    assert reconciled == [0.01, 0.03]
+
+
+def test_the_spend_row_keeps_a_call_whose_endpoint_or_key_was_deleted():
+    """The ids are looked up as the row is written, so one deleted since the
+    call becomes NULL. Inserting the id itself would violate the foreign key
+    and lose the audit row."""
+    sql = " ".join(str(proxy_service.SPEND_INSERT).split())
+    assert "(SELECT id FROM ai_gateway_endpoints WHERE id = :endpoint_id)" in sql
+    assert "(SELECT id FROM ai_gateway_virtual_keys WHERE id = :vk_id)" in sql
+
+
 # ─── the queue ───────────────────────────────────────────────────────────────
 
 async def test_nothing_is_queued_when_the_writer_is_not_running():
@@ -199,6 +231,59 @@ async def test_a_full_queue_hands_the_call_back_to_the_request(monkeypatch):
     assert spend_writer.submit(_settlement()) is True
     assert spend_writer.submit(_settlement()) is False
     hold.set()
+    await spend_writer.stop(timeout=5)
+
+
+async def test_stop_gives_up_on_a_full_queue_behind_a_stuck_writer(monkeypatch):
+    """Shutdown must not wait forever for room to queue its stop marker."""
+    monkeypatch.setattr(settings, "spend_log_async", True)
+    monkeypatch.setattr(spend_writer, "MAX_QUEUED", 1)
+    hold = asyncio.Event()
+
+    async def write(batch):
+        await hold.wait()
+
+    monkeypatch.setattr(spend_writer, "write", write)
+    spend_writer.start()
+    spend_writer.submit(_settlement())
+    await asyncio.sleep(0.01)
+    assert spend_writer.submit(_settlement()) is True      # the queue is now full
+    assert await asyncio.wait_for(spend_writer.stop(timeout=0.05), timeout=2) is False
+    hold.set()
+
+
+async def test_a_writer_whose_task_ended_takes_nothing(monkeypatch):
+    monkeypatch.setattr(settings, "spend_log_async", True)
+    spend_writer.start()
+    spend_writer._task.cancel()
+    await asyncio.sleep(0.01)
+    assert spend_writer.submit(_settlement()) is False      # the request writes inline
+    spend_writer.start()                                    # and a new writer can start
+    assert spend_writer.submit(_settlement(cost=0.0, estimated=0.0)) is True
+    await spend_writer.stop(timeout=1)
+
+
+async def test_captured_bodies_bound_the_queue_too(monkeypatch):
+    monkeypatch.setattr(settings, "spend_log_async", True)
+    monkeypatch.setattr(spend_writer, "MAX_QUEUED_BODY_CHARS", 1000)
+    hold = asyncio.Event()
+    written = []
+
+    async def write(batch):
+        await hold.wait()
+        written.extend(batch)
+
+    monkeypatch.setattr(spend_writer, "write", write)
+    spend_writer.start()
+    spend_writer.submit(_settlement())
+    await asyncio.sleep(0.01)               # the writer is busy; the rest queue up
+    big = dict(request_messages=[{"role": "user", "content": "x" * 300}], response_text="y" * 300)
+    assert spend_writer.submit(_settlement(**big)) is True
+    assert spend_writer.submit(_settlement(**big)) is False     # 1,200 chars would be held
+    assert spend_writer.submit(_settlement()) is True            # a call without bodies still fits
+    hold.set()
+    await asyncio.sleep(0.01)
+    assert spend_writer.submit(_settlement(**big)) is True       # room again once written
     await spend_writer.stop(timeout=5)
 
 

@@ -3,18 +3,12 @@ CRUD operations for the AI Gateway response cache.
 All queries use parameterized SQL via SQLAlchemy text().
 """
 
-import time as _time
 from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import text
 from database.db import get_db
 from services import lookup_cache
-
-# In-memory cache for global settings (rarely changes, queried on every request)
-_global_settings_cache: dict[int, tuple[dict, float]] = {}
-_SETTINGS_CACHE_TTL = 30  # seconds
-
 
 async def get_cached_response(
     organization_id: int,
@@ -193,13 +187,9 @@ async def clear_endpoint_cache(organization_id: int, endpoint_id: int) -> int:
 
 
 async def get_global_cache_settings(organization_id: int) -> dict:
-    """Read global cache settings from guardrail_settings. Uses in-memory TTL cache (30s)."""
-    now = _time.time()
-    if organization_id in _global_settings_cache:
-        cached, ts = _global_settings_cache[organization_id]
-        if now - ts < _SETTINGS_CACHE_TTL:
-            return cached
-
+    """Read global cache settings from guardrail_settings. Always from the
+    database: the request path reads them through the lookup cache
+    (cache_service.global_cache_settings), which a save invalidates."""
     defaults = {
         "cache_global_enabled": True,
         "cache_default_ttl_seconds": 14400,
@@ -215,10 +205,7 @@ async def get_global_cache_settings(organization_id: int) -> dict:
             {"org_id": organization_id},
         )
         row = result.mappings().fetchone()
-        settings = dict(row) if row else defaults
-
-    _global_settings_cache[organization_id] = (settings, now)
-    return settings
+        return dict(row) if row else defaults
 
 
 @lookup_cache.invalidates
@@ -257,6 +244,4 @@ async def update_global_cache_settings(
         )
         await db.commit()
         row = result.mappings().fetchone()
-        # Invalidate in-memory cache so next read sees updated values
-        _global_settings_cache.pop(organization_id, None)
         return dict(row) if row else {}

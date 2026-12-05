@@ -13,8 +13,10 @@ release; the reservation taken before the call stays on the budget). A normal
 stop drains the queue first. SPEND_LOG_ASYNC=false keeps every write before
 the response.
 
-Nothing is queued when the writer is not running or its queue is full:
-submit() returns False and the caller writes inline, as before.
+Nothing is queued when the writer is not running or its queue is full (by
+count, or by the size of the request and response bodies it holds): submit()
+returns False and the caller writes inline, as before. A database slower than
+the traffic therefore slows the requests instead of filling memory.
 """
 
 import asyncio
@@ -38,7 +40,12 @@ from services.proxy_service import (
 logger = logging.getLogger("uvicorn")
 
 MAX_QUEUED = 10_000
-MAX_BATCH = 200
+# Captured request and response bodies ride along with a settlement, so the
+# queue is also bounded by what they hold.
+MAX_QUEUED_BODY_CHARS = 64_000_000
+# Rows per transaction. Their JSON is built on the event loop, so a batch
+# stays small enough not to hold up requests.
+MAX_BATCH = 50
 
 
 @dataclass
@@ -49,47 +56,69 @@ class Settlement:
     spend: dict
     estimated_cost: float
 
+    def body_chars(self) -> int:
+        """Rough size of the captured bodies this settlement keeps in memory."""
+        size = len(self.spend.get("response_text") or "")
+        for message in self.spend.get("request_messages") or ():
+            content = message.get("content") if isinstance(message, dict) else None
+            size += len(content) if isinstance(content, str) else len(str(content))
+        return size
+
 
 _STOP = object()
 _queue: Optional[asyncio.Queue] = None
 _task: Optional[asyncio.Task] = None
+_queued_body_chars = 0
 
 
 def start() -> None:
     """Start the writer in the running loop (app startup). No-op when
     SPEND_LOG_ASYNC is false or it is already running."""
-    global _queue, _task
-    if not settings.spend_log_async or _task is not None:
+    global _queue, _task, _queued_body_chars
+    if not settings.spend_log_async or (_task is not None and not _task.done()):
         return
     _queue = asyncio.Queue(maxsize=MAX_QUEUED)
+    _queued_body_chars = 0
     _task = asyncio.create_task(_run(_queue))
 
 
 def submit(settlement: Settlement) -> bool:
     """Queue a settlement. False when the caller has to write it itself: the
-    writer is not running, is stopping, or has MAX_QUEUED waiting (a database
-    slower than the traffic then slows the requests instead of filling memory)."""
-    if _queue is None:
+    writer is not running (never started, stopping, or its task ended), or
+    its queue is full."""
+    global _queued_body_chars
+    if _queue is None or _task is None or _task.done():
+        return False
+    size = settlement.body_chars()
+    if _queued_body_chars + size > MAX_QUEUED_BODY_CHARS:
         return False
     try:
         _queue.put_nowait(settlement)
     except asyncio.QueueFull:
         return False
+    _queued_body_chars += size
     return True
 
 
 async def stop(timeout: float) -> bool:
     """Write what is queued, then end the writer (app shutdown). False if it
-    was still writing after `timeout` seconds; it is left running, never
-    cancelled mid-write."""
+    was still writing after `timeout` seconds. It is not cancelled here; the
+    loop closing after shutdown ends it, and what it had not written is lost."""
     global _queue, _task
     queue, task = _queue, _task
     _queue = _task = None  # submit() refuses from here on
-    if queue is None or task is None:
+    if queue is None or task is None or task.done():
         return True
-    await queue.put(_STOP)
-    done, _pending = await asyncio.wait([task], timeout=timeout)
-    return bool(done)
+
+    async def finish() -> None:
+        await queue.put(_STOP)  # waits for room when the queue is full
+        await asyncio.shield(task)
+
+    try:
+        await asyncio.wait_for(finish(), timeout)
+    except asyncio.TimeoutError:
+        return False
+    return True
 
 
 async def _run(queue: asyncio.Queue) -> None:
@@ -104,6 +133,7 @@ async def _run(queue: asyncio.Queue) -> None:
         stopping = batch[-1] is _STOP
         if stopping:
             batch.pop()
+        _released(batch)
         if batch:
             try:
                 await write(batch)
@@ -111,6 +141,11 @@ async def _run(queue: asyncio.Queue) -> None:
                 logger.error(f"Spend writer failed on a batch of {len(batch)}: {e}")
         if stopping:
             return
+
+
+def _released(batch: list[Settlement]) -> None:
+    global _queued_body_chars
+    _queued_body_chars = max(0, _queued_body_chars - sum(s.body_chars() for s in batch))
 
 
 async def write(batch: list[Settlement]) -> None:
@@ -124,10 +159,15 @@ async def write(batch: list[Settlement]) -> None:
         except Exception as e:
             logger.warning(f"Spend batch of {len(batch)} failed, writing its calls one by one: {e}")
     for settlement in batch:
+        # log_spend logs its own failures. One call's budget write failing
+        # must not cost the calls after it theirs.
         await log_spend(**settlement.spend)
-        await reconcile_budget(
-            settlement.spend["organization_id"], settlement.estimated_cost, settlement.spend["cost_usd"],
-        )
+        try:
+            await reconcile_budget(
+                settlement.spend["organization_id"], settlement.estimated_cost, settlement.spend["cost_usd"],
+            )
+        except Exception as e:
+            logger.error(f"Failed to settle the budget of a call: {e}")
 
 
 async def _write_together(batch: list[Settlement]) -> None:
