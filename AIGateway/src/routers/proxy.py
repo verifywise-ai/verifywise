@@ -385,10 +385,20 @@ async def _finish_detached(work) -> None:
     await asyncio.shield(task)
 
 
-async def wait_for_stream_accounting() -> None:
-    """Wait for stream accounting that outlived its response (shutdown, tests)."""
+async def wait_for_stream_accounting(timeout: Optional[float] = None) -> bool:
+    """Wait for stream accounting that outlived its response (shutdown, tests).
+
+    Returns False if some is still running after `timeout` seconds. The tasks
+    are left running, never cancelled: a half-written settlement is worse
+    than a late one.
+    """
+    deadline = None if timeout is None else time.monotonic() + timeout
     while _stream_accounting:
-        await asyncio.gather(*list(_stream_accounting), return_exceptions=True)
+        remaining = None if deadline is None else deadline - time.monotonic()
+        if remaining is not None and remaining <= 0:
+            return False
+        await asyncio.wait(list(_stream_accounting), timeout=remaining)
+    return True
 
 
 def _streamed_text(content: list[str], tool_calls: dict[int, dict]) -> str:
@@ -422,6 +432,9 @@ async def _handle_stream(
         # the client disconnected and the server cancelled this task.
         completed = False
         failed = False
+        # The provider's own cost arrived (the chunk before [DONE]). From then
+        # on the stream is paid for exactly, whenever the client leaves.
+        billed = False
 
         try:
             async for chunk_str in stream_chat_completion(
@@ -463,6 +476,8 @@ async def _handle_stream(
                         # reconcile_budget, which both apply _safe_cost.
                         if isinstance(cost_usd, (int, float)) and not isinstance(cost_usd, bool):
                             total_cost = cost_usd
+                        if "cost_usd" in chunk:
+                            billed = True
                         if isinstance(chunk.get("model"), str):
                             final_model = chunk["model"]
                     except Exception as parse_err:
@@ -478,7 +493,7 @@ async def _handle_stream(
         finally:
             latency_ms = int((time.time() - start_time) * 1000)
             metadata = {"virtual_key_id": str(vk["id"])}
-            client_aborted = not completed and not failed
+            client_aborted = not completed and not failed and not billed
             if client_aborted:
                 metadata["client_aborted"] = True
                 # The provider's usage and cost come in the last chunks, which

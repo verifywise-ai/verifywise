@@ -100,10 +100,11 @@ async def lifespan(_app: FastAPI):
     pii_check.cancel()
     # Spend rows and budget releases of streams whose client disconnected run
     # in tasks of their own; give them a moment before the loop closes.
-    try:
-        await asyncio.wait_for(wait_for_stream_accounting(), timeout=5)
-    except Exception as e:
-        logger.warning(f"Stream accounting did not finish before shutdown: {e!r}")
+    if not await wait_for_stream_accounting(timeout=5):
+        logger.warning(
+            "Stream accounting was still running at shutdown: some spend rows "
+            "or budget releases of disconnected streams may be missing"
+        )
     shutdown_scan_executor()
 
 

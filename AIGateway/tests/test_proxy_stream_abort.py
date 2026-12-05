@@ -194,6 +194,38 @@ async def test_completed_stream_uses_the_provider_cost_and_is_not_marked(monkeyp
     assert accounting["budget"] == [(1, ESTIMATE, 0.02)]
 
 
+async def test_disconnect_after_the_provider_cost_arrived_keeps_that_cost(monkeypatch, accounting):
+    """Clients often close the socket as the stream ends. Once the provider's
+    cost chunk is in, the exact figures stand: no estimate, no abort mark."""
+    final = f"data: {json.dumps({'cost_usd': 0.02, 'usage': {'prompt_tokens': 5, 'completion_tokens': 9}})}\n\n"
+    _provider(monkeypatch, [_content("Hello"), final], then=_never)  # [DONE] never sent
+    response = await _open()
+
+    await _disconnect_after(response, 2)
+
+    spend = accounting["spend"][0]
+    assert (spend["prompt_tokens"], spend["completion_tokens"], spend["cost_usd"]) == (5, 9, 0.02)
+    assert "client_aborted" not in spend["metadata"]
+    assert accounting["budget"] == [(1, ESTIMATE, 0.02)]
+
+
+async def test_wait_for_stream_accounting_times_out_without_cancelling(monkeypatch):
+    release = asyncio.Event()
+    done = []
+
+    async def slow():
+        await release.wait()
+        done.append(True)
+
+    waiter = asyncio.ensure_future(proxy_router._finish_detached(slow()))
+    await asyncio.sleep(0)
+    assert await proxy_router.wait_for_stream_accounting(timeout=0.05) is False
+    release.set()
+    assert await proxy_router.wait_for_stream_accounting(timeout=1) is True
+    await waiter
+    assert done == [True]
+
+
 async def test_provider_failure_is_not_marked_as_a_client_abort(monkeypatch, accounting):
     async def stream(**_kwargs):
         yield _content("Hello")
