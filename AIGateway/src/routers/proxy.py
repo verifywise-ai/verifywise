@@ -482,20 +482,22 @@ async def _handle_stream(
             if client_aborted:
                 metadata["client_aborted"] = True
                 # The provider's usage and cost come in the last chunks, which
-                # never arrived. It still bills what it generated, so count
-                # the text streamed so far, as for a provider that sends no usage.
-                written = _streamed_text(acc, streamed_tool_calls)
-                if written:
-                    try:
-                        total_cost, usage = calculate_stream_cost(
-                            endpoint["model"], messages, written, tools=tool_definitions(kwargs),
-                        )
-                        total_prompt = usage["prompt_tokens"]
-                        total_completion = usage["completion_tokens"]
-                    except Exception as estimate_err:
-                        logger.warning(f"Could not estimate the cost of a cut-off stream: {estimate_err}")
-                    if endpoint.get("api_base"):
-                        total_cost = 0.0  # a custom server is never priced
+                # never arrived. It still bills the prompt and what it
+                # generated, so count the prompt and the text streamed so far,
+                # as for a provider that sends no usage. The prompt counts even
+                # when nothing was streamed yet: otherwise a client that always
+                # disconnects before the first token would never touch its budget.
+                try:
+                    total_cost, usage = calculate_stream_cost(
+                        endpoint["model"], messages, _streamed_text(acc, streamed_tool_calls),
+                        tools=tool_definitions(kwargs),
+                    )
+                    total_prompt = usage["prompt_tokens"]
+                    total_completion = usage["completion_tokens"]
+                except Exception as estimate_err:
+                    logger.warning(f"Could not estimate the cost of a cut-off stream: {estimate_err}")
+                if endpoint.get("api_base"):
+                    total_cost = 0.0  # a custom server is never priced
                 logger.info(
                     f"Client disconnected mid-stream: endpoint_id={endpoint['id']} "
                     f"completion_tokens={total_completion}"

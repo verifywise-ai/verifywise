@@ -130,7 +130,7 @@ async def test_disconnect_on_a_custom_server_costs_nothing(monkeypatch, accounti
     assert accounting["budget"][0][2] == 0.0
 
 
-async def test_disconnect_before_any_output_logs_no_tokens(monkeypatch, accounting):
+async def test_disconnect_before_any_output_still_charges_the_prompt(monkeypatch, accounting):
     started = anyio.Event()
 
     async def stream(**_kwargs):
@@ -151,10 +151,14 @@ async def test_disconnect_before_any_output_logs_no_tokens(monkeypatch, accounti
         tg.cancel_scope.cancel()
     await proxy_router.wait_for_stream_accounting()
 
+    # The provider has the prompt by now and bills it; recording 0 would let a
+    # client that always leaves early stay under its budget.
     spend = accounting["spend"][0]
-    assert (spend["prompt_tokens"], spend["completion_tokens"], spend["cost_usd"]) == (0, 0, 0.0)
+    assert spend["prompt_tokens"] > 0
+    assert spend["completion_tokens"] == 0
+    assert spend["cost_usd"] > 0
     assert spend["metadata"]["client_aborted"] is True
-    assert accounting["budget"] == [(1, ESTIMATE, 0.0)]
+    assert accounting["budget"] == [(1, ESTIMATE, spend["cost_usd"])]
 
 
 async def test_disconnect_keeps_the_partial_response_when_capture_is_on(monkeypatch, accounting):
