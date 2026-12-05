@@ -88,6 +88,20 @@ def _build_llm_kwargs(body: ProxyChatRequest, endpoint: dict) -> dict:
     return kwargs
 
 
+def _failed_call_cost(timed_out: bool, estimated_cost: float) -> tuple[float, Optional[dict]]:
+    """Cost and spend-log metadata of a failed provider call.
+
+    A call that errored costs nothing. A call the gateway cut off at the
+    timeout has an unknown outcome: the provider may have processed the prompt
+    and generated output it still bills. Such a call keeps its budget
+    reservation, recorded as an estimated cost; recording 0 would let slow
+    calls be repeated without ever counting against the budget.
+    """
+    if timed_out and estimated_cost > 0:
+        return estimated_cost, {"timed_out": True, "cost_estimated": True}
+    return 0, None
+
+
 def _response_text(message: Optional[dict]) -> Optional[str]:
     """Text to log for a response message: the content, the tool calls the
     model asked for, or both as JSON when the model wrote text alongside a tool
@@ -340,17 +354,19 @@ async def _handle_completion(
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
         timed_out = is_provider_timeout(e)
+        failed_cost, failed_metadata = _failed_call_cost(timed_out, estimated_cost)
 
         # Log failed request
         await log_spend(
             organization_id=org_id, endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"], provider=endpoint["provider"],
             model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
-            total_tokens=0, cost_usd=0, latency_ms=latency_ms,
+            total_tokens=0, cost_usd=failed_cost, latency_ms=latency_ms,
             status_code=504 if timed_out else 500,
+            metadata=failed_metadata,
             agent_run_id=agent_run_id,
         )
-        await reconcile_budget(org_id, estimated_cost, 0)
+        await reconcile_budget(org_id, estimated_cost, failed_cost)
 
         # Fallback — don't cache fallback responses against original endpoint
         if endpoint.get("fallback_endpoint_id") and _depth < MAX_FALLBACK_DEPTH:
@@ -633,15 +649,17 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
         timed_out = is_provider_timeout(e)
+        failed_cost, failed_metadata = _failed_call_cost(timed_out, estimated_cost)
         await log_spend(
             organization_id=org_id, endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"], provider=endpoint["provider"],
             model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
-            total_tokens=0, cost_usd=0, latency_ms=latency_ms,
+            total_tokens=0, cost_usd=failed_cost, latency_ms=latency_ms,
             status_code=504 if timed_out else 500,
+            metadata=failed_metadata,
             agent_run_id=agent_run_id,
         )
-        await reconcile_budget(org_id, estimated_cost, 0)
+        await reconcile_budget(org_id, estimated_cost, failed_cost)
         logger.error(f"Embedding error: {e}")
         if timed_out:
             raise HTTPException(status_code=504, detail="Embedding request timed out")

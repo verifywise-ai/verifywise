@@ -199,7 +199,7 @@ def _timed_out():
     return llm_service.ProviderCallError(litellm.Timeout("slow", model="gpt-4o", llm_provider="openai"))
 
 
-async def test_timeout_is_a_504_and_releases_the_budget(monkeypatch, spend):
+async def test_timeout_is_a_504_and_keeps_the_reservation(monkeypatch, spend):
     async def completion(**_kwargs):
         raise _timed_out()
 
@@ -211,9 +211,28 @@ async def test_timeout_is_a_504_and_releases_the_budget(monkeypatch, spend):
         )
     assert excinfo.value.status_code == 504
     assert excinfo.value.detail == "LLM provider timed out"
+    # The provider may still bill a call cut off mid-way, so the reservation
+    # stays as the recorded cost instead of dropping to 0.
     assert spend.rows[0]["status_code"] == 504
+    assert spend.rows[0]["cost_usd"] == 0.04
+    assert spend.rows[0]["metadata"] == {"timed_out": True, "cost_estimated": True}
+    assert spend.budget == [(7, 0.04, 0.04)]
+
+
+async def test_timeout_with_nothing_reserved_costs_nothing(monkeypatch, spend):
+    """A custom server reserves 0, so there is nothing to keep."""
+    async def completion(**_kwargs):
+        raise _timed_out()
+
+    monkeypatch.setattr(proxy_router, "chat_completion", completion)
+    with pytest.raises(HTTPException):
+        await proxy_router._handle_completion(
+            org_id=7, vk=VK, endpoint=ENDPOINT, messages=[], kwargs={},
+            estimated_cost=0.0, start_time=time.time(),
+        )
     assert spend.rows[0]["cost_usd"] == 0
-    assert spend.budget == [(7, 0.04, 0)]
+    assert spend.rows[0]["metadata"] is None
+    assert spend.budget == [(7, 0.0, 0)]
 
 
 async def test_other_provider_errors_stay_502(monkeypatch, spend):
@@ -228,6 +247,20 @@ async def test_other_provider_errors_stay_502(monkeypatch, spend):
         )
     assert excinfo.value.status_code == 502
     assert spend.rows[0]["status_code"] == 500
+    assert spend.rows[0]["cost_usd"] == 0
+
+
+async def test_other_provider_errors_release_the_reservation(monkeypatch, spend):
+    async def completion(**_kwargs):
+        raise llm_service.ProviderCallError(RuntimeError("connection reset"))
+
+    monkeypatch.setattr(proxy_router, "chat_completion", completion)
+    with pytest.raises(HTTPException):
+        await proxy_router._handle_completion(
+            org_id=7, vk=VK, endpoint=ENDPOINT, messages=[], kwargs={},
+            estimated_cost=0.04, start_time=time.time(),
+        )
+    assert spend.budget == [(7, 0.04, 0)]
 
 
 async def test_timeout_still_tries_the_fallback_endpoint(monkeypatch, spend):
@@ -285,7 +318,7 @@ async def test_embedding_timeout_is_a_504(monkeypatch, spend):
         "id": 3, "provider": "openai", "model": "text-embedding-3-small", "decrypted_key": "k", "rate_limit_rpm": None,
     }))
     monkeypatch.setattr(proxy_router, "run_guardrails", lambda *_a, **_k: coro([{"role": "user", "content": "hello"}]))
-    monkeypatch.setattr(proxy_router, "estimate_endpoint_prompt_cost", lambda *_a, **_k: 0.0)
+    monkeypatch.setattr(proxy_router, "estimate_endpoint_prompt_cost", lambda *_a, **_k: 0.002)
     monkeypatch.setattr(proxy_router, "check_org_budget", lambda *_a, **_k: coro(True))
     monkeypatch.setattr(proxy_router, "embedding", embedding)
 
@@ -296,3 +329,5 @@ async def test_embedding_timeout_is_a_504(monkeypatch, spend):
     assert excinfo.value.status_code == 504
     assert excinfo.value.detail == "Embedding request timed out"
     assert spend.rows[0]["status_code"] == 504
+    assert spend.rows[0]["cost_usd"] == 0.002
+    assert spend.budget == [(7, 0.002, 0.002)]
