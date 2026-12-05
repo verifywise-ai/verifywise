@@ -139,5 +139,6 @@ jobs:
             tests/test_change_history_columns.py \
             tests/test_proxy_auth.py \
             tests/test_proxy_stream_abort.py \
+            tests/test_provider_timeout.py \
             tests/test_proxy_embeddings_shape.py \
             -v
