@@ -42,6 +42,11 @@ VERSION_KEY = "gw:config:version"
 MAX_ENTRIES = 10_000
 INVALIDATE_ATTEMPTS = 3
 INVALIDATE_RETRY_SECONDS = 0.1
+# A request waits this long for the version, then reads the database. After a
+# failed read Redis is left alone for a while, so a Redis that accepts
+# connections but does not answer delays one request, not every one.
+VERSION_READ_TIMEOUT_SECONDS = 0.5
+VERSION_READ_RETRY_SECONDS = 10.0
 
 # (namespace, key) -> (value, version, loaded_at); oldest first.
 _entries: "OrderedDict[tuple[str, Hashable], tuple[Any, int, float]]" = OrderedDict()
@@ -68,13 +73,20 @@ async def _version() -> Optional[int]:
     return version
 
 
+_read_again_at = 0.0
+
+
 async def _read_from_redis() -> Optional[int]:
+    global _read_again_at
+    if time.monotonic() < _read_again_at:
+        return None
     try:
         redis = await get_redis()
-        raw = await redis.get(VERSION_KEY)
+        raw = await asyncio.wait_for(redis.get(VERSION_KEY), VERSION_READ_TIMEOUT_SECONDS)
         return int(raw) if raw is not None else 0
     except Exception as e:
-        log_fail_open(logger, "Lookup cache version read", e)
+        _read_again_at = time.monotonic() + VERSION_READ_RETRY_SECONDS
+        log_fail_open(logger, "Lookup cache version read", e if str(e) else TimeoutError("timed out"))
         return None
 
 
@@ -187,22 +199,31 @@ async def invalidate() -> None:
     )
 
 
+_invalidations: set[asyncio.Task] = set()
+
+
 def invalidates(write: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
     """Decorator for a function that writes a cached table: invalidate() runs
-    when it returns or raises, since it may have committed before raising."""
+    when it returns or raises, since it may have committed before raising.
+    It runs to the end even if the request is cancelled meanwhile (the client
+    went away): the change is committed, the other processes must hear of it."""
 
     @functools.wraps(write)
     async def wrapper(*args: Any, **kwargs: Any) -> Any:
         try:
             return await write(*args, **kwargs)
         finally:
-            await invalidate()
+            task = asyncio.ensure_future(invalidate())
+            _invalidations.add(task)
+            task.add_done_callback(_invalidations.discard)
+            await asyncio.shield(task)
 
     return wrapper
 
 
 def clear() -> None:
     """Drop this process's entries and shared reads (tests)."""
-    global _reads
+    global _reads, _read_again_at
     _entries.clear()
     _reads = None
+    _read_again_at = 0.0

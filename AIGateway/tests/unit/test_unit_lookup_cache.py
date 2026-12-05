@@ -134,9 +134,10 @@ async def test_without_redis_every_request_reads_the_database(redis):
     assert len(calls) == 3
 
 
-async def test_a_request_waits_for_an_unreachable_redis_once(redis):
-    """Each failed read can cost a full socket timeout, so a request's other
-    lookups must not repeat it."""
+async def test_a_request_waits_for_an_unreachable_redis_once(redis, monkeypatch):
+    """A failed read can cost the full timeout, so a request's other lookups
+    must not repeat it, whatever the wait before Redis is tried again."""
+    monkeypatch.setattr(lookup_cache, "VERSION_READ_RETRY_SECONDS", 0)
     redis.fail = True
     load, calls = _loader()
     lookup_cache.begin_request()
@@ -148,6 +149,22 @@ async def test_a_request_waits_for_an_unreachable_redis_once(redis):
     lookup_cache.begin_request()  # the next request tries Redis again
     await lookup_cache.fetch("ns", "virtual key", load)
     assert redis.reads == 2
+
+
+async def test_a_redis_that_does_not_answer_delays_one_request_not_every_one(redis, monkeypatch):
+    monkeypatch.setattr(lookup_cache, "VERSION_READ_TIMEOUT_SECONDS", 0.01)
+    redis.gate = asyncio.Event()  # never set: the read hangs
+    load, calls = _loader()
+    await asyncio.wait_for(lookup_cache.fetch("ns", "k", load), timeout=1)
+    await asyncio.wait_for(lookup_cache.fetch("ns", "k", load), timeout=1)
+    assert redis.reads == 1      # the second request did not try Redis
+    assert len(calls) == 2       # both read the database
+
+    redis.gate = None
+    monkeypatch.setattr(lookup_cache, "_read_again_at", 0.0)  # the wait is over
+    await lookup_cache.fetch("ns", "k", load)
+    await lookup_cache.fetch("ns", "k", load)
+    assert len(calls) == 3       # cached again
 
 
 async def test_a_ttl_of_zero_turns_the_cache_off_and_leaves_redis_alone(redis, monkeypatch):
@@ -277,6 +294,32 @@ async def test_invalidate_gives_up_after_three_tries_and_logs_an_error(redis, mo
         await lookup_cache.invalidate()
     assert redis.incr_attempts == lookup_cache.INVALIDATE_ATTEMPTS
     assert "Could not raise the lookup cache version" in caplog.text
+
+
+async def test_a_cancelled_request_still_raises_the_version(redis, monkeypatch):
+    """The write is committed by then; other processes must hear of it."""
+    in_incr, release = asyncio.Event(), asyncio.Event()
+    incr = redis.incr
+
+    async def slow_incr(key):
+        in_incr.set()
+        await release.wait()
+        return await incr(key)
+
+    monkeypatch.setattr(redis, "incr", slow_incr)
+
+    @lookup_cache.invalidates
+    async def write():
+        return "saved"
+
+    request = asyncio.create_task(write())
+    await in_incr.wait()
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request
+    release.set()
+    await asyncio.gather(*lookup_cache._invalidations)
+    assert redis.value == "1"
 
 
 async def test_a_decorated_write_invalidates_when_it_returns_and_when_it_raises(redis):
