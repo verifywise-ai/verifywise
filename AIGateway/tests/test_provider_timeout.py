@@ -72,8 +72,12 @@ def sent(monkeypatch):
 
 # ─── Setting ─────────────────────────────────────────────────────────────────
 
-def test_default_is_five_minutes():
-    assert Settings.model_fields["llm_request_timeout_seconds"].default == 300
+def test_default_is_four_minutes_as_a_float():
+    """Below the 300 s the bundled nginx gives /v1; a float because some
+    LiteLLM adapters ignore an int."""
+    default = Settings.model_fields["llm_request_timeout_seconds"].default
+    assert default == 240.0
+    assert isinstance(default, float)
 
 
 @pytest.mark.parametrize("value", ["0", "-5"])
@@ -168,7 +172,8 @@ async def test_custom_client_is_closed_after_a_timeout(timeout, monkeypatch):
     [
         (litellm.Timeout("slow", model="gpt-4o", llm_provider="openai"), True),
         (httpx.ReadTimeout("slow"), True),
-        (asyncio.TimeoutError(), True),
+        # Not a provider error: e.g. a database timeout after the call succeeded.
+        (asyncio.TimeoutError(), False),
         (litellm.RateLimitError("slow down", llm_provider="openai", model="gpt-4o"), False),
         (RuntimeError("connection reset"), False),
     ],

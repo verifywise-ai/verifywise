@@ -67,7 +67,7 @@ AI_GATEWAY_INTERNAL_KEY=...    # Must match Express backend
 AI_GATEWAY_PORT=8100
 REDIS_URL=redis://localhost:6379/0   # MCP sessions, rate limits, breaker; every container deployment must set it (Compose: redis://redis:6379/0)
 GUARDRAILS_PRELOAD_PII=true    # Load Presidio + spaCy en_core_web_md in the background at startup (skipped if the model is not installed)
-LLM_REQUEST_TIMEOUT_SECONDS=300  # Longest wait for an LLM provider (must be > 0)
+LLM_REQUEST_TIMEOUT_SECONDS=240  # Longest wait for an LLM provider (must be > 0; keep below the reverse proxy's /v1 read timeout)
 ```
 
 Every provider call in `services/llm_service.py` (chat, stream, embeddings) passes `settings.llm_request_timeout_seconds` to LiteLLM as `timeout`. The HTTP client applies that per read, so non-streamed calls also run under a hard deadline (`_within_deadline`); a stream has no total limit, only the per-read one. `is_provider_timeout(error)` tells a timeout from other provider failures: `/v1/chat/completions` and `/v1/embeddings` answer 504 (`LLM provider timed out` / `Embedding request timed out`) and log the spend row with status 504, after the fallback chain; other provider errors stay 502. A timed-out call has an unknown outcome (the provider may still bill it), so it keeps its budget reservation: the estimate is logged as the cost with `metadata.timed_out` and `metadata.cost_estimated` (`_failed_call_cost`). Other failures cost 0 and release the reservation. A new provider call must pass the timeout too.

@@ -22,8 +22,10 @@ class Settings(BaseSettings):
     # Longest wait for an LLM provider (LLM_REQUEST_TIMEOUT_SECONDS). For a
     # non-streamed chat completion or an embeddings call it is the whole call;
     # for a stream, the wait for the response to start and for each next chunk.
-    # The default matches the 300 s the bundled nginx gives /v1.
-    llm_request_timeout_seconds: float = Field(default=300, gt=0)
+    # Keep it below the reverse proxy's read timeout for /v1 (300 s in the
+    # bundled nginx), or the proxy gives up first: the client never sees the
+    # gateway's 504 and a fallback endpoint has no time left to answer.
+    llm_request_timeout_seconds: float = Field(default=240.0, gt=0)
 
     # MCP Gateway
     mcp_tool_cache_ttl_seconds: int = 300

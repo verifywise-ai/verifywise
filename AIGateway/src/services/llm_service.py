@@ -19,7 +19,10 @@ class ProviderCallError(Exception):
         self.cause = cause
 
 
-_TIMEOUT_ERRORS = (asyncio.TimeoutError, litellm.Timeout, httpx.TimeoutException)
+# Only what a provider call raises. The builtin TimeoutError is left out on
+# purpose: a database or cache timeout after a successful call must not read
+# as the provider timing out (_within_deadline raises litellm.Timeout).
+_TIMEOUT_ERRORS = (litellm.Timeout, httpx.TimeoutException)
 
 
 def is_provider_timeout(error: Exception) -> bool:
