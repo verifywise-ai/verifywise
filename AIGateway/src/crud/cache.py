@@ -9,6 +9,7 @@ from typing import Optional
 
 from sqlalchemy import text
 from database.db import get_db
+from services import lookup_cache
 
 # In-memory cache for global settings (rarely changes, queried on every request)
 _global_settings_cache: dict[int, tuple[dict, float]] = {}
@@ -220,6 +221,7 @@ async def get_global_cache_settings(organization_id: int) -> dict:
     return settings
 
 
+@lookup_cache.invalidates
 async def update_global_cache_settings(
     organization_id: int,
     cache_global_enabled: bool,

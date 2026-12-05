@@ -20,6 +20,7 @@ from crud.cache import (
     get_global_cache_settings,
     get_cache_entry_count,
 )
+from services import lookup_cache
 from services.cost_service import _safe_cost
 
 logger = logging.getLogger("uvicorn")
@@ -81,7 +82,10 @@ def generate_cache_key(
 
 async def is_cache_globally_enabled(organization_id: int) -> bool:
     """Check if caching is globally enabled for the org. Defaults to True if no settings row."""
-    settings = await get_global_cache_settings(organization_id)
+    settings = await lookup_cache.fetch(
+        "cache_settings", organization_id,
+        lambda: get_global_cache_settings(organization_id),
+    )
     return settings.get("cache_global_enabled", True)
 
 

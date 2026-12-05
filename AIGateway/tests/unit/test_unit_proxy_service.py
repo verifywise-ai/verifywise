@@ -144,31 +144,37 @@ def test_acls_allowed_and_blocked_combine():
 
 # ─── Org budget enforcement ───────────────────────────────────────────────────
 
+def _budget_session(reserved: bool, has_hard_limit: bool):
+    return FakeSession([FakeResult(row={"reserved": reserved, "has_hard_limit": has_hard_limit})])
+
+
 async def test_org_budget_hard_limit_hit_rejects(monkeypatch):
-    """UPDATE matches no row and the budget is a hard limit → False."""
-    session = FakeSession([
-        FakeResult(row=None),                              # UPDATE ... RETURNING id
-        FakeResult(row={"is_hard_limit": True}),           # follow-up SELECT
-    ])
+    """Nothing reserved and the budget is a hard limit → False."""
+    session = _budget_session(reserved=False, has_hard_limit=True)
     monkeypatch.setattr(proxy_service, "get_db", make_get_db(session))
     assert await proxy_service.check_org_budget(7, 5.0) is False
     assert "UPDATE ai_gateway_budgets" in session.queries[0][0]
 
 
 async def test_org_budget_soft_limit_allows(monkeypatch):
-    session = FakeSession([
-        FakeResult(row=None),
-        FakeResult(row={"is_hard_limit": False}),
-    ])
+    session = _budget_session(reserved=False, has_hard_limit=False)
     monkeypatch.setattr(proxy_service, "get_db", make_get_db(session))
     assert await proxy_service.check_org_budget(7, 5.0) is True
 
 
 async def test_org_budget_update_success_allows(monkeypatch):
-    session = FakeSession([FakeResult(row={"id": 99})])
+    session = _budget_session(reserved=True, has_hard_limit=True)
     monkeypatch.setattr(proxy_service, "get_db", make_get_db(session))
     assert await proxy_service.check_org_budget(7, 5.0) is True
     assert session.commits == 1
+
+
+async def test_org_budget_takes_one_round_trip(monkeypatch):
+    """Reserving and finding out why it could not are one statement."""
+    session = _budget_session(reserved=False, has_hard_limit=True)
+    monkeypatch.setattr(proxy_service, "get_db", make_get_db(session))
+    await proxy_service.check_org_budget(7, 5.0)
+    assert len(session.queries) == 1
 
 
 async def test_org_budget_non_finite_estimate_never_touches_db(monkeypatch):

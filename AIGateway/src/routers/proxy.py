@@ -32,10 +32,10 @@ from services.proxy_service import (
     reconcile_budget,
     enforce_rate_limits,
     log_spend,
-    log_cache_hit,
     run_guardrails,
     get_guardrail_config,
 )
+from services import lookup_cache, spend_writer
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
 from services.cost_service import (
     calculate_stream_cost, estimate_endpoint_prompt_cost, tool_definitions, whole_tokens,
@@ -131,6 +131,20 @@ def _first_message(response: dict) -> Optional[dict]:
         return None
 
 
+async def _settle(estimated_cost: float, **spend) -> None:
+    """Record a finished call: its spend row (log_spend's arguments) and the
+    release of the estimate reserved on the organization budget.
+
+    Handed to the spend writer, which stores it after the response is sent.
+    Written here, before returning, when the writer takes nothing: it is not
+    running (SPEND_LOG_ASYNC=false), is stopping, or its queue is full.
+    """
+    if spend_writer.submit(spend_writer.Settlement(spend, estimated_cost)):
+        return
+    await log_spend(**spend)
+    await reconcile_budget(spend["organization_id"], estimated_cost, spend["cost_usd"])
+
+
 class ProxyEmbeddingRequest(BaseModel):
     model: str  # endpoint slug
     input: str | list[str]
@@ -144,6 +158,7 @@ async def _extract_virtual_key(request: Request) -> dict:
     if not auth.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing Authorization: Bearer <virtual-key>")
     token = auth[7:].strip()
+    lookup_cache.begin_request()
     try:
         return await authenticate_virtual_key(token)
     except ValueError as e:
@@ -238,7 +253,8 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
         # served-from-cache call doesn't wrongly show "(body logging disabled)".
         cache_resp_text = _response_text(_first_message(cached_response)) if capture_response else None
 
-        await log_cache_hit(
+        await _settle(
+            estimated_cost,  # released in full: a cache hit is free
             organization_id=org_id,
             endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"],
@@ -247,14 +263,13 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
             prompt_tokens=cache_hit.get("prompt_tokens", 0),
             completion_tokens=cache_hit.get("completion_tokens", 0),
             total_tokens=cache_hit.get("total_tokens", 0),
-            original_cost_usd=float(cache_hit.get("cost_usd", 0)),
+            cost_usd=0.0,
             latency_ms=0,
+            metadata={"cache_hit": True, "original_cost_usd": float(cache_hit.get("cost_usd", 0))},
             agent_run_id=agent_run_id,
             request_messages=scanned_messages if capture_request else None,
             response_text=cache_resp_text,
         )
-        # Reverse the budget estimate (cache hits are free)
-        await reconcile_budget(org_id, estimated_cost, 0)
         return JSONResponse(
             content=cached_response,
             headers={"x-vw-cache": "HIT"},
@@ -315,7 +330,8 @@ async def _handle_completion(
 
         resp_text = _response_text(_first_message(result)) if capture_response else None
 
-        await log_spend(
+        await _settle(
+            estimated_cost,
             organization_id=org_id,
             endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"],
@@ -331,7 +347,6 @@ async def _handle_completion(
             request_messages=stored_request,
             response_text=resp_text,
         )
-        await reconcile_budget(org_id, estimated_cost, cost)
 
         # Store in cache if caching enabled. A tool-call response is not cached:
         # replaying it would hand another caller the same tool_call ids, merging
@@ -360,7 +375,8 @@ async def _handle_completion(
         failed_cost, failed_metadata = _failed_call_cost(timed_out, estimated_cost)
 
         # Log failed request
-        await log_spend(
+        await _settle(
+            estimated_cost,
             organization_id=org_id, endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"], provider=endpoint["provider"],
             model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
@@ -369,7 +385,6 @@ async def _handle_completion(
             metadata=failed_metadata,
             agent_run_id=agent_run_id,
         )
-        await reconcile_budget(org_id, estimated_cost, failed_cost)
 
         # Fallback — don't cache fallback responses against original endpoint
         if endpoint.get("fallback_endpoint_id") and _depth < MAX_FALLBACK_DEPTH:
@@ -539,7 +554,8 @@ async def _handle_stream(
                 )
 
             async def _account():
-                await log_spend(
+                await _settle(
+                    estimated_cost,
                     organization_id=org_id, endpoint_id=endpoint["id"],
                     virtual_key_id=vk["id"], provider=endpoint["provider"],
                     model=final_model,
@@ -554,7 +570,6 @@ async def _handle_stream(
                         "tool_calls": _finished_tool_calls(streamed_tool_calls),
                     }) if capture_response else None,
                 )
-                await reconcile_budget(org_id, estimated_cost, total_cost)
 
             await _finish_detached(_account())
 
@@ -718,7 +733,8 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         usage = openai_body.get("usage") or {}
         cost = result.get("cost_usd", 0)
 
-        await log_spend(
+        await _settle(
+            estimated_cost,
             organization_id=org_id, endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"], provider=endpoint["provider"],
             model=result.get("model", endpoint["model"]),
@@ -728,7 +744,6 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             metadata={"virtual_key_id": str(vk["id"])},
             agent_run_id=agent_run_id,
         )
-        await reconcile_budget(org_id, estimated_cost, cost)
 
         return JSONResponse(content=openai_body)
 
@@ -736,7 +751,8 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         latency_ms = int((time.time() - start_time) * 1000)
         timed_out = is_provider_timeout(e)
         failed_cost, failed_metadata = _failed_call_cost(timed_out, estimated_cost)
-        await log_spend(
+        await _settle(
+            estimated_cost,
             organization_id=org_id, endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"], provider=endpoint["provider"],
             model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
@@ -745,7 +761,6 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             metadata=failed_metadata,
             agent_run_id=agent_run_id,
         )
-        await reconcile_budget(org_id, estimated_cost, failed_cost)
         logger.error(f"Embedding error: {e}")
         if timed_out:
             raise HTTPException(status_code=504, detail="Embedding request timed out")
