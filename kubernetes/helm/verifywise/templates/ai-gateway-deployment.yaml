@@ -7,7 +7,9 @@ metadata:
     {{- include "verifywise.labels" . | nindent 4 }}
     component: ai-gateway
 spec:
+  {{- if not .Values.aiGateway.autoscaling.enabled }}
   replicas: {{ .Values.replicas.aiGateway }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "verifywise.selectorLabels" . | nindent 6 }}
@@ -62,6 +64,12 @@ spec:
         - name: EXPRESS_BACKEND_URL
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: EXPRESS_BACKEND_URL }
+        - name: AI_GATEWAY_WORKERS
+          value: {{ .Values.aiGateway.workers | quote }}
+        - name: DB_POOL_SIZE
+          value: {{ .Values.aiGateway.dbPoolSize | quote }}
+        - name: DB_MAX_OVERFLOW
+          value: {{ .Values.aiGateway.dbMaxOverflow | quote }}
 
         livenessProbe:
           httpGet: { path: /health, port: 8100 }

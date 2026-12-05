@@ -140,5 +140,6 @@ jobs:
             tests/test_proxy_auth.py \
             tests/test_proxy_stream_abort.py \
             tests/test_provider_timeout.py \
+            tests/test_db_pool_settings.py \
             tests/test_proxy_embeddings_shape.py \
             -v

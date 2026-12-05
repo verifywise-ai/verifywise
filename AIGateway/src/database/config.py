@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from pydantic import Field
 from pydantic_settings import BaseSettings
 import dotenv
 
@@ -14,6 +15,13 @@ class Settings(BaseSettings):
     db_host: str
     db_port: str
     db_name: str
+    # Connection pool of each gateway process (DB_POOL_SIZE, DB_MAX_OVERFLOW).
+    # A process keeps up to pool_size connections open and opens up to
+    # max_overflow more under load, so the gateway can hold
+    # workers x replicas x (pool_size + max_overflow) connections in all.
+    # The defaults are SQLAlchemy's own.
+    db_pool_size: int = Field(default=5, ge=1)
+    db_max_overflow: int = Field(default=10, ge=0)
 
     @property
     def sqlalchemy_database_url(self):

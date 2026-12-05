@@ -170,6 +170,8 @@ Highlights:
 | `images.pullPolicy` | Set to `Never` when using local minikube-built images | `IfNotPresent` |
 | `ingress.host` | Domain (leave empty for catch-all) | `""` |
 | `ingress.tls.enabled` | Terminate TLS via cert-manager | `false` |
+| `aiGateway.autoscaling.enabled` | Scale the AI Gateway on CPU (needs metrics-server; `replicas.aiGateway` is then ignored). `minReplicas`, `maxReplicas` and `targetCPUUtilizationPercentage` sit beside it | `false` |
+| `aiGateway.dbPoolSize` / `aiGateway.dbMaxOverflow` | Database connections per gateway process | `5` / `10` |
 | `persistence.postgres.size` | Postgres PVC size | `10Gi` |
 | `persistence.postgres.storageClass` | Empty = cluster default | `""` |
 | `secrets.create` | Chart creates the Secret | `true` |
