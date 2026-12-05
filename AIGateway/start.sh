@@ -39,5 +39,16 @@ done
 echo "Tables ready! Running AI Gateway migrations..."
 alembic upgrade head
 
-echo "Starting AI Gateway..."
-uvicorn app:app --host 0.0.0.0 --port 8100
+# One process uses one CPU core. AI_GATEWAY_WORKERS starts more of them in
+# this container; each loads its own PII engine and opens its own database
+# pool. Anything that is not a whole number above 0 falls back to 1.
+WORKERS="${AI_GATEWAY_WORKERS:-1}"
+case "$WORKERS" in
+  ''|*[!0-9]*|0*)
+    echo "AI_GATEWAY_WORKERS=\"$WORKERS\" is not a whole number above 0; using 1"
+    WORKERS=1
+    ;;
+esac
+
+echo "Starting AI Gateway with $WORKERS worker(s)..."
+exec uvicorn app:app --host 0.0.0.0 --port 8100 --workers "$WORKERS"

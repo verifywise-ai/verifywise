@@ -9,6 +9,8 @@ from .config import settings
 engine = create_async_engine(
     settings.sqlalchemy_database_url,
     connect_args={"server_settings": {"search_path": "verifywise"}},
+    pool_size=settings.db_pool_size,
+    max_overflow=settings.db_max_overflow,
 )
 
 from sqlalchemy.ext.asyncio import async_sessionmaker

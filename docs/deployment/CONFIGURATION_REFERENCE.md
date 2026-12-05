@@ -338,6 +338,11 @@ The backend and the EvalServer call the AI Gateway's internal API with a shared 
 | `MCP_AUDIT_RETENTION_DAYS` | Default number of days to keep Agent Control logs for organizations that have not set their own period in **Settings > Data retention**. Zero or less keeps logs indefinitely for those organizations | No (default `30`) |
 | `MCP_AUDIT_RETENTION_MIN_DAYS` | Shortest period an organization may set for Agent Control logs. Not applied to `MCP_AUDIT_RETENTION_DAYS` | No (default `7`) |
 | `GUARDRAILS_PRELOAD_PII` | Set on the AI Gateway. Loads the PII detection engine (Presidio and its spaCy model) in the background when the gateway starts, so the first PII guardrail scan does not wait for it. Set to `false` to load it on first use instead | No (default `true`) |
+| `AI_GATEWAY_WORKERS` | Set on the AI Gateway. Number of gateway processes in the container. One process uses one CPU core, so more workers raise throughput on a host with spare cores. Each worker loads its own PII detection engine and opens its own database pool, so memory and connections grow with it. On Kubernetes prefer more replicas (`replicas.aiGateway`, or `aiGateway.autoscaling` in the Helm chart) | No (default `1`) |
+| `DB_POOL_SIZE` | Set on the AI Gateway. Database connections each gateway process keeps open | No (default `5`) |
+| `DB_MAX_OVERFLOW` | Set on the AI Gateway. Extra connections each gateway process may open under load. The gateway can hold workers × replicas × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) connections in all; keep that under the database's `max_connections`, with room for the backend | No (default `10`) |
+
+To measure what a setup can carry, see `AIGateway/scripts/loadtest/README.md`.
 
 The default is the IPv4 loopback address. If the AI Gateway listens only on the IPv6 loopback (`::1`), set `AI_GATEWAY_URL=http://[::1]:8100`.
 
