@@ -37,7 +37,7 @@ from services.proxy_service import (
 )
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
 from services.cost_service import estimate_endpoint_prompt_cost, tool_definitions, whole_tokens
-from services.llm_service import chat_completion, embedding, stream_chat_completion
+from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
 
 logger = logging.getLogger("uvicorn")
 
@@ -339,13 +339,15 @@ async def _handle_completion(
 
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
+        timed_out = is_provider_timeout(e)
 
         # Log failed request
         await log_spend(
             organization_id=org_id, endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"], provider=endpoint["provider"],
             model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
-            total_tokens=0, cost_usd=0, latency_ms=latency_ms, status_code=500,
+            total_tokens=0, cost_usd=0, latency_ms=latency_ms,
+            status_code=504 if timed_out else 500,
             agent_run_id=agent_run_id,
         )
         await reconcile_budget(org_id, estimated_cost, 0)
@@ -363,6 +365,8 @@ async def _handle_completion(
                 )
 
         logger.error(f"LLM provider error: {e}")
+        if timed_out:
+            raise HTTPException(status_code=504, detail="LLM provider timed out")
         raise HTTPException(status_code=502, detail="LLM provider request failed")
 
 
@@ -628,15 +632,19 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
 
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
+        timed_out = is_provider_timeout(e)
         await log_spend(
             organization_id=org_id, endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"], provider=endpoint["provider"],
             model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
-            total_tokens=0, cost_usd=0, latency_ms=latency_ms, status_code=500,
+            total_tokens=0, cost_usd=0, latency_ms=latency_ms,
+            status_code=504 if timed_out else 500,
             agent_run_id=agent_run_id,
         )
         await reconcile_budget(org_id, estimated_cost, 0)
         logger.error(f"Embedding error: {e}")
+        if timed_out:
+            raise HTTPException(status_code=504, detail="Embedding request timed out")
         raise HTTPException(status_code=502, detail="Embedding request failed")
 
 

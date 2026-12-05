@@ -24,6 +24,7 @@ import services.proxy_service as proxy_service  # noqa: E402
 import services.tenant_proxy as tenant_proxy  # noqa: E402
 
 BASE = "http://vllm.internal:8000/v1"
+TIMEOUT = llm_service.settings.llm_request_timeout_seconds
 MESSAGES = [{"role": "user", "content": "hi"}]
 
 
@@ -87,14 +88,16 @@ async def test_no_api_base_kwargs_unchanged(calls):
     chat, stream, emb, with_fallback = calls
     assert chat == {
         "model": "gpt-4o-mini", "messages": MESSAGES, "api_key": "sk-test",
-        "num_retries": 0, "drop_params": True, "temperature": 0.2,
+        "num_retries": 0, "drop_params": True, "temperature": 0.2, "timeout": TIMEOUT,
     }
     assert stream == {
         "model": "gpt-4o-mini", "messages": MESSAGES, "api_key": "sk-test",
         "stream": True, "stream_options": {"include_usage": True},
-        "drop_params": True, "max_tokens": 5,
+        "drop_params": True, "max_tokens": 5, "timeout": TIMEOUT,
     }
-    assert emb == {"model": "text-embedding-3-small", "input": ["a"], "api_key": "sk-test"}
+    assert emb == {
+        "model": "text-embedding-3-small", "input": ["a"], "api_key": "sk-test", "timeout": TIMEOUT,
+    }
     assert with_fallback["fallbacks"] == [{"model": "gpt-4o", "api_key": "sk-test"}]
     for kwargs in (chat, stream, emb, with_fallback):
         assert "api_base" not in kwargs
@@ -143,7 +146,7 @@ async def test_embedding_passes_api_base(calls):
     result = await llm_service.embedding("BAAI/bge-m3", ["a"], "k", api_base=BASE)
     assert calls[0] == {
         "model": "openai/BAAI/bge-m3", "input": ["a"], "api_key": "k", "api_base": BASE,
-        "client": calls[0]["client"],
+        "client": calls[0]["client"], "timeout": TIMEOUT,
     }
     # The stored name is reported back, not the routing prefix
     assert result["model"] == "BAAI/bge-m3"

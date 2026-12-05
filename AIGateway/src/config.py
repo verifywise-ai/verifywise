@@ -1,5 +1,5 @@
 from pathlib import Path
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 import dotenv
 
@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     encryption_key: str = ""
     express_backend_url: str = "http://localhost:3000"
+
+    # Longest wait for an LLM provider (LLM_REQUEST_TIMEOUT_SECONDS). For a
+    # non-streamed chat completion or an embeddings call it is the whole call;
+    # for a stream, the wait for the response to start and for each next chunk.
+    # The default matches the 300 s the bundled nginx gives /v1.
+    llm_request_timeout_seconds: float = Field(default=300, gt=0)
 
     # MCP Gateway
     mcp_tool_cache_ttl_seconds: int = 300

@@ -138,5 +138,6 @@ jobs:
             tests/test_llm_service_api_base.py \
             tests/test_change_history_columns.py \
             tests/test_proxy_auth.py \
+            tests/test_provider_timeout.py \
             tests/test_proxy_embeddings_shape.py \
             -v

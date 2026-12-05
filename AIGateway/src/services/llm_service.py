@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import AsyncIterator
 
@@ -6,6 +7,7 @@ import litellm
 from litellm.llms.custom_httpx.http_handler import get_ssl_configuration
 from openai import AsyncOpenAI
 
+from config import settings
 from services.cost_service import _safe_cost, calculate_stream_cost, tool_definitions, whole_tokens
 
 
@@ -15,6 +17,32 @@ class ProviderCallError(Exception):
     def __init__(self, cause: Exception):
         super().__init__(str(cause))
         self.cause = cause
+
+
+_TIMEOUT_ERRORS = (asyncio.TimeoutError, litellm.Timeout, httpx.TimeoutException)
+
+
+def is_provider_timeout(error: Exception) -> bool:
+    """True when a provider call failed because the provider took too long."""
+    cause = error.cause if isinstance(error, ProviderCallError) else error
+    return isinstance(cause, _TIMEOUT_ERRORS)
+
+
+async def _within_deadline(call, model: str):
+    """Await a non-streamed provider call, but no longer than the timeout.
+
+    LiteLLM gets the same timeout, but the HTTP client applies it to each
+    read, so a server that sends a byte now and then would never trip it.
+    """
+    seconds = settings.llm_request_timeout_seconds
+    try:
+        return await asyncio.wait_for(call, timeout=seconds)
+    except asyncio.TimeoutError as exc:
+        raise litellm.Timeout(
+            message=f"The provider did not answer within {seconds:g} seconds",
+            model=model,
+            llm_provider=model.split("/", 1)[0] if "/" in model else "",
+        ) from exc
 
 
 def _custom_client(api_key: str, api_base: str) -> AsyncOpenAI:
@@ -78,6 +106,7 @@ async def chat_completion(
         "messages": messages,
         "api_key": api_key,
         "num_retries": num_retries,
+        "timeout": settings.llm_request_timeout_seconds,
         # Silently drop any parameters the target model does not support
         # (e.g. temperature for o1/o3 reasoning models, max_tokens for some providers).
         "drop_params": True,
@@ -96,7 +125,7 @@ async def chat_completion(
     # Only the provider call counts as a provider failure; a bug in the bookkeeping below
     # must surface as the gateway's own error
     try:
-        response = await litellm.acompletion(**call_kwargs)
+        response = await _within_deadline(litellm.acompletion(**call_kwargs), model)
     except Exception as exc:
         raise ProviderCallError(exc) from exc
     finally:
@@ -132,12 +161,15 @@ async def embedding(
     api_key: str,
     api_base: str | None = None,
 ) -> dict:
-    call_kwargs = {"model": model, "input": input_text, "api_key": api_key}
+    call_kwargs = {
+        "model": model, "input": input_text, "api_key": api_key,
+        "timeout": settings.llm_request_timeout_seconds,
+    }
     client = _custom_client(api_key, api_base) if api_base else None
     if client is not None:
         call_kwargs.update(_custom_server(model, api_key, api_base, client))
     try:
-        response = await litellm.aembedding(**call_kwargs)
+        response = await _within_deadline(litellm.aembedding(**call_kwargs), model)
     finally:
         if client is not None:
             await client.close()
@@ -190,6 +222,8 @@ async def stream_chat_completion(
         stream=True,
         stream_options={"include_usage": True},
         drop_params=True,
+        # Per read for a stream: the wait for the first and for each next chunk.
+        timeout=settings.llm_request_timeout_seconds,
         **kwargs,
     )
     client = _custom_client(api_key, api_base) if api_base else None
