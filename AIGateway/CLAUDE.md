@@ -1,6 +1,6 @@
 # AIGateway — LLM Gateway Service
 
-> **Last Updated:** 2026-12-02
+> **Last Updated:** 2026-12-05
 
 ---
 
@@ -98,6 +98,8 @@ Express backend at `Servers/routes/aiGateway.route.ts` proxies `/api/ai-gateway/
 
 Custom OpenAI-compatible servers: `custom_openai` is in `VALID_PROVIDERS`. `ai_gateway_api_keys` has a nullable `api_base` column and a nullable `encrypted_key` (migration `a0019`), so a keyless server works. `api_base` is allowed only for `custom_openai`; a hosted-provider key never receives it. `_safe_api_base` validates it with `assert_safe_outbound_url` (private addresses and localhost allowed, metadata addresses refused) and strips a trailing slash. The `openai/` prefix and `api_base` are added only inside `services/llm_service.py` at call time (with `api_key="none"` for a keyless server); the stored endpoint model is exactly what the user typed, and when `api_base` is unset the LiteLLM kwargs are unchanged. Custom calls cost 0 (`estimate_endpoint_prompt_cost`), even when LiteLLM can price the model name, so budgets do not limit them; token counts are logged. An endpoint's provider must match its key's provider, and endpoint-to-key joins require the same organization. The public `/v1/embeddings` returns the OpenAI response body as is.
 
+A streamed `/v1/chat/completions` call writes its spend row and settles the budget reservation in the generator's cleanup. When the client disconnects, the server cancels the response task and with it every await in that cleanup, so the two writes run in a task of their own (`_finish_detached` in `routers/proxy.py`; `wait_for_stream_accounting` drains them at shutdown and in tests). A cut-off stream never receives the provider's usage chunk: its row carries `metadata.client_aborted: true`, tokens and cost estimated from the text streamed so far (`calculate_stream_cost`; cost 0 on a custom server), and status 200, so a user pressing stop does not count as an error. Any new accounting for a stream must go through `_finish_detached`, never a bare `await` in the `finally`.
+
 Endpoint models are stored as `<provider>/<model>` with the prefix once. LiteLLM lists many models with the prefix already, so the endpoint form and `utils/endpoint_model.normalize_endpoint_model` (applied on create and update) never add it twice.
 
 ---
@@ -115,7 +117,7 @@ Config changes reach the Express backend through `utils/notifications.py`. Build
 **Self-contained (CI):**
 - `tests/unit/` — unit suite: cost/guardrail/cache/proxy services, rate limiter, LiteLLM error mapping. DB = FakeSession, Redis = in-memory fake, LiteLLM = monkeypatched.
 - `tests/test_cache_service.py`, `tests/test_cost_service.py`, `tests/test_encryption.py` — pure-function unit tests.
-- `tests/test_proxy_tool_calling.py`, `tests/test_virtual_key_endpoint_names.py`, `tests/test_endpoint_delete_keeps_key_limits.py`, `tests/test_guardrail_test_route.py`, `tests/test_guardrail_logs_route.py`, `tests/test_guardrail_scan_offload.py`, `tests/test_spend_by_day_sql.py`, `tests/test_model_catalog_contract.py`, `tests/test_internal_completion_errors.py`, `tests/test_redaction.py`, `tests/test_agent_policy_scope.py`, `tests/test_retention.py`, `tests/test_agent_control_retention.py`, `tests/test_internal_key.py`, `tests/test_config_change_notifications.py`, `tests/test_endpoint_role_visibility.py`, `tests/test_invalid_unicode_body.py`, `tests/test_api_key_saved_verify.py`, `tests/test_endpoint_model_prefix.py`, `tests/test_change_history_columns.py`, `tests/test_proxy_auth.py` — mocked router/service tests (no live services).
+- `tests/test_proxy_tool_calling.py`, `tests/test_virtual_key_endpoint_names.py`, `tests/test_endpoint_delete_keeps_key_limits.py`, `tests/test_guardrail_test_route.py`, `tests/test_guardrail_logs_route.py`, `tests/test_guardrail_scan_offload.py`, `tests/test_spend_by_day_sql.py`, `tests/test_model_catalog_contract.py`, `tests/test_internal_completion_errors.py`, `tests/test_redaction.py`, `tests/test_agent_policy_scope.py`, `tests/test_retention.py`, `tests/test_agent_control_retention.py`, `tests/test_internal_key.py`, `tests/test_config_change_notifications.py`, `tests/test_endpoint_role_visibility.py`, `tests/test_invalid_unicode_body.py`, `tests/test_api_key_saved_verify.py`, `tests/test_endpoint_model_prefix.py`, `tests/test_change_history_columns.py`, `tests/test_proxy_auth.py`, `tests/test_proxy_stream_abort.py` — mocked router/service tests (no live services).
 - `tests/test_18_mcp_credentials.py` through `tests/test_26_mcp_client_compat.py`, plus `tests/test_mcp_hook_tool_acls.py`, `tests/test_mcp_hook_result_outcome.py`, `tests/test_mcp_hook_request_validation.py`, and `tests/test_mcp_proxy_guardrail_mask.py` — mocked MCP/Agent Control suites.
 
 **Needs live services (not in CI):**

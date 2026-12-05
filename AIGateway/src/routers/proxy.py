@@ -13,6 +13,7 @@ These endpoints handle the full request lifecycle:
     6. Log spend + reconcile budget
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -36,7 +37,9 @@ from services.proxy_service import (
     get_guardrail_config,
 )
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
-from services.cost_service import estimate_endpoint_prompt_cost, tool_definitions, whole_tokens
+from services.cost_service import (
+    calculate_stream_cost, estimate_endpoint_prompt_cost, tool_definitions, whole_tokens,
+)
 from services.llm_service import chat_completion, embedding, stream_chat_completion
 
 logger = logging.getLogger("uvicorn")
@@ -366,6 +369,38 @@ async def _handle_completion(
         raise HTTPException(status_code=502, detail="LLM provider request failed")
 
 
+# Stream accounting still running after its response task ended. The set keeps
+# each task referenced until it is done.
+_stream_accounting: set[asyncio.Task] = set()
+
+
+async def _finish_detached(work) -> None:
+    """Run a stream's accounting to the end even if the response task is
+    cancelled, as it is when the client disconnects: the cancellation reaches
+    every await in the generator's cleanup, so the writes run in a task of
+    their own."""
+    task = asyncio.ensure_future(work)
+    _stream_accounting.add(task)
+    task.add_done_callback(_stream_accounting.discard)
+    await asyncio.shield(task)
+
+
+async def wait_for_stream_accounting() -> None:
+    """Wait for stream accounting that outlived its response (shutdown, tests)."""
+    while _stream_accounting:
+        await asyncio.gather(*list(_stream_accounting), return_exceptions=True)
+
+
+def _streamed_text(content: list[str], tool_calls: dict[int, dict]) -> str:
+    """What the model wrote so far: content plus tool-call names and arguments."""
+    parts = list(content)
+    for call in _finished_tool_calls(tool_calls):
+        fn = call.get("function") or {}
+        parts.append(_delta_text(fn.get("name")))
+        parts.append(_delta_text(fn.get("arguments")))
+    return "".join(parts)
+
+
 async def _handle_stream(
     org_id: int, vk: dict, endpoint: dict,
     messages: list[dict], kwargs: dict,
@@ -383,6 +418,10 @@ async def _handle_stream(
         final_model = endpoint["model"]
         acc = []
         streamed_tool_calls: dict[int, dict] = {}
+        # How the stream ended. Neither set means it was cut off from outside:
+        # the client disconnected and the server cancelled this task.
+        completed = False
+        failed = False
 
         try:
             async for chunk_str in stream_chat_completion(
@@ -404,14 +443,15 @@ async def _handle_stream(
                         choices = chunk.get("choices") or []
                         delta_obj = (choices[0].get("delta") or {}) if choices else {}
                         delta = delta_obj.get("content")
-                        if delta and capture_response:
+                        # Kept for every stream, not only when the response is
+                        # logged: a cut-off stream is billed from this text.
+                        if isinstance(delta, str) and delta:
                             acc.append(delta)
-                        if capture_response:
-                            _merge_tool_call_deltas(streamed_tool_calls, delta_obj.get("tool_calls"))
-                            if delta_obj.get("function_call"):
-                                _merge_tool_call_deltas(
-                                    streamed_tool_calls, [{"function": delta_obj["function_call"]}], legacy=True,
-                                )
+                        _merge_tool_call_deltas(streamed_tool_calls, delta_obj.get("tool_calls"))
+                        if delta_obj.get("function_call"):
+                            _merge_tool_call_deltas(
+                                streamed_tool_calls, [{"function": delta_obj["function_call"]}], legacy=True,
+                            )
                         # The final cost chunk can carry "usage": null or null
                         # counts; only whole numbers may reach the spend log sums.
                         usage = chunk.get("usage")
@@ -429,28 +469,57 @@ async def _handle_stream(
                         # This side path only feeds the spend log and usage;
                         # a chunk it cannot read must never end the client's stream.
                         logger.debug(f"Could not parse stream chunk for logging: {parse_err}")
+            completed = True
 
         except Exception as e:
+            failed = True
             logger.error(f"Stream error: {e}")
             yield f"data: {json.dumps({'error': 'LLM provider stream failed'})}\n\n"
         finally:
             latency_ms = int((time.time() - start_time) * 1000)
-            await log_spend(
-                organization_id=org_id, endpoint_id=endpoint["id"],
-                virtual_key_id=vk["id"], provider=endpoint["provider"],
-                model=final_model,
-                prompt_tokens=total_prompt, completion_tokens=total_completion,
-                total_tokens=total_prompt + total_completion,
-                cost_usd=total_cost, latency_ms=latency_ms,
-                metadata={"virtual_key_id": str(vk["id"])},
-                agent_run_id=agent_run_id,
-                request_messages=stored_request,
-                response_text=_response_text({
-                    "content": "".join(acc) or None,
-                    "tool_calls": _finished_tool_calls(streamed_tool_calls),
-                }) if capture_response else None,
-            )
-            await reconcile_budget(org_id, estimated_cost, total_cost)
+            metadata = {"virtual_key_id": str(vk["id"])}
+            client_aborted = not completed and not failed
+            if client_aborted:
+                metadata["client_aborted"] = True
+                # The provider's usage and cost come in the last chunks, which
+                # never arrived. It still bills what it generated, so count
+                # the text streamed so far, as for a provider that sends no usage.
+                written = _streamed_text(acc, streamed_tool_calls)
+                if written:
+                    try:
+                        total_cost, usage = calculate_stream_cost(
+                            endpoint["model"], messages, written, tools=tool_definitions(kwargs),
+                        )
+                        total_prompt = usage["prompt_tokens"]
+                        total_completion = usage["completion_tokens"]
+                    except Exception as estimate_err:
+                        logger.warning(f"Could not estimate the cost of a cut-off stream: {estimate_err}")
+                    if endpoint.get("api_base"):
+                        total_cost = 0.0  # a custom server is never priced
+                logger.info(
+                    f"Client disconnected mid-stream: endpoint_id={endpoint['id']} "
+                    f"completion_tokens={total_completion}"
+                )
+
+            async def _account():
+                await log_spend(
+                    organization_id=org_id, endpoint_id=endpoint["id"],
+                    virtual_key_id=vk["id"], provider=endpoint["provider"],
+                    model=final_model,
+                    prompt_tokens=total_prompt, completion_tokens=total_completion,
+                    total_tokens=total_prompt + total_completion,
+                    cost_usd=total_cost, latency_ms=latency_ms,
+                    metadata=metadata,
+                    agent_run_id=agent_run_id,
+                    request_messages=stored_request,
+                    response_text=_response_text({
+                        "content": "".join(acc) or None,
+                        "tool_calls": _finished_tool_calls(streamed_tool_calls),
+                    }) if capture_response else None,
+                )
+                await reconcile_budget(org_id, estimated_cost, total_cost)
+
+            await _finish_detached(_account())
 
     return StreamingResponse(_stream_generator(), media_type="text/event-stream")
 

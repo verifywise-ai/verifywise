@@ -15,7 +15,7 @@ from middlewares.tenant import TenantMiddleware
 from routers.completions import router as completions_router
 from routers.models import router as models_router
 from routers.guardrails import router as guardrails_router
-from routers.proxy import router as proxy_router
+from routers.proxy import router as proxy_router, wait_for_stream_accounting
 from routers.api_keys import router as api_keys_router
 from routers.budget import router as budget_router
 from routers.endpoints import router as endpoints_router
@@ -98,6 +98,12 @@ async def lifespan(_app: FastAPI):
     pii_check = asyncio.create_task(_warn_if_pii_rules_without_engine())
     yield
     pii_check.cancel()
+    # Spend rows and budget releases of streams whose client disconnected run
+    # in tasks of their own; give them a moment before the loop closes.
+    try:
+        await asyncio.wait_for(wait_for_stream_accounting(), timeout=5)
+    except Exception as e:
+        logger.warning(f"Stream accounting did not finish before shutdown: {e!r}")
     shutdown_scan_executor()
 
 
