@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import time
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -211,8 +212,20 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
 
 # ─── Budget Enforcement ──────────────────────────────────────────────────────
 
+# True once the request in progress has reserved its estimate against a hard
+# limit: until that estimate is released, it counts against the next request.
+_hard_limit_reserved: ContextVar[bool] = ContextVar("org_budget_hard_limit_reserved", default=False)
+
+
+def reserved_against_hard_limit() -> bool:
+    """Whether check_org_budget reserved this request's estimate on a budget
+    with a hard limit."""
+    return _hard_limit_reserved.get()
+
+
 async def check_org_budget(organization_id: int, estimated_cost: float) -> bool:
     """Check if org budget allows the request. Atomic UPDATE prevents TOCTOU."""
+    _hard_limit_reserved.set(False)
     # Mirror reconcile_budget: never let a non-finite estimate mutate the
     # current_spend_usd counter (a NaN there defeats hard-limit enforcement).
     estimated_cost = _safe_cost(estimated_cost)
@@ -242,6 +255,7 @@ async def check_org_budget(organization_id: int, estimated_cost: float) -> bool:
         )
         row = result.mappings().fetchone()
         await db.commit()
+        _hard_limit_reserved.set(bool(row["reserved"]) and bool(row["has_hard_limit"]))
         return bool(row["reserved"]) or not row["has_hard_limit"]
 
 
@@ -274,12 +288,16 @@ async def enforce_rate_limits(endpoint: dict, vk: dict):
 # deleted since the call was made is stored as NULL, as ON DELETE SET NULL
 # leaves the rows written before the delete. Inserting the id would violate
 # the foreign key and lose the row.
+#
+# created_at is when the call finished, not when its row is written: the spend
+# writer stores rows after the response, several in one transaction, and the
+# agent run timeline orders model and tool calls by this column.
 SPEND_INSERT = text("""
     INSERT INTO ai_gateway_spend_logs
         (organization_id, endpoint_id, provider, model,
          prompt_tokens, completion_tokens, total_tokens,
          cost_usd, latency_ms, status_code, metadata, virtual_key_id,
-         agent_run_id, request_messages, response_text)
+         agent_run_id, request_messages, response_text, created_at)
     VALUES
         (:org_id,
          (SELECT id FROM ai_gateway_endpoints WHERE id = :endpoint_id),
@@ -287,7 +305,8 @@ SPEND_INSERT = text("""
          :prompt_tokens, :completion_tokens, :total_tokens,
          :cost_usd, :latency_ms, :status_code, CAST(:metadata AS jsonb),
          (SELECT id FROM ai_gateway_virtual_keys WHERE id = :vk_id),
-         :agent_run_id, CAST(:request_messages AS jsonb), :response_text)
+         :agent_run_id, CAST(:request_messages AS jsonb), :response_text,
+         COALESCE(CAST(:created_at AS timestamptz), NOW()))
 """)
 
 VIRTUAL_KEY_SPEND_UPDATE = text("""
@@ -319,6 +338,7 @@ def spend_params(
     agent_run_id: Optional[str] = None,
     request_messages: Optional[list] = None,
     response_text: Optional[str] = None,
+    created_at: Optional[datetime] = None,
 ) -> dict:
     """SPEND_INSERT's parameters for one call.
 
@@ -345,6 +365,7 @@ def spend_params(
         "agent_run_id": agent_run_id,
         "request_messages": json.dumps(request_messages) if request_messages is not None else None,
         "response_text": response_text,
+        "created_at": created_at,
     }
 
 

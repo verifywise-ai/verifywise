@@ -47,6 +47,8 @@ INVALIDATE_RETRY_SECONDS = 0.1
 _entries: "OrderedDict[tuple[str, Hashable], tuple[Any, int, float]]" = OrderedDict()
 
 # The version read for the request in progress, so its lookups share one read.
+# A read that failed is kept too (None): the request's other lookups go to the
+# database without each waiting for Redis to time out again.
 _request_version: ContextVar[Optional[list]] = ContextVar("lookup_cache_request_version", default=None)
 
 
@@ -61,7 +63,7 @@ async def _version() -> Optional[int]:
     if memo:
         return memo[0]
     version = await _shared_read()
-    if version is not None and memo is not None:
+    if memo is not None:
         memo.append(version)
     return version
 

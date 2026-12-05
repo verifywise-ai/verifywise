@@ -11,7 +11,8 @@ What this trades: a process killed between the response and the write loses
 the calls still queued (their spend rows, virtual-key spend and budget
 release; the reservation taken before the call stays on the budget). A normal
 stop drains the queue first. SPEND_LOG_ASYNC=false keeps every write before
-the response.
+the response. So does a call whose spend decides the next one (a hard budget
+limit, a virtual key with a budget): the router never queues those.
 
 Nothing is queued when the writer is not running or its queue is full (by
 count, or by the size of the request and response bodies it holds): submit()
@@ -63,6 +64,12 @@ class Settlement:
             content = message.get("content") if isinstance(message, dict) else None
             size += len(content) if isinstance(content, str) else len(str(content))
         return size
+
+
+class CommitOutcomeUnknown(Exception):
+    """A batch's commit raised. The database may have stored the batch (the
+    connection dropped before the answer came back), so it is not written
+    again."""
 
 
 _STOP = object()
@@ -149,12 +156,17 @@ def _released(batch: list[Settlement]) -> None:
 
 
 async def write(batch: list[Settlement]) -> None:
-    """Store a batch in one transaction. If that fails, nothing of it was
-    committed and each call is written on its own, so one row the database
-    refuses does not cost the others theirs."""
+    """Store a batch in one transaction. If a statement fails, nothing of it
+    was committed and each call is written on its own, so one row the
+    database refuses does not cost the others theirs. If the commit itself
+    fails the batch may already be stored: writing it again would count its
+    spend twice, so it is reported and left."""
     if len(batch) > 1:
         try:
             await _write_together(batch)
+            return
+        except CommitOutcomeUnknown as e:
+            logger.error(f"Spend batch of {len(batch)} may not have been stored, commit failed: {e.__cause__}")
             return
         except Exception as e:
             logger.warning(f"Spend batch of {len(batch)} failed, writing its calls one by one: {e}")
@@ -189,4 +201,7 @@ async def _write_together(batch: list[Settlement]) -> None:
         for org_id in sorted(budget_change):
             if abs(budget_change[org_id]) >= 0.000001:
                 await db.execute(BUDGET_ADJUST, {"org_id": org_id, "adjustment": budget_change[org_id]})
-        await db.commit()
+        try:
+            await db.commit()
+        except Exception as e:
+            raise CommitOutcomeUnknown() from e

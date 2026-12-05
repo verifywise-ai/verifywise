@@ -134,6 +134,22 @@ async def test_without_redis_every_request_reads_the_database(redis):
     assert len(calls) == 3
 
 
+async def test_a_request_waits_for_an_unreachable_redis_once(redis):
+    """Each failed read can cost a full socket timeout, so a request's other
+    lookups must not repeat it."""
+    redis.fail = True
+    load, calls = _loader()
+    lookup_cache.begin_request()
+    for key in ("virtual key", "guardrails", "endpoint"):
+        await lookup_cache.fetch("ns", key, load)
+    assert redis.reads == 1
+    assert len(calls) == 3
+
+    lookup_cache.begin_request()  # the next request tries Redis again
+    await lookup_cache.fetch("ns", "virtual key", load)
+    assert redis.reads == 2
+
+
 async def test_a_ttl_of_zero_turns_the_cache_off_and_leaves_redis_alone(redis, monkeypatch):
     monkeypatch.setattr(settings, "lookup_cache_ttl_seconds", 0)
     load, calls = _loader()
@@ -328,10 +344,16 @@ async def test_a_key_with_a_budget_is_read_every_time(redis, monkeypatch):
 
 
 async def test_a_cached_key_still_expires_on_time(redis, monkeypatch):
-    soon = datetime.now(timezone.utc) + timedelta(seconds=0.05)
-    _db(monkeypatch, _key_row(expires_at=soon))
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
+    _db(monkeypatch, _key_row(expires_at=expires_at))
     await proxy_service.authenticate_virtual_key("sk-vw-abc")
-    await asyncio.sleep(0.06)
+
+    class TwoHoursLater(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return expires_at + timedelta(hours=1)
+
+    monkeypatch.setattr(proxy_service, "datetime", TwoHoursLater)
     with pytest.raises(ValueError, match="expired"):
         await proxy_service.authenticate_virtual_key("sk-vw-abc")
 

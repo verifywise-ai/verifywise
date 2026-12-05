@@ -7,6 +7,7 @@ Self-contained: the database is a FakeSession.
 import asyncio
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -118,6 +119,41 @@ async def test_when_the_database_refuses_a_batch_each_call_is_written_on_its_own
     await spend_writer.write([_settlement(cost=0.01), _settlement(cost=0.02), _settlement(cost=0.03)])
     assert logged == [0.01, 0.02, 0.03]
     assert reconciled == [(1, 0.05, 0.01), (1, 0.05, 0.02), (1, 0.05, 0.03)]
+
+
+async def test_a_batch_whose_commit_fails_is_not_written_again(monkeypatch, caplog):
+    """The database may have stored it before the connection dropped; a
+    second write would count every call's spend twice."""
+    class DropsOnCommit(FakeSession):
+        async def commit(self):
+            raise ConnectionError("connection reset")
+
+    session = DropsOnCommit()
+    monkeypatch.setattr(spend_writer, "get_db", make_get_db(session))
+
+    async def must_not_run(*args, **kwargs):
+        raise AssertionError("the batch was written a second time")
+
+    monkeypatch.setattr(spend_writer, "log_spend", must_not_run)
+    monkeypatch.setattr(spend_writer, "reconcile_budget", must_not_run)
+
+    with caplog.at_level("ERROR", logger="uvicorn"):
+        await spend_writer.write([_settlement(), _settlement()])
+    assert len(_statements(session, "INSERT INTO ai_gateway_spend_logs")) == 1
+    assert "may not have been stored" in caplog.text and "connection reset" in caplog.text
+
+
+async def test_a_row_carries_the_time_its_call_finished(db):
+    """Rows of one batch share a transaction; without their own time they
+    would tie, and sort after tool calls made since."""
+    first = datetime(2026, 12, 5, 10, 0, 0, tzinfo=timezone.utc)
+    await spend_writer.write([
+        _settlement(created_at=first),
+        _settlement(created_at=first + timedelta(seconds=2)),
+    ])
+    rows = _statements(db, "INSERT INTO ai_gateway_spend_logs")[0]
+    assert "COALESCE(CAST(:created_at AS timestamptz), NOW())" in " ".join(str(proxy_service.SPEND_INSERT).split())
+    assert [row["created_at"] for row in rows] == [first, first + timedelta(seconds=2)]
 
 
 async def test_one_calls_budget_write_failing_does_not_cost_the_others_theirs(monkeypatch):
@@ -336,3 +372,75 @@ async def test_the_router_hands_the_call_to_a_running_writer(monkeypatch, writer
     await proxy_router._settle(0.05, **_settlement(cost=0.01).spend)
     await asyncio.sleep(0.01)
     assert [(s.estimated_cost, s.spend["cost_usd"]) for s in written] == [(0.05, 0.01)]
+
+
+async def test_the_router_stamps_a_call_with_the_time_it_finished(monkeypatch, writer):
+    written = []
+
+    async def write(batch):
+        written.extend(batch)
+
+    monkeypatch.setattr(spend_writer, "write", write)
+    before = datetime.now(timezone.utc)
+    await proxy_router._settle(0.05, **_settlement().spend)
+    await asyncio.sleep(0.01)
+    assert before <= written[0].spend["created_at"] <= datetime.now(timezone.utc)
+
+
+@pytest.mark.parametrize("hard_limit, key_budget", [(True, None), (False, 25)])
+async def test_the_router_writes_inline_a_call_whose_spend_decides_the_next(
+    monkeypatch, writer, hard_limit, key_budget,
+):
+    """Queued, its estimate would still be on the hard limit when the caller's
+    next request is checked, and a key's spend would lag behind its budget."""
+    order = []
+
+    async def log_spend(**spend):
+        order.append("spend")
+
+    async def reconcile_budget(org_id, estimated, actual):
+        order.append("budget")
+
+    async def must_not_run(batch):
+        raise AssertionError("queued although the next call depends on it")
+
+    monkeypatch.setattr(proxy_router, "log_spend", log_spend)
+    monkeypatch.setattr(proxy_router, "reconcile_budget", reconcile_budget)
+    monkeypatch.setattr(proxy_router, "reserved_against_hard_limit", lambda: hard_limit)
+    monkeypatch.setattr(spend_writer, "write", must_not_run)
+
+    proxy_router._budget_checked({"id": 7, "max_budget_usd": key_budget})
+    await proxy_router._settle(0.05, **_settlement().spend)
+    await asyncio.sleep(0.01)
+    assert order == ["spend", "budget"]
+
+
+async def test_the_router_queues_a_call_with_no_limit_to_enforce(monkeypatch, writer):
+    written = []
+
+    async def write(batch):
+        written.extend(batch)
+
+    monkeypatch.setattr(spend_writer, "write", write)
+    monkeypatch.setattr(proxy_router, "reserved_against_hard_limit", lambda: False)
+    proxy_router._budget_checked({"id": 7, "max_budget_usd": None})
+    await proxy_router._settle(0.05, **_settlement().spend)
+    await asyncio.sleep(0.01)
+    assert len(written) == 1
+
+
+# ─── the monthly reset ───────────────────────────────────────────────────────
+
+async def test_the_monthly_reset_locks_keys_in_the_order_the_writer_updates_them(monkeypatch):
+    """A batch updates several keys in id order in one transaction; a reset
+    taking them in table order could hold one the batch waits for."""
+    import database.db
+    from routers.virtual_keys import reset_all_virtual_key_budgets
+
+    session = FakeSession()
+    monkeypatch.setattr(database.db, "get_db", make_get_db(session))
+    await reset_all_virtual_key_budgets(None)
+    statements = [sql for sql, _ in session.queries]
+    assert "ORDER BY id FOR UPDATE" in statements[0]
+    assert statements[1].startswith("UPDATE ai_gateway_virtual_keys")
+    assert session.commits == 1

@@ -17,6 +17,8 @@ import asyncio
 import json
 import logging
 import time
+from contextvars import ContextVar
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Request, HTTPException
@@ -30,6 +32,7 @@ from services.proxy_service import (
     enforce_model_provider_acls,
     check_org_budget,
     reconcile_budget,
+    reserved_against_hard_limit,
     enforce_rate_limits,
     log_spend,
     run_guardrails,
@@ -131,15 +134,34 @@ def _first_message(response: dict) -> Optional[dict]:
         return None
 
 
+# True when the next call is allowed or refused on what this one writes.
+_settle_before_response: ContextVar[bool] = ContextVar("settle_before_response", default=False)
+
+
+def _budget_checked(vk: dict) -> None:
+    """Call once the organization budget check has passed. A call whose
+    estimate sits on a hard limit, or whose key has a budget, is settled
+    before its response: written later, the estimate would still count
+    against the caller's next request and the key's spend would lag a call
+    behind its limit."""
+    _settle_before_response.set(
+        reserved_against_hard_limit() or vk.get("max_budget_usd") is not None
+    )
+
+
 async def _settle(estimated_cost: float, **spend) -> None:
     """Record a finished call: its spend row (log_spend's arguments) and the
     release of the estimate reserved on the organization budget.
 
     Handed to the spend writer, which stores it after the response is sent.
-    Written here, before returning, when the writer takes nothing: it is not
-    running (SPEND_LOG_ASYNC=false), is stopping, or its queue is full.
+    Written here, before returning, when the call's spend decides the next
+    one (see _budget_checked) or the writer takes nothing: it is not running
+    (SPEND_LOG_ASYNC=false), is stopping, or its queue is full.
     """
-    if spend_writer.submit(spend_writer.Settlement(spend, estimated_cost)):
+    spend.setdefault("created_at", datetime.now(timezone.utc))
+    if not _settle_before_response.get() and spend_writer.submit(
+        spend_writer.Settlement(spend, estimated_cost)
+    ):
         return
     await log_spend(**spend)
     await reconcile_budget(spend["organization_id"], estimated_cost, spend["cost_usd"])
@@ -219,6 +241,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     )
     if not await check_org_budget(org_id, estimated_cost):
         raise HTTPException(status_code=402, detail="Organization budget limit exceeded")
+    _budget_checked(vk)
 
     # Guardrails (reuse the config fetched above)
     scanned_messages = await run_guardrails(org_id, body.messages, endpoint["id"], config=_gr_config)
@@ -717,6 +740,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
     )
     if not await check_org_budget(org_id, estimated_cost):
         raise HTTPException(status_code=402, detail="Budget limit exceeded")
+    _budget_checked(vk)
 
     start_time = time.time()
 

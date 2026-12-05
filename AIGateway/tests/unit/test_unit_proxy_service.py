@@ -169,6 +169,29 @@ async def test_org_budget_update_success_allows(monkeypatch):
     assert session.commits == 1
 
 
+@pytest.mark.parametrize("reserved, has_hard_limit, expected", [
+    (True, True, True),     # estimate sits on a hard limit
+    (True, False, False),   # soft limit: never refuses, nothing to wait for
+    (False, False, False),  # no budget row
+])
+async def test_org_budget_reports_an_estimate_reserved_on_a_hard_limit(
+    monkeypatch, reserved, has_hard_limit, expected,
+):
+    session = _budget_session(reserved=reserved, has_hard_limit=has_hard_limit)
+    monkeypatch.setattr(proxy_service, "get_db", make_get_db(session))
+    await proxy_service.check_org_budget(7, 5.0)
+    assert proxy_service.reserved_against_hard_limit() is expected
+
+
+async def test_org_budget_forgets_the_hard_limit_of_an_earlier_check(monkeypatch):
+    monkeypatch.setattr(
+        proxy_service, "get_db", make_get_db(_budget_session(reserved=True, has_hard_limit=True)),
+    )
+    await proxy_service.check_org_budget(7, 5.0)
+    await proxy_service.check_org_budget(7, 0.0)  # nothing to reserve, no query
+    assert proxy_service.reserved_against_hard_limit() is False
+
+
 async def test_org_budget_takes_one_round_trip(monkeypatch):
     """Reserving and finding out why it could not are one statement."""
     session = _budget_session(reserved=False, has_hard_limit=True)
