@@ -1852,7 +1852,7 @@ export const es: Record<string, string> = {
   "Required field": "Campo obligatorio",
   "Required fields not mapped": "Campos obligatorios sin asignar",
   "Review cycle": "Ciclo de revisión",
-  "Review submission": "Envío de revisión",
+  "Review submission": "Revisar el envío",
   "Rights flagged": "Derechos señalados",
   "Risk scenarios": "Escenarios de riesgo",
   "Risk tier": "Nivel de riesgo",

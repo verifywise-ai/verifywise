@@ -126,8 +126,28 @@ describe("TodayTab", () => {
     const approval = screen.getByTestId("home-queue-item-approvals:3");
     const link = within(approval).getByRole("link", { name: "Approval: Deploy CV screener" });
     expect(link).toHaveAttribute("href", "/approval-workflows?request=3");
-    expect(within(approval).getByText(/^Approval workflows · step 2 of 3 · waiting/)).toBeTruthy();
-    expect(within(approval).getByRole("button", { name: "Review" })).toBeInTheDocument();
+    expect(
+      within(approval).getByText(
+        /^Approval workflows · Waiting for your decision at step 2 of 3 · waiting/,
+      ),
+    ).toBeTruthy();
+    expect(within(approval).getByRole("button", { name: "Review request" })).toBeInTheDocument();
+  });
+
+  it("marks only the first item as next up when every source answered", () => {
+    const { incidents: _failed, ...answered } = RESPONSE.sources;
+    hook.useHomeQueue.mockReturnValue(
+      queryState({ data: { ...RESPONSE, sources: answered }, isSuccess: true }),
+    );
+    renderWithProviders(<TodayTab />);
+    expect(screen.getAllByText("Next up")).toHaveLength(1);
+    expect(screen.getByTestId("home-queue-next-tasks:7")).toBeInTheDocument();
+  });
+
+  it("names no next item while a source is unavailable", () => {
+    // RESPONSE has incidents unavailable, so the list may be missing a more urgent item.
+    renderWithProviders(<TodayTab />);
+    expect(screen.queryByText("Next up")).not.toBeInTheDocument();
   });
 
   it("colours the dot by part, neutral for the top group", () => {
