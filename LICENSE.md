@@ -1,10 +1,10 @@
 # VerifyWise Community & Evaluation License (VCEL)
 
-**Version 1.1 | November 2026**
+**Version 1.2 | December 2026**
 
-Copyright © 2026 VerifyWise Ltd.
+Copyright © 2026 VerifyWise Ltd. and VerifyWise Corp.
 
-VerifyWise Ltd. is registered in England and Wales (company number 17045757) and registered in Canada (business number 784371023).
+VerifyWise Ltd. is registered in England and Wales (company number 17045757) and registered in Canada (business number 784371023). VerifyWise Corp. is incorporated in Canada (business number 768272841).
 
 All rights reserved except as expressly licensed below.
 
@@ -58,7 +58,7 @@ Rights granted under this License are subject to its conditions. To the extent p
 
 For purposes of this License:
 
-**2.1 Licensor.** VerifyWise Ltd., the copyright holder identified above, acting through any of its registered offices in the United Kingdom or Canada, and only to the extent it owns or is authorized to license the relevant rights in the Software.
+**2.1 Licensor.** VerifyWise Ltd. and VerifyWise Corp., the copyright holders identified above, each acting independently and through any of its registered offices in the United Kingdom or Canada, and each only to the extent it owns or is authorized to license the relevant rights in the Software.
 
 **2.2 You or Licensee.** The individual or legal entity exercising rights under this License.
 
@@ -466,7 +466,7 @@ This License contains no automatic conversion to an open-source license.
 
 The Licensor is not required to publish future versions, updates, or modifications.
 
-Rights validly granted under earlier licensing arrangements, including any applicable Business Source License and VerifyWise Community & Evaluation License version 1.0, remain governed by the terms of those arrangements for the Software versions released under them. Version 1.1 of this License applies to Software versions released under version 1.1.
+Rights validly granted under earlier licensing arrangements, including any applicable Business Source License and VerifyWise Community & Evaluation License versions 1.0 and 1.1, remain governed by the terms of those arrangements for the Software versions released under them. Version 1.2 of this License applies to Software versions released under version 1.2.
 
 ## 20. Governing Law and Jurisdiction
 
@@ -501,12 +501,12 @@ Organizational and commercial licenses, enterprise deployments, redistribution p
 **VerifyWise**
 
 - Website: https://verifywise.ai
-- Legal entity: VerifyWise Ltd., registered in England and Wales (company number 17045757) and in Canada (business number 784371023)
+- Legal entities: VerifyWise Ltd., registered in England and Wales (company number 17045757) and in Canada (business number 784371023); VerifyWise Corp., incorporated in Canada (business number 768272841)
 - Licensing contact: hello@verifywise.ai
 
 ---
 
-**VerifyWise Community & Evaluation License (VCEL) 1.1**
+**VerifyWise Community & Evaluation License (VCEL) 1.2**
 
 Source-available software.
 
@@ -514,4 +514,4 @@ Free for personal use by individuals, for training and demonstration purposes, a
 
 Use by or for any Organization, including governmental, public-sector, educational, academic, research, nonprofit, and commercial Organizations, as well as commercial hosting and commercial redistribution, requires separate written authorization.
 
-Copyright © 2026 VerifyWise Ltd. All rights reserved except as expressly licensed.
+Copyright © 2026 VerifyWise Ltd. and VerifyWise Corp. All rights reserved except as expressly licensed.
