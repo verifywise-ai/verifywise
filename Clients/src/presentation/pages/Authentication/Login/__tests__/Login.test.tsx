@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import { queryClient } from "../../../../../application/config/queryClient";
@@ -163,7 +163,9 @@ describe("Login page single sign-on buttons", () => {
     { id: 2, name: "Okta only", providers: { AzureAD: false, OIDC: true } },
     { id: 3, name: "Both", providers: { AzureAD: true, OIDC: true } },
     { id: 4, name: "Broken Okta", providers: { AzureAD: false, OIDC: true } },
+    { id: 5, name: "Hostile", providers: { AzureAD: false, OIDC: true } },
   ];
+  let check: ReturnType<typeof vi.fn>;
 
   const chooseOrg = async (name: string) => {
     const select = await screen.findByRole("combobox");
@@ -174,7 +176,7 @@ describe("Login page single sign-on buttons", () => {
 
   const renderLogin = async () => {
     vi.resetModules();
-    const check = vi.fn(async (orgId: number, provider: string) => {
+    check = vi.fn(async (orgId: number, provider: string) => {
       if (provider === "AzureAD") {
         return {
           isEnabled: true,
@@ -185,6 +187,17 @@ describe("Login page single sign-on buttons", () => {
         };
       }
       if (orgId === 4) return { isEnabled: false, hasConfig: true, error: "discovery_failed" };
+      if (orgId === 5) {
+        return {
+          isEnabled: true,
+          hasConfig: true,
+          organizationId: orgId,
+          authorizationEndpoint: "javascript:alert(1)",
+          clientId: "oc",
+          scopes: "openid",
+          displayName: "Okta",
+        };
+      }
       return {
         isEnabled: true,
         hasConfig: true,
@@ -237,11 +250,21 @@ describe("Login page single sign-on buttons", () => {
     expect(screen.getByRole("button", { name: "Sign in with Microsoft" })).toBeInTheDocument();
   });
 
-  it("hides the OIDC button when discovery failed", async () => {
+  const expectNoOidcButton = async (orgName: string, orgId: number) => {
     await renderLogin();
-    await chooseOrg("Broken Okta");
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: /Sign in with/ })).not.toBeInTheDocument(),
-    );
-  });
+    await chooseOrg(orgName);
+    await waitFor(() => expect(check).toHaveBeenCalledWith(orgId, "OIDC"));
+    // Let the settled check-status result reach the component.
+    await act(async () => {
+      await check.mock.results[check.mock.results.length - 1].value;
+    });
+    expect(
+      screen.queryByRole("button", { name: /Sign in with|not configured/i }),
+    ).not.toBeInTheDocument();
+  };
+
+  it("hides the OIDC button when discovery failed", () => expectNoOidcButton("Broken Okta", 4));
+
+  it("hides the OIDC button when the authorization endpoint is not https", () =>
+    expectNoOidcButton("Hostile", 5));
 });

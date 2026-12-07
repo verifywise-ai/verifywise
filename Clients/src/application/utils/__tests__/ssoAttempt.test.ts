@@ -36,6 +36,31 @@ describe("ssoAttempt", () => {
       expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     });
 
+    it.each(["javascript:alert(1)", "data:text/html,x", "http://idp.example.com/authorize"])(
+      "refuses %s",
+      (authorizationEndpoint) => {
+        expect(() => buildOidcAuthorizeUrl({ ...base, authorizationEndpoint })).toThrow();
+      },
+    );
+
+    it("allows http on localhost", () => {
+      const url = new URL(
+        buildOidcAuthorizeUrl({ ...base, authorizationEndpoint: "http://localhost:9000/auth" }),
+      );
+      expect(url.origin).toBe("http://localhost:9000");
+    });
+
+    it("keeps the query of an https endpoint", () => {
+      const url = new URL(
+        buildOidcAuthorizeUrl({
+          ...base,
+          authorizationEndpoint: "https://x.okta.com/oauth2/default/v1/authorize?foo=1",
+        }),
+      );
+      expect(url.searchParams.get("foo")).toBe("1");
+      expect(url.pathname).toBe("/oauth2/default/v1/authorize");
+    });
+
     it("keeps a query string the endpoint already has", () => {
       const url = new URL(
         buildOidcAuthorizeUrl({

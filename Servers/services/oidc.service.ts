@@ -260,8 +260,22 @@ function scopesFor(config: OidcConfigData): string {
 /** What the browser needs to start a sign-in. Never includes the secret. */
 export async function getOidcLoginMetadata(config: OidcConfigData): Promise<OidcLoginMetadata> {
   const discovered = await discoverOidc(config.issuer_url, config.client_id, config.client_secret);
+  // The browser opens this URL in a popup, so a provider must not be able to
+  // hand out a javascript:, data: or plain http: address.
+  const authorizationEndpoint = String(discovered.serverMetadata().authorization_endpoint);
+  try {
+    assertSafeOutboundUrl(authorizationEndpoint);
+    const url = new URL(authorizationEndpoint);
+    const loopbackHttp =
+      url.protocol === "http:" &&
+      isLoopbackHost(url.hostname) &&
+      process.env.OUTBOUND_ALLOW_LOOPBACK === "true";
+    if (url.protocol !== "https:" && !loopbackHttp) throw new Error("not https");
+  } catch {
+    throw new OidcError("discovery_failed");
+  }
   return {
-    authorizationEndpoint: String(discovered.serverMetadata().authorization_endpoint),
+    authorizationEndpoint,
     clientId: config.client_id,
     scopes: scopesFor(config),
     displayName: config.display_name?.trim() || DEFAULT_OIDC_DISPLAY_NAME,

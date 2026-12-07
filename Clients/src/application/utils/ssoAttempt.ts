@@ -125,6 +125,19 @@ export function consumeSsoAttempt(
   return { organizationId, state, nonce, codeVerifier };
 }
 
+/** True when the endpoint may be opened in the sign-in popup (see buildOidcAuthorizeUrl). */
+export function isSafeAuthorizationEndpoint(endpoint: string): boolean {
+  try {
+    const url = new URL(endpoint);
+    return (
+      url.protocol === "https:" ||
+      (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname))
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** The authorize URL for an OpenID Connect authorization code request with PKCE. */
 export function buildOidcAuthorizeUrl({
   authorizationEndpoint,
@@ -144,6 +157,11 @@ export function buildOidcAuthorizeUrl({
   codeChallenge: string;
 }): string {
   const url = new URL(authorizationEndpoint);
+  // The URL is opened in a popup: a javascript: or data: address from a
+  // hostile provider would run in this origin.
+  if (!isSafeAuthorizationEndpoint(authorizationEndpoint)) {
+    throw new Error("The authorization endpoint must use https");
+  }
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("redirect_uri", redirectUri);

@@ -36,6 +36,7 @@ const random = () => randomBytes(16).toString("base64url");
 async function startDiscoveryStub(
   path: string,
   issuerFor: (origin: string) => string,
+  authorizationEndpoint?: string,
 ): Promise<{ origin: string; server: Server }> {
   let origin = "";
   const server = createServer((req, res) => {
@@ -48,7 +49,7 @@ async function startDiscoveryStub(
     res.end(
       JSON.stringify({
         issuer: issuerFor(origin),
-        authorization_endpoint: `${origin}${path}/authorize`,
+        authorization_endpoint: authorizationEndpoint ?? `${origin}${path}/authorize`,
         token_endpoint: `${origin}${path}/token`,
         jwks_uri: `${origin}${path}/keys`,
         response_types_supported: ["code"],
@@ -237,6 +238,23 @@ describe("oidc.service", () => {
       expect(metadata.scopes).toBe("openid email profile groups");
       expect(metadata.displayName).toBe("Okta");
     });
+  });
+
+  describe("getOidcLoginMetadata with an unsafe authorization endpoint", () => {
+    it.each(["javascript:alert(1)", "data:text/html,x", "http://idp.example.com/authorize"])(
+      "refuses %s with discovery_failed",
+      async (endpoint) => {
+        const { origin, server } = await startDiscoveryStub("", (o) => o, endpoint);
+        try {
+          await expectOidcError(
+            getOidcLoginMetadata({ ...config, issuer_url: origin }),
+            "discovery_failed",
+          );
+        } finally {
+          await closeServer(server);
+        }
+      },
+    );
   });
 
   describe("redeemOidcCode", () => {

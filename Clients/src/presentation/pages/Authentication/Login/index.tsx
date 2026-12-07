@@ -37,6 +37,7 @@ import { KeyRound } from "lucide-react";
 import {
   OIDC_SSO_CALLBACK_PATH,
   buildOidcAuthorizeUrl,
+  isSafeAuthorizationEndpoint,
 } from "../../../../application/utils/ssoAttempt";
 import Select from "../../../components/Inputs/Select";
 import { palette } from "../../../themes/palette";
@@ -285,7 +286,12 @@ const Login: React.FC = () => {
     CheckSsoStatus(Number(selectedSsoOrgId), "OIDC")
       .then((status) => {
         // A failed discovery comes back as { isEnabled: false, error }: no button.
-        if (status?.isEnabled && status?.hasConfig && status.authorizationEndpoint) {
+        if (
+          status?.isEnabled &&
+          status?.hasConfig &&
+          status.authorizationEndpoint &&
+          isSafeAuthorizationEndpoint(status.authorizationEndpoint)
+        ) {
           setOidcConfig({
             authorizationEndpoint: status.authorizationEndpoint,
             clientId: status.clientId,
