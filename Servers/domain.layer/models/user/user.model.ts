@@ -126,6 +126,12 @@ export class UserModel extends Model<UserModel> {
   })
   sso_user_id?: string;
 
+  @Column({
+    type: DataType.STRING(512),
+    allowNull: true,
+  })
+  sso_issuer?: string;
+
   /**
    * Creates a new user with validation and password hashing
    *
@@ -160,6 +166,7 @@ export class UserModel extends Model<UserModel> {
     password: string | null,
     sso_provider?: SSOProvider,
     sso_user_id?: string,
+    sso_issuer?: string,
   ): Promise<UserModel> {
     // Normalize before validating so a value pasted with surrounding whitespace
     // is accepted and stored clean. The mail layer's strict address validation
@@ -197,6 +204,7 @@ export class UserModel extends Model<UserModel> {
     user.is_demo = false;
     user.sso_provider = sso_provider;
     user.sso_user_id = sso_user_id;
+    user.sso_issuer = sso_issuer;
 
     return user;
   }

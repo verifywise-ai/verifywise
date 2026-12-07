@@ -38,11 +38,14 @@ export async function storeRefreshToken(params: {
   token: string;
   familyId: string;
   expiresAt: Date;
+  /** The caller's open transaction, e.g. an SSO sign-in that has just created the user. */
+  transaction?: Transaction;
 }): Promise<void> {
   await sequelize.query(
     `INSERT INTO refresh_tokens (user_id, organization_id, token_hash, family_id, expires_at)
      VALUES (:userId, :organizationId, :tokenHash, :familyId, :expiresAt)`,
     {
+      ...(params.transaction ? { transaction: params.transaction } : {}),
       replacements: {
         userId: params.userId,
         organizationId: params.organizationId,

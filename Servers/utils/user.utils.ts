@@ -114,6 +114,30 @@ export const getUserByEmailQuery = async (email: string): Promise<UserModel | nu
 };
 
 /**
+ * The OpenID Connect account with this identity: the provider's issuer and
+ * the subject it gives the user. The pair is unique (users_sso_identity_uidx);
+ * an email never stands in for it.
+ */
+export const getUserBySsoIdentityQuery = async (
+  issuer: string,
+  sub: string,
+  transaction?: Transaction,
+): Promise<UserModel | null> => {
+  const [userObj] = await sequelize.query(
+    `SELECT users.*
+       FROM users
+      WHERE sso_provider = 'OIDC' AND sso_issuer = :issuer AND sso_user_id = :sub
+      LIMIT 1`,
+    {
+      replacements: { issuer, sub },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  );
+  return (userObj as UserModel | undefined) ?? null;
+};
+
+/**
  * Retrieves a user from the database by their unique identifier.
  *
  * @param {number} id - The unique identifier of the user.
@@ -307,14 +331,14 @@ export const createNewUserQuery = async (
   transaction: Transaction,
   is_demo: boolean = false,
 ): Promise<UserModel> => {
-  const { name, surname, email, password_hash, sso_provider, sso_user_id } = user;
+  const { name, surname, email, password_hash, sso_provider, sso_user_id, sso_issuer } = user;
   const created_at = new Date();
   const last_login = new Date();
 
   try {
     const result = await sequelize.query(
-      `INSERT INTO users (name, surname, email, password_hash, created_at, last_login, is_demo, sso_provider, sso_user_id)
-        VALUES (:name, :surname, :email, :password_hash, :created_at, :last_login, :is_demo, :sso_provider, :sso_user_id) RETURNING *`,
+      `INSERT INTO users (name, surname, email, password_hash, created_at, last_login, is_demo, sso_provider, sso_user_id, sso_issuer)
+        VALUES (:name, :surname, :email, :password_hash, :created_at, :last_login, :is_demo, :sso_provider, :sso_user_id, :sso_issuer) RETURNING *`,
       {
         replacements: {
           name,
@@ -326,6 +350,7 @@ export const createNewUserQuery = async (
           is_demo,
           sso_provider: sso_provider ?? null,
           sso_user_id: sso_user_id ?? null,
+          sso_issuer: sso_issuer ?? null,
         },
         mapToModel: true,
         model: UserModel,
