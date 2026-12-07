@@ -1,4 +1,4 @@
-﻿// NOTE: deepEval.mocks MUST be the first import - it exports vi.hoisted
+// NOTE: deepEval.mocks MUST be the first import - it exports vi.hoisted
 // handles, so Vitest requires it to be imported before any other module.
 import { deepEvalMocks, resetDeepEvalMocks } from "./deepEval.mocks";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -66,10 +66,11 @@ describe("ProjectsList", () => {
     renderPage();
     expect(await screen.findByText("Support Chatbot")).toBeInTheDocument();
     expect(screen.getByText("Doc RAG")).toBeInTheDocument();
-    expect(screen.getAllByText("Chatbot")).not.toHaveLength(0);
+    // Use case chip rendered inside the row (not only in the filter dropdown).
+    const row1 = screen.getByText("Support Chatbot").closest("tr")!;
+    expect(within(row1).getByText("Chatbot")).toBeInTheDocument();
     expect(screen.getByText("RAG")).toBeInTheDocument();
     // Runs: proj-1 counted from the experiments list (2), proj-2 from stats (5).
-    const row1 = screen.getByText("Support Chatbot").closest("tr")!;
     expect(within(row1).getByText("2")).toBeInTheDocument();
     const row2 = screen.getByText("Doc RAG").closest("tr")!;
     expect(within(row2).getByText("5")).toBeInTheDocument();
@@ -146,6 +147,35 @@ describe("ProjectsList", () => {
     );
   });
 
+  it("shows an error alert when the create fails", async () => {
+    deepEvalMocks.createProject.mockRejectedValue(new Error("name taken"));
+    renderPage();
+    await screen.findByText("Support Chatbot");
+    fireEvent.click(screen.getByRole("button", { name: /Create project/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByPlaceholderText("e.g., Coding Tasks Evaluation"), {
+      target: { value: "Agent Eval" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Create project/ }));
+    expect(await screen.findByText("name taken")).toBeInTheDocument();
+    expect(deepEvalMocks.updateProject).not.toHaveBeenCalled();
+  });
+
+  it("shows an error alert when the update fails", async () => {
+    deepEvalMocks.updateProject.mockRejectedValue(new Error("server error"));
+    renderPage();
+    await screen.findByText("Support Chatbot");
+    const row = screen.getByText("Support Chatbot").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button"));
+    fireEvent.click(await screen.findByText("Edit"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByPlaceholderText("e.g., Coding Tasks Evaluation"), {
+      target: { value: "Renamed" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Save changes/ }));
+    expect(await screen.findByText("server error")).toBeInTheDocument();
+  });
+
   it("deletes a project after confirmation", async () => {
     renderPage();
     await screen.findByText("Support Chatbot");
@@ -159,7 +189,7 @@ describe("ProjectsList", () => {
     expect(await screen.findByText("Project deleted")).toBeInTheDocument();
   });
 
-  it("shows an error alert when project loading fails", async () => {
+  it("falls back to the empty state when project loading fails", async () => {
     deepEvalMocks.getAllProjects.mockRejectedValue(new Error("boom"));
     renderPage();
     await waitFor(() => expect(deepEvalMocks.getAllProjects).toHaveBeenCalled());

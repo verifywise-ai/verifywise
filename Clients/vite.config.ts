@@ -1,4 +1,4 @@
-﻿// Node 25+ ships an experimental `localStorage` global that warns when read
+// Node 25+ ships an experimental `localStorage` global that warns when read
 // without `--localstorage-file`. `docx` reads `localStorage` at module load,
 // so install a tiny in-memory stub before any imports run.
 const localStorageStore = new Map<string, string>();
@@ -71,7 +71,7 @@ export default defineConfig({
         // default): with `includeDependenciesRecursively: false` a group holds only
         // the packages its `test` matches, so shared internals (redux under
         // @reduxjs/toolkit, @mui/system under @mui/material) land in unrelated
-        // chunks and the vendor chunk imports them back â€” a cycle that leaves
+        // chunks and the vendor chunk imports them back — a cycle that leaves
         // bindings uninitialized at module init and blanks the app on load.
         advancedChunks: {
           groups: [

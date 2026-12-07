@@ -1,4 +1,4 @@
-﻿name: Frontend Checks
+name: Frontend Checks
 
 permissions:
   contents: read
@@ -223,7 +223,7 @@ jobs:
               const actual = total[key].pct;
               const ok = actual >= threshold[key];
               if (!ok) passed = false;
-              rows.push(`| ${key.charAt(0).toUpperCase() + key.slice(1)} | ${threshold[key]}% | ${actual}% | ${ok ? "âœ…" : "âŒ"} |`);
+              rows.push(`| ${key.charAt(0).toUpperCase() + key.slice(1)} | ${threshold[key]}% | ${actual}% | ${ok ? "✅" : "❌"} |`);
             }
 
             if (passed) {
@@ -260,7 +260,7 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
-            const body = "## âœ… Coverage Gate Passed\n\nAll coverage thresholds are met.\n\n<!-- coverage-gate -->";
+            const body = "## ✅ Coverage Gate Passed\n\nAll coverage thresholds are met.\n\n<!-- coverage-gate -->";
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -288,7 +288,7 @@ jobs:
   # retries disabled. Running the full suite three times per PR roughly
   # triples the CI wall-clock and compute cost of every frontend PR for a
   # signal that matters maybe once a month, so this is workflow_dispatch-only
-  # â€” run it when touching the test harness, timers, or async fixtures, and
+  # — run it when touching the test harness, timers, or async fixtures, and
   # investigate any pass1/pass2/pass3 mismatch. If a suite proves stable over
   # time, consider promoting a smoke subset to a blocking PR job instead.
   flake-check:

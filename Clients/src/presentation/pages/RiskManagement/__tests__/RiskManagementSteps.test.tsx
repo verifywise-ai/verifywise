@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "vitest";
 import { isValidElement } from "react";
 import RiskManagementSteps from "../RiskManagementSteps";
 

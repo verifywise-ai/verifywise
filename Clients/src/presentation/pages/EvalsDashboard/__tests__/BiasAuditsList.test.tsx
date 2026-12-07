@@ -1,4 +1,4 @@
-﻿// NOTE: deepEval.mocks MUST be the first import - it exports vi.hoisted
+// NOTE: deepEval.mocks MUST be the first import - it exports vi.hoisted
 // handles, so Vitest requires it to be imported before any other module.
 import { deepEvalMocks, resetDeepEvalMocks } from "./deepEval.mocks";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -148,8 +148,7 @@ describe("BiasAuditsList", () => {
   it("deletes an audit after confirmation", async () => {
     renderList();
     const row = (await screen.findByText("Hiring Bot")).closest("tr")!;
-    const [viewButton, deleteButton] = within(row).getAllByRole("button");
-    expect(viewButton).toBeDefined();
+    const deleteButton = within(row).getAllByRole("button")[1];
     fireEvent.click(deleteButton);
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(deepEvalMocks.deleteBiasAudit).toHaveBeenCalledWith("audit-1"));

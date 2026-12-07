@@ -1,4 +1,4 @@
-﻿import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "vitest";
 import { AI_BLOCKS, DEFAULT_AI_BLOCKS, E23_REPORT_KIND, aiBlocksForKind } from "../aiBlocks";
 
 describe("AI_BLOCKS", () => {

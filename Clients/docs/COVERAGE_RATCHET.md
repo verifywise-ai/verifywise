@@ -1,4 +1,4 @@
-﻿# Frontend coverage ratchet
+# Frontend coverage ratchet
 
 Part of [verifywise#4647](https://github.com/verifywise-ai/verifywise/issues/4647)
 (item 1: "Close the frontend coverage gap honestly").
@@ -49,6 +49,8 @@ Rules:
 3. Coverage reporting stays on in CI (`json-summary` + HTML artifact +
    the `<!-- coverage-gate -->` PR comment) so the ratchet is visible.
 4. Untested-page backfill order follows the coverage report's 0%-file list;
-   current heavy owners: `EvalsDashboard/` (`ProjectsList`, `BiasAuditsList`,
-   `ModelsPage`, `ProjectScorers`, `ArenaResultsPage`, `BiasAuditDetail`),
-   `Reporting/GenerateReport/`, `Reporting/Reports/`.
+   current heavy owners: `EvalsDashboard/` (`ModelsPage`, `ProjectScorers`,
+   `ArenaResultsPage`, `BiasAuditDetail`, `PlaygroundPage`,
+   `BuiltInDatasetsPage`, `DatasetEditorPage`), `Reporting/GenerateReport/`,
+   `Reporting/Reports/`. (`ProjectsList` and `BiasAuditsList` were backfilled
+   in the 2026-12 PR that introduced this plan.)
