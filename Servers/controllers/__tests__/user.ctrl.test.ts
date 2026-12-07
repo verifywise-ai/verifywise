@@ -119,6 +119,13 @@ jest.mock("../../utils/invitation.utils", () => ({
   getPendingInvitationQuery: jest.fn(),
   markInvitationAcceptedQuery: jest.fn().mockResolvedValue(1),
 }));
+// loginWithOidc is stubbed so the controller's status mapping is tested alone;
+// the service itself is covered by its own tests.
+const mockLoginWithOidc = jest.fn<(...args: any[]) => Promise<any>>();
+jest.mock("../../services/userAuth.service", () => ({
+  ...(jest.requireActual("../../services/userAuth.service") as object),
+  loginWithOidc: (...args: any[]) => mockLoginWithOidc(...args),
+}));
 jest.mock("../../utils/ssoConfig.utils", () => ({
   isSSOFeatureEnabled: jest.fn(() => true),
   getSSOConfigQuery: jest.fn(async () => ({ is_enabled: true })),
@@ -252,6 +259,7 @@ import {
   selectLoginOrganization,
   acceptInvitationAsExistingUser,
   loginUserWithMicrosoft,
+  loginUserWithOidc,
 } from "../user.ctrl";
 import resetPasswordMiddleware from "../../middleware/resetPassword.middleware";
 import {
@@ -281,6 +289,7 @@ import {
 import { isUserSuperAdmin } from "../../utils/superAdmin.utils";
 import { getRoleNameById } from "../../utils/roleMap";
 import { generateUserTokens } from "../../utils/auth.utils";
+import { isSSOFeatureEnabled } from "../../utils/ssoConfig.utils";
 import { getTokenPayload } from "../../utils/jwt.utils";
 import { revokeAllUserTokens, revokeTokenFamily } from "../../utils/refreshToken.utils";
 import { consumeOneTimeToken, revokeUnconsumedOneTimeTokens } from "../../utils/oneTimeToken.utils";
@@ -1474,9 +1483,12 @@ describe("user.ctrl", () => {
       );
       // The invited role (Editor, 3), not the IdP claim (Reviewer).
       expect(mockAddMember).toHaveBeenCalledWith(2, 1, 3, expect.anything());
+      // Issued inside the sign-in transaction, which created the membership.
       expect(generateUserTokens).toHaveBeenCalledWith(
         expect.objectContaining({ organizationId: 2, roleName: "Editor" }),
         res,
+        undefined,
+        expect.objectContaining({ commit: expect.any(Function) }),
       );
       expect(res.status).toHaveBeenCalledWith(202);
     });
@@ -2181,6 +2193,105 @@ describe("user.ctrl", () => {
       const res = createRes();
       await patchPreferencesForCurrentUser(req, res);
       expect(res.status).toHaveBeenCalledWith(500);
+    });
+  });
+
+  describe("loginUserWithOidc", () => {
+    const oidcBody = {
+      code: "auth-code",
+      state: "s".repeat(43),
+      iss: "https://acme.okta.com/oauth2/default",
+      organizationId: 2,
+      redirectUri: "http://localhost/auth/oidc/callback",
+      codeVerifier: "v".repeat(43),
+      nonce: "n".repeat(43),
+    };
+    beforeEach(() => {
+      mockLoginWithOidc.mockReset();
+    });
+
+    it("signs in with 202, passing every field and iss through", async () => {
+      mockLoginWithOidc.mockImplementation(async (_p: any, issue: any) => {
+        const accessToken = await issue({ userId: 1 }, "sign-in-transaction");
+        return { status: "logged_in", email: "a@b.com", accessToken, electedSuperAdmin: false };
+      });
+      const res = createRes();
+      await loginUserWithOidc(createReq({ body: oidcBody }), res);
+      expect(mockLoginWithOidc).toHaveBeenCalledWith(oidcBody, expect.any(Function));
+      expect(generateUserTokens).toHaveBeenCalledWith(
+        { userId: 1 },
+        res,
+        undefined,
+        "sign-in-transaction",
+      );
+      expect(res.status).toHaveBeenCalledWith(202);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Accepted",
+        data: { token: "token", isSuperAdmin: false },
+      });
+    });
+
+    it("returns 404 when SSO is off", async () => {
+      (isSSOFeatureEnabled as jest.Mock).mockReturnValueOnce(false);
+      const res = createRes();
+      await loginUserWithOidc(createReq({ body: oidcBody }), res);
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(mockLoginWithOidc).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["missing_code", 400],
+      ["missing_organization_id", 400],
+      ["missing_redirect_uri", 400],
+      ["invalid_code_verifier", 400],
+      ["invalid_nonce", 400],
+      ["invalid_state", 400],
+      ["not_configured", 404],
+      ["token_acquisition_failed", 401],
+      ["token_validation_failed", 401],
+      ["no_email", 401],
+      ["email_not_verified", 401],
+      ["account_not_linked", 401],
+      ["membership_refused", 403],
+    ])("maps %s to %i with a message", async (status, code) => {
+      mockLoginWithOidc.mockResolvedValue({ status });
+      const res = createRes();
+      await loginUserWithOidc(createReq({ body: oidcBody }), res);
+      expect(res.status).toHaveBeenCalledWith(code);
+      const body = res.json.mock.calls[0][0];
+      expect(typeof body.data).toBe("string");
+      expect(body.data.length).toBeGreaterThan(0);
+      expect(res.cookie).not.toHaveBeenCalled();
+    });
+
+    it("returns 500 on an unexpected error, without leaking the code", async () => {
+      mockLoginWithOidc.mockRejectedValue(new Error("boom-internal-detail"));
+      const res = createRes();
+      await loginUserWithOidc(createReq({ body: oidcBody }), res);
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("boom-internal-detail");
+    });
+  });
+
+  describe("loginUserWithMicrosoft super admin identity", () => {
+    it("maps super_admin_identity_mismatch to 401", async () => {
+      const spy = jest
+        .spyOn(require("../../services/userAuth.service"), "loginWithMicrosoft")
+        .mockResolvedValue({ status: "super_admin_identity_mismatch" } as never);
+      const res = createRes();
+      await loginUserWithMicrosoft(createReq({ body: { code: "c" } }), res);
+      expect(res.status).toHaveBeenCalledWith(401);
+      spy.mockRestore();
+    });
+    it("does not leak the error message on a 500", async () => {
+      const spy = jest
+        .spyOn(require("../../services/userAuth.service"), "loginWithMicrosoft")
+        .mockRejectedValue(new Error("ms-internal-detail") as never);
+      const res = createRes();
+      await loginUserWithMicrosoft(createReq({ body: { code: "c" } }), res);
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("ms-internal-detail");
+      spy.mockRestore();
     });
   });
 });

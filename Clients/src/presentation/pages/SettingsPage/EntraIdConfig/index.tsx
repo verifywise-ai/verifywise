@@ -1,6 +1,7 @@
 import React from "react";
 import { Box } from "@mui/material";
 import SsoConfigTab from "./SsoConfigTab";
+import OidcConfigSection from "./OidcConfigSection";
 
 const EntraIdConfig: React.FC = () => {
   return (
@@ -12,6 +13,7 @@ const EntraIdConfig: React.FC = () => {
       }}
     >
       <SsoConfigTab />
+      <OidcConfigSection />
     </Box>
   );
 };

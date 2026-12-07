@@ -178,7 +178,7 @@ npm run start
 | | |
 |---|---|
 | **Routes** | `/login`, `/user-reg`, `/forgot-password`, `/reset-password`, `/set-new-password`, `/reset-password-continue`, `/auth/microsoft/callback` |
-| **Prerequisites** | Backend running and seeded with at least one user; for SSO, `SSO_ENABLED=true` and valid Azure AD config |
+| **Prerequisites** | Backend running and seeded with at least one user; for SSO, `SSO_ENABLED=true`, `SSO_SECRET` and a valid Microsoft Entra ID or OpenID Connect config |
 | **Manual interaction** | 1. Open `/login`.<br>2. Fill email and password.<br>3. Click **Sign in**.<br>4. Expect redirect to `/` (org user) or `/super-admin` (bootstrap SuperAdmin).<br>5. Open user menu in sidebar footer → click **Logout** → expect redirect to `/login`. |
 | **API equivalent** | `POST /api/users/login` returns `{ token, refreshToken }`. `POST /api/users/logout` clears cookies. |
 | **Automated tests** | `Clients/e2e/auth.spec.ts`, `Clients/src/presentation/pages/Authentication/Login/__tests__/Login.test.tsx` |
