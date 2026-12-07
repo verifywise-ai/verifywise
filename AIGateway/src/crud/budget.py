@@ -146,6 +146,12 @@ async def reset_budget_spend(organization_id: Optional[int] = None) -> int:
         params = {}
 
     async with get_db() as db:
+        # Rows locked in organization order first, the order a spend batch
+        # updates them in, so the two cannot deadlock.
+        await db.execute(
+            _text("SELECT id FROM ai_gateway_budgets WHERE " + where + " ORDER BY organization_id FOR UPDATE"),
+            params,
+        )
         result = await db.execute(
             _text("""
                 UPDATE ai_gateway_budgets

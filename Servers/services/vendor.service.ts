@@ -231,6 +231,7 @@ export async function updateVendor(
   let vendor: NonNullable<Awaited<ReturnType<typeof updateVendorByIdQuery>>>;
   let projectIdsBefore: number[];
   let projectIdsAfter: number[];
+  let visibleProjectIdsAfter: number[];
   try {
     // Read and lock on the write's transaction: the before/after diffs below
     // (links, assignee, reviewer) must see the row this save overwrites.
@@ -330,6 +331,13 @@ export async function updateVendor(
         transaction,
       );
     }
+    // The response names only the use cases the user can see, as a read
+    // does. Read before the commit: a failure here must not follow a save.
+    visibleProjectIdsAfter = await visibleVendorProjectIds(
+      projectIdsAfter,
+      { ...actor, transaction },
+      actor.organizationId,
+    );
     await transaction.commit();
   } catch (error) {
     await transaction.rollback();
@@ -366,6 +374,7 @@ export async function updateVendor(
     reviewer: isNew(vendor.reviewer, existing.reviewer),
   });
 
+  vendor.projects = visibleProjectIdsAfter;
   return vendor;
 }
 
