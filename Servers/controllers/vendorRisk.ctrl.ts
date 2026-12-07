@@ -38,7 +38,10 @@ export async function getAllVendorRisksAllProjects(req: Request, res: Response):
   });
 
   try {
-    const risks = await getAllVendorRisksAllProjectsQuery(req.organizationId!, filter);
+    const risks = await getAllVendorRisksAllProjectsQuery(req.organizationId!, filter, {
+      userId: req.userId!,
+      role: req.role!,
+    });
     await logSuccess({
       eventType: "Read",
       description: "Retrieved all vendor risks across all projects",

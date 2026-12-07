@@ -366,6 +366,8 @@ export async function updateVendor(
     reviewer: isNew(vendor.reviewer, existing.reviewer),
   });
 
+  // The response names only the use cases the user can see, as a read does.
+  vendor.projects = await visibleVendorProjectIds(projectIdsAfter, actor, actor.organizationId);
   return vendor;
 }
 

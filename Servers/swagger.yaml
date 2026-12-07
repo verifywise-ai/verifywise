@@ -9019,6 +9019,7 @@ paths:
         - 'Vendor Risks'
       summary: 'Get All Vendor Risks'
       operationId: getAllVendorRisks
+      description: 'The vendor risks of the vendors linked to a use case. Open to a user who may read the use case.'
       security:
         -
           bearerAuth: []
@@ -9052,6 +9053,8 @@ paths:
                   data: {type: array, items: {$ref: '#/components/schemas/VendorRiskResponse'}}
         '401':
           description: Unauthorized
+        '403':
+          description: 'The caller may not read this use case'
         '500':
           description: 'Internal server error'
   '/vendorRisks/by-vendorid/{id}':
@@ -9424,7 +9427,7 @@ paths:
       tags:
         - Vendors
       summary: 'Get vendors by project ID'
-      description: 'Retrieves all vendors associated with a specific project. Returns 404 if the project does not exist.'
+      description: 'Retrieves all vendors associated with a specific project. Open to a user who may read the use case. Returns 404 if the project does not exist.'
       security:
         -
           bearerAuth: []
@@ -9448,6 +9451,8 @@ paths:
                   data: {type: array, items: {$ref: '#/components/schemas/Vendor'}}
         '401':
           description: 'Unauthorized - missing or invalid JWT'
+        '403':
+          description: 'The caller may not read this use case'
         '404':
           description: 'Project not found'
           content:
