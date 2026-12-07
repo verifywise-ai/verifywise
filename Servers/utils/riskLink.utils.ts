@@ -20,6 +20,7 @@ import {
   riskVisibilityCondition,
   riskVisibilitySql,
   RiskViewer,
+  scopedRiskViewer,
 } from "./riskVisibility.utils";
 
 /**
@@ -890,15 +891,29 @@ export async function getRiskLinksForVendorRiskQuery(
     },
   );
 
-  return (rows as any[]).map((row) => ({
-    ...toLinkRow(row),
-    related_id: row.related_id,
-    related_entity_type: row.related_entity_type,
-    related_risk_name: row.related_risk_name ?? null,
-    related_risk_level: row.related_risk_level ?? null,
-    related_risk_owner: row.related_risk_owner ?? null,
-    related_vendor_name: row.related_vendor_name ?? null,
-  }));
+  // The shared use case reason stores the titles of the use cases two vendors
+  // serve. A reader who does not see every use case gets the reason without
+  // them: the stored text cannot be narrowed title by title.
+  const hideUseCaseTitles = scopedRiskViewer(viewer) !== null;
+  return (rows as any[]).map((row) => {
+    const link = toLinkRow(row);
+    return {
+      ...link,
+      reasons: hideUseCaseTitles
+        ? link.reasons.map((reason) =>
+            reason.signal === "shared_use_case"
+              ? { signal: reason.signal, weight: reason.weight }
+              : reason,
+          )
+        : link.reasons,
+      related_id: row.related_id,
+      related_entity_type: row.related_entity_type,
+      related_risk_name: row.related_risk_name ?? null,
+      related_risk_level: row.related_risk_level ?? null,
+      related_risk_owner: row.related_risk_owner ?? null,
+      related_vendor_name: row.related_vendor_name ?? null,
+    };
+  });
 }
 
 /** A project risk that sits in a project the vendor is attached to. */

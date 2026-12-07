@@ -14387,7 +14387,7 @@ export const vendorEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/vendors/project-id/{id}',
     summary: "Get vendors by project ID",
-    description: "Retrieves all vendors associated with a specific project. Returns 404 if the project does not exist.",
+    description: "Retrieves all vendors associated with a specific project. Open to a user who may read the use case. Returns 404 if the project does not exist.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Project ID" },
@@ -14395,6 +14395,7 @@ export const vendorEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Vendors retrieved successfully" },
       { status: 401, description: "Unauthorized - missing or invalid JWT" },
+      { status: 403, description: "The caller may not read this use case" },
       { status: 404, description: "Project not found" },
       { status: 500, description: "Internal server error" },
     ],
@@ -14656,6 +14657,7 @@ export const vendorRiskEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/vendorRisks/by-projid/{id}',
     summary: "Get All Vendor Risks",
+    description: "The vendor risks of the vendors linked to a use case. Open to a user who may read the use case.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'string', required: true, description: "The id" },
@@ -14664,6 +14666,7 @@ export const vendorRiskEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "The caller may not read this use case" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Vendor Risks",
