@@ -386,6 +386,7 @@ describe("loginWithOidc", () => {
       m(getUserByEmailQuery).mockResolvedValue(oidcUser(overrides));
       const result = await loginWithOidc(params(), issueTokens);
       expect(result).toEqual({ status: "account_not_linked" });
+      expect(warnings()).toEqual([expect.stringMatching(/refused for organization 2/)]);
       expect(createNewUserQuery).not.toHaveBeenCalled();
       expect(addOrganizationMemberQuery).not.toHaveBeenCalled();
       expect(issueTokens).not.toHaveBeenCalled();
@@ -397,6 +398,9 @@ describe("loginWithOidc", () => {
       m(getUserOrganizationsQuery).mockResolvedValue([membership(3, "Editor", 5)]);
       const result = await loginWithOidc(params(), issueTokens);
       expect(result).toEqual({ status: "membership_refused" });
+      expect(warnings()).toEqual([
+        expect.stringMatching(/refused for user 7: not a member of organization 2/),
+      ]);
       expect(addOrganizationMemberQuery).not.toHaveBeenCalled();
       expect(issueTokens).not.toHaveBeenCalled();
       expect(transaction.rollback).toHaveBeenCalled();
@@ -457,7 +461,27 @@ describe("loginWithOidc", () => {
       m(createNewUserQuery).mockRejectedValue(new UniqueConstraintError({}));
       const result = await loginWithOidc(params(), issueTokens);
       expect(result).toEqual({ status: "account_not_linked" });
+      expect(warnings()).toEqual([expect.stringMatching(/concurrent sign-in .* another identity/)]);
       expect(issueTokens).not.toHaveBeenCalled();
+    });
+
+    it("does not roll back, or mask the error, when something throws after the commit", async () => {
+      m(getUserBySsoIdentityQuery).mockResolvedValue(oidcUser());
+      m(getUserOrganizationsQuery).mockResolvedValue([membership(3, "Editor")]);
+      m(isUserSuperAdmin).mockRejectedValue(new Error("read failed after commit"));
+      transaction.rollback.mockRejectedValue(new Error("Transaction cannot be rolled back"));
+      await expect(loginWithOidc(params(), issueTokens)).rejects.toThrow(
+        "read failed after commit",
+      );
+      expect(transaction.commit).toHaveBeenCalledTimes(1);
+      expect(transaction.rollback).not.toHaveBeenCalled();
+    });
+
+    it("keeps the original error when the rollback itself fails before the commit", async () => {
+      m(getUserBySsoIdentityQuery).mockResolvedValue(oidcUser());
+      m(getUserOrganizationsQuery).mockRejectedValue(new Error("read failed"));
+      transaction.rollback.mockRejectedValue(new Error("rollback failed"));
+      await expect(loginWithOidc(params(), issueTokens)).rejects.toThrow("read failed");
     });
   });
 

@@ -415,6 +415,28 @@ async function joinThroughInvitation(
   return joined ? { roleName: joined.role_name, joined: accepted > 0 } : null;
 }
 
+/** Sign-in transactions that have committed: a rollback after that throws. */
+const committedTransactions = new WeakSet<Transaction>();
+
+/**
+ * Rolls a failed sign-in back. After the commit there is nothing to undo, and
+ * a rollback would throw and replace the error that got us here, so it is
+ * skipped; a failing rollback never masks the original error either.
+ */
+async function rollbackSsoSignIn(transaction: Transaction, functionName: string): Promise<void> {
+  if (committedTransactions.has(transaction)) return;
+  try {
+    await transaction.rollback();
+  } catch (rollbackError) {
+    logStructured(
+      "error",
+      `${functionName}: the rollback of the sign-in failed: ${(rollbackError as Error).message}`,
+      functionName,
+      fileName,
+    );
+  }
+}
+
 /**
  * Issues the session inside the sign-in transaction, commits it, then
  * records the sign-in (last login, and the join when there was one).
@@ -442,6 +464,7 @@ async function completeSsoSignIn(
   );
 
   await transaction.commit();
+  committedTransactions.add(transaction);
 
   // Surface the sign-in in the team settings table. Outside the
   // transaction and guarded, so a failure cannot roll the login back.
@@ -677,6 +700,12 @@ export async function loginWithMicrosoft(
             : null;
         if (!joined) {
           await transaction.rollback();
+          logStructured(
+            "warn",
+            `Microsoft sign-in refused for user ${user.id}: not a member of organization ${organizationId} and no valid invitation`,
+            "loginUserWithMicrosoft",
+            fileName,
+          );
           return { status: "membership_refused" };
         }
         joinedThroughInvitation = joined.joined;
@@ -718,7 +747,7 @@ export async function loginWithMicrosoft(
       transaction,
     );
   } catch (error) {
-    await transaction.rollback();
+    await rollbackSsoSignIn(transaction, "loginUserWithMicrosoft");
     throw error;
   }
 }
@@ -861,6 +890,12 @@ export async function loginWithOidc(
       // a Microsoft account or another provider identity is refused.
       if (await getUserByEmailQuery(identity.email)) {
         await transaction.rollback();
+        logStructured(
+          "warn",
+          `OpenID Connect sign-in refused for organization ${orgId}: an account with this email exists and is not linked to this identity`,
+          "loginWithOidc",
+          fileName,
+        );
         return { status: "account_not_linked" };
       }
       const created = await createOidcAccount(identity, config, mappedRole, orgId, transaction);
@@ -871,6 +906,12 @@ export async function loginWithOidc(
         user = await getUserBySsoIdentityQuery(identity.issuer, identity.sub, transaction);
         if (!user) {
           await transaction.rollback();
+          logStructured(
+            "warn",
+            `OpenID Connect sign-in refused for organization ${orgId}: a concurrent sign-in created an account with this email for another identity`,
+            "loginWithOidc",
+            fileName,
+          );
           return { status: "account_not_linked" };
         }
       } else {
@@ -899,6 +940,12 @@ export async function loginWithOidc(
         const joined = await joinThroughInvitation(user, orgId, transaction);
         if (!joined) {
           await transaction.rollback();
+          logStructured(
+            "warn",
+            `OpenID Connect sign-in refused for user ${user.id}: not a member of organization ${orgId} and no valid invitation`,
+            "loginWithOidc",
+            fileName,
+          );
           return { status: "membership_refused" };
         }
         joinedThroughInvitation = joined.joined;
@@ -920,7 +967,7 @@ export async function loginWithOidc(
       transaction,
     );
   } catch (error) {
-    await transaction.rollback();
+    await rollbackSsoSignIn(transaction, "loginWithOidc");
     throw error;
   }
 }

@@ -240,6 +240,66 @@ describe("oidc.service", () => {
     });
   });
 
+  describe("getOidcLoginMetadata with a broken issuer", () => {
+    const startCountingStub = async (healthy: () => boolean) => {
+      const hits = { count: 0 };
+      let origin = "";
+      const server = createServer((req, res) => {
+        hits.count += 1;
+        if (!healthy() || req.url !== "/.well-known/openid-configuration") {
+          res.statusCode = 503;
+          res.end();
+          return;
+        }
+        res.setHeader("content-type", "application/json");
+        res.end(
+          JSON.stringify({
+            issuer: origin,
+            authorization_endpoint: `${origin}/authorize`,
+            token_endpoint: `${origin}/token`,
+            jwks_uri: `${origin}/keys`,
+            response_types_supported: ["code"],
+            subject_types_supported: ["public"],
+            id_token_signing_alg_values_supported: ["RS256"],
+          }),
+        );
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      return { origin, server, hits };
+    };
+
+    it("makes one outbound attempt for two failing lookups within the window", async () => {
+      const stub = await startCountingStub(() => false);
+      try {
+        const broken = { ...config, issuer_url: stub.origin };
+        await expectOidcError(getOidcLoginMetadata(broken), "discovery_failed");
+        const hitsAfterFirst = stub.hits.count;
+        expect(hitsAfterFirst).toBeGreaterThan(0);
+        await expectOidcError(getOidcLoginMetadata(broken), "discovery_failed");
+        expect(stub.hits.count).toBe(hitsAfterFirst);
+      } finally {
+        await closeServer(stub.server);
+      }
+    });
+
+    it("does not let a remembered failure block a successful discovery on save", async () => {
+      let healthy = false;
+      const stub = await startCountingStub(() => healthy);
+      try {
+        const target = { ...config, issuer_url: stub.origin };
+        await expectOidcError(getOidcLoginMetadata(target), "discovery_failed");
+        healthy = true;
+        await discoverOidc(stub.origin, target.client_id, target.client_secret);
+        await expect(getOidcLoginMetadata(target)).resolves.toMatchObject({
+          authorizationEndpoint: `${stub.origin}/authorize`,
+        });
+      } finally {
+        await closeServer(stub.server);
+      }
+    });
+  });
+
   describe("getOidcLoginMetadata with an unsafe authorization endpoint", () => {
     it.each(["javascript:alert(1)", "data:text/html,x", "http://idp.example.com/authorize"])(
       "refuses %s with discovery_failed",

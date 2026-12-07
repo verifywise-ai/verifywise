@@ -69,6 +69,8 @@ export const DEFAULT_OIDC_GROUPS_CLAIM = "groups";
 
 const DISCOVERY_TTL_MS = 60 * 60 * 1000;
 const HTTP_TIMEOUT_SECONDS = 10;
+/** How long the unauthenticated login lookup remembers a failed discovery. */
+const DISCOVERY_FAILURE_TTL_MS = 60 * 1000;
 
 function isLoopbackHost(hostname: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "");
@@ -168,6 +170,14 @@ interface DiscoveryEntry {
 const discoveryCache = new Map<string, DiscoveryEntry>();
 const cacheKey = (issuer: string, clientId: string) => `${issuer}\n${clientId}`;
 
+/**
+ * Failed discoveries seen by the unauthenticated login lookup, per (issuer,
+ * client id), so anonymous requests for an organization with a broken issuer
+ * do not each make an outbound call. A later successful discovery (an Admin
+ * saving the configuration) clears the entry.
+ */
+const discoveryFailures = new Map<string, { error: unknown; expiresAt: number }>();
+
 async function performDiscovery(
   issuer: string,
   clientId: string,
@@ -229,9 +239,12 @@ export async function discoverOidc(
     config: performDiscovery(issuer, clientId, clientSecret),
   };
   discoveryCache.set(key, entry);
-  entry.config.catch(() => {
-    if (discoveryCache.get(key) === entry) discoveryCache.delete(key);
-  });
+  entry.config.then(
+    () => discoveryFailures.delete(key),
+    () => {
+      if (discoveryCache.get(key) === entry) discoveryCache.delete(key);
+    },
+  );
   return entry.config;
 }
 
@@ -246,6 +259,9 @@ export function invalidateOidcDiscovery(issuerUrl: string): void {
   for (const key of discoveryCache.keys()) {
     if (key.startsWith(`${issuer}\n`)) discoveryCache.delete(key);
   }
+  for (const key of discoveryFailures.keys()) {
+    if (key.startsWith(`${issuer}\n`)) discoveryFailures.delete(key);
+  }
 }
 
 /** Default scopes plus any configured ones, without duplicates. */
@@ -259,7 +275,19 @@ function scopesFor(config: OidcConfigData): string {
 
 /** What the browser needs to start a sign-in. Never includes the secret. */
 export async function getOidcLoginMetadata(config: OidcConfigData): Promise<OidcLoginMetadata> {
-  const discovered = await discoverOidc(config.issuer_url, config.client_id, config.client_secret);
+  const failureKey = cacheKey(normalizeIssuerUrl(config.issuer_url), config.client_id);
+  const failed = discoveryFailures.get(failureKey);
+  if (failed && failed.expiresAt > Date.now()) throw failed.error;
+  let discovered: client.Configuration;
+  try {
+    discovered = await discoverOidc(config.issuer_url, config.client_id, config.client_secret);
+  } catch (err) {
+    discoveryFailures.set(failureKey, {
+      error: err,
+      expiresAt: Date.now() + DISCOVERY_FAILURE_TTL_MS,
+    });
+    throw err;
+  }
   // The browser opens this URL in a popup, so a provider must not be able to
   // hand out a javascript:, data: or plain http: address.
   const authorizationEndpoint = String(discovered.serverMetadata().authorization_endpoint);
