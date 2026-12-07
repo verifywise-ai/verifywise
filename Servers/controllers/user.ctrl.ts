@@ -66,6 +66,8 @@ import {
   changePasswordForUser,
   getOrganizationLoginFlags,
   loginWithMicrosoft,
+  loginWithOidc,
+  type OidcLoginResult,
   loginWithPassword,
   resetPasswordWithToken,
   resolveLoginOrganization,
@@ -890,6 +892,85 @@ async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any>
       "user.ctrl.ts",
     );
     logger.error("❌ Error in loginUserWithMicrosoft:", error);
+    return res.status(500).json(STATUS_CODE[500]((error as Error).message));
+  }
+}
+
+async function loginUserWithOidc(req: Request, res: Response): Promise<any> {
+  if (!isSSOFeatureEnabled()) {
+    return res.status(404).json(STATUS_CODE[404](req.t!("SSO feature is not enabled")));
+  }
+  const { code, state, iss, organizationId, redirectUri, codeVerifier, nonce } = req.body as {
+    code?: string;
+    state?: unknown;
+    iss?: unknown;
+    organizationId?: number;
+    redirectUri?: string;
+    codeVerifier?: unknown;
+    nonce?: unknown;
+  };
+
+  logStructured(
+    "processing",
+    "attempting OpenID Connect SSO login",
+    "loginUserWithOidc",
+    "user.ctrl.ts",
+  );
+
+  try {
+    const result = await loginWithOidc(
+      { code, state, iss, organizationId, redirectUri, codeVerifier, nonce },
+      async (session) => {
+        const { accessToken } = await generateUserTokens(session, res);
+        return accessToken;
+      },
+    );
+
+    const refusals: Record<
+      Exclude<OidcLoginResult["status"], "logged_in">,
+      [400 | 401 | 403 | 404, string]
+    > = {
+      missing_code: [400, "Authorization code is required"],
+      missing_organization_id: [400, "organizationId is required"],
+      missing_redirect_uri: [400, "redirectUri is required"],
+      invalid_code_verifier: [400, "A valid PKCE code verifier is required"],
+      invalid_nonce: [400, "A valid sign-in nonce is required"],
+      invalid_state: [400, "A valid sign-in state is required"],
+      not_configured: [404, "OpenID Connect sign-in is not set up for this organization"],
+      token_acquisition_failed: [401, "Failed to acquire token from the identity provider"],
+      token_validation_failed: [401, "The identity provider's ID token could not be validated"],
+      no_email: [401, "The identity provider did not return an email address"],
+      email_not_verified: [401, "The identity provider has not verified this email address"],
+      account_not_linked: [
+        401,
+        "This account is not linked to this identity provider. Sign in the way you did before.",
+      ],
+      membership_refused: [403, "User does not belong to the selected organization"],
+    };
+    if (result.status !== "logged_in") {
+      const [status, message] = refusals[result.status];
+      return res.status(status).json(STATUS_CODE[status](req.t!(message)));
+    }
+
+    logStructured(
+      "successful",
+      `OpenID Connect SSO login successful for ${result.email}`,
+      "loginUserWithOidc",
+      "user.ctrl.ts",
+    );
+    return res
+      .status(202)
+      .json(
+        STATUS_CODE[202]({ token: result.accessToken, isSuperAdmin: result.electedSuperAdmin }),
+      );
+  } catch (error) {
+    logStructured(
+      "error",
+      "unexpected error during OpenID Connect SSO login",
+      "loginUserWithOidc",
+      "user.ctrl.ts",
+    );
+    logger.error("❌ Error in loginUserWithOidc:", error);
     return res.status(500).json(STATUS_CODE[500]((error as Error).message));
   }
 }
@@ -1942,6 +2023,7 @@ export {
   loginUser,
   selectLoginOrganization,
   loginUserWithMicrosoft,
+  loginUserWithOidc,
   resetPassword,
   updateUserById,
   deleteUserById,

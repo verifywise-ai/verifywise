@@ -1737,5 +1737,16 @@
   "Invalid action": "Invalid action",
   "This sign-in request is invalid or has expired. Start again from your MCP client.": "This sign-in request is invalid or has expired. Start again from your MCP client.",
   "Invalid connection id": "Invalid connection id",
-  "Connection not found": "Connection not found"
+  "Connection not found": "Connection not found",
+  "Unsupported SSO provider": "Unsupported SSO provider",
+  "The issuer URL must be a public HTTPS address": "The issuer URL must be a public HTTPS address",
+  "The discovery document names a different issuer than the one configured": "The discovery document names a different issuer than the one configured",
+  "The OpenID Connect provider's discovery document could not be loaded": "The OpenID Connect provider's discovery document could not be loaded",
+  "A valid sign-in state is required": "A valid sign-in state is required",
+  "OpenID Connect sign-in is not set up for this organization": "OpenID Connect sign-in is not set up for this organization",
+  "Failed to acquire token from the identity provider": "Failed to acquire token from the identity provider",
+  "The identity provider's ID token could not be validated": "The identity provider's ID token could not be validated",
+  "The identity provider did not return an email address": "The identity provider did not return an email address",
+  "The identity provider has not verified this email address": "The identity provider has not verified this email address",
+  "This account is not linked to this identity provider. Sign in the way you did before.": "This account is not linked to this identity provider. Sign in the way you did before."
 }

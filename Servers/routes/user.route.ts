@@ -68,6 +68,7 @@ import {
   loginUser,
   selectLoginOrganization,
   loginUserWithMicrosoft,
+  loginUserWithOidc,
   updateUserById,
   calculateProgress,
   ChangePassword,
@@ -193,6 +194,7 @@ router.post("/login", loginLimiter, loginUser);
 // short-lived selection token from /login for a session in the chosen one.
 router.post("/login/select-organization", loginLimiter, selectLoginOrganization);
 router.post("/login-microsoft", loginLimiter, loginUserWithMicrosoft);
+router.post("/login-oidc", loginLimiter, loginUserWithOidc);
 
 router.post("/refresh-token", tokenRefreshLimiter, refreshAccessToken);
 

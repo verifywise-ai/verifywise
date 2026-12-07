@@ -7,8 +7,21 @@ jest.mock("../../utils/ssoConfig.utils", () => ({
   getSSOConfigQuery: jest.fn(),
   getFirstEnabledSSOConfigQuery: jest.fn(),
   getSSOCapableOrganizationsQuery: jest.fn(),
+  getSSOOrganizationProvidersQuery: jest.fn(),
   saveSSOConfigQuery: jest.fn(),
   setSSOEnabledQuery: jest.fn(),
+}));
+jest.mock("../../utils/secretEncryption.utils", () => ({
+  decryptSecret: jest.fn((v: string) => `dec(${v})`),
+}));
+jest.mock("../../services/oidcConfig.service", () => ({
+  validateOidcConfigInput: jest.fn(),
+}));
+jest.mock("../../services/oidc.service", () => ({
+  ...(jest.requireActual("../../services/oidc.service") as object),
+  normalizeIssuerUrl: jest.fn((v: string) => v),
+  discoverOidc: jest.fn(),
+  getOidcLoginMetadata: jest.fn(),
 }));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
@@ -25,11 +38,39 @@ jest.mock("../../utils/statusCode.utils", () => ({
   },
 }));
 
-import { getSSOConfig, saveSSOConfig } from "../ssoConfig.ctrl";
-import { getSSOConfigQuery, saveSSOConfigQuery } from "../../utils/ssoConfig.utils";
+import {
+  checkSSOStatus,
+  enableSSO,
+  getSSOConfig,
+  listSSOOrgs,
+  saveSSOConfig,
+} from "../ssoConfig.ctrl";
+import {
+  getFirstEnabledSSOConfigQuery,
+  getSSOCapableOrganizationsQuery,
+  getSSOConfigQuery,
+  getSSOOrganizationProvidersQuery,
+  saveSSOConfigQuery,
+} from "../../utils/ssoConfig.utils";
+import { validateOidcConfigInput } from "../../services/oidcConfig.service";
+import {
+  OidcError,
+  discoverOidc,
+  getOidcLoginMetadata,
+  normalizeIssuerUrl,
+} from "../../services/oidc.service";
+import { UnsafeOutboundUrlError } from "../../utils/safeOutboundUrl";
 
 const mockGetConfig = getSSOConfigQuery as jest.MockedFunction<typeof getSSOConfigQuery>;
 const mockSaveConfig = saveSSOConfigQuery as jest.MockedFunction<typeof saveSSOConfigQuery>;
+
+const mockValidate = validateOidcConfigInput as jest.Mock<any>;
+const mockDiscover = discoverOidc as jest.Mock<any>;
+const mockMetadata = getOidcLoginMetadata as jest.Mock<any>;
+const mockNormalize = normalizeIssuerUrl as jest.Mock<any>;
+const mockFirstEnabled = getFirstEnabledSSOConfigQuery as jest.Mock<any>;
+const mockLegacyOrgs = getSSOCapableOrganizationsQuery as jest.Mock<any>;
+const mockProviderOrgs = getSSOOrganizationProvidersQuery as jest.Mock<any>;
 
 function createReq(overrides?: Partial<Request>): Request {
   return {
@@ -119,6 +160,278 @@ describe("ssoConfig.ctrl", () => {
           ...rawRow,
           config_data: { ...rawRow.config_data, client_secret: "********" },
         },
+      });
+    });
+  });
+
+  describe("OIDC", () => {
+    const oidcBody = {
+      issuer_url: "https://acme.okta.com/oauth2/default/",
+      client_id: "cid",
+      client_secret: "********",
+      default_role: "Editor",
+    };
+    const validated = {
+      issuer_url: "https://acme.okta.com/oauth2/default/",
+      client_id: "cid",
+      client_secret: "dec(enc-secret)",
+      default_role: "Editor",
+    };
+    const storedRow = {
+      id: 7,
+      organization_id: 1,
+      provider: "OIDC",
+      is_enabled: true,
+      config_data: { ...validated, client_secret: "enc-secret" },
+    };
+    const oidcReq = (o: Partial<Request> = {}) =>
+      createReq({ query: { provider: "OIDC" }, body: oidcBody, ...o });
+
+    beforeEach(() => {
+      mockValidate.mockReset();
+      mockDiscover.mockReset();
+      mockMetadata.mockReset();
+      mockNormalize.mockReset();
+      mockNormalize.mockImplementation((v: string) => v.replace(/\/+$/, ""));
+      mockDiscover.mockResolvedValue({});
+      mockGetConfig.mockReset();
+      mockSaveConfig.mockReset();
+    });
+
+    describe("saveSSOConfig", () => {
+      it("saves a new config, stores the normalized issuer and responds masked with 200", async () => {
+        mockGetConfig.mockResolvedValue(undefined);
+        mockValidate.mockReturnValue({
+          ok: true,
+          config: { ...validated, client_secret: "typed-secret" },
+        });
+        mockSaveConfig.mockResolvedValue({
+          ...storedRow,
+          config_data: { ...validated, client_secret: "enc" },
+        } as any);
+        const res = createRes();
+        await saveSSOConfig(oidcReq({ body: { ...oidcBody, client_secret: "typed-secret" } }), res);
+        expect(mockValidate).toHaveBeenCalledWith(expect.anything(), undefined);
+        expect(mockDiscover).toHaveBeenCalledWith(
+          "https://acme.okta.com/oauth2/default",
+          "cid",
+          "typed-secret",
+        );
+        expect(mockSaveConfig).toHaveBeenCalledWith(
+          1,
+          "OIDC",
+          expect.objectContaining({ issuer_url: "https://acme.okta.com/oauth2/default" }),
+        );
+        expect(res.status).toHaveBeenCalledWith(200);
+        const body = JSON.stringify(res.json.mock.calls[0][0]);
+        expect(body).not.toContain("typed-secret");
+        expect(body).toContain("********");
+      });
+
+      it("re-saves with the masked secret: passes the existing decrypted config, re-runs discovery", async () => {
+        mockGetConfig.mockResolvedValue(storedRow as any);
+        mockValidate.mockReturnValue({ ok: true, config: validated });
+        mockSaveConfig.mockResolvedValue(storedRow as any);
+        const res = createRes();
+        await saveSSOConfig(oidcReq(), res);
+        expect(mockValidate).toHaveBeenCalledWith(
+          oidcBody,
+          expect.objectContaining({ client_secret: "dec(enc-secret)" }),
+        );
+        expect(mockDiscover).toHaveBeenCalledWith(
+          "https://acme.okta.com/oauth2/default",
+          "cid",
+          "dec(enc-secret)",
+        );
+        expect(res.status).toHaveBeenCalledWith(200);
+        const body = JSON.stringify(res.json.mock.calls[0][0]);
+        expect(body).not.toContain("enc-secret");
+        expect(body).not.toContain("dec(");
+      });
+
+      it("returns 400 when validation fails and does not discover or save", async () => {
+        mockGetConfig.mockResolvedValue(undefined);
+        mockValidate.mockReturnValue({ ok: false, message: "client_secret is required" });
+        const res = createRes();
+        await saveSSOConfig(oidcReq(), res);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(mockDiscover).not.toHaveBeenCalled();
+        expect(mockSaveConfig).not.toHaveBeenCalled();
+      });
+
+      it("returns 400 for an unsafe issuer URL from normalization", async () => {
+        mockGetConfig.mockResolvedValue(undefined);
+        mockValidate.mockReturnValue({ ok: true, config: validated });
+        mockNormalize.mockImplementation(() => {
+          throw new UnsafeOutboundUrlError("nope", "invalid_protocol" as any);
+        });
+        const res = createRes();
+        await saveSSOConfig(oidcReq(), res);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(mockSaveConfig).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [
+          "UnsafeOutboundUrlError",
+          () => new UnsafeOutboundUrlError("blocked", "private_address" as any),
+        ],
+        ["discovery_failed", () => new OidcError("discovery_failed")],
+        ["issuer_mismatch", () => new OidcError("issuer_mismatch")],
+      ])("returns 400 and saves nothing when discovery throws %s", async (_n, make) => {
+        mockGetConfig.mockResolvedValue(undefined);
+        mockValidate.mockReturnValue({ ok: true, config: validated });
+        mockDiscover.mockRejectedValue(make());
+        const res = createRes();
+        await saveSSOConfig(oidcReq(), res);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(mockSaveConfig).not.toHaveBeenCalled();
+      });
+
+      it("rethrows an unexpected discovery error as 500", async () => {
+        mockGetConfig.mockResolvedValue(undefined);
+        mockValidate.mockReturnValue({ ok: true, config: validated });
+        mockDiscover.mockRejectedValue(new Error("boom"));
+        const res = createRes();
+        await saveSSOConfig(oidcReq(), res);
+        expect(res.status).toHaveBeenCalledWith(500);
+      });
+
+      it("returns 400 for an unsupported provider", async () => {
+        const res = createRes();
+        await saveSSOConfig(oidcReq({ query: { provider: "Okta" } as any }), res);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(mockSaveConfig).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("getSSOConfig", () => {
+      it("masks the secret and returns 404 when missing", async () => {
+        mockGetConfig.mockResolvedValue(storedRow as any);
+        const res = createRes();
+        await getSSOConfig(oidcReq(), res);
+        expect(res.status).toHaveBeenCalledWith(200);
+        const body = JSON.stringify(res.json.mock.calls[0][0]);
+        expect(body).not.toContain("enc-secret");
+        expect(body).toContain("********");
+
+        mockGetConfig.mockResolvedValue(undefined);
+        const res2 = createRes();
+        await getSSOConfig(oidcReq(), res2);
+        expect(res2.status).toHaveBeenCalledWith(404);
+      });
+
+      it("returns 400 for provider=Okta", async () => {
+        const res = createRes();
+        await getSSOConfig(oidcReq({ query: { provider: "Okta" } as any }), res);
+        expect(res.status).toHaveBeenCalledWith(400);
+      });
+    });
+
+    describe("enableSSO", () => {
+      it("accepts provider=OIDC", async () => {
+        const res = createRes();
+        await enableSSO(oidcReq(), res);
+        expect(res.status).toHaveBeenCalledWith(200);
+      });
+    });
+
+    describe("checkSSOStatus", () => {
+      const statusReq = (query: Record<string, string>) => createReq({ query } as any);
+
+      it("returns the login metadata for an enabled org", async () => {
+        mockGetConfig.mockResolvedValue(storedRow as any);
+        mockMetadata.mockResolvedValue({
+          authorizationEndpoint: "https://acme.okta.com/oauth2/v1/authorize",
+          clientId: "cid",
+          scopes: "openid email profile",
+          displayName: "Okta",
+        });
+        const res = createRes();
+        await checkSSOStatus(statusReq({ provider: "OIDC", organizationId: "1" }), res);
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(res.json).toHaveBeenCalledWith({
+          message: "OK",
+          data: {
+            isEnabled: true,
+            hasConfig: true,
+            organizationId: 1,
+            authorizationEndpoint: "https://acme.okta.com/oauth2/v1/authorize",
+            clientId: "cid",
+            scopes: "openid email profile",
+            displayName: "Okta",
+          },
+        });
+        expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("secret");
+      });
+
+      it("returns isEnabled false when the org config is disabled, without discovery", async () => {
+        mockGetConfig.mockResolvedValue({ ...storedRow, is_enabled: false } as any);
+        const res = createRes();
+        await checkSSOStatus(statusReq({ provider: "OIDC", organizationId: "1" }), res);
+        expect(res.json).toHaveBeenCalledWith({
+          message: "OK",
+          data: { isEnabled: false, hasConfig: true },
+        });
+        expect(mockMetadata).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["OidcError", () => new OidcError("discovery_failed")],
+        [
+          "UnsafeOutboundUrlError",
+          () => new UnsafeOutboundUrlError("blocked", "private_address" as any),
+        ],
+      ])("maps a %s from discovery to a 200 discovery_failed", async (_n, make) => {
+        mockGetConfig.mockResolvedValue(storedRow as any);
+        mockMetadata.mockRejectedValue(make());
+        const res = createRes();
+        await checkSSOStatus(statusReq({ provider: "OIDC", organizationId: "1" }), res);
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(res.json).toHaveBeenCalledWith({
+          message: "OK",
+          data: { isEnabled: false, hasConfig: true, error: "discovery_failed" },
+        });
+      });
+
+      it("uses the first enabled config without an organizationId", async () => {
+        mockFirstEnabled.mockResolvedValue(storedRow as any);
+        mockMetadata.mockResolvedValue({
+          authorizationEndpoint: "a",
+          clientId: "cid",
+          scopes: "s",
+          displayName: "SSO",
+        });
+        const res = createRes();
+        await checkSSOStatus(statusReq({ provider: "OIDC" }), res);
+        expect(mockFirstEnabled).toHaveBeenCalledWith("OIDC");
+        expect(res.json.mock.calls[0][0].data.organizationId).toBe(1);
+      });
+
+      it("returns 400 for provider=Okta", async () => {
+        const res = createRes();
+        await checkSSOStatus(statusReq({ provider: "Okta" }), res);
+        expect(res.status).toHaveBeenCalledWith(400);
+      });
+    });
+
+    describe("listSSOOrgs", () => {
+      it("returns per-provider flags without a provider", async () => {
+        const orgs = [{ id: 1, name: "Acme", providers: { AzureAD: false, OIDC: true } }];
+        mockProviderOrgs.mockResolvedValue(orgs);
+        const res = createRes();
+        await listSSOOrgs(createReq({ query: {} } as any), res);
+        expect(res.json).toHaveBeenCalledWith({ message: "OK", data: orgs });
+        expect(mockLegacyOrgs).not.toHaveBeenCalled();
+      });
+
+      it("keeps the legacy shape with provider=AzureAD", async () => {
+        const orgs = [{ id: 1, name: "Acme", ssoEnabled: true }];
+        mockLegacyOrgs.mockResolvedValue(orgs);
+        const res = createRes();
+        await listSSOOrgs(createReq({ query: { provider: "AzureAD" } } as any), res);
+        expect(mockLegacyOrgs).toHaveBeenCalledWith("AzureAD");
+        expect(res.json).toHaveBeenCalledWith({ message: "OK", data: orgs });
       });
     });
   });

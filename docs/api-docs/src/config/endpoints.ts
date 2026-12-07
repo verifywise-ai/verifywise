@@ -12421,6 +12421,17 @@ export const userEndpoints: Endpoint[] = [
     ],
     tag: "Users",
   },
+  {
+    method: 'POST',
+    path: '/users/login-oidc',
+    summary: "Login User With Oidc",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Users",
+  },
 ];
 
 // v1: Change History endpoints

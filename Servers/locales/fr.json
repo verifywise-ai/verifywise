@@ -1744,5 +1744,16 @@
   "Invalid action": "Action non valide",
   "This sign-in request is invalid or has expired. Start again from your MCP client.": "Cette demande de connexion est invalide ou a expiré. Recommencez depuis votre client MCP.",
   "Invalid connection id": "Identifiant de connexion invalide",
-  "Connection not found": "Connexion introuvable"
+  "Connection not found": "Connexion introuvable",
+  "Unsupported SSO provider": "Fournisseur SSO non pris en charge",
+  "The issuer URL must be a public HTTPS address": "L'URL de l'émetteur doit être une adresse HTTPS publique",
+  "The discovery document names a different issuer than the one configured": "Le document de découverte indique un émetteur différent de celui configuré",
+  "The OpenID Connect provider's discovery document could not be loaded": "Le document de découverte du fournisseur OpenID Connect n'a pas pu être chargé",
+  "A valid sign-in state is required": "Un état de connexion valide est requis",
+  "OpenID Connect sign-in is not set up for this organization": "La connexion OpenID Connect n'est pas configurée pour cette organisation",
+  "Failed to acquire token from the identity provider": "Impossible d'obtenir le jeton auprès du fournisseur d'identité",
+  "The identity provider's ID token could not be validated": "Le jeton d'identité du fournisseur d'identité n'a pas pu être validé",
+  "The identity provider did not return an email address": "Le fournisseur d'identité n'a pas renvoyé d'adresse e-mail",
+  "The identity provider has not verified this email address": "Le fournisseur d'identité n'a pas vérifié cette adresse e-mail",
+  "This account is not linked to this identity provider. Sign in the way you did before.": "Ce compte n'est pas lié à ce fournisseur d'identité. Connectez-vous comme avant."
 }

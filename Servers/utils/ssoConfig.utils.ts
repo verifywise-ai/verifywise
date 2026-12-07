@@ -52,6 +52,25 @@ export const getSSOCapableOrganizationsQuery = async (
   return result[0].map((r) => ({ id: r.id, name: r.name, ssoEnabled: !!r.sso_enabled }));
 };
 
+export const getSSOOrganizationProvidersQuery = async (): Promise<
+  Array<{ id: number; name: string; providers: Record<SSOProvider, boolean> }>
+> => {
+  const result = (await sequelize.query(
+    `SELECT o.id, o.name,
+            COALESCE(BOOL_OR(s.is_enabled) FILTER (WHERE s.provider = 'AzureAD'), FALSE) AS azure_ad,
+            COALESCE(BOOL_OR(s.is_enabled) FILTER (WHERE s.provider = 'OIDC'), FALSE) AS oidc
+       FROM organizations o
+       LEFT JOIN sso_configurations s ON s.organization_id = o.id
+       GROUP BY o.id, o.name
+       ORDER BY o.name ASC`,
+  )) as [Array<{ id: number; name: string; azure_ad: boolean; oidc: boolean }>, number];
+  return result[0].map((r) => ({
+    id: r.id,
+    name: r.name,
+    providers: { AzureAD: !!r.azure_ad, OIDC: !!r.oidc },
+  }));
+};
+
 export const getAzureADConfigForLoginQuery = async (
   organization_id: number,
   transaction: Transaction | null = null,
@@ -100,12 +119,12 @@ export const getOidcConfigForLoginQuery = async (
 export const saveSSOConfigQuery = async (
   organization_id: number,
   provider: SSOProvider,
-  ssoConfigData: AzureADConfigData,
+  ssoConfigData: AzureADConfigData | OidcConfigData,
 ): Promise<SSOConfigurationModel> => {
-  if (provider !== "AzureAD") {
+  if (provider !== "AzureAD" && provider !== "OIDC") {
     throw new Error("Unsupported SSO provider");
   }
-  const encryptedConfig: AzureADConfigData = {
+  const encryptedConfig = {
     ...ssoConfigData,
     client_secret: encryptSecret(ssoConfigData.client_secret),
   };
