@@ -236,7 +236,7 @@ export default function ProfilePage() {
             id: "sso",
             label: "SSO",
             Icon: Shield,
-            tooltip: "Configure Microsoft Entra ID single sign-on",
+            tooltip: "Configure single sign-on with Microsoft Entra ID or OpenID Connect",
           },
         ]
       : []),

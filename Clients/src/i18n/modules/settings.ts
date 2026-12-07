@@ -232,7 +232,8 @@ export const de: Record<string, string> = {
   "Field key": "Feldschlüssel",
   "Field type": "Feldtyp",
   "Options (one per line)": "Optionen (eine pro Zeile)",
-  "Configure Microsoft Entra ID single sign-on": "Microsoft Entra ID Single Sign-on konfigurieren",
+  "Configure single sign-on with Microsoft Entra ID or OpenID Connect":
+    "Single Sign-on mit Microsoft Entra ID oder OpenID Connect konfigurieren",
   "Entra ID SSO configuration": "Entra ID SSO-Konfiguration",
   "Enable Entra ID SSO": "Entra ID SSO aktivieren",
   "Issuer URL is required": "Die Issuer-URL ist erforderlich",
@@ -1149,8 +1150,8 @@ export const fr: Record<string, string> = {
   "Field key": "Clé du champ",
   "Field type": "Type de champ",
   "Options (one per line)": "Options (une par ligne)",
-  "Configure Microsoft Entra ID single sign-on":
-    "Configurer l'authentification unique Microsoft Entra ID",
+  "Configure single sign-on with Microsoft Entra ID or OpenID Connect":
+    "Configurer l'authentification unique avec Microsoft Entra ID ou OpenID Connect",
   "Entra ID SSO configuration": "Configuration SSO Entra ID",
   "Enable Entra ID SSO": "Activer la connexion unique Entra ID",
   "Issuer URL is required": "L'URL de l'émetteur est obligatoire",
@@ -2061,8 +2062,8 @@ export const es: Record<string, string> = {
   "Field key": "Clave del campo",
   "Field type": "Tipo de campo",
   "Options (one per line)": "Opciones (una por línea)",
-  "Configure Microsoft Entra ID single sign-on":
-    "Configura el inicio de sesión único de Microsoft Entra ID",
+  "Configure single sign-on with Microsoft Entra ID or OpenID Connect":
+    "Configura el inicio de sesión único con Microsoft Entra ID o OpenID Connect",
   "Entra ID SSO configuration": "Configuración de SSO de Entra ID",
   "Enable Entra ID SSO": "Habilitar SSO de Entra ID",
   "Issuer URL is required": "La URL del emisor es obligatoria",
