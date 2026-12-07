@@ -274,7 +274,8 @@ Code: `Servers/services/frameworkEvidenceSuggestions/` (job and decisions),
   `decided_at`, and `private_to_user_id` for a match that came from a private analysis.
 - `framework_evidence_suggestion_runs`: the last run per use case and framework, with `status`
   (`running`, `done`, `failed`, `no_llm_key`), `mode` (`match`, `analyze_and_match`) and counts. A
-  run still `running` after 60 minutes reads as `failed`.
+  run whose heartbeat (`updated_at`, refreshed per file) is older than 30 minutes reads as `failed`
+  (`STALE_RUN_MINUTES`). `run_token` names the job that owns a running row.
 
 **Requirements.** Suggestions target the id space each drawer writes:
 
@@ -288,20 +289,37 @@ subcontrol. Organizational frameworks, ISO 42001, ISO 27001, NIST AI RMF and imp
 get no suggestions (`supported: false`).
 
 **The job** (`framework_evidence_suggestions` on the automation queue, jobId
-`framework-evidence:<org>:<project>:<framework>:<mode>`):
+`framework-evidence-<org>-<project>-<framework>`, one per use case and framework whatever the mode;
+BullMQ refuses a custom id with ":" unless it has exactly three parts):
+
+- A run starts with `startRunQuery`, one statement that gives the row a new `run_token` unless a run
+  is active (running with a fresh heartbeat). A request during an active run changes nothing (not
+  the token, not the requester) and queues nothing. Only the job holding the current token can
+  refresh the heartbeat or finish the row; a job whose run went stale and was replaced stops at its
+  next file.
+- Writes to both tables run in `withOrganizationScope` transactions (`app.current_org` set), as
+  their RLS policy needs once enforced: the worker has no request scope. Decisions run in one such
+  transaction too.
 
 - `POST /frameworks/toProject` queues a `match` run after its transaction commits. It is fire and
   forget: a queue failure is logged and the add still succeeds.
 - It acts as the user who added the framework. It reads the use case's files that have an analysis
   that user can see (public, or their own private one) and that they may open, and matches each
-  against the requirements with `matchControlsSemantic`, passing the requirements as `candidates`.
+  against the requirements with `matchControlsSemantic`, passing the requirements as `candidates`
+  in chunks of 40 (`REQUIREMENTS_PER_MATCH_CALL`, seen whole by the pre-filter) and at most 6 calls
+  per file (`MAX_MATCH_CALLS_PER_FILE`; above 240 requirements chunks grow and the pre-filter picks
+  40 per key). At most 10 suggestions are kept per file. With candidates, a failed model call
+  throws; a file whose match failed is counted, and the run ends `failed` when every file's did.
+  `suggestions_created` counts inserted rows only, not refreshed ones.
 - A pair already in `file_entity_links` is skipped. A dismissed pair is never suggested again, and
   a re-run only refreshes rows still `suggested`.
 - With no LLM key nothing is stored and the run ends as `no_llm_key`.
 - `analyze_and_match` first analyzes, as the requesting user and with public visibility, the use
   case's files with no analysis at all (at most 25 per run, `MAX_FILES_ANALYZED_PER_RUN`), through
   `analyzeFileForUser` in `Servers/services/evidenceAnalysis.service.ts`, the service behind
-  `POST /evidence-ai/analyze/:fileId`. It never replaces another member's analysis.
+  `POST /evidence-ai/analyze/:fileId`, with `applyControlLinks: false`: unlike the analyze button,
+  the batch never turns the analysis's suggested controls into links. It never replaces another
+  member's analysis.
 
 **Accept** runs in a transaction: it locks the row, refuses a decided row (409), a file the caller
 cannot open (403), a use case with a pending approval request (403) and a requirement no longer on
@@ -325,8 +343,10 @@ leaves out a pending suggestion whose file has since been linked by hand. A use 
 of another organization answers 404.
 
 **UI.** Above a use case's EU AI Act or bundled framework, one line says a run is checking files,
-that an LLM key is missing, or how many files were not checked because they have no analysis (with
-**Analyze and match**). The evidence tab of the subcontrol drawer and of the bundled framework
+that the last run failed, that an LLM key is missing (the sentence links to Settings, API keys), or
+how many files were not checked because they have no analysis. **Analyze and match** shows,
+outside a running run, when the last run failed, none ran yet, there is no key, or files are
+unanalyzed; with nothing to analyze it only matches again. The evidence tab of the subcontrol drawer and of the bundled framework
 drawer lists each suggestion as "Suggested evidence: <file> (AI match, <score>%)", with **Accept**
 and **Dismiss** for users with `framework.edit`.
 

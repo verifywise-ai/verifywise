@@ -13,6 +13,11 @@ vi.mock("../../../../application/repository/frameworkEvidenceSuggestions.reposit
   acceptEvidenceSuggestion: vi.fn(),
   dismissEvidenceSuggestion: vi.fn(),
 }));
+const mockNavigate = vi.fn();
+vi.mock("react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router")>()),
+  useNavigate: () => mockNavigate,
+}));
 vi.mock("../../../../application/hooks/useCan", () => ({
   useCanCheck: () => (key: string) => granted.has(key),
   useCan: (key: string) => granted.has(key),
@@ -49,13 +54,29 @@ describe("EvidenceSuggestionBanner", () => {
     expect(screen.queryByRole("button", { name: "Analyze and match" })).not.toBeInTheDocument();
   });
 
-  it("asks for an LLM key when the organization has none", async () => {
+  it("asks for an LLM key, linking to the LLM key settings, and offers a run", async () => {
     mockStatus.mockResolvedValue(
-      status({ state: "no_llm_key", no_llm_key: true, unanalyzed_files: 2 }),
+      status({ state: "no_llm_key", no_llm_key: true, unanalyzed_files: 0 }),
     );
     renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
-    expect(await screen.findByText(NO_KEY)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Analyze and match" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: NO_KEY }));
+    expect(mockNavigate).toHaveBeenCalledWith("/settings/apikeys");
+    expect(screen.getByRole("button", { name: "Analyze and match" })).toBeInTheDocument();
+  });
+
+  it("says a failed run could not check the files and offers to try again", async () => {
+    mockStatus.mockResolvedValue(status({ state: "failed" }));
+    renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
+    expect(await screen.findByText("Could not check the files. Try again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Analyze and match" })).toBeInTheDocument();
+  });
+
+  it("offers a first run for a framework added before suggestions existed", async () => {
+    mockStatus.mockResolvedValue(status({ state: "not_run" }));
+    mockAnalyze.mockResolvedValue(status({ state: "running" }));
+    renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Analyze and match" }));
+    await waitFor(() => expect(mockAnalyze).toHaveBeenCalledWith(7, 1));
   });
 
   it("counts unanalyzed files, singular and plural", async () => {
@@ -97,14 +118,22 @@ describe("EvidenceSuggestionBanner", () => {
   });
 
   it.each([
-    ["before the first run", status({ state: "not_run", no_llm_key: true, unanalyzed_files: 3 })],
     ["for a framework that gets no suggestions", status({ supported: false, state: "not_run" })],
-    ["when there is nothing to say", status()],
+    ["after a run when there is nothing left to do", status()],
   ])("renders nothing %s", async (_label, value) => {
     mockStatus.mockResolvedValue(value);
     renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
     await waitFor(() => expect(mockStatus).toHaveBeenCalled());
     // Let the query settle before asserting the absence.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByTestId("evidence-suggestion-banner")).not.toBeInTheDocument();
+  });
+
+  it("renders nothing before the first run to users who cannot start one", async () => {
+    granted = new Set();
+    mockStatus.mockResolvedValue(status({ state: "not_run" }));
+    renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
+    await waitFor(() => expect(mockStatus).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByTestId("evidence-suggestion-banner")).not.toBeInTheDocument();
   });

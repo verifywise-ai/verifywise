@@ -822,6 +822,8 @@ export const de: Record<string, string> = {
     "Vorgeschlagener Nachweis: {file} (KI-Treffer, {score} %)",
   "Could not save this decision. Try again.":
     "Diese Entscheidung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+  "Could not check the files. Try again.":
+    "Die Dateien konnten nicht geprüft werden. Versuchen Sie es erneut.",
 };
 
 export const fr: Record<string, string> = {
@@ -1639,6 +1641,7 @@ export const fr: Record<string, string> = {
   "Suggested evidence: {file} (AI match, {score}%)":
     "Preuve suggérée : {file} (correspondance IA, {score} %)",
   "Could not save this decision. Try again.": "Impossible d'enregistrer cette décision. Réessayez.",
+  "Could not check the files. Try again.": "Impossible de vérifier les fichiers. Réessayez.",
 };
 
 export const es: Record<string, string> = {
@@ -2452,4 +2455,6 @@ export const es: Record<string, string> = {
     "Evidencia sugerida: {file} (coincidencia de IA, {score} %)",
   "Could not save this decision. Try again.":
     "No se pudo guardar esta decisión. Inténtelo de nuevo.",
+  "Could not check the files. Try again.":
+    "No se pudieron revisar los archivos. Inténtelo de nuevo.",
 };
