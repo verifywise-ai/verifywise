@@ -941,3 +941,26 @@ export async function scheduleAiTrustIndexSync() {
     },
   );
 }
+
+/**
+ * Framework evidence suggestions for one use case and framework
+ * (services/frameworkEvidenceSuggestions/runner.ts). The jobId collapses a
+ * repeated request for the same use case, framework and mode while one is
+ * queued; the job is removed when it settles so the next request runs. No
+ * retry: the runner records a failure on its run row and the user can run it
+ * again from the banner.
+ */
+export async function enqueueFrameworkEvidenceSuggestions(data: {
+  organizationId: number;
+  projectId: number;
+  frameworkId: number;
+  userId: number;
+  role: string;
+  mode: "match" | "analyze_and_match";
+}) {
+  return automationQueue.add("framework_evidence_suggestions", data, {
+    jobId: `framework-evidence:${data.organizationId}:${data.projectId}:${data.frameworkId}:${data.mode}`,
+    removeOnComplete: true,
+    removeOnFail: true,
+  });
+}

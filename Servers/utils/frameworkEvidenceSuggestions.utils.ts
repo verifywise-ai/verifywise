@@ -1,0 +1,628 @@
+/**
+ * Framework evidence suggestions: SQL.
+ *
+ * A suggestion pairs one of a use case's files with one requirement of a
+ * framework on that use case. The requirement is named the way evidence links
+ * name it in file_entity_links (framework_type, entity_type, entity_id = the
+ * use case's own row), so accepting a suggestion writes exactly the link a
+ * person attaching the file in the requirement's drawer writes:
+ *
+ * - EU AI Act (framework 1): evidence is attached per subcontrol, so the
+ *   requirements are the use case's subcontrols_eu rows of controls that are
+ *   still EU AI Act requirements (structItemInEuAiActSql), entity_type
+ *   "subcontrol".
+ * - A bundled use case framework (Servers/structures, is_organizational
+ *   false): its l2 rows, and l3 rows for a three-level framework, entity_type
+ *   from the structure's entity_types.
+ *
+ * Each level has its own matcher key (`matcherKey`): the requirement ids of
+ * two levels, or of subcontrols and controls, are separate id spaces, and the
+ * matcher and its embedding cache identify a candidate by key and id.
+ */
+
+import { QueryTypes, Transaction } from "sequelize";
+import { sequelize } from "../database/db";
+import { getStructureById } from "../structures";
+import { structItemInEuAiActSql } from "./euAiActStructItem.sql";
+import { buildFileAccessFilter } from "./fileUpload.utils";
+import { buildVisibilityFilterForEvidence } from "./visibility.utils";
+
+export const EU_AI_ACT_FRAMEWORK_ID = 1;
+
+export const SUGGESTION_STATUSES = ["suggested", "accepted", "dismissed"] as const;
+export type SuggestionStatus = (typeof SUGGESTION_STATUSES)[number];
+
+export const RUN_STATUSES = ["running", "done", "failed", "no_llm_key"] as const;
+export type RunStatus = (typeof RUN_STATUSES)[number];
+export type RunMode = "match" | "analyze_and_match";
+
+/**
+ * A run still marked running after this long is reported as failed: the
+ * worker that held it is gone (a restart mid-run), and nothing else would
+ * ever finish it.
+ */
+export const STALE_RUN_MINUTES = 60;
+
+/** One kind of requirement row of a framework on a use case. */
+export interface RequirementLevel {
+  /** The matcher's framework key for this level; unique per id space. */
+  matcherKey: string;
+  /** file_entity_links.entity_type of this level. */
+  entityType: string;
+  /**
+   * SELECT struct_id, impl_id, title, description, summary, evidence_examples
+   * of the use case's rows, for :organizationId, :projectId and :frameworkId.
+   */
+  rowsSql: string;
+}
+
+export interface RequirementSource {
+  frameworkId: number;
+  /** file_entity_links.framework_type. */
+  frameworkType: string;
+  levels: RequirementLevel[];
+}
+
+/** The use case's rows of framework :frameworkId, joined through projects_frameworks. */
+const projectFrameworkJoin = (implAlias: string) =>
+  `JOIN projects_frameworks pf
+     ON pf.id = ${implAlias}.projects_frameworks_id
+    AND pf.organization_id = ${implAlias}.organization_id
+   WHERE ${implAlias}.organization_id = :organizationId
+     AND pf.project_id = :projectId
+     AND pf.framework_id = :frameworkId`;
+
+const EU_AI_ACT_SOURCE: RequirementSource = {
+  frameworkId: EU_AI_ACT_FRAMEWORK_ID,
+  frameworkType: "eu_ai_act",
+  levels: [
+    {
+      matcherKey: "eu_ai_act_subcontrol",
+      entityType: "subcontrol",
+      rowsSql: `SELECT scs.id AS struct_id, sc.id AS impl_id, scs.title,
+                       scs.description, NULL::text AS summary, NULL::jsonb AS evidence_examples
+                  FROM subcontrols_eu sc
+                  JOIN subcontrols_struct_eu scs ON scs.id = sc.subcontrol_meta_id
+                  JOIN controls_eu c
+                    ON c.id = sc.control_id AND c.organization_id = sc.organization_id
+                  JOIN controls_struct_eu cs ON cs.id = c.control_meta_id
+                  JOIN projects_frameworks pf
+                    ON pf.id = c.projects_frameworks_id
+                   AND pf.organization_id = c.organization_id
+                 WHERE sc.organization_id = :organizationId
+                   AND pf.project_id = :projectId
+                   AND pf.framework_id = :frameworkId
+                   AND ${structItemInEuAiActSql("cs")}`,
+    },
+  ],
+};
+
+/**
+ * Where a framework's requirements are, or null when the framework gets no
+ * suggestions: an organizational framework, or one this feature does not
+ * cover (ISO 42001, ISO 27001, NIST AI RMF and imported frameworks).
+ */
+export const getRequirementSource = (frameworkId: number): RequirementSource | null => {
+  if (frameworkId === EU_AI_ACT_FRAMEWORK_ID) return EU_AI_ACT_SOURCE;
+  const structure = getStructureById(frameworkId);
+  if (!structure || structure.seed.is_organizational) return null;
+
+  const { tables, cols, entity_types } = structure;
+  const levels: RequirementLevel[] = [
+    {
+      matcherKey: `${structure.framework_type}_l2`,
+      entityType: entity_types.l2_impl,
+      rowsSql: `SELECT s.id AS struct_id, i.id AS impl_id, s.title, s.description,
+                       s.summary, to_jsonb(s.evidence_examples) AS evidence_examples
+                  FROM ${tables.l2_impl} i
+                  JOIN ${tables.l2_struct} s ON s.id = i.${cols.l2_impl_meta}
+                  ${projectFrameworkJoin("i")}`,
+    },
+  ];
+  if (tables.l3_impl && tables.l3_struct && cols.l3_impl_meta && entity_types.l3_impl) {
+    levels.push({
+      matcherKey: `${structure.framework_type}_l3`,
+      entityType: entity_types.l3_impl,
+      rowsSql: `SELECT s.id AS struct_id, i.id AS impl_id, s.title, s.description,
+                       s.summary, to_jsonb(s.evidence_examples) AS evidence_examples
+                  FROM ${tables.l3_impl} i
+                  JOIN ${tables.l3_struct} s ON s.id = i.${cols.l3_impl_meta}
+                  ${projectFrameworkJoin("i")}`,
+    });
+  }
+  return { frameworkId, frameworkType: structure.framework_type, levels };
+};
+
+/** Every level's rows in one SELECT, each tagged with its entity_type. */
+const requirementRowsSql = (source: RequirementSource) =>
+  source.levels
+    .map(
+      (level, i) =>
+        `SELECT CAST(:entityType${i} AS varchar) AS entity_type, :matcherKey${i} AS matcher_key, r.*
+           FROM (${level.rowsSql}) r`,
+    )
+    .join("\n UNION ALL \n");
+
+const requirementRowsReplacements = (source: RequirementSource) =>
+  source.levels.reduce<Record<string, string>>((acc, level, i) => {
+    acc[`entityType${i}`] = level.entityType;
+    acc[`matcherKey${i}`] = level.matcherKey;
+    return acc;
+  }, {});
+
+export interface RequirementRow {
+  entity_type: string;
+  matcher_key: string;
+  struct_id: number;
+  impl_id: number;
+  title: string;
+  description: string | null;
+  summary: string | null;
+  evidence_examples: string[] | null;
+}
+
+/** The use case's requirement rows of the framework (no rows: not on the use case). */
+export const getRequirementRowsQuery = async (
+  source: RequirementSource,
+  organizationId: number,
+  projectId: number,
+  implFilter?: { entityType: string; implId: number },
+  transaction?: Transaction,
+): Promise<RequirementRow[]> => {
+  const filter = implFilter
+    ? "WHERE req.entity_type = :fEntityType AND req.impl_id = :fImplId"
+    : "";
+  return (await sequelize.query(`SELECT * FROM (${requirementRowsSql(source)}) req ${filter}`, {
+    replacements: {
+      organizationId,
+      projectId,
+      frameworkId: source.frameworkId,
+      ...requirementRowsReplacements(source),
+      ...(implFilter ? { fEntityType: implFilter.entityType, fImplId: implFilter.implId } : {}),
+    },
+    type: QueryTypes.SELECT,
+    ...(transaction ? { transaction } : {}),
+  })) as RequirementRow[];
+};
+
+/** The viewer whose analyses and files a query is limited to. */
+export interface Viewer {
+  userId: number;
+  role: string;
+}
+
+export interface AnalyzedFile {
+  file_id: number;
+  filename: string;
+  summary: string | null;
+  key_findings: unknown;
+  compliance_areas: unknown;
+  visibility: string;
+  analyzed_by: number | null;
+}
+
+/**
+ * The use case's files that have an analysis the viewer can see (a public
+ * one, or their own private one) and that the viewer may read.
+ */
+export const getAnalyzedProjectFilesQuery = async (
+  organizationId: number,
+  projectId: number,
+  viewer: Viewer,
+): Promise<AnalyzedFile[]> => {
+  const vis = buildVisibilityFilterForEvidence(viewer.userId, undefined, "eaa");
+  const access = buildFileAccessFilter("f", viewer.userId, viewer.role);
+  return (await sequelize.query(
+    `SELECT DISTINCT ON (f.id)
+            f.id AS file_id, f.filename, eaa.summary, eaa.key_findings,
+            eaa.compliance_areas, eaa.visibility, eaa.analyzed_by
+       FROM files f
+       JOIN evidence_ai_analysis eaa
+         ON eaa.file_id = f.id AND eaa.organization_id = f.organization_id
+      WHERE f.organization_id = :organizationId
+        AND f.project_id = :projectId
+        ${vis.clause}
+        ${access.clause}
+      ORDER BY f.id, eaa.analyzed_at DESC`,
+    {
+      replacements: { organizationId, projectId, ...vis.replacements, ...access.replacements },
+      type: QueryTypes.SELECT,
+    },
+  )) as AnalyzedFile[];
+};
+
+/**
+ * The use case's files that have no analysis at all and that the viewer may
+ * read. A file with another member's private analysis is analyzed (and not
+ * replaceable by this viewer), so it is not listed.
+ */
+export const getUnanalyzedProjectFileIdsQuery = async (
+  organizationId: number,
+  projectId: number,
+  viewer: Viewer,
+): Promise<number[]> => {
+  const access = buildFileAccessFilter("f", viewer.userId, viewer.role);
+  const rows = (await sequelize.query(
+    `SELECT f.id
+       FROM files f
+      WHERE f.organization_id = :organizationId
+        AND f.project_id = :projectId
+        AND NOT EXISTS (
+          SELECT 1 FROM evidence_ai_analysis eaa
+           WHERE eaa.file_id = f.id AND eaa.organization_id = f.organization_id
+        )
+        ${access.clause}
+      ORDER BY f.id`,
+    {
+      replacements: { organizationId, projectId, ...access.replacements },
+      type: QueryTypes.SELECT,
+    },
+  )) as Array<{ id: number }>;
+  return rows.map((r) => Number(r.id));
+};
+
+/** `${file_id}|${entity_type}|${entity_id}` of every link the files have in the framework. */
+export const getExistingLinkKeysQuery = async (
+  organizationId: number,
+  frameworkType: string,
+  fileIds: number[],
+): Promise<Set<string>> => {
+  if (fileIds.length === 0) return new Set();
+  const rows = (await sequelize.query(
+    `SELECT file_id, entity_type, entity_id
+       FROM file_entity_links
+      WHERE organization_id = :organizationId
+        AND framework_type = :frameworkType
+        AND file_id IN (:fileIds)`,
+    {
+      replacements: { organizationId, frameworkType, fileIds },
+      type: QueryTypes.SELECT,
+    },
+  )) as Array<{ file_id: number; entity_type: string; entity_id: number }>;
+  return new Set(rows.map((r) => linkKey(r.file_id, r.entity_type, r.entity_id)));
+};
+
+export const linkKey = (fileId: number, entityType: string, entityId: number) =>
+  `${fileId}|${entityType}|${entityId}`;
+
+export interface NewSuggestion {
+  organizationId: number;
+  projectId: number;
+  frameworkId: number;
+  frameworkType: string;
+  entityType: string;
+  implId: number;
+  structId: number;
+  fileId: number;
+  matchScore: number;
+  rationale: string;
+  matchedAreas: string[];
+  /** Set when the match came from a private analysis: only this user sees it. */
+  privateToUserId: number | null;
+  createdByUserId: number | null;
+}
+
+/**
+ * Store a suggestion. A pair that is already decided keeps its decision (a
+ * dismissed suggestion does not come back); one still awaiting a decision
+ * takes the new score and rationale. True when a row was written.
+ */
+export const upsertSuggestionQuery = async (s: NewSuggestion): Promise<boolean> => {
+  const rows = (await sequelize.query(
+    `INSERT INTO framework_evidence_suggestions
+       (organization_id, project_id, framework_id, framework_type, entity_type, impl_id,
+        struct_id, file_id, match_score, rationale, matched_areas, private_to_user_id,
+        created_by_user_id)
+     VALUES
+       (:organizationId, :projectId, :frameworkId, :frameworkType, :entityType, :implId,
+        :structId, :fileId, :matchScore, :rationale, CAST(:matchedAreas AS jsonb),
+        :privateToUserId, :createdByUserId)
+     ON CONFLICT (organization_id, file_id, framework_type, entity_type, impl_id)
+     DO UPDATE SET match_score = EXCLUDED.match_score,
+                   rationale = EXCLUDED.rationale,
+                   matched_areas = EXCLUDED.matched_areas,
+                   private_to_user_id = EXCLUDED.private_to_user_id,
+                   updated_at = NOW()
+       WHERE framework_evidence_suggestions.status = 'suggested'
+     RETURNING id`,
+    {
+      replacements: {
+        ...s,
+        matchScore: Math.round(s.matchScore),
+        matchedAreas: JSON.stringify(s.matchedAreas ?? []),
+      },
+      type: QueryTypes.SELECT,
+    },
+  )) as Array<{ id: number }>;
+  return rows.length > 0;
+};
+
+/* ------------------------------------------------------------------ */
+/* Runs                                                               */
+/* ------------------------------------------------------------------ */
+
+export const startRunQuery = async (r: {
+  organizationId: number;
+  projectId: number;
+  frameworkId: number;
+  mode: RunMode;
+  requestedByUserId: number | null;
+}): Promise<void> => {
+  await sequelize.query(
+    `INSERT INTO framework_evidence_suggestion_runs
+       (organization_id, project_id, framework_id, status, mode, requested_by_user_id)
+     VALUES (:organizationId, :projectId, :frameworkId, 'running', :mode, :requestedByUserId)
+     ON CONFLICT (organization_id, project_id, framework_id)
+     DO UPDATE SET status = 'running', mode = EXCLUDED.mode,
+                   requested_by_user_id = EXCLUDED.requested_by_user_id,
+                   files_analyzed = 0, files_checked = 0, suggestions_created = 0,
+                   started_at = NOW(), finished_at = NULL`,
+    { replacements: r },
+  );
+};
+
+export const finishRunQuery = async (r: {
+  organizationId: number;
+  projectId: number;
+  frameworkId: number;
+  status: Exclude<RunStatus, "running">;
+  filesAnalyzed?: number;
+  filesChecked?: number;
+  suggestionsCreated?: number;
+}): Promise<void> => {
+  await sequelize.query(
+    `UPDATE framework_evidence_suggestion_runs
+        SET status = :status, finished_at = NOW(),
+            files_analyzed = :filesAnalyzed, files_checked = :filesChecked,
+            suggestions_created = :suggestionsCreated
+      WHERE organization_id = :organizationId
+        AND project_id = :projectId
+        AND framework_id = :frameworkId`,
+    {
+      replacements: {
+        filesAnalyzed: 0,
+        filesChecked: 0,
+        suggestionsCreated: 0,
+        ...r,
+      },
+    },
+  );
+};
+
+export interface RunRow {
+  status: RunStatus;
+  mode: RunMode;
+  files_analyzed: number;
+  files_checked: number;
+  suggestions_created: number;
+  started_at: Date;
+  finished_at: Date | null;
+}
+
+/** The last run, with a run left running past STALE_RUN_MINUTES reported as failed. */
+export const getRunQuery = async (
+  organizationId: number,
+  projectId: number,
+  frameworkId: number,
+): Promise<RunRow | null> => {
+  const rows = (await sequelize.query(
+    `SELECT CASE
+              WHEN status = 'running'
+               AND started_at < NOW() - make_interval(mins => :staleMinutes)
+              THEN 'failed' ELSE status
+            END AS status,
+            mode, files_analyzed, files_checked, suggestions_created, started_at, finished_at
+       FROM framework_evidence_suggestion_runs
+      WHERE organization_id = :organizationId
+        AND project_id = :projectId
+        AND framework_id = :frameworkId`,
+    {
+      replacements: { organizationId, projectId, frameworkId, staleMinutes: STALE_RUN_MINUTES },
+      type: QueryTypes.SELECT,
+    },
+  )) as RunRow[];
+  return rows[0] ?? null;
+};
+
+/* ------------------------------------------------------------------ */
+/* Reading suggestions                                                */
+/* ------------------------------------------------------------------ */
+
+export interface SuggestionRow {
+  id: number;
+  project_id: number;
+  framework_id: number;
+  framework_type: string;
+  entity_type: string;
+  impl_id: number;
+  struct_id: number;
+  file_id: number;
+  file_name: string;
+  requirement_title: string;
+  match_score: number;
+  rationale: string | null;
+  matched_areas: string[];
+  status: SuggestionStatus;
+  decided_by_user_id: number | null;
+  decided_at: Date | null;
+  created_at: Date;
+}
+
+/**
+ * The suggestions the viewer sees for a use case and framework: requirement
+ * still on the use case, file readable by the viewer, not private to someone
+ * else. A suggestion awaiting a decision whose file has meanwhile been linked
+ * to the requirement by hand is left out: there is nothing left to decide.
+ */
+const visibleSuggestionsSql = (source: RequirementSource, accessClause: string) => `
+  FROM framework_evidence_suggestions s
+  JOIN files f ON f.id = s.file_id AND f.organization_id = s.organization_id
+  JOIN (${requirementRowsSql(source)}) req
+    ON req.entity_type = s.entity_type AND req.impl_id = s.impl_id
+ WHERE s.organization_id = :organizationId
+   AND s.project_id = :projectId
+   AND s.framework_id = :frameworkId
+   AND (s.private_to_user_id IS NULL OR s.private_to_user_id = :viewerId)
+   AND (s.status <> 'suggested' OR NOT EXISTS (
+         SELECT 1 FROM file_entity_links fel
+          WHERE fel.file_id = s.file_id
+            AND fel.framework_type = s.framework_type
+            AND fel.entity_type = s.entity_type
+            AND fel.entity_id = s.impl_id))
+   ${accessClause}`;
+
+export const listSuggestionsQuery = async (
+  source: RequirementSource,
+  organizationId: number,
+  projectId: number,
+  viewer: Viewer,
+  filter: { status: SuggestionStatus; entityType?: string; implId?: number },
+): Promise<SuggestionRow[]> => {
+  const access = buildFileAccessFilter("f", viewer.userId, viewer.role);
+  const requirementFilter =
+    filter.entityType !== undefined && filter.implId !== undefined
+      ? "AND s.entity_type = :entityType AND s.impl_id = :implId"
+      : "";
+  return (await sequelize.query(
+    `SELECT s.id, s.project_id, s.framework_id, s.framework_type, s.entity_type, s.impl_id,
+            s.struct_id, s.file_id, f.filename AS file_name, req.title AS requirement_title,
+            s.match_score, s.rationale, s.matched_areas, s.status, s.decided_by_user_id,
+            s.decided_at, s.created_at
+       ${visibleSuggestionsSql(source, access.clause)}
+        AND s.status = :status
+        ${requirementFilter}
+      ORDER BY s.match_score DESC, s.id ASC`,
+    {
+      replacements: {
+        organizationId,
+        projectId,
+        frameworkId: source.frameworkId,
+        viewerId: viewer.userId,
+        status: filter.status,
+        entityType: filter.entityType ?? null,
+        implId: filter.implId ?? null,
+        ...requirementRowsReplacements(source),
+        ...access.replacements,
+      },
+      type: QueryTypes.SELECT,
+    },
+  )) as SuggestionRow[];
+};
+
+export const countSuggestionsQuery = async (
+  source: RequirementSource,
+  organizationId: number,
+  projectId: number,
+  viewer: Viewer,
+): Promise<Record<SuggestionStatus, number>> => {
+  const access = buildFileAccessFilter("f", viewer.userId, viewer.role);
+  const rows = (await sequelize.query(
+    `SELECT s.status, COUNT(*)::int AS count
+       ${visibleSuggestionsSql(source, access.clause)}
+      GROUP BY s.status`,
+    {
+      replacements: {
+        organizationId,
+        projectId,
+        frameworkId: source.frameworkId,
+        viewerId: viewer.userId,
+        ...requirementRowsReplacements(source),
+        ...access.replacements,
+      },
+      type: QueryTypes.SELECT,
+    },
+  )) as Array<{ status: SuggestionStatus; count: number }>;
+  const counts: Record<SuggestionStatus, number> = { suggested: 0, accepted: 0, dismissed: 0 };
+  for (const r of rows) counts[r.status] = Number(r.count);
+  return counts;
+};
+
+/* ------------------------------------------------------------------ */
+/* Deciding                                                           */
+/* ------------------------------------------------------------------ */
+
+/** The use case a suggestion belongs to, in the caller's organization only. */
+export const getProjectOfSuggestionQuery = async (
+  suggestionId: number,
+  organizationId: number,
+): Promise<number | null> => {
+  const rows = (await sequelize.query(
+    `SELECT project_id FROM framework_evidence_suggestions
+      WHERE id = :suggestionId AND organization_id = :organizationId`,
+    { replacements: { suggestionId, organizationId }, type: QueryTypes.SELECT },
+  )) as Array<{ project_id: number }>;
+  return rows[0] ? Number(rows[0].project_id) : null;
+};
+
+export interface StoredSuggestion {
+  id: number;
+  organization_id: number;
+  project_id: number;
+  framework_id: number;
+  framework_type: string;
+  entity_type: string;
+  impl_id: number;
+  file_id: number;
+  status: SuggestionStatus;
+  private_to_user_id: number | null;
+}
+
+/** The suggestion, locked for the decision in `transaction`. */
+export const lockSuggestionQuery = async (
+  suggestionId: number,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<StoredSuggestion | null> => {
+  const rows = (await sequelize.query(
+    `SELECT id, organization_id, project_id, framework_id, framework_type, entity_type,
+            impl_id, file_id, status, private_to_user_id
+       FROM framework_evidence_suggestions
+      WHERE id = :suggestionId AND organization_id = :organizationId
+      FOR UPDATE`,
+    { replacements: { suggestionId, organizationId }, type: QueryTypes.SELECT, transaction },
+  )) as StoredSuggestion[];
+  return rows[0] ?? null;
+};
+
+export const decideSuggestionQuery = async (
+  suggestionId: number,
+  organizationId: number,
+  status: Exclude<SuggestionStatus, "suggested">,
+  decidedByUserId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `UPDATE framework_evidence_suggestions
+        SET status = :status, decided_by_user_id = :decidedByUserId,
+            decided_at = NOW(), updated_at = NOW()
+      WHERE id = :suggestionId AND organization_id = :organizationId`,
+    { replacements: { suggestionId, organizationId, status, decidedByUserId }, transaction },
+  );
+};
+
+export interface LinkedFile {
+  id: number;
+  filename: string;
+  size: number | null;
+  type: string | null;
+  upload_date: Date | null;
+  uploaded_by: number | null;
+}
+
+/** The file as the requirement's evidence list shows it. */
+export const getLinkedFileQuery = async (
+  fileId: number,
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<LinkedFile | null> => {
+  const rows = (await sequelize.query(
+    `SELECT id, filename, size, type, uploaded_time AS upload_date, uploaded_by
+       FROM files WHERE id = :fileId AND organization_id = :organizationId`,
+    {
+      replacements: { fileId, organizationId },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as LinkedFile[];
+  return rows[0] ?? null;
+};

@@ -394,6 +394,14 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     testFile: "riskLinks.isolation.test.ts",
   },
   {
+    // Evidence suggested for a use case's framework requirements. Rows are
+    // written by a background job and only decided over REST (no CRUD), so
+    // a hand-written file covers both tables.
+    name: "framework_evidence_suggestions",
+    tables: ["framework_evidence_suggestions", "framework_evidence_suggestion_runs"],
+    baseRoute: "/api/v1/framework-evidence-suggestions",
+  },
+  {
     // Framework import extension (#5254). The list is keyed by the caller's
     // organization and topics/subtopics are only reachable through their
     // framework, so a hand-written file covers all three tables.
