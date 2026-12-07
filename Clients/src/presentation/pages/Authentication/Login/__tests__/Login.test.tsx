@@ -164,6 +164,7 @@ describe("Login page single sign-on buttons", () => {
     { id: 3, name: "Both", providers: { AzureAD: true, OIDC: true } },
     { id: 4, name: "Broken Okta", providers: { AzureAD: false, OIDC: true } },
     { id: 5, name: "Hostile", providers: { AzureAD: false, OIDC: true } },
+    { id: 6, name: "Second Okta", providers: { AzureAD: false, OIDC: true } },
   ];
   let check: ReturnType<typeof vi.fn>;
 
@@ -262,6 +263,45 @@ describe("Login page single sign-on buttons", () => {
       screen.queryByRole("button", { name: /Sign in with|not configured/i }),
     ).not.toBeInTheDocument();
   };
+
+  it("ignores a late status answer for an organization that is no longer selected", async () => {
+    await renderLogin();
+    const oidcStatus = (orgId: number, host: string) => ({
+      isEnabled: true,
+      hasConfig: true,
+      organizationId: orgId,
+      authorizationEndpoint: `https://${host}.okta.com/oauth2/v1/authorize`,
+      clientId: "oc",
+      scopes: "openid email profile",
+      displayName: "Okta",
+    });
+    let releaseFirst!: () => void;
+    check.mockImplementation(
+      (orgId: number) =>
+        new Promise((resolve) => {
+          if (orgId === 2) releaseFirst = () => resolve(oidcStatus(2, "first"));
+          else resolve(oidcStatus(6, "second"));
+        }),
+    );
+    sessionStorage.clear();
+    const popup = { closed: false, location: { href: "about:blank" }, close: vi.fn() };
+    vi.spyOn(window, "open").mockImplementation(() => popup as unknown as Window);
+
+    await chooseOrg("Okta only");
+    await waitFor(() => expect(check).toHaveBeenCalledWith(2, "OIDC"));
+    await chooseOrg("Second Okta");
+    expect(await screen.findByRole("button", { name: "Sign in with Okta" })).toBeInTheDocument();
+
+    // The first organization's answer arrives last and must be dropped.
+    await act(async () => {
+      releaseFirst();
+    });
+    screen.getByRole("button", { name: "Sign in with Okta" }).click();
+
+    await waitFor(() => expect(popup.location.href).toMatch(/^https:\/\/second\.okta\.com\//));
+    expect(sessionStorage.getItem("sso_oidc_organization_id")).toBe("6");
+    vi.restoreAllMocks();
+  });
 
   it("hides the OIDC button when discovery failed", () => expectNoOidcButton("Broken Okta", 4));
 

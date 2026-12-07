@@ -262,8 +262,16 @@ const Login: React.FC = () => {
       setSsoConfig({});
       return;
     }
+    // A slow answer for a previously selected organization must not replace
+    // the current one's.
+    let cancelled = false;
+    const isStale = (status?: { organizationId?: number | string }) =>
+      cancelled ||
+      (status?.organizationId != null &&
+        Number(status.organizationId) !== Number(selectedSsoOrgId));
     CheckSsoStatus(Number(selectedSsoOrgId), "AzureAD")
       .then((status) => {
+        if (isStale(status)) return;
         if (status?.isEnabled && status?.hasConfig) {
           setSsoConfig({
             tenantId: status.tenantId,
@@ -274,7 +282,12 @@ const Login: React.FC = () => {
           setSsoConfig({});
         }
       })
-      .catch(() => setSsoConfig({}));
+      .catch(() => {
+        if (!cancelled) setSsoConfig({});
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedSsoOrgId, microsoftEnabled, ssoFeatureEnabled]);
 
   useEffect(() => {
@@ -283,8 +296,14 @@ const Login: React.FC = () => {
       setOidcConfig({});
       return;
     }
+    let cancelled = false;
+    const isStale = (status?: { organizationId?: number | string }) =>
+      cancelled ||
+      (status?.organizationId != null &&
+        Number(status.organizationId) !== Number(selectedSsoOrgId));
     CheckSsoStatus(Number(selectedSsoOrgId), "OIDC")
       .then((status) => {
+        if (isStale(status)) return;
         // A failed discovery comes back as { isEnabled: false, error }: no button.
         if (
           status?.isEnabled &&
@@ -303,7 +322,12 @@ const Login: React.FC = () => {
           setOidcConfig({});
         }
       })
-      .catch(() => setOidcConfig({}));
+      .catch(() => {
+        if (!cancelled) setOidcConfig({});
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedSsoOrgId, oidcEnabled, ssoFeatureEnabled]);
 
   // Handle changes in input fields
@@ -638,7 +662,7 @@ const Login: React.FC = () => {
                         <KeyRound
                           size={16}
                           strokeWidth={1.5}
-                          style={{ position: "absolute", left: theme.spacing(2.5) }}
+                          style={{ position: "absolute", left: "20px" }}
                         />
                       }
                       organizationId={oidcConfig.organizationId ?? Number(selectedSsoOrgId)}
