@@ -1,0 +1,47 @@
+name: Close Superseded Dependabot PRs
+
+# One-shot cleanup companion to PR #5669 (deps/consolidated-dependabot-updates).
+# When the consolidated dependency update lands on develop, the individual
+# Dependabot PRs it supersedes are closed immediately instead of waiting for
+# Dependabot's next scheduled supersede-detection run.
+#
+# The job is idempotent: it only closes PRs from the list below that are still
+# open, and becomes a no-op once all of them are closed. It can also be run
+# manually via workflow_dispatch.
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  pull-requests: write
+
+env:
+  CONSOLIDATED_PR: "5669"
+  # Individual Dependabot PRs superseded by the consolidated PR #5669
+  SUPERSEDED_PRS: "5652 5653 5654 5655 5656 5657 5658 5659 5660 5661 5662 5663 5664 5665 5666 5667"
+
+jobs:
+  close-superseded:
+    name: Close superseded Dependabot PRs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Close still-open superseded PRs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          closed=0
+          for pr in $SUPERSEDED_PRS; do
+            state=$(gh pr view "$pr" --json state --jq .state 2>/dev/null || echo "NOT_FOUND")
+            if [ "$state" = "OPEN" ]; then
+              gh pr close "$pr" --comment "Superseded by #$CONSOLIDATED_PR, which applies this exact update (identical manifest change) as part of a single consolidated dependency pass. Closing automatically now that #$CONSOLIDATED_PR has merged into \`develop\`."
+              echo "Closed PR #$pr"
+              closed=$((closed + 1))
+            else
+              echo "PR #$pr already $state — skipping"
+            fi
+          done
+          echo "Closed $closed superseded PR(s)."
