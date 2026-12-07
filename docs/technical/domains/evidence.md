@@ -252,6 +252,84 @@ gap it did not have. `getEvidenceGapsQuery` logs the organization's links by ent
 counting, marking the ones it cannot attribute `NOT COUNTED` — that line explains a report that
 reads 0% while files exist.
 
+### Framework evidence suggestions
+
+When a framework is added to a use case, VerifyWise suggests evidence for its requirements from the
+use case's files that already have an AI analysis. A person accepts or dismisses each suggestion.
+Accepting links the file as evidence and nothing else: the requirement's status is never changed.
+A file is only analyzed when someone clicks **Analyze and match**.
+
+Code: `Servers/services/frameworkEvidenceSuggestions/` (job and decisions),
+`Servers/utils/frameworkEvidenceSuggestions.utils.ts` (queries),
+`Servers/routes/v1/frameworkEvidenceSuggestions.route.ts`,
+`Clients/src/presentation/components/FrameworkEvidenceSuggestions/`.
+
+**Tables** (migration `20261207083301-create-framework-evidence-suggestions.js`, both with the
+`tenant_isolation` RLS policy and in `tenantIsolation.registry.ts`):
+
+- `framework_evidence_suggestions`: one row per file and requirement, unique on
+  `(organization_id, file_id, framework_type, entity_type, impl_id)`, the tuple an accept writes to
+  `file_entity_links`. Also `struct_id` (template id), `match_score` (0 to 100), `rationale`,
+  `matched_areas`, `status` (`suggested`, `accepted`, `dismissed`), `decided_by_user_id`,
+  `decided_at`, and `private_to_user_id` for a match that came from a private analysis.
+- `framework_evidence_suggestion_runs`: the last run per use case and framework, with `status`
+  (`running`, `done`, `failed`, `no_llm_key`), `mode` (`match`, `analyze_and_match`) and counts. A
+  run still `running` after 60 minutes reads as `failed`.
+
+**Requirements.** Suggestions target the id space each drawer writes:
+
+| Framework                  | `entity_type`                       | `impl_id` is                |
+| -------------------------- | ----------------------------------- | --------------------------- |
+| EU AI Act (1)              | `subcontrol`                        | `subcontrols_eu.id`         |
+| Bundled use case framework | the structure's `l2_impl`/`l3_impl` | the framework's impl row id |
+
+EU AI Act uses subcontrols, not controls, because the control drawer attaches evidence per
+subcontrol. Organizational frameworks, ISO 42001, ISO 27001, NIST AI RMF and imported frameworks
+get no suggestions (`supported: false`).
+
+**The job** (`framework_evidence_suggestions` on the automation queue, jobId
+`framework-evidence:<org>:<project>:<framework>:<mode>`):
+
+- `POST /frameworks/toProject` queues a `match` run after its transaction commits. It is fire and
+  forget: a queue failure is logged and the add still succeeds.
+- It acts as the user who added the framework. It reads the use case's files that have an analysis
+  that user can see (public, or their own private one) and that they may open, and matches each
+  against the requirements with `matchControlsSemantic`, passing the requirements as `candidates`.
+- A pair already in `file_entity_links` is skipped. A dismissed pair is never suggested again, and
+  a re-run only refreshes rows still `suggested`.
+- With no LLM key nothing is stored and the run ends as `no_llm_key`.
+- `analyze_and_match` first analyzes, as the requesting user and with public visibility, the use
+  case's files with no analysis at all (at most 25 per run, `MAX_FILES_ANALYZED_PER_RUN`), through
+  `analyzeFileForUser` in `Servers/services/evidenceAnalysis.service.ts`, the service behind
+  `POST /evidence-ai/analyze/:fileId`. It never replaces another member's analysis.
+
+**Accept** runs in a transaction: it locks the row, refuses a decided row (409), a file the caller
+cannot open (403), a use case with a pending approval request (403) and a requirement no longer on
+the use case (409), then writes the link with `createFileEntityLink` (`link_type` `evidence`,
+`project_id`, `created_by`), the writer the drawers' attach uses. The response carries the file so
+the drawer can show it at once.
+
+**Endpoints** (`/api/v1/framework-evidence-suggestions`):
+
+| Method | Endpoint                                                         | Access                                                   |
+| ------ | ---------------------------------------------------------------- | -------------------------------------------------------- |
+| GET    | `/projects/:projectId/frameworks/:frameworkId/status`            | read access to the use case                              |
+| GET    | `/projects/:projectId/frameworks/:frameworkId/suggestions`       | read access to the use case                              |
+| POST   | `/projects/:projectId/frameworks/:frameworkId/analyze-and-match` | write access, `framework.edit`, `fileManager.contribute` |
+| POST   | `/:id/accept`                                                    | write access, `framework.edit`                           |
+| POST   | `/:id/dismiss`                                                   | write access, `framework.edit`                           |
+
+`suggestions` takes `status` (default `suggested`) and, together, `entity_type` and `impl_id` for
+one requirement. It only lists files the caller may open, never another user's private match, and
+leaves out a pending suggestion whose file has since been linked by hand. A use case or suggestion
+of another organization answers 404.
+
+**UI.** Above a use case's EU AI Act or bundled framework, one line says a run is checking files,
+that an LLM key is missing, or how many files were not checked because they have no analysis (with
+**Analyze and match**). The evidence tab of the subcontrol drawer and of the bundled framework
+drawer lists each suggestion as "Suggested evidence: <file> (AI match, <score>%)", with **Accept**
+and **Dismiss** for users with `framework.edit`.
+
 ## Evidence File Structure
 
 ```typescript

@@ -184,6 +184,37 @@ export const addingFrameworksContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'suggested-evidence',
+      level: 2,
+      text: 'Suggested evidence',
+    },
+    {
+      type: 'paragraph',
+      text: "When you add EU AI Act or another use case-level framework to a use case, VerifyWise looks for evidence you already have. It compares the use case's files that already have an AI analysis you can see with the new framework's requirements. This uses your organization's LLM key, and it runs in the background, so you can keep working.",
+    },
+    {
+      type: 'paragraph',
+      text: 'A match shows at the top of the requirement\'s **Evidence** tab, for example "Suggested evidence: risk-policy.pdf (AI match, 82%)". In EU AI Act, open a control and look at the Evidence tab of each subcontrol.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Accept', text: 'Links the file to the requirement as evidence, the same as attaching it yourself. The requirement\'s status doesn\'t change.' },
+        { bold: 'Dismiss', text: 'Removes the suggestion. The same file isn\'t suggested again for that requirement.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'A line above the framework tells you what happened: "Checking this use case\'s analyzed files..." while the check runs, "Add an LLM key in Settings to get evidence suggestions." if your organization has no LLM key, or how many files weren\'t checked because they have no analysis yet.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'Files are only analyzed when you ask',
+      text: "Adding a framework never analyzes a file. To include files that have no analysis yet, click **Analyze and match** in that line. VerifyWise analyzes up to 25 of them at a time, visible to everyone in your organization, then checks again. Matches that come from your private analysis are shown only to you.",
+    },
+    {
+      type: 'heading',
       id: 'rules',
       level: 2,
       text: 'Rules to know',
@@ -264,6 +295,8 @@ export const addingFrameworksContent: ArticleContent = {
         { action: 'View frameworks and requirements', roles: 'Admin, Reviewer, Editor, Auditor' },
         { action: 'Add or remove frameworks', roles: 'Admin, Editor' },
         { action: 'Update requirements', roles: 'Admin, Editor (Auditors can add auditor feedback)' },
+        { action: 'Accept or dismiss suggested evidence', roles: 'Admin, Editor' },
+        { action: 'Analyze and match', roles: 'Admin, Editor' },
       ],
     },
     {
