@@ -325,9 +325,15 @@ describe("NODE_ENV gate fails closed", () => {
  * middleware mounted on /api/users/register — enforces the number the gate chose.
  */
 describe("the exported authLimiter honours the NODE_ENV gate", () => {
+  // Under NODE_ENV=production the exported limiters count in Redis (the in-memory
+  // store is refused outside dev/test), so this needs the Redis at REDIS_URL. Without
+  // it every attempt is a 503: authLimiter rejects when its store cannot answer.
   it("blocks the sixth attempt when NODE_ENV is production", async () => {
     const mod = loadUnderNodeEnv("production");
+    expect(mod.RATE_LIMIT_STORE_KIND).toBe("redis");
     const limited = createLimitedApp(mod.authLimiter);
+    // Counts outlive the process now; clear any left by an earlier run.
+    await mod.authLimiter.resetKey("192.0.2.201");
 
     try {
       for (let n = 1; n <= 5; n++) {
@@ -340,6 +346,7 @@ describe("the exported authLimiter honours the NODE_ENV gate", () => {
         data: PRODUCTION.auth.message,
       });
     } finally {
+      await mod.authLimiter.resetKey("192.0.2.201");
       await limited.close();
     }
   });

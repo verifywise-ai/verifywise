@@ -124,6 +124,7 @@
     "pg-pool": "^3.7.0",
     "pickleparser": "^0.2.1",
     "playwright": "^1.65.1",
+    "rate-limit-redis": "^6.0.2",
     "re2js": "^2.10.0",
     "redis": "^6.4.0",
     "reflect-metadata": "^0.2.2",
