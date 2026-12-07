@@ -235,6 +235,30 @@ export const de: Record<string, string> = {
   "Configure Microsoft Entra ID single sign-on": "Microsoft Entra ID Single Sign-on konfigurieren",
   "Entra ID SSO configuration": "Entra ID SSO-Konfiguration",
   "Enable Entra ID SSO": "Entra ID SSO aktivieren",
+  "Add mapping": "Zuordnung hinzufügen",
+  "Button label": "Schaltflächenbeschriftung",
+  "Default role": "Standardrolle",
+  "Enable OpenID Connect sign-in": "OpenID-Connect-Anmeldung aktivieren",
+  "Enter it again if you change the issuer URL or client ID.":
+    "Geben Sie es erneut ein, wenn Sie die Issuer-URL oder die Client-ID ändern.",
+  "Enter the client ID": "Client-ID eingeben",
+  "Enter the client secret": "Client-Secret eingeben",
+  "Extra scopes": "Zusätzliche Scopes",
+  "Group name": "Gruppenname",
+  "Group name from your provider": "Gruppenname Ihres Anbieters",
+  "Groups claim": "Gruppen-Claim",
+  "Issuer URL": "Issuer-URL",
+  "OpenID Connect SSO configuration": "OpenID-Connect-SSO-Konfiguration",
+  "Redirect URI": "Redirect-URI",
+  "Role mapping": "Rollenzuordnung",
+  "Separated by spaces. openid, email and profile are always requested.":
+    "Durch Leerzeichen getrennt. openid, email und profile werden immer angefordert.",
+  'Shown on the login page as "Sign in with ...".':
+    "Wird auf der Anmeldeseite als „Anmelden mit ...“ angezeigt.",
+  "The address that serves your provider's discovery document.":
+    "Die Adresse, unter der das Discovery-Dokument Ihres Anbieters bereitgestellt wird.",
+  "Used when none of the mappings below match.":
+    "Wird verwendet, wenn keine der folgenden Zuordnungen passt.",
   "Cloud environment": "Cloud-Umgebung",
   "Azure Public Cloud": "Azure Public Cloud",
   "Azure Government": "Azure Government",
@@ -1108,6 +1132,30 @@ export const fr: Record<string, string> = {
     "Configurer l'authentification unique Microsoft Entra ID",
   "Entra ID SSO configuration": "Configuration SSO Entra ID",
   "Enable Entra ID SSO": "Activer la connexion unique Entra ID",
+  "Add mapping": "Ajouter une correspondance",
+  "Button label": "Libellé du bouton",
+  "Default role": "Rôle par défaut",
+  "Enable OpenID Connect sign-in": "Activer la connexion OpenID Connect",
+  "Enter it again if you change the issuer URL or client ID.":
+    "Saisissez-le à nouveau si vous modifiez l'URL de l'émetteur ou l'ID client.",
+  "Enter the client ID": "Saisissez l'ID client",
+  "Enter the client secret": "Saisissez le secret client",
+  "Extra scopes": "Scopes supplémentaires",
+  "Group name": "Nom du groupe",
+  "Group name from your provider": "Nom du groupe chez votre fournisseur",
+  "Groups claim": "Claim de groupes",
+  "Issuer URL": "URL de l'émetteur",
+  "OpenID Connect SSO configuration": "Configuration SSO OpenID Connect",
+  "Redirect URI": "URI de redirection",
+  "Role mapping": "Correspondance des rôles",
+  "Separated by spaces. openid, email and profile are always requested.":
+    "Séparés par des espaces. openid, email et profile sont toujours demandés.",
+  'Shown on the login page as "Sign in with ...".':
+    "Affiché sur la page de connexion sous la forme « Se connecter avec ... ».",
+  "The address that serves your provider's discovery document.":
+    "L'adresse qui sert le document de découverte de votre fournisseur.",
+  "Used when none of the mappings below match.":
+    "Utilisé lorsqu'aucune des correspondances ci-dessous ne s'applique.",
   "Cloud environment": "Environnement cloud",
   "Azure Public Cloud": "Azure Public Cloud",
   "Azure Government": "Azure Government",
@@ -1975,6 +2023,30 @@ export const es: Record<string, string> = {
     "Configura el inicio de sesión único de Microsoft Entra ID",
   "Entra ID SSO configuration": "Configuración de SSO de Entra ID",
   "Enable Entra ID SSO": "Habilitar SSO de Entra ID",
+  "Add mapping": "Añadir asignación",
+  "Button label": "Etiqueta del botón",
+  "Default role": "Rol predeterminado",
+  "Enable OpenID Connect sign-in": "Habilitar el inicio de sesión con OpenID Connect",
+  "Enter it again if you change the issuer URL or client ID.":
+    "Introdúzcalo de nuevo si cambia la URL del emisor o el ID de cliente.",
+  "Enter the client ID": "Introduzca el ID de cliente",
+  "Enter the client secret": "Introduzca el secreto de cliente",
+  "Extra scopes": "Ámbitos adicionales",
+  "Group name": "Nombre del grupo",
+  "Group name from your provider": "Nombre del grupo en su proveedor",
+  "Groups claim": "Claim de grupos",
+  "Issuer URL": "URL del emisor",
+  "OpenID Connect SSO configuration": "Configuración de SSO de OpenID Connect",
+  "Redirect URI": "URI de redirección",
+  "Role mapping": "Asignación de roles",
+  "Separated by spaces. openid, email and profile are always requested.":
+    "Separados por espacios. openid, email y profile siempre se solicitan.",
+  'Shown on the login page as "Sign in with ...".':
+    "Se muestra en la página de inicio de sesión como «Iniciar sesión con ...».",
+  "The address that serves your provider's discovery document.":
+    "La dirección que sirve el documento de detección de su proveedor.",
+  "Used when none of the mappings below match.":
+    "Se usa cuando ninguna de las asignaciones siguientes coincide.",
   "Cloud environment": "Entorno de nube",
   "Azure Public Cloud": "Azure Public Cloud",
   "Azure Government": "Azure Government",
