@@ -13,7 +13,11 @@
 
 import { sequelize } from "../../database/db";
 import logger from "../../utils/logger/fileLogger";
-import { controlMatchListSchema, type ControlMatchOutput } from "./schema";
+import {
+  buildControlMatchListSchema,
+  controlMatchListSchema,
+  type ControlMatchOutput,
+} from "./schema";
 import { generateObjectWithSelfCorrection } from "../llmSelfCorrect";
 import { buildControlMatcherSystemPrompt, buildControlMatcherUserPrompt } from "./prompts";
 import {
@@ -23,7 +27,13 @@ import {
 } from "./embeddingMatcher";
 import { structItemInEuAiActSql } from "../../utils/euAiActStructItem.sql";
 
-interface ControlCandidate {
+/**
+ * One requirement the matcher may pick. `framework_type` is the key the LLM
+ * sees in square brackets and must return; with `control_id` it identifies
+ * the candidate (and its cached embedding), so a caller passing its own
+ * candidates gives each id space a key of its own.
+ */
+export interface ControlCandidate {
   control_id: number;
   framework_type: string;
   control_title: string;
@@ -43,6 +53,12 @@ interface MatchControlsParams {
    * Falls back to keyword pre-filter on any failure.
    */
   embeddingKey?: EmbeddingMatcherKey;
+  /**
+   * The requirements to match against, instead of the default EU AI Act
+   * controls and ISO 42001 annex categories. The pre-filter still keeps at
+   * most `preFilterMaxPerFramework` per framework_type key.
+   */
+  candidates?: ControlCandidate[];
 }
 
 export interface MatchedControl {
@@ -157,6 +173,12 @@ function rankAndCap(
   return scored.slice(0, cap).map((s) => s.c);
 }
 
+/** An output schema whose framework_type names exactly the candidates' keys. */
+function schemaForCandidates(candidates: ControlCandidate[]) {
+  const keys = [...new Set(candidates.map((c) => c.framework_type))] as [string, ...string[]];
+  return buildControlMatchListSchema(keys);
+}
+
 /**
  * Public entry — match controls semantically using the LLM.
  *
@@ -168,7 +190,7 @@ function rankAndCap(
 export async function matchControlsSemantic(
   params: MatchControlsParams,
 ): Promise<MatchedControl[]> {
-  const all = await fetchAllControls();
+  const all = params.candidates ?? (await fetchAllControls());
   if (all.length === 0) return [];
 
   const perFramework = params.preFilterMaxPerFramework ?? 18;
@@ -226,7 +248,7 @@ export async function matchControlsSemantic(
   try {
     const sc = await generateObjectWithSelfCorrection({
       model: params.model,
-      schema: controlMatchListSchema,
+      schema: params.candidates ? schemaForCandidates(candidates) : controlMatchListSchema,
       system: buildControlMatcherSystemPrompt(),
       prompt: userPrompt,
       temperature: 0,

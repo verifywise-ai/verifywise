@@ -156,3 +156,89 @@ describe("matchControlsSemantic — resolving a match back to its candidate", ()
     expect(await matchControlsSemantic(params)).toEqual([]);
   });
 });
+
+describe("matchControlsSemantic — caller-supplied candidates", () => {
+  const candidates = [
+    { control_id: 5, framework_type: "hipaa_l3", control_title: "Audit controls" },
+    { control_id: 5, framework_type: "hipaa_l2", control_title: "Access control standard" },
+  ];
+  const ok = (frameworkType: string) => ({
+    object: {
+      matches: [
+        {
+          control_id: 5,
+          framework_type: frameworkType,
+          match_score: 75,
+          matched_areas: ["Audit logging"],
+          rationale: "r",
+        },
+      ],
+    },
+    attempts: 1,
+    selfCorrected: false,
+  });
+
+  it("matches against the given list without reading the default catalogues", async () => {
+    mockSelfCorrect.mockResolvedValue(ok("hipaa_l3"));
+
+    const out = await matchControlsSemantic({ ...params, candidates });
+
+    expect(mockQuery).not.toHaveBeenCalled();
+    expect(out).toEqual([
+      expect.objectContaining({
+        control_id: 5,
+        framework_type: "hipaa_l3",
+        control_title: "Audit controls",
+      }),
+    ]);
+  });
+
+  it("asks the model for exactly the candidates' framework keys", async () => {
+    mockSelfCorrect.mockResolvedValue(ok("hipaa_l2"));
+
+    await matchControlsSemantic({ ...params, candidates });
+
+    const schema = mockSelfCorrect.mock.calls[0][0].schema;
+    const parse = (frameworkType: string) =>
+      schema.safeParse({
+        matches: [
+          {
+            control_id: 5,
+            framework_type: frameworkType,
+            match_score: 75,
+            matched_areas: ["Audit logging"],
+            rationale: "A rationale long enough.",
+          },
+        ],
+      }).success;
+    expect(parse("hipaa_l2")).toBe(true);
+    expect(parse("hipaa_l3")).toBe(true);
+    expect(parse("eu_ai_act")).toBe(false);
+  });
+
+  it("keeps the default schema when no candidates are given", async () => {
+    mockSelfCorrect.mockResolvedValue(ok("eu_ai_act"));
+
+    await matchControlsSemantic(params);
+
+    const schema = mockSelfCorrect.mock.calls[0][0].schema;
+    expect(
+      schema.safeParse({
+        matches: [
+          {
+            control_id: 5,
+            framework_type: "hipaa_l3",
+            match_score: 75,
+            matched_areas: ["Audit logging"],
+            rationale: "A rationale long enough.",
+          },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("returns nothing for an empty candidate list", async () => {
+    expect(await matchControlsSemantic({ ...params, candidates: [] })).toEqual([]);
+    expect(mockSelfCorrect).not.toHaveBeenCalled();
+  });
+});
