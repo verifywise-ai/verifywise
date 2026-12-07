@@ -133,7 +133,7 @@ const OidcConfigSection: React.FC = () => {
     // A saved secret is kept when the field is left blank.
     if (!form.issuerUrl.trim()) next.issuerUrl = t("Issuer URL is required");
     if (!form.clientId.trim()) next.clientId = t("Client ID is required");
-    if (!form.clientSecret && !hasSavedConfig) {
+    if (!form.clientSecret.trim() && !hasSavedConfig) {
       next.clientSecret = t("Client secret is required");
     }
     if (form.displayName.length > MAX_BUTTON_LABEL) {
@@ -160,7 +160,7 @@ const OidcConfigSection: React.FC = () => {
         body: {
           issuer_url: form.issuerUrl.trim(),
           client_id: form.clientId.trim(),
-          client_secret: form.clientSecret || MASKED_SECRET,
+          client_secret: form.clientSecret.trim() || MASKED_SECRET,
           display_name: form.displayName.trim() || undefined,
           scopes: form.scopes.trim() || undefined,
           groups_claim: form.groupsClaim.trim() || undefined,

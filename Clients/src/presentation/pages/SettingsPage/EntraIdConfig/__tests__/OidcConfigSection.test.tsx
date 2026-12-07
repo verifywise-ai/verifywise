@@ -100,6 +100,40 @@ describe("OidcConfigSection", () => {
     expect(mockUpdateSsoConfig.mock.calls[0][0].body.client_secret).toBe("********");
   });
 
+  it("treats a whitespace-only secret as blank on a first-time config", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByText("Add mapping");
+    await user.type(screen.getByLabelText(/Issuer URL/), "https://acme.okta.com");
+    await user.type(screen.getByLabelText(/Client ID/), "0oa1");
+    await user.type(screen.getByPlaceholderText("Enter the client secret"), "   ");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(await screen.findByText("Client secret is required")).toBeInTheDocument();
+    expect(mockUpdateSsoConfig).not.toHaveBeenCalled();
+  });
+
+  it("sends the masked secret for a whitespace-only secret on a saved config", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.type(screen.getByPlaceholderText("Saved. Leave blank to keep it."), "   ");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(mockUpdateSsoConfig).toHaveBeenCalled());
+    expect(mockUpdateSsoConfig.mock.calls[0][0].body.client_secret).toBe("********");
+  });
+
+  it("trims a typed secret", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.type(screen.getByPlaceholderText("Saved. Leave blank to keep it."), "  abc  ");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(mockUpdateSsoConfig).toHaveBeenCalled());
+    expect(mockUpdateSsoConfig.mock.calls[0][0].body.client_secret).toBe("abc");
+  });
+
   it("shows an empty form without an error on 404", async () => {
     mockGetSsoConfig.mockRejectedValue(Object.assign(new Error("not found"), { status: 404 }));
     renderWithProviders(<OidcConfigSection />);
