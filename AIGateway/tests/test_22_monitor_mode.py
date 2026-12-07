@@ -28,6 +28,8 @@ import crud.mcp_runs as runs_crud
 import routers.mcp_agent_keys as keys_router
 import routers.mcp_hook as hook
 import routers.mcp_proxy as proxy
+from config import settings as hook_settings
+from utils.rate_limit import RateLimiterUnavailable
 from proxy_test_support import install_hook_fakes, install_proxy_fakes
 from services.guardrail_service import Detection, ScanResult
 
@@ -87,6 +89,8 @@ def hook_fakes(monkeypatch):
         get_active=AsyncMock(return_value=None),
         notify=AsyncMock(),
         rate_calls=0,
+        limiter_down=False,
+        rate_fail_open=[],
     )
 
     async def extract(request):
@@ -98,8 +102,11 @@ def hook_fakes(monkeypatch):
     async def approval(org_id, tool_name, arguments, *, agent_key_id):
         return state.approval_rule
 
-    async def rate(agent_key, tool_name):
+    async def rate(agent_key, tool_name, *, fail_open=None):
         state.rate_calls += 1
+        state.rate_fail_open.append(fail_open)
+        if state.limiter_down:
+            raise RateLimiterUnavailable()
         if state.rate_limited:
             raise HTTPException(status_code=429, detail="Agent key rate limit exceeded")
 
@@ -222,6 +229,21 @@ class TestHookMonitor:
         assert body["decision"] == "rate_limited"
         assert hook_fakes.audits[0]["result_status"] == "rate_limited"
 
+    async def test_limiter_unavailable_denies_even_for_a_monitor_key(self, hook_fakes):
+        # A monitor key never has a call denied for policy, but the rate limit
+        # protects the gateway, and an unchecked limit must not become an allow:
+        # the adapter fails open on rate_limited and on any non-200.
+        hook_fakes.key = _key("monitor")
+        hook_fakes.approval_rule = APPROVAL_RULE
+        hook_fakes.limiter_down = True
+
+        body = _body(await hook.mcp_hook(_hook_request()))
+
+        assert body == {"decision": "deny", "reason": hook.RATE_LIMITER_UNAVAILABLE_REASON}
+        (audit,) = hook_fakes.audits
+        assert audit["result_status"] == "error"
+        assert hook_fakes.rate_fail_open == [False]
+
 
 class TestHookEnforceUnchanged:
     async def test_guardrail_hit_denies(self, hook_fakes):
@@ -257,6 +279,24 @@ class TestHookEnforceUnchanged:
         body = _body(await hook.mcp_hook(_hook_request()))
 
         assert body["decision"] == "deny"
+
+    async def test_limiter_unavailable_denies_not_rate_limited(self, hook_fakes):
+        hook_fakes.limiter_down = True
+
+        body = _body(await hook.mcp_hook(_hook_request()))
+
+        assert body == {"decision": "deny", "reason": hook.RATE_LIMITER_UNAVAILABLE_REASON}
+        (audit,) = hook_fakes.audits
+        assert audit["result_status"] == "error"
+
+    async def test_checks_the_limit_fail_closed_whatever_the_mode(self, hook_fakes, monkeypatch):
+        # RATE_LIMIT_FAIL_MODE=open must not reach the hook.
+        monkeypatch.setattr(hook_settings, "rate_limit_fail_mode", "open")
+
+        body = _body(await hook.mcp_hook(_hook_request()))
+
+        assert body["decision"] == "allow"
+        assert hook_fakes.rate_fail_open == [False]
 
 
 # ─── MCP proxy ───────────────────────────────────────────────────────────────

@@ -112,10 +112,20 @@ def enforce_tool_acls(agent_key: dict, tool_name: str) -> None:
 # ─── Rate Limiting ──────────────────────────────────────────────────────────
 
 
-async def enforce_mcp_rate_limits(agent_key: dict, tool_name: str) -> None:
-    """Check per-agent rate limit. Raises HTTPException(429) if exceeded."""
+async def enforce_mcp_rate_limits(
+    agent_key: dict, tool_name: str, *, fail_open: Optional[bool] = None
+) -> None:
+    """Check per-agent rate limit. Raises HTTPException(429) if exceeded.
+
+    When Redis cannot answer: raises RateLimiterUnavailable (503) when failing
+    closed, allows the call when failing open. fail_open=None follows
+    RATE_LIMIT_FAIL_MODE; the hook passes False.
+    """
     if agent_key.get("rate_limit_rpm") and agent_key["rate_limit_rpm"] > 0:
-        if not await check_rate_limit(f"mcp:ak:{agent_key['id']}", agent_key["rate_limit_rpm"]):
+        allowed = await check_rate_limit(
+            f"mcp:ak:{agent_key['id']}", agent_key["rate_limit_rpm"], fail_open=fail_open
+        )
+        if not allowed:
             raise HTTPException(status_code=429, detail="Agent key rate limit exceeded")
 
 

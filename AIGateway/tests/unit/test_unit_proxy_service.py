@@ -272,11 +272,13 @@ async def test_check_rate_limit_zero_or_negative_always_allows(monkeypatch):
     assert await rate_limit.check_rate_limit("ep:1", -5) is True
 
 
-async def test_check_rate_limit_fails_open_on_redis_error(monkeypatch):
+async def test_check_rate_limit_fails_open_on_redis_error_in_open_mode(monkeypatch):
+    # Closed is the default; tests/unit/test_unit_rate_limit.py covers both modes.
     async def boom():
         raise ConnectionError("redis down")
 
     monkeypatch.setattr(rate_limit, "get_redis", boom)
+    monkeypatch.setattr(rate_limit.settings, "rate_limit_fail_mode", "open")
     assert await rate_limit.check_rate_limit("ep:1", 10) is True
 
 

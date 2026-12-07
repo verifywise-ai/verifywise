@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 import dotenv
@@ -15,6 +16,10 @@ class Settings(BaseSettings):
     ai_gateway_port: int = 8100
     ai_gateway_internal_key: str = ""
     redis_url: str = "redis://localhost:6379/0"
+    # What a rate limit check does when Redis cannot answer (RATE_LIMIT_FAIL_MODE):
+    # "closed" (default) refuses the request with 503, "open" lets it through
+    # uncounted. The Agent Control hook always refuses (deny), whatever this says.
+    rate_limit_fail_mode: Literal["open", "closed"] = "closed"
     log_level: str = "INFO"
     encryption_key: str = ""
     express_backend_url: str = "http://localhost:3000"
@@ -54,6 +59,12 @@ class Settings(BaseSettings):
         with a trailing space or newline gives the same key on both sides and
         a whitespace-only key counts as not set."""
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("rate_limit_fail_mode", mode="before")
+    @classmethod
+    def _normalize_fail_mode(cls, value):
+        """Accept " Open " or "CLOSED"; anything else still fails at startup."""
+        return value.strip().lower() if isinstance(value, str) else value
 
     @field_validator("mcp_audit_retention_min_days", mode="after")
     @classmethod
