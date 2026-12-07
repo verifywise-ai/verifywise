@@ -1,9 +1,9 @@
-import { useTheme } from "@mui/material";
 import {
   MICROSOFT_SSO_CALLBACK_PATH,
   buildMicrosoftAuthorizeUrl,
 } from "../../../application/utils/microsoftSso";
 import { ReactComponent as MicrosoftIcon } from "../../assets/icons/microsoft-icon.svg";
+import { palette, radiusPx } from "../../themes/palette";
 import { SsoSignIn } from "../SsoSignIn";
 
 interface MicrosoftSignInProps {
@@ -25,7 +25,6 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
   onError,
   text = "Sign in with Microsoft",
 }) => {
-  const theme = useTheme();
   return (
     <SsoSignIn
       provider="AzureAD"
@@ -34,11 +33,11 @@ export const MicrosoftSignIn: React.FC<MicrosoftSignInProps> = ({
         <MicrosoftIcon
           style={{
             position: "absolute",
-            left: theme.spacing(2.5),
+            left: "20px",
             width: "20px",
             height: "20px",
-            backgroundColor: "white",
-            borderRadius: "2px",
+            backgroundColor: palette.background.main,
+            borderRadius: radiusPx.sm,
             padding: "2px",
           }}
         />

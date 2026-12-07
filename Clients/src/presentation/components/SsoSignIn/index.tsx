@@ -1,4 +1,3 @@
-import { Button, useTheme } from "@mui/material";
 import { useCallback, useEffect, useRef } from "react";
 import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router";
@@ -14,6 +13,7 @@ import {
   type SsoProvider,
 } from "../../../application/utils/ssoAttempt";
 import { palette, radiusPx } from "../../themes/palette";
+import { CustomizableButton } from "../button/customizable-button";
 
 /** How often to check whether the popup was closed. */
 const POPUP_POLL_MS = 500;
@@ -61,7 +61,6 @@ export const SsoSignIn: React.FC<SsoSignInProps> = ({
   setIsSubmitting,
   onError,
 }) => {
-  const theme = useTheme();
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const successType = `${MESSAGE_PREFIX[provider]}_AUTH_SUCCESS`;
@@ -188,28 +187,23 @@ export const SsoSignIn: React.FC<SsoSignInProps> = ({
   const disabled = isSubmitting || !configured || !organizationId;
 
   return (
-    <Button
-      type="button"
-      disableRipple
-      variant="contained"
+    <CustomizableButton
+      fullWidth
+      onClick={handleClick}
+      isDisabled={disabled}
       sx={{
-        "height": 34,
-        "fontSize": "13px",
         "backgroundColor": palette.text.primary,
         "color": palette.background.main,
         "boxShadow": "none",
         "textTransform": "none",
         "borderRadius": radiusPx.sm,
-        "position": "relative",
-        "paddingLeft": theme.spacing(6),
+        "paddingLeft": "48px",
         "&:hover": { backgroundColor: palette.text.primary, boxShadow: "none" },
         "&:disabled": { backgroundColor: palette.border.dark, color: palette.text.tertiary },
       }}
-      onClick={handleClick}
-      disabled={disabled}
     >
       {icon}
       {disabled && !isSubmitting ? notConfiguredLabel : label}
-    </Button>
+    </CustomizableButton>
   );
 };
