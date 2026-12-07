@@ -13,7 +13,7 @@ certifi==2026.10.19
 cryptography==50.0.0
 charset-normalizer==3.4.4
 click==8.3.3  # deepeval 4.3.4 pins click<8.4.0; 8.5.0 (Dependabot #4953) is incompatible
-deepeval==4.3.4
+deepeval==4.3.7
 distro==1.9.0
 docstring_parser==0.18.0
 eval_type_backport==0.4.0
