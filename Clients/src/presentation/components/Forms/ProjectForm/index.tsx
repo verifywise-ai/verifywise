@@ -28,6 +28,18 @@ import UseCaseWorkflowSelect from "../../UseCaseWorkflowSelect";
 import useUsers from "../../../../application/hooks/useUsers";
 import useFrameworks from "../../../../application/hooks/useFrameworks";
 import { useUseCaseOrgSettings } from "../../../../application/hooks/useUseCaseOrgSettings";
+import { useUseCaseTemplates } from "../../../../application/hooks/useUseCaseTemplates";
+import useTranslation from "../../../../application/hooks/useTranslation";
+import UseCaseTemplatePicker from "./UseCaseTemplatePicker";
+import {
+  BLANK_TEMPLATE_ID,
+  TEMPLATE_FIELDS,
+  type TemplateFields,
+  applyTemplateFields,
+  clearTemplateFields,
+  pickTemplateFields,
+  templateFieldValues,
+} from "./useCaseTemplateFill";
 import { useProjectsCache } from "../../../../application/hooks/useProjectsCache";
 import { GEOGRAPHY_ITEMS } from "../../../../application/constants/geography";
 import DatePicker from "../../../components/Inputs/Datepicker";
@@ -332,7 +344,9 @@ export const ProjectForm = ({
   // Organization), once they and the framework list have loaded. Only fields
   // the user hasn't touched are filled, and only frameworks this form offers.
   // Editing never reads them.
-  const { data: useCaseDefaults } = useUseCaseOrgSettings({ enabled: !projectToEdit });
+  const { data: useCaseDefaults, isError: useCaseDefaultsFailed } = useUseCaseOrgSettings({
+    enabled: !projectToEdit,
+  });
   const defaultsApplied = useRef(false);
   useEffect(() => {
     // useFrameworks hands out [] while loading: wait for the real list, or
@@ -370,6 +384,63 @@ export const ProjectForm = ({
     projectToEdit,
     values.framework_type,
   ]);
+
+  // Templates prefill a new use case; editing never offers them. Nothing is
+  // saved until the user submits the form.
+  const isCreatingUseCase =
+    !projectToEdit && values.framework_type === FrameworkTypeEnum.ProjectBased;
+  const { t } = useTranslation();
+  const { data: useCaseTemplates, isError: templatesFailed } = useUseCaseTemplates({
+    enabled: isCreatingUseCase,
+  });
+  const [templateId, setTemplateId] = useState<string>(BLANK_TEMPLATE_ID);
+  // The template fields as they were before any template, and as the last
+  // template wrote them, so "Blank use case" can undo only what is untouched.
+  const fieldsBeforeTemplate = useRef<TemplateFields | null>(null);
+  const fieldsFromTemplate = useRef<Partial<TemplateFields> | null>(null);
+
+  const handleTemplateChange = useCallback(
+    (nextId: string) => {
+      const current = valuesRef.current;
+      let next: FormValues;
+      if (nextId === BLANK_TEMPLATE_ID) {
+        setTemplateId(nextId);
+        if (!fieldsFromTemplate.current || !fieldsBeforeTemplate.current) return;
+        next = clearTemplateFields(
+          current,
+          fieldsFromTemplate.current,
+          fieldsBeforeTemplate.current,
+        );
+        fieldsFromTemplate.current = null;
+        fieldsBeforeTemplate.current = null;
+      } else {
+        const template = useCaseTemplates?.find((item) => item.id === nextId);
+        if (!template) return;
+        setTemplateId(nextId);
+        const proposal = templateFieldValues(
+          template,
+          filteredFrameworks,
+          riskClassificationIdFromName,
+          t,
+        );
+        fieldsBeforeTemplate.current ??= pickTemplateFields(current);
+        const applied = applyTemplateFields(
+          current,
+          proposal,
+          fieldsFromTemplate.current,
+          fieldsBeforeTemplate.current,
+        );
+        fieldsFromTemplate.current = applied.written;
+        next = applied.values;
+      }
+      setValues(next);
+      // Only fields the template changed lose their error; the rest keep theirs.
+      TEMPLATE_FIELDS.filter((field) => next[field] !== current[field]).forEach((field) =>
+        clearFieldError(field),
+      );
+    },
+    [useCaseTemplates, filteredFrameworks, t, clearFieldError],
+  );
 
   const riskClassificationItems = RISK_CLASSIFICATION_ITEMS;
 
@@ -787,6 +858,24 @@ export const ProjectForm = ({
 
         <Box sx={{ display: activeTab === "details" ? "block" : "none" }}>
           <Stack className="vwproject-form-body" sx={{ gap: 6, mt: 2 }}>
+            {/* Template picker: create only. It waits for the framework list,
+                which the template's frameworks are matched against, and for
+                the organization's defaults (loaded or failed), so the values
+                kept for "Blank use case" include them. */}
+            {isCreatingUseCase &&
+              (templatesFailed ||
+                (!!useCaseTemplates?.length &&
+                  !frameworksLoading &&
+                  allFrameworks.length > 0 &&
+                  (!!useCaseDefaults || useCaseDefaultsFailed))) && (
+                <UseCaseTemplatePicker
+                  templates={useCaseTemplates ?? []}
+                  loadFailed={templatesFailed}
+                  value={templateId}
+                  onChange={handleTemplateChange}
+                />
+              )}
+
             {/* Row 1: Title | Team members */}
             <Stack
               className="vwproject-form-row"

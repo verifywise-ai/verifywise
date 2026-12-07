@@ -3,6 +3,7 @@ import { Box, Typography } from "@mui/material";
 import SelectComponent from "../../../components/Inputs/Select";
 import CustomizableMultiSelect from "../../../components/Inputs/Select/Multi";
 import { CustomizableButton } from "../../../components/button/customizable-button";
+import Toggle from "../../../components/Inputs/Toggle";
 import useFrameworks from "../../../../application/hooks/useFrameworks";
 import {
   useUpdateUseCaseOrgSettings,
@@ -15,6 +16,10 @@ const EU_AI_ACT_FRAMEWORK_ID = 1;
 const NO_REGION = 0;
 const REGION_ITEMS = [{ _id: NO_REGION, name: "No default" }, ...GEOGRAPHY_ITEMS];
 
+export const SUGGEST_EVIDENCE_LABEL = "Suggest evidence when a framework is added";
+export const SUGGEST_EVIDENCE_HELP =
+  "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.";
+
 interface UseCaseDefaultsSectionProps {
   isDisabled?: boolean;
   onError: (message: string) => void;
@@ -23,7 +28,9 @@ interface UseCaseDefaultsSectionProps {
 
 /**
  * Region and frameworks a new use case starts with. People can still change
- * them on each use case; approved intake requests get them too.
+ * them on each use case; approved intake requests get them too. Also whether
+ * adding a framework to a use case matches its files for evidence (off by
+ * default, since it spends the organization's LLM key). Admins only.
  */
 const UseCaseDefaultsSection = ({
   isDisabled,
@@ -36,11 +43,13 @@ const UseCaseDefaultsSection = ({
 
   const [region, setRegion] = useState<number>(NO_REGION);
   const [frameworkIds, setFrameworkIds] = useState<number[]>([]);
+  const [suggestEvidence, setSuggestEvidence] = useState(false);
 
   useEffect(() => {
     if (!settings) return;
     setRegion(settings.default_geography ?? NO_REGION);
     setFrameworkIds(settings.default_framework_ids);
+    setSuggestEvidence(settings.suggest_evidence_on_add);
   }, [settings]);
 
   // Only frameworks that apply to a single use case can be defaults.
@@ -76,6 +85,7 @@ const UseCaseDefaultsSection = ({
       await save({
         default_geography: region === NO_REGION ? null : region,
         default_framework_ids: frameworkIds,
+        suggest_evidence_on_add: suggestEvidence,
       });
       onSuccess("Use case defaults saved");
     } catch (error: any) {
@@ -120,6 +130,24 @@ const UseCaseDefaultsSection = ({
           placeholder="No default frameworks"
           isHidden
           disabled={isDisabled}
+        />
+      </Box>
+
+      <Box
+        sx={{ display: "flex", alignItems: "flex-start", gap: "16px", maxWidth: 560, mb: "24px" }}
+      >
+        <Box sx={{ flexGrow: 1 }}>
+          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{SUGGEST_EVIDENCE_LABEL}</Typography>
+          <Typography sx={{ fontSize: 13, color: "text.secondary", mt: "4px" }}>
+            {SUGGEST_EVIDENCE_HELP}
+          </Typography>
+        </Box>
+        <Toggle
+          checked={suggestEvidence}
+          onChange={(_event, checked) => setSuggestEvidence(checked)}
+          disabled={isDisabled}
+          ariaLabel={SUGGEST_EVIDENCE_LABEL}
+          data-testid="toggle-suggest-evidence-on-add"
         />
       </Box>
 

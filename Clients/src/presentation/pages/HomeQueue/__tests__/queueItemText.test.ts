@@ -37,8 +37,8 @@ describe("queueItemText", () => {
     );
     expect(text).toEqual({
       title: "Approval: Deploy CV screener",
-      context: "Approval workflows · step 2 of 3 · waiting 2 days",
-      action: "Review",
+      context: "Approval workflows · Waiting for your decision at step 2 of 3 · waiting 2 days",
+      action: "Review request",
     });
   });
 
@@ -53,7 +53,9 @@ describe("queueItemText", () => {
       t,
       opts,
     );
-    expect(text.context).toBe("Approval workflows · step 1 · waiting since today");
+    expect(text.context).toBe(
+      "Approval workflows · Waiting for your decision at step 1 · waiting since today",
+    );
   });
 
   it("tasks: overdue item keeps the plain title (the chip carries overdue)", () => {
@@ -64,8 +66,8 @@ describe("queueItemText", () => {
     );
     expect(text).toEqual({
       title: "Task: Update DPIA",
-      context: "Tasks · due Nov 10",
-      action: "Open",
+      context: "Tasks · Assigned to you · due Nov 10",
+      action: "Open task",
     });
   });
 
@@ -76,7 +78,7 @@ describe("queueItemText", () => {
       opts,
     );
     expect(text.title).toBe("Task: Write memo");
-    expect(text.context).toBe("Tasks · waiting 1 day");
+    expect(text.context).toBe("Tasks · Assigned to you · waiting 1 day");
   });
 
   it("intake: second review", () => {
@@ -94,8 +96,8 @@ describe("queueItemText", () => {
     expect(text.title.startsWith("Second review:")).toBe(true);
     expect(text).toEqual({
       title: "Second review: Legal team",
-      context: "Intake · AI use request · waiting 3 days",
-      action: "Review",
+      context: "Intake · Approved once, second review still open · AI use request · waiting 3 days",
+      action: "Review submission",
     });
   });
 
@@ -106,10 +108,10 @@ describe("queueItemText", () => {
       opts,
     );
     expect(text.title).toBe("Intake review: Anonymous");
-    expect(text.context).toBe("Intake");
+    expect(text.context).toBe("Intake · Waiting for a reviewer");
   });
 
-  it("risks: sentence-case mitigation status and due date", () => {
+  it("risks: not started says so and asks for a plan", () => {
     const text = queueItemText(
       item({
         source: "risks",
@@ -123,9 +125,61 @@ describe("queueItemText", () => {
     );
     expect(text).toEqual({
       title: "Risk: Bias in hiring",
-      context: "AI risks · Not started · due Nov 20",
-      action: "Open",
+      context: "AI risks · You own this risk and mitigation hasn't started · due Nov 20",
+      action: "Plan mitigation",
     });
+  });
+
+  it("risks: requires review, a missing status, and a passed deadline", () => {
+    const risk = (mitigationStatus: string | null, overdue = true) =>
+      queueItemText(
+        item({
+          source: "risks",
+          name: "Drift",
+          dueDate: "2026-11-01",
+          overdue,
+          meta: { mitigationStatus },
+        }),
+        t,
+        opts,
+      );
+    expect(risk("Requires review")).toMatchObject({
+      context: "AI risks · You own this risk and its mitigation requires review · due Nov 1",
+      action: "Review mitigation",
+    });
+    expect(risk(null).action).toBe("Plan mitigation");
+    expect(risk("In Progress")).toMatchObject({
+      context: "AI risks · You own this risk and its mitigation deadline has passed · due Nov 1",
+      action: "Update mitigation",
+    });
+    // Not overdue: the deadline is not claimed to have passed.
+    expect(risk("In Progress", false).context).toBe(
+      "AI risks · You own this risk · In progress · due Nov 1",
+    );
+  });
+
+  it("incidents: an Open status is not repeated after the reason", () => {
+    const text = queueItemText(
+      item({ source: "incidents", name: "INC-5", meta: { status: "Open", severity: "Minor" } }),
+      t,
+      opts,
+    );
+    expect(text.context).toBe("Incidents · Assigned to you and still open · Minor");
+  });
+
+  it("intake: first review names the form", () => {
+    const text = queueItemText(
+      item({ source: "intake", name: "Legal", meta: { kind: "review", formName: "AI request" } }),
+      t,
+      opts,
+    );
+    expect(text.context).toBe('Intake · Submitted through "AI request" and waiting for a reviewer');
+    expect(text.action).toBe("Review submission");
+  });
+
+  it("approvals: no step known", () => {
+    const text = queueItemText(item({ source: "approvals", name: "Chatbot" }), t, opts);
+    expect(text.context).toBe("Approval workflows · Waiting for your decision");
   });
 
   it("policy reviews: review due date", () => {
@@ -143,7 +197,7 @@ describe("queueItemText", () => {
     expect(text).toEqual({
       title: "Policy review: Acceptable use",
       context: "Policy manager · review due Nov 25",
-      action: "Review",
+      action: "Review policy",
     });
   });
 
@@ -161,8 +215,8 @@ describe("queueItemText", () => {
     );
     expect(text).toEqual({
       title: "Next vendor review: Acme AI",
-      context: "Vendors · review due Nov 21",
-      action: "Review",
+      context: "Vendors · Yours to review · review due Nov 21",
+      action: "Review vendor",
     });
   });
 
@@ -180,7 +234,7 @@ describe("queueItemText", () => {
     expect(text.title).toBe("Vendor review: Acme AI");
   });
 
-  it("incidents: severity and status", () => {
+  it("incidents: assigned and open, with severity", () => {
     const text = queueItemText(
       item({
         source: "incidents",
@@ -193,8 +247,9 @@ describe("queueItemText", () => {
     );
     expect(text).toEqual({
       title: "Incident: INC-4",
-      context: "Incidents · Serious · Investigated · waiting 10 days",
-      action: "Open",
+      context:
+        "Incidents · Assigned to you and still open · Serious · Investigated · waiting 10 days",
+      action: "Open incident",
     });
   });
 
@@ -212,8 +267,9 @@ describe("queueItemText", () => {
     );
     expect(text).toEqual({
       title: "Finding: Drift threshold missing",
-      context: "Model risk management · High · due Dec 1",
-      action: "Open",
+      context:
+        "Model risk management · You own this finding and it isn't resolved · High · due Dec 1",
+      action: "Open finding",
     });
   });
 
@@ -226,7 +282,7 @@ describe("queueItemText", () => {
     );
     // The template is translated, the user's data is not.
     expect(text.title).toBe("«Task: Write memo»");
-    expect(text.action).toBe("«Open»");
-    expect(text.context).toBe("«Tasks» · «due Nov 10»");
+    expect(text.action).toBe("«Open task»");
+    expect(text.context).toBe("«Tasks» · «Assigned to you» · «due Nov 10»");
   });
 });

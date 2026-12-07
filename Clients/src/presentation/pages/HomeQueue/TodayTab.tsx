@@ -148,8 +148,13 @@ const TodayTab = () => {
           emptyState={emptyState}
         >
           <Box>
-            {items.map((item) => (
-              <QueueItemRow key={item.id} item={item} />
+            {/* With a source missing, the first row may not be the most urgent. */}
+            {items.map((item, index) => (
+              <QueueItemRow
+                key={item.id}
+                item={item}
+                isNext={index === 0 && unavailable.length === 0}
+              />
             ))}
           </Box>
         </ListStateWrapper>

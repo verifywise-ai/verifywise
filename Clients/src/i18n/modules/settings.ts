@@ -232,9 +232,55 @@ export const de: Record<string, string> = {
   "Field key": "Feldschlüssel",
   "Field type": "Feldtyp",
   "Options (one per line)": "Optionen (eine pro Zeile)",
-  "Configure Microsoft Entra ID single sign-on": "Microsoft Entra ID Single Sign-on konfigurieren",
+  "Configure single sign-on with Microsoft Entra ID or OpenID Connect":
+    "Single Sign-on mit Microsoft Entra ID oder OpenID Connect konfigurieren",
   "Entra ID SSO configuration": "Entra ID SSO-Konfiguration",
   "Enable Entra ID SSO": "Entra ID SSO aktivieren",
+  "Issuer URL is required": "Die Issuer-URL ist erforderlich",
+  "Client ID is required": "Die Client-ID ist erforderlich",
+  "Client secret is required": "Das Client-Secret ist erforderlich",
+  "Every mapping needs a group name": "Jede Zuordnung braucht einen Gruppennamen",
+  "Button label must be {max} characters or fewer":
+    "Die Schaltflächenbeschriftung darf höchstens {max} Zeichen lang sein",
+  "Could not save the configuration": "Die Konfiguration konnte nicht gespeichert werden",
+  "Could not update the sign-in status": "Der Anmeldestatus konnte nicht aktualisiert werden",
+  "Could not load the OpenID Connect settings. Reload the page to try again.":
+    "Die OpenID-Connect-Einstellungen konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
+  "Saved. Leave blank to keep it.": "Gespeichert. Leer lassen, um es beizubehalten.",
+  "Remove mapping": "Zuordnung entfernen",
+  "Copy redirect URI": "Redirect-URI kopieren",
+  "Role for mapping {number}": "Rolle für Zuordnung {number}",
+  "Client ID": "Client-ID",
+  "Works with any OpenID Connect provider, such as Okta. Register this redirect URI in your provider, then enter the issuer URL and the client credentials it gives you.":
+    "Funktioniert mit jedem OpenID-Connect-Anbieter, zum Beispiel Okta. Registrieren Sie diese Redirect-URI bei Ihrem Anbieter und geben Sie dann die Issuer-URL und die Client-Zugangsdaten ein, die Sie erhalten.",
+  "Group names must match your provider exactly, including case. If a person is in several groups, the highest role wins.":
+    "Gruppennamen müssen genau mit denen Ihres Anbieters übereinstimmen, auch in der Groß- und Kleinschreibung. Gehört eine Person zu mehreren Gruppen, gilt die höchste Rolle.",
+  "Lets people in this organization sign in with your OpenID Connect provider. Configuration must be saved before enabling.":
+    "Ermöglicht den Personen in dieser Organisation, sich mit Ihrem OpenID-Connect-Anbieter anzumelden. Die Konfiguration muss vor der Aktivierung gespeichert sein.",
+  "Add mapping": "Zuordnung hinzufügen",
+  "Button label": "Schaltflächenbeschriftung",
+  "Default role": "Standardrolle",
+  "Enable OpenID Connect sign-in": "OpenID-Connect-Anmeldung aktivieren",
+  "Enter it again if you change the issuer URL or client ID.":
+    "Geben Sie es erneut ein, wenn Sie die Issuer-URL oder die Client-ID ändern.",
+  "Enter the client ID": "Client-ID eingeben",
+  "Enter the client secret": "Client-Secret eingeben",
+  "Extra scopes": "Zusätzliche Scopes",
+  "Group name": "Gruppenname",
+  "Group name from your provider": "Gruppenname Ihres Anbieters",
+  "Groups claim": "Gruppen-Claim",
+  "Issuer URL": "Issuer-URL",
+  "OpenID Connect SSO configuration": "OpenID-Connect-SSO-Konfiguration",
+  "Redirect URI": "Redirect-URI",
+  "Role mapping": "Rollenzuordnung",
+  "Separated by spaces. openid, email and profile are always requested.":
+    "Durch Leerzeichen getrennt. openid, email und profile werden immer angefordert.",
+  'Shown on the login page as "Sign in with ...".':
+    "Wird auf der Anmeldeseite als „Anmelden mit ...“ angezeigt.",
+  "The address that serves your provider's discovery document.":
+    "Die Adresse, unter der das Discovery-Dokument Ihres Anbieters bereitgestellt wird.",
+  "Used when none of the mappings below match.":
+    "Wird verwendet, wenn keine der folgenden Zuordnungen passt.",
   "Cloud environment": "Cloud-Umgebung",
   "Azure Public Cloud": "Azure Public Cloud",
   "Azure Government": "Azure Government",
@@ -870,6 +916,10 @@ export const de: Record<string, string> = {
   "Mistral Large (latest)": "Mistral Large (neueste)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Sie haben den Anbieter oder den Endpunkt geändert. Geben Sie den API-Schlüssel daher erneut ein.",
+  "Suggest evidence when a framework is added":
+    "Nachweise vorschlagen, wenn ein Framework hinzugefügt wird",
+  "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
+    "Prüft die analysierten Dateien des Anwendungsfalls anhand der Anforderungen des neuen Frameworks und verwendet dazu den LLM-Schlüssel Ihrer Organisation. Ist die Option aus, läuft nichts, bis jemand auf „Analysieren und abgleichen“ klickt.",
 };
 
 export const fr: Record<string, string> = {
@@ -1104,10 +1154,55 @@ export const fr: Record<string, string> = {
   "Field key": "Clé du champ",
   "Field type": "Type de champ",
   "Options (one per line)": "Options (une par ligne)",
-  "Configure Microsoft Entra ID single sign-on":
-    "Configurer l'authentification unique Microsoft Entra ID",
+  "Configure single sign-on with Microsoft Entra ID or OpenID Connect":
+    "Configurer l'authentification unique avec Microsoft Entra ID ou OpenID Connect",
   "Entra ID SSO configuration": "Configuration SSO Entra ID",
   "Enable Entra ID SSO": "Activer la connexion unique Entra ID",
+  "Issuer URL is required": "L'URL de l'émetteur est obligatoire",
+  "Client ID is required": "L'ID client est obligatoire",
+  "Client secret is required": "Le secret client est obligatoire",
+  "Every mapping needs a group name": "Chaque correspondance nécessite un nom de groupe",
+  "Button label must be {max} characters or fewer":
+    "Le libellé du bouton ne doit pas dépasser {max} caractères",
+  "Could not save the configuration": "Impossible d'enregistrer la configuration",
+  "Could not update the sign-in status": "Impossible de mettre à jour l'état de la connexion",
+  "Could not load the OpenID Connect settings. Reload the page to try again.":
+    "Impossible de charger les paramètres OpenID Connect. Rechargez la page pour réessayer.",
+  "Saved. Leave blank to keep it.": "Enregistré. Laissez vide pour le conserver.",
+  "Remove mapping": "Supprimer la correspondance",
+  "Copy redirect URI": "Copier l'URI de redirection",
+  "Role for mapping {number}": "Rôle pour la correspondance {number}",
+  "Client ID": "ID client",
+  "Works with any OpenID Connect provider, such as Okta. Register this redirect URI in your provider, then enter the issuer URL and the client credentials it gives you.":
+    "Fonctionne avec tout fournisseur OpenID Connect, par exemple Okta. Enregistrez cet URI de redirection chez votre fournisseur, puis saisissez l'URL de l'émetteur et les identifiants client qu'il vous donne.",
+  "Group names must match your provider exactly, including case. If a person is in several groups, the highest role wins.":
+    "Les noms de groupe doivent correspondre exactement à ceux de votre fournisseur, majuscules et minuscules comprises. Si une personne appartient à plusieurs groupes, le rôle le plus élevé s'applique.",
+  "Lets people in this organization sign in with your OpenID Connect provider. Configuration must be saved before enabling.":
+    "Permet aux membres de cette organisation de se connecter avec votre fournisseur OpenID Connect. La configuration doit être enregistrée avant l'activation.",
+  "Add mapping": "Ajouter une correspondance",
+  "Button label": "Libellé du bouton",
+  "Default role": "Rôle par défaut",
+  "Enable OpenID Connect sign-in": "Activer la connexion OpenID Connect",
+  "Enter it again if you change the issuer URL or client ID.":
+    "Saisissez-le à nouveau si vous modifiez l'URL de l'émetteur ou l'ID client.",
+  "Enter the client ID": "Saisissez l'ID client",
+  "Enter the client secret": "Saisissez le secret client",
+  "Extra scopes": "Scopes supplémentaires",
+  "Group name": "Nom du groupe",
+  "Group name from your provider": "Nom du groupe chez votre fournisseur",
+  "Groups claim": "Claim de groupes",
+  "Issuer URL": "URL de l'émetteur",
+  "OpenID Connect SSO configuration": "Configuration SSO OpenID Connect",
+  "Redirect URI": "URI de redirection",
+  "Role mapping": "Correspondance des rôles",
+  "Separated by spaces. openid, email and profile are always requested.":
+    "Séparés par des espaces. openid, email et profile sont toujours demandés.",
+  'Shown on the login page as "Sign in with ...".':
+    "Affiché sur la page de connexion sous la forme « Se connecter avec ... ».",
+  "The address that serves your provider's discovery document.":
+    "L'adresse qui sert le document de découverte de votre fournisseur.",
+  "Used when none of the mappings below match.":
+    "Utilisé lorsqu'aucune des correspondances ci-dessous ne s'applique.",
   "Cloud environment": "Environnement cloud",
   "Azure Public Cloud": "Azure Public Cloud",
   "Azure Government": "Azure Government",
@@ -1739,6 +1834,9 @@ export const fr: Record<string, string> = {
   "Mistral Large (latest)": "Mistral Large (dernière version)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Vous avez changé de fournisseur ou de point de terminaison : saisissez à nouveau la clé API.",
+  "Suggest evidence when a framework is added": "Suggérer des preuves lors de l'ajout d'un cadre",
+  "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
+    "Compare les fichiers analysés du cas d'usage aux exigences du nouveau cadre, avec la clé LLM de votre organisation. Si l'option est désactivée, rien ne s'exécute tant que personne ne clique sur Analyser et associer.",
 };
 
 export const es: Record<string, string> = {
@@ -1971,10 +2069,55 @@ export const es: Record<string, string> = {
   "Field key": "Clave del campo",
   "Field type": "Tipo de campo",
   "Options (one per line)": "Opciones (una por línea)",
-  "Configure Microsoft Entra ID single sign-on":
-    "Configura el inicio de sesión único de Microsoft Entra ID",
+  "Configure single sign-on with Microsoft Entra ID or OpenID Connect":
+    "Configura el inicio de sesión único con Microsoft Entra ID o OpenID Connect",
   "Entra ID SSO configuration": "Configuración de SSO de Entra ID",
   "Enable Entra ID SSO": "Habilitar SSO de Entra ID",
+  "Issuer URL is required": "La URL del emisor es obligatoria",
+  "Client ID is required": "El ID de cliente es obligatorio",
+  "Client secret is required": "El secreto de cliente es obligatorio",
+  "Every mapping needs a group name": "Cada asignación necesita un nombre de grupo",
+  "Button label must be {max} characters or fewer":
+    "La etiqueta del botón no puede superar los {max} caracteres",
+  "Could not save the configuration": "No se pudo guardar la configuración",
+  "Could not update the sign-in status": "No se pudo actualizar el estado del inicio de sesión",
+  "Could not load the OpenID Connect settings. Reload the page to try again.":
+    "No se pudo cargar la configuración de OpenID Connect. Recargue la página para volver a intentarlo.",
+  "Saved. Leave blank to keep it.": "Guardado. Déjelo en blanco para conservarlo.",
+  "Remove mapping": "Quitar asignación",
+  "Copy redirect URI": "Copiar URI de redirección",
+  "Role for mapping {number}": "Rol para la asignación {number}",
+  "Client ID": "ID de cliente",
+  "Works with any OpenID Connect provider, such as Okta. Register this redirect URI in your provider, then enter the issuer URL and the client credentials it gives you.":
+    "Funciona con cualquier proveedor de OpenID Connect, por ejemplo Okta. Registre esta URI de redirección en su proveedor y luego introduzca la URL del emisor y las credenciales de cliente que le proporcione.",
+  "Group names must match your provider exactly, including case. If a person is in several groups, the highest role wins.":
+    "Los nombres de grupo deben coincidir exactamente con los de su proveedor, incluidas las mayúsculas y minúsculas. Si una persona está en varios grupos, prevalece el rol más alto.",
+  "Lets people in this organization sign in with your OpenID Connect provider. Configuration must be saved before enabling.":
+    "Permite que las personas de esta organización inicien sesión con su proveedor de OpenID Connect. La configuración debe guardarse antes de habilitarlo.",
+  "Add mapping": "Añadir asignación",
+  "Button label": "Etiqueta del botón",
+  "Default role": "Rol predeterminado",
+  "Enable OpenID Connect sign-in": "Habilitar el inicio de sesión con OpenID Connect",
+  "Enter it again if you change the issuer URL or client ID.":
+    "Introdúzcalo de nuevo si cambia la URL del emisor o el ID de cliente.",
+  "Enter the client ID": "Introduzca el ID de cliente",
+  "Enter the client secret": "Introduzca el secreto de cliente",
+  "Extra scopes": "Ámbitos adicionales",
+  "Group name": "Nombre del grupo",
+  "Group name from your provider": "Nombre del grupo en su proveedor",
+  "Groups claim": "Claim de grupos",
+  "Issuer URL": "URL del emisor",
+  "OpenID Connect SSO configuration": "Configuración de SSO de OpenID Connect",
+  "Redirect URI": "URI de redirección",
+  "Role mapping": "Asignación de roles",
+  "Separated by spaces. openid, email and profile are always requested.":
+    "Separados por espacios. openid, email y profile siempre se solicitan.",
+  'Shown on the login page as "Sign in with ...".':
+    "Se muestra en la página de inicio de sesión como «Iniciar sesión con ...».",
+  "The address that serves your provider's discovery document.":
+    "La dirección que sirve el documento de detección de su proveedor.",
+  "Used when none of the mappings below match.":
+    "Se usa cuando ninguna de las asignaciones siguientes coincide.",
   "Cloud environment": "Entorno de nube",
   "Azure Public Cloud": "Azure Public Cloud",
   "Azure Government": "Azure Government",
@@ -2603,4 +2746,7 @@ export const es: Record<string, string> = {
   "Mistral Large (latest)": "Mistral Large (más reciente)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Cambiaste el proveedor o el endpoint, así que vuelve a introducir la clave de API.",
+  "Suggest evidence when a framework is added": "Sugerir evidencias al añadir un marco",
+  "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
+    "Compara los archivos analizados del caso de uso con los requisitos del nuevo marco, usando la clave LLM de su organización. Si está desactivado, no se ejecuta nada hasta que alguien haga clic en Analizar y asociar.",
 };

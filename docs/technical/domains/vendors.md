@@ -342,7 +342,7 @@ enum Likelihood {
 |--------|----------|-------------|
 | GET | `/vendors/` | Get all vendors |
 | GET | `/vendors/:id` | Get vendor by ID |
-| GET | `/vendors/project-id/:id` | Get vendors by project |
+| GET | `/vendors/project-id/:id` | Get vendors by project; for a user who may read the use case (`requireProjectAccess`), 403 otherwise |
 | GET | `/vendors/:id/riskSuggestions` | Read-only vendor risk suggestions derived from the questionnaire |
 | POST | `/vendors/` | Create vendor (develop's contract: it ignores `other_names`, `country`, `registration_number`, `lei` and `sec_cik`) |
 | PATCH | `/vendors/:id` | Update vendor (develop's contract: it ignores the same five fields) |
@@ -359,7 +359,7 @@ The research of a vendor (start a run, the latest run, the trace of a run) is se
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/vendorRisks/all` | Get all risks |
-| GET | `/vendorRisks/by-projid/:id` | Get by project |
+| GET | `/vendorRisks/by-projid/:id` | Get by project; for a user who may read the use case (`requireProjectAccess`), 403 otherwise |
 | GET | `/vendorRisks/by-vendorid/:id` | Get by vendor |
 | GET | `/vendorRisks/:id` | Get risk by ID |
 | POST | `/vendorRisks/` | Create risk |
@@ -808,14 +808,43 @@ and removes only links to use cases the user can see (`getUserProjects`); links
 to the others are kept, and an id the user can't see is ignored. An Editor who
 isn't on every linked use case can therefore save the vendor, where the old
 delete-visible-then-reinsert-all hit the primary key and answered 500. The
-response's `projects` is read back from `vendors_projects` after the write.
+update query reads every stored link back from `vendors_projects` after the
+write, for the history diff. The response's `projects` is then narrowed to the
+use cases the user can see (`updateVendor`, `services/vendor.service.ts`).
+
+### Which use cases a read names
+
+Vendors and vendor risks are visible to the whole organization. Their use case
+links are narrowed per reader with the rule that scopes the use case list
+(`projectVisibilitySql`: every use case for an Admin, otherwise the ones the
+user owns, is a member of or reaches through a group):
+
+| Read | What a non-Admin gets |
+|------|-----------------------|
+| `GET /vendors`, `GET /vendors/:id` | `projects` holds only the use cases the reader can see (`vendorProjectIdsQuery`). The vendor is listed either way |
+| `GET /vendorRisks/all` | A row per use case the reader can see. A risk whose vendor is linked only to other use cases is one row with a null `project_id` and `project_title` |
+| `GET /vendors/project-id/:id`, `GET /vendorRisks/by-projid/:id` | 403 without read access to the use case (`requireProjectAccess`, the GET rule: members, plus the assignees of a linked task and the approvers of its workflow) |
+
+`GET /api/riskLinks/vendor-risks/:vendorRiskId` returns the `shared_use_case`
+reason of a related vendor risk without its use case titles to a reader who
+does not see every use case: the titles are stored as one text and cannot be
+narrowed one by one.
+
+The vendor form requires a use case, except when the vendor arrived with none
+listed: it may be linked only to use cases the user can't see, and is saved as
+it is.
+
+The queries take the reader as an optional `viewer`. Callers that read for the
+system (jobs, automations, the Advisor's vendor tools, the MCP list for Admins)
+pass none and get every link. Only responses are narrowed: storage is
+unchanged, and a save keeps the links the reader cannot see.
 
 The vendor form fetches the use cases each time it opens. New links are
 picked from approved use cases only, but a link the vendor already has to a
 use case pending approval or rejected stays selected, named with its status
 ("Beta (Pending approval)", "Gamma (Rejected)"), and is sent back on save, so
-it goes only when the user removes it. Ids the form doesn't list (use cases
-the user can't see) are sent back unchanged too.
+it goes only when the user removes it. The form never receives the ids of use
+cases the user can't see; the server keeps those links on save.
 
 ### Deleting a vendor
 

@@ -357,10 +357,11 @@ export async function getRiskLinks(req: Request, res: Response): Promise<any> {
 }
 
 /**
- * The three vendor risk insights share one shape: read-only, org-wide, and
- * nothing in them that GET /api/vendorRisks/all does not already show any
- * authenticated user, so unlike the project risk reports they are not
- * admin-only.
+ * The three vendor risk insights share one shape: read-only and org-wide.
+ * Vendors and vendor risks are visible to the whole organization, and these
+ * reports name no use case a reader cannot see, so unlike the project risk
+ * reports they are not admin-only. A report that starts naming use cases
+ * must narrow them per reader, as GET /api/vendorRisks/all does.
  */
 async function sendVendorReport<T>(
   req: Request,

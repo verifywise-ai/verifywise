@@ -39,6 +39,17 @@ import { useModalKeyHandling } from "../../../../application/hooks/useModalKeyHa
 import { useExtensions } from "../../../../application/contexts/Extensions.context";
 import ImportedFrameworksSection from "./ImportedFrameworksSection";
 import { matchesFrameworkSearch } from "./frameworkSearch";
+import { useNavigate } from "react-router";
+import { VWLink } from "../../../components/Link";
+import { useUseCaseOrgSettings } from "../../../../application/hooks/useUseCaseOrgSettings";
+import { useLLMKeyStatus } from "../../../../application/hooks/useLLMKeyStatus";
+import { fill } from "../../../../i18n/fill";
+
+/** Settings screen holding "Suggest evidence when a framework is added". */
+export const EVIDENCE_SETTING_PATH = "/settings/organization";
+export const EVIDENCE_ON_ADD_TEXT =
+  "Adding a framework checks this use case's analyzed files for matching evidence. This uses your organization's LLM key, up to {n} model calls.";
+export const EVIDENCE_ON_ADD_LINK_TEXT = "You can turn this off in Settings.";
 // Governance OS prompt imports removed while the module is not broadly released.
 // The module remains reachable by direct URL for authorized users.
 
@@ -73,6 +84,19 @@ const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
   const listRef = useRef<HTMLDivElement>(null);
   const { isEnabled } = useExtensions();
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  // Adding a framework to a use case matches its files for evidence only when
+  // the organization turned it on and has an LLM key: say so, and what it
+  // can spend (the bound comes from the server's run limits).
+  const { data: useCaseSettings } = useUseCaseOrgSettings({
+    enabled: open && !project.is_organizational,
+  });
+  const llmKeyStatus = useLLMKeyStatus();
+  const showEvidenceNote =
+    !project.is_organizational &&
+    useCaseSettings?.suggest_evidence_on_add === true &&
+    !llmKeyStatus.loading &&
+    llmKeyStatus.data?.hasKeys === true;
 
   // Start each opening with the full list (reset during render, not in an effect).
   if (open !== wasOpen) {
@@ -325,6 +349,20 @@ const AddFrameworkModal: React.FC<AddFrameworkModalProps> = ({
             );
           })}
         </Box>
+        {showEvidenceNote && useCaseSettings && (
+          <Typography sx={frameworkCardDescriptionStyle} data-testid="add-framework-evidence-note">
+            {fill(t(EVIDENCE_ON_ADD_TEXT), {
+              n: useCaseSettings.evidence_match_max_model_calls,
+            })}{" "}
+            <VWLink
+              onClick={() => navigate(EVIDENCE_SETTING_PATH)}
+              showIcon={false}
+              testId="link-add-framework-evidence-setting"
+            >
+              {t(EVIDENCE_ON_ADD_LINK_TEXT)}
+            </VWLink>
+          </Typography>
+        )}
         {showImported && (
           <ImportedFrameworksSection
             project={project}

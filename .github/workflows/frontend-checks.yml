@@ -216,7 +216,7 @@ jobs:
             }
             const json = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
             const total = json.total;
-            const threshold = { statements: 50, branches: 40, functions: 45, lines: 50 };
+            const threshold = { statements: 65, branches: 58, functions: 60, lines: 66 }; // keep in sync with Clients/vite.config.ts (docs/COVERAGE_RATCHET.md)
             const rows = ["| Metric | Threshold | Actual | Status |", "|--------|----------:|------:|:------:|"];
             let passed = true;
             for (const key of ["statements", "branches", "functions", "lines"]) {

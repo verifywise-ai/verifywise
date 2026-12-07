@@ -16,6 +16,7 @@ jest.mock("../../../controllers/user.ctrl", () => ({
   loginUser: jest.fn((_req: any, res: any) => res.status(200).json({ token: "jwt" })),
   selectLoginOrganization: jest.fn((_req: any, res: any) => res.status(202).json({ token: "jwt" })),
   loginUserWithMicrosoft: jest.fn((_req: any, res: any) => res.status(200).json({ token: "jwt" })),
+  loginUserWithOidc: jest.fn((_req: any, res: any) => res.status(200).json({ token: "jwt" })),
   updateUserById: jest.fn((_req: any, res: any) => res.status(200).json({ updated: true })),
   calculateProgress: jest.fn((_req: any, res: any) => res.status(200).json({ progress: 50 })),
   ChangePassword: jest.fn((_req: any, res: any) => res.status(200).json({ changed: true })),
