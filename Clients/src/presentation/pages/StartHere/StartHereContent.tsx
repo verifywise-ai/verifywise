@@ -24,7 +24,6 @@ import {
   Sparkles,
   Key,
 } from "lucide-react";
-import confetti from "canvas-confetti";
 import { useAuth } from "../../../application/hooks/useAuth";
 import { useLLMKeyStatus } from "../../../application/hooks/useLLMKeyStatus";
 import LLMKeyRequiredNotice from "../../components/LLMKeyRequiredNotice";
@@ -343,6 +342,15 @@ interface StartHereContentProps {
  * explore videos, shortcuts and the onboarding progress card. Rendered by the
  * Start here page and by Home's Get started tab.
  */
+// Loaded on demand: the dynamic import only fires once the celebration runs,
+// so canvas-confetti stays out of the StartHere chunk's static graph.
+type ConfettiFn = (options: Record<string, unknown>) => void;
+let confettiPromise: Promise<ConfettiFn> | null = null;
+const loadConfetti = (): Promise<ConfettiFn> => {
+  confettiPromise ??= import("canvas-confetti").then((m) => m.default as ConfettiFn);
+  return confettiPromise;
+};
+
 const StartHereContent = ({ embedded = false }: StartHereContentProps) => {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -451,29 +459,32 @@ const StartHereContent = ({ embedded = false }: StartHereContentProps) => {
         return;
       }
       const particleCount = 50 * (timeLeft / duration);
-      confetti({
-        ...defaults,
-        particleCount,
-        origin: { x: rand(0.1, 0.3), y: Math.random() - 0.2 },
-        colors: [
-          brand.primary,
-          primitives.green[500],
-          primitives.green[100],
-          primitives.green[400],
-          primitives.green[300],
-        ],
-      });
-      confetti({
-        ...defaults,
-        particleCount,
-        origin: { x: rand(0.7, 0.9), y: Math.random() - 0.2 },
-        colors: [
-          brand.primary,
-          primitives.green[500],
-          primitives.green[100],
-          primitives.green[400],
-          primitives.green[300],
-        ],
+      // Fire-and-forget: a failed download just skips the celebration.
+      void loadConfetti().then((confetti) => {
+        confetti({
+          ...defaults,
+          particleCount,
+          origin: { x: rand(0.1, 0.3), y: Math.random() - 0.2 },
+          colors: [
+            brand.primary,
+            primitives.green[500],
+            primitives.green[100],
+            primitives.green[400],
+            primitives.green[300],
+          ],
+        });
+        confetti({
+          ...defaults,
+          particleCount,
+          origin: { x: rand(0.7, 0.9), y: Math.random() - 0.2 },
+          colors: [
+            brand.primary,
+            primitives.green[500],
+            primitives.green[100],
+            primitives.green[400],
+            primitives.green[300],
+          ],
+        });
       });
     }, 250);
 
