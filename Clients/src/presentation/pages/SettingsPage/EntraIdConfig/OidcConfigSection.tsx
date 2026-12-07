@@ -7,6 +7,8 @@ import Toggle from "../../../components/Inputs/Toggle";
 import Alert from "../../../components/Alert";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import { useAuth } from "../../../../application/hooks/useAuth";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
+import { fill } from "../../../../i18n/fill";
 import {
   GetSsoConfig,
   ToggleSsoStatus,
@@ -61,7 +63,8 @@ const EMPTY_FORM: OidcForm = {
 const toForm = (data: any): OidcForm => ({
   issuerUrl: data?.issuer_url || "",
   clientId: data?.client_id || "",
-  clientSecret: data?.client_secret || MASKED_SECRET,
+  // The stored secret is never shown; an empty field means "keep it".
+  clientSecret: "",
   displayName: data?.display_name || "",
   scopes: data?.scopes || "",
   groupsClaim: data?.groups_claim || "groups",
@@ -72,6 +75,7 @@ const toForm = (data: any): OidcForm => ({
 });
 
 const OidcConfigSection: React.FC = () => {
+  const { t } = useTranslation();
   const { organizationId } = useAuth();
   const theme = useTheme();
 
@@ -84,6 +88,7 @@ const OidcConfigSection: React.FC = () => {
   const [isEnabled, setIsEnabled] = useState(false);
   const [hasSavedConfig, setHasSavedConfig] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const redirectUri = `${window.location.origin}/auth/oidc/callback`;
 
@@ -101,8 +106,10 @@ const OidcConfigSection: React.FC = () => {
           setIsEnabled(!!data.is_enabled);
           setHasSavedConfig(true);
         }
-      } catch {
-        // empty form when nothing is saved
+      } catch (error) {
+        // 404 means nothing is saved yet: an empty form. Anything else must
+        // not look like "no config", or a save could overwrite a real one.
+        if ((error as { status?: number })?.status !== 404) setLoadFailed(true);
       } finally {
         setIsLoading(false);
       }
@@ -123,14 +130,19 @@ const OidcConfigSection: React.FC = () => {
 
   const validate = (): FormErrors => {
     const next: FormErrors = {};
-    if (!form.issuerUrl.trim()) next.issuerUrl = "Issuer URL is required";
-    if (!form.clientId.trim()) next.clientId = "Client ID is required";
-    if (!form.clientSecret) next.clientSecret = "Client secret is required";
+    // A saved secret is kept when the field is left blank.
+    if (!form.issuerUrl.trim()) next.issuerUrl = t("Issuer URL is required");
+    if (!form.clientId.trim()) next.clientId = t("Client ID is required");
+    if (!form.clientSecret && !hasSavedConfig) {
+      next.clientSecret = t("Client secret is required");
+    }
     if (form.displayName.length > MAX_BUTTON_LABEL) {
-      next.displayName = `Button label must be ${MAX_BUTTON_LABEL} characters or fewer`;
+      next.displayName = fill(t("Button label must be {max} characters or fewer"), {
+        max: MAX_BUTTON_LABEL,
+      });
     }
     if (form.roleMappings.some((m) => !m.group.trim())) {
-      next.mappings = "Every mapping needs a group name";
+      next.mappings = t("Every mapping needs a group name");
     }
     return next;
   };
@@ -148,7 +160,7 @@ const OidcConfigSection: React.FC = () => {
         body: {
           issuer_url: form.issuerUrl.trim(),
           client_id: form.clientId.trim(),
-          client_secret: form.clientSecret,
+          client_secret: form.clientSecret || MASKED_SECRET,
           display_name: form.displayName.trim() || undefined,
           scopes: form.scopes.trim() || undefined,
           groups_claim: form.groupsClaim.trim() || undefined,
@@ -156,10 +168,10 @@ const OidcConfigSection: React.FC = () => {
           default_role: form.defaultRole,
         },
       });
-      update("clientSecret", MASKED_SECRET);
+      update("clientSecret", "");
       setHasSavedConfig(true);
     } catch (error) {
-      setServerError((error as Error)?.message || "Could not save the configuration");
+      setServerError((error as Error)?.message || t("Could not save the configuration"));
     } finally {
       setIsSaving(false);
     }
@@ -175,7 +187,7 @@ const OidcConfigSection: React.FC = () => {
       });
       setIsEnabled((prev) => !prev);
     } catch (error) {
-      setServerError((error as Error)?.message || "Could not update the sign-in status");
+      setServerError((error as Error)?.message || t("Could not update the sign-in status"));
     } finally {
       setIsEnabling(false);
     }
@@ -195,11 +207,11 @@ const OidcConfigSection: React.FC = () => {
     backgroundColor: theme.palette.background.paper,
     borderRadius: theme.shape.borderRadius,
     border: `1.5px solid ${theme.palette.divider}`,
-    padding: theme.spacing(5, 6),
+    padding: "20px 24px",
     boxShadow: "none",
   };
 
-  const hintStyles = { mt: "4px", fontSize: "12px" };
+  const hintStyles = { mt: "4px", fontSize: "13px" };
 
   if (isLoading) {
     return (
@@ -221,6 +233,16 @@ const OidcConfigSection: React.FC = () => {
           provider, then enter the issuer URL and the client credentials it gives you.
         </Typography>
 
+        {loadFailed && (
+          <Box sx={{ mb: "16px" }}>
+            <Alert
+              variant="error"
+              body={t("Could not load the OpenID Connect settings. Reload the page to try again.")}
+              inline
+              isToast={false}
+            />
+          </Box>
+        )}
         {serverError && (
           <Box sx={{ mb: "16px" }}>
             <Alert variant="error" body={serverError} inline isToast={false} />
@@ -242,7 +264,7 @@ const OidcConfigSection: React.FC = () => {
               variant="outlined"
               text={copied ? "Copied" : "Copy"}
               icon={<Copy size={14} strokeWidth={1.5} />}
-              ariaLabel="Copy redirect URI"
+              ariaLabel={t("Copy redirect URI")}
               onClick={handleCopy}
             />
           </Stack>
@@ -281,11 +303,15 @@ const OidcConfigSection: React.FC = () => {
                 id="oidc-client-secret"
                 label="Client secret"
                 type="password"
-                placeholder="Enter the client secret"
+                placeholder={
+                  hasSavedConfig
+                    ? t("Saved. Leave blank to keep it.")
+                    : t("Enter the client secret")
+                }
                 value={form.clientSecret}
                 onChange={(e) => update("clientSecret", e.target.value)}
                 error={errors.clientSecret}
-                isRequired
+                isRequired={!hasSavedConfig}
                 sx={{ width: "100%" }}
               />
               <Typography variant="body2" color="text.secondary" sx={hintStyles}>
@@ -374,7 +400,7 @@ const OidcConfigSection: React.FC = () => {
                   <Box sx={{ width: "180px" }}>
                     <Select
                       id={`oidc-mapping-role-${index}`}
-                      ariaLabel={`Role for mapping ${index + 1}`}
+                      ariaLabel={fill(t("Role for mapping {number}"), { number: index + 1 })}
                       value={mapping.role}
                       items={ROLES}
                       onChange={(e: any) => updateMapping(index, { role: e.target.value })}
@@ -385,7 +411,7 @@ const OidcConfigSection: React.FC = () => {
                   <CustomizableButton
                     variant="outlined"
                     iconOnly
-                    ariaLabel="Remove mapping"
+                    ariaLabel={t("Remove mapping")}
                     icon={<Trash2 size={14} strokeWidth={1.5} />}
                     onClick={() =>
                       setForm((prev) => ({
@@ -398,7 +424,7 @@ const OidcConfigSection: React.FC = () => {
               ))}
             </Stack>
             {errors.mappings && (
-              <Typography sx={{ mt: "4px", fontSize: "12px", color: theme.palette.error.main }}>
+              <Typography sx={{ mt: "4px", fontSize: "13px", color: theme.palette.error.main }}>
                 {errors.mappings}
               </Typography>
             )}
@@ -427,7 +453,7 @@ const OidcConfigSection: React.FC = () => {
             variant="contained"
             text={isSaving ? "Saving..." : "Save configuration"}
             onClick={handleSave}
-            disabled={isSaving}
+            disabled={isSaving || loadFailed}
           />
         </Stack>
       </Box>

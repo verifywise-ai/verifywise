@@ -235,6 +235,27 @@ export const de: Record<string, string> = {
   "Configure Microsoft Entra ID single sign-on": "Microsoft Entra ID Single Sign-on konfigurieren",
   "Entra ID SSO configuration": "Entra ID SSO-Konfiguration",
   "Enable Entra ID SSO": "Entra ID SSO aktivieren",
+  "Issuer URL is required": "Die Issuer-URL ist erforderlich",
+  "Client ID is required": "Die Client-ID ist erforderlich",
+  "Client secret is required": "Das Client-Secret ist erforderlich",
+  "Every mapping needs a group name": "Jede Zuordnung braucht einen Gruppennamen",
+  "Button label must be {max} characters or fewer":
+    "Die Schaltflächenbeschriftung darf höchstens {max} Zeichen lang sein",
+  "Could not save the configuration": "Die Konfiguration konnte nicht gespeichert werden",
+  "Could not update the sign-in status": "Der Anmeldestatus konnte nicht aktualisiert werden",
+  "Could not load the OpenID Connect settings. Reload the page to try again.":
+    "Die OpenID-Connect-Einstellungen konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
+  "Saved. Leave blank to keep it.": "Gespeichert. Leer lassen, um es beizubehalten.",
+  "Remove mapping": "Zuordnung entfernen",
+  "Copy redirect URI": "Redirect-URI kopieren",
+  "Role for mapping {number}": "Rolle für Zuordnung {number}",
+  "Client ID": "Client-ID",
+  "Works with any OpenID Connect provider, such as Okta. Register this redirect URI in your provider, then enter the issuer URL and the client credentials it gives you.":
+    "Funktioniert mit jedem OpenID-Connect-Anbieter, zum Beispiel Okta. Registrieren Sie diese Redirect-URI bei Ihrem Anbieter und geben Sie dann die Issuer-URL und die Client-Zugangsdaten ein, die Sie erhalten.",
+  "Group names must match your provider exactly, including case. If a person is in several groups, the highest role wins.":
+    "Gruppennamen müssen genau mit denen Ihres Anbieters übereinstimmen, auch in der Groß- und Kleinschreibung. Gehört eine Person zu mehreren Gruppen, gilt die höchste Rolle.",
+  "Lets people in this organization sign in with your OpenID Connect provider. Configuration must be saved before enabling.":
+    "Ermöglicht den Personen in dieser Organisation, sich mit Ihrem OpenID-Connect-Anbieter anzumelden. Die Konfiguration muss vor der Aktivierung gespeichert sein.",
   "Add mapping": "Zuordnung hinzufügen",
   "Button label": "Schaltflächenbeschriftung",
   "Default role": "Standardrolle",
@@ -1132,6 +1153,27 @@ export const fr: Record<string, string> = {
     "Configurer l'authentification unique Microsoft Entra ID",
   "Entra ID SSO configuration": "Configuration SSO Entra ID",
   "Enable Entra ID SSO": "Activer la connexion unique Entra ID",
+  "Issuer URL is required": "L'URL de l'émetteur est obligatoire",
+  "Client ID is required": "L'ID client est obligatoire",
+  "Client secret is required": "Le secret client est obligatoire",
+  "Every mapping needs a group name": "Chaque correspondance nécessite un nom de groupe",
+  "Button label must be {max} characters or fewer":
+    "Le libellé du bouton ne doit pas dépasser {max} caractères",
+  "Could not save the configuration": "Impossible d'enregistrer la configuration",
+  "Could not update the sign-in status": "Impossible de mettre à jour l'état de la connexion",
+  "Could not load the OpenID Connect settings. Reload the page to try again.":
+    "Impossible de charger les paramètres OpenID Connect. Rechargez la page pour réessayer.",
+  "Saved. Leave blank to keep it.": "Enregistré. Laissez vide pour le conserver.",
+  "Remove mapping": "Supprimer la correspondance",
+  "Copy redirect URI": "Copier l'URI de redirection",
+  "Role for mapping {number}": "Rôle pour la correspondance {number}",
+  "Client ID": "ID client",
+  "Works with any OpenID Connect provider, such as Okta. Register this redirect URI in your provider, then enter the issuer URL and the client credentials it gives you.":
+    "Fonctionne avec tout fournisseur OpenID Connect, par exemple Okta. Enregistrez cet URI de redirection chez votre fournisseur, puis saisissez l'URL de l'émetteur et les identifiants client qu'il vous donne.",
+  "Group names must match your provider exactly, including case. If a person is in several groups, the highest role wins.":
+    "Les noms de groupe doivent correspondre exactement à ceux de votre fournisseur, majuscules et minuscules comprises. Si une personne appartient à plusieurs groupes, le rôle le plus élevé s'applique.",
+  "Lets people in this organization sign in with your OpenID Connect provider. Configuration must be saved before enabling.":
+    "Permet aux membres de cette organisation de se connecter avec votre fournisseur OpenID Connect. La configuration doit être enregistrée avant l'activation.",
   "Add mapping": "Ajouter une correspondance",
   "Button label": "Libellé du bouton",
   "Default role": "Rôle par défaut",
@@ -2023,6 +2065,27 @@ export const es: Record<string, string> = {
     "Configura el inicio de sesión único de Microsoft Entra ID",
   "Entra ID SSO configuration": "Configuración de SSO de Entra ID",
   "Enable Entra ID SSO": "Habilitar SSO de Entra ID",
+  "Issuer URL is required": "La URL del emisor es obligatoria",
+  "Client ID is required": "El ID de cliente es obligatorio",
+  "Client secret is required": "El secreto de cliente es obligatorio",
+  "Every mapping needs a group name": "Cada asignación necesita un nombre de grupo",
+  "Button label must be {max} characters or fewer":
+    "La etiqueta del botón no puede superar los {max} caracteres",
+  "Could not save the configuration": "No se pudo guardar la configuración",
+  "Could not update the sign-in status": "No se pudo actualizar el estado del inicio de sesión",
+  "Could not load the OpenID Connect settings. Reload the page to try again.":
+    "No se pudo cargar la configuración de OpenID Connect. Recargue la página para volver a intentarlo.",
+  "Saved. Leave blank to keep it.": "Guardado. Déjelo en blanco para conservarlo.",
+  "Remove mapping": "Quitar asignación",
+  "Copy redirect URI": "Copiar URI de redirección",
+  "Role for mapping {number}": "Rol para la asignación {number}",
+  "Client ID": "ID de cliente",
+  "Works with any OpenID Connect provider, such as Okta. Register this redirect URI in your provider, then enter the issuer URL and the client credentials it gives you.":
+    "Funciona con cualquier proveedor de OpenID Connect, por ejemplo Okta. Registre esta URI de redirección en su proveedor y luego introduzca la URL del emisor y las credenciales de cliente que le proporcione.",
+  "Group names must match your provider exactly, including case. If a person is in several groups, the highest role wins.":
+    "Los nombres de grupo deben coincidir exactamente con los de su proveedor, incluidas las mayúsculas y minúsculas. Si una persona está en varios grupos, prevalece el rol más alto.",
+  "Lets people in this organization sign in with your OpenID Connect provider. Configuration must be saved before enabling.":
+    "Permite que las personas de esta organización inicien sesión con su proveedor de OpenID Connect. La configuración debe guardarse antes de habilitarlo.",
   "Add mapping": "Añadir asignación",
   "Button label": "Etiqueta del botón",
   "Default role": "Rol predeterminado",

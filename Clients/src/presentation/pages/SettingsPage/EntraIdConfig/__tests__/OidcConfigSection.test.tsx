@@ -44,14 +44,15 @@ describe("OidcConfigSection", () => {
     mockToggleSsoStatus.mockResolvedValue({});
   });
 
-  it("loads the saved config and shows a masked secret", async () => {
+  it("loads the saved config and keeps the secret field empty", async () => {
     mockGetSsoConfig.mockResolvedValue(savedConfig);
     renderWithProviders(<OidcConfigSection />);
     await waitFor(() => {
       expect(screen.getByDisplayValue("https://acme.okta.com/oauth2/default")).toBeInTheDocument();
     });
     expect(mockGetSsoConfig).toHaveBeenCalledWith({ routeUrl: "ssoConfig?provider=OIDC" });
-    expect(screen.getByDisplayValue("********")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("********")).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Saved. Leave blank to keep it.")).toHaveValue("");
     expect(screen.getByDisplayValue("vw-admins")).toBeInTheDocument();
   });
 
@@ -73,6 +74,49 @@ describe("OidcConfigSection", () => {
       role_mappings: [{ group: "vw-admins", role: "Admin" }],
       default_role: "Reviewer",
     });
+  });
+
+  it("sends exactly the typed secret", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.type(screen.getByPlaceholderText("Saved. Leave blank to keep it."), "newsecret");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(mockUpdateSsoConfig).toHaveBeenCalled());
+    expect(mockUpdateSsoConfig.mock.calls[0][0].body.client_secret).toBe("newsecret");
+  });
+
+  it("sends the masked secret when a typed secret is cleared again", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    const field = screen.getByPlaceholderText("Saved. Leave blank to keep it.");
+    await user.type(field, "abc");
+    await user.clear(field);
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(mockUpdateSsoConfig).toHaveBeenCalled());
+    expect(mockUpdateSsoConfig.mock.calls[0][0].body.client_secret).toBe("********");
+  });
+
+  it("shows an empty form without an error on 404", async () => {
+    mockGetSsoConfig.mockRejectedValue(Object.assign(new Error("not found"), { status: 404 }));
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByText("Add mapping");
+    expect(
+      screen.queryByText(/Could not load the OpenID Connect settings/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save configuration" })).toBeEnabled();
+  });
+
+  it("shows an error and disables save when loading fails", async () => {
+    mockGetSsoConfig.mockRejectedValue(Object.assign(new Error("boom"), { status: 500 }));
+    renderWithProviders(<OidcConfigSection />);
+    expect(
+      await screen.findByText(/Could not load the OpenID Connect settings/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save configuration" })).toBeDisabled();
   });
 
   it("adds and removes mapping rows", async () => {
