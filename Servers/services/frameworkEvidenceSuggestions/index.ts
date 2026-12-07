@@ -7,12 +7,12 @@
  * never changes the requirement's status. See runner.ts for the job.
  */
 
-import { sequelize } from "../../database/db";
 import { enqueueFrameworkEvidenceSuggestions } from "../automations/automationProducer";
 import { createFileEntityLink } from "../../repositories/file.repository";
 import { canUserAccessFile } from "../../utils/fileUpload.utils";
 import { hasPendingApprovalQuery } from "../../utils/approvalRequest.utils";
 import { getLLMKeysWithKeyQuery } from "../../utils/llmKey.utils";
+import { withOrganizationScope } from "../../utils/slackWebhook.utils";
 import {
   countSuggestionsQuery,
   decideSuggestionQuery,
@@ -29,15 +29,21 @@ import {
   type SuggestionStatus,
   type Viewer,
 } from "../../utils/frameworkEvidenceSuggestions.utils";
-import type { FrameworkEvidenceJobData } from "./runner";
+import type { FrameworkEvidenceRequest } from "./runner";
 
 /**
- * Mark the run as running and queue it. False when the framework gets no
- * suggestions (nothing is queued). Throws when the queue refuses the job,
- * after recording the run as failed.
+ * Start a run and queue its job. False when the framework gets no
+ * suggestions (nothing is queued). When a run of this use case and framework
+ * is already active, nothing changes and nothing is queued: that run carries
+ * on. Throws when the queue refuses the job, after recording the run as
+ * failed.
+ *
+ * Every write to the runs table goes through an organization-scoped
+ * transaction (app.current_org), as the table's row-level security policy
+ * requires once it is enforced; a background job has no request scope.
  */
 export async function requestFrameworkEvidenceSuggestions(
-  data: FrameworkEvidenceJobData,
+  data: FrameworkEvidenceRequest,
 ): Promise<boolean> {
   if (!getRequirementSource(data.frameworkId)) return false;
   const scope = {
@@ -45,11 +51,16 @@ export async function requestFrameworkEvidenceSuggestions(
     projectId: data.projectId,
     frameworkId: data.frameworkId,
   };
-  await startRunQuery({ ...scope, mode: data.mode, requestedByUserId: data.userId });
+  const runToken = await withOrganizationScope(data.organizationId, (transaction) =>
+    startRunQuery({ ...scope, mode: data.mode, requestedByUserId: data.userId }, transaction),
+  );
+  if (!runToken) return true;
   try {
-    await enqueueFrameworkEvidenceSuggestions(data);
+    await enqueueFrameworkEvidenceSuggestions({ ...data, runToken });
   } catch (error) {
-    await finishRunQuery({ ...scope, status: "failed" });
+    await withOrganizationScope(data.organizationId, (transaction) =>
+      finishRunQuery({ ...scope, runToken, status: "failed" }, transaction),
+    );
     throw error;
   }
   return true;
@@ -142,8 +153,9 @@ export async function decideSuggestion(params: {
   decision: Decision;
 }): Promise<DecisionOutcome> {
   const { suggestionId, organizationId, viewer, decision } = params;
-  const transaction = await sequelize.transaction();
-  try {
+  // A managed transaction scoped to the organization: it commits when this
+  // resolves (a refusal has written nothing) and rolls back when it throws.
+  return withOrganizationScope(organizationId, async (transaction): Promise<DecisionOutcome> => {
     const suggestion = await lockSuggestionQuery(suggestionId, organizationId, transaction);
     // A suggestion private to someone else is not disclosed.
     if (
@@ -151,11 +163,9 @@ export async function decideSuggestion(params: {
       (suggestion.private_to_user_id != null &&
         Number(suggestion.private_to_user_id) !== viewer.userId)
     ) {
-      await transaction.rollback();
       return { kind: "not_found" };
     }
     if (suggestion.status !== "suggested") {
-      await transaction.rollback();
       return { kind: "already_decided", status: suggestion.status };
     }
     if (
@@ -166,7 +176,6 @@ export async function decideSuggestion(params: {
         organizationId,
       ))
     ) {
-      await transaction.rollback();
       return { kind: "file_forbidden" };
     }
 
@@ -177,7 +186,6 @@ export async function decideSuggestion(params: {
       // The requirement's own save is refused while the use case awaits
       // approval; linking evidence to it is too.
       if (await hasPendingApprovalQuery(projectId, "use_case", organizationId, transaction)) {
-        await transaction.rollback();
         return { kind: "pending_approval" };
       }
       const source = getRequirementSource(Number(suggestion.framework_id));
@@ -191,7 +199,6 @@ export async function decideSuggestion(params: {
           )
         : [];
       if (requirement.length === 0) {
-        await transaction.rollback();
         return { kind: "requirement_gone" };
       }
 
@@ -213,7 +220,6 @@ export async function decideSuggestion(params: {
     }
 
     await decideSuggestionQuery(suggestionId, organizationId, decision, viewer.userId, transaction);
-    await transaction.commit();
     return {
       kind: "decided",
       suggestion: {
@@ -225,8 +231,5 @@ export async function decideSuggestion(params: {
       file,
       link_created: linkCreated,
     };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 }

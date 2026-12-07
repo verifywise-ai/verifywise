@@ -12,9 +12,16 @@
  * analyze button uses (services/evidenceAnalysis.service.ts).
  *
  * Without an LLM key nothing is stored and the run ends as no_llm_key.
+ *
+ * The job holds the run row's token (startRunQuery): it refreshes the row's
+ * heartbeat per file and alone can finish it, so a job whose run went stale
+ * and was replaced stops at its next file and changes nothing. Writes to the
+ * suggestion tables run in organization-scoped transactions
+ * (withOrganizationScope): a background job has no request RLS scope.
  */
 
 import logger from "../../utils/logger/fileLogger";
+import { withOrganizationScope } from "../../utils/slackWebhook.utils";
 import { getLLMKeysWithKeyQuery, getLLMProviderUrl } from "../../utils/llmKey.utils";
 import { createModelFromKey } from "../../advisor/llmModelFactory";
 import { embeddingKeyFor, type LLMProvider } from "../../advisor/llmProviders";
@@ -31,15 +38,18 @@ import {
   getRequirementRowsQuery,
   getRequirementSource,
   getUnanalyzedProjectFileIdsQuery,
+  heartbeatRunQuery,
   linkKey,
   upsertSuggestionQuery,
   type RequirementRow,
   type RequirementSource,
   type RunMode,
+  type RunScope,
   type Viewer,
 } from "../../utils/frameworkEvidenceSuggestions.utils";
 
-export interface FrameworkEvidenceJobData {
+/** What a caller asks for; requestFrameworkEvidenceSuggestions adds the run token. */
+export interface FrameworkEvidenceRequest {
   organizationId: number;
   projectId: number;
   frameworkId: number;
@@ -48,6 +58,45 @@ export interface FrameworkEvidenceJobData {
   role: string;
   mode: RunMode;
 }
+
+export interface FrameworkEvidenceJobData extends FrameworkEvidenceRequest {
+  /** The run row's token: only the job holding it can finish the run. */
+  runToken: string;
+}
+
+/**
+ * Requirements per matcher call. The matcher's pre-filter keeps this many per
+ * key, so a chunk is seen whole: every requirement of a framework reaches the
+ * model, not only the first few.
+ */
+export const REQUIREMENTS_PER_MATCH_CALL = 40;
+
+/**
+ * The most matcher calls per file. Cost bound: a file costs at most
+ * MAX_MATCH_CALLS_PER_FILE model calls of at most REQUIREMENTS_PER_MATCH_CALL
+ * candidates per key (a three-level framework has two keys), whatever the
+ * framework's size. Above 240 requirements, chunks grow and the pre-filter
+ * (embeddings when the key allows, keywords otherwise) picks each chunk's 40
+ * per key.
+ */
+export const MAX_MATCH_CALLS_PER_FILE = 6;
+
+/** The most suggestions kept per file, best first. */
+export const MAX_SUGGESTIONS_PER_FILE = 10;
+
+/** Split the candidates into at most MAX_MATCH_CALLS_PER_FILE ordered chunks. */
+export const chunkCandidates = (candidates: ControlCandidate[]): ControlCandidate[][] => {
+  const size = Math.max(
+    REQUIREMENTS_PER_MATCH_CALL,
+    Math.ceil(candidates.length / MAX_MATCH_CALLS_PER_FILE),
+  );
+  const chunks: ControlCandidate[][] = [];
+  for (let i = 0; i < candidates.length; i += size) chunks.push(candidates.slice(i, i + size));
+  return chunks;
+};
+
+/** The run was replaced while this job worked: stop without touching it. */
+class RunReplacedError extends Error {}
 
 /**
  * The most files one "Analyze and match" run analyzes, to bound what one
@@ -120,17 +169,18 @@ const candidateKey = (matcherKey: string, structId: number) => `${matcherKey}:${
 /**
  * Match the use case's analyzed files against the framework's requirements
  * and store new suggestions. A pair whose file is already linked to the
- * requirement is skipped.
+ * requirement is skipped. `filesFailed` counts files whose match call failed
+ * (the model refused, the key was revoked).
  */
 export async function matchProjectFiles(
   source: RequirementSource,
-  data: Pick<FrameworkEvidenceJobData, "organizationId" | "projectId" | "frameworkId">,
+  run: RunScope,
   viewer: Viewer,
   llm: OrgMatcherModel,
-): Promise<{ filesChecked: number; suggestionsCreated: number }> {
-  const { organizationId, projectId, frameworkId } = data;
+): Promise<{ filesChecked: number; filesFailed: number; suggestionsCreated: number }> {
+  const { organizationId, projectId, frameworkId } = run;
   const requirements = await getRequirementRowsQuery(source, organizationId, projectId);
-  if (requirements.length === 0) return { filesChecked: 0, suggestionsCreated: 0 };
+  if (requirements.length === 0) return { filesChecked: 0, filesFailed: 0, suggestionsCreated: 0 };
 
   const candidates: ControlCandidate[] = requirements.map((r) => ({
     control_id: Number(r.struct_id),
@@ -138,6 +188,7 @@ export async function matchProjectFiles(
     control_title: r.title,
     control_description: describeRequirement(r),
   }));
+  const chunks = chunkCandidates(candidates);
   const requirementByCandidate = new Map(
     requirements.map((r) => [candidateKey(r.matcher_key, Number(r.struct_id)), r]),
   );
@@ -150,46 +201,80 @@ export async function matchProjectFiles(
   );
 
   let suggestionsCreated = 0;
+  let filesFailed = 0;
   for (const file of files) {
+    await heartbeat(run);
     const fileId = Number(file.file_id);
-    const matches = await matchControlsSemantic({
-      model: llm.model,
-      summary: file.summary ?? "",
-      keyFindings: asStringArray(file.key_findings),
-      complianceAreas: asStringArray(file.compliance_areas),
-      embeddingKey: llm.embeddingKey,
-      candidates,
-    });
-
-    for (const match of matches) {
-      const requirement = requirementByCandidate.get(
-        candidateKey(match.framework_type, match.control_id),
-      );
-      if (!requirement) continue;
-      const implId = Number(requirement.impl_id);
-      if (linked.has(linkKey(fileId, requirement.entity_type, implId))) continue;
-
-      const written = await upsertSuggestionQuery({
-        organizationId,
-        projectId,
-        frameworkId,
-        frameworkType: source.frameworkType,
-        entityType: requirement.entity_type,
-        implId,
-        structId: Number(requirement.struct_id),
-        fileId,
-        matchScore: match.match_score,
-        rationale: match.rationale,
-        matchedAreas: match.matched_areas,
-        // A private analysis is its author's alone, and so is what it suggests.
-        privateToUserId: file.visibility === "private" ? Number(file.analyzed_by) : null,
-        createdByUserId: viewer.userId,
-      });
-      if (written) suggestionsCreated += 1;
+    let matches: Awaited<ReturnType<typeof matchControlsSemantic>> = [];
+    try {
+      for (const chunk of chunks) {
+        matches.push(
+          ...(await matchControlsSemantic({
+            model: llm.model,
+            summary: file.summary ?? "",
+            keyFindings: asStringArray(file.key_findings),
+            complianceAreas: asStringArray(file.compliance_areas),
+            embeddingKey: llm.embeddingKey,
+            candidates: chunk,
+            preFilterMaxPerFramework: REQUIREMENTS_PER_MATCH_CALL,
+            finalCap: MAX_SUGGESTIONS_PER_FILE,
+          })),
+        );
+      }
+    } catch (error) {
+      filesFailed += 1;
+      logger.warn(`[frameworkEvidenceSuggestions] matching file ${fileId} failed`, error);
+      continue;
     }
+    matches = matches
+      .sort((x, y) => y.match_score - x.match_score)
+      .slice(0, MAX_SUGGESTIONS_PER_FILE);
+
+    const inserted = await withOrganizationScope(organizationId, async (transaction) => {
+      let count = 0;
+      for (const match of matches) {
+        const requirement = requirementByCandidate.get(
+          candidateKey(match.framework_type, match.control_id),
+        );
+        if (!requirement) continue;
+        const implId = Number(requirement.impl_id);
+        if (linked.has(linkKey(fileId, requirement.entity_type, implId))) continue;
+
+        const written = await upsertSuggestionQuery(
+          {
+            organizationId,
+            projectId,
+            frameworkId,
+            frameworkType: source.frameworkType,
+            entityType: requirement.entity_type,
+            implId,
+            structId: Number(requirement.struct_id),
+            fileId,
+            matchScore: match.match_score,
+            rationale: match.rationale,
+            matchedAreas: match.matched_areas,
+            // A private analysis is its author's alone, and so is what it suggests.
+            privateToUserId: file.visibility === "private" ? Number(file.analyzed_by) : null,
+            createdByUserId: viewer.userId,
+          },
+          transaction,
+        );
+        if (written === "inserted") count += 1;
+      }
+      return count;
+    });
+    suggestionsCreated += inserted;
   }
 
-  return { filesChecked: files.length, suggestionsCreated };
+  return { filesChecked: files.length, filesFailed, suggestionsCreated };
+}
+
+/** Refresh the run's heartbeat; stop the job when the run is no longer its own. */
+async function heartbeat(run: RunScope): Promise<void> {
+  const mine = await withOrganizationScope(run.organizationId, (transaction) =>
+    heartbeatRunQuery(run, transaction),
+  );
+  if (!mine) throw new RunReplacedError();
 }
 
 /**
@@ -198,7 +283,10 @@ export async function matchProjectFiles(
  * member's analysis landed meanwhile) is skipped; one that fails is logged and
  * skipped.
  */
-async function analyzeUnanalyzedFiles(data: FrameworkEvidenceJobData): Promise<number> {
+async function analyzeUnanalyzedFiles(
+  data: FrameworkEvidenceJobData,
+  run: RunScope,
+): Promise<number> {
   const viewer = { userId: data.userId, role: data.role };
   const fileIds = (
     await getUnanalyzedProjectFileIdsQuery(data.organizationId, data.projectId, viewer)
@@ -206,6 +294,7 @@ async function analyzeUnanalyzedFiles(data: FrameworkEvidenceJobData): Promise<n
 
   let analyzed = 0;
   for (const fileId of fileIds) {
+    await heartbeat(run);
     try {
       const outcome = await analyzeFileForUser({
         fileId,
@@ -214,6 +303,8 @@ async function analyzeUnanalyzedFiles(data: FrameworkEvidenceJobData): Promise<n
         visibility: "public",
         // Never replace another member's analysis from a batch.
         canOverride: false,
+        // Never link a file without a person accepting it.
+        applyControlLinks: false,
       });
       if (outcome.kind === "analyzed") analyzed += 1;
       if (outcome.kind === "no_llm_key") break;
@@ -226,43 +317,56 @@ async function analyzeUnanalyzedFiles(data: FrameworkEvidenceJobData): Promise<n
 
 /** The job. Records its outcome on the run row; never throws. */
 export async function runFrameworkEvidenceSuggestions(data: FrameworkEvidenceJobData) {
-  const { organizationId, projectId, frameworkId } = data;
-  const scope = { organizationId, projectId, frameworkId };
+  const { organizationId, projectId, frameworkId, runToken } = data;
+  const run: RunScope = { organizationId, projectId, frameworkId, runToken };
+  const finish = (
+    result: Omit<Parameters<typeof finishRunQuery>[0], keyof RunScope>,
+  ): Promise<boolean> =>
+    withOrganizationScope(organizationId, (transaction) =>
+      finishRunQuery({ ...run, ...result }, transaction),
+    );
   try {
     const source = getRequirementSource(frameworkId);
     if (!source) {
-      await finishRunQuery({ ...scope, status: "done" });
+      await finish({ status: "done" });
       return;
     }
 
     const llm = await resolveOrgMatcherModel(organizationId);
     if (!llm) {
-      await finishRunQuery({ ...scope, status: "no_llm_key" });
+      await finish({ status: "no_llm_key" });
       return;
     }
 
     const filesAnalyzed =
-      data.mode === "analyze_and_match" ? await analyzeUnanalyzedFiles(data) : 0;
-    const { filesChecked, suggestionsCreated } = await matchProjectFiles(
+      data.mode === "analyze_and_match" ? await analyzeUnanalyzedFiles(data, run) : 0;
+    const { filesChecked, filesFailed, suggestionsCreated } = await matchProjectFiles(
       source,
-      scope,
+      run,
       { userId: data.userId, role: data.role },
       llm,
     );
-    await finishRunQuery({
-      ...scope,
-      status: "done",
+    await finish({
+      // Every file's match failing is a failed run (a revoked key, a model
+      // that refuses), not a run that found nothing.
+      status: filesChecked > 0 && filesFailed === filesChecked ? "failed" : "done",
       filesAnalyzed,
       filesChecked,
       suggestionsCreated,
     });
   } catch (error) {
+    if (error instanceof RunReplacedError) {
+      logger.warn(
+        `[frameworkEvidenceSuggestions] run for project ${projectId}, framework ${frameworkId} was replaced; stopping`,
+      );
+      return;
+    }
     logger.error(
       `[frameworkEvidenceSuggestions] run failed for project ${projectId}, framework ${frameworkId}`,
       error,
     );
     try {
-      await finishRunQuery({ ...scope, status: "failed" });
+      await finish({ status: "failed" });
     } catch (finishError) {
       logger.error("[frameworkEvidenceSuggestions] could not record the failed run", finishError);
     }

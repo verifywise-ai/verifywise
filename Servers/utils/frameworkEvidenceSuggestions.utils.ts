@@ -20,6 +20,7 @@
  * matcher and its embedding cache identify a candidate by key and id.
  */
 
+import { randomUUID } from "node:crypto";
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { getStructureById } from "../structures";
@@ -37,11 +38,12 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
 export type RunMode = "match" | "analyze_and_match";
 
 /**
- * A run still marked running after this long is reported as failed: the
+ * A running run whose heartbeat (updated_at, refreshed per file) is older
+ * than this is reported as failed and may be replaced by a new run: the
  * worker that held it is gone (a restart mid-run), and nothing else would
- * ever finish it.
+ * ever finish it. One file's analysis and match take well under this.
  */
-export const STALE_RUN_MINUTES = 60;
+export const STALE_RUN_MINUTES = 30;
 
 /** One kind of requirement row of a framework on a use case. */
 export interface RequirementLevel {
@@ -172,17 +174,22 @@ export const getRequirementRowsQuery = async (
   const filter = implFilter
     ? "WHERE req.entity_type = :fEntityType AND req.impl_id = :fImplId"
     : "";
-  return (await sequelize.query(`SELECT * FROM (${requirementRowsSql(source)}) req ${filter}`, {
-    replacements: {
-      organizationId,
-      projectId,
-      frameworkId: source.frameworkId,
-      ...requirementRowsReplacements(source),
-      ...(implFilter ? { fEntityType: implFilter.entityType, fImplId: implFilter.implId } : {}),
+  // Ordered, so the candidates (and any chunking of them) are the same on every run.
+  return (await sequelize.query(
+    `SELECT * FROM (${requirementRowsSql(source)}) req ${filter}
+      ORDER BY req.entity_type, req.struct_id, req.impl_id`,
+    {
+      replacements: {
+        organizationId,
+        projectId,
+        frameworkId: source.frameworkId,
+        ...requirementRowsReplacements(source),
+        ...(implFilter ? { fEntityType: implFilter.entityType, fImplId: implFilter.implId } : {}),
+      },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
     },
-    type: QueryTypes.SELECT,
-    ...(transaction ? { transaction } : {}),
-  })) as RequirementRow[];
+  )) as RequirementRow[];
 };
 
 /** The viewer whose analyses and files a query is limited to. */
@@ -305,9 +312,13 @@ export interface NewSuggestion {
 /**
  * Store a suggestion. A pair that is already decided keeps its decision (a
  * dismissed suggestion does not come back); one still awaiting a decision
- * takes the new score and rationale. True when a row was written.
+ * takes the new score and rationale. Says whether a new row was inserted, an
+ * awaiting one updated, or nothing written.
  */
-export const upsertSuggestionQuery = async (s: NewSuggestion): Promise<boolean> => {
+export const upsertSuggestionQuery = async (
+  s: NewSuggestion,
+  transaction?: Transaction,
+): Promise<"inserted" | "updated" | "unchanged"> => {
   const rows = (await sequelize.query(
     `INSERT INTO framework_evidence_suggestions
        (organization_id, project_id, framework_id, framework_type, entity_type, impl_id,
@@ -324,7 +335,7 @@ export const upsertSuggestionQuery = async (s: NewSuggestion): Promise<boolean> 
                    private_to_user_id = EXCLUDED.private_to_user_id,
                    updated_at = NOW()
        WHERE framework_evidence_suggestions.status = 'suggested'
-     RETURNING id`,
+     RETURNING id, (xmax = 0) AS inserted`,
     {
       replacements: {
         ...s,
@@ -332,52 +343,111 @@ export const upsertSuggestionQuery = async (s: NewSuggestion): Promise<boolean> 
         matchedAreas: JSON.stringify(s.matchedAreas ?? []),
       },
       type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
     },
-  )) as Array<{ id: number }>;
-  return rows.length > 0;
+  )) as Array<{ id: number; inserted: boolean }>;
+  if (rows.length === 0) return "unchanged";
+  return rows[0].inserted ? "inserted" : "updated";
 };
 
 /* ------------------------------------------------------------------ */
 /* Runs                                                               */
 /* ------------------------------------------------------------------ */
 
-export const startRunQuery = async (r: {
-  organizationId: number;
-  projectId: number;
-  frameworkId: number;
-  mode: RunMode;
-  requestedByUserId: number | null;
-}): Promise<void> => {
-  await sequelize.query(
-    `INSERT INTO framework_evidence_suggestion_runs
-       (organization_id, project_id, framework_id, status, mode, requested_by_user_id)
-     VALUES (:organizationId, :projectId, :frameworkId, 'running', :mode, :requestedByUserId)
+const tx = (transaction?: Transaction) => (transaction ? { transaction } : {});
+
+/** A running row whose heartbeat is recent: a job is working on it. */
+const ACTIVE_RUN_SQL = `status = 'running'
+  AND updated_at >= NOW() - make_interval(mins => :staleMinutes)`;
+
+/**
+ * Start a run: the row becomes running with a new run token, which the job
+ * carries and needs to finish the row. Null when a run of this use case and
+ * framework is already active: the row is left as it is (its token, its
+ * requester), and the caller queues nothing. One statement, so two requests
+ * at once cannot both start a run.
+ */
+export const startRunQuery = async (
+  r: {
+    organizationId: number;
+    projectId: number;
+    frameworkId: number;
+    mode: RunMode;
+    requestedByUserId: number | null;
+  },
+  transaction?: Transaction,
+): Promise<string | null> => {
+  const rows = (await sequelize.query(
+    `INSERT INTO framework_evidence_suggestion_runs AS runs
+       (organization_id, project_id, framework_id, status, mode, requested_by_user_id, run_token)
+     VALUES (:organizationId, :projectId, :frameworkId, 'running', :mode, :requestedByUserId,
+             CAST(:runToken AS uuid))
      ON CONFLICT (organization_id, project_id, framework_id)
      DO UPDATE SET status = 'running', mode = EXCLUDED.mode,
                    requested_by_user_id = EXCLUDED.requested_by_user_id,
+                   run_token = EXCLUDED.run_token,
                    files_analyzed = 0, files_checked = 0, suggestions_created = 0,
-                   started_at = NOW(), finished_at = NULL`,
-    { replacements: r },
-  );
+                   started_at = NOW(), updated_at = NOW(), finished_at = NULL
+       WHERE NOT (runs.status = 'running'
+                  AND runs.updated_at >= NOW() - make_interval(mins => :staleMinutes))
+     RETURNING run_token`,
+    {
+      replacements: { ...r, runToken: randomUUID(), staleMinutes: STALE_RUN_MINUTES },
+      type: QueryTypes.SELECT,
+      ...tx(transaction),
+    },
+  )) as Array<{ run_token: string }>;
+  return rows[0]?.run_token ?? null;
 };
 
-export const finishRunQuery = async (r: {
+export interface RunScope {
   organizationId: number;
   projectId: number;
   frameworkId: number;
-  status: Exclude<RunStatus, "running">;
-  filesAnalyzed?: number;
-  filesChecked?: number;
-  suggestionsCreated?: number;
-}): Promise<void> => {
-  await sequelize.query(
+  runToken: string;
+}
+
+const RUN_SCOPE_WHERE = `organization_id = :organizationId
+        AND project_id = :projectId
+        AND framework_id = :frameworkId
+        AND run_token = CAST(:runToken AS uuid)
+        AND status = 'running'`;
+
+/** Refresh the run's heartbeat. False when the run is no longer this job's. */
+export const heartbeatRunQuery = async (
+  r: RunScope,
+  transaction?: Transaction,
+): Promise<boolean> => {
+  const rows = (await sequelize.query(
+    `UPDATE framework_evidence_suggestion_runs SET updated_at = NOW()
+      WHERE ${RUN_SCOPE_WHERE}
+      RETURNING id`,
+    { replacements: { ...r }, type: QueryTypes.SELECT, ...tx(transaction) },
+  )) as Array<{ id: number }>;
+  return rows.length > 0;
+};
+
+/**
+ * Finish the run. Only the job holding the run's current token can: a job
+ * whose run was replaced (it went stale and a new run started) changes
+ * nothing. True when the row was finished.
+ */
+export const finishRunQuery = async (
+  r: RunScope & {
+    status: Exclude<RunStatus, "running">;
+    filesAnalyzed?: number;
+    filesChecked?: number;
+    suggestionsCreated?: number;
+  },
+  transaction?: Transaction,
+): Promise<boolean> => {
+  const rows = (await sequelize.query(
     `UPDATE framework_evidence_suggestion_runs
-        SET status = :status, finished_at = NOW(),
+        SET status = :status, finished_at = NOW(), updated_at = NOW(),
             files_analyzed = :filesAnalyzed, files_checked = :filesChecked,
             suggestions_created = :suggestionsCreated
-      WHERE organization_id = :organizationId
-        AND project_id = :projectId
-        AND framework_id = :frameworkId`,
+      WHERE ${RUN_SCOPE_WHERE}
+      RETURNING id`,
     {
       replacements: {
         filesAnalyzed: 0,
@@ -385,8 +455,11 @@ export const finishRunQuery = async (r: {
         suggestionsCreated: 0,
         ...r,
       },
+      type: QueryTypes.SELECT,
+      ...tx(transaction),
     },
-  );
+  )) as Array<{ id: number }>;
+  return rows.length > 0;
 };
 
 export interface RunRow {
@@ -399,16 +472,16 @@ export interface RunRow {
   finished_at: Date | null;
 }
 
-/** The last run, with a run left running past STALE_RUN_MINUTES reported as failed. */
+/** The last run, with a running run whose heartbeat is stale reported as failed. */
 export const getRunQuery = async (
   organizationId: number,
   projectId: number,
   frameworkId: number,
+  transaction?: Transaction,
 ): Promise<RunRow | null> => {
   const rows = (await sequelize.query(
     `SELECT CASE
-              WHEN status = 'running'
-               AND started_at < NOW() - make_interval(mins => :staleMinutes)
+              WHEN status = 'running' AND NOT (${ACTIVE_RUN_SQL})
               THEN 'failed' ELSE status
             END AS status,
             mode, files_analyzed, files_checked, suggestions_created, started_at, finished_at
@@ -419,6 +492,7 @@ export const getRunQuery = async (
     {
       replacements: { organizationId, projectId, frameworkId, staleMinutes: STALE_RUN_MINUTES },
       type: QueryTypes.SELECT,
+      ...tx(transaction),
     },
   )) as RunRow[];
   return rows[0] ?? null;

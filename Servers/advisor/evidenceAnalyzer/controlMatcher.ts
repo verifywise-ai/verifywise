@@ -56,7 +56,8 @@ interface MatchControlsParams {
   /**
    * The requirements to match against, instead of the default EU AI Act
    * controls and ISO 42001 annex categories. The pre-filter still keeps at
-   * most `preFilterMaxPerFramework` per framework_type key.
+   * most `preFilterMaxPerFramework` per framework_type key. With candidates,
+   * a failed model call throws instead of returning no matches.
    */
   candidates?: ControlCandidate[];
 }
@@ -262,6 +263,9 @@ export async function matchControlsSemantic(
       );
     }
   } catch (err) {
+    // A caller passing its own candidates is told the call failed (it records
+    // the failure); the default catalogue's callers keep the empty result.
+    if (params.candidates) throw err;
     logger.warn("[evidenceAnalyzer] semantic control matching failed, returning empty", err);
     return [];
   }

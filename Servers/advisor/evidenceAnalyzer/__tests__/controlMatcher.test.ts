@@ -241,4 +241,15 @@ describe("matchControlsSemantic — caller-supplied candidates", () => {
     expect(await matchControlsSemantic({ ...params, candidates: [] })).toEqual([]);
     expect(mockSelfCorrect).not.toHaveBeenCalled();
   });
+  it("reports a failed model call to a caller passing candidates", async () => {
+    mockSelfCorrect.mockRejectedValue(new Error("401 invalid key"));
+    await expect(matchControlsSemantic({ ...params, candidates })).rejects.toThrow(
+      "401 invalid key",
+    );
+  });
+
+  it("keeps returning nothing on a failed call for the default catalogues", async () => {
+    mockSelfCorrect.mockRejectedValue(new Error("401 invalid key"));
+    expect(await matchControlsSemantic(params)).toEqual([]);
+  });
 });

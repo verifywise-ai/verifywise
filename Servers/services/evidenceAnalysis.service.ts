@@ -147,6 +147,13 @@ export interface AnalyzeFileInput {
   visibility: AnalysisVisibility;
   /** The caller may replace anyone's analysis (file.admin). */
   canOverride: boolean;
+  /**
+   * Turn a public analysis's suggested EU AI Act / ISO 42001 links into
+   * file_entity_links, as the analyze button always has (default true).
+   * False for callers that must never link a file without a person
+   * accepting it, such as framework evidence suggestions' batch analysis.
+   */
+  applyControlLinks?: boolean;
 }
 
 export type AnalyzeFileOutcome =
@@ -170,6 +177,7 @@ export type AnalyzeFileOutcome =
  */
 export async function analyzeFileForUser(input: AnalyzeFileInput): Promise<AnalyzeFileOutcome> {
   const { fileId, organizationId, userId, visibility } = input;
+  const applyControlLinks = input.applyControlLinks ?? true;
 
   // ---- LLM key required ------------------------------------------
   // A DB error here surfaces as a 500 (previously it was swallowed into a
@@ -336,7 +344,7 @@ export async function analyzeFileForUser(input: AnalyzeFileInput): Promise<Analy
   // ---- Auto-apply control links --------------------------------
   // A private analysis is its author's alone, so its suggestions are not
   // turned into organization-wide links.
-  if (visibility !== "private" && suggestions.length > 0) {
+  if (applyControlLinks && visibility !== "private" && suggestions.length > 0) {
     try {
       await applySuggestionsQuery(
         fileId,

@@ -950,6 +950,18 @@ export async function scheduleAiTrustIndexSync() {
  * retry: the runner records a failure on its run row and the user can run it
  * again from the banner.
  */
+/**
+ * The job id of a use case's framework evidence suggestions: one job per
+ * organization, use case and framework, whatever the mode, so two requests
+ * never run at once. BullMQ refuses a custom id containing ":" (unless it has
+ * exactly three parts), hence "-".
+ */
+export const frameworkEvidenceJobId = (data: {
+  organizationId: number;
+  projectId: number;
+  frameworkId: number;
+}) => `framework-evidence-${data.organizationId}-${data.projectId}-${data.frameworkId}`;
+
 export async function enqueueFrameworkEvidenceSuggestions(data: {
   organizationId: number;
   projectId: number;
@@ -957,9 +969,11 @@ export async function enqueueFrameworkEvidenceSuggestions(data: {
   userId: number;
   role: string;
   mode: "match" | "analyze_and_match";
+  /** The run row's token: only the job holding it can finish the run. */
+  runToken: string;
 }) {
   return automationQueue.add("framework_evidence_suggestions", data, {
-    jobId: `framework-evidence:${data.organizationId}:${data.projectId}:${data.frameworkId}:${data.mode}`,
+    jobId: frameworkEvidenceJobId(data),
     removeOnComplete: true,
     removeOnFail: true,
   });

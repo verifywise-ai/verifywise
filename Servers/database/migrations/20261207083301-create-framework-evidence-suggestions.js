@@ -21,7 +21,10 @@
  * - The unique key keeps a dismissed suggestion from coming back on a re-run.
  *
  * framework_evidence_suggestion_runs holds the last run per use case and
- * framework, for the status banner.
+ * framework, for the status banner. run_token names the job that owns the
+ * running row: only that job may finish it. updated_at is the job's
+ * heartbeat, refreshed per file, and a running row whose heartbeat is old is
+ * treated as abandoned.
  *
  * Both tables take the tenant_isolation policy of the other tenant tables.
  */
@@ -77,7 +80,9 @@ module.exports = {
           files_analyzed       INTEGER NOT NULL DEFAULT 0,
           files_checked        INTEGER NOT NULL DEFAULT 0,
           suggestions_created  INTEGER NOT NULL DEFAULT 0,
+          run_token            UUID NOT NULL,
           started_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           finished_at          TIMESTAMPTZ,
           CONSTRAINT framework_evidence_suggestion_runs_unique
             UNIQUE (organization_id, project_id, framework_id)

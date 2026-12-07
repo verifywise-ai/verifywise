@@ -17,8 +17,15 @@ jest.mock("../../utils/llmKey.utils", () => ({
   getLLMKeysWithKeyQuery: (...args: unknown[]) => mockKeys(...args),
 }));
 // No Redis in this suite: the queue is never reached.
+const mockEnqueue = jest.fn(async (_data: unknown) => undefined);
 jest.mock("../../services/automations/automationProducer", () => ({
-  enqueueFrameworkEvidenceSuggestions: jest.fn(async () => undefined),
+  enqueueFrameworkEvidenceSuggestions: (data: unknown) => mockEnqueue(data),
+}));
+// The batch analysis is checked for how it calls the analyzer, not re-run.
+const mockAnalyzeFile = jest.fn();
+jest.mock("../../services/evidenceAnalysis.service", () => ({
+  ...jest.requireActual("../../services/evidenceAnalysis.service"),
+  analyzeFileForUser: (...args: unknown[]) => mockAnalyzeFile(...args),
 }));
 
 import { QueryTypes } from "sequelize";
@@ -27,8 +34,18 @@ import { sequelize } from "../../database/db";
 import { seedTwoTenantContexts } from "./tenant-isolation/tenantIsolation.harness";
 import { createTestFile, createTestProject } from "../factories";
 import { addFrameworkToProjectQuery } from "../../utils/framework.utils";
-import { runFrameworkEvidenceSuggestions } from "../../services/frameworkEvidenceSuggestions/runner";
-import { startRunQuery } from "../../utils/frameworkEvidenceSuggestions.utils";
+import {
+  REQUIREMENTS_PER_MATCH_CALL,
+  runFrameworkEvidenceSuggestions,
+} from "../../services/frameworkEvidenceSuggestions/runner";
+import { requestFrameworkEvidenceSuggestions } from "../../services/frameworkEvidenceSuggestions";
+import {
+  finishRunQuery,
+  getRunQuery,
+  startRunQuery,
+  upsertSuggestionQuery,
+} from "../../utils/frameworkEvidenceSuggestions.utils";
+import { withOrganizationScope } from "../../utils/slackWebhook.utils";
 
 const EU = 1;
 const KEY = { id: 1, name: "OpenAI", key: "sk-test", url: null, model: "gpt-4o-mini" };
@@ -46,6 +63,8 @@ afterEach(async () => {
 beforeEach(async () => {
   await clearAnalyses();
   mockMatch.mockReset();
+  mockEnqueue.mockClear();
+  mockAnalyzeFile.mockReset();
   mockKeys.mockReset();
   mockKeys.mockResolvedValue([KEY]);
 });
@@ -117,15 +136,58 @@ const setup = async () => {
   return { owner, attacker, projectId, first, second };
 };
 
-const runMatch = (orgId: number, projectId: number, userId: number) =>
-  runFrameworkEvidenceSuggestions({
-    organizationId: orgId,
-    projectId,
-    frameworkId: EU,
+/** The matcher answers only with the given matches that are in the call's chunk. */
+const matchOnly = (matches: ReturnType<typeof match>[]) =>
+  mockMatch.mockImplementation(async (params: { candidates: any[] }) =>
+    matches.filter((m) =>
+      params.candidates.some(
+        (c) => c.control_id === m.control_id && c.framework_type === m.framework_type,
+      ),
+    ),
+  );
+
+const scopeOf = (orgId: number, projectId: number) => ({
+  organizationId: orgId,
+  projectId,
+  frameworkId: EU,
+});
+
+/** Start a run as the API does (taking its token), then run its job. */
+const runMatch = async (
+  orgId: number,
+  projectId: number,
+  userId: number,
+  mode: "match" | "analyze_and_match" = "match",
+) => {
+  const runToken = await startRunQuery({
+    ...scopeOf(orgId, projectId),
+    mode,
+    requestedByUserId: userId,
+  });
+  if (!runToken) throw new Error("a run is already active");
+  await runFrameworkEvidenceSuggestions({
+    ...scopeOf(orgId, projectId),
     userId,
     role: "Admin",
-    mode: "match",
+    mode,
+    runToken,
   });
+  return runToken;
+};
+
+const subcontrolCount = async (orgId: number, projectId: number) =>
+  Number(
+    (
+      (await sequelize.query(
+        `SELECT COUNT(*) AS n
+           FROM subcontrols_eu sc
+           JOIN controls_eu c ON c.id = sc.control_id
+           JOIN projects_frameworks pf ON pf.id = c.projects_frameworks_id
+          WHERE pf.project_id = :projectId AND sc.organization_id = :orgId`,
+        { replacements: { orgId, projectId }, type: QueryTypes.SELECT },
+      )) as Array<{ n: string }>
+    )[0].n,
+  );
 
 describe("framework evidence suggestions job", () => {
   it("stores the matches of the use case's analyzed files, skipping pairs already linked", async () => {
@@ -142,26 +204,23 @@ describe("framework evidence suggestions job", () => {
        VALUES (:orgId, :fileId, 'eu_ai_act', 'subcontrol', :implId, 'evidence')`,
       { replacements: { orgId: owner.orgId, fileId: analyzed, implId: second.impl_id } },
     );
-    mockMatch.mockResolvedValue([match(first.struct_id), match(second.struct_id, 90)]);
-    await startRunQuery({
-      organizationId: owner.orgId,
-      projectId,
-      frameworkId: EU,
-      mode: "match",
-      requestedByUserId: owner.userId,
-    });
+    matchOnly([match(first.struct_id), match(second.struct_id, 90)]);
 
     await runMatch(owner.orgId, projectId, owner.userId);
 
-    // Only the use case's analyzed file reached the matcher, with the
-    // use case's subcontrols as candidates.
-    expect(mockMatch).toHaveBeenCalledTimes(1);
-    const params = mockMatch.mock.calls[0][0];
-    expect(params.summary).toBe("Risk management policy");
-    expect(params.complianceAreas).toEqual(["Risk management"]);
-    expect(params.candidates.length).toBeGreaterThan(0);
-    expect(params.candidates.every((c: any) => c.framework_type === "eu_ai_act_subcontrol")).toBe(
-      true,
+    // Only the use case's analyzed file reached the matcher, with every one
+    // of the use case's subcontrols as a candidate, in chunks it sees whole.
+    const total = await subcontrolCount(owner.orgId, projectId);
+    const calls = mockMatch.mock.calls.map((c) => c[0]);
+    expect(calls.every((p) => p.summary === "Risk management policy")).toBe(true);
+    expect(calls[0].complianceAreas).toEqual(["Risk management"]);
+    expect(calls.every((p) => p.preFilterMaxPerFramework >= p.candidates.length)).toBe(true);
+    const seen = calls.flatMap((p) => p.candidates);
+    expect(seen).toHaveLength(total);
+    expect(new Set(seen.map((c: any) => c.control_id)).size).toBe(total);
+    expect(seen.every((c: any) => c.framework_type === "eu_ai_act_subcontrol")).toBe(true);
+    expect(calls.length).toBe(
+      Math.ceil(total / Math.max(REQUIREMENTS_PER_MATCH_CALL, Math.ceil(total / 6))),
     );
 
     const rows = await suggestionRows(owner.orgId);
@@ -199,11 +258,13 @@ describe("framework evidence suggestions job", () => {
     const mine = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
     await analyze(owner.orgId, theirs, colleague, "private");
     await analyze(owner.orgId, mine, owner.userId, "private");
-    mockMatch.mockResolvedValue([match(first.struct_id)]);
+    matchOnly([match(first.struct_id)]);
 
     await runMatch(owner.orgId, projectId, owner.userId);
 
-    expect(mockMatch).toHaveBeenCalledTimes(1);
+    // One file reached the matcher: the colleague's private analysis did not.
+    expect(new Set(mockMatch.mock.calls.map((c) => c[0].summary)).size).toBe(1);
+    expect(mockMatch.mock.calls.length).toBeLessThanOrEqual(6);
     const rows = await suggestionRows(owner.orgId);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ file_id: mine, private_to_user_id: owner.userId });
@@ -214,14 +275,7 @@ describe("framework evidence suggestions job", () => {
     const file = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
     await analyze(owner.orgId, file, owner.userId);
     mockKeys.mockResolvedValue([]);
-    mockMatch.mockResolvedValue([match(first.struct_id)]);
-    await startRunQuery({
-      organizationId: owner.orgId,
-      projectId,
-      frameworkId: EU,
-      mode: "match",
-      requestedByUserId: owner.userId,
-    });
+    matchOnly([match(first.struct_id)]);
 
     await runMatch(owner.orgId, projectId, owner.userId);
 
@@ -245,7 +299,7 @@ describe("framework evidence suggestions job", () => {
     const { owner, projectId, first } = await setup();
     const file = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
     await analyze(owner.orgId, file, owner.userId);
-    mockMatch.mockResolvedValue([match(first.struct_id)]);
+    matchOnly([match(first.struct_id)]);
     await runMatch(owner.orgId, projectId, owner.userId);
     const [row] = await suggestionRows(owner.orgId);
 
@@ -254,12 +308,234 @@ describe("framework evidence suggestions job", () => {
     );
     expect(dismissed.status).toBe(200);
 
-    mockMatch.mockResolvedValue([match(first.struct_id, 95)]);
+    matchOnly([match(first.struct_id, 95)]);
     await runMatch(owner.orgId, projectId, owner.userId);
 
     const rows = await suggestionRows(owner.orgId);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ status: "dismissed", match_score: 82 });
+  });
+
+  it("counts only suggestions it inserted, not ones a re-run refreshed", async () => {
+    const { owner, projectId, first } = await setup();
+    const file = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    await analyze(owner.orgId, file, owner.userId);
+    matchOnly([match(first.struct_id)]);
+    await runMatch(owner.orgId, projectId, owner.userId);
+    expect((await runRow(owner.orgId, projectId)).suggestions_created).toBe(1);
+
+    matchOnly([match(first.struct_id, 91)]);
+    await runMatch(owner.orgId, projectId, owner.userId);
+
+    expect((await runRow(owner.orgId, projectId)).suggestions_created).toBe(0);
+    expect((await suggestionRows(owner.orgId))[0].match_score).toBe(91);
+  });
+
+  it("fails the run when every file's match fails, and not when one succeeds", async () => {
+    const { owner, projectId, first } = await setup();
+    const a = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    await analyze(owner.orgId, a, owner.userId);
+    mockMatch.mockRejectedValue(new Error("401 invalid key"));
+    await runMatch(owner.orgId, projectId, owner.userId);
+    expect(await runRow(owner.orgId, projectId)).toMatchObject({
+      status: "failed",
+      files_checked: 1,
+      suggestions_created: 0,
+    });
+
+    const b = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    await analyze(owner.orgId, b, owner.userId);
+    mockMatch.mockReset();
+    // The first file's calls fail; the second file's succeed.
+    mockMatch.mockImplementation(async (params: { candidates: any[]; summary: string }) => {
+      const fileCalls = mockMatch.mock.calls.length;
+      if (fileCalls === 1) throw new Error("timeout");
+      return [match(first.struct_id)].filter((m) =>
+        params.candidates.some((c) => c.control_id === m.control_id),
+      );
+    });
+    await runMatch(owner.orgId, projectId, owner.userId);
+    expect((await runRow(owner.orgId, projectId)).status).toBe("done");
+  });
+
+  it("analyzes unanalyzed files without ever linking them", async () => {
+    const { owner, projectId } = await setup();
+    const file = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    mockAnalyzeFile.mockResolvedValue({ kind: "no_text" });
+    matchOnly([]);
+
+    await runMatch(owner.orgId, projectId, owner.userId, "analyze_and_match");
+
+    expect(mockAnalyzeFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileId: file,
+        visibility: "public",
+        canOverride: false,
+        applyControlLinks: false,
+      }),
+    );
+    expect((await runRow(owner.orgId, projectId)).status).toBe("done");
+  });
+});
+
+describe("framework evidence suggestion runs", () => {
+  it("starts one run at a time: a second request changes nothing and queues nothing", async () => {
+    const { owner, projectId } = await setup();
+    const colleague = await createTestUser(owner.orgId, 3, `col-${Date.now()}@test.com`, "P1!");
+    const request = (userId: number, mode: "match" | "analyze_and_match") =>
+      requestFrameworkEvidenceSuggestions({
+        ...scopeOf(owner.orgId, projectId),
+        userId,
+        role: "Admin",
+        mode,
+      });
+
+    await request(owner.userId, "match");
+    const before = await runRow(owner.orgId, projectId);
+    await request(colleague, "analyze_and_match");
+    const after = await runRow(owner.orgId, projectId);
+
+    expect(mockEnqueue).toHaveBeenCalledTimes(1);
+    expect(mockEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ runToken: before.run_token, mode: "match" }),
+    );
+    expect(after).toMatchObject({
+      status: "running",
+      run_token: before.run_token,
+      requested_by_user_id: owner.userId,
+      mode: "match",
+    });
+  });
+
+  it("lets only the job holding the current token finish the run", async () => {
+    const { owner, projectId } = await setup();
+    const scope = scopeOf(owner.orgId, projectId);
+    const oldToken = (await startRunQuery({ ...scope, mode: "match", requestedByUserId: null }))!;
+    // The old job went quiet: its heartbeat is stale, so a new run may start.
+    await sequelize.query(
+      `UPDATE framework_evidence_suggestion_runs SET updated_at = NOW() - INTERVAL '2 hours'
+        WHERE project_id = :projectId`,
+      { replacements: { projectId } },
+    );
+    const newToken = await startRunQuery({ ...scope, mode: "match", requestedByUserId: null });
+    expect(newToken).toBeTruthy();
+    expect(newToken).not.toBe(oldToken);
+
+    expect(await finishRunQuery({ ...scope, runToken: oldToken, status: "failed" })).toBe(false);
+    expect((await runRow(owner.orgId, projectId)).status).toBe("running");
+    expect(await finishRunQuery({ ...scope, runToken: newToken!, status: "done" })).toBe(true);
+    expect((await runRow(owner.orgId, projectId)).status).toBe("done");
+  });
+
+  it("measures staleness from the heartbeat, not from the start", async () => {
+    const { owner, projectId } = await setup();
+    const scope = scopeOf(owner.orgId, projectId);
+    await startRunQuery({ ...scope, mode: "match", requestedByUserId: null });
+    // A long, healthy run: started hours ago, heartbeat just now.
+    await sequelize.query(
+      `UPDATE framework_evidence_suggestion_runs
+          SET started_at = NOW() - INTERVAL '3 hours', updated_at = NOW()
+        WHERE project_id = :projectId`,
+      { replacements: { projectId } },
+    );
+    expect((await getRunQuery(owner.orgId, projectId, EU))!.status).toBe("running");
+    expect(await startRunQuery({ ...scope, mode: "match", requestedByUserId: null })).toBeNull();
+
+    await sequelize.query(
+      `UPDATE framework_evidence_suggestion_runs SET updated_at = NOW() - INTERVAL '2 hours'
+        WHERE project_id = :projectId`,
+      { replacements: { projectId } },
+    );
+    expect((await getRunQuery(owner.orgId, projectId, EU))!.status).toBe("failed");
+  });
+
+  it("refreshes the heartbeat for each file it works on", async () => {
+    const { owner, projectId, first } = await setup();
+    const file = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    await analyze(owner.orgId, file, owner.userId);
+    let heartbeatSeen: string | null = null;
+    mockMatch.mockImplementation(async (params: { candidates: any[] }) => {
+      if (heartbeatSeen === null) {
+        const row = await runRow(owner.orgId, projectId);
+        heartbeatSeen = new Date(row.updated_at).toISOString();
+        expect(new Date(row.updated_at).getTime()).toBeGreaterThanOrEqual(
+          new Date(row.started_at).getTime(),
+        );
+      }
+      return [match(first.struct_id)].filter((m) =>
+        params.candidates.some((c) => c.control_id === m.control_id),
+      );
+    });
+    // Backdate the start so a heartbeat is distinguishable from it.
+    const scope = scopeOf(owner.orgId, projectId);
+    const runToken = (await startRunQuery({ ...scope, mode: "match", requestedByUserId: null }))!;
+    await sequelize.query(
+      `UPDATE framework_evidence_suggestion_runs
+          SET started_at = NOW() - INTERVAL '10 minutes', updated_at = NOW() - INTERVAL '10 minutes'
+        WHERE project_id = :projectId`,
+      { replacements: { projectId } },
+    );
+    await runFrameworkEvidenceSuggestions({
+      ...scope,
+      userId: owner.userId,
+      role: "Admin",
+      mode: "match",
+      runToken,
+    });
+    const row = await runRow(owner.orgId, projectId);
+    expect(heartbeatSeen).not.toBeNull();
+    expect(new Date(heartbeatSeen!).getTime()).toBeGreaterThan(
+      new Date(row.started_at).getTime() + 5 * 60 * 1000,
+    );
+    expect(row.status).toBe("done");
+  });
+
+  // RLS-on suites evaluate the policy as the non-owner runtime role; the
+  // runner and the decisions write through withOrganizationScope, which sets
+  // app.current_org for the transaction.
+  it("writes and reads the run and suggestion rows only within the organization's scope", async () => {
+    const { owner, attacker, projectId, first } = await setup();
+    const file = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    const scope = scopeOf(owner.orgId, projectId);
+    const asAppRole = <T>(orgId: number, work: (t: any) => Promise<T>) =>
+      withOrganizationScope(orgId, async (t) => {
+        await sequelize.query("SET LOCAL ROLE verifywise_app", { transaction: t });
+        return work(t);
+      });
+
+    const token = await asAppRole(owner.orgId, (t) =>
+      startRunQuery({ ...scope, mode: "match", requestedByUserId: owner.userId }, t),
+    );
+    expect(token).toBeTruthy();
+    const suggestion = {
+      ...scope,
+      frameworkType: "eu_ai_act",
+      entityType: "subcontrol",
+      implId: first.impl_id,
+      structId: first.struct_id,
+      fileId: file,
+      matchScore: 80,
+      rationale: "r",
+      matchedAreas: [],
+      privateToUserId: null,
+      createdByUserId: owner.userId,
+    };
+    expect(await asAppRole(owner.orgId, (t) => upsertSuggestionQuery(suggestion, t))).toBe(
+      "inserted",
+    );
+    expect(
+      await asAppRole(owner.orgId, (t) => getRunQuery(owner.orgId, projectId, EU, t)),
+    ).not.toBeNull();
+
+    // Another organization's scope sees none of it and cannot write into it.
+    expect(
+      await asAppRole(attacker.orgId, (t) => getRunQuery(owner.orgId, projectId, EU, t)),
+    ).toBeNull();
+    await expect(
+      asAppRole(attacker.orgId, (t) =>
+        upsertSuggestionQuery({ ...suggestion, implId: first.impl_id + 1 }, t),
+      ),
+    ).rejects.toThrow(/row-level security/);
   });
 });
 
@@ -271,7 +547,7 @@ describe("accepting a suggestion", () => {
       filename: "risk-policy.pdf",
     });
     await analyze(owner.orgId, file, owner.userId);
-    mockMatch.mockResolvedValue([match(first.struct_id)]);
+    matchOnly([match(first.struct_id)]);
     await runMatch(owner.orgId, projectId, owner.userId);
 
     const base = `/api/v1/framework-evidence-suggestions/projects/${projectId}/frameworks/${EU}`;
