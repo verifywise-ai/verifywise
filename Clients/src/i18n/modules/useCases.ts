@@ -807,6 +807,19 @@ export const de: Record<string, string> = {
     "Organisationsweite Pflichten (verbotene Praktiken, KI-Kompetenz, Qualitätsmanagementsystem): {done}/{total} Anforderungen erledigt, {answered}/{questions} Fragen beantwortet",
   "Organization-wide obligations (prohibited practices, AI literacy, quality management system) are tracked once for the organization on the Frameworks page by your Admins.":
     "Organisationsweite Pflichten (verbotene Praktiken, KI-Kompetenz, Qualitätsmanagementsystem) werden von Ihren Admins einmal für die gesamte Organisation auf der Seite „Rahmenwerke“ verfolgt.",
+
+  // Risks of linked models and vendors (use case risks tab)
+  "Risks from linked models and vendors": "Risiken aus verknüpften Modellen und Anbietern",
+  "Shown because these models and vendors are linked to this use case. Edit them on the Model inventory and Vendors pages.":
+    "Angezeigt, weil diese Modelle und Anbieter mit diesem Anwendungsfall verknüpft sind. Bearbeiten Sie sie auf den Seiten Modellinventar und Anbieter.",
+  "The risks of linked models and vendors couldn't be loaded.":
+    "Die Risiken der verknüpften Modelle und Anbieter konnten nicht geladen werden.",
+  "No risks on the models and vendors linked to this use case.":
+    "Die mit diesem Anwendungsfall verknüpften Modelle und Anbieter haben keine Risiken.",
+  "Origin": "Herkunft",
+  "From model:": "Aus Modell:",
+  "From vendor:": "Von Anbieter:",
+  "Linked to:": "Verknüpft mit:",
 };
 
 export const fr: Record<string, string> = {
@@ -1611,6 +1624,19 @@ export const fr: Record<string, string> = {
     "Obligations à l'échelle de l'organisation (pratiques interdites, maîtrise de l'IA, système de management de la qualité) : {done}/{total} exigences terminées, {answered}/{questions} questions répondues",
   "Organization-wide obligations (prohibited practices, AI literacy, quality management system) are tracked once for the organization on the Frameworks page by your Admins.":
     "Les obligations à l'échelle de l'organisation (pratiques interdites, maîtrise de l'IA, système de management de la qualité) sont suivies une seule fois pour l'organisation par vos administrateurs, sur la page Référentiels.",
+
+  // Risks of linked models and vendors (use case risks tab)
+  "Risks from linked models and vendors": "Risques des modèles et fournisseurs liés",
+  "Shown because these models and vendors are linked to this use case. Edit them on the Model inventory and Vendors pages.":
+    "Affichés parce que ces modèles et fournisseurs sont liés à ce cas d'usage. Modifiez-les dans les pages Inventaire des modèles et Fournisseurs.",
+  "The risks of linked models and vendors couldn't be loaded.":
+    "Les risques des modèles et fournisseurs liés n'ont pas pu être chargés.",
+  "No risks on the models and vendors linked to this use case.":
+    "Les modèles et fournisseurs liés à ce cas d'usage n'ont aucun risque.",
+  "Origin": "Origine",
+  "From model:": "Du modèle :",
+  "From vendor:": "Du fournisseur :",
+  "Linked to:": "Lié à :",
 };
 
 export const es: Record<string, string> = {
@@ -2410,4 +2436,17 @@ export const es: Record<string, string> = {
     "Obligaciones de toda la organización (prácticas prohibidas, alfabetización en IA, sistema de gestión de la calidad): {done}/{total} requisitos completados, {answered}/{questions} preguntas respondidas",
   "Organization-wide obligations (prohibited practices, AI literacy, quality management system) are tracked once for the organization on the Frameworks page by your Admins.":
     "Sus administradores gestionan las obligaciones de toda la organización (prácticas prohibidas, alfabetización en IA, sistema de gestión de la calidad) una sola vez para la organización, en la página Marcos.",
+
+  // Risks of linked models and vendors (use case risks tab)
+  "Risks from linked models and vendors": "Riesgos de los modelos y proveedores vinculados",
+  "Shown because these models and vendors are linked to this use case. Edit them on the Model inventory and Vendors pages.":
+    "Se muestran porque estos modelos y proveedores están vinculados a este caso de uso. Edítelos en las páginas Inventario de modelos y Proveedores.",
+  "The risks of linked models and vendors couldn't be loaded.":
+    "No se pudieron cargar los riesgos de los modelos y proveedores vinculados.",
+  "No risks on the models and vendors linked to this use case.":
+    "Los modelos y proveedores vinculados a este caso de uso no tienen riesgos.",
+  "Origin": "Origen",
+  "From model:": "Del modelo:",
+  "From vendor:": "Del proveedor:",
+  "Linked to:": "Vinculado a:",
 };
