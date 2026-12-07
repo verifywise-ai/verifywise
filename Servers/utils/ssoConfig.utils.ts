@@ -4,6 +4,8 @@ import { AzureADConfigData, SSOProvider } from "../domain.layer/interfaces/i.sso
 import { SSOConfigurationModel } from "../domain.layer/models/ssoConfig/ssoConfig.model";
 import { encryptSecret, decryptSecret } from "./secretEncryption.utils";
 
+export const MASKED_SECRET = "********";
+
 export const isSSOFeatureEnabled = (): boolean =>
   (process.env.SSO_ENABLED ?? "").trim().toLowerCase() === "true";
 

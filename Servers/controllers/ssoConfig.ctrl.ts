@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { AzureADConfigData, SSOProvider } from "../domain.layer/interfaces/i.ssoConfig";
 import {
+  MASKED_SECRET,
   getFirstEnabledSSOConfigQuery,
   getSSOCapableOrganizationsQuery,
   getSSOConfigQuery,
@@ -10,8 +11,6 @@ import {
 } from "../utils/ssoConfig.utils";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import { STATUS_CODE } from "../utils/statusCode.utils";
-
-const MASKED_SECRET = "********";
 
 function maskConfig(config: AzureADConfigData): AzureADConfigData {
   return { ...config, client_secret: MASKED_SECRET };

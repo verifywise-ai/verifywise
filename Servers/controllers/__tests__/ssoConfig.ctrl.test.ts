@@ -2,6 +2,7 @@ import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals
 import { Request, Response } from "express";
 
 jest.mock("../../utils/ssoConfig.utils", () => ({
+  MASKED_SECRET: "********",
   isSSOFeatureEnabled: jest.fn(),
   getSSOConfigQuery: jest.fn(),
   getFirstEnabledSSOConfigQuery: jest.fn(),
