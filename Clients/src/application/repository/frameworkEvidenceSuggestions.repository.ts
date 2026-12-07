@@ -14,6 +14,10 @@ export interface EvidenceSuggestionStatusSummary {
   counts: { suggested: number; accepted: number; dismissed: number };
   /** Files of the use case the viewer may read that have no analysis at all. */
   unanalyzed_files: number;
+  /** Analyzed files not yet matched in their current state (cap leftovers, failed matches, new analyses). */
+  unmatched_files: number;
+  /** The use case awaits approval: suggestions cannot be decided meanwhile. */
+  pending_approval: boolean;
   last_run: {
     mode: "match" | "analyze_and_match";
     files_analyzed: number;

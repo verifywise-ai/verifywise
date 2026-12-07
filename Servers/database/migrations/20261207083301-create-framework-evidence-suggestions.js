@@ -26,6 +26,10 @@
  * heartbeat, refreshed per file, and a running row whose heartbeat is old is
  * treated as abandoned.
  *
+ * pending_mode (with pending_user_id and pending_role) holds an "Analyze and
+ * match" asked for while a match run was active; the job starts it when it
+ * finishes.
+ *
  * framework_evidence_analysis_attempts records a file the batch analysis
  * could not analyze: no_text (skipped until the analyzer version changes)
  * or failed (retried after 24 hours). A successful analysis removes the row.
@@ -89,6 +93,9 @@ module.exports = {
           files_checked        INTEGER NOT NULL DEFAULT 0,
           suggestions_created  INTEGER NOT NULL DEFAULT 0,
           run_token            UUID NOT NULL,
+          pending_mode         VARCHAR(20) CHECK (pending_mode IN ('analyze_and_match')),
+          pending_user_id      INTEGER REFERENCES verifywise.users(id) ON DELETE SET NULL,
+          pending_role         VARCHAR(50),
           started_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           finished_at          TIMESTAMPTZ,

@@ -15,13 +15,24 @@
  *
  * The job holds the run row's token (startRunQuery): it refreshes the row's
  * heartbeat per file and alone can finish it, so a job whose run went stale
- * and was replaced stops at its next file and changes nothing. Writes to the
- * suggestion tables run in organization-scoped transactions
- * (withOrganizationScope): a background job has no request RLS scope.
+ * and was replaced stops at its next file and changes nothing. When it
+ * finishes it starts the "Analyze and match" recorded during its run, if any.
+ *
+ * Row-level security: the worker uses the shared connection (database/db.ts),
+ * which is the non-owner verifywise_app role when RLS_ENFORCEMENT_ENABLED is
+ * true and DB_APP_USER is set, and the owner role otherwise. A background job
+ * has no request scope, so every tenant read and write here (requirements,
+ * links, LLM keys, files, analyses, suggestions, runs) runs inside
+ * inOrganizationScope: a transaction with app.current_org set. The queries
+ * this file issues pass that transaction; analyzeFileForUser's queries take
+ * none and are routed through it by enableRlsQueryScoping, which is active
+ * whenever the app role is (both need RLS_ENFORCEMENT_ENABLED). An analysis
+ * holds its transaction across its model call, one file at a time.
  */
 
-import { createHash } from "node:crypto";
+import type { Transaction } from "sequelize";
 import logger from "../../utils/logger/fileLogger";
+import { asyncLocalStorage } from "../../utils/context/context";
 import { withOrganizationScope } from "../../utils/slackWebhook.utils";
 import { getLLMKeysWithKeyQuery, getLLMProviderUrl } from "../../utils/llmKey.utils";
 import { createModelFromKey } from "../../advisor/llmModelFactory";
@@ -32,11 +43,14 @@ import {
 } from "../../advisor/evidenceAnalyzer/controlMatcher";
 import type { EmbeddingMatcherKey } from "../../advisor/evidenceAnalyzer/embeddingMatcher";
 import { analyzeFileForUser } from "../evidenceAnalysis.service";
+import { queueFrameworkEvidenceRun, startFrameworkEvidenceRun } from "./request";
 import {
   clearAnalysisAttemptQuery,
   finishRunQuery,
   recordAnalysisAttemptQuery,
   recordMatchedFileQuery,
+  requirementsHash,
+  takeFollowUpRunQuery,
   getAnalyzedProjectFilesQuery,
   getExistingLinkKeysQuery,
   getRequirementRowsQuery,
@@ -112,6 +126,19 @@ export const chunkCandidates = (candidates: ControlCandidate[]): ControlCandidat
 class RunReplacedError extends Error {}
 
 /**
+ * Run `work` in an organization-scoped transaction (app.current_org set).
+ * Queries inside it that pass no transaction are routed through it too, by
+ * enableRlsQueryScoping, which reads the transaction from asyncLocalStorage.
+ */
+export const inOrganizationScope = <T>(
+  organizationId: number,
+  work: (transaction: Transaction) => Promise<T>,
+): Promise<T> =>
+  withOrganizationScope(organizationId, (transaction) =>
+    asyncLocalStorage.run({ organizationId, transaction }, () => work(transaction)),
+  );
+
+/**
  * The most files one "Analyze and match" run analyzes, to bound what one
  * click can spend on the organization's LLM key. The rest stay unanalyzed and
  * are counted in the status, so another click carries on.
@@ -130,7 +157,9 @@ interface OrgMatcherModel {
 export async function resolveOrgMatcherModel(
   organizationId: number,
 ): Promise<OrgMatcherModel | null> {
-  const keys = await getLLMKeysWithKeyQuery(organizationId);
+  const keys = await inOrganizationScope(organizationId, (transaction) =>
+    getLLMKeysWithKeyQuery(organizationId, transaction),
+  );
   const key = keys[0];
   if (!key) return null;
   const provider = key.name as LLMProvider;
@@ -180,21 +209,6 @@ const describeRequirement = (r: RequirementRow): string | undefined => {
 const candidateKey = (matcherKey: string, structId: number) => `${matcherKey}:${structId}`;
 
 /**
- * Identifies the requirements a file was matched against: the use case's
- * rows and their templates. Re-adding a framework gives new rows, so every
- * file is matched again.
- */
-export const requirementsHash = (requirements: RequirementRow[]): string =>
-  createHash("sha256")
-    .update(
-      requirements
-        .map((r) => `${r.matcher_key}:${r.struct_id}:${r.entity_type}:${r.impl_id}`)
-        .sort()
-        .join("|"),
-    )
-    .digest("hex");
-
-/**
  * Match the use case's analyzed files against the framework's requirements
  * and store new suggestions. A pair whose file is already linked to the
  * requirement is skipped. `filesFailed` counts files whose match call failed
@@ -207,7 +221,9 @@ export async function matchProjectFiles(
   llm: OrgMatcherModel,
 ): Promise<{ filesChecked: number; filesFailed: number; suggestionsCreated: number }> {
   const { organizationId, projectId, frameworkId } = run;
-  const requirements = await getRequirementRowsQuery(source, organizationId, projectId);
+  const requirements = await inOrganizationScope(organizationId, (transaction) =>
+    getRequirementRowsQuery(source, organizationId, projectId, undefined, transaction),
+  );
   if (requirements.length === 0) return { filesChecked: 0, filesFailed: 0, suggestionsCreated: 0 };
 
   const candidates: ControlCandidate[] = requirements.map((r) => ({
@@ -222,20 +238,22 @@ export async function matchProjectFiles(
   );
 
   const hash = requirementsHash(requirements);
-  const files = await withOrganizationScope(organizationId, (transaction) =>
-    getAnalyzedProjectFilesQuery(
+  const { files, linked } = await inOrganizationScope(organizationId, async (transaction) => {
+    const selected = await getAnalyzedProjectFilesQuery(
       organizationId,
       projectId,
       viewer,
       { frameworkId, requirementsHash: hash, limit: MAX_FILES_MATCHED_PER_RUN },
       transaction,
-    ),
-  );
-  const linked = await getExistingLinkKeysQuery(
-    organizationId,
-    source.frameworkType,
-    files.map((f) => Number(f.file_id)),
-  );
+    );
+    const links = await getExistingLinkKeysQuery(
+      organizationId,
+      source.frameworkType,
+      selected.map((f) => Number(f.file_id)),
+      transaction,
+    );
+    return { files: selected, linked: links };
+  });
 
   let suggestionsCreated = 0;
   let filesFailed = 0;
@@ -259,6 +277,8 @@ export async function matchProjectFiles(
         );
       }
     } catch (error) {
+      // No matched-files row: the file stays unmatched, counted in the
+      // status, and the next run tries it again.
       filesFailed += 1;
       logger.warn(`[frameworkEvidenceSuggestions] matching file ${fileId} failed`, error);
       continue;
@@ -267,7 +287,7 @@ export async function matchProjectFiles(
       .sort((x, y) => y.match_score - x.match_score)
       .slice(0, MAX_SUGGESTIONS_PER_FILE);
 
-    const inserted = await withOrganizationScope(organizationId, async (transaction) => {
+    const inserted = await inOrganizationScope(organizationId, async (transaction) => {
       let count = 0;
       for (const match of matches) {
         const requirement = requirementByCandidate.get(
@@ -320,7 +340,7 @@ export async function matchProjectFiles(
 
 /** Refresh the run's heartbeat; stop the job when the run is no longer its own. */
 async function heartbeat(run: RunScope): Promise<void> {
-  const mine = await withOrganizationScope(run.organizationId, (transaction) =>
+  const mine = await inOrganizationScope(run.organizationId, (transaction) =>
     heartbeatRunQuery(run, transaction),
   );
   if (!mine) throw new RunReplacedError();
@@ -341,15 +361,12 @@ async function analyzeUnanalyzedFiles(
   const { organizationId } = data;
   const viewer = { userId: data.userId, role: data.role };
   const fileIds = (
-    await withOrganizationScope(organizationId, (transaction) =>
-      getUnanalyzedProjectFileIdsQuery(organizationId, data.projectId, viewer, {
-        forBatch: true,
-        transaction,
-      }),
+    await inOrganizationScope(organizationId, (transaction) =>
+      getUnanalyzedProjectFileIdsQuery(organizationId, data.projectId, viewer, transaction),
     )
   ).slice(0, MAX_FILES_ANALYZED_PER_RUN);
   const record = (fileId: number, outcome: "no_text" | "failed") =>
-    withOrganizationScope(organizationId, (transaction) =>
+    inOrganizationScope(organizationId, (transaction) =>
       recordAnalysisAttemptQuery(organizationId, fileId, outcome, transaction),
     );
 
@@ -358,17 +375,25 @@ async function analyzeUnanalyzedFiles(
     await heartbeat(run);
     let outcome: Awaited<ReturnType<typeof analyzeFileForUser>>;
     try {
-      outcome = await analyzeFileForUser({
-        fileId,
-        organizationId,
-        userId: data.userId,
-        visibility: "public",
-        // Never replace another member's analysis from a batch.
-        canOverride: false,
-        // Never link a file without a person accepting it.
-        applyControlLinks: false,
-        // Keep no gradeless fallback: record the failure and retry later.
-        storeFallback: false,
+      // One scoped transaction per file: the analysis's reads and its write,
+      // and clearing an earlier failed attempt once it succeeds.
+      outcome = await inOrganizationScope(organizationId, async (transaction) => {
+        const result = await analyzeFileForUser({
+          fileId,
+          organizationId,
+          userId: data.userId,
+          visibility: "public",
+          // Never replace another member's analysis from a batch.
+          canOverride: false,
+          // Never link a file without a person accepting it.
+          applyControlLinks: false,
+          // Keep no gradeless fallback: record the failure and retry later.
+          storeFallback: false,
+        });
+        if (result.kind === "analyzed") {
+          await clearAnalysisAttemptQuery(organizationId, fileId, transaction);
+        }
+        return result;
       });
     } catch (error) {
       logger.warn(`[frameworkEvidenceSuggestions] analysis of file ${fileId} failed`, error);
@@ -378,9 +403,6 @@ async function analyzeUnanalyzedFiles(
     if (outcome.kind === "no_llm_key") break;
     if (outcome.kind === "analyzed") {
       analyzed += 1;
-      await withOrganizationScope(organizationId, (transaction) =>
-        clearAnalysisAttemptQuery(organizationId, fileId, transaction),
-      );
     } else if (outcome.kind === "no_text") {
       await record(fileId, "no_text");
     } else if (outcome.kind === "analysis_failed") {
@@ -394,12 +416,35 @@ async function analyzeUnanalyzedFiles(
 export async function runFrameworkEvidenceSuggestions(data: FrameworkEvidenceJobData) {
   const { organizationId, projectId, frameworkId, runToken } = data;
   const run: RunScope = { organizationId, projectId, frameworkId, runToken };
-  const finish = (
+  // Finish the run and take the follow-up recorded during it, in one
+  // transaction; then start that follow-up.
+  const finish = async (
     result: Omit<Parameters<typeof finishRunQuery>[0], keyof RunScope>,
-  ): Promise<boolean> =>
-    withOrganizationScope(organizationId, (transaction) =>
-      finishRunQuery({ ...run, ...result }, transaction),
+  ): Promise<void> => {
+    const followUp = await inOrganizationScope(organizationId, async (transaction) =>
+      (await finishRunQuery({ ...run, ...result }, transaction))
+        ? takeFollowUpRunQuery(run, transaction)
+        : null,
     );
+    if (!followUp) return;
+    const request = {
+      organizationId,
+      projectId,
+      frameworkId,
+      userId: followUp.userId,
+      role: followUp.role,
+      mode: "analyze_and_match" as const,
+    };
+    try {
+      const token = await startFrameworkEvidenceRun(request);
+      if (token) await queueFrameworkEvidenceRun(request, token);
+    } catch (error) {
+      logger.error(
+        `[frameworkEvidenceSuggestions] could not start the follow-up run for project ${projectId}, framework ${frameworkId}`,
+        error,
+      );
+    }
+  };
   try {
     const source = getRequirementSource(frameworkId);
     if (!source) {

@@ -18,7 +18,10 @@ import { logEvent } from "../utils/logger/dbLogger";
 import { hasPendingApprovalQuery } from "../utils/approvalRequest.utils";
 
 import { translateError } from "../utils/i18n.utils";
-import { requestFrameworkEvidenceSuggestions } from "../services/frameworkEvidenceSuggestions";
+import {
+  queueFrameworkEvidenceRun,
+  startFrameworkEvidenceRun,
+} from "../services/frameworkEvidenceSuggestions";
 export async function getAllFrameworks(req: Request, res: Response): Promise<any> {
   logStructured("processing", "starting getAllFrameworks", "getAllFrameworks", "framework.ctrl.ts");
   logger.debug("🔍 Fetching all frameworks");
@@ -185,22 +188,32 @@ export async function addFrameworkToProject(req: Request, res: Response): Promis
         req.userId!,
         req.organizationId!,
       );
-      // After the commit, and never awaited by the response: the evidence
-      // suggestions job only reads what the add wrote, and a failure to queue
-      // it must not fail the add.
-      requestFrameworkEvidenceSuggestions({
+      // After the commit (the run only reads what the add wrote). The run row
+      // is marked running before the response, so the status reads
+      // "running" at once; queueing the job is not awaited. Neither may fail
+      // the add.
+      const suggestionRequest = {
         organizationId: req.organizationId!,
         projectId,
         frameworkId,
         userId: Number(req.userId),
         role: req.role ?? "",
-        mode: "match",
-      }).catch((error) =>
+        mode: "match" as const,
+      };
+      const logSuggestionError = (error: unknown) =>
         logger.error(
           `Could not queue evidence suggestions for framework ${frameworkId} on project ${projectId}`,
           error,
-        ),
+        );
+      const runToken = await startFrameworkEvidenceRun(suggestionRequest).catch(
+        (error: unknown) => {
+          logSuggestionError(error);
+          return null;
+        },
       );
+      if (runToken) {
+        queueFrameworkEvidenceRun(suggestionRequest, runToken).catch(logSuggestionError);
+      }
       return res.status(200).json(STATUS_CODE[200](result));
     }
 

@@ -6,10 +6,17 @@
  * apply the same rules: an LLM key is required, another member's analysis is
  * not replaced when either side is private (isAnalysisReplaceBlocked), a file
  * with no extractable text is refused, and a public analysis's suggested EU AI
- * Act / ISO 42001 control links are applied.
+ * Act / ISO 42001 control links are applied unless applyControlLinks is
+ * false (the job passes false, and storeFallback false).
  *
- * File access is the caller's job: the route checks it with requireFileAccess,
- * the job with canUserAccessFile.
+ * File access is the caller's job: pass only ids the user may read. The
+ * route checks it with requireFileAccess; the job only passes ids from
+ * getUnanalyzedProjectFileIdsQuery, which filters them with
+ * buildFileAccessFilter.
+ *
+ * The queries here take no transaction: under RLS enforcement they run in
+ * the caller's organization-scoped transaction, the request's or the one the
+ * job opens (runner.ts), through enableRlsQueryScoping.
  */
 
 import { sequelize } from "../database/db";
@@ -228,19 +235,27 @@ export async function analyzeFileForUser(input: AnalyzeFileInput): Promise<Analy
   // Optional expiry from evidence row, if linked.
   let expiryDate: string | null = null;
   try {
-    const [eviRows] = await sequelize.query(
-      `SELECT e.expiry_date
-       FROM evidence e
-       JOIN evidence_files ef ON ef.evidence_id = e.id
-       WHERE ef.file_id = :fileId AND e.organization_id = :organizationId
-       LIMIT 1`,
-      { replacements: { fileId, organizationId } },
+    // The tables are optional. Checked first: inside a transaction (an RLS
+    // scope) a query on a missing table aborts every later query with it.
+    const [present] = await sequelize.query(
+      `SELECT to_regclass('evidence') IS NOT NULL
+              AND to_regclass('evidence_files') IS NOT NULL AS ok`,
     );
-    if ((eviRows as any[]).length > 0) {
-      expiryDate = (eviRows as any[])[0].expiry_date ?? null;
+    if ((present as Array<{ ok: boolean }>)[0]?.ok) {
+      const [eviRows] = await sequelize.query(
+        `SELECT e.expiry_date
+         FROM evidence e
+         JOIN evidence_files ef ON ef.evidence_id = e.id
+         WHERE ef.file_id = :fileId AND e.organization_id = :organizationId
+         LIMIT 1`,
+        { replacements: { fileId, organizationId } },
+      );
+      if ((eviRows as any[]).length > 0) {
+        expiryDate = (eviRows as any[])[0].expiry_date ?? null;
+      }
     }
   } catch {
-    // evidence_files table may not exist in all installs — non-critical
+    // Non-critical: the analysis goes on without an expiry date.
   }
 
   let documentText = "";

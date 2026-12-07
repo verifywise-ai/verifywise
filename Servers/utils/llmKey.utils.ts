@@ -26,10 +26,10 @@ export const getLLMKeysQuery = async (organizationId: number) => {
  * Gets LLM keys including the actual API key (for internal use only, e.g., advisor)
  * WARNING: This returns sensitive data - do not expose to API responses
  */
-export const getLLMKeysWithKeyQuery = async (organizationId: number) => {
+export const getLLMKeysWithKeyQuery = async (organizationId: number, transaction?: Transaction) => {
   const result = (await sequelize.query(
     `SELECT id, name, url, model, key, custom_headers, created_at FROM llm_keys WHERE organization_id = :organizationId ORDER BY created_at DESC;`,
-    { replacements: { organizationId } },
+    { replacements: { organizationId }, ...(transaction ? { transaction } : {}) },
   )) as [LLMKeyModel[], number];
   return result[0];
 };

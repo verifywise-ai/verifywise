@@ -280,12 +280,15 @@ Code: `Servers/services/frameworkEvidenceSuggestions/` (job and decisions),
   `outcome` `no_text` or `failed`, with `analyzer_version` and `attempted_at`. A `no_text` file is
   skipped for good while `analyzer_version` equals `BATCH_ANALYZER_VERSION` (bump it when the
   parsers learn new formats) and is left out of `unanalyzed_files`. A `failed` file (the model call
-  failed or the analysis threw) is retried after 24 hours (`FAILED_ANALYSIS_RETRY_HOURS`) and still
-  counts as unanalyzed. A successful analysis deletes the row.
+  failed or the analysis threw) is retried after 24 hours (`FAILED_ANALYSIS_RETRY_HOURS`) and is
+  not counted as unanalyzed meanwhile: `unanalyzed_files` counts exactly what the batch would try.
+  A successful analysis deletes the row.
 - `framework_evidence_matched_files`: per use case, framework and file, the analysis matched
   (`analysis_id`, `analysis_at`, the analysis's `analyzed_at`) and `requirements_hash` (a hash of
   the use case's requirement rows). A run skips a file whose row still matches both, so it is
-  matched again only after a re-analysis or a change in the requirements.
+  matched again only after a re-analysis or a change in the requirements. A file whose match
+  failed gets no row. The status's `unmatched_files` counts the viewer's analyzed files without a
+  row for their current analysis and requirements (cap leftovers, failed matches, new analyses).
 
 **Requirements.** Suggestions target the id space each drawer writes:
 
@@ -306,15 +309,21 @@ and is not retried):
 
 - A run starts with `startRunQuery`, one statement that gives the row a new `run_token` unless a run
   is active (running with a fresh heartbeat). A request during an active run changes nothing (not
-  the token, not the requester) and queues nothing. Only the job holding the current token can
+  the token, not the requester) and queues nothing, except an `analyze_and_match` during a `match`
+  run: it is recorded on the row (`pending_mode`, `pending_user_id`, `pending_role`), and the job
+  takes it when it finishes and starts that run for its requester. Only the job holding the current token can
   refresh the heartbeat or finish the row; a job whose run went stale and was replaced stops at its
   next file.
-- Writes to both tables run in `withOrganizationScope` transactions (`app.current_org` set), as
-  their RLS policy needs once enforced: the worker has no request scope. Decisions run in one such
-  transaction too.
+- The worker uses the shared connection: the non-owner `verifywise_app` role when
+  `RLS_ENFORCEMENT_ENABLED=true` and `DB_APP_USER` is set, the owner role otherwise. It has no
+  request scope, so every tenant read and write of the job (requirements, links, LLM keys, files,
+  analyses, suggestions, runs) runs in an organization-scoped transaction (`inOrganizationScope` in
+  `runner.ts`: `withOrganizationScope` plus the asyncLocalStorage transaction, which
+  `enableRlsQueryScoping` uses for `analyzeFileForUser`'s queries). Each file's analysis holds its
+  transaction across its model call. Decisions run in one such transaction too.
+- Adding a framework (`POST /frameworks/toProject`) marks the run as running before it responds,
+  so the status reads `running` at once; queueing the job is not awaited. Neither fails the add.
 
-- `POST /frameworks/toProject` queues a `match` run after its transaction commits. It is fire and
-  forget: a queue failure is logged and the add still succeeds.
 - It acts as the user who added the framework. It reads the use case's files that have an analysis
   that user can see (public, or their own private one) and that they may open, and matches each
   against the requirements with `matchControlsSemantic`, at most 50 files per run
@@ -362,12 +371,14 @@ of another organization answers 404.
 
 **UI.** Above a use case's EU AI Act or bundled framework, one line says a run is checking files,
 that the last run failed, that an LLM key is missing (the sentence links to Settings, API keys), or
-how many files were not checked because they have no analysis (files with no text are not
+how many files were not checked because they have no analysis (files the batch would skip are not
 counted). With no LLM key now, the line is only the link, with no button. **Analyze and match**
 shows, outside a running run and with a key, when the last run failed or had no key, none ran yet,
-or files are unanalyzed; with nothing to analyze it only matches again. The evidence tab of the subcontrol drawer and of the bundled framework
+files are unanalyzed, or analyzed files are not yet matched (`unmatched_files`, button only); with
+nothing to analyze it only matches again. The evidence tab of the subcontrol drawer and of the bundled framework
 drawer lists each suggestion as "Suggested evidence: <file> (AI match, <score>%)", with **Accept**
-and **Dismiss** for users with `framework.edit`.
+and **Dismiss** for users with `framework.edit`, hidden while the use case has a pending approval
+request (the status's `pending_approval`; the suggestion stays listed).
 
 ## Evidence File Structure
 

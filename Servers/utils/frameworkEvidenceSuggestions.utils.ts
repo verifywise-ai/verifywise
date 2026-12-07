@@ -20,7 +20,7 @@
  * matcher and its embedding cache identify a candidate by key and id.
  */
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { getStructureById } from "../structures";
@@ -235,36 +235,30 @@ export interface MatchSelection {
 }
 
 /**
- * The use case's files that have an analysis the viewer can see (a public
- * one, or their own private one) and that the viewer may read.
+ * Identifies the requirements a file was matched against: the use case's
+ * rows and their templates. Re-adding a framework gives new rows, so every
+ * file is matched again.
  */
-export const getAnalyzedProjectFilesQuery = async (
-  organizationId: number,
-  projectId: number,
-  viewer: Viewer,
-  selection?: MatchSelection,
-  transaction?: Transaction,
-): Promise<AnalyzedFile[]> => {
+export const requirementsHash = (requirements: RequirementRow[]): string =>
+  createHash("sha256")
+    .update(
+      requirements
+        .map((r) => `${r.matcher_key}:${r.struct_id}:${r.entity_type}:${r.impl_id}`)
+        .sort()
+        .join("|"),
+    )
+    .digest("hex");
+
+/**
+ * The use case's files with the newest analysis the viewer can see (a
+ * public one, or their own private one), that the viewer may read
+ * (buildFileAccessFilter), as rows `a`.
+ */
+const analyzedFilesSource = (viewer: Viewer) => {
   const vis = buildVisibilityFilterForEvidence(viewer.userId, undefined, "eaa");
   const access = buildFileAccessFilter("f", viewer.userId, viewer.role);
-  // With a selection: leave out a file whose analysis (id and analyzed_at)
-  // was already matched against the same requirements, newest analyses
-  // first, at most `limit`.
-  const selected = selection
-    ? `WHERE NOT EXISTS (
-         SELECT 1 FROM framework_evidence_matched_files m
-          WHERE m.organization_id = :organizationId
-            AND m.project_id = :projectId
-            AND m.framework_id = :selFrameworkId
-            AND m.file_id = a.file_id
-            AND m.analysis_id = a.analysis_id
-            AND m.analysis_at IS NOT DISTINCT FROM a.analyzed_at_ts
-            AND m.requirements_hash = :selHash)
-       ORDER BY a.analyzed_at_ts DESC NULLS LAST, a.file_id
-       LIMIT :selLimit`
-    : "ORDER BY a.file_id";
-  return (await sequelize.query(
-    `SELECT * FROM (
+  return {
+    sql: `(
        SELECT DISTINCT ON (f.id)
               f.id AS file_id, f.filename, eaa.summary, eaa.key_findings,
               eaa.compliance_areas, eaa.visibility, eaa.analyzed_by,
@@ -278,26 +272,91 @@ export const getAnalyzedProjectFilesQuery = async (
           ${vis.clause}
           ${access.clause}
         ORDER BY f.id, eaa.analyzed_at DESC
-     ) a
-     ${selected}`,
+     ) a`,
+    replacements: { ...vis.replacements, ...access.replacements },
+  };
+};
+
+/**
+ * Rows `a` not yet matched with their current analysis (id and analyzed_at)
+ * against the current requirements (:selFrameworkId, :selHash). A file
+ * whose match failed has no row, so it stays unmatched.
+ */
+const NOT_MATCHED = `NOT EXISTS (
+         SELECT 1 FROM framework_evidence_matched_files m
+          WHERE m.organization_id = :organizationId
+            AND m.project_id = :projectId
+            AND m.framework_id = :selFrameworkId
+            AND m.file_id = a.file_id
+            AND m.analysis_id = a.analysis_id
+            AND m.analysis_at IS NOT DISTINCT FROM a.analyzed_at_ts
+            AND m.requirements_hash = :selHash)`;
+
+/**
+ * The use case's analyzed files (see analyzedFilesSource). With a
+ * selection: only those not matched in their current state, newest analyses
+ * first, at most `limit`.
+ */
+export const getAnalyzedProjectFilesQuery = async (
+  organizationId: number,
+  projectId: number,
+  viewer: Viewer,
+  selection?: MatchSelection,
+  transaction?: Transaction,
+): Promise<AnalyzedFile[]> => {
+  const source = analyzedFilesSource(viewer);
+  const selected = selection
+    ? `WHERE ${NOT_MATCHED}
+       ORDER BY a.analyzed_at_ts DESC NULLS LAST, a.file_id
+       LIMIT :selLimit`
+    : "ORDER BY a.file_id";
+  return (await sequelize.query(`SELECT * FROM ${source.sql} ${selected}`, {
+    replacements: {
+      organizationId,
+      projectId,
+      ...source.replacements,
+      ...(selection
+        ? {
+            selFrameworkId: selection.frameworkId,
+            selHash: selection.requirementsHash,
+            selLimit: selection.limit,
+          }
+        : {}),
+    },
+    type: QueryTypes.SELECT,
+    ...(transaction ? { transaction } : {}),
+  })) as AnalyzedFile[];
+};
+
+/**
+ * How many of the viewer's analyzed files (see analyzedFilesSource) were
+ * never matched in their current state against these requirements: left
+ * over by the per-run cap, failed in their match, or analyzed since.
+ */
+export const countUnmatchedProjectFilesQuery = async (
+  organizationId: number,
+  projectId: number,
+  viewer: Viewer,
+  frameworkId: number,
+  hash: string,
+  transaction?: Transaction,
+): Promise<number> => {
+  const source = analyzedFilesSource(viewer);
+  const rows = (await sequelize.query(
+    `SELECT COUNT(*)::int AS n FROM ${source.sql} WHERE ${NOT_MATCHED}`,
     {
       replacements: {
         organizationId,
         projectId,
-        ...vis.replacements,
-        ...access.replacements,
-        ...(selection
-          ? {
-              selFrameworkId: selection.frameworkId,
-              selHash: selection.requirementsHash,
-              selLimit: selection.limit,
-            }
-          : {}),
+        ...source.replacements,
+        selFrameworkId: frameworkId,
+        selHash: hash,
       },
       type: QueryTypes.SELECT,
       ...(transaction ? { transaction } : {}),
     },
-  )) as AnalyzedFile[];
+  )) as Array<{ n: number }>;
+  return Number(rows[0]?.n ?? 0);
 };
 
 /** Record that a file's analysis was matched against the requirements. */
@@ -367,23 +426,20 @@ export const clearAnalysisAttemptQuery = async (
 
 /**
  * The use case's files that have no analysis at all and that the viewer may
- * read. A file with another member's private analysis is analyzed (and not
- * replaceable by this viewer), so it is not listed. Nor is a file with no
- * extractable text (it could not be analyzed). With `forBatch`, a file whose
- * batch analysis failed in the last FAILED_ANALYSIS_RETRY_HOURS is left out
- * too, so a batch reaches files it has not tried yet.
+ * read (buildFileAccessFilter). A file with another member's private
+ * analysis is analyzed (and not replaceable by this viewer), so it is not
+ * listed. Nor is a file the batch would skip: one with no extractable text
+ * (BATCH_ANALYZER_VERSION) or one whose batch analysis failed in the last
+ * FAILED_ANALYSIS_RETRY_HOURS. The status counts exactly what the batch
+ * would try.
  */
 export const getUnanalyzedProjectFileIdsQuery = async (
   organizationId: number,
   projectId: number,
   viewer: Viewer,
-  options: { forBatch?: boolean; transaction?: Transaction } = {},
+  transaction?: Transaction,
 ): Promise<number[]> => {
   const access = buildFileAccessFilter("f", viewer.userId, viewer.role);
-  const failedRecently = options.forBatch
-    ? `OR (att.outcome = 'failed'
-           AND att.attempted_at >= NOW() - make_interval(hours => :retryHours))`
-    : "";
   const rows = (await sequelize.query(
     `SELECT f.id
        FROM files f
@@ -398,7 +454,8 @@ export const getUnanalyzedProjectFileIdsQuery = async (
            WHERE att.organization_id = f.organization_id
              AND att.file_id = f.id
              AND ((att.outcome = 'no_text' AND att.analyzer_version = :analyzerVersion)
-                  ${failedRecently})
+                  OR (att.outcome = 'failed'
+                      AND att.attempted_at >= NOW() - make_interval(hours => :retryHours)))
         )
         ${access.clause}
       ORDER BY f.id`,
@@ -411,7 +468,7 @@ export const getUnanalyzedProjectFileIdsQuery = async (
         ...access.replacements,
       },
       type: QueryTypes.SELECT,
-      ...(options.transaction ? { transaction: options.transaction } : {}),
+      ...(transaction ? { transaction } : {}),
     },
   )) as Array<{ id: number }>;
   return rows.map((r) => Number(r.id));
@@ -422,6 +479,7 @@ export const getExistingLinkKeysQuery = async (
   organizationId: number,
   frameworkType: string,
   fileIds: number[],
+  transaction?: Transaction,
 ): Promise<Set<string>> => {
   if (fileIds.length === 0) return new Set();
   const rows = (await sequelize.query(
@@ -433,6 +491,7 @@ export const getExistingLinkKeysQuery = async (
     {
       replacements: { organizationId, frameworkType, fileIds },
       type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
     },
   )) as Array<{ file_id: number; entity_type: string; entity_id: number }>;
   return new Set(rows.map((r) => linkKey(r.file_id, r.entity_type, r.entity_id)));
@@ -536,7 +595,8 @@ export const startRunQuery = async (
                    requested_by_user_id = EXCLUDED.requested_by_user_id,
                    run_token = EXCLUDED.run_token,
                    files_analyzed = 0, files_checked = 0, suggestions_created = 0,
-                   started_at = NOW(), updated_at = NOW(), finished_at = NULL
+                   started_at = NOW(), updated_at = NOW(), finished_at = NULL,
+                   pending_mode = NULL, pending_user_id = NULL, pending_role = NULL
        WHERE NOT (runs.status = 'running'
                   AND runs.updated_at >= NOW() - make_interval(mins => :staleMinutes))
      RETURNING run_token`,
@@ -609,6 +669,79 @@ export const finishRunQuery = async (
     },
   )) as Array<{ id: number }>;
   return rows.length > 0;
+};
+
+/**
+ * Record an "Analyze and match" asked for while a match run is active, so
+ * that run's job starts it when it finishes. False when no match run is
+ * active (an active analyze_and_match run already analyzes).
+ */
+export const recordFollowUpRunQuery = async (
+  r: {
+    organizationId: number;
+    projectId: number;
+    frameworkId: number;
+    userId: number;
+    role: string;
+  },
+  transaction?: Transaction,
+): Promise<boolean> => {
+  const rows = (await sequelize.query(
+    `UPDATE framework_evidence_suggestion_runs
+        SET pending_mode = 'analyze_and_match', pending_user_id = :userId, pending_role = :role
+      WHERE organization_id = :organizationId
+        AND project_id = :projectId
+        AND framework_id = :frameworkId
+        AND status = 'running'
+        AND mode = 'match'
+        AND updated_at >= NOW() - make_interval(mins => :staleMinutes)
+      RETURNING id`,
+    {
+      replacements: { ...r, staleMinutes: STALE_RUN_MINUTES },
+      type: QueryTypes.SELECT,
+      ...tx(transaction),
+    },
+  )) as Array<{ id: number }>;
+  return rows.length > 0;
+};
+
+export interface FollowUpRun {
+  userId: number;
+  role: string;
+}
+
+/**
+ * Take (read and clear) the follow-up recorded on the run this job held,
+ * once it has finished. Null when there is none or the run is no longer this
+ * job's.
+ */
+export const takeFollowUpRunQuery = async (
+  r: RunScope,
+  transaction?: Transaction,
+): Promise<FollowUpRun | null> => {
+  const rows = (await sequelize.query(
+    `WITH old AS (
+       SELECT id, pending_user_id, pending_role
+         FROM framework_evidence_suggestion_runs
+        WHERE organization_id = :organizationId
+          AND project_id = :projectId
+          AND framework_id = :frameworkId
+          AND run_token = CAST(:runToken AS uuid)
+          AND status <> 'running'
+          AND pending_mode IS NOT NULL
+        FOR UPDATE
+     )
+     UPDATE framework_evidence_suggestion_runs runs
+        SET pending_mode = NULL, pending_user_id = NULL, pending_role = NULL
+       FROM old
+      WHERE runs.id = old.id
+      RETURNING old.pending_user_id AS user_id, old.pending_role AS role`,
+    { replacements: { ...r }, type: QueryTypes.SELECT, ...tx(transaction) },
+  )) as Array<{ user_id: number | null; role: string | null }>;
+  const row = rows[0];
+  // The requester was deleted meanwhile: nobody to run it for.
+  if (!row || row.user_id === null) return null;
+  return { userId: Number(row.user_id), role: row.role ?? "" };
 };
 
 export interface RunRow {

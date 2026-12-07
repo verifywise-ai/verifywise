@@ -8,6 +8,7 @@ import { useCanCheck } from "../../../application/hooks/useCan";
 import {
   useAcceptEvidenceSuggestion,
   useDismissEvidenceSuggestion,
+  useEvidenceSuggestionStatus,
   useEvidenceSuggestions,
 } from "../../../application/hooks/useFrameworkEvidenceSuggestions";
 import type {
@@ -32,7 +33,8 @@ interface SuggestedEvidenceProps {
 /**
  * The evidence suggested for one requirement of a use case's framework, each
  * with Accept (links the file as evidence, nothing else) and Dismiss, shown to
- * users who may edit frameworks. Hidden when there is nothing to decide.
+ * users who may edit frameworks and not while the use case awaits approval
+ * (the suggestions stay listed). Hidden when there is nothing to decide.
  */
 const SuggestedEvidence = ({
   projectId,
@@ -43,7 +45,9 @@ const SuggestedEvidence = ({
 }: SuggestedEvidenceProps) => {
   const { t } = useTranslation();
   const can = useCanCheck();
-  const canDecide = can("framework.edit");
+  // The status query is the banner's, shared through the query cache.
+  const { data: status } = useEvidenceSuggestionStatus(projectId, frameworkId);
+  const canDecide = can("framework.edit") && !status?.pending_approval;
   const { data: suggestions } = useEvidenceSuggestions(projectId, frameworkId, {
     entityType,
     implId,

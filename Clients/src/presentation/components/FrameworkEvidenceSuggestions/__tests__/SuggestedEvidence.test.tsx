@@ -5,13 +5,14 @@ import { renderWithProviders } from "../../../../test/renderWithProviders";
 const mockList = vi.fn();
 const mockAccept = vi.fn();
 const mockDismiss = vi.fn();
+const mockStatus = vi.fn();
 let granted = new Set<string>();
 
 vi.mock("../../../../application/repository/frameworkEvidenceSuggestions.repository", () => ({
   getEvidenceSuggestions: (...args: unknown[]) => mockList(...args),
   acceptEvidenceSuggestion: (...args: unknown[]) => mockAccept(...args),
   dismissEvidenceSuggestion: (...args: unknown[]) => mockDismiss(...args),
-  getEvidenceSuggestionStatus: vi.fn(),
+  getEvidenceSuggestionStatus: (...args: unknown[]) => mockStatus(...args),
   analyzeAndMatchEvidence: vi.fn(),
 }));
 vi.mock("../../../../application/hooks/useCan", () => ({
@@ -73,6 +74,19 @@ describe("SuggestedEvidence", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     granted = new Set(["framework.edit"]);
+    mockStatus.mockResolvedValue({ state: "done", pending_approval: false });
+  });
+
+  it("keeps the line but hides Accept and Dismiss while the use case awaits approval", async () => {
+    mockStatus.mockResolvedValue({ state: "done", pending_approval: true });
+    mockList.mockResolvedValue([suggestion]);
+    renderBlock();
+    expect(await screen.findByText(LINE)).toBeInTheDocument();
+    await waitFor(() => expect(mockStatus).toHaveBeenCalledWith(7, 1));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Accept" })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
   });
 
   it("asks for the requirement's suggestions and shows each as one line", async () => {

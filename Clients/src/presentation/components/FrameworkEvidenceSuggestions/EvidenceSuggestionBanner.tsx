@@ -41,7 +41,8 @@ interface EvidenceSuggestionBannerProps {
  * a run that failed, or files the run could not check because they have no
  * analysis. Outside a running run and with a key, "Analyze and match" starts
  * a run (analyzing those files, then matching) whenever one could help: the
- * last run failed or had no key, none ran yet, or files are unanalyzed. Says
+ * last run failed or had no key, none ran yet, files are unanalyzed, or
+ * analyzed files are not yet matched (status unmatched_files). Says
  * nothing for a framework that gets no suggestions, while loading, and on
  * errors.
  */
@@ -79,12 +80,14 @@ const EvidenceSuggestionBanner = ({ projectId, frameworkId }: EvidenceSuggestion
     message = fill(t(pluralKey(lang, n, UNANALYZED_ONE, UNANALYZED_OTHER)), { n });
   }
   // A run helps when the last one failed, none ran yet, the last one had no
-  // key and one exists now (button only), or files are unanalyzed.
+  // key and one exists now, files are unanalyzed, or analyzed files are not
+  // yet matched (the last two with the button only, no sentence).
   const runWouldHelp =
     data.state === "failed" ||
     data.state === "not_run" ||
     data.state === "no_llm_key" ||
-    data.unanalyzed_files > 0;
+    data.unanalyzed_files > 0 ||
+    data.unmatched_files > 0;
   const showAnalyze =
     !running && !noKeyNow && runWouldHelp && can("framework.edit") && can("fileManager.contribute");
   if (!message && !showAnalyze) return null;

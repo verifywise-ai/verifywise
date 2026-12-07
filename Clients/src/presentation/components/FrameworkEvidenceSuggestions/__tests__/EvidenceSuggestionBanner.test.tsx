@@ -36,6 +36,7 @@ const status = (overrides: Record<string, unknown> = {}) => ({
   no_llm_key: false,
   counts: { suggested: 0, accepted: 0, dismissed: 0 },
   unanalyzed_files: 0,
+  unmatched_files: 0,
   last_run: null,
   ...overrides,
 });
@@ -135,6 +136,28 @@ describe("EvidenceSuggestionBanner", () => {
     // Let the query settle before asserting the absence.
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByTestId("evidence-suggestion-banner")).not.toBeInTheDocument();
+  });
+
+  it("offers only the button while analyzed files are not yet matched", async () => {
+    mockStatus.mockResolvedValue(status({ unmatched_files: 3 }));
+    renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
+    expect(await screen.findByRole("button", { name: "Analyze and match" })).toBeInTheDocument();
+    expect(screen.getByTestId("evidence-suggestion-banner")).not.toHaveTextContent(/files?\b/);
+  });
+
+  it("shows nothing for unmatched files while a run is going on or with no key", async () => {
+    mockStatus.mockResolvedValue(status({ state: "running", unmatched_files: 3 }));
+    const { unmount } = renderWithProviders(
+      <EvidenceSuggestionBanner projectId={7} frameworkId={1} />,
+    );
+    expect(await screen.findByText(RUNNING)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Analyze and match" })).not.toBeInTheDocument();
+    unmount();
+
+    mockStatus.mockResolvedValue(status({ no_llm_key: true, unmatched_files: 3 }));
+    renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
+    expect(await screen.findByRole("button", { name: NO_KEY })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Analyze and match" })).not.toBeInTheDocument();
   });
 
   it("renders nothing before the first run to users who cannot start one", async () => {

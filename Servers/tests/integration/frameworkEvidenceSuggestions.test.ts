@@ -41,6 +41,9 @@ import {
 import { requestFrameworkEvidenceSuggestions } from "../../services/frameworkEvidenceSuggestions";
 import {
   finishRunQuery,
+  getExistingLinkKeysQuery,
+  getRequirementRowsQuery,
+  getRequirementSource,
   getRunQuery,
   recordAnalysisAttemptQuery,
   recordMatchedFileQuery,
@@ -438,11 +441,11 @@ describe("framework evidence suggestions job", () => {
     expect(mockAnalyzeFile.mock.calls.map((c) => c[0].fileId)).toEqual([fresh]);
     expect((await attemptOf(fresh)).outcome).toBe("failed");
 
-    // A failed file still counts as unanalyzed: it can be analyzed later.
+    // Within the retry window the batch would skip both, so neither is counted.
     const status = await owner.request.get(
       `/api/v1/framework-evidence-suggestions/projects/${projectId}/frameworks/${EU}/status`,
     );
-    expect(status.body.data.unanalyzed_files).toBe(2);
+    expect(status.body.data.unanalyzed_files).toBe(0);
 
     await sequelize.query(
       `UPDATE framework_evidence_analysis_attempts SET attempted_at = NOW() - INTERVAL '25 hours'
@@ -453,6 +456,36 @@ describe("framework evidence suggestions job", () => {
     mockAnalyzeFile.mockResolvedValue({ kind: "no_text" });
     await runMatch(owner.orgId, projectId, owner.userId, "analyze_and_match");
     expect(mockAnalyzeFile.mock.calls.map((c) => c[0].fileId)).toEqual([failing]);
+  });
+
+  it("records no match for a file whose match failed, so it stays unmatched", async () => {
+    const { owner, projectId, first } = await setup();
+    const ok = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    const failing = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    await analyze(owner.orgId, ok, owner.userId);
+    await analyze(owner.orgId, failing, owner.userId);
+    await sequelize.query(
+      `UPDATE evidence_ai_analysis SET summary = 'Unreadable' WHERE file_id = :failing`,
+      { replacements: { failing } },
+    );
+    mockMatch.mockImplementation(async (params: { summary: string; candidates: any[] }) => {
+      if (params.summary === "Unreadable") throw new Error("model refused");
+      return params.candidates.some((c) => c.control_id === first.struct_id)
+        ? [match(first.struct_id)]
+        : [];
+    });
+
+    await runMatch(owner.orgId, projectId, owner.userId);
+
+    const matchedRows = (await sequelize.query(
+      `SELECT file_id FROM framework_evidence_matched_files WHERE project_id = :projectId`,
+      { replacements: { projectId }, type: QueryTypes.SELECT },
+    )) as Array<{ file_id: number }>;
+    expect(matchedRows.map((r) => r.file_id)).toEqual([ok]);
+    const status = await owner.request.get(
+      `/api/v1/framework-evidence-suggestions/projects/${projectId}/frameworks/${EU}/status`,
+    );
+    expect(status.body.data.unmatched_files).toBe(1);
   });
 
   it("does not match a file again until its analysis changes", async () => {
@@ -509,6 +542,14 @@ describe("framework evidence suggestions job", () => {
 
     await runMatch(owner.orgId, projectId, owner.userId);
     expect((await runRow(owner.orgId, projectId)).files_checked).toBe(50);
+    const unmatched = async () =>
+      (
+        await owner.request.get(
+          `/api/v1/framework-evidence-suggestions/projects/${projectId}/frameworks/${EU}/status`,
+        )
+      ).body.data.unmatched_files;
+    // The one left over by the cap is offered to the next run.
+    expect(await unmatched()).toBe(1);
     const summaries = new Set(mockMatch.mock.calls.map((c) => c[0].summary));
     expect(summaries.size).toBe(50);
     expect(summaries.has(`Policy ${Math.min(...fileIds)}`)).toBe(false);
@@ -519,6 +560,7 @@ describe("framework evidence suggestions job", () => {
     expect(new Set(mockMatch.mock.calls.map((c) => c[0].summary))).toEqual(
       new Set([`Policy ${Math.min(...fileIds)}`]),
     );
+    expect(await unmatched()).toBe(0);
   });
 });
 
@@ -548,7 +590,67 @@ describe("framework evidence suggestion runs", () => {
       run_token: before.run_token,
       requested_by_user_id: owner.userId,
       mode: "match",
+      // The colleague's "Analyze and match" waits for the match run.
+      pending_mode: "analyze_and_match",
+      pending_user_id: colleague,
     });
+  });
+
+  it("starts the recorded Analyze and match when the match run finishes", async () => {
+    const { owner, projectId } = await setup();
+    const colleague = await createTestUser(owner.orgId, 3, `col-${Date.now()}@test.com`, "P1!");
+    const request = (userId: number, mode: "match" | "analyze_and_match") =>
+      requestFrameworkEvidenceSuggestions({
+        ...scopeOf(owner.orgId, projectId),
+        userId,
+        role: "Editor",
+        mode,
+      });
+    await request(owner.userId, "match");
+    const matchRun = await runRow(owner.orgId, projectId);
+    await request(colleague, "analyze_and_match");
+    mockKeys.mockResolvedValue([KEY]);
+    matchOnly([]);
+
+    await runFrameworkEvidenceSuggestions({
+      ...scopeOf(owner.orgId, projectId),
+      userId: owner.userId,
+      role: "Admin",
+      mode: "match",
+      runToken: matchRun.run_token,
+    });
+
+    const followUp = await runRow(owner.orgId, projectId);
+    expect(followUp).toMatchObject({
+      status: "running",
+      mode: "analyze_and_match",
+      requested_by_user_id: colleague,
+      pending_mode: null,
+      pending_user_id: null,
+    });
+    expect(followUp.run_token).not.toBe(matchRun.run_token);
+    expect(mockEnqueue).toHaveBeenCalledTimes(2);
+    expect(mockEnqueue).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        mode: "analyze_and_match",
+        userId: colleague,
+        role: "Editor",
+        runToken: followUp.run_token,
+      }),
+    );
+  });
+
+  it("reads as running right after the framework is added", async () => {
+    const { owner } = await setup();
+    const projectId = await createTestProject(owner.orgId, owner.userId);
+    const added = await owner.request.post(
+      `/api/frameworks/toProject?frameworkId=${EU}&projectId=${projectId}`,
+    );
+    expect(added.status).toBe(200);
+    const status = await owner.request.get(
+      `/api/v1/framework-evidence-suggestions/projects/${projectId}/frameworks/${EU}/status`,
+    );
+    expect(status.body.data.state).toBe("running");
   });
 
   it("lets only the job holding the current token finish the run", async () => {
@@ -699,6 +801,34 @@ describe("framework evidence suggestion runs", () => {
     await expect(
       asAppRole(attacker.orgId, (t) => recordMatchedFileQuery(matched, t)),
     ).rejects.toThrow(/row-level security/);
+  });
+
+  // The job reads the requirements and the existing links inside the
+  // organization's scope, so a non-owner role subject to RLS gets rows.
+  it("reads the requirements and links as the app role within the organization's scope", async () => {
+    const { owner, projectId, first } = await setup();
+    const file = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    await sequelize.query(
+      `INSERT INTO file_entity_links
+         (organization_id, file_id, framework_type, entity_type, entity_id, link_type)
+       VALUES (:orgId, :fileId, 'eu_ai_act', 'subcontrol', :implId, 'evidence')`,
+      { replacements: { orgId: owner.orgId, fileId: file, implId: first.impl_id } },
+    );
+    const source = getRequirementSource(EU)!;
+    const asAppRole = <T>(work: (t: any) => Promise<T>) =>
+      withOrganizationScope(owner.orgId, async (t) => {
+        await sequelize.query("SET LOCAL ROLE verifywise_app", { transaction: t });
+        return work(t);
+      });
+
+    const requirements = await asAppRole((t) =>
+      getRequirementRowsQuery(source, owner.orgId, projectId, undefined, t),
+    );
+    expect(requirements.length).toBe(await subcontrolCount(owner.orgId, projectId));
+    const links = await asAppRole((t) =>
+      getExistingLinkKeysQuery(owner.orgId, source.frameworkType, [file], t),
+    );
+    expect([...links]).toEqual([`${file}|subcontrol|${first.impl_id}`]);
   });
 });
 

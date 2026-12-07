@@ -7,7 +7,6 @@
  * never changes the requirement's status. See runner.ts for the job.
  */
 
-import { enqueueFrameworkEvidenceSuggestions } from "../automations/automationProducer";
 import { createFileEntityLink } from "../../repositories/file.repository";
 import { canUserAccessFile } from "../../utils/fileUpload.utils";
 import { hasPendingApprovalQuery } from "../../utils/approvalRequest.utils";
@@ -15,56 +14,26 @@ import { getLLMKeysWithKeyQuery } from "../../utils/llmKey.utils";
 import { withOrganizationScope } from "../../utils/slackWebhook.utils";
 import {
   countSuggestionsQuery,
+  countUnmatchedProjectFilesQuery,
   decideSuggestionQuery,
-  finishRunQuery,
   getLinkedFileQuery,
   getRequirementRowsQuery,
   getRequirementSource,
   getRunQuery,
   getUnanalyzedProjectFileIdsQuery,
   lockSuggestionQuery,
-  startRunQuery,
+  requirementsHash,
   type LinkedFile,
   type RunRow,
   type SuggestionStatus,
   type Viewer,
 } from "../../utils/frameworkEvidenceSuggestions.utils";
-import type { FrameworkEvidenceRequest } from "./runner";
 
-/**
- * Start a run and queue its job. False when the framework gets no
- * suggestions (nothing is queued). When a run of this use case and framework
- * is already active, nothing changes and nothing is queued: that run carries
- * on. Throws when the queue refuses the job, after recording the run as
- * failed.
- *
- * Every write to the runs table goes through an organization-scoped
- * transaction (app.current_org), as the table's row-level security policy
- * requires once it is enforced; a background job has no request scope.
- */
-export async function requestFrameworkEvidenceSuggestions(
-  data: FrameworkEvidenceRequest,
-): Promise<boolean> {
-  if (!getRequirementSource(data.frameworkId)) return false;
-  const scope = {
-    organizationId: data.organizationId,
-    projectId: data.projectId,
-    frameworkId: data.frameworkId,
-  };
-  const runToken = await withOrganizationScope(data.organizationId, (transaction) =>
-    startRunQuery({ ...scope, mode: data.mode, requestedByUserId: data.userId }, transaction),
-  );
-  if (!runToken) return true;
-  try {
-    await enqueueFrameworkEvidenceSuggestions({ ...data, runToken });
-  } catch (error) {
-    await withOrganizationScope(data.organizationId, (transaction) =>
-      finishRunQuery({ ...scope, runToken, status: "failed" }, transaction),
-    );
-    throw error;
-  }
-  return true;
-}
+export {
+  queueFrameworkEvidenceRun,
+  requestFrameworkEvidenceSuggestions,
+  startFrameworkEvidenceRun,
+} from "./request";
 
 export interface SuggestionStatusSummary {
   /** False for a framework that gets no suggestions; the rest is then empty. */
@@ -74,8 +43,19 @@ export interface SuggestionStatusSummary {
   /** The organization has no LLM key now. */
   no_llm_key: boolean;
   counts: Record<SuggestionStatus, number>;
-  /** The use case's files the viewer may read that have no analysis at all. */
+  /**
+   * The use case's files the viewer may read that have no analysis and that
+   * "Analyze and match" would try (no text and recent failures left out).
+   */
   unanalyzed_files: number;
+  /**
+   * The viewer's analyzed files not yet matched, in their current analysis,
+   * against the current requirements: left over by the per-run cap, failed
+   * in their match, or analyzed since.
+   */
+  unmatched_files: number;
+  /** The use case awaits approval: suggestions cannot be decided meanwhile. */
+  pending_approval: boolean;
   last_run: Omit<RunRow, "status"> | null;
 }
 
@@ -93,16 +73,30 @@ export async function getSuggestionStatus(
       no_llm_key: false,
       counts: { suggested: 0, accepted: 0, dismissed: 0 },
       unanalyzed_files: 0,
+      unmatched_files: 0,
+      pending_approval: false,
       last_run: null,
     };
   }
 
-  const [run, counts, unanalyzed, keys] = await Promise.all([
+  const [run, counts, unanalyzed, keys, requirements, pendingApproval] = await Promise.all([
     getRunQuery(organizationId, projectId, frameworkId),
     countSuggestionsQuery(source, organizationId, projectId, viewer),
     getUnanalyzedProjectFileIdsQuery(organizationId, projectId, viewer),
     getLLMKeysWithKeyQuery(organizationId),
+    getRequirementRowsQuery(source, organizationId, projectId),
+    hasPendingApprovalQuery(projectId, "use_case", organizationId),
   ]);
+  const unmatched =
+    requirements.length === 0
+      ? 0
+      : await countUnmatchedProjectFilesQuery(
+          organizationId,
+          projectId,
+          viewer,
+          frameworkId,
+          requirementsHash(requirements),
+        );
 
   const lastRun: SuggestionStatusSummary["last_run"] = run
     ? {
@@ -121,6 +115,8 @@ export async function getSuggestionStatus(
     no_llm_key: keys.length === 0,
     counts,
     unanalyzed_files: unanalyzed.length,
+    unmatched_files: unmatched,
+    pending_approval: pendingApproval,
     last_run: lastRun,
   };
 }

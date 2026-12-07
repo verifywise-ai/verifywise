@@ -36,6 +36,7 @@ const status = (state: string) => ({
   no_llm_key: false,
   counts: { suggested: 0, accepted: 0, dismissed: 0 },
   unanalyzed_files: 0,
+  unmatched_files: 0,
   last_run: null,
 });
 
