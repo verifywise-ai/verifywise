@@ -57,7 +57,9 @@ for (const [key, entry] of Object.entries(manifest)) {
   if (!entry.file?.endsWith(".js")) continue;
   const bytes = jsFiles.get(entry.file);
   const name = entry.name ?? entry.file.replace(/^assets\//, "").replace(/-[^-]+\.js$/, "");
-  // Keep the largest file when several share a name (e.g. css/js siblings).
+  // Keep the largest file when two JS chunks share a name (e.g. the entry
+  // "index" and an unnamed "index-*.js"), so the budget check attributes the
+  // bigger payload.
   if (!chunks.has(name) || chunks.get(name).bytes < bytes) {
     chunks.set(name, { file: entry.file, bytes });
   }
@@ -104,6 +106,8 @@ for (const [name, { bytes }] of [...chunks.entries()].sort()) {
   }
   rows.push([name, fmt(budget), fmt(bytes), over ? "REGRESSION" : "ok"]);
 }
+
+if (rows.length === 0) die("No JS chunks found in the build manifest - is this a real build?");
 
 const width = (i) => Math.max(...rows.map((r) => r[i].length));
 console.log(`Chunk${" ".repeat(width(0) - 5)}  Budget      Actual      Status`);
