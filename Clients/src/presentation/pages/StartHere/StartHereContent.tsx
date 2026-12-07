@@ -460,32 +460,36 @@ const StartHereContent = ({ embedded = false }: StartHereContentProps) => {
       }
       const particleCount = 50 * (timeLeft / duration);
       // Fire-and-forget: a failed download just skips the celebration.
-      void loadConfetti().then((confetti) => {
-        confetti({
-          ...defaults,
-          particleCount,
-          origin: { x: rand(0.1, 0.3), y: Math.random() - 0.2 },
-          colors: [
-            brand.primary,
-            primitives.green[500],
-            primitives.green[100],
-            primitives.green[400],
-            primitives.green[300],
-          ],
+      void loadConfetti()
+        .then((confetti) => {
+          confetti({
+            ...defaults,
+            particleCount,
+            origin: { x: rand(0.1, 0.3), y: Math.random() - 0.2 },
+            colors: [
+              brand.primary,
+              primitives.green[500],
+              primitives.green[100],
+              primitives.green[400],
+              primitives.green[300],
+            ],
+          });
+          confetti({
+            ...defaults,
+            particleCount,
+            origin: { x: rand(0.7, 0.9), y: Math.random() - 0.2 },
+            colors: [
+              brand.primary,
+              primitives.green[500],
+              primitives.green[100],
+              primitives.green[400],
+              primitives.green[300],
+            ],
+          });
+        })
+        .catch(() => {
+          // Celebration-only: stay silent on a failed chunk download.
         });
-        confetti({
-          ...defaults,
-          particleCount,
-          origin: { x: rand(0.7, 0.9), y: Math.random() - 0.2 },
-          colors: [
-            brand.primary,
-            primitives.green[500],
-            primitives.green[100],
-            primitives.green[400],
-            primitives.green[300],
-          ],
-        });
-      });
     }, 250);
 
     // Auto-dismiss card after confetti + a short pause
