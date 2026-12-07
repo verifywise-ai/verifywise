@@ -37,12 +37,13 @@ interface EvidenceSuggestionBannerProps {
 
 /**
  * One line above a use case's framework about its evidence suggestions: a run
- * in progress, a run that failed, no LLM key (linked to the LLM keys
- * settings), or files the run could not check because they have no analysis.
- * Outside a running run, "Analyze and match" starts a run (analyzing those
- * files, then matching) whenever one could help: the last run failed, none
- * ran yet, there is no key, or files are unanalyzed. Says nothing for a
- * framework that gets no suggestions, while loading, and on errors.
+ * in progress, no LLM key (only a link to the LLM key settings, no button),
+ * a run that failed, or files the run could not check because they have no
+ * analysis. Outside a running run and with a key, "Analyze and match" starts
+ * a run (analyzing those files, then matching) whenever one could help: the
+ * last run failed or had no key, none ran yet, or files are unanalyzed. Says
+ * nothing for a framework that gets no suggestions, while loading, and on
+ * errors.
  */
 const EvidenceSuggestionBanner = ({ projectId, frameworkId }: EvidenceSuggestionBannerProps) => {
   const { t, lang } = useTranslation();
@@ -54,13 +55,13 @@ const EvidenceSuggestionBanner = ({ projectId, frameworkId }: EvidenceSuggestion
   if (!data?.supported) return null;
 
   const running = data.state === "running";
-  const noKey = data.no_llm_key || data.state === "no_llm_key";
+  // The organization has no key now: only the link to add one, since a run
+  // could not do anything.
+  const noKeyNow = data.no_llm_key;
   let message: React.ReactNode = null;
   if (running) {
     message = t(RUNNING_TEXT);
-  } else if (data.state === "failed") {
-    message = t(RUN_FAILED_TEXT);
-  } else if (noKey) {
+  } else if (noKeyNow) {
     // The whole sentence is the link, so its translation stays one string.
     message = (
       <VWLink
@@ -71,14 +72,21 @@ const EvidenceSuggestionBanner = ({ projectId, frameworkId }: EvidenceSuggestion
         {t(NO_KEY_TEXT)}
       </VWLink>
     );
+  } else if (data.state === "failed") {
+    message = t(RUN_FAILED_TEXT);
   } else if (data.unanalyzed_files > 0) {
     const n = data.unanalyzed_files;
     message = fill(t(pluralKey(lang, n, UNANALYZED_ONE, UNANALYZED_OTHER)), { n });
   }
+  // A run helps when the last one failed, none ran yet, the last one had no
+  // key and one exists now (button only), or files are unanalyzed.
   const runWouldHelp =
-    data.state === "failed" || data.state === "not_run" || noKey || data.unanalyzed_files > 0;
+    data.state === "failed" ||
+    data.state === "not_run" ||
+    data.state === "no_llm_key" ||
+    data.unanalyzed_files > 0;
   const showAnalyze =
-    !running && runWouldHelp && can("framework.edit") && can("fileManager.contribute");
+    !running && !noKeyNow && runWouldHelp && can("framework.edit") && can("fileManager.contribute");
   if (!message && !showAnalyze) return null;
 
   return (

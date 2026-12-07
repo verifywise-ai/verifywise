@@ -943,25 +943,28 @@ export async function scheduleAiTrustIndexSync() {
 }
 
 /**
- * Framework evidence suggestions for one use case and framework
- * (services/frameworkEvidenceSuggestions/runner.ts). The jobId collapses a
- * repeated request for the same use case, framework and mode while one is
- * queued; the job is removed when it settles so the next request runs. No
- * retry: the runner records a failure on its run row and the user can run it
- * again from the banner.
- */
-/**
- * The job id of a use case's framework evidence suggestions: one job per
- * organization, use case and framework, whatever the mode, so two requests
- * never run at once. BullMQ refuses a custom id containing ":" (unless it has
- * exactly three parts), hence "-".
+ * The job id of one run of a use case's framework evidence suggestions. It
+ * carries the run row's token, so every started run gets its own job: BullMQ
+ * ignores add() for an id it still holds (a completed, failed or stalled
+ * job), which with a fixed id left a new run "running" with no job. One run
+ * at a time is enforced by the run row (startRunQuery), not by the id.
+ * BullMQ refuses a custom id containing ":" (unless it has exactly three
+ * parts), hence "-".
  */
 export const frameworkEvidenceJobId = (data: {
   organizationId: number;
   projectId: number;
   frameworkId: number;
-}) => `framework-evidence-${data.organizationId}-${data.projectId}-${data.frameworkId}`;
+  runToken: string;
+}) =>
+  `framework-evidence-${data.organizationId}-${data.projectId}-${data.frameworkId}-${data.runToken}`;
 
+/**
+ * Queue one run (services/frameworkEvidenceSuggestions/runner.ts). The job
+ * is removed when it settles. No retry: the runner records a failure on its
+ * run row and the user can start another run from the banner. A job whose
+ * run was replaced (its token is no longer the row's) stops at its next file.
+ */
 export async function enqueueFrameworkEvidenceSuggestions(data: {
   organizationId: number;
   projectId: number;

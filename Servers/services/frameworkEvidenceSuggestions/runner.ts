@@ -20,6 +20,7 @@
  * (withOrganizationScope): a background job has no request RLS scope.
  */
 
+import { createHash } from "node:crypto";
 import logger from "../../utils/logger/fileLogger";
 import { withOrganizationScope } from "../../utils/slackWebhook.utils";
 import { getLLMKeysWithKeyQuery, getLLMProviderUrl } from "../../utils/llmKey.utils";
@@ -32,7 +33,10 @@ import {
 import type { EmbeddingMatcherKey } from "../../advisor/evidenceAnalyzer/embeddingMatcher";
 import { analyzeFileForUser } from "../evidenceAnalysis.service";
 import {
+  clearAnalysisAttemptQuery,
   finishRunQuery,
+  recordAnalysisAttemptQuery,
+  recordMatchedFileQuery,
   getAnalyzedProjectFilesQuery,
   getExistingLinkKeysQuery,
   getRequirementRowsQuery,
@@ -80,6 +84,15 @@ export const REQUIREMENTS_PER_MATCH_CALL = 40;
  * per key.
  */
 export const MAX_MATCH_CALLS_PER_FILE = 6;
+
+/**
+ * The most files one run matches, newest analyses first. A file already
+ * matched against the same requirements with the same analysis is skipped,
+ * so the next run carries on with the rest. Spend bound per run:
+ * MAX_FILES_MATCHED_PER_RUN x MAX_MATCH_CALLS_PER_FILE = 50 x 6 = 300 model
+ * calls, plus MAX_FILES_ANALYZED_PER_RUN (25) analyses for analyze and match.
+ */
+export const MAX_FILES_MATCHED_PER_RUN = 50;
 
 /** The most suggestions kept per file, best first. */
 export const MAX_SUGGESTIONS_PER_FILE = 10;
@@ -167,6 +180,21 @@ const describeRequirement = (r: RequirementRow): string | undefined => {
 const candidateKey = (matcherKey: string, structId: number) => `${matcherKey}:${structId}`;
 
 /**
+ * Identifies the requirements a file was matched against: the use case's
+ * rows and their templates. Re-adding a framework gives new rows, so every
+ * file is matched again.
+ */
+export const requirementsHash = (requirements: RequirementRow[]): string =>
+  createHash("sha256")
+    .update(
+      requirements
+        .map((r) => `${r.matcher_key}:${r.struct_id}:${r.entity_type}:${r.impl_id}`)
+        .sort()
+        .join("|"),
+    )
+    .digest("hex");
+
+/**
  * Match the use case's analyzed files against the framework's requirements
  * and store new suggestions. A pair whose file is already linked to the
  * requirement is skipped. `filesFailed` counts files whose match call failed
@@ -193,7 +221,16 @@ export async function matchProjectFiles(
     requirements.map((r) => [candidateKey(r.matcher_key, Number(r.struct_id)), r]),
   );
 
-  const files = await getAnalyzedProjectFilesQuery(organizationId, projectId, viewer);
+  const hash = requirementsHash(requirements);
+  const files = await withOrganizationScope(organizationId, (transaction) =>
+    getAnalyzedProjectFilesQuery(
+      organizationId,
+      projectId,
+      viewer,
+      { frameworkId, requirementsHash: hash, limit: MAX_FILES_MATCHED_PER_RUN },
+      transaction,
+    ),
+  );
   const linked = await getExistingLinkKeysQuery(
     organizationId,
     source.frameworkType,
@@ -261,6 +298,18 @@ export async function matchProjectFiles(
         );
         if (written === "inserted") count += 1;
       }
+      await recordMatchedFileQuery(
+        {
+          organizationId,
+          projectId,
+          frameworkId,
+          fileId,
+          analysisId: Number(file.analysis_id),
+          analysisAt: file.analyzed_at,
+          requirementsHash: hash,
+        },
+        transaction,
+      );
       return count;
     });
     suggestionsCreated += inserted;
@@ -279,37 +328,63 @@ async function heartbeat(run: RunScope): Promise<void> {
 
 /**
  * Analyze the use case's files that have no analysis yet, as the user, up to
- * MAX_FILES_ANALYZED_PER_RUN. A file the analysis refuses (no text, another
- * member's analysis landed meanwhile) is skipped; one that fails is logged and
- * skipped.
+ * MAX_FILES_ANALYZED_PER_RUN. A file with no text is recorded and skipped
+ * from then on; one whose analysis failed (the model call failed, or it
+ * threw) is recorded and retried after FAILED_ANALYSIS_RETRY_HOURS, so the
+ * batch reaches files it has not tried. A failed model call stores nothing
+ * (no heuristic fallback). Returns how many files were analyzed.
  */
 async function analyzeUnanalyzedFiles(
   data: FrameworkEvidenceJobData,
   run: RunScope,
 ): Promise<number> {
+  const { organizationId } = data;
   const viewer = { userId: data.userId, role: data.role };
   const fileIds = (
-    await getUnanalyzedProjectFileIdsQuery(data.organizationId, data.projectId, viewer)
+    await withOrganizationScope(organizationId, (transaction) =>
+      getUnanalyzedProjectFileIdsQuery(organizationId, data.projectId, viewer, {
+        forBatch: true,
+        transaction,
+      }),
+    )
   ).slice(0, MAX_FILES_ANALYZED_PER_RUN);
+  const record = (fileId: number, outcome: "no_text" | "failed") =>
+    withOrganizationScope(organizationId, (transaction) =>
+      recordAnalysisAttemptQuery(organizationId, fileId, outcome, transaction),
+    );
 
   let analyzed = 0;
   for (const fileId of fileIds) {
     await heartbeat(run);
+    let outcome: Awaited<ReturnType<typeof analyzeFileForUser>>;
     try {
-      const outcome = await analyzeFileForUser({
+      outcome = await analyzeFileForUser({
         fileId,
-        organizationId: data.organizationId,
+        organizationId,
         userId: data.userId,
         visibility: "public",
         // Never replace another member's analysis from a batch.
         canOverride: false,
         // Never link a file without a person accepting it.
         applyControlLinks: false,
+        // Keep no gradeless fallback: record the failure and retry later.
+        storeFallback: false,
       });
-      if (outcome.kind === "analyzed") analyzed += 1;
-      if (outcome.kind === "no_llm_key") break;
     } catch (error) {
       logger.warn(`[frameworkEvidenceSuggestions] analysis of file ${fileId} failed`, error);
+      await record(fileId, "failed");
+      continue;
+    }
+    if (outcome.kind === "no_llm_key") break;
+    if (outcome.kind === "analyzed") {
+      analyzed += 1;
+      await withOrganizationScope(organizationId, (transaction) =>
+        clearAnalysisAttemptQuery(organizationId, fileId, transaction),
+      );
+    } else if (outcome.kind === "no_text") {
+      await record(fileId, "no_text");
+    } else if (outcome.kind === "analysis_failed") {
+      await record(fileId, "failed");
     }
   }
   return analyzed;

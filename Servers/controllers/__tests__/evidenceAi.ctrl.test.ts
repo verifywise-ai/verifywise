@@ -491,6 +491,33 @@ describe("analyzeFile visibility and private analyses", () => {
     expect(outcome.kind).toBe("analyzed");
     expect(applySuggestionsQuery).not.toHaveBeenCalled();
   });
+
+  // A batch retries a failed file later; it must not keep a gradeless
+  // heuristic analysis that would mark the file analyzed for good.
+  it("stores nothing when the model fails and the caller turns the fallback off", async () => {
+    withKeyAndFile();
+    (analyzeEvidence as jest.Mock).mockRejectedValue(new Error("rate limited"));
+    const outcome = await analyzeFileForUser({
+      fileId: 42,
+      organizationId: 1,
+      userId: 1,
+      visibility: "public",
+      canOverride: false,
+      applyControlLinks: false,
+      storeFallback: false,
+    });
+    expect(outcome).toEqual({ kind: "analysis_failed", reason: "rate limited" });
+    expect(upsertAnalysisQuery).not.toHaveBeenCalled();
+  });
+
+  it("still stores the fallback from the analyze button", async () => {
+    withKeyAndFile();
+    (analyzeEvidence as jest.Mock).mockRejectedValue(new Error("rate limited"));
+    const res = createRes();
+    await analyzeFile(createReq(), res);
+    expect(upsertAnalysisQuery).toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
 });
 
 describe("getSuggestions", () => {

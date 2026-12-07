@@ -42,6 +42,8 @@ import { requestFrameworkEvidenceSuggestions } from "../../services/frameworkEvi
 import {
   finishRunQuery,
   getRunQuery,
+  recordAnalysisAttemptQuery,
+  recordMatchedFileQuery,
   startRunQuery,
   upsertSuggestionQuery,
 } from "../../utils/frameworkEvidenceSuggestions.utils";
@@ -135,6 +137,22 @@ const setup = async () => {
   const [first, second] = await subcontrolsOf(owner.orgId, projectId);
   return { owner, attacker, projectId, first, second };
 };
+
+/** A re-analysis: the analysis changes, so the next run matches the file again. */
+const reanalyze = (fileId: number) =>
+  sequelize.query(
+    `UPDATE evidence_ai_analysis SET analyzed_at = analyzed_at + INTERVAL '1 minute'
+      WHERE file_id = :fileId`,
+    { replacements: { fileId } },
+  );
+
+const attemptOf = async (fileId: number) =>
+  (
+    (await sequelize.query(
+      `SELECT outcome, attempted_at FROM framework_evidence_analysis_attempts WHERE file_id = :fileId`,
+      { replacements: { fileId }, type: QueryTypes.SELECT },
+    )) as Array<{ outcome: string; attempted_at: Date }>
+  )[0];
 
 /** The matcher answers only with the given matches that are in the call's chunk. */
 const matchOnly = (matches: ReturnType<typeof match>[]) =>
@@ -309,6 +327,7 @@ describe("framework evidence suggestions job", () => {
     expect(dismissed.status).toBe(200);
 
     matchOnly([match(first.struct_id, 95)]);
+    await reanalyze(file);
     await runMatch(owner.orgId, projectId, owner.userId);
 
     const rows = await suggestionRows(owner.orgId);
@@ -325,6 +344,7 @@ describe("framework evidence suggestions job", () => {
     expect((await runRow(owner.orgId, projectId)).suggestions_created).toBe(1);
 
     matchOnly([match(first.struct_id, 91)]);
+    await reanalyze(file);
     await runMatch(owner.orgId, projectId, owner.userId);
 
     expect((await runRow(owner.orgId, projectId)).suggestions_created).toBe(0);
@@ -358,7 +378,7 @@ describe("framework evidence suggestions job", () => {
     expect((await runRow(owner.orgId, projectId)).status).toBe("done");
   });
 
-  it("analyzes unanalyzed files without ever linking them", async () => {
+  it("analyzes unanalyzed files without linking them or keeping a fallback", async () => {
     const { owner, projectId } = await setup();
     const file = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
     mockAnalyzeFile.mockResolvedValue({ kind: "no_text" });
@@ -372,9 +392,133 @@ describe("framework evidence suggestions job", () => {
         visibility: "public",
         canOverride: false,
         applyControlLinks: false,
+        storeFallback: false,
       }),
     );
     expect((await runRow(owner.orgId, projectId)).status).toBe("done");
+  });
+
+  it("skips a file with no text for good and leaves it out of the unanalyzed count", async () => {
+    const { owner, projectId } = await setup();
+    const file = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    mockAnalyzeFile.mockResolvedValue({ kind: "no_text" });
+    matchOnly([]);
+    const status = () =>
+      owner.request.get(
+        `/api/v1/framework-evidence-suggestions/projects/${projectId}/frameworks/${EU}/status`,
+      );
+    expect((await status()).body.data.unanalyzed_files).toBe(1);
+
+    await runMatch(owner.orgId, projectId, owner.userId, "analyze_and_match");
+    expect((await attemptOf(file)).outcome).toBe("no_text");
+    expect((await status()).body.data.unanalyzed_files).toBe(0);
+
+    mockAnalyzeFile.mockClear();
+    await sequelize.query(
+      `UPDATE framework_evidence_analysis_attempts SET attempted_at = NOW() - INTERVAL '30 days'`,
+    );
+    await runMatch(owner.orgId, projectId, owner.userId, "analyze_and_match");
+    expect(mockAnalyzeFile).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed file after 24 hours and meanwhile reaches the next file", async () => {
+    const { owner, projectId } = await setup();
+    const failing = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    mockAnalyzeFile.mockResolvedValue({ kind: "analysis_failed", reason: "rate limited" });
+    matchOnly([]);
+    await runMatch(owner.orgId, projectId, owner.userId, "analyze_and_match");
+    expect((await attemptOf(failing)).outcome).toBe("failed");
+    expect((await runRow(owner.orgId, projectId)).files_analyzed).toBe(0);
+
+    // A new file: the next batch goes to it, not to the one that failed.
+    const fresh = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    mockAnalyzeFile.mockReset();
+    mockAnalyzeFile.mockRejectedValue(new Error("parser crashed"));
+    await runMatch(owner.orgId, projectId, owner.userId, "analyze_and_match");
+    expect(mockAnalyzeFile.mock.calls.map((c) => c[0].fileId)).toEqual([fresh]);
+    expect((await attemptOf(fresh)).outcome).toBe("failed");
+
+    // A failed file still counts as unanalyzed: it can be analyzed later.
+    const status = await owner.request.get(
+      `/api/v1/framework-evidence-suggestions/projects/${projectId}/frameworks/${EU}/status`,
+    );
+    expect(status.body.data.unanalyzed_files).toBe(2);
+
+    await sequelize.query(
+      `UPDATE framework_evidence_analysis_attempts SET attempted_at = NOW() - INTERVAL '25 hours'
+        WHERE file_id = :failing`,
+      { replacements: { failing } },
+    );
+    mockAnalyzeFile.mockReset();
+    mockAnalyzeFile.mockResolvedValue({ kind: "no_text" });
+    await runMatch(owner.orgId, projectId, owner.userId, "analyze_and_match");
+    expect(mockAnalyzeFile.mock.calls.map((c) => c[0].fileId)).toEqual([failing]);
+  });
+
+  it("does not match a file again until its analysis changes", async () => {
+    const { owner, projectId, first } = await setup();
+    const file = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    await analyze(owner.orgId, file, owner.userId);
+    matchOnly([match(first.struct_id)]);
+    await runMatch(owner.orgId, projectId, owner.userId);
+    expect(mockMatch).toHaveBeenCalled();
+
+    mockMatch.mockClear();
+    await runMatch(owner.orgId, projectId, owner.userId);
+    expect(mockMatch).not.toHaveBeenCalled();
+    expect((await runRow(owner.orgId, projectId)).files_checked).toBe(0);
+
+    await reanalyze(file);
+    await runMatch(owner.orgId, projectId, owner.userId);
+    expect(mockMatch).toHaveBeenCalled();
+    expect((await runRow(owner.orgId, projectId)).files_checked).toBe(1);
+  });
+
+  it("matches at most 50 files per run, newest analyses first, the rest next run", async () => {
+    const { owner, projectId } = await setup();
+    const fileIds = (
+      (await sequelize.query(
+        `INSERT INTO files (organization_id, filename, uploaded_by, org_id, project_id)
+         SELECT :orgId, 'bulk-' || n || '.txt', :userId, :orgId, :projectId
+           FROM generate_series(1, 51) n
+         RETURNING id`,
+        {
+          replacements: { orgId: owner.orgId, userId: owner.userId, projectId },
+          type: QueryTypes.SELECT,
+        },
+      )) as Array<{ id: number }>
+    ).map((r) => r.id);
+    // The first file's analysis is the oldest.
+    await sequelize.query(
+      `INSERT INTO evidence_ai_analysis
+         (file_id, organization_id, summary, key_findings, compliance_areas, analyzed_by,
+          visibility, analyzed_at)
+       SELECT f.id, :orgId, 'Policy ' || f.id, '[]'::jsonb, '[]'::jsonb, :userId, 'public',
+              NOW() - make_interval(mins => 100 - (f.id - :minId)::int)
+         FROM files f WHERE f.id = ANY(ARRAY[:ids]::int[])`,
+      {
+        replacements: {
+          orgId: owner.orgId,
+          userId: owner.userId,
+          ids: fileIds,
+          minId: Math.min(...fileIds),
+        },
+      },
+    );
+    matchOnly([]);
+
+    await runMatch(owner.orgId, projectId, owner.userId);
+    expect((await runRow(owner.orgId, projectId)).files_checked).toBe(50);
+    const summaries = new Set(mockMatch.mock.calls.map((c) => c[0].summary));
+    expect(summaries.size).toBe(50);
+    expect(summaries.has(`Policy ${Math.min(...fileIds)}`)).toBe(false);
+
+    mockMatch.mockClear();
+    await runMatch(owner.orgId, projectId, owner.userId);
+    expect((await runRow(owner.orgId, projectId)).files_checked).toBe(1);
+    expect(new Set(mockMatch.mock.calls.map((c) => c[0].summary))).toEqual(
+      new Set([`Policy ${Math.min(...fileIds)}`]),
+    );
   });
 });
 
@@ -535,6 +679,25 @@ describe("framework evidence suggestion runs", () => {
       asAppRole(attacker.orgId, (t) =>
         upsertSuggestionQuery({ ...suggestion, implId: first.impl_id + 1 }, t),
       ),
+    ).rejects.toThrow(/row-level security/);
+
+    // The attempts and matched-file tables follow the same rule.
+    await asAppRole(owner.orgId, (t) =>
+      recordAnalysisAttemptQuery(owner.orgId, file, "no_text", t),
+    );
+    await expect(
+      asAppRole(attacker.orgId, (t) => recordAnalysisAttemptQuery(owner.orgId, file, "failed", t)),
+    ).rejects.toThrow(/row-level security/);
+    const matched = {
+      ...scope,
+      fileId: file,
+      analysisId: 1,
+      analysisAt: null,
+      requirementsHash: "h",
+    };
+    await asAppRole(owner.orgId, (t) => recordMatchedFileQuery(matched, t));
+    await expect(
+      asAppRole(attacker.orgId, (t) => recordMatchedFileQuery(matched, t)),
     ).rejects.toThrow(/row-level security/);
   });
 });

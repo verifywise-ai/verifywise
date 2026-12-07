@@ -54,14 +54,22 @@ describe("EvidenceSuggestionBanner", () => {
     expect(screen.queryByRole("button", { name: "Analyze and match" })).not.toBeInTheDocument();
   });
 
-  it("asks for an LLM key, linking to the LLM key settings, and offers a run", async () => {
+  it("asks for an LLM key, linking to the LLM key settings, without a button", async () => {
     mockStatus.mockResolvedValue(
-      status({ state: "no_llm_key", no_llm_key: true, unanalyzed_files: 0 }),
+      status({ state: "no_llm_key", no_llm_key: true, unanalyzed_files: 3 }),
     );
     renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
     fireEvent.click(await screen.findByRole("button", { name: NO_KEY }));
     expect(mockNavigate).toHaveBeenCalledWith("/settings/apikeys");
-    expect(screen.getByRole("button", { name: "Analyze and match" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Analyze and match" })).not.toBeInTheDocument();
+  });
+
+  it("offers only the button once a key exists after a run that had none", async () => {
+    mockStatus.mockResolvedValue(status({ state: "no_llm_key", no_llm_key: false }));
+    renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
+    expect(await screen.findByRole("button", { name: "Analyze and match" })).toBeInTheDocument();
+    expect(screen.queryByText(NO_KEY)).not.toBeInTheDocument();
+    expect(screen.getByTestId("evidence-suggestion-banner")).not.toHaveTextContent(/\w+ files?/);
   });
 
   it("says a failed run could not check the files and offers to try again", async () => {

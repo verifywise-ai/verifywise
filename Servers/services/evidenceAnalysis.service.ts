@@ -154,6 +154,13 @@ export interface AnalyzeFileInput {
    * accepting it, such as framework evidence suggestions' batch analysis.
    */
   applyControlLinks?: boolean;
+  /**
+   * Store the heuristic-v1 result when the model call fails, as the analyze
+   * button always has (default true). False returns analysis_failed and
+   * stores nothing, for a batch that should retry later instead of keeping
+   * an analysis without a grade.
+   */
+  storeFallback?: boolean;
 }
 
 export type AnalyzeFileOutcome =
@@ -162,6 +169,8 @@ export type AnalyzeFileOutcome =
   /** Another member's analysis may not be replaced; `visibility` is the stored one's. */
   | { kind: "replace_blocked"; visibility: string | undefined }
   | { kind: "no_text" }
+  /** The model call failed and storeFallback was false: nothing was stored. */
+  | { kind: "analysis_failed"; reason: string }
   | {
       kind: "analyzed";
       analysis: Record<string, unknown>;
@@ -287,6 +296,10 @@ export async function analyzeFileForUser(input: AnalyzeFileInput): Promise<Analy
   let suggestions: any[];
   let modelLabel: string;
   let auditMetadata: any | null = null;
+
+  if ((!analyzerResult || usedFallback) && input.storeFallback === false) {
+    return { kind: "analysis_failed", reason: fallbackReason || "no analyzer result" };
+  }
 
   if (analyzerResult && !usedFallback) {
     summary = analyzerResult.summary;

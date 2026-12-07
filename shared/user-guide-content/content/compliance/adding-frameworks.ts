@@ -205,13 +205,13 @@ export const addingFrameworksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A line above the framework tells you what happened: "Checking this use case\'s analyzed files..." while the check runs, "Could not check the files. Try again." if the check failed, "Add an LLM key in Settings to get evidence suggestions." if your organization has no LLM key (click it to open the LLM key settings), or how many files weren\'t checked because they have no analysis yet.',
+      text: 'A line above the framework tells you what happened: "Checking this use case\'s analyzed files..." while the check runs, "Could not check the files. Try again." if the check failed, "Add an LLM key in Settings to get evidence suggestions." if your organization has no LLM key (click it to open the LLM key settings), or how many files weren\'t checked because they have no analysis yet. Files with no readable text aren\'t counted, since they can\'t be analyzed.',
     },
     {
       type: 'callout',
       variant: 'info',
       title: 'Files are only analyzed when you ask',
-      text: "Adding a framework never analyzes a file. To include files that have no analysis yet, click **Analyze and match** in that line. VerifyWise analyzes up to 25 of them at a time, visible to everyone in your organization, then checks again. The button is also there to try again after a failed check, after adding an LLM key, and for frameworks added before suggestions existed. Analyzing never links a file to a requirement; only Accept does. Matches that come from your private analysis are shown only to you.",
+      text: "Adding a framework never analyzes a file. To include files that have no analysis yet, click **Analyze and match** in that line. VerifyWise analyzes up to 25 of them at a time, visible to everyone in your organization, then checks again. A file it couldn't analyze is tried again a day later. Each check covers up to 50 files, newest analyses first; a file that hasn't changed since its last check is skipped, and the rest are covered by the next check. The button is also there to try again after a failed check, after adding an LLM key, and for frameworks added before suggestions existed. With no LLM key, only the link to the settings shows. Analyzing never links a file to a requirement; only Accept does. Matches that come from your private analysis are shown only to you.",
     },
     {
       type: 'heading',

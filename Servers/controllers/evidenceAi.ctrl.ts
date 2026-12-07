@@ -74,6 +74,9 @@ export async function analyzeFile(req: Request, res: Response) {
         return res
           .status(422)
           .json(STATUS_CODE[422](req.t!("File has no extractable text content")));
+      case "analysis_failed":
+        // Not returned here: this route keeps the stored fallback (storeFallback unset).
+        throw new Error(outcome.reason);
     }
 
     const { analysis, qualityRationale, message } = outcome;

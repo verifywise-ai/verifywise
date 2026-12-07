@@ -45,6 +45,18 @@ export type RunMode = "match" | "analyze_and_match";
  */
 export const STALE_RUN_MINUTES = 30;
 
+/**
+ * Version of the batch analysis recorded with a refused file. A file with no
+ * extractable text is skipped for good under this version; bump it when the
+ * parsers learn new formats, so those files are tried again.
+ */
+export const BATCH_ANALYZER_VERSION = "evidence-analyzer-1";
+
+/** A file whose batch analysis failed is retried after this many hours. */
+export const FAILED_ANALYSIS_RETRY_HOURS = 24;
+
+export type AnalysisAttemptOutcome = "no_text" | "failed";
+
 /** One kind of requirement row of a framework on a use case. */
 export interface RequirementLevel {
   /** The matcher's framework key for this level; unique per id space. */
@@ -206,6 +218,20 @@ export interface AnalyzedFile {
   compliance_areas: unknown;
   visibility: string;
   analyzed_by: number | null;
+  analysis_id: number;
+  /**
+   * analyzed_at as Postgres text, so it round-trips exactly (a JS Date drops
+   * the microseconds, and the file would never compare as unchanged).
+   */
+  analyzed_at: string | null;
+}
+
+/** Which files a run matches: those not yet matched in this state, newest analyses first. */
+export interface MatchSelection {
+  frameworkId: number;
+  /** Hash of the requirements matched against; a change re-matches every file. */
+  requirementsHash: string;
+  limit: number;
 }
 
 /**
@@ -216,39 +242,148 @@ export const getAnalyzedProjectFilesQuery = async (
   organizationId: number,
   projectId: number,
   viewer: Viewer,
+  selection?: MatchSelection,
+  transaction?: Transaction,
 ): Promise<AnalyzedFile[]> => {
   const vis = buildVisibilityFilterForEvidence(viewer.userId, undefined, "eaa");
   const access = buildFileAccessFilter("f", viewer.userId, viewer.role);
+  // With a selection: leave out a file whose analysis (id and analyzed_at)
+  // was already matched against the same requirements, newest analyses
+  // first, at most `limit`.
+  const selected = selection
+    ? `WHERE NOT EXISTS (
+         SELECT 1 FROM framework_evidence_matched_files m
+          WHERE m.organization_id = :organizationId
+            AND m.project_id = :projectId
+            AND m.framework_id = :selFrameworkId
+            AND m.file_id = a.file_id
+            AND m.analysis_id = a.analysis_id
+            AND m.analysis_at IS NOT DISTINCT FROM a.analyzed_at_ts
+            AND m.requirements_hash = :selHash)
+       ORDER BY a.analyzed_at_ts DESC NULLS LAST, a.file_id
+       LIMIT :selLimit`
+    : "ORDER BY a.file_id";
   return (await sequelize.query(
-    `SELECT DISTINCT ON (f.id)
-            f.id AS file_id, f.filename, eaa.summary, eaa.key_findings,
-            eaa.compliance_areas, eaa.visibility, eaa.analyzed_by
-       FROM files f
-       JOIN evidence_ai_analysis eaa
-         ON eaa.file_id = f.id AND eaa.organization_id = f.organization_id
-      WHERE f.organization_id = :organizationId
-        AND f.project_id = :projectId
-        ${vis.clause}
-        ${access.clause}
-      ORDER BY f.id, eaa.analyzed_at DESC`,
+    `SELECT * FROM (
+       SELECT DISTINCT ON (f.id)
+              f.id AS file_id, f.filename, eaa.summary, eaa.key_findings,
+              eaa.compliance_areas, eaa.visibility, eaa.analyzed_by,
+              eaa.id AS analysis_id, eaa.analyzed_at::text AS analyzed_at,
+              eaa.analyzed_at AS analyzed_at_ts
+         FROM files f
+         JOIN evidence_ai_analysis eaa
+           ON eaa.file_id = f.id AND eaa.organization_id = f.organization_id
+        WHERE f.organization_id = :organizationId
+          AND f.project_id = :projectId
+          ${vis.clause}
+          ${access.clause}
+        ORDER BY f.id, eaa.analyzed_at DESC
+     ) a
+     ${selected}`,
     {
-      replacements: { organizationId, projectId, ...vis.replacements, ...access.replacements },
+      replacements: {
+        organizationId,
+        projectId,
+        ...vis.replacements,
+        ...access.replacements,
+        ...(selection
+          ? {
+              selFrameworkId: selection.frameworkId,
+              selHash: selection.requirementsHash,
+              selLimit: selection.limit,
+            }
+          : {}),
+      },
       type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
     },
   )) as AnalyzedFile[];
+};
+
+/** Record that a file's analysis was matched against the requirements. */
+export const recordMatchedFileQuery = async (
+  r: {
+    organizationId: number;
+    projectId: number;
+    frameworkId: number;
+    fileId: number;
+    analysisId: number;
+    /** The analysis's analyzed_at as Postgres text (AnalyzedFile.analyzed_at). */
+    analysisAt: string | null;
+    requirementsHash: string;
+  },
+  transaction?: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `INSERT INTO framework_evidence_matched_files
+       (organization_id, project_id, framework_id, file_id, analysis_id, analysis_at,
+        requirements_hash)
+     VALUES (:organizationId, :projectId, :frameworkId, :fileId, :analysisId,
+             CAST(:analysisAt AS timestamptz), :requirementsHash)
+     ON CONFLICT (organization_id, project_id, framework_id, file_id)
+     DO UPDATE SET analysis_id = EXCLUDED.analysis_id, analysis_at = EXCLUDED.analysis_at,
+                   requirements_hash = EXCLUDED.requirements_hash, matched_at = NOW()`,
+    { replacements: { ...r }, ...(transaction ? { transaction } : {}) },
+  );
+};
+
+/**
+ * Record a file the batch analysis could not analyze. no_text is skipped
+ * for good under BATCH_ANALYZER_VERSION; failed is retried after
+ * FAILED_ANALYSIS_RETRY_HOURS.
+ */
+export const recordAnalysisAttemptQuery = async (
+  organizationId: number,
+  fileId: number,
+  outcome: AnalysisAttemptOutcome,
+  transaction?: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `INSERT INTO framework_evidence_analysis_attempts
+       (organization_id, file_id, outcome, analyzer_version)
+     VALUES (:organizationId, :fileId, :outcome, :version)
+     ON CONFLICT (organization_id, file_id)
+     DO UPDATE SET outcome = EXCLUDED.outcome, analyzer_version = EXCLUDED.analyzer_version,
+                   attempted_at = NOW()`,
+    {
+      replacements: { organizationId, fileId, outcome, version: BATCH_ANALYZER_VERSION },
+      ...(transaction ? { transaction } : {}),
+    },
+  );
+};
+
+/** Forget a file's refused attempt once it is analyzed. */
+export const clearAnalysisAttemptQuery = async (
+  organizationId: number,
+  fileId: number,
+  transaction?: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `DELETE FROM framework_evidence_analysis_attempts
+      WHERE organization_id = :organizationId AND file_id = :fileId`,
+    { replacements: { organizationId, fileId }, ...(transaction ? { transaction } : {}) },
+  );
 };
 
 /**
  * The use case's files that have no analysis at all and that the viewer may
  * read. A file with another member's private analysis is analyzed (and not
- * replaceable by this viewer), so it is not listed.
+ * replaceable by this viewer), so it is not listed. Nor is a file with no
+ * extractable text (it could not be analyzed). With `forBatch`, a file whose
+ * batch analysis failed in the last FAILED_ANALYSIS_RETRY_HOURS is left out
+ * too, so a batch reaches files it has not tried yet.
  */
 export const getUnanalyzedProjectFileIdsQuery = async (
   organizationId: number,
   projectId: number,
   viewer: Viewer,
+  options: { forBatch?: boolean; transaction?: Transaction } = {},
 ): Promise<number[]> => {
   const access = buildFileAccessFilter("f", viewer.userId, viewer.role);
+  const failedRecently = options.forBatch
+    ? `OR (att.outcome = 'failed'
+           AND att.attempted_at >= NOW() - make_interval(hours => :retryHours))`
+    : "";
   const rows = (await sequelize.query(
     `SELECT f.id
        FROM files f
@@ -258,11 +393,25 @@ export const getUnanalyzedProjectFileIdsQuery = async (
           SELECT 1 FROM evidence_ai_analysis eaa
            WHERE eaa.file_id = f.id AND eaa.organization_id = f.organization_id
         )
+        AND NOT EXISTS (
+          SELECT 1 FROM framework_evidence_analysis_attempts att
+           WHERE att.organization_id = f.organization_id
+             AND att.file_id = f.id
+             AND ((att.outcome = 'no_text' AND att.analyzer_version = :analyzerVersion)
+                  ${failedRecently})
+        )
         ${access.clause}
       ORDER BY f.id`,
     {
-      replacements: { organizationId, projectId, ...access.replacements },
+      replacements: {
+        organizationId,
+        projectId,
+        analyzerVersion: BATCH_ANALYZER_VERSION,
+        retryHours: FAILED_ANALYSIS_RETRY_HOURS,
+        ...access.replacements,
+      },
       type: QueryTypes.SELECT,
+      ...(options.transaction ? { transaction: options.transaction } : {}),
     },
   )) as Array<{ id: number }>;
   return rows.map((r) => Number(r.id));
@@ -539,7 +688,8 @@ const visibleSuggestionsSql = (source: RequirementSource, accessClause: string) 
    AND (s.private_to_user_id IS NULL OR s.private_to_user_id = :viewerId)
    AND (s.status <> 'suggested' OR NOT EXISTS (
          SELECT 1 FROM file_entity_links fel
-          WHERE fel.file_id = s.file_id
+          WHERE fel.organization_id = s.organization_id
+            AND fel.file_id = s.file_id
             AND fel.framework_type = s.framework_type
             AND fel.entity_type = s.entity_type
             AND fel.entity_id = s.impl_id))

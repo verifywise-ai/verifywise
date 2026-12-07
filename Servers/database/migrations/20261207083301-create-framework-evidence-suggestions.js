@@ -26,6 +26,14 @@
  * heartbeat, refreshed per file, and a running row whose heartbeat is old is
  * treated as abandoned.
  *
+ * framework_evidence_analysis_attempts records a file the batch analysis
+ * could not analyze: no_text (skipped until the analyzer version changes)
+ * or failed (retried after 24 hours). A successful analysis removes the row.
+ *
+ * framework_evidence_matched_files records, per use case, framework and
+ * file, which analysis (id and analyzed_at) was matched against which
+ * requirements (a hash of them), so an unchanged file is not matched again.
+ *
  * Both tables take the tenant_isolation policy of the other tenant tables.
  */
 
@@ -92,6 +100,38 @@ module.exports = {
         `CREATE POLICY tenant_isolation ON verifywise.framework_evidence_suggestion_runs
            USING (organization_id = current_setting('app.current_org', true)::int)
            WITH CHECK (organization_id = current_setting('app.current_org', true)::int);`,
+        `CREATE TABLE IF NOT EXISTS verifywise.framework_evidence_analysis_attempts (
+          id               SERIAL PRIMARY KEY,
+          organization_id  INTEGER NOT NULL REFERENCES verifywise.organizations(id) ON DELETE CASCADE,
+          file_id          INTEGER NOT NULL REFERENCES verifywise.files(id) ON DELETE CASCADE,
+          outcome          VARCHAR(20) NOT NULL CHECK (outcome IN ('no_text', 'failed')),
+          analyzer_version VARCHAR(50) NOT NULL,
+          attempted_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          CONSTRAINT framework_evidence_analysis_attempts_unique UNIQUE (organization_id, file_id)
+        );`,
+        `ALTER TABLE verifywise.framework_evidence_analysis_attempts ENABLE ROW LEVEL SECURITY;`,
+        `DROP POLICY IF EXISTS tenant_isolation ON verifywise.framework_evidence_analysis_attempts;`,
+        `CREATE POLICY tenant_isolation ON verifywise.framework_evidence_analysis_attempts
+           USING (organization_id = current_setting('app.current_org', true)::int)
+           WITH CHECK (organization_id = current_setting('app.current_org', true)::int);`,
+        `CREATE TABLE IF NOT EXISTS verifywise.framework_evidence_matched_files (
+          id                SERIAL PRIMARY KEY,
+          organization_id   INTEGER NOT NULL REFERENCES verifywise.organizations(id) ON DELETE CASCADE,
+          project_id        INTEGER NOT NULL REFERENCES verifywise.projects(id) ON DELETE CASCADE,
+          framework_id      INTEGER NOT NULL REFERENCES verifywise.frameworks(id) ON DELETE CASCADE,
+          file_id           INTEGER NOT NULL REFERENCES verifywise.files(id) ON DELETE CASCADE,
+          analysis_id       INTEGER NOT NULL,
+          analysis_at       TIMESTAMPTZ,
+          requirements_hash VARCHAR(64) NOT NULL,
+          matched_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          CONSTRAINT framework_evidence_matched_files_unique
+            UNIQUE (organization_id, project_id, framework_id, file_id)
+        );`,
+        `ALTER TABLE verifywise.framework_evidence_matched_files ENABLE ROW LEVEL SECURITY;`,
+        `DROP POLICY IF EXISTS tenant_isolation ON verifywise.framework_evidence_matched_files;`,
+        `CREATE POLICY tenant_isolation ON verifywise.framework_evidence_matched_files
+           USING (organization_id = current_setting('app.current_org', true)::int)
+           WITH CHECK (organization_id = current_setting('app.current_org', true)::int);`,
       ];
       for (const statement of statements) {
         await queryInterface.sequelize.query(statement, { transaction });
@@ -104,6 +144,12 @@ module.exports = {
   },
 
   async down(queryInterface) {
+    await queryInterface.sequelize.query(
+      "DROP TABLE IF EXISTS verifywise.framework_evidence_matched_files;",
+    );
+    await queryInterface.sequelize.query(
+      "DROP TABLE IF EXISTS verifywise.framework_evidence_analysis_attempts;",
+    );
     await queryInterface.sequelize.query(
       "DROP TABLE IF EXISTS verifywise.framework_evidence_suggestion_runs;",
     );

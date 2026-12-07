@@ -398,7 +398,12 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     // written by a background job and only decided over REST (no CRUD), so
     // a hand-written file covers both tables.
     name: "framework_evidence_suggestions",
-    tables: ["framework_evidence_suggestions", "framework_evidence_suggestion_runs"],
+    tables: [
+      "framework_evidence_suggestions",
+      "framework_evidence_suggestion_runs",
+      "framework_evidence_analysis_attempts",
+      "framework_evidence_matched_files",
+    ],
     baseRoute: "/api/v1/framework-evidence-suggestions",
   },
   {

@@ -7,6 +7,8 @@
  */
 
 const added: Array<{ name: string; opts: { jobId?: string } }> = [];
+/** Ids the fake queue still holds: BullMQ ignores add() for such an id. */
+const held = new Set<string>();
 
 jest.mock("bullmq", () => {
   const actual = jest.requireActual("bullmq");
@@ -26,6 +28,8 @@ jest.mock("bullmq", () => {
     async add(name: string, data: unknown, opts: { jobId?: string }) {
       const job = new actual.Job(fakeQueue, name, data, opts);
       job.validateOptions(job.asJSON());
+      if (opts.jobId && held.has(opts.jobId)) return job; // ignored, as BullMQ does
+      if (opts.jobId) held.add(opts.jobId);
       added.push({ name, opts });
       return job;
     }
@@ -50,6 +54,7 @@ const data = {
 describe("framework evidence suggestions job id", () => {
   beforeEach(() => {
     added.length = 0;
+    held.clear();
   });
 
   it("is accepted by BullMQ's job option validation", async () => {
@@ -57,18 +62,29 @@ describe("framework evidence suggestions job id", () => {
     expect(added).toEqual([
       expect.objectContaining({
         name: "framework_evidence_suggestions",
-        opts: expect.objectContaining({ jobId: "framework-evidence-12-345-1" }),
+        opts: expect.objectContaining({
+          jobId: "framework-evidence-12-345-1-0b9c2a52-8d0e-4c47-9d63-4c7f3f1f2a11",
+        }),
       }),
     ]);
   });
 
-  it("is one id per organization, use case and framework, whatever the mode", () => {
+  it("queues a second run after a first whose job BullMQ still holds", async () => {
+    // The first run's job finished or stalled but is still in the queue.
+    await enqueueFrameworkEvidenceSuggestions(data);
+    await enqueueFrameworkEvidenceSuggestions({
+      ...data,
+      runToken: "7d1e5f3a-2b4c-4e6f-8a9b-0c1d2e3f4a5b",
+    });
+    expect(added).toHaveLength(2);
+    expect(new Set(added.map((a) => a.opts.jobId)).size).toBe(2);
+  });
+
+  it("names the organization, use case, framework and run", () => {
     expect(frameworkEvidenceJobId(data)).toBe(
-      frameworkEvidenceJobId({ ...data, mode: "analyze_and_match" } as typeof data),
+      "framework-evidence-12-345-1-0b9c2a52-8d0e-4c47-9d63-4c7f3f1f2a11",
     );
-    expect(frameworkEvidenceJobId(data)).not.toBe(
-      frameworkEvidenceJobId({ ...data, frameworkId: 5 }),
-    );
+    expect(frameworkEvidenceJobId(data)).not.toContain(":");
   });
 
   it("would have been refused in the old colon-separated form", () => {
