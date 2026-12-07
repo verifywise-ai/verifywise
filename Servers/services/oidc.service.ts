@@ -397,7 +397,7 @@ async function exchangeCode(
   }
 
   if (!email) throw new OidcError("no_email");
-  if (emailVerified !== true) throw new OidcError("email_not_verified");
+  if (!isTrueClaim(emailVerified)) throw new OidcError("email_not_verified");
 
   return {
     issuer: discovered.serverMetadata().issuer,
@@ -409,6 +409,11 @@ async function exchangeCode(
     ...(name && { name }),
     groups: groups ?? [],
   };
+}
+
+/** Boolean true, or the string "true" some providers send (e.g. Cognito user-info). */
+function isTrueClaim(value: unknown): boolean {
+  return value === true || (typeof value === "string" && value.toLowerCase() === "true");
 }
 
 function toOidcError(err: unknown): unknown {
@@ -427,8 +432,9 @@ function toOidcError(err: unknown): unknown {
  * key is unknown, discovery is refreshed once and the same token response is
  * validated again with the new keys (the code itself is single-use).
  *
- * `iss` is the authorization response's `iss` parameter when the callback
- * received one; without it, the discovered issuer is assumed.
+ * `iss` is the authorization response's `iss` parameter, passed on only when
+ * the callback received one. A provider that advertises RFC 9207 support
+ * then has a callback without it refused by the library.
  */
 export async function redeemOidcCode(
   config: OidcConfigData,
@@ -451,28 +457,27 @@ export async function redeemOidcCode(
       throw err;
     }
   };
-  const callbackUrlFor = (discovered: client.Configuration) => {
+  const callbackUrlFor = () => {
     const url = new URL(p.redirectUri);
     url.searchParams.set("code", p.code);
     url.searchParams.set("state", p.state);
-    const metadata = discovered.serverMetadata();
-    const iss =
-      p.iss ?? (metadata.authorization_response_iss_parameter_supported && metadata.issuer);
-    if (iss) url.searchParams.set("iss", iss);
+    // Only what the browser received: filling in the discovered issuer would
+    // satisfy the library's RFC 9207 check without the provider having said it.
+    if (p.iss) url.searchParams.set("iss", p.iss);
     return url;
   };
 
   return tokenExchange.run({}, async () => {
     const first = await discover();
     try {
-      return await exchangeCode(config, first, callbackUrlFor(first), p);
+      return await exchangeCode(config, first, callbackUrlFor(), p);
     } catch (err) {
       if (!isKeyFailure(err)) throw toOidcError(err);
     }
     invalidateOidcDiscovery(config.issuer_url);
     const refreshed = await discover();
     try {
-      return await exchangeCode(config, refreshed, callbackUrlFor(refreshed), p);
+      return await exchangeCode(config, refreshed, callbackUrlFor(), p);
     } catch (err) {
       throw toOidcError(err);
     }

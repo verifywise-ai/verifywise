@@ -87,6 +87,7 @@ async function startSignIn() {
     codeVerifier: verifier,
     organizationId,
     redirectUri: TEST_REDIRECT_URI,
+    iss: provider.issuer,
   };
 }
 

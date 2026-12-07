@@ -113,7 +113,15 @@ describe("oidc.service", () => {
     const nonce = random();
     const { verifier, challenge } = pkcePair();
     const code = await provider.authorize({ state, nonce, codeChallenge: challenge, scope });
-    return { code, state, nonce, codeVerifier: verifier, redirectUri: TEST_REDIRECT_URI };
+    // The test provider advertises RFC 9207 and redirects with iss, as a browser would see.
+    return {
+      code,
+      state,
+      nonce,
+      codeVerifier: verifier,
+      redirectUri: TEST_REDIRECT_URI,
+      iss: provider.issuer,
+    };
   }
 
   describe("normalizeIssuerUrl", () => {
@@ -430,6 +438,22 @@ describe("oidc.service", () => {
       expect(identity.emailVerified).toBe(true);
     });
 
+    it("accepts email_verified sent as the string true", async () => {
+      provider.setClaims({ ...VERIFIED_USER, email_verified: "true" });
+      const identity = await redeemOidcCode(config, await signIn());
+      expect(identity.emailVerified).toBe(true);
+    });
+
+    it.each(["false", "yes"])("refuses email_verified sent as the string %s", async (value) => {
+      provider.setClaims({ ...VERIFIED_USER, email_verified: value });
+      await expectOidcError(redeemOidcCode(config, await signIn()), "email_not_verified");
+    });
+
+    it("refuses a callback without iss from a provider that advertises it", async () => {
+      const { iss: _iss, ...withoutIss } = await signIn();
+      await expectOidcError(redeemOidcCode(config, withoutIss), "token_validation_failed");
+    });
+
     it("refuses an absent email_verified", async () => {
       const { email_verified: _verified, ...withoutVerified } = VERIFIED_USER;
       provider.setClaims(withoutVerified);
@@ -454,7 +478,14 @@ describe("oidc.service", () => {
       const code = await userInfoProvider.authorize({ state, nonce, codeChallenge: challenge });
       const identity = await redeemOidcCode(
         { ...config, issuer_url: userInfoProvider.issuer },
-        { code, state, nonce, codeVerifier: verifier, redirectUri: TEST_REDIRECT_URI },
+        {
+          code,
+          state,
+          nonce,
+          codeVerifier: verifier,
+          redirectUri: TEST_REDIRECT_URI,
+          iss: userInfoProvider.issuer,
+        },
       );
       expect(identity.email).toBe("ada@example.com");
       expect(identity.emailVerified).toBe(true);
