@@ -2,6 +2,13 @@ import { validateOidcConfigInput, resolveMappedRole, ROLE_PRECEDENCE } from "../
 import { MASKED_SECRET } from "../../utils/ssoConfig.utils";
 import { OidcConfigData } from "../../domain.layer/interfaces/i.ssoConfig";
 
+jest.mock("../oidc.service", () => ({
+  normalizeIssuerUrl: (raw: string) => {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") throw new Error("https");
+    return u.href;
+  },
+}));
 jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
 
 const valid = {
@@ -47,13 +54,62 @@ describe("validateOidcConfigInput", () => {
   });
 
   it("keeps the stored secret when the mask is sent back", () => {
-    const r = validateOidcConfigInput({ ...valid, client_secret: MASKED_SECRET }, existing);
+    const r = validateOidcConfigInput(
+      {
+        issuer_url: existing.issuer_url,
+        client_id: existing.client_id,
+        client_secret: MASKED_SECRET,
+      },
+      existing,
+    );
     expect(r.ok && r.config.client_secret).toBe("stored-secret");
   });
 
+  it("refuses the stored secret when the issuer URL changed", () => {
+    const r = validateOidcConfigInput(
+      {
+        ...valid,
+        issuer_url: "https://evil.example.com",
+        client_id: "old",
+        client_secret: MASKED_SECRET,
+      },
+      existing,
+    );
+    expect(r).toEqual({
+      ok: false,
+      message: "Enter the client secret again when you change the issuer URL or client ID",
+    });
+  });
+
+  it("refuses the stored secret when the client ID changed", () => {
+    const r = validateOidcConfigInput(
+      { issuer_url: existing.issuer_url, client_id: "other", client_secret: MASKED_SECRET },
+      existing,
+    );
+    expect(r.ok).toBe(false);
+  });
+
+  it("keeps the stored secret when the issuer differs only by a trailing slash", () => {
+    const r = validateOidcConfigInput(
+      { issuer_url: "https://x.okta.com/", client_id: "old", client_secret: MASKED_SECRET },
+      existing,
+    );
+    expect(r.ok && r.config.client_secret).toBe("stored-secret");
+  });
+
+  it("accepts a new secret with a changed issuer", () => {
+    const r = validateOidcConfigInput(
+      { issuer_url: "https://new.okta.com", client_id: "old", client_secret: "fresh" },
+      existing,
+    );
+    expect(r.ok && r.config.client_secret).toBe("fresh");
+  });
+
   it("keeps the stored secret when the secret is omitted with existing", () => {
-    const { client_secret: _s, ...rest } = valid;
-    const r = validateOidcConfigInput(rest, existing);
+    const r = validateOidcConfigInput(
+      { issuer_url: existing.issuer_url, client_id: existing.client_id },
+      existing,
+    );
     expect(r.ok && r.config.client_secret).toBe("stored-secret");
   });
 

@@ -1,5 +1,6 @@
 import { OidcConfigData, SsoRoleName } from "../domain.layer/interfaces/i.ssoConfig";
 import { MASKED_SECRET } from "../utils/ssoConfig.utils";
+import { normalizeIssuerUrl } from "./oidc.service";
 
 // Highest privilege first; resolveMappedRole picks the first match.
 export const ROLE_PRECEDENCE: SsoRoleName[] = ["Admin", "Reviewer", "Editor", "Auditor"];
@@ -9,6 +10,17 @@ const MAX_DISPLAY_NAME = 40;
 const SCOPES_PATTERN = /^[A-Za-z0-9_.:/\- ]+$/;
 
 type ValidationResult = { ok: true; config: OidcConfigData } | { ok: false; message: string };
+
+const stripSlash = (s: string) => (s.endsWith("/") ? s.slice(0, -1) : s);
+
+// An issuer that fails normalization counts as different from the stored one.
+function sameIssuer(a: string, b: string): boolean {
+  try {
+    return stripSlash(normalizeIssuerUrl(a)) === stripSlash(normalizeIssuerUrl(b));
+  } catch {
+    return false;
+  }
+}
 
 const fail = (message: string): ValidationResult => ({ ok: false, message });
 
@@ -35,6 +47,10 @@ export function validateOidcConfigInput(
   if (rawSecret && rawSecret !== MASKED_SECRET) {
     client_secret = rawSecret;
   } else if (existing?.client_secret) {
+    // Never send the stored secret to a different issuer or client.
+    if (client_id !== existing.client_id || !sameIssuer(issuer_url, existing.issuer_url)) {
+      return fail("Enter the client secret again when you change the issuer URL or client ID");
+    }
     client_secret = existing.client_secret;
   } else {
     return fail("client_secret is required");
