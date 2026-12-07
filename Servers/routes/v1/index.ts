@@ -56,6 +56,7 @@ import llmKeysRoutes from "./llmKeys.route";
 import tasksRoutes from "./tasks.route";
 import superAdminRoutes from "./super-admin.route";
 import mcpOAuthRoutes from "./mcpOAuth.route";
+import frameworkEvidenceSuggestionsRoutes from "./frameworkEvidenceSuggestions.route";
 
 const router = express.Router();
 
@@ -160,6 +161,9 @@ router.use("/llm-keys", llmKeysRoutes);
 // Tasks linked to an entity (incident drawer's linked tasks); the legacy
 // /api/tasks router is frozen.
 router.use("/tasks", tasksRoutes);
+// Evidence suggested for a use case's framework requirements from its
+// analyzed files; a person accepts or dismisses each one.
+router.use("/framework-evidence-suggestions", frameworkEvidenceSuggestionsRoutes);
 // Deployment-wide super admin endpoints (invitations, reset links, activity
 // log); super admins only. The legacy /api/super-admin router is frozen.
 router.use("/super-admin", superAdminRoutes);

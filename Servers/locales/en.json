@@ -1736,5 +1736,10 @@
   "Invalid action": "Invalid action",
   "This sign-in request is invalid or has expired. Start again from your MCP client.": "This sign-in request is invalid or has expired. Start again from your MCP client.",
   "Invalid connection id": "Invalid connection id",
-  "Connection not found": "Connection not found"
+  "Connection not found": "Connection not found",
+  "Status must be suggested, accepted or dismissed": "Status must be suggested, accepted or dismissed",
+  "entity_type and impl_id must be given together": "entity_type and impl_id must be given together",
+  "This suggestion was already decided": "This suggestion was already decided",
+  "The requirement is no longer on this use case": "The requirement is no longer on this use case",
+  "This framework gets no evidence suggestions": "This framework gets no evidence suggestions"
 }

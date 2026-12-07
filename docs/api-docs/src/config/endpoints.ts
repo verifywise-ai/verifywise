@@ -13185,6 +13185,113 @@ export const v1V1dashboardEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Framework Evidence Suggestions endpoints
+export const v1V1frameworkEvidenceSuggestionsEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/status',
+    summary: "Get the evidence suggestion status of a framework on a use case",
+    description: "The state of the last suggestion run for the use case and framework, the counts of suggestions the caller sees by status, the number of the use case's files without any AI analysis, and whether the organization has an LLM key. A run is queued when the framework is added to the use case and by POST .../analyze-and-match. Needs read access to the use case.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'projectId', in: 'path', type: 'integer', required: true, description: "The use case id" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "The framework id: 1 (EU AI Act) or a bundled use case framework" },
+    ],
+    responses: [
+      { status: 200, description: "The status" },
+      { status: 400, description: "An id is not a positive integer" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "No read access to the use case" },
+      { status: 404, description: "Use case not found in the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'GET',
+    path: '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/suggestions',
+    summary: "List evidence suggestions for a framework on a use case",
+    description: "Suggestions pairing one of the use case's files with one of the framework's requirements, best match first. Only suggestions whose file the caller may read, whose requirement is still on the use case, and that are not private to another user (a match from a private analysis is shown to its author only). A suggestion awaiting a decision whose file has since been linked to the requirement is left out. Needs read access to the use case.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'projectId', in: 'path', type: 'integer', required: true, description: "The use case id" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "The framework id: 1 (EU AI Act) or a bundled use case framework" },
+      { name: 'status', in: 'query', type: 'string', required: false, description: "Defaults to suggested" },
+      { name: 'entity_type', in: 'query', type: 'string', required: false, description: "With impl_id: only this requirement" },
+      { name: 'impl_id', in: 'query', type: 'integer', required: false, description: "With entity_type: only this requirement (the use case's row id)" },
+    ],
+    responses: [
+      { status: 200, description: "The suggestions; empty for a framework that gets none" },
+      { status: 400, description: "Invalid status, or only one of entity_type and impl_id" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "No read access to the use case" },
+      { status: 404, description: "Use case not found in the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'POST',
+    path: '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/analyze-and-match',
+    summary: "Analyze the use case's unanalyzed files, then match them to the framework",
+    description: "Queues a run that analyzes, as the caller and with public visibility, the use case's files that have no AI analysis at all (at most 25 per run, through the same analysis as POST /api/evidence-ai/analyze/{fileId}), then matches every file with an analysis the caller can see against the framework's requirements. Needs write access to the use case, framework.edit and fileManager.contribute, and an LLM key.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'projectId', in: 'path', type: 'integer', required: true, description: "The use case id" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "The framework id: 1 (EU AI Act) or a bundled use case framework" },
+    ],
+    responses: [
+      { status: 202, description: "Queued; the status after queueing" },
+      { status: 400, description: "An id is not a positive integer, the framework gets no suggestions, or the organization has no LLM key" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing framework.edit or fileManager.contribute, or no write access to the use case" },
+      { status: 404, description: "Use case not found in the organization, or the framework is not on it" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'POST',
+    path: '/v1/framework-evidence-suggestions/{id}/accept',
+    summary: "Accept an evidence suggestion",
+    description: "Links the suggested file to the requirement as evidence (file_entity_links, link_type evidence), the link attaching the file in the requirement's drawer writes, and records who decided and when. The requirement's status is not changed. Needs write access to the use case, framework.edit, and read access to the file. Refused while the use case has a pending approval request.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The suggestion id" },
+    ],
+    responses: [
+      { status: 200, description: "Accepted" },
+      { status: 400, description: "The id is not a positive integer" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing framework.edit, no write access to the use case or the file, or the use case has a pending approval request" },
+      { status: 404, description: "Suggestion not found in the organization" },
+      { status: 409, description: "Already accepted or dismissed, or the requirement is no longer on the use case" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'POST',
+    path: '/v1/framework-evidence-suggestions/{id}/dismiss',
+    summary: "Dismiss an evidence suggestion",
+    description: "Records the dismissal and who decided. A dismissed suggestion is not suggested again for the same file and requirement. Needs write access to the use case, framework.edit, and read access to the file.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The suggestion id" },
+    ],
+    responses: [
+      { status: 200, description: "Dismissed" },
+      { status: 400, description: "The id is not a positive integer" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing framework.edit, or no write access to the use case or the file" },
+      { status: 404, description: "Suggestion not found in the organization" },
+      { status: 409, description: "Already accepted or dismissed" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+];
+
 // v1: V1/Groups endpoints
 export const v1V1groupsEndpoints: Endpoint[] = [
   {
@@ -14930,6 +15037,7 @@ export const allEndpoints = {
   v1V1aiDetectionRepositories: v1V1aiDetectionRepositoriesEndpoints,
   v1V1changeNotices: v1V1changeNoticesEndpoints,
   v1V1dashboard: v1V1dashboardEndpoints,
+  v1V1frameworkEvidenceSuggestions: v1V1frameworkEvidenceSuggestionsEndpoints,
   v1V1groups: v1V1groupsEndpoints,
   v1V1home: v1V1homeEndpoints,
   v1V1importedFrameworkAssessments: v1V1importedFrameworkAssessmentsEndpoints,
