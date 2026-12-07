@@ -51,6 +51,13 @@ const deepEvalMocks = vi.hoisted(() => ({
   listArenaComparisons: vi.fn(),
   deleteArenaComparison: vi.fn(),
   getArenaComparisonResults: vi.fn(),
+  listBiasAudits: vi.fn(),
+  deleteBiasAudit: vi.fn(),
+  getAllProjects: vi.fn(),
+  getProjectStats: vi.fn(),
+  createProject: vi.fn(),
+  updateProject: vi.fn(),
+  deleteProject: vi.fn(),
 }));
 
 export { deepEvalMocks };
@@ -82,6 +89,13 @@ vi.mock("../../../../application/repository/deepEval.repository", () => ({
   listArenaComparisons: deepEvalMocks.listArenaComparisons,
   deleteArenaComparison: deepEvalMocks.deleteArenaComparison,
   getArenaComparisonResults: deepEvalMocks.getArenaComparisonResults,
+  listBiasAudits: deepEvalMocks.listBiasAudits,
+  deleteBiasAudit: deepEvalMocks.deleteBiasAudit,
+  getAllProjects: deepEvalMocks.getAllProjects,
+  getProjectStats: deepEvalMocks.getProjectStats,
+  createProject: deepEvalMocks.createProject,
+  updateProject: deepEvalMocks.updateProject,
+  deleteProject: deepEvalMocks.deleteProject,
   isSingleTurnPrompt: (record: unknown) =>
     typeof record === "object" &&
     record !== null &&
@@ -369,4 +383,11 @@ export function resetDeepEvalMocks(): void {
   deepEvalMocks.listArenaComparisons.mockReset().mockResolvedValue({ comparisons: [] });
   deepEvalMocks.deleteArenaComparison.mockReset().mockResolvedValue({ success: true });
   deepEvalMocks.getArenaComparisonResults.mockReset().mockResolvedValue(mockArenaResults);
+  deepEvalMocks.listBiasAudits.mockReset().mockResolvedValue([]);
+  deepEvalMocks.deleteBiasAudit.mockReset().mockResolvedValue({ success: true });
+  deepEvalMocks.getAllProjects.mockReset().mockResolvedValue({ projects: [] });
+  deepEvalMocks.getProjectStats.mockReset().mockResolvedValue({ stats: { totalExperiments: 0 } });
+  deepEvalMocks.createProject.mockReset().mockResolvedValue({ id: "proj-1", name: "New project" });
+  deepEvalMocks.updateProject.mockReset().mockResolvedValue({ success: true });
+  deepEvalMocks.deleteProject.mockReset().mockResolvedValue({ success: true });
 }
