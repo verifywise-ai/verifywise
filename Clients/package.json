@@ -25,6 +25,8 @@
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:debug": "playwright test --debug",
     "analyze": "npx vite-bundle-visualizer",
+    "bundle:check": "node scripts/check-bundle-size.mjs",
+    "bundle:update": "node scripts/check-bundle-size.mjs --update",
     "i18n:audit": "node scripts/i18n-audit.mjs",
     "i18n:audit:strict": "node scripts/i18n-audit.mjs --strict"
   },
