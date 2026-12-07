@@ -81,8 +81,22 @@ export default defineConfig({
               priority: 20,
             },
             {
+              // Core MUI ships with the entry chunk (Alert, theme, buttons),
+              // so it is always preloaded.
               name: "vendor-mui",
-              test: /node_modules\/@mui\/(material|lab|x-charts|x-date-pickers)\//,
+              test: /node_modules\/(@mui\/(material|system|icons-material|styles)\/|@emotion\/)/,
+              priority: 10,
+            },
+            {
+              // The x-* packages are only reached through lazy routes (the
+              // shared Datepicker, charts in dashboards). Keeping them out of
+              // vendor-mui stops them from being hoisted into the eager
+              // preload graph just because they share the old group.
+              // NOTE: when adding another @mui/x-* or @mui/lab dependency,
+              // extend this regex AND the vendor-mui one above so the new
+              // package matches exactly one group.
+              name: "vendor-mui-x",
+              test: /node_modules\/@mui\/(x-charts|x-date-pickers|lab)\//,
               priority: 10,
             },
             {

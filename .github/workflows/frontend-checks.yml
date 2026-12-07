@@ -284,6 +284,37 @@ jobs:
               });
             }
 
+  # Bundle-size budget (verifywise#4647 item 2): builds the app and fails if
+  # any budgeted chunk regresses >5% over scripts/bundle-budgets.json or an
+  # unbudgeted chunk exceeds the absolute cap. Growth must be acknowledged by
+  # intentionally re-baselining (`npm run bundle:update`) in the same PR.
+  bundle-size:
+    name: Bundle Size Budget
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Clients
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: Clients/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Build
+        run: npx vite build
+
+      - name: Check bundle-size budgets
+        run: npm run bundle:check
+
   # (#4503-CI) Flake detector: run the unit suite 3 consecutive times with
   # retries disabled. Running the full suite three times per PR roughly
   # triples the CI wall-clock and compute cost of every frontend PR for a

@@ -20,9 +20,8 @@ import Alert from "./presentation/components/Alert";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { useLocation, useNavigate } from "react-router";
 import { ensureI18nModulesForPath } from "./i18n/domTranslator";
-import { clearChunkReloadFlag } from "./application/utils/deploymentHelpers";
+import { clearChunkReloadFlag, lazyWithRetry } from "./application/utils/deploymentHelpers";
 import ChunkErrorBoundary from "./presentation/components/ChunkErrorBoundary";
-import { CommandPalette } from "./presentation/components/CommandPalette";
 import CommandPaletteErrorBoundary from "./presentation/components/CommandPalette/ErrorBoundary";
 import useCommandPalette from "./application/hooks/useCommandPalette";
 import useUserPreferences from "./application/hooks/useUserPreferences";
@@ -45,7 +44,18 @@ const SidebarWrapper = lazyRoute(
 import { AdvisorConversationProvider } from "./application/contexts/AdvisorConversation.context";
 import { ExtensionsProvider } from "./application/contexts/Extensions.context";
 import { SmartPromptProvider } from "./application/contexts/SmartPrompt.context";
-import SmartPrompt from "./presentation/components/SmartPrompt";
+
+// Bundle diet (verifywise#4647 item 2): both widgets stay out of the entry
+// chunk. The command palette additionally mounts only on first open, since
+// it renders nothing visible while closed. lazyWithRetry (not raw React.lazy)
+// so a stale deploy's missing chunk triggers the app's reload-and-recover
+// path instead of unmounting the tree.
+const SmartPrompt = lazyWithRetry(() => import("./presentation/components/SmartPrompt"));
+const CommandPalette = lazyWithRetry(() =>
+  import("./presentation/components/CommandPalette").then((m) => ({
+    default: m.CommandPalette,
+  })),
+);
 // SSE notifications disabled for now - can be re-enabled later if needed
 // import { useNotifications } from "./application/hooks/useNotifications";
 
@@ -125,6 +135,12 @@ function App() {
   const [alert, setAlert] = useState<AlertProps | null>(null);
   const { userPreferences } = useUserPreferences();
   const commandPalette = useCommandPalette();
+  // The lazy palette chunk is only fetched after the first open — it renders
+  // nothing while closed, so mounting on first use is behavior-neutral.
+  const [paletteMounted, setPaletteMounted] = useState(false);
+  useEffect(() => {
+    if (commandPalette.isOpen) setPaletteMounted(true);
+  }, [commandPalette.isOpen]);
   const { completeOnboarding, state } = useOnboarding();
 
   // SSE notifications disabled for now - can be re-enabled later if needed
@@ -214,13 +230,21 @@ function App() {
                       onClick={() => setAlert(null)}
                     />
                   )}
-                  <SmartPrompt />
-                  <CommandPaletteErrorBoundary>
-                    <CommandPalette
-                      open={commandPalette.isOpen}
-                      onOpenChange={commandPalette.close}
-                    />
-                  </CommandPaletteErrorBoundary>
+                  <ChunkErrorBoundary>
+                    <Suspense fallback={null}>
+                      <SmartPrompt />
+                    </Suspense>
+                  </ChunkErrorBoundary>
+                  {paletteMounted && (
+                    <Suspense fallback={null}>
+                      <CommandPaletteErrorBoundary>
+                        <CommandPalette
+                          open={commandPalette.isOpen}
+                          onOpenChange={commandPalette.close}
+                        />
+                      </CommandPaletteErrorBoundary>
+                    </Suspense>
+                  )}
                   {Boolean(token && userId) && (showModal || setupModalOpen) && (
                     <SetupModal onComplete={handleOnboardingDone} onSkip={handleOnboardingDone} />
                   )}
