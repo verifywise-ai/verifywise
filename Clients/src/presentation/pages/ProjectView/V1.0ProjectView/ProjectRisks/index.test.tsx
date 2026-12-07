@@ -18,6 +18,12 @@ vi.mock("../../../../components/RisksView", () => ({
   },
 }));
 
+vi.mock("./LinkedEntityRisks", () => ({
+  default: ({ projectId }: { projectId: number }) => (
+    <div data-testid="linked-entity-risks">{projectId}</div>
+  ),
+}));
+
 import VWProjectRisks from "./index";
 import type { Project } from "../../../../../domain/types/Project";
 
@@ -33,6 +39,13 @@ describe("ProjectRisks (V1.0ProjectView)", () => {
       route: "/project-view?projectId=3",
     });
     expect(screen.getByTestId("risks-view")).toHaveTextContent("Use case risks read-only");
+  });
+
+  it("shows the risks of linked models and vendors for the same use case", () => {
+    renderWithProviders(<VWProjectRisks project={{ id: 3 } as Project} />, {
+      route: "/project-view?projectId=9",
+    });
+    expect(screen.getByTestId("linked-entity-risks")).toHaveTextContent("9");
   });
 
   it("offers no risk creation from this tab", () => {

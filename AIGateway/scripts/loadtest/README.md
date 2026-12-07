@@ -9,6 +9,9 @@ It needs a running gateway with its Postgres and Redis. Use a scratch or
 staging database, never production: the seeded virtual key has no rate limit
 and no budget, and each run writes one spend row per request.
 
+The fake upstream listens on 127.0.0.1, so the gateway under test has to run
+on the same host as it, not inside a container.
+
 ## Run
 
 From `AIGateway/`, with the gateway's virtualenv active and its `DB_*`
@@ -34,6 +37,14 @@ python scripts/loadtest/seed.py remove --org-id 1
 to include the Express hop (its per-IP limit of 3,000 requests a minute then
 applies).
 
+`--pids` takes the gateway's process ids and adds the CPU time the gateway
+spent per request:
+
+```bash
+python scripts/loadtest/loadtest.py --concurrency 32 --seconds 15 \
+  --pids "$(pgrep -f 'uvicorn app:app' | paste -sd, -)"
+```
+
 ## Reading the result
 
 | Column | Meaning |
@@ -42,13 +53,32 @@ applies).
 | `req/s` | Successful requests per second |
 | `p50` / `p95` / `p99 ms` | Latency of successful requests |
 | `errors` | Requests that did not return 200 |
+| `cpu ms/req` | With `--pids`: gateway CPU time per request |
 
 At concurrency 1 the p50 is the gateway's added latency per request. The
 `req/s` at higher concurrency is the ceiling of the setup under test.
 
 Numbers only compare within one machine and one setup. Run the generator on
 cores the gateway is not using, and on a quiet machine: a busy laptop can
-move the result several times over.
+move the result several times over. `cpu ms/req` moves far less, so it is the
+figure to compare when the machine cannot be kept quiet.
+
+## Reference numbers
+
+One gateway process, the fake upstream with no delay, an unpriced
+`custom_openai` endpoint, no guardrail rules, 12-second runs, Apple M2 Pro.
+The machine was busy with other work, so read the CPU column first. Each
+figure is the median of three runs that alternated between the two setups.
+
+| Setup | conc | req/s | p50 ms | cpu ms/req |
+|-------|------|-------|--------|------------|
+| Every lookup from the database, spend written before the response (`LOOKUP_CACHE_TTL_SECONDS=0 SPEND_LOG_ASYNC=false`) | 32 | 130 | 220 | 7.4 |
+| Defaults (lookup cache, spend writer) | 32 | 175 | 156 | 5.6 |
+| Every lookup from the database, spend written before the response | 1 | 84 | 10.4 | 7.6 |
+| Defaults | 1 | 132 | 6.9 | 6.2 |
+
+Measured on 2026-12-05. A change to the `/v1` request path should not raise
+`cpu ms/req` for the defaults; rerun both rows on your own machine to compare.
 
 ## What to change when the ceiling is too low
 

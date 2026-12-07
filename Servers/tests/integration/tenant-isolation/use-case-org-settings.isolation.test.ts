@@ -34,6 +34,7 @@ describe("use_case_org_settings tenant isolation + partial updates", () => {
       organization_id: owner.orgId,
       default_geography: null,
       default_framework_ids: [],
+      suggest_evidence_on_add: false,
     });
 
     await upsertUseCaseOrgSettings(owner.orgId, {
@@ -49,6 +50,7 @@ describe("use_case_org_settings tenant isolation + partial updates", () => {
       organization_id: attacker.orgId,
       default_geography: null,
       default_framework_ids: [],
+      suggest_evidence_on_add: false,
     });
   });
 
@@ -73,6 +75,16 @@ describe("use_case_org_settings tenant isolation + partial updates", () => {
 
     await upsertUseCaseOrgSettings(owner.orgId, { default_geography: null });
     expect((await getUseCaseOrgSettings(owner.orgId)).default_geography).toBeNull();
+
+    // The evidence switch changes alone and leaves the defaults.
+    await upsertUseCaseOrgSettings(owner.orgId, { suggest_evidence_on_add: true });
+    expect(await getUseCaseOrgSettings(owner.orgId)).toMatchObject({
+      default_geography: null,
+      default_framework_ids: [],
+      suggest_evidence_on_add: true,
+    });
+    await upsertUseCaseOrgSettings(owner.orgId, { default_geography: 2 });
+    expect((await getUseCaseOrgSettings(owner.orgId)).suggest_evidence_on_add).toBe(true);
   });
 
   it("accepts only project-level frameworks as defaults", async () => {

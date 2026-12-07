@@ -1,5 +1,6 @@
 import { apiServices } from "../../infrastructure/api/networkServices";
 import { getDeduped } from "../../infrastructure/api/inflightGet";
+import type { UseCaseLinkedEntityRisks } from "../../domain/types/useCaseLinkedEntityRisk";
 
 export async function getAllProjects({
   signal,
@@ -192,6 +193,25 @@ export async function getRisksLinkedOnlyToProject({
 }): Promise<RisksLinkedOnlyToProject> {
   const response = await apiServices.get<{ data: RisksLinkedOnlyToProject }>(
     `/v1/projects/${id}/risks-linked-only-here`,
+    { signal },
+  );
+  return response.data.data;
+}
+
+/**
+ * The risks of the models and vendors linked to this use case, each with its
+ * origin and the use case risks that have it as their confirmed parent. For
+ * anyone who may read the use case.
+ */
+export async function getUseCaseLinkedEntityRisks({
+  id,
+  signal,
+}: {
+  id: number;
+  signal?: AbortSignal;
+}): Promise<UseCaseLinkedEntityRisks> {
+  const response = await apiServices.get<{ data: UseCaseLinkedEntityRisks }>(
+    `/v1/projects/${id}/linked-entity-risks`,
     { signal },
   );
   return response.data.data;

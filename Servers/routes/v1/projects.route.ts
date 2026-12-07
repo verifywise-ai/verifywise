@@ -16,6 +16,7 @@ import {
   getRisksLinkedOnlyToProject,
   getUseCaseApprovalWorkflow,
   getUseCaseEuAiActWork,
+  getUseCaseLinkedEntityRisks,
   resubmitUseCaseApproval,
   updateProjectById,
 } from "../../controllers/project.ctrl";
@@ -65,6 +66,18 @@ router.get(
   validateProjectIdParam,
   requireProjectAccess("id", "params", "write"),
   getRisksLinkedOnlyToProject,
+);
+
+// The risks of the models and vendors linked to this use case, shown under
+// its own risks. New, so it starts here. Anyone who may read the use case may
+// read it: model and vendor risks are visible to the whole organization, and
+// the query narrows the use case risks it names to the ones the caller sees.
+router.get(
+  "/:id/linked-entity-risks",
+  authenticateJWT,
+  validateProjectIdParam,
+  requireProjectAccess("id", "params"),
+  getUseCaseLinkedEntityRisks,
 );
 
 // The use case's approval workflow and approval status, for the overview.

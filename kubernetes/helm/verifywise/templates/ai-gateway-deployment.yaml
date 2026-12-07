@@ -70,6 +70,10 @@ spec:
           value: {{ .Values.aiGateway.dbPoolSize | quote }}
         - name: DB_MAX_OVERFLOW
           value: {{ .Values.aiGateway.dbMaxOverflow | quote }}
+        - name: LOOKUP_CACHE_TTL_SECONDS
+          value: {{ .Values.aiGateway.lookupCacheTtlSeconds | quote }}
+        - name: SPEND_LOG_ASYNC
+          value: {{ .Values.aiGateway.spendLogAsync | quote }}
 
         livenessProbe:
           httpGet: { path: /health, port: 8100 }

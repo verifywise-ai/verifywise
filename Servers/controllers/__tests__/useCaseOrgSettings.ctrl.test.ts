@@ -13,11 +13,20 @@ jest.mock("../../utils/logger/fileLogger", () => ({
   logStructured: jest.fn(),
 }));
 
-import { updateUseCaseOrgSettingsHandler } from "../useCaseOrgSettings.ctrl";
 import {
+  getUseCaseOrgSettingsHandler,
+  updateUseCaseOrgSettingsHandler,
+} from "../useCaseOrgSettings.ctrl";
+import {
+  getUseCaseOrgSettings,
   projectLevelFrameworkIdsQuery,
   upsertUseCaseOrgSettings,
 } from "../../utils/useCaseOrgSettings.utils";
+
+import {
+  MAX_FILES_MATCHED_PER_RUN,
+  MAX_MATCH_CALLS_PER_FILE,
+} from "../../services/frameworkEvidenceSuggestions/limits";
 
 const m = (fn: unknown) => fn as jest.MockedFunction<any>;
 
@@ -42,6 +51,40 @@ beforeEach(() => {
   m(projectLevelFrameworkIdsQuery).mockImplementation(async (ids: number[]) =>
     ids.filter((id) => id === 1 || id === 12),
   );
+});
+
+describe("evidence suggestions on add", () => {
+  it.each(["true", 1, null])("refuses suggest_evidence_on_add %p", async (value) => {
+    const res = createRes();
+    await updateUseCaseOrgSettingsHandler(createReq({ suggest_evidence_on_add: value }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(upsertUseCaseOrgSettings).not.toHaveBeenCalled();
+  });
+
+  it("saves the switch alone, leaving the other defaults as they are", async () => {
+    const res = createRes();
+    await updateUseCaseOrgSettingsHandler(createReq({ suggest_evidence_on_add: true }), res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(upsertUseCaseOrgSettings).toHaveBeenCalledWith(2, { suggest_evidence_on_add: true });
+  });
+
+  // The UI states this bound; it must follow the run's limits.
+  it("returns the most model calls a run makes, from the run's limits", async () => {
+    m(getUseCaseOrgSettings).mockResolvedValue({
+      organization_id: 2,
+      default_geography: null,
+      default_framework_ids: [],
+      suggest_evidence_on_add: false,
+    });
+    const res = createRes();
+    await getUseCaseOrgSettingsHandler(createReq({}), res);
+    const body = res.json.mock.calls[0][0];
+    expect(body.data.evidence_match_max_model_calls).toBe(
+      MAX_FILES_MATCHED_PER_RUN * MAX_MATCH_CALLS_PER_FILE,
+    );
+    expect(body.data.evidence_match_max_model_calls).toBe(300);
+    expect(body.data.suggest_evidence_on_add).toBe(false);
+  });
 });
 
 describe("updateUseCaseOrgSettingsHandler", () => {

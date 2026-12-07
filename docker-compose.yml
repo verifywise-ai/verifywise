@@ -156,6 +156,8 @@ services:
       - AI_GATEWAY_WORKERS=${AI_GATEWAY_WORKERS:-1}
       - DB_POOL_SIZE=${DB_POOL_SIZE:-5}
       - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-10}
+      - LOOKUP_CACHE_TTL_SECONDS=${LOOKUP_CACHE_TTL_SECONDS:-30}
+      - SPEND_LOG_ASYNC=${SPEND_LOG_ASYNC:-true}
     restart: unless-stopped
 
 volumes:

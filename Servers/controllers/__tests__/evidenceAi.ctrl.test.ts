@@ -50,6 +50,7 @@ jest.mock("../../utils/llmKey.utils", () => ({
 }));
 
 import { analyzeFile, getGaps, getQualityScores, getSuggestions } from "../evidenceAi.ctrl";
+import { analyzeFileForUser } from "../../services/evidenceAnalysis.service";
 import { requestHasPermission } from "../../utils/rolePermissions.utils";
 import { sequelize } from "../../database/db";
 import { getLLMKeysWithKeyQuery } from "../../utils/llmKey.utils";
@@ -445,6 +446,77 @@ describe("analyzeFile visibility and private analyses", () => {
     await analyzeFile(createReq({ body: { visibility: "private" } } as any), res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(applySuggestionsQuery).not.toHaveBeenCalled();
+  });
+
+  const withSuggestedLink = () =>
+    (analyzeEvidence as jest.Mock).mockResolvedValue({
+      summary: "S",
+      key_findings: [],
+      compliance_areas: [],
+      quality_score: null,
+      overall_quality_grade: "B",
+      quality_rationale: null,
+      suggested_control_links: [{ control_id: 3, framework_type: "eu_ai_act" }],
+      analysis_model: "m",
+      audit: null,
+    });
+
+  it("still auto-applies a public analysis's suggestions from the analyze button", async () => {
+    withKeyAndFile();
+    withSuggestedLink();
+    const res = createRes();
+    await analyzeFile(createReq(), res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(applySuggestionsQuery).toHaveBeenCalledWith(
+      42,
+      1,
+      [{ control_id: 3, framework_type: "eu_ai_act" }],
+      1,
+    );
+  });
+
+  // Framework evidence suggestions' batch analysis must never link a file
+  // without a person accepting it.
+  it("never links a file when the caller turns control links off", async () => {
+    withKeyAndFile();
+    withSuggestedLink();
+    const outcome = await analyzeFileForUser({
+      fileId: 42,
+      organizationId: 1,
+      userId: 1,
+      visibility: "public",
+      canOverride: false,
+      applyControlLinks: false,
+    });
+    expect(outcome.kind).toBe("analyzed");
+    expect(applySuggestionsQuery).not.toHaveBeenCalled();
+  });
+
+  // A batch retries a failed file later; it must not keep a gradeless
+  // heuristic analysis that would mark the file analyzed for good.
+  it("stores nothing when the model fails and the caller turns the fallback off", async () => {
+    withKeyAndFile();
+    (analyzeEvidence as jest.Mock).mockRejectedValue(new Error("rate limited"));
+    const outcome = await analyzeFileForUser({
+      fileId: 42,
+      organizationId: 1,
+      userId: 1,
+      visibility: "public",
+      canOverride: false,
+      applyControlLinks: false,
+      storeFallback: false,
+    });
+    expect(outcome).toEqual({ kind: "analysis_failed", reason: "rate limited" });
+    expect(upsertAnalysisQuery).not.toHaveBeenCalled();
+  });
+
+  it("still stores the fallback from the analyze button", async () => {
+    withKeyAndFile();
+    (analyzeEvidence as jest.Mock).mockRejectedValue(new Error("rate limited"));
+    const res = createRes();
+    await analyzeFile(createReq(), res);
+    expect(upsertAnalysisQuery).toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(200);
   });
 });
 
