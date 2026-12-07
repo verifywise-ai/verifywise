@@ -892,7 +892,7 @@ async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any>
       "user.ctrl.ts",
     );
     logger.error("❌ Error in loginUserWithMicrosoft:", error);
-    return res.status(500).json(STATUS_CODE[500]((error as Error).message));
+    return res.status(500).json(STATUS_CODE[500](req.t!("Internal server error")));
   }
 }
 
@@ -971,7 +971,7 @@ async function loginUserWithOidc(req: Request, res: Response): Promise<any> {
       "user.ctrl.ts",
     );
     logger.error("❌ Error in loginUserWithOidc:", error);
-    return res.status(500).json(STATUS_CODE[500]((error as Error).message));
+    return res.status(500).json(STATUS_CODE[500](req.t!("Internal server error")));
   }
 }
 

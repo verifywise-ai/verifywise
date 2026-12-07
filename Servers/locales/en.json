@@ -1748,5 +1748,19 @@
   "The identity provider's ID token could not be validated": "The identity provider's ID token could not be validated",
   "The identity provider did not return an email address": "The identity provider did not return an email address",
   "The identity provider has not verified this email address": "The identity provider has not verified this email address",
-  "This account is not linked to this identity provider. Sign in the way you did before.": "This account is not linked to this identity provider. Sign in the way you did before."
+  "This account is not linked to this identity provider. Sign in the way you did before.": "This account is not linked to this identity provider. Sign in the way you did before.",
+  "issuer_url is required": "issuer_url is required",
+  "client_id is required": "client_id is required",
+  "client_secret is required": "client_secret is required",
+  "Enter the client secret again when you change the issuer URL or client ID": "Enter the client secret again when you change the issuer URL or client ID",
+  "display_name must be a string": "display_name must be a string",
+  "display_name must be at most {max} characters": "display_name must be at most {max} characters",
+  "scopes must be a string": "scopes must be a string",
+  "scopes contains invalid characters": "scopes contains invalid characters",
+  "groups_claim must be a string": "groups_claim must be a string",
+  "role_mappings must be an array": "role_mappings must be an array",
+  "role_mappings can have at most {max} entries": "role_mappings can have at most {max} entries",
+  "Each role mapping needs a group name": "Each role mapping needs a group name",
+  "Each role mapping needs a valid role": "Each role mapping needs a valid role",
+  "default_role is not a valid role": "default_role is not a valid role"
 }

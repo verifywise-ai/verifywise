@@ -9,7 +9,10 @@ const MAX_MAPPINGS = 50;
 const MAX_DISPLAY_NAME = 40;
 const SCOPES_PATTERN = /^[A-Za-z0-9_.:/\- ]+$/;
 
-type ValidationResult = { ok: true; config: OidcConfigData } | { ok: false; message: string };
+// `message` is a fixed locale key; `vars` fills its placeholders.
+type ValidationResult =
+  | { ok: true; config: OidcConfigData }
+  | { ok: false; message: string; vars?: Record<string, number> };
 
 const stripSlash = (s: string) => (s.endsWith("/") ? s.slice(0, -1) : s);
 
@@ -22,7 +25,8 @@ function sameIssuer(a: string, b: string): boolean {
   }
 }
 
-const fail = (message: string): ValidationResult => ({ ok: false, message });
+const fail = (message: string, vars?: Record<string, number>): ValidationResult =>
+  vars ? { ok: false, message, vars } : { ok: false, message };
 
 const isRole = (v: unknown): v is SsoRoleName =>
   typeof v === "string" && (ROLE_PRECEDENCE as string[]).includes(v);
@@ -61,7 +65,7 @@ export function validateOidcConfigInput(
     if (typeof b.display_name !== "string") return fail("display_name must be a string");
     display_name = b.display_name.trim();
     if (display_name.length > MAX_DISPLAY_NAME) {
-      return fail(`display_name must be at most ${MAX_DISPLAY_NAME} characters`);
+      return fail("display_name must be at most {max} characters", { max: MAX_DISPLAY_NAME });
     }
   }
 
@@ -82,7 +86,7 @@ export function validateOidcConfigInput(
   if (b.role_mappings != null) {
     if (!Array.isArray(b.role_mappings)) return fail("role_mappings must be an array");
     if (b.role_mappings.length > MAX_MAPPINGS) {
-      return fail(`role_mappings can have at most ${MAX_MAPPINGS} entries`);
+      return fail("role_mappings can have at most {max} entries", { max: MAX_MAPPINGS });
     }
     role_mappings = [];
     for (const m of b.role_mappings as unknown[]) {

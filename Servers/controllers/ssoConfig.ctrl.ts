@@ -59,7 +59,7 @@ async function saveOidcConfig(req: Request, res: Response, organizationId: numbe
   const existing = await getExistingOidcConfig(organizationId);
   const validated = validateOidcConfigInput(req.body, existing);
   if (!validated.ok) {
-    return res.status(400).json(STATUS_CODE[400](req.t!(validated.message)));
+    return res.status(400).json(STATUS_CODE[400](req.t!(validated.message, validated.vars)));
   }
   try {
     const issuer_url = normalizeIssuerUrl(validated.config.issuer_url);
@@ -206,9 +206,16 @@ export const checkSSOStatus = async (req: Request, res: Response) => {
     }
     if (provider === "OIDC") {
       try {
-        const metadata = await getOidcLoginMetadata(
-          config.config_data as unknown as OidcConfigData,
-        );
+        // Discovery is cached per secret, so use the decrypted one the
+        // sign-in uses; the stored one is ciphertext.
+        const stored = config.config_data as unknown as OidcConfigData;
+        let secret: string;
+        try {
+          secret = decryptSecret(stored.client_secret);
+        } catch {
+          throw new OidcError("discovery_failed");
+        }
+        const metadata = await getOidcLoginMetadata({ ...stored, client_secret: secret });
         return res.status(200).json(
           STATUS_CODE[200]({
             isEnabled: !!config.is_enabled,
@@ -253,7 +260,7 @@ export const checkSSOStatus = async (req: Request, res: Response) => {
   } catch (error) {
     logStructured("error", "failed to check SSO status", "checkSSOStatus", "ssoConfig.ctrl.ts");
     logger.error("Error in checkSSOStatus:", error);
-    return res.status(500).json(STATUS_CODE[500]((error as Error).message));
+    return res.status(500).json(STATUS_CODE[500](req.t!("Internal server error")));
   }
 };
 
@@ -280,6 +287,6 @@ export const listSSOOrgs = async (req: Request, res: Response) => {
       "ssoConfig.ctrl.ts",
     );
     logger.error("Error in listSSOOrgs:", error);
-    return res.status(500).json(STATUS_CODE[500]((error as Error).message));
+    return res.status(500).json(STATUS_CODE[500](req.t!("Internal server error")));
   }
 };

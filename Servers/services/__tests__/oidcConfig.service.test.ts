@@ -81,6 +81,20 @@ describe("validateOidcConfigInput", () => {
     });
   });
 
+  it("returns a fixed key with vars for the limit failures", () => {
+    expect(validateOidcConfigInput({ ...valid, display_name: "x".repeat(41) })).toEqual({
+      ok: false,
+      message: "display_name must be at most {max} characters",
+      vars: { max: 40 },
+    });
+    const mappings = Array.from({ length: 51 }, (_, i) => ({ group: `g${i}`, role: "Editor" }));
+    expect(validateOidcConfigInput({ ...valid, role_mappings: mappings })).toEqual({
+      ok: false,
+      message: "role_mappings can have at most {max} entries",
+      vars: { max: 50 },
+    });
+  });
+
   it("refuses the stored secret when the client ID changed", () => {
     const r = validateOidcConfigInput(
       { issuer_url: existing.issuer_url, client_id: "other", client_secret: MASKED_SECRET },

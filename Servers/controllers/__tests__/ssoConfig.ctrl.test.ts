@@ -52,6 +52,7 @@ import {
   getSSOOrganizationProvidersQuery,
   saveSSOConfigQuery,
 } from "../../utils/ssoConfig.utils";
+import { decryptSecret } from "../../utils/secretEncryption.utils";
 import { validateOidcConfigInput } from "../../services/oidcConfig.service";
 import {
   OidcError,
@@ -77,6 +78,7 @@ function createReq(overrides?: Partial<Request>): Request {
     organizationId: 1,
     query: { provider: "AzureAD" },
     body: {},
+    t: jest.fn((key: string) => key),
     ...overrides,
   } as any;
 }
@@ -297,6 +299,22 @@ describe("ssoConfig.ctrl", () => {
         expect(res.status).toHaveBeenCalledWith(500);
       });
 
+      it("passes the validator's key and vars to req.t for a limit failure", async () => {
+        mockGetConfig.mockResolvedValue(undefined);
+        mockValidate.mockReturnValue({
+          ok: false,
+          message: "display_name must be at most {max} characters",
+          vars: { max: 40 },
+        });
+        const req = oidcReq();
+        const res = createRes();
+        await saveSSOConfig(req, res);
+        expect(req.t).toHaveBeenCalledWith("display_name must be at most {max} characters", {
+          max: 40,
+        });
+        expect(res.status).toHaveBeenCalledWith(400);
+      });
+
       it("returns 400 for an unsupported provider", async () => {
         const res = createRes();
         await saveSSOConfig(oidcReq({ query: { provider: "Okta" } as any }), res);
@@ -349,6 +367,9 @@ describe("ssoConfig.ctrl", () => {
         });
         const res = createRes();
         await checkSSOStatus(statusReq({ provider: "OIDC", organizationId: "1" }), res);
+        expect(mockMetadata).toHaveBeenCalledWith(
+          expect.objectContaining({ client_secret: "dec(enc-secret)" }),
+        );
         expect(res.status).toHaveBeenCalledWith(200);
         expect(res.json).toHaveBeenCalledWith({
           message: "OK",
@@ -392,6 +413,30 @@ describe("ssoConfig.ctrl", () => {
           message: "OK",
           data: { isEnabled: false, hasConfig: true, error: "discovery_failed" },
         });
+      });
+
+      it("maps a decryption failure to a 200 discovery_failed", async () => {
+        mockGetConfig.mockResolvedValue(storedRow as any);
+        (decryptSecret as jest.Mock<any>).mockImplementationOnce(() => {
+          throw new Error("bad key");
+        });
+        const res = createRes();
+        await checkSSOStatus(statusReq({ provider: "OIDC", organizationId: "1" }), res);
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(res.json).toHaveBeenCalledWith({
+          message: "OK",
+          data: { isEnabled: false, hasConfig: true, error: "discovery_failed" },
+        });
+        expect(mockMetadata).not.toHaveBeenCalled();
+      });
+
+      it("does not leak the error message on a 500", async () => {
+        mockGetConfig.mockResolvedValue(storedRow as any);
+        mockMetadata.mockRejectedValue(new Error("secret-internal-detail"));
+        const res = createRes();
+        await checkSSOStatus(statusReq({ provider: "OIDC", organizationId: "1" }), res);
+        expect(res.status).toHaveBeenCalledWith(500);
+        expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("secret-internal-detail");
       });
 
       it("uses the first enabled config without an organizationId", async () => {

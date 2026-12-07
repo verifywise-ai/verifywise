@@ -2257,10 +2257,11 @@ describe("user.ctrl", () => {
     });
 
     it("returns 500 on an unexpected error, without leaking the code", async () => {
-      mockLoginWithOidc.mockRejectedValue(new Error("boom"));
+      mockLoginWithOidc.mockRejectedValue(new Error("boom-internal-detail"));
       const res = createRes();
       await loginUserWithOidc(createReq({ body: oidcBody }), res);
       expect(res.status).toHaveBeenCalledWith(500);
+      expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("boom-internal-detail");
     });
   });
 
@@ -2272,6 +2273,16 @@ describe("user.ctrl", () => {
       const res = createRes();
       await loginUserWithMicrosoft(createReq({ body: { code: "c" } }), res);
       expect(res.status).toHaveBeenCalledWith(401);
+      spy.mockRestore();
+    });
+    it("does not leak the error message on a 500", async () => {
+      const spy = jest
+        .spyOn(require("../../services/userAuth.service"), "loginWithMicrosoft")
+        .mockRejectedValue(new Error("ms-internal-detail") as never);
+      const res = createRes();
+      await loginUserWithMicrosoft(createReq({ body: { code: "c" } }), res);
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("ms-internal-detail");
       spy.mockRestore();
     });
   });

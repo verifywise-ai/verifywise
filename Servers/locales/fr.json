@@ -1755,5 +1755,19 @@
   "The identity provider's ID token could not be validated": "Le jeton d'identité du fournisseur d'identité n'a pas pu être validé",
   "The identity provider did not return an email address": "Le fournisseur d'identité n'a pas renvoyé d'adresse e-mail",
   "The identity provider has not verified this email address": "Le fournisseur d'identité n'a pas vérifié cette adresse e-mail",
-  "This account is not linked to this identity provider. Sign in the way you did before.": "Ce compte n'est pas lié à ce fournisseur d'identité. Connectez-vous comme avant."
+  "This account is not linked to this identity provider. Sign in the way you did before.": "Ce compte n'est pas lié à ce fournisseur d'identité. Connectez-vous comme avant.",
+  "issuer_url is required": "issuer_url est requis",
+  "client_id is required": "client_id est requis",
+  "client_secret is required": "client_secret est requis",
+  "Enter the client secret again when you change the issuer URL or client ID": "Saisissez à nouveau le secret client lorsque vous modifiez l'URL de l'émetteur ou l'ID client",
+  "display_name must be a string": "display_name doit être une chaîne de caractères",
+  "display_name must be at most {max} characters": "display_name ne doit pas dépasser {max} caractères",
+  "scopes must be a string": "scopes doit être une chaîne de caractères",
+  "scopes contains invalid characters": "scopes contient des caractères non valides",
+  "groups_claim must be a string": "groups_claim doit être une chaîne de caractères",
+  "role_mappings must be an array": "role_mappings doit être un tableau",
+  "role_mappings can have at most {max} entries": "role_mappings ne peut pas contenir plus de {max} entrées",
+  "Each role mapping needs a group name": "Chaque association de rôle nécessite un nom de groupe",
+  "Each role mapping needs a valid role": "Chaque association de rôle nécessite un rôle valide",
+  "default_role is not a valid role": "default_role n'est pas un rôle valide"
 }
