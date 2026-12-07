@@ -106,6 +106,8 @@ describe("/api/v1/framework-evidence-suggestions", () => {
         type: "application/pdf",
         upload_date: null,
         uploaded_by: 9,
+        uploader_name: "Ada",
+        uploader_surname: "Lovelace",
       },
       link_created: true,
     });

@@ -289,8 +289,10 @@ describe("accepting a suggestion", () => {
     expect(accepted.status).toBe(200);
     expect(accepted.body.data).toMatchObject({
       link_created: true,
-      file: { id: file, filename: "risk-policy.pdf" },
+      file: { id: file, filename: "risk-policy.pdf", uploaded_by: owner.userId },
     });
+
+    expect(accepted.body.data.file.uploader_name).toEqual(expect.any(String));
 
     const links = (await sequelize.query(
       `SELECT * FROM file_entity_links WHERE organization_id = :orgId AND file_id = :file`,

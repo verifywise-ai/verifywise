@@ -607,6 +607,8 @@ export interface LinkedFile {
   type: string | null;
   upload_date: Date | null;
   uploaded_by: number | null;
+  uploader_name: string | null;
+  uploader_surname: string | null;
 }
 
 /** The file as the requirement's evidence list shows it. */
@@ -616,8 +618,11 @@ export const getLinkedFileQuery = async (
   transaction?: Transaction,
 ): Promise<LinkedFile | null> => {
   const rows = (await sequelize.query(
-    `SELECT id, filename, size, type, uploaded_time AS upload_date, uploaded_by
-       FROM files WHERE id = :fileId AND organization_id = :organizationId`,
+    `SELECT f.id, f.filename, f.size, f.type, f.uploaded_time AS upload_date, f.uploaded_by,
+            u.name AS uploader_name, u.surname AS uploader_surname
+       FROM files f
+       LEFT JOIN users u ON u.id = f.uploaded_by
+      WHERE f.id = :fileId AND f.organization_id = :organizationId`,
     {
       replacements: { fileId, organizationId },
       type: QueryTypes.SELECT,

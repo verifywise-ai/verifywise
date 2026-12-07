@@ -31161,7 +31161,7 @@ paths:
                 type: object
                 properties:
                   message: {type: string}
-                  data: {type: object, properties: {suggestion: {type: object, properties: {id: {type: integer}, status: {type: string, enum: [accepted, dismissed]}, file_id: {type: integer}, impl_id: {type: integer}}}, file: {type: object, nullable: true, description: 'The linked file, on accept', properties: {id: {type: integer}, filename: {type: string}, size: {type: integer, nullable: true}, type: {type: string, nullable: true}, upload_date: {type: string, format: date-time, nullable: true}, uploaded_by: {type: integer, nullable: true}}}, link_created: {type: boolean, description: 'False when the file was already linked to the requirement'}}}
+                  data: {type: object, properties: {suggestion: {type: object, properties: {id: {type: integer}, status: {type: string, enum: [accepted, dismissed]}, file_id: {type: integer}, impl_id: {type: integer}}}, file: {type: object, nullable: true, description: 'The linked file, on accept', properties: {id: {type: integer}, filename: {type: string}, size: {type: integer, nullable: true}, type: {type: string, nullable: true}, upload_date: {type: string, format: date-time, nullable: true}, uploaded_by: {type: integer, nullable: true}, uploader_name: {type: string, nullable: true}, uploader_surname: {type: string, nullable: true}}}, link_created: {type: boolean, description: 'False when the file was already linked to the requirement'}}}
         '400':
           description: 'The id is not a positive integer'
         '401':
@@ -31202,7 +31202,7 @@ paths:
                 type: object
                 properties:
                   message: {type: string}
-                  data: {type: object, properties: {suggestion: {type: object, properties: {id: {type: integer}, status: {type: string, enum: [accepted, dismissed]}, file_id: {type: integer}, impl_id: {type: integer}}}, file: {type: object, nullable: true, description: 'The linked file, on accept', properties: {id: {type: integer}, filename: {type: string}, size: {type: integer, nullable: true}, type: {type: string, nullable: true}, upload_date: {type: string, format: date-time, nullable: true}, uploaded_by: {type: integer, nullable: true}}}, link_created: {type: boolean, description: 'False when the file was already linked to the requirement'}}}
+                  data: {type: object, properties: {suggestion: {type: object, properties: {id: {type: integer}, status: {type: string, enum: [accepted, dismissed]}, file_id: {type: integer}, impl_id: {type: integer}}}, file: {type: object, nullable: true, description: 'The linked file, on accept', properties: {id: {type: integer}, filename: {type: string}, size: {type: integer, nullable: true}, type: {type: string, nullable: true}, upload_date: {type: string, format: date-time, nullable: true}, uploaded_by: {type: integer, nullable: true}, uploader_name: {type: string, nullable: true}, uploader_surname: {type: string, nullable: true}}}, link_created: {type: boolean, description: 'False when the file was already linked to the requirement'}}}
         '400':
           description: 'The id is not a positive integer'
         '401':
