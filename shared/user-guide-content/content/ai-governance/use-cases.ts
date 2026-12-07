@@ -104,6 +104,33 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'use-case-templates',
+      level: 3,
+      text: 'Starting from a template',
+    },
+    {
+      type: 'paragraph',
+      text: 'At the top of the creation form, **Start from a template** lists six built-in templates: Resume screening, Credit scoring of individuals, Student assessment and exam proctoring, Customer support chatbot, Payment fraud detection and Internal knowledge assistant. The form starts with **Blank use case**.',
+    },
+    {
+      type: 'paragraph',
+      text: 'A template fills in the description, goal, target industry and AI risk classification, and adds its recommended frameworks to the ones already selected; it never removes a framework. The three high-risk templates also set the high-risk role to Deployer; the others leave the roles as they are. The title, owner, team, start date and region stay as you set them. Nothing is saved until you create the use case, and you can change any field before that.',
+    },
+    {
+      type: 'paragraph',
+      text: 'When a template is chosen, a preview shows the suggested risk classification, why it is suggested (with the EU AI Act article or Annex III point), the recommended frameworks and likely risks from the built-in MIT and IBM risk catalogs. The likely risks are for reference only: they are not added to the risk register.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Choosing another template replaces what the previous template filled in, except for fields you changed yourself. Choosing **Blank use case** again puts back the values those fields had before you picked a template, including the frameworks, except for fields you changed yourself. Templates are offered only when you create a use case, not when you edit one.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      text: 'The suggested risk classification is a starting point. Once the use case is created, confirm it with **Calculate your AI risk classification** on its **Settings** tab (the EU AI Act risk classification wizard described below).',
+    },
+    {
+      type: 'heading',
       id: 'use-case-view',
       level: 2,
       text: 'Inside a use case',
