@@ -304,3 +304,35 @@ export async function loginUserWithMicrosoft({
     nonce,
   });
 }
+
+export async function loginOidc({
+  code,
+  state,
+  iss,
+  organizationId,
+  redirectUri,
+  codeVerifier,
+  nonce,
+}: {
+  code: string;
+  /** The state the callback page checked against the stored attempt. */
+  state: string;
+  /** The `iss` query parameter of the callback URL, when the provider sent one. */
+  iss?: string;
+  organizationId: number;
+  redirectUri: string;
+  /** PKCE verifier whose S256 challenge was sent in the authorize request. */
+  codeVerifier: string;
+  /** Nonce sent in the authorize request; the server checks it in the id token. */
+  nonce: string;
+}): Promise<any> {
+  return apiServices.post(`/users/login-oidc`, {
+    code,
+    state,
+    ...(iss ? { iss } : {}),
+    organizationId,
+    redirectUri,
+    codeVerifier,
+    nonce,
+  });
+}

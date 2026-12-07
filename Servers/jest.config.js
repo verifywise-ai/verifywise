@@ -20,11 +20,12 @@ module.exports = {
     // treatment. @ai-sdk/provider-utils (via ai >= 7.0.171) imports
     // zod/v4/locales/en, which is ESM because zod is a type:module package,
     // so zod needs transforming too. transformIgnorePatterns below
-    // allowlists those packages.
+    // allowlists those packages. openid-client (v6, ESM-only) with its deps
+    // oauth4webapi and jose, and oidc-provider (test IdP), need the same.
     "node_modules[\\\\/].+\\.js$": ["ts-jest", tsJestOptions],
   },
   transformIgnorePatterns: [
-    "/node_modules/(?!(ai|@ai-sdk|@workflow|@standard-schema|sanitize-html|htmlparser2|domhandler|domutils|dom-serializer|entities|domelementtype|zod)/)",
+    "/node_modules/(?!(ai|@ai-sdk|@workflow|@standard-schema|sanitize-html|htmlparser2|domhandler|domutils|dom-serializer|entities|domelementtype|zod|openid-client|oauth4webapi|jose|oidc-provider)/)",
   ],
   modulePathIgnorePatterns: ["<rootDir>/dist/"],
   testPathIgnorePatterns: ["/helpers/"],
