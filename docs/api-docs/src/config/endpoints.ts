@@ -12752,6 +12752,24 @@ export const v1UseCaseSettingsEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: Use Case Templates endpoints
+export const v1UseCaseTemplatesEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/use-case-templates',
+    summary: "List the built-in use case templates",
+    description: "Read-only library of templates that prefill the \"Create use case\" form. A template suggests a description, goal, target industry, EU AI Act risk classification with its reason, high-risk roles, recommended frameworks (only frameworks a use case can take) and likely risks from the built-in MIT and IBM risk catalogs. Nothing is created: the client fills the form and the user saves the use case. The list is the same for every organization. Text is English; the client translates it. Requires the useCase.edit permission, as creating a use case does.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "The templates, with framework names and risk titles resolved" },
+      { status: 401, description: "Missing or invalid token" },
+      { status: 403, description: "The role lacks the useCase.edit permission" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Use Case Templates",
+  },
+];
+
 // v1: V1/Ai App Lifecycle endpoints
 export const v1V1aiAppLifecycleEndpoints: Endpoint[] = [
   {
@@ -14924,6 +14942,7 @@ export const allEndpoints = {
   v1Policies: v1PoliciesEndpoints,
   v1RiskImport: v1RiskImportEndpoints,
   v1UseCaseSettings: v1UseCaseSettingsEndpoints,
+  v1UseCaseTemplates: v1UseCaseTemplatesEndpoints,
   v1V1aiAppLifecycle: v1V1aiAppLifecycleEndpoints,
   v1V1aiApps: v1V1aiAppsEndpoints,
   v1V1aiDetection: v1V1aiDetectionEndpoints,
