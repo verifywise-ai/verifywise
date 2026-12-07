@@ -3,7 +3,7 @@ import "./App.css";
 import { ThemeProvider } from "@emotion/react";
 import light from "./presentation/themes/light";
 import { CssBaseline } from "@mui/material";
-import { useCallback, useMemo, useState, useEffect, Suspense } from "react";
+import { useCallback, useMemo, useState, useEffect, Suspense, lazy } from "react";
 import { Provider, useDispatch, useSelector } from "react-redux";
 import { PersistGate } from "redux-persist/integration/react";
 import { store, persistor } from "./application/redux/store";
@@ -22,7 +22,6 @@ import { useLocation, useNavigate } from "react-router";
 import { ensureI18nModulesForPath } from "./i18n/domTranslator";
 import { clearChunkReloadFlag } from "./application/utils/deploymentHelpers";
 import ChunkErrorBoundary from "./presentation/components/ChunkErrorBoundary";
-import { CommandPalette } from "./presentation/components/CommandPalette";
 import CommandPaletteErrorBoundary from "./presentation/components/CommandPalette/ErrorBoundary";
 import useCommandPalette from "./application/hooks/useCommandPalette";
 import useUserPreferences from "./application/hooks/useUserPreferences";
@@ -45,7 +44,16 @@ const SidebarWrapper = lazyRoute(
 import { AdvisorConversationProvider } from "./application/contexts/AdvisorConversation.context";
 import { ExtensionsProvider } from "./application/contexts/Extensions.context";
 import { SmartPromptProvider } from "./application/contexts/SmartPrompt.context";
-import SmartPrompt from "./presentation/components/SmartPrompt";
+
+// Bundle diet (verifywise#4647 item 2): both widgets stay out of the entry
+// chunk. The command palette additionally mounts only on first open, since
+// it renders nothing visible while closed.
+const SmartPrompt = lazy(() => import("./presentation/components/SmartPrompt"));
+const CommandPalette = lazy(() =>
+  import("./presentation/components/CommandPalette").then((m) => ({
+    default: m.CommandPalette,
+  })),
+);
 // SSE notifications disabled for now - can be re-enabled later if needed
 // import { useNotifications } from "./application/hooks/useNotifications";
 
@@ -125,6 +133,12 @@ function App() {
   const [alert, setAlert] = useState<AlertProps | null>(null);
   const { userPreferences } = useUserPreferences();
   const commandPalette = useCommandPalette();
+  // The lazy palette chunk is only fetched after the first open — it renders
+  // nothing while closed, so mounting on first use is behavior-neutral.
+  const [paletteMounted, setPaletteMounted] = useState(false);
+  useEffect(() => {
+    if (commandPalette.isOpen) setPaletteMounted(true);
+  }, [commandPalette.isOpen]);
   const { completeOnboarding, state } = useOnboarding();
 
   // SSE notifications disabled for now - can be re-enabled later if needed
@@ -214,13 +228,19 @@ function App() {
                       onClick={() => setAlert(null)}
                     />
                   )}
-                  <SmartPrompt />
-                  <CommandPaletteErrorBoundary>
-                    <CommandPalette
-                      open={commandPalette.isOpen}
-                      onOpenChange={commandPalette.close}
-                    />
-                  </CommandPaletteErrorBoundary>
+                  <Suspense fallback={null}>
+                    <SmartPrompt />
+                  </Suspense>
+                  {paletteMounted && (
+                    <Suspense fallback={null}>
+                      <CommandPaletteErrorBoundary>
+                        <CommandPalette
+                          open={commandPalette.isOpen}
+                          onOpenChange={commandPalette.close}
+                        />
+                      </CommandPaletteErrorBoundary>
+                    </Suspense>
+                  )}
                   {Boolean(token && userId) && (showModal || setupModalOpen) && (
                     <SetupModal onComplete={handleOnboardingDone} onSkip={handleOnboardingDone} />
                   )}
