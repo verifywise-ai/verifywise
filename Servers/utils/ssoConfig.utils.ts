@@ -1,6 +1,10 @@
 import { Transaction } from "sequelize";
 import { sequelize } from "../database/db";
-import { AzureADConfigData, SSOProvider } from "../domain.layer/interfaces/i.ssoConfig";
+import {
+  AzureADConfigData,
+  OidcConfigData,
+  SSOProvider,
+} from "../domain.layer/interfaces/i.ssoConfig";
 import { SSOConfigurationModel } from "../domain.layer/models/ssoConfig/ssoConfig.model";
 import { encryptSecret, decryptSecret } from "./secretEncryption.utils";
 
@@ -69,6 +73,28 @@ export const getAzureADConfigForLoginQuery = async (
     ...stored,
     client_secret: decryptSecret(stored.client_secret),
   };
+};
+
+/**
+ * The organization's enabled OpenID Connect settings with the client secret
+ * decrypted, for a sign-in; null when OpenID Connect is not enabled there.
+ */
+export const getOidcConfigForLoginQuery = async (
+  organization_id: number,
+  transaction: Transaction | null = null,
+): Promise<OidcConfigData | null> => {
+  const result = (await sequelize.query(
+    `SELECT config_data FROM sso_configurations
+       WHERE organization_id = :organization_id AND provider = 'OIDC' AND is_enabled = TRUE
+       LIMIT 1`,
+    {
+      replacements: { organization_id },
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as [{ config_data: OidcConfigData }[], number];
+  if (result[0].length === 0) return null;
+  const stored = result[0][0].config_data;
+  return { ...stored, client_secret: decryptSecret(stored.client_secret) };
 };
 
 export const saveSSOConfigQuery = async (

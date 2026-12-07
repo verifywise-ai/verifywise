@@ -859,6 +859,17 @@ async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any>
         .status(403)
         .json(STATUS_CODE[403](req.t!("User does not belong to the selected organization")));
     }
+    if (result.status === "super_admin_identity_mismatch") {
+      return res
+        .status(401)
+        .json(
+          STATUS_CODE[401](
+            req.t!(
+              "This account is not linked to this Microsoft identity. Sign in the way you did before.",
+            ),
+          ),
+        );
+    }
 
     logStructured(
       "successful",

@@ -1496,6 +1496,7 @@
   "User {ids} is not part of this organization and cannot be assigned.": "User {ids} is not part of this organization and cannot be assigned.",
   "User context is required": "User context is required",
   "User does not belong to the selected organization": "User does not belong to the selected organization",
+  "This account is not linked to this Microsoft identity. Sign in the way you did before.": "This account is not linked to this Microsoft identity. Sign in the way you did before.",
   "User does not belong to this organization": "User does not belong to this organization",
   "user email, name, and roleId are required": "user email, name, and roleId are required",
   "User ID must be a positive integer": "User ID must be a positive integer",

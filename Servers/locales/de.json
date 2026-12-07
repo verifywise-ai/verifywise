@@ -1451,6 +1451,7 @@
   "User {ids} is not part of this organization and cannot be assigned.": "Benutzer {ids} gehört nicht zu dieser Organisation und kann nicht zugewiesen werden.",
   "User context is required": "Benutzerkontext ist erforderlich",
   "User does not belong to the selected organization": "Der Benutzer gehört nicht zur ausgewählten Organisation",
+  "This account is not linked to this Microsoft identity. Sign in the way you did before.": "Dieses Konto ist nicht mit dieser Microsoft-Identität verknüpft. Melden Sie sich so an wie bisher.",
   "User does not belong to this organization": "Benutzer gehört nicht zu dieser Organisation",
   "user email, name, and roleId are required": "email, name und roleId des Benutzers sind erforderlich",
   "User ID must be a positive integer": "Die Benutzer-ID muss eine positive ganze Zahl sein",
