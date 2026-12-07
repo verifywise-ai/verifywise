@@ -18,6 +18,7 @@ import { logEvent } from "../utils/logger/dbLogger";
 import { hasPendingApprovalQuery } from "../utils/approvalRequest.utils";
 
 import { translateError } from "../utils/i18n.utils";
+import { startEvidenceSuggestionsOnAdd } from "../services/frameworkEvidenceSuggestions";
 export async function getAllFrameworks(req: Request, res: Response): Promise<any> {
   logStructured("processing", "starting getAllFrameworks", "getAllFrameworks", "framework.ctrl.ts");
   logger.debug("🔍 Fetching all frameworks");
@@ -184,6 +185,19 @@ export async function addFrameworkToProject(req: Request, res: Response): Promis
         req.userId!,
         req.organizationId!,
       );
+      // Only when the organization turned on suggest_evidence_on_add (off by
+      // default): a run spends its LLM key. After the commit (the run only
+      // reads what the add wrote). The run row is marked running before the
+      // response, so the status reads "running" at once; queueing the job is
+      // not awaited. None of it may fail the add.
+      await startEvidenceSuggestionsOnAdd({
+        organizationId: req.organizationId!,
+        projectId,
+        frameworkId,
+        userId: Number(req.userId),
+        role: req.role ?? "",
+        mode: "match",
+      });
       return res.status(200).json(STATUS_CODE[200](result));
     }
 

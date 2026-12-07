@@ -807,6 +807,26 @@ export const de: Record<string, string> = {
     "Organisationsweite Pflichten (verbotene Praktiken, KI-Kompetenz, Qualitätsmanagementsystem): {done}/{total} Anforderungen erledigt, {answered}/{questions} Fragen beantwortet",
   "Organization-wide obligations (prohibited practices, AI literacy, quality management system) are tracked once for the organization on the Frameworks page by your Admins.":
     "Organisationsweite Pflichten (verbotene Praktiken, KI-Kompetenz, Qualitätsmanagementsystem) werden von Ihren Admins einmal für die gesamte Organisation auf der Seite „Rahmenwerke“ verfolgt.",
+  "Checking this use case's analyzed files for evidence that matches this framework's requirements.":
+    "Die analysierten Dateien dieses Anwendungsfalls werden auf Nachweise geprüft, die zu den Anforderungen dieses Frameworks passen.",
+  "Add an LLM key in Settings to get evidence suggestions.":
+    "Fügen Sie in den Einstellungen einen LLM-Schlüssel hinzu, um Vorschläge für Nachweise zu erhalten.",
+  "1 file isn't analyzed yet, so it wasn't checked.":
+    "1 Datei ist noch nicht analysiert und wurde daher nicht geprüft.",
+  "{n} files aren't analyzed yet, so they weren't checked.":
+    "{n} Dateien sind noch nicht analysiert und wurden daher nicht geprüft.",
+  "Analyze and match": "Analysieren und abgleichen",
+  "Could not start the analysis. Try again.":
+    "Die Analyse konnte nicht gestartet werden. Versuchen Sie es erneut.",
+  "Suggested evidence: {file} (AI match, {score}%)":
+    "Vorgeschlagener Nachweis: {file} (KI-Treffer, {score} %)",
+  "Could not save this decision. Try again.":
+    "Diese Entscheidung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+  "Could not check the files. Try again.":
+    "Die Dateien konnten nicht geprüft werden. Versuchen Sie es erneut.",
+  "Adding a framework checks this use case's analyzed files for matching evidence. This uses your organization's LLM key, up to {n} model calls.":
+    "Beim Hinzufügen eines Frameworks werden die analysierten Dateien dieses Anwendungsfalls auf passende Nachweise geprüft. Dabei wird der LLM-Schlüssel Ihrer Organisation verwendet, für bis zu {n} Modellaufrufe.",
+  "You can turn this off in Settings.": "Sie können dies in den Einstellungen deaktivieren.",
 
   // Risks of linked models and vendors (use case risks tab)
   "Risks from linked models and vendors": "Risiken aus verknüpften Modellen und Anbietern",
@@ -1624,6 +1644,23 @@ export const fr: Record<string, string> = {
     "Obligations à l'échelle de l'organisation (pratiques interdites, maîtrise de l'IA, système de management de la qualité) : {done}/{total} exigences terminées, {answered}/{questions} questions répondues",
   "Organization-wide obligations (prohibited practices, AI literacy, quality management system) are tracked once for the organization on the Frameworks page by your Admins.":
     "Les obligations à l'échelle de l'organisation (pratiques interdites, maîtrise de l'IA, système de management de la qualité) sont suivies une seule fois pour l'organisation par vos administrateurs, sur la page Référentiels.",
+  "Checking this use case's analyzed files for evidence that matches this framework's requirements.":
+    "Recherche, dans les fichiers analysés de ce cas d'usage, de preuves correspondant aux exigences de ce référentiel.",
+  "Add an LLM key in Settings to get evidence suggestions.":
+    "Ajoutez une clé LLM dans les paramètres pour obtenir des suggestions de preuves.",
+  "1 file isn't analyzed yet, so it wasn't checked.":
+    "1 fichier n'est pas encore analysé, il n'a donc pas été vérifié.",
+  "{n} files aren't analyzed yet, so they weren't checked.":
+    "{n} fichiers ne sont pas encore analysés, ils n'ont donc pas été vérifiés.",
+  "Analyze and match": "Analyser et associer",
+  "Could not start the analysis. Try again.": "Impossible de lancer l'analyse. Réessayez.",
+  "Suggested evidence: {file} (AI match, {score}%)":
+    "Preuve suggérée : {file} (correspondance IA, {score} %)",
+  "Could not save this decision. Try again.": "Impossible d'enregistrer cette décision. Réessayez.",
+  "Could not check the files. Try again.": "Impossible de vérifier les fichiers. Réessayez.",
+  "Adding a framework checks this use case's analyzed files for matching evidence. This uses your organization's LLM key, up to {n} model calls.":
+    "L'ajout d'un cadre recherche des preuves correspondantes dans les fichiers analysés de ce cas d'usage. Cela utilise la clé LLM de votre organisation, jusqu'à {n} appels au modèle.",
+  "You can turn this off in Settings.": "Vous pouvez désactiver cette option dans les paramètres.",
 
   // Risks of linked models and vendors (use case risks tab)
   "Risks from linked models and vendors": "Risques des modèles et fournisseurs liés",
@@ -2436,6 +2473,25 @@ export const es: Record<string, string> = {
     "Obligaciones de toda la organización (prácticas prohibidas, alfabetización en IA, sistema de gestión de la calidad): {done}/{total} requisitos completados, {answered}/{questions} preguntas respondidas",
   "Organization-wide obligations (prohibited practices, AI literacy, quality management system) are tracked once for the organization on the Frameworks page by your Admins.":
     "Sus administradores gestionan las obligaciones de toda la organización (prácticas prohibidas, alfabetización en IA, sistema de gestión de la calidad) una sola vez para la organización, en la página Marcos.",
+  "Checking this use case's analyzed files for evidence that matches this framework's requirements.":
+    "Buscando en los archivos analizados de este caso de uso evidencias que coincidan con los requisitos de este marco.",
+  "Add an LLM key in Settings to get evidence suggestions.":
+    "Añada una clave LLM en Configuración para recibir sugerencias de evidencias.",
+  "1 file isn't analyzed yet, so it wasn't checked.":
+    "1 archivo aún no se ha analizado, así que no se revisó.",
+  "{n} files aren't analyzed yet, so they weren't checked.":
+    "{n} archivos aún no se han analizado, así que no se revisaron.",
+  "Analyze and match": "Analizar y asociar",
+  "Could not start the analysis. Try again.": "No se pudo iniciar el análisis. Inténtelo de nuevo.",
+  "Suggested evidence: {file} (AI match, {score}%)":
+    "Evidencia sugerida: {file} (coincidencia de IA, {score} %)",
+  "Could not save this decision. Try again.":
+    "No se pudo guardar esta decisión. Inténtelo de nuevo.",
+  "Could not check the files. Try again.":
+    "No se pudieron revisar los archivos. Inténtelo de nuevo.",
+  "Adding a framework checks this use case's analyzed files for matching evidence. This uses your organization's LLM key, up to {n} model calls.":
+    "Añadir un marco busca evidencias coincidentes en los archivos analizados de este caso de uso. Esto usa la clave LLM de su organización, hasta {n} llamadas al modelo.",
+  "You can turn this off in Settings.": "Puede desactivarlo en Configuración.",
 
   // Risks of linked models and vendors (use case risks tab)
   "Risks from linked models and vendors": "Riesgos de los modelos y proveedores vinculados",
