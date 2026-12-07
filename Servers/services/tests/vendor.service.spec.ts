@@ -205,7 +205,15 @@ describe("updateVendor", () => {
   it("answers with only the use cases the user can see", async () => {
     // Stored links after the write: 3 and 4. The user sees 3.
     const vendor = await updateVendor(5, { reviewer: 8 }, actor);
-    expect(mockVisible).toHaveBeenLastCalledWith([3, 4], actor, ORG);
+    // On the write's transaction, before the commit.
+    expect(mockVisible).toHaveBeenLastCalledWith(
+      [3, 4],
+      { ...actor, transaction: mockTransaction },
+      ORG,
+    );
+    expect(mockVisible.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+      mockTransaction.commit.mock.invocationCallOrder[0],
+    );
     expect(vendor?.projects).toEqual([3]);
   });
 

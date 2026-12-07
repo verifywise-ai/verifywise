@@ -825,6 +825,15 @@ user owns, is a member of or reaches through a group):
 | `GET /vendorRisks/all` | A row per use case the reader can see. A risk whose vendor is linked only to other use cases is one row with a null `project_id` and `project_title` |
 | `GET /vendors/project-id/:id`, `GET /vendorRisks/by-projid/:id` | 403 without read access to the use case (`requireProjectAccess`, the GET rule: members, plus the assignees of a linked task and the approvers of its workflow) |
 
+`GET /api/riskLinks/vendor-risks/:vendorRiskId` returns the `shared_use_case`
+reason of a related vendor risk without its use case titles to a reader who
+does not see every use case: the titles are stored as one text and cannot be
+narrowed one by one.
+
+The vendor form requires a use case, except when the vendor arrived with none
+listed: it may be linked only to use cases the user can't see, and is saved as
+it is.
+
 The queries take the reader as an optional `viewer`. Callers that read for the
 system (jobs, automations, the Advisor's vendor tools, the MCP list for Admins)
 pass none and get every link. Only responses are narrowed: storage is

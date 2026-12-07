@@ -306,6 +306,24 @@ describe("NewVendor (AddNewVendor)", () => {
     ]);
   });
 
+  it("saves a vendor that arrived with no use case listed", async () => {
+    // Its links may all be to use cases this user can't see.
+    updateMutateAsync.mockResolvedValue({ status: 202, data: {} });
+    renderWithProviders(
+      <AddNewVendor
+        isOpen={true}
+        setIsOpen={vi.fn()}
+        onSuccess={vi.fn()}
+        existingVendor={{ ...existingVendor, projects: [] }}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Please select a use case from the dropdown")).toBeNull();
+  });
+
   it("fetches the use cases again each time it opens", () => {
     const { rerender } = renderWithProviders(
       <AddNewVendor isOpen={true} setIsOpen={vi.fn()} onSuccess={vi.fn()} />,
