@@ -1,4 +1,4 @@
-// Node 25+ ships an experimental `localStorage` global that warns when read
+﻿// Node 25+ ships an experimental `localStorage` global that warns when read
 // without `--localstorage-file`. `docx` reads `localStorage` at module load,
 // so install a tiny in-memory stub before any imports run.
 const localStorageStore = new Map<string, string>();
@@ -71,7 +71,7 @@ export default defineConfig({
         // default): with `includeDependenciesRecursively: false` a group holds only
         // the packages its `test` matches, so shared internals (redux under
         // @reduxjs/toolkit, @mui/system under @mui/material) land in unrelated
-        // chunks and the vendor chunk imports them back — a cycle that leaves
+        // chunks and the vendor chunk imports them back â€” a cycle that leaves
         // bindings uninitialized at module init and blanks the app on load.
         advancedChunks: {
           groups: [
@@ -142,13 +142,19 @@ export default defineConfig({
         "src/**/**/tests/**",
         "src/i18n/**",
       ],
+      // Honest floors (see docs/COVERAGE_RATCHET.md): measured on develop
+      // 2026-12-07 at stmts 67.0% / branches 59.6% / funcs 61.5% / lines 68.3%,
+      // so the gate fails on any real regression while the ratchet plan in
+      // docs/COVERAGE_RATCHET.md raises these ~5 points per month. The old
+      // 50/40/45/50 values sat ~15 points below reality, so the gate could
+      // not fail without a catastrophic regression (verifywise#4647 item 1).
       thresholds: process.env.VITEST_SHARD_RUN
         ? undefined
         : {
-            statements: 50,
-            branches: 40,
-            functions: 45,
-            lines: 50,
+            statements: 65,
+            branches: 58,
+            functions: 60,
+            lines: 66,
           },
     },
   },

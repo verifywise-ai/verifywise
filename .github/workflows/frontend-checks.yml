@@ -1,4 +1,4 @@
-name: Frontend Checks
+﻿name: Frontend Checks
 
 permissions:
   contents: read
@@ -216,14 +216,14 @@ jobs:
             }
             const json = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
             const total = json.total;
-            const threshold = { statements: 50, branches: 40, functions: 45, lines: 50 };
+            const threshold = { statements: 65, branches: 58, functions: 60, lines: 66 }; // keep in sync with Clients/vite.config.ts (docs/COVERAGE_RATCHET.md)
             const rows = ["| Metric | Threshold | Actual | Status |", "|--------|----------:|------:|:------:|"];
             let passed = true;
             for (const key of ["statements", "branches", "functions", "lines"]) {
               const actual = total[key].pct;
               const ok = actual >= threshold[key];
               if (!ok) passed = false;
-              rows.push(`| ${key.charAt(0).toUpperCase() + key.slice(1)} | ${threshold[key]}% | ${actual}% | ${ok ? "✅" : "❌"} |`);
+              rows.push(`| ${key.charAt(0).toUpperCase() + key.slice(1)} | ${threshold[key]}% | ${actual}% | ${ok ? "âœ…" : "âŒ"} |`);
             }
 
             if (passed) {
@@ -260,7 +260,7 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
-            const body = "## ✅ Coverage Gate Passed\n\nAll coverage thresholds are met.\n\n<!-- coverage-gate -->";
+            const body = "## âœ… Coverage Gate Passed\n\nAll coverage thresholds are met.\n\n<!-- coverage-gate -->";
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -288,7 +288,7 @@ jobs:
   # retries disabled. Running the full suite three times per PR roughly
   # triples the CI wall-clock and compute cost of every frontend PR for a
   # signal that matters maybe once a month, so this is workflow_dispatch-only
-  # — run it when touching the test harness, timers, or async fixtures, and
+  # â€” run it when touching the test harness, timers, or async fixtures, and
   # investigate any pass1/pass2/pass3 mismatch. If a suite proves stable over
   # time, consider promoting a smoke subset to a blocking PR job instead.
   flake-check:
