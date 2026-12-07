@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import time
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -18,6 +19,7 @@ from sqlalchemy import text
 
 from config import settings
 from database.db import get_db
+from services import lookup_cache
 from services.cost_service import _safe_cost
 from services.guardrail_service import scan_text_async
 from utils.encryption import decrypt as decrypt_api_key  # noqa: F401 — re-export
@@ -34,15 +36,13 @@ def hash_virtual_key(plain_key: str) -> str:
     return hashlib.sha256(plain_key.encode("utf-8")).hexdigest()
 
 
-async def authenticate_virtual_key(bearer_token: str) -> dict:
-    """
-    Validate a virtual key and return its metadata.
-    Raises ValueError if invalid.
-    """
-    if not bearer_token.startswith("sk-vw-"):
-        raise ValueError("Invalid virtual key format")
+def _check_not_expired(key: dict) -> None:
+    if key["expires_at"] and key["expires_at"] < datetime.now(timezone.utc):
+        raise ValueError("Virtual key has expired")
 
-    key_hash = hash_virtual_key(bearer_token)
+
+async def _load_virtual_key(key_hash: str) -> dict:
+    """Read a virtual key and check it may be used. Raises ValueError if not."""
     async with get_db() as db:
         result = await db.execute(
             text("""
@@ -63,12 +63,34 @@ async def authenticate_virtual_key(bearer_token: str) -> dict:
             raise ValueError("Virtual key is inactive")
         if row["revoked_at"]:
             raise ValueError("Virtual key has been revoked")
-        if row["expires_at"] and row["expires_at"] < datetime.now(timezone.utc):
-            raise ValueError("Virtual key has expired")
+        _check_not_expired(row)
         if row["max_budget_usd"] is not None:
             if float(row["current_spend_usd"]) >= float(row["max_budget_usd"]):
                 raise ValueError("Virtual key budget exhausted")
         return dict(row)
+
+
+async def authenticate_virtual_key(bearer_token: str) -> dict:
+    """
+    Validate a virtual key and return its metadata.
+    Raises ValueError if invalid.
+
+    A key without a budget is read through the lookup cache. A key with one
+    is read from the database every time: its spend decides whether it may
+    be used, and that changes with each call.
+    """
+    if not bearer_token.startswith("sk-vw-"):
+        raise ValueError("Invalid virtual key format")
+
+    key_hash = hash_virtual_key(bearer_token)
+    key = await lookup_cache.fetch(
+        "virtual_key", key_hash,
+        lambda: _load_virtual_key(key_hash),
+        cacheable=lambda loaded: loaded["max_budget_usd"] is None,
+    )
+    # The expiry passes with time, not with a change that invalidates the cache.
+    _check_not_expired(key)
+    return dict(key)
 
 
 # ─── Model / Provider ACL Enforcement ────────────────────────────────────────
@@ -120,12 +142,9 @@ def decrypt_endpoint_key(encrypted_key: Optional[str]) -> str:
     return decrypt_api_key(encrypted_key) if encrypted_key else ""
 
 
-async def resolve_endpoint_for_key(
-    organization_id: int,
-    endpoint_slug: str,
-    allowed_endpoint_ids: list[int],
-) -> dict:
-    """Resolve an endpoint by slug, verify access, and decrypt the provider API key."""
+async def _load_endpoint(organization_id: int, endpoint_slug: str) -> dict:
+    """Read an active endpoint and its provider key row. Raises ValueError if
+    it does not exist or is not active."""
     async with get_db() as db:
         result = await db.execute(
             text("""
@@ -148,9 +167,26 @@ async def resolve_endpoint_for_key(
             raise ValueError(f"Endpoint is inactive: {endpoint_slug}")
         if not row["key_is_active"]:
             raise ValueError(f"API key is inactive for endpoint: {endpoint_slug}")
-        if allowed_endpoint_ids and row["id"] not in allowed_endpoint_ids:
-            raise ValueError(f"Virtual key does not have access to endpoint: {endpoint_slug}")
-        return {**dict(row), "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
+        return dict(row)
+
+
+async def resolve_endpoint_for_key(
+    organization_id: int,
+    endpoint_slug: str,
+    allowed_endpoint_ids: list[int],
+) -> dict:
+    """Resolve an endpoint by slug, verify access, and decrypt the provider API key.
+
+    The row comes through the lookup cache with the provider key still
+    encrypted; it is decrypted for each request, so no plaintext key is kept.
+    """
+    row = await lookup_cache.fetch(
+        "endpoint", (organization_id, endpoint_slug),
+        lambda: _load_endpoint(organization_id, endpoint_slug),
+    )
+    if allowed_endpoint_ids and row["id"] not in allowed_endpoint_ids:
+        raise ValueError(f"Virtual key does not have access to endpoint: {endpoint_slug}")
+    return {**row, "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
 
 
 async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Optional[dict]:
@@ -176,56 +212,60 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
 
 # ─── Budget Enforcement ──────────────────────────────────────────────────────
 
+# True once the request in progress has reserved its estimate against a hard
+# limit: until that estimate is released, it counts against the next request.
+_hard_limit_reserved: ContextVar[bool] = ContextVar("org_budget_hard_limit_reserved", default=False)
+
+
+def reserved_against_hard_limit() -> bool:
+    """Whether check_org_budget reserved this request's estimate on a budget
+    with a hard limit."""
+    return _hard_limit_reserved.get()
+
+
 async def check_org_budget(organization_id: int, estimated_cost: float) -> bool:
     """Check if org budget allows the request. Atomic UPDATE prevents TOCTOU."""
+    _hard_limit_reserved.set(False)
     # Mirror reconcile_budget: never let a non-finite estimate mutate the
     # current_spend_usd counter (a NaN there defeats hard-limit enforcement).
     estimated_cost = _safe_cost(estimated_cost)
     if estimated_cost <= 0:
         return True
 
+    # One statement reserves the estimate and reports why it could not: a
+    # request is refused only when a hard limit exists and has no room left.
+    # No budget row, or a soft limit, lets it through.
     async with get_db() as db:
         result = await db.execute(
             text("""
-                UPDATE ai_gateway_budgets
-                SET current_spend_usd = current_spend_usd + :cost, updated_at = NOW()
-                WHERE organization_id = :org_id
-                  AND (NOT is_hard_limit OR current_spend_usd + :cost <= monthly_limit_usd)
-                RETURNING id
+                WITH reserved AS (
+                    UPDATE ai_gateway_budgets
+                    SET current_spend_usd = current_spend_usd + :cost, updated_at = NOW()
+                    WHERE organization_id = :org_id
+                      AND (NOT is_hard_limit OR current_spend_usd + :cost <= monthly_limit_usd)
+                    RETURNING id
+                )
+                SELECT EXISTS (SELECT 1 FROM reserved) AS reserved,
+                       COALESCE((
+                           SELECT bool_or(is_hard_limit) FROM ai_gateway_budgets
+                           WHERE organization_id = :org_id
+                       ), false) AS has_hard_limit
             """),
             {"org_id": organization_id, "cost": estimated_cost},
         )
-        await db.commit()
         row = result.mappings().fetchone()
-        if row is None:
-            check = await db.execute(
-                text("SELECT is_hard_limit FROM ai_gateway_budgets WHERE organization_id = :org_id"),
-                {"org_id": organization_id},
-            )
-            budget = check.mappings().fetchone()
-            if budget and budget["is_hard_limit"]:
-                return False
-        return True
+        await db.commit()
+        _hard_limit_reserved.set(bool(row["reserved"]) and bool(row["has_hard_limit"]))
+        return bool(row["reserved"]) or not row["has_hard_limit"]
 
 
 async def reconcile_budget(organization_id: int, estimated_cost: float, actual_cost: float):
     """Adjust budget after request completes: remove estimate, add actual."""
-    # Coerce non-finite costs to 0.0 so a NaN never reaches current_spend_usd —
-    # GREATEST(0, current_spend_usd + NaN) yields NaN in Postgres (NaN sorts as
-    # the greatest numeric), which would permanently corrupt the counter and
-    # make hard budget checks (nan >= limit -> False) stop blocking requests.
-    adjustment = _safe_cost(actual_cost) - _safe_cost(estimated_cost)
-    if abs(adjustment) < 0.000001:
+    adjustment = budget_adjustment(estimated_cost, actual_cost)
+    if not adjustment:
         return
     async with get_db() as db:
-        await db.execute(
-            text("""
-                UPDATE ai_gateway_budgets
-                SET current_spend_usd = GREATEST(0, current_spend_usd + :adjustment), updated_at = NOW()
-                WHERE organization_id = :org_id
-            """),
-            {"org_id": organization_id, "adjustment": adjustment},
-        )
+        await db.execute(BUDGET_ADJUST, {"org_id": organization_id, "adjustment": adjustment})
         await db.commit()
 
 
@@ -244,7 +284,45 @@ async def enforce_rate_limits(endpoint: dict, vk: dict):
 
 # ─── Spend Logging ───────────────────────────────────────────────────────────
 
-async def log_spend(
+# The endpoint and the virtual key are looked up as the row is written: one
+# deleted since the call was made is stored as NULL, as ON DELETE SET NULL
+# leaves the rows written before the delete. Inserting the id would violate
+# the foreign key and lose the row.
+#
+# created_at is when the call finished, not when its row is written: the spend
+# writer stores rows after the response, several in one transaction, and the
+# agent run timeline orders model and tool calls by this column.
+SPEND_INSERT = text("""
+    INSERT INTO ai_gateway_spend_logs
+        (organization_id, endpoint_id, provider, model,
+         prompt_tokens, completion_tokens, total_tokens,
+         cost_usd, latency_ms, status_code, metadata, virtual_key_id,
+         agent_run_id, request_messages, response_text, created_at)
+    VALUES
+        (:org_id,
+         (SELECT id FROM ai_gateway_endpoints WHERE id = :endpoint_id),
+         :provider, :model,
+         :prompt_tokens, :completion_tokens, :total_tokens,
+         :cost_usd, :latency_ms, :status_code, CAST(:metadata AS jsonb),
+         (SELECT id FROM ai_gateway_virtual_keys WHERE id = :vk_id),
+         :agent_run_id, CAST(:request_messages AS jsonb), :response_text,
+         COALESCE(CAST(:created_at AS timestamptz), NOW()))
+""")
+
+VIRTUAL_KEY_SPEND_UPDATE = text("""
+    UPDATE ai_gateway_virtual_keys
+    SET current_spend_usd = current_spend_usd + :cost, updated_at = NOW()
+    WHERE id = :vk_id
+""")
+
+BUDGET_ADJUST = text("""
+    UPDATE ai_gateway_budgets
+    SET current_spend_usd = GREATEST(0, current_spend_usd + :adjustment), updated_at = NOW()
+    WHERE organization_id = :org_id
+""")
+
+
+def spend_params(
     organization_id: int,
     endpoint_id: int,
     virtual_key_id: int,
@@ -260,99 +338,78 @@ async def log_spend(
     agent_run_id: Optional[str] = None,
     request_messages: Optional[list] = None,
     response_text: Optional[str] = None,
-):
-    """Insert a spend log entry and update virtual key spend."""
-    # Sanitize at the write boundary: every cost producer (streaming and
-    # non-streaming completions, embeddings, cache hits) funnels through here,
-    # and litellm's cost helpers can return NaN without raising for models it
-    # can't price. A NaN persisted to cost_usd breaks the spend dashboards and,
-    # via the virtual-key/budget counters, silently defeats budget enforcement.
-    cost_usd = _safe_cost(cost_usd)
+    created_at: Optional[datetime] = None,
+) -> dict:
+    """SPEND_INSERT's parameters for one call.
+
+    The cost is sanitized here, at the write boundary: every cost producer
+    (streaming and non-streaming completions, embeddings, cache hits) comes
+    through, and litellm's cost helpers can return NaN without raising for
+    models it can't price. A NaN persisted to cost_usd breaks the spend
+    dashboards and, via the virtual-key/budget counters, silently defeats
+    budget enforcement.
+    """
+    return {
+        "org_id": organization_id,
+        "endpoint_id": endpoint_id,
+        "provider": provider,
+        "model": model,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": total_tokens,
+        "cost_usd": _safe_cost(cost_usd),
+        "latency_ms": latency_ms,
+        "status_code": status_code,
+        "metadata": json.dumps(metadata or {}),
+        "vk_id": virtual_key_id,
+        "agent_run_id": agent_run_id,
+        "request_messages": json.dumps(request_messages) if request_messages is not None else None,
+        "response_text": response_text,
+        "created_at": created_at,
+    }
+
+
+def budget_adjustment(estimated_cost: float, actual_cost: float) -> float:
+    """What a finished call adds to the budget counter: its cost, less the
+    estimate reserved for it. 0.0 when the two match.
+
+    Non-finite costs count as 0.0 so a NaN never reaches current_spend_usd:
+    GREATEST(0, current_spend_usd + NaN) yields NaN in Postgres (NaN sorts as
+    the greatest numeric), which would permanently corrupt the counter and
+    make hard budget checks (nan >= limit -> False) stop blocking requests.
+    """
+    adjustment = _safe_cost(actual_cost) - _safe_cost(estimated_cost)
+    return adjustment if abs(adjustment) >= 0.000001 else 0.0
+
+
+async def log_spend(**spend):
+    """Insert a spend log entry and update virtual key spend. Takes
+    spend_params' arguments. A failure is logged, never raised."""
     try:
+        params = spend_params(**spend)
         async with get_db() as db:
-            await db.execute(
-                text("""
-                    INSERT INTO ai_gateway_spend_logs
-                        (organization_id, endpoint_id, provider, model,
-                         prompt_tokens, completion_tokens, total_tokens,
-                         cost_usd, latency_ms, status_code, metadata, virtual_key_id,
-                         agent_run_id, request_messages, response_text)
-                    VALUES
-                        (:org_id, :endpoint_id, :provider, :model,
-                         :prompt_tokens, :completion_tokens, :total_tokens,
-                         :cost_usd, :latency_ms, :status_code, CAST(:metadata AS jsonb), :vk_id,
-                         :agent_run_id, CAST(:request_messages AS jsonb), :response_text)
-                """),
-                {
-                    "org_id": organization_id,
-                    "endpoint_id": endpoint_id,
-                    "provider": provider,
-                    "model": model,
-                    "prompt_tokens": prompt_tokens,
-                    "completion_tokens": completion_tokens,
-                    "total_tokens": total_tokens,
-                    "cost_usd": cost_usd,
-                    "latency_ms": latency_ms,
-                    "status_code": status_code,
-                    "metadata": json.dumps(metadata or {}),
-                    "vk_id": virtual_key_id,
-                    "agent_run_id": agent_run_id,
-                    "request_messages": json.dumps(request_messages) if request_messages is not None else None,
-                    "response_text": response_text,
-                },
-            )
-            if cost_usd > 0:
+            await db.execute(SPEND_INSERT, params)
+            if params["cost_usd"] > 0:
                 await db.execute(
-                    text("""
-                        UPDATE ai_gateway_virtual_keys
-                        SET current_spend_usd = current_spend_usd + :cost, updated_at = NOW()
-                        WHERE id = :vk_id
-                    """),
-                    {"cost": cost_usd, "vk_id": virtual_key_id},
+                    VIRTUAL_KEY_SPEND_UPDATE, {"cost": params["cost_usd"], "vk_id": params["vk_id"]},
                 )
             await db.commit()
     except Exception as e:
         logger.error(f"Failed to log spend: {e}")
 
 
-async def log_cache_hit(
-    organization_id: int,
-    endpoint_id: int,
-    virtual_key_id: int,
-    provider: str,
-    model: str,
-    prompt_tokens: int,
-    completion_tokens: int,
-    total_tokens: int,
-    original_cost_usd: float,
-    latency_ms: int,
-    agent_run_id: Optional[str] = None,
-    request_messages: Optional[list] = None,
-    response_text: Optional[str] = None,
-):
-    """Log a cache hit as a spend entry with zero cost and cache metadata."""
-    await log_spend(
-        organization_id=organization_id,
-        endpoint_id=endpoint_id,
-        virtual_key_id=virtual_key_id,
-        provider=provider,
-        model=model,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        total_tokens=total_tokens,
-        cost_usd=0.0,
-        latency_ms=latency_ms,
-        metadata={"cache_hit": True, "original_cost_usd": original_cost_usd},
-        agent_run_id=agent_run_id,
-        request_messages=request_messages,
-        response_text=response_text,
-    )
-
-
 # ─── Guardrail Scanning ─────────────────────────────────────────────────────
 
 async def get_guardrail_config(organization_id: int) -> tuple[list, dict]:
-    """Fetch active guardrail rules and settings for an org."""
+    """Active guardrail rules and settings for an org, through the lookup
+    cache. Shared between requests: callers must not change them."""
+    return await lookup_cache.fetch(
+        "guardrail_config", organization_id,
+        lambda: _load_guardrail_config(organization_id),
+    )
+
+
+async def _load_guardrail_config(organization_id: int) -> tuple[list, dict]:
     async with get_db() as db:
         rules_result = await db.execute(
             text("""

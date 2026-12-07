@@ -15,6 +15,7 @@ def _text(sql: str):
 
 
 from database.db import get_db
+from services import lookup_cache
 from utils.encryption import encrypt, decrypt, mask_api_key
 
 logger = logging.getLogger("uvicorn")
@@ -80,6 +81,7 @@ async def get_api_key_by_id(
         return {**dict(row), "created_at": str(row["created_at"]), "updated_at": str(row["updated_at"])}
 
 
+@lookup_cache.invalidates
 async def create_api_key(
     organization_id: int,
     provider: str,
@@ -115,6 +117,7 @@ async def create_api_key(
         return {**dict(row), "created_at": str(row["created_at"]), "updated_at": str(row["updated_at"])}
 
 
+@lookup_cache.invalidates
 async def update_api_key(
     organization_id: int,
     key_id: int,
@@ -161,6 +164,7 @@ async def update_api_key(
         return {**dict(row), "created_at": str(row["created_at"]), "updated_at": str(row["updated_at"])}
 
 
+@lookup_cache.invalidates
 async def delete_api_key(organization_id: int, key_id: int) -> Optional[dict]:
     """Delete an API key. Returns the deleted row's id and name, or None."""
     async with get_db() as db:
