@@ -148,8 +148,8 @@ const TodayTab = () => {
           emptyState={emptyState}
         >
           <Box>
-            {items.map((item) => (
-              <QueueItemRow key={item.id} item={item} />
+            {items.map((item, index) => (
+              <QueueItemRow key={item.id} item={item} isNext={index === 0} />
             ))}
           </Box>
         </ListStateWrapper>

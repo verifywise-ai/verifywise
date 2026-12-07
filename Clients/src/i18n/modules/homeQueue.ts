@@ -51,13 +51,44 @@ export const de: Record<string, string> = {
   "Finding: {name}": "Feststellung: {name}",
 
   // Item context
-  "step {step} of {count}": "Schritt {step} von {count}",
-  "step {step}": "Schritt {step}",
   "waiting since today": "wartet seit heute",
   "waiting {count} day": "wartet seit {count} Tag",
   "waiting {count} days": "wartet seit {count} Tagen",
   "due {date}": "fällig am {date}",
   "review due {date}": "Prüfung fällig am {date}",
+
+  // Why an item is on the list
+  "Waiting for your decision at step {step} of {count}":
+    "Wartet auf Ihre Entscheidung in Schritt {step} von {count}",
+  "Waiting for your decision at step {step}": "Wartet auf Ihre Entscheidung in Schritt {step}",
+  "Waiting for your decision": "Wartet auf Ihre Entscheidung",
+  "Assigned to you": "Ihnen zugewiesen",
+  "Approved once, second review still open": "Einmal genehmigt, Zweitprüfung noch offen",
+  'Submitted through "{form}" and waiting for a reviewer':
+    "Über „{form}“ eingereicht, wartet auf eine Prüfung",
+  "Waiting for a reviewer": "Wartet auf eine Prüfung",
+  "You own this risk and mitigation hasn't started":
+    "Sie verantworten dieses Risiko, die Minderung hat noch nicht begonnen",
+  "You own this risk and its mitigation requires review":
+    "Sie verantworten dieses Risiko, die Minderung muss überprüft werden",
+  "You own this risk and its mitigation deadline has passed":
+    "Sie verantworten dieses Risiko, die Frist für die Minderung ist abgelaufen",
+  "Yours to review": "Von Ihnen zu prüfen",
+  "Assigned to you and still open": "Ihnen zugewiesen und noch offen",
+  "You own this finding and it isn't resolved":
+    "Sie verantworten diese Feststellung, sie ist noch nicht behoben",
+
+  // Next step
+  "Next up": "Als Nächstes",
+  "Review request": "Anfrage prüfen",
+  "Open task": "Aufgabe öffnen",
+  "Plan mitigation": "Minderung planen",
+  "Review mitigation": "Minderung prüfen",
+  "Update mitigation": "Minderung aktualisieren",
+  "Review policy": "Richtlinie prüfen",
+  "Review vendor": "Anbieter prüfen",
+  "Open incident": "Vorfall öffnen",
+  "Open finding": "Feststellung öffnen",
 
   // Counts strip
   "Intake waiting": "Wartende Intake-Anfragen",
@@ -121,13 +152,44 @@ export const fr: Record<string, string> = {
   "Finding: {name}": "Constat : {name}",
 
   // Item context
-  "step {step} of {count}": "étape {step} sur {count}",
-  "step {step}": "étape {step}",
   "waiting since today": "en attente depuis aujourd'hui",
   "waiting {count} day": "en attente depuis {count} jour",
   "waiting {count} days": "en attente depuis {count} jours",
   "due {date}": "échéance le {date}",
   "review due {date}": "revue prévue le {date}",
+
+  // Why an item is on the list
+  "Waiting for your decision at step {step} of {count}":
+    "En attente de votre décision à l'étape {step} sur {count}",
+  "Waiting for your decision at step {step}": "En attente de votre décision à l'étape {step}",
+  "Waiting for your decision": "En attente de votre décision",
+  "Assigned to you": "Vous est assignée",
+  "Approved once, second review still open": "Approuvée une fois, deuxième revue encore ouverte",
+  'Submitted through "{form}" and waiting for a reviewer':
+    "Soumise via « {form} », en attente d'un réviseur",
+  "Waiting for a reviewer": "En attente d'un réviseur",
+  "You own this risk and mitigation hasn't started":
+    "Vous êtes responsable de ce risque et l'atténuation n'a pas commencé",
+  "You own this risk and its mitigation requires review":
+    "Vous êtes responsable de ce risque et son atténuation doit être revue",
+  "You own this risk and its mitigation deadline has passed":
+    "Vous êtes responsable de ce risque et l'échéance d'atténuation est dépassée",
+  "Yours to review": "À revoir par vous",
+  "Assigned to you and still open": "Vous est assigné et toujours ouvert",
+  "You own this finding and it isn't resolved":
+    "Vous êtes responsable de ce constat et il n'est pas résolu",
+
+  // Next step
+  "Next up": "À faire ensuite",
+  "Review request": "Examiner la demande",
+  "Open task": "Ouvrir la tâche",
+  "Plan mitigation": "Planifier l'atténuation",
+  "Review mitigation": "Revoir l'atténuation",
+  "Update mitigation": "Mettre à jour l'atténuation",
+  "Review policy": "Revoir la politique",
+  "Review vendor": "Revoir le fournisseur",
+  "Open incident": "Ouvrir l'incident",
+  "Open finding": "Ouvrir le constat",
 
   // Counts strip
   "Intake waiting": "Demandes en attente",
@@ -189,13 +251,44 @@ export const es: Record<string, string> = {
   "Finding: {name}": "Hallazgo: {name}",
 
   // Item context
-  "step {step} of {count}": "paso {step} de {count}",
-  "step {step}": "paso {step}",
   "waiting since today": "en espera desde hoy",
   "waiting {count} day": "en espera desde hace {count} día",
   "waiting {count} days": "en espera desde hace {count} días",
   "due {date}": "vence el {date}",
   "review due {date}": "revisión el {date}",
+
+  // Why an item is on the list
+  "Waiting for your decision at step {step} of {count}":
+    "A la espera de su decisión en el paso {step} de {count}",
+  "Waiting for your decision at step {step}": "A la espera de su decisión en el paso {step}",
+  "Waiting for your decision": "A la espera de su decisión",
+  "Assigned to you": "Asignada a usted",
+  "Approved once, second review still open": "Aprobada una vez, segunda revisión aún abierta",
+  'Submitted through "{form}" and waiting for a reviewer':
+    "Enviada mediante «{form}», a la espera de un revisor",
+  "Waiting for a reviewer": "A la espera de un revisor",
+  "You own this risk and mitigation hasn't started":
+    "Usted es responsable de este riesgo y la mitigación no ha comenzado",
+  "You own this risk and its mitigation requires review":
+    "Usted es responsable de este riesgo y su mitigación requiere revisión",
+  "You own this risk and its mitigation deadline has passed":
+    "Usted es responsable de este riesgo y el plazo de mitigación ha vencido",
+  "Yours to review": "Le corresponde revisarlo",
+  "Assigned to you and still open": "Asignado a usted y aún abierto",
+  "You own this finding and it isn't resolved":
+    "Usted es responsable de este hallazgo y no está resuelto",
+
+  // Next step
+  "Next up": "Lo siguiente",
+  "Review request": "Revisar la solicitud",
+  "Open task": "Abrir la tarea",
+  "Plan mitigation": "Planificar la mitigación",
+  "Review mitigation": "Revisar la mitigación",
+  "Update mitigation": "Actualizar la mitigación",
+  "Review policy": "Revisar la política",
+  "Review vendor": "Revisar el proveedor",
+  "Open incident": "Abrir el incidente",
+  "Open finding": "Abrir el hallazgo",
 
   // Counts strip
   "Intake waiting": "Solicitudes en espera",

@@ -24,11 +24,32 @@ export const homeContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The list on the Today tab only contains items that are yours. Each row shows a title, one line of context (the module, the reason and a due date or how long it has been waiting) and a link that opens the record where you act. Home does not approve or change anything itself.',
+      text: 'The list on the Today tab only contains items that are yours. Each row shows a title and one line that names the module, says why the item is on your list (for example "You own this risk and mitigation hasn\'t started") and gives a due date or how long it has been waiting. The button on the right is named after the next step, such as "Plan mitigation" or "Review request". It opens the record where you act. Home does not approve or change anything itself.',
     },
     {
       type: 'paragraph',
-      text: 'Items are sorted with overdue ones first, then by due date (soonest first), then by how long they have been waiting. Overdue items carry an "Overdue" label. Use the "Show" menu to look at one source at a time.',
+      text: 'Items are sorted with overdue ones first, then by due date (soonest first), then by how long they have been waiting. The first item in the list carries a "Next up" label and a filled button, so you can see where to start. Overdue items carry an "Overdue" label. Use the "Show" menu to look at one source at a time. "Next up" then marks the first item of that source.',
+    },
+    {
+      type: 'table',
+      columns: [
+        { key: 'source', label: 'Item', width: '170px' },
+        { key: 'reason', label: 'Reason shown' },
+        { key: 'action', label: 'Button', width: '170px' },
+      ],
+      rows: [
+        { source: 'Approval', reason: 'Waiting for your decision, with the step when it is known', action: 'Review request' },
+        { source: 'Task', reason: 'Assigned to you', action: 'Open task' },
+        { source: 'Intake review', reason: 'Submitted through the named form and waiting for a reviewer', action: 'Review submission' },
+        { source: 'Second review', reason: 'Approved once, second review still open', action: 'Review submission' },
+        { source: 'Risk, not started', reason: 'You own this risk and mitigation hasn\'t started', action: 'Plan mitigation' },
+        { source: 'Risk, requires review', reason: 'You own this risk and its mitigation requires review', action: 'Review mitigation' },
+        { source: 'Risk, any other status', reason: 'You own this risk and its mitigation deadline has passed', action: 'Update mitigation' },
+        { source: 'Policy review', reason: 'The review due date', action: 'Review policy' },
+        { source: 'Vendor review', reason: 'Yours to review', action: 'Review vendor' },
+        { source: 'Incident', reason: 'Assigned to you and still open, with its severity', action: 'Open incident' },
+        { source: 'Model risk finding', reason: 'You own this finding and it isn\'t resolved, with its severity', action: 'Open finding' },
+      ],
     },
     {
       type: 'heading',

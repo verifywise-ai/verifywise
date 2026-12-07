@@ -126,8 +126,18 @@ describe("TodayTab", () => {
     const approval = screen.getByTestId("home-queue-item-approvals:3");
     const link = within(approval).getByRole("link", { name: "Approval: Deploy CV screener" });
     expect(link).toHaveAttribute("href", "/approval-workflows?request=3");
-    expect(within(approval).getByText(/^Approval workflows · step 2 of 3 · waiting/)).toBeTruthy();
-    expect(within(approval).getByRole("button", { name: "Review" })).toBeInTheDocument();
+    expect(
+      within(approval).getByText(
+        /^Approval workflows · Waiting for your decision at step 2 of 3 · waiting/,
+      ),
+    ).toBeTruthy();
+    expect(within(approval).getByRole("button", { name: "Review request" })).toBeInTheDocument();
+  });
+
+  it("marks only the first item as next up", () => {
+    renderWithProviders(<TodayTab />);
+    expect(screen.getAllByText("Next up")).toHaveLength(1);
+    expect(screen.getByTestId("home-queue-next-tasks:7")).toBeInTheDocument();
   });
 
   it("colours the dot by part, neutral for the top group", () => {

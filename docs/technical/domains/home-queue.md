@@ -20,6 +20,20 @@ GET /api/v1/home/queue → { items, sources, counts }
 
 The server sends structured fields only (`source`, `name`, `dueDate`, `waitingSince`, `meta`). The client builds titles and context lines in `HomeQueue/queueItemText.ts` through `t()`, so de, fr and es stay correct.
 
+## Row text
+
+`queueItemText` returns three strings per item. No server field carries them; they are derived from `source` and `meta`.
+
+| String | Content |
+|--------|---------|
+| `title` | Kind and name, e.g. "Risk: Bias in hiring" |
+| `context` | Module, then the reason the item is on the list, then its facts (severity, due date or waiting time), joined with " · " |
+| `action` | Button label naming the next step. The button only navigates to `item.url` |
+
+The reason restates the source's own rule and nothing more ("You own this risk and mitigation hasn't started"), so a change to a source rule needs a matching change here. Risks pick one of three reasons from `meta.mitigationStatus`: Not Started (or missing), Requires review, anything else (on the list because its deadline passed). Policy reviews give only the due date, because the item does not say whether the user is the owner or an assigned reviewer. Vendor reviews say "Yours to review", because the recipient is the reviewer or, with none set, the assignee.
+
+`TodayTab` passes `isNext` to the first row of the list as shown (after the source filter). That row gets a "Next up" badge and the contained button. The order is the server's (`sort.ts`), so "Next up" is the most overdue or soonest due item.
+
 ## Sources
 
 Every query filters by `organization_id`. `today` is the UTC date computed in the controller. The due-soon window is 14 days (`DUE_SOON_DAYS` in `sources/dateOnly.ts`); overdue items are always included.
@@ -70,7 +84,7 @@ With `RLS_ENFORCEMENT_ENABLED=true` all queries in a request share one transacti
 2. Add the id to `HomeQueueSourceId` in `i.homeQueue.ts` and to `Clients/src/domain/types/homeQueue.types.ts`.
 3. Create `Servers/services/homeQueue/sources/<name>.source.ts` exporting a `HomeQueueSource` (`id`, `part`, `isVisible`, `load`). Filter by `ctx.organizationId` and `ctx.userId`, format dates in SQL (see `dateOnly.ts`). Return `url` of the record or the page where it is decided. Export the SQL so a test can pin it.
 4. Register it in `HOME_QUEUE_SOURCES` in `services/homeQueue/index.ts`.
-5. On the client add its label to `HOME_QUEUE_SOURCE_LABELS` (its key order is the filter order), its module name in `MODULE` and a `case` in `queueItemText.ts`. Add de, fr and es strings in `Clients/src/i18n/modules/homeQueue.ts`.
+5. On the client add its label and module name to `HOME_QUEUE_SOURCES` in `queueItemText.ts` (its key order is the filter order) and a `case` there with the item's title, reason and action label. Add de, fr and es strings in `Clients/src/i18n/modules/homeQueue.ts`.
 6. If the item has a matching org-wide count, share the condition constant between the source and `counts.ts`.
 7. Add unit tests for the rule, a row in the tenant isolation test. Update the Home user guide article (`shared/user-guide-content/content/getting-started/home.ts`, mirrored to the website guide).
 8. Run `npm run generate:swagger` and `npm run generate:endpoints` if the response shape changed.

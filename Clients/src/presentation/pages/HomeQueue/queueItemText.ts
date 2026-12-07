@@ -6,7 +6,9 @@ type Translate = (key: string) => string;
 
 export interface QueueItemText {
   title: string;
+  /** Module, then why the item is on the list, then its facts. */
   context: string;
+  /** Names the next step; the button still only opens the record. */
   action: string;
 }
 
@@ -27,6 +29,10 @@ export const HOME_QUEUE_SOURCES: Record<HomeQueueSourceId, { label: string; modu
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Stored `mitigation_status` values, lower-cased, that the risk rule names. */
+const RISK_NOT_STARTED = "not started";
+const RISK_REQUIRES_REVIEW = "requires review";
 
 const str = (value: string | number | null | undefined): string | null =>
   value === null || value === undefined || value === "" ? null : String(value);
@@ -84,6 +90,7 @@ export function queueItemText(
   };
 
   let title: string;
+  // The reason the item is on the list comes first, then the facts.
   let details: (string | null)[];
   let action = "Open";
 
@@ -94,35 +101,58 @@ export function queueItemText(
       title = fill(t("Approval: {name}"), { name: item.name });
       details = [
         step && steps
-          ? fill(t("step {step} of {count}"), { step, count: steps })
+          ? fill(t("Waiting for your decision at step {step} of {count}"), { step, count: steps })
           : step
-            ? fill(t("step {step}"), { step })
-            : null,
+            ? fill(t("Waiting for your decision at step {step}"), { step })
+            : t("Waiting for your decision"),
         waiting,
       ];
-      action = "Review";
+      action = "Review request";
       break;
     }
     case "tasks":
       title = fill(t("Task: {name}"), { name: item.name });
-      details = [due ?? waiting];
+      details = [t("Assigned to you"), due ?? waiting];
+      action = "Open task";
       break;
-    case "intake":
-      title = fill(
-        t(meta.kind === "second-review" ? "Second review: {name}" : "Intake review: {name}"),
-        { name: item.name || t("Anonymous") },
-      );
-      details = [str(meta.formName), waiting];
-      action = "Review";
+    case "intake": {
+      const secondReview = meta.kind === "second-review";
+      const formName = str(meta.formName);
+      title = fill(t(secondReview ? "Second review: {name}" : "Intake review: {name}"), {
+        name: item.name || t("Anonymous"),
+      });
+      details = [
+        secondReview
+          ? t("Approved once, second review still open")
+          : formName
+            ? fill(t('Submitted through "{form}" and waiting for a reviewer'), { form: formName })
+            : t("Waiting for a reviewer"),
+        waiting,
+      ];
+      action = "Review submission";
       break;
-    case "risks":
+    }
+    case "risks": {
+      // The server reads a missing status as Not Started. Any other status is
+      // on the list because its deadline has passed.
+      const mitigation = str(meta.mitigationStatus)?.toLowerCase() ?? RISK_NOT_STARTED;
       title = fill(t("Risk: {name}"), { name: item.name });
-      details = [status(meta.mitigationStatus), due];
+      if (mitigation === RISK_NOT_STARTED) {
+        details = [t("You own this risk and mitigation hasn't started"), due];
+        action = "Plan mitigation";
+      } else if (mitigation === RISK_REQUIRES_REVIEW) {
+        details = [t("You own this risk and its mitigation requires review"), due];
+        action = "Review mitigation";
+      } else {
+        details = [t("You own this risk and its mitigation deadline has passed"), due];
+        action = "Update mitigation";
+      }
       break;
+    }
     case "policyReviews":
       title = fill(t("Policy review: {name}"), { name: item.name });
       details = [reviewDue];
-      action = "Review";
+      action = "Review policy";
       break;
     case "vendorReviews":
       title = fill(
@@ -131,16 +161,18 @@ export function queueItemText(
         ),
         { name: item.name },
       );
-      details = [reviewDue];
-      action = "Review";
+      details = [t("Yours to review"), reviewDue];
+      action = "Review vendor";
       break;
     case "incidents":
       title = fill(t("Incident: {name}"), { name: item.name || t("Untitled") });
-      details = [status(meta.severity), status(meta.status), waiting];
+      details = [t("Assigned to you and still open"), status(meta.severity), waiting];
+      action = "Open incident";
       break;
     case "mrmFindings":
       title = fill(t("Finding: {name}"), { name: item.name });
-      details = [status(meta.severity), due];
+      details = [t("You own this finding and it isn't resolved"), status(meta.severity), due];
+      action = "Open finding";
       break;
     default:
       title = item.name;
