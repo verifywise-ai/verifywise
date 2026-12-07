@@ -200,6 +200,7 @@ Read models: `GET /api/v1/use-case-lifecycle/summary` (stale ids and the interva
 | DELETE | `/projects/:id` | Delete project (legacy, frozen: never archives risks) |
 | DELETE | `/v1/projects/:id?archive_risks_linked_only_here=true\|false` | Delete project, optionally archiving the risks linked only to it |
 | GET | `/v1/projects/:id/risks-linked-only-here` | Active risks linked only to this use case |
+| GET | `/v1/use-case-templates` | Built-in use case templates for the create form (read-only; `useCase.edit`). See [Use case templates](#use-case-templates) |
 
 ### Progress Endpoints
 
@@ -290,6 +291,29 @@ The advisor's use case tools (`advisor/functions/useCaseFunctions.ts`) run as th
 **Advisor statuses and classifications.** The tools take `ProjectStatus` and the classifications the use case form offers (Prohibited, High risk, Limited risk, Minimal risk, Out of scope), from `advisor/functions/useCaseLabels.ts`; the read filter also takes the older GPAI and General Risk, and a filter that is not text matches nothing. A new filing must use these values (any case); anything else is refused before an approval is filed. An approval filed before November 2026 may hold the advisor's old labels, which map when it executes: Draft to Not started, Active and In Progress to In progress, Archived to Closed, Unacceptable risk to Prohibited. `get_use_case_executive_summary` counts every real status (`statusCounts`, where no status counts as Not started and an older label as Other, so the counts add up to the total; plus `notStartedUseCases`, `inProgressUseCases`, `underReviewUseCases`, `completedUseCases`), and its high-risk count includes Prohibited.
 
 **Use case access also decides which risks a non-Admin sees.** A user sees the risks linked to a use case they own, are a team member of or reach through a group. Read access as a task assignee or workflow approver does not count. Linking a risk to a use case needs that access too. See [Visibility](./risk-management.md#visibility) in the risk management doc.
+
+## Use case templates
+
+A built-in, read-only library that prefills the "Create use case" form. There is no table and no migration: the templates ship with the code in `Servers/structures/use-case-templates/index.ts`. Nothing is created from a template; the form is filled and the user saves the use case through the usual `POST /projects`.
+
+**Endpoint.** `GET /api/v1/use-case-templates` (`routes/v1/useCaseTemplates.route.ts`, `controllers/useCaseTemplates.ctrl.ts`) takes `authenticateJWT` and `authorize("useCase.edit")`, the permission creating a use case takes, so Reviewers and Auditors get 403. The answer holds no organization data and is the same in every organization. Each template has `id`, `name`, `description`, `goal`, `target_industry`, `ai_risk_classification` (a stored classification name), `risk_classification_reason`, `high_risk_roles`, `frameworks` (`{ id, name }`) and `likely_risks` (`{ source: "mit" | "ibm", id, title }`).
+
+**References are resolved on the server.** A template lists framework ids and risk catalog references; `resolveUseCaseTemplates()` answers with names and titles. Framework names are the names stored in `frameworks` (EU AI Act, or the bundled framework's `seed.name`), so they match the form's framework list. Only frameworks a use case can take are allowed: EU AI Act (id 1) or a bundled framework with `is_organizational: false` (NYC Local Law 144 is id 12, Colorado AI Act id 23). Risk titles are the `summary` of the entry in `structures/risk-catalogs` (MIT or IBM), shown untranslated, as the AI risk suggestions show them.
+
+| Template | Classification | Reason cites | Frameworks | Roles |
+|---|---|---|---|---|
+| Resume screening | High risk | Annex III, point 4(a) | EU AI Act, NYC Local Law 144, Colorado AI Act | Deployer |
+| Credit scoring of individuals | High risk | Annex III, point 5(b) | EU AI Act, Colorado AI Act | Deployer |
+| Student assessment and exam proctoring | High risk | Annex III, points 3(b) and 3(d) | EU AI Act | Deployer |
+| Customer support chatbot | Limited risk | Article 50(1) | EU AI Act | none |
+| Payment fraud detection | Minimal risk | Annex III, point 5(b) (fraud detection excluded) | EU AI Act | none |
+| Internal knowledge assistant | Limited risk | Article 50(1) | EU AI Act | none |
+
+**Tests.** `structures/use-case-templates/__tests__/useCaseTemplates.test.ts` fails when a framework id is unknown or organizational, when a catalog reference does not exist, when a goal exceeds 256 characters, when a high-risk template has no role, and when a template string has no German, French and Spanish entry in `Clients/src/i18n/modules/dashboard.ts` or `common.ts`. `routes/v1/__tests__/useCaseTemplates.route.test.ts` covers 401, 403 for Reviewer and Auditor, and the answer's shape.
+
+**Translation.** Template text is English. The form translates it with `t()` (`useTranslation`), keyed by the English strings in the `dashboard` i18n module, which the `/overview` route (where the create form opens) loads. Description, goal and target industry are written into the form in the user's language. A new or changed template string needs its de, fr and es entries there.
+
+**Form behaviour** (`Clients/src/presentation/components/Forms/ProjectForm`: `UseCaseTemplatePicker.tsx`, `useCaseTemplateFill.ts`). The picker ("Start from a template", default "Blank use case") shows only when creating a project-based use case, never when editing, and waits for the framework list. Choosing a template writes description, goal, target industry, AI risk classification, high-risk roles and the template's frameworks that the form offers; title, owner, members, start date, geography and status are never touched. Choosing another template overwrites those fields. Choosing "Blank use case" puts back, for each of those fields still holding the template's value, the value it had before the first template was chosen; a field the user changed keeps the user's value. A preview lists the suggested classification, the reason, the recommended frameworks and the likely risks; the likely risks are not added to the risk register.
 
 ## Create Project
 
