@@ -121,7 +121,8 @@ describe("buildParameterPrefill", () => {
       ...ctx,
       last: {
         periodEnd: null,
-        parameters: { isFinal: "yes", audience: "not-an-option", notes: 42 },
+        // The stored config is not trusted to be well formed.
+        parameters: { isFinal: "yes", audience: "not-an-option", notes: 42 } as never,
       },
     });
     expect(prefill.isFinal).toBe(false);

@@ -61,7 +61,10 @@ describe("withFrequency", () => {
   });
 
   it("adds the default anchor month when quarterly had none", () => {
-    const out = withFrequency({ frequency: "monthly" }, "quarterly");
+    const out = withFrequency(
+      { frequency: "monthly" } as { frequency: string; anchorMonth?: number },
+      "quarterly",
+    );
     expect(out.frequency).toBe("quarterly");
     expect(out.anchorMonth).toBe(defaultAnchorMonth());
   });

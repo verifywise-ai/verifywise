@@ -13,8 +13,8 @@ describe("RiskManagementSteps", () => {
 
   it("has a header, body and icon for every step", () => {
     for (const step of RiskManagementSteps) {
-      expect(step.content.header.length).toBeGreaterThan(0);
-      expect(step.content.body.length).toBeGreaterThan(0);
+      expect(step.content.header?.length ?? 0).toBeGreaterThan(0);
+      expect(step.content.body?.length ?? 0).toBeGreaterThan(0);
       expect(isValidElement(step.content.icon)).toBe(true);
     }
   });

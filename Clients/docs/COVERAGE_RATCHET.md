@@ -15,12 +15,12 @@ reality is a gate that can never fail, which is worse than no gate.
 Full-suite run, v8 provider, thresholds enforced at merge
 (`npx vitest --merge-reports --coverage` in CI):
 
-| Metric      | Actual | Enforced floor | Old (dishonest) value |
-|-------------|-------:|---------------:|----------------------:|
-| Statements  |  66.96% | **65%** | 50% |
-| Branches    |  59.57% | **58%** | 40% |
-| Functions   |  61.53% | **60%** | 45% |
-| Lines       |  68.32% | **66%** | 50% |
+| Metric     | Actual | Enforced floor | Old (dishonest) value |
+| ---------- | -----: | -------------: | --------------------: |
+| Statements | 66.96% |        **65%** |                   50% |
+| Branches   | 59.57% |        **58%** |                   40% |
+| Functions  | 61.53% |        **60%** |                   45% |
+| Lines      | 68.32% |        **66%** |                   50% |
 
 The floors sit ~1.5–2 points under the measured values, so normal run-to-run
 noise cannot fail the gate, but any real regression (a big untested feature or
@@ -32,12 +32,12 @@ Raise every floor **+5 points once per month** (all four metrics together,
 never one metric alone), in a dedicated PR that must also land real test
 backfill so actuals stay above the new floor:
 
-| Month | Statements | Branches | Functions | Lines |
-|-------|-----------:|---------:|----------:|------:|
-| 2026-12 (this PR) | 65 | 58 | 60 | 66 |
-| 2027-01 | 70 | 63 | 65 | 71 |
-| 2027-02 | 75 | 68 | 70 | 76 |
-| 2027-03 | 80 | 73 | 75 | 81 |
+| Month             | Statements | Branches | Functions | Lines |
+| ----------------- | ---------: | -------: | --------: | ----: |
+| 2026-12 (this PR) |         65 |       58 |        60 |    66 |
+| 2027-01           |         70 |       63 |        65 |    71 |
+| 2027-02           |         75 |       68 |        70 |    76 |
+| 2027-03           |         80 |       73 |        75 |    81 |
 
 Rules:
 
