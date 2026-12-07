@@ -130,11 +130,11 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A risk register scoped to this use case. Create, edit, and delete risks here. Each risk can be tied to specific framework controls and assessments. A badge on the tab shows the count.',
+      text: 'A risk register scoped to this use case. Add a risk with Suggest risks with AI: review a suggestion, then add it to the register. To edit or delete a risk, open the Risk management page. Each risk can be tied to specific framework controls and assessments. A badge on the tab shows the count.',
     },
     {
       type: 'paragraph',
-      text: 'Anything you create here also shows up on the global Risk management page alongside risks from other use cases.',
+      text: 'A risk you add here is also listed on the Risk management page with the risks of other use cases.',
     },
     {
       type: 'paragraph',
