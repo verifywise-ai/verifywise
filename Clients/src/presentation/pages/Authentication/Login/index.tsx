@@ -27,10 +27,17 @@ import { checkOrganizationExists } from "../../../../application/repository/orga
 import { useStartLoginSession } from "../../../../application/hooks/useStartLoginSession";
 import {
   CheckSsoStatus,
-  GetSsoOrgs,
+  GetSsoOrgProviders,
+  type SsoOrgProviders,
 } from "../../../../application/repository/ssoConfig.repository";
 import { useSsoFeatureEnabled } from "../../../../application/hooks/useSsoFeatureEnabled";
 import { MicrosoftSignIn } from "../../../components/MicrosoftSignIn";
+import { SsoSignIn } from "../../../components/SsoSignIn";
+import { KeyRound } from "lucide-react";
+import {
+  OIDC_SSO_CALLBACK_PATH,
+  buildOidcAuthorizeUrl,
+} from "../../../../application/utils/ssoAttempt";
 import Select from "../../../components/Inputs/Select";
 import { palette } from "../../../themes/palette";
 
@@ -205,13 +212,18 @@ const Login: React.FC = () => {
   } | null>(null);
   const [showSetupBanner, setShowSetupBanner] = useState(false);
   const ssoFeatureEnabled = useSsoFeatureEnabled();
-  const [ssoOrgs, setSsoOrgs] = useState<Array<{ id: number; name: string; ssoEnabled: boolean }>>(
-    [],
-  );
+  const [ssoOrgs, setSsoOrgs] = useState<SsoOrgProviders[]>([]);
   const [selectedSsoOrgId, setSelectedSsoOrgId] = useState<number | "">("");
   const [ssoConfig, setSsoConfig] = useState<{
     tenantId?: string;
     clientId?: string;
+    organizationId?: number;
+  }>({});
+  const [oidcConfig, setOidcConfig] = useState<{
+    authorizationEndpoint?: string;
+    clientId?: string;
+    scopes?: string;
+    displayName?: string;
     organizationId?: number;
   }>({});
 
@@ -225,18 +237,27 @@ const Login: React.FC = () => {
 
   useEffect(() => {
     if (!ssoFeatureEnabled) return;
-    GetSsoOrgs("AzureAD")
+    GetSsoOrgProviders()
       .then((orgs) => {
         setSsoOrgs(orgs || []);
-        const enabled = (orgs || []).filter((o) => o.ssoEnabled);
+        const enabled = (orgs || []).filter((o) => o.providers.AzureAD || o.providers.OIDC);
         if (enabled.length === 1) setSelectedSsoOrgId(enabled[0].id);
       })
       .catch(() => {});
   }, [ssoFeatureEnabled]);
 
+  const showSsoError = (message: string) => {
+    setAlert({ variant: "error", body: message });
+    setTimeout(() => setAlert(null), 5000);
+  };
+
+  const selectedSsoOrg = ssoOrgs.find((o) => o.id === selectedSsoOrgId);
+  const microsoftEnabled = !!selectedSsoOrg?.providers.AzureAD;
+  const oidcEnabled = !!selectedSsoOrg?.providers.OIDC;
+
   useEffect(() => {
     if (!ssoFeatureEnabled) return;
-    if (!selectedSsoOrgId) {
+    if (!selectedSsoOrgId || !microsoftEnabled) {
       setSsoConfig({});
       return;
     }
@@ -253,7 +274,31 @@ const Login: React.FC = () => {
         }
       })
       .catch(() => setSsoConfig({}));
-  }, [selectedSsoOrgId, ssoFeatureEnabled]);
+  }, [selectedSsoOrgId, microsoftEnabled, ssoFeatureEnabled]);
+
+  useEffect(() => {
+    if (!ssoFeatureEnabled) return;
+    if (!selectedSsoOrgId || !oidcEnabled) {
+      setOidcConfig({});
+      return;
+    }
+    CheckSsoStatus(Number(selectedSsoOrgId), "OIDC")
+      .then((status) => {
+        // A failed discovery comes back as { isEnabled: false, error }: no button.
+        if (status?.isEnabled && status?.hasConfig && status.authorizationEndpoint) {
+          setOidcConfig({
+            authorizationEndpoint: status.authorizationEndpoint,
+            clientId: status.clientId,
+            scopes: status.scopes,
+            displayName: status.displayName,
+            organizationId: status.organizationId,
+          });
+        } else {
+          setOidcConfig({});
+        }
+      })
+      .catch(() => setOidcConfig({}));
+  }, [selectedSsoOrgId, oidcEnabled, ssoFeatureEnabled]);
 
   // Handle changes in input fields
   const handleChange = (prop: keyof FormValues) => (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -554,7 +599,10 @@ const Login: React.FC = () => {
                     value={selectedSsoOrgId}
                     items={ssoOrgs.map((o) => ({
                       _id: o.id,
-                      name: o.ssoEnabled ? o.name : `${o.name} (SSO not enabled)`,
+                      name:
+                        o.providers.AzureAD || o.providers.OIDC
+                          ? o.name
+                          : `${o.name} (SSO not enabled)`,
                     }))}
                     onChange={(e: any) =>
                       setSelectedSsoOrgId(e.target.value ? Number(e.target.value) : "")
@@ -564,8 +612,8 @@ const Login: React.FC = () => {
                     sx={{ width: 360 }}
                   />
 
-                  {/* Microsoft SSO Button - Show when organization is selected */}
-                  {selectedSsoOrgId && (
+                  {/* One button per sign-in method the organization has enabled */}
+                  {selectedSsoOrgId && (microsoftEnabled || !oidcEnabled) && (
                     <MicrosoftSignIn
                       isSubmitting={isSubmitting}
                       setIsSubmitting={setIsSubmitting}
@@ -573,10 +621,36 @@ const Login: React.FC = () => {
                       clientId={ssoConfig.clientId}
                       organizationId={ssoConfig.organizationId ?? Number(selectedSsoOrgId)}
                       text="Sign in with Microsoft"
-                      onError={(message) => {
-                        setAlert({ variant: "error", body: message });
-                        setTimeout(() => setAlert(null), 5000);
-                      }}
+                      onError={showSsoError}
+                    />
+                  )}
+                  {selectedSsoOrgId && oidcEnabled && oidcConfig.authorizationEndpoint && (
+                    <SsoSignIn
+                      provider="OIDC"
+                      label={`Sign in with ${oidcConfig.displayName || "SSO"}`}
+                      icon={
+                        <KeyRound
+                          size={16}
+                          strokeWidth={1.5}
+                          style={{ position: "absolute", left: theme.spacing(2.5) }}
+                        />
+                      }
+                      organizationId={oidcConfig.organizationId ?? Number(selectedSsoOrgId)}
+                      configured={!!oidcConfig.clientId}
+                      isSubmitting={isSubmitting}
+                      setIsSubmitting={setIsSubmitting}
+                      onError={showSsoError}
+                      buildAuthorizeUrl={(attempt, codeChallenge) =>
+                        buildOidcAuthorizeUrl({
+                          authorizationEndpoint: oidcConfig.authorizationEndpoint!,
+                          clientId: oidcConfig.clientId!,
+                          redirectUri: `${window.location.origin}${OIDC_SSO_CALLBACK_PATH}`,
+                          scopes: oidcConfig.scopes || "openid email profile",
+                          state: attempt.state,
+                          nonce: attempt.nonce,
+                          codeChallenge,
+                        })
+                      }
                     />
                   )}
                 </>

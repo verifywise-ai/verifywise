@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import { queryClient } from "../../../../../application/config/queryClient";
@@ -154,5 +154,94 @@ describe("Login Page", () => {
       expect(screen.getByText("Log in to your account")).toBeInTheDocument();
       expect(mockNavigate).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("Login page single sign-on buttons", () => {
+  const orgs = [
+    { id: 1, name: "Microsoft only", providers: { AzureAD: true, OIDC: false } },
+    { id: 2, name: "Okta only", providers: { AzureAD: false, OIDC: true } },
+    { id: 3, name: "Both", providers: { AzureAD: true, OIDC: true } },
+    { id: 4, name: "Broken Okta", providers: { AzureAD: false, OIDC: true } },
+  ];
+
+  const chooseOrg = async (name: string) => {
+    const select = await screen.findByRole("combobox");
+    await waitFor(() => expect(select).not.toHaveAttribute("aria-disabled", "true"));
+    fireEvent.mouseDown(select);
+    await userEvent.click(await screen.findByRole("option", { name }));
+  };
+
+  const renderLogin = async () => {
+    vi.resetModules();
+    const check = vi.fn(async (orgId: number, provider: string) => {
+      if (provider === "AzureAD") {
+        return {
+          isEnabled: true,
+          hasConfig: true,
+          organizationId: orgId,
+          tenantId: "t",
+          clientId: "c",
+        };
+      }
+      if (orgId === 4) return { isEnabled: false, hasConfig: true, error: "discovery_failed" };
+      return {
+        isEnabled: true,
+        hasConfig: true,
+        organizationId: orgId,
+        authorizationEndpoint: "https://x.okta.com/oauth2/v1/authorize",
+        clientId: "oc",
+        scopes: "openid email profile",
+        displayName: "Okta",
+      };
+    });
+    vi.doMock("../../../../../application/hooks/useSsoFeatureEnabled", () => ({
+      useSsoFeatureEnabled: () => true,
+    }));
+    vi.doMock("../../../../../application/repository/ssoConfig.repository", () => ({
+      GetSsoOrgProviders: vi.fn().mockResolvedValue(orgs),
+      CheckSsoStatus: check,
+    }));
+    const { default: FreshLogin } = await import("../index");
+    const { renderWithProviders: render } = await import("../../../../../test/renderWithProviders");
+    render(<FreshLogin />, { route: "/login" });
+  };
+
+  afterEach(() => {
+    vi.doUnmock("../../../../../application/hooks/useSsoFeatureEnabled");
+    vi.doUnmock("../../../../../application/repository/ssoConfig.repository");
+  });
+
+  it("shows only the OIDC button for an organization with OIDC", async () => {
+    await renderLogin();
+    await chooseOrg("Okta only");
+    expect(await screen.findByRole("button", { name: "Sign in with Okta" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Sign in with Microsoft" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows only the Microsoft button for an organization with Microsoft", async () => {
+    await renderLogin();
+    await chooseOrg("Microsoft only");
+    expect(
+      await screen.findByRole("button", { name: "Sign in with Microsoft" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in with Okta" })).not.toBeInTheDocument();
+  });
+
+  it("shows both buttons for an organization with both", async () => {
+    await renderLogin();
+    await chooseOrg("Both");
+    expect(await screen.findByRole("button", { name: "Sign in with Okta" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in with Microsoft" })).toBeInTheDocument();
+  });
+
+  it("hides the OIDC button when discovery failed", async () => {
+    await renderLogin();
+    await chooseOrg("Broken Okta");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Sign in with/ })).not.toBeInTheDocument(),
+    );
   });
 });
