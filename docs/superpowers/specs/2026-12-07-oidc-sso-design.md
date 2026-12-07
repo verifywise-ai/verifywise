@@ -36,9 +36,11 @@ Keycloak, Ping and others work the same way.
 - SAML.
 - SCIM provisioning and automatic deprovisioning. A user removed in Okta can no longer
   sign in; their VerifyWise account stays until an Admin removes it.
-- Changing Microsoft sign-in behaviour, including its role sync, with one exception: it
-  also refuses accounts with a `super_admins` row (approved 2026-12-07, same reason as
-  for OIDC below). Otherwise it keeps working unchanged; we only refactor shared code
+- Changing Microsoft sign-in behaviour, including its role sync, with one exception: an
+  existing member who is a super admin signs in through Microsoft only when the stored
+  `sso_provider = 'AzureAD'` and `sso_user_id` equal the Graph user id; otherwise
+  `super_admin_identity_mismatch` (approved 2026-12-07). Email alone never reaches a
+  super admin. Otherwise it keeps working unchanged; we only refactor shared code
   out of it.
 - Email-domain discovery or per-organization login URLs. The login page keeps its
   organization picker (`ssoConfig/orgs`), which is fine for single-customer on-prem
@@ -175,10 +177,11 @@ TTL; one hour is reasonable), and refreshed on a key-not-found validation failur
   - An existing OIDC account (matched by issuer and sub) that is not a member of this org
     joins only through a pending, unexpired invitation, else `membership_refused`, as
     with Microsoft.
-  - **Any account with a `super_admins` row is refused** (`super_admin_sso_refused`).
-    Super admin rights are resolved per request (`middleware/auth.middleware.ts:256`),
-    so an SSO session for an elected super admin would carry deployment-wide rights on
-    the strength of one organization's identity provider configuration.
+  - **Super admins** (an account with a `super_admins` row) sign in through OIDC like
+    anyone else, which is only ever by (issuer, sub) under the rules above. Super admin
+    rights are resolved per request (`middleware/auth.middleware.ts:256`), so email
+    matching must never reach such an account; the (issuer, sub) rule guarantees that
+    (approved 2026-12-07, user reversed the earlier refusal).
 
 ### Roles
 
