@@ -145,12 +145,35 @@ const outboundFetch: client.CustomFetch = async (url, options) => {
   return new Response(body, { status, headers });
 };
 
+/** RFC 3986 unreserved characters: form-encoding them changes nothing a decoder reads. */
+const UNRESERVED_ONLY = /^[A-Za-z0-9\-._~]+$/;
+
+/**
+ * client_secret_basic. RFC 6749 §2.3.1 form-encodes the id and secret before
+ * base64, which turns `-`, `_`, `.` and `~` into %-escapes; Okta does not
+ * decode them and refuses a secret containing `_`. When both values are
+ * unreserved-only, the raw and encoded forms decode to the same text, so they
+ * are sent raw; anything else keeps the library's encoded form.
+ */
+function clientSecretBasic(secret: string): client.ClientAuth {
+  const encoded = client.ClientSecretBasic(secret);
+  return (as, metadata, body, headers) => {
+    const clientId = metadata.client_id;
+    if (UNRESERVED_ONLY.test(clientId) && UNRESERVED_ONLY.test(secret)) {
+      const credentials = Buffer.from(`${clientId}:${secret}`).toString("base64");
+      headers.set("authorization", `Basic ${credentials}`);
+      return;
+    }
+    encoded(as, metadata, body, headers);
+  };
+}
+
 /**
  * Picks client_secret_basic (the OpenID Connect default) unless the
  * provider lists only client_secret_post.
  */
-function clientSecretAuth(secret: string): client.ClientAuth {
-  const basic = client.ClientSecretBasic(secret);
+export function clientSecretAuth(secret: string): client.ClientAuth {
+  const basic = clientSecretBasic(secret);
   const post = client.ClientSecretPost(secret);
   return (as, metadata, body, headers) => {
     const methods = as.token_endpoint_auth_methods_supported;

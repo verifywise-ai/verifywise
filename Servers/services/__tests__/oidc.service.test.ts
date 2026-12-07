@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { randomBytes } from "node:crypto";
 import {
   OidcError,
+  clientSecretAuth,
   discoverOidc,
   getOidcLoginMetadata,
   invalidateOidcDiscovery,
@@ -123,6 +124,40 @@ describe("oidc.service", () => {
       iss: provider.issuer,
     };
   }
+
+  describe("clientSecretAuth", () => {
+    const BOTH = {
+      issuer: "https://x.okta.com",
+      token_endpoint_auth_methods_supported: ["client_secret_basic", "client_secret_post"],
+    };
+    const authFor = (clientId: string, secret: string, as: Record<string, unknown> = BOTH) => {
+      const headers = new Headers();
+      const body = new URLSearchParams();
+      clientSecretAuth(secret)(as as never, { client_id: clientId } as never, body, headers);
+      const header = headers.get("authorization");
+      return {
+        basic: header ? Buffer.from(header.replace(/^Basic /, ""), "base64").toString() : null,
+        body,
+      };
+    };
+
+    it("sends an unreserved-only secret raw, so Okta reads a `_` as written", () => {
+      expect(authFor("0oa1AbC", "a1_B2-c3.d4~e5").basic).toBe("0oa1AbC:a1_B2-c3.d4~e5");
+    });
+
+    it("keeps RFC 6749 form-encoding for a secret with other characters", () => {
+      expect(authFor("client", "p@ss word:1").basic).toBe("client:p%40ss+word%3A1");
+    });
+
+    it("uses client_secret_post when the provider lists only that method", () => {
+      const { basic, body } = authFor("client", "s_1", {
+        issuer: "https://x.example",
+        token_endpoint_auth_methods_supported: ["client_secret_post"],
+      });
+      expect(basic).toBeNull();
+      expect(body.get("client_secret")).toBe("s_1");
+    });
+  });
 
   describe("normalizeIssuerUrl", () => {
     it("strips one trailing slash and keeps the path", () => {
