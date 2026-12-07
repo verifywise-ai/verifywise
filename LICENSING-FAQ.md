@@ -1,10 +1,10 @@
 ## VerifyWise Licensing FAQ
 
-This FAQ explains the VerifyWise Community & Evaluation License (VCEL) 1.1 in plain language. It is not legal advice and it is not part of the license. Where they differ, [`LICENSE.md`](LICENSE.md) governs. Section numbers below refer to it.
+This FAQ explains the VerifyWise Community & Evaluation License (VCEL) 1.2 in plain language. It is not legal advice and it is not part of the license. Where they differ, [`LICENSE.md`](LICENSE.md) governs. Section numbers below refer to it.
 
 ### What license does VerifyWise use?
 
-The VerifyWise Community & Evaluation License (VCEL) 1.1. It is a source-available license, not an OSI-approved open-source license (Section 1). The copyright holder and Licensor is VerifyWise Ltd., registered in England and Wales and in Canada (Section 2.1).
+The VerifyWise Community & Evaluation License (VCEL) 1.2. It is a source-available license, not an OSI-approved open-source license (Section 1). The copyright holders and Licensors are VerifyWise Ltd., registered in England and Wales and in Canada, and VerifyWise Corp., incorporated in Canada. Each can grant licenses on its own (Section 2.1).
 
 ### Does VCEL cover everything in the repository?
 
@@ -19,13 +19,17 @@ No. Parts that carry their own license file or declaration, such as the client S
 
 Everything else needs a license.
 
+### What changed in VCEL 1.2?
+
+VCEL 1.2 names VerifyWise Corp. as a copyright holder and Licensor alongside VerifyWise Ltd. (Section 2.1). What you may do with VerifyWise, and what needs a license, is the same as in VCEL 1.1.
+
 ### What changed from VCEL 1.0?
 
 VCEL 1.0 let schools, universities, government and public-sector bodies, noncommercial research organizations and their contractors use VerifyWise free, including in production. VCEL 1.1 removes those free categories. Use by any organization now needs a separate written license, whatever kind of organization it is (Section 5).
 
 ### We are a university, a government body or a nonprofit. Do we need a license?
 
-Yes. VCEL 1.1 treats every organization the same way: companies, government and public-sector bodies, schools, universities, research institutes, nonprofits, charities and NGOs (Section 2.4). Being public, charitable, nonprofit or publicly funded does not make your use free (Section 5). You can evaluate VerifyWise for 60 days first, and you can use it for training (see below).
+Yes. VCEL treats every organization the same way: companies, government and public-sector bodies, schools, universities, research institutes, nonprofits, charities and NGOs (Section 2.4). Being public, charitable, nonprofit or publicly funded does not make your use free (Section 5). You can evaluate VerifyWise for 60 days first, and you can use it for training (see below).
 
 ### Can a teacher or trainer use VerifyWise in a course?
 
@@ -65,7 +69,7 @@ No. VCEL has no automatic conversion to an open-source license (Section 19).
 
 ### We already use an earlier VerifyWise release. What changes?
 
-Nothing for that release. Rights validly granted under earlier licensing arrangements, including the Business Source License and VCEL 1.0, stay governed by those arrangements for the versions released under them (Section 19). VCEL 1.1 applies to versions released under it.
+Nothing for that release. Rights validly granted under earlier licensing arrangements, including the Business Source License, VCEL 1.0 and VCEL 1.1, stay governed by those arrangements for the versions released under them (Section 19). VCEL 1.2 applies to versions released under it.
 
 ### Do contributors need to sign anything?
 
