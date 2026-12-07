@@ -5,6 +5,7 @@ import { getAllProjectRisksByProjectId } from "../../../../../application/reposi
 import RisksView from "../../../../components/RisksView";
 import { RiskModel } from "../../../../../domain/models/Common/risks/risk.model";
 import AiRiskSuggestions from "./AiRiskSuggestions";
+import LinkedEntityRisks from "./LinkedEntityRisks";
 
 const VWProjectRisks = ({ project }: { project?: Project }) => {
   const [searchParams] = useSearchParams();
@@ -33,15 +34,18 @@ const VWProjectRisks = ({ project }: { project?: Project }) => {
   );
 
   return (
-    <RisksView
-      fetchRisks={fetchProjectRisks}
-      title="Use case risks"
-      readOnly
-      refreshTrigger={aiSuggestionRefreshTrigger}
-      actions={
-        <AiRiskSuggestions onRiskSaved={() => setAiSuggestionRefreshTrigger((key) => key + 1)} />
-      }
-    />
+    <>
+      <RisksView
+        fetchRisks={fetchProjectRisks}
+        title="Use case risks"
+        readOnly
+        refreshTrigger={aiSuggestionRefreshTrigger}
+        actions={
+          <AiRiskSuggestions onRiskSaved={() => setAiSuggestionRefreshTrigger((key) => key + 1)} />
+        }
+      />
+      <LinkedEntityRisks projectId={projectId} />
+    </>
   );
 };
 

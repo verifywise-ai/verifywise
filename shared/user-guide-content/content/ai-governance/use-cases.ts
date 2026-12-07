@@ -137,6 +137,10 @@ export const useCasesContent: ArticleContent = {
       text: 'Anything you create here also shows up on the global Risk management page alongside risks from other use cases.',
     },
     {
+      type: 'paragraph',
+      text: 'Under the use case risks, a second table lists the risks from linked models and vendors. A risk appears there when its model or vendor is linked to this use case, and each row says where it comes from: "From model" or "From vendor", with a link to that record. You edit these risks on the Model inventory and Vendors pages. When one of them is already the parent of a risk of this use case, the row names that risk after "Linked to". The count on the tab and the summary tiles cover the use case risks only.',
+    },
+    {
       type: 'heading',
       id: 'linked-models-tab',
       level: 3,

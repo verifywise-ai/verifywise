@@ -200,6 +200,7 @@ Read models: `GET /api/v1/use-case-lifecycle/summary` (stale ids and the interva
 | DELETE | `/projects/:id` | Delete project (legacy, frozen: never archives risks) |
 | DELETE | `/v1/projects/:id?archive_risks_linked_only_here=true\|false` | Delete project, optionally archiving the risks linked only to it |
 | GET | `/v1/projects/:id/risks-linked-only-here` | Active risks linked only to this use case |
+| GET | `/v1/projects/:id/linked-entity-risks` | Active risks of the models and vendors linked to this use case, for the risks tab (see [risk management](./risk-management.md#risks-of-a-use-cases-linked-models-and-vendors)) |
 
 ### Progress Endpoints
 

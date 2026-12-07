@@ -13920,6 +13920,23 @@ export const v1V1projectsEndpoints: Endpoint[] = [
     ],
     tag: "v1: V1/Projects",
   },
+  {
+    method: 'GET',
+    path: '/v1/projects/{id}/linked-entity-risks',
+    summary: "Get Use Case Linked Entity Risks",
+    description: "The active (not archived) risks of the models and vendors linked to this use case, as { count, risks: [{ origin_type, origin_id, origin_name, risk_id, risk_name, risk_level, owner_id, linked_risks }] }. origin_type is model or vendor, and origin_id the model inventory or vendor id. A model counts through its direct use case link (a framework link does not), a vendor through its use case link. risk_level is on the origin's own scale. linked_risks names the risks of this use case that have the row as their confirmed parent, narrowed to the ones the caller can see. Rows are ordered by origin type, origin name and risk name. Open to a user who may read the use case.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The use case id" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 403, description: "No read access to the use case" },
+      { status: 404, description: "Use case not found in the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Projects",
+  },
 ];
 
 // v1: V1/Readiness endpoints

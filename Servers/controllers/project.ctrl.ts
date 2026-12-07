@@ -42,6 +42,8 @@ import {
 } from "../utils/approvalRequest.utils";
 import { deleteProjectWithSideEffects } from "../utils/projectDeletion.utils";
 import { getRisksLinkedOnlyToProjectQuery } from "../utils/risk.utils";
+import { riskViewer } from "../utils/riskVisibility.utils";
+import { getUseCaseLinkedEntityRisksQuery } from "../utils/useCaseLinkedEntityRisks.utils";
 import {
   createUseCaseApprovalRequest,
   getUsableUseCaseWorkflow,
@@ -824,6 +826,56 @@ export async function getRisksLinkedOnlyToProject(req: Request, res: Response): 
       error: error as Error,
       userId: req.userId!,
       organizationId: req.organizationId!,
+    });
+
+    return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
+  }
+}
+
+/**
+ * GET /api/v1/projects/:id/linked-entity-risks: the active risks of the
+ * models and vendors linked to this use case, each with its origin and the
+ * use case risks that have it as their confirmed parent. For anyone who may
+ * read the use case; the child risks are narrowed to the ones the caller can
+ * see.
+ */
+export async function getUseCaseLinkedEntityRisks(req: Request, res: Response): Promise<any> {
+  const projectId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const log = {
+    functionName: "getUseCaseLinkedEntityRisks",
+    fileName: "project.ctrl.ts",
+    userId: req.userId!,
+    organizationId: req.organizationId!,
+  };
+
+  logProcessing({
+    description: `starting getUseCaseLinkedEntityRisks for project ID ${projectId}`,
+    ...log,
+  });
+
+  try {
+    const risks = await getUseCaseLinkedEntityRisksQuery(
+      projectId,
+      req.organizationId!,
+      riskViewer(req),
+    );
+    if (!risks) {
+      return res.status(404).json(STATUS_CODE[404]({}));
+    }
+
+    await logSuccess({
+      eventType: "Read",
+      description: `Retrieved ${risks.length} model and vendor risks for project ID ${projectId}`,
+      ...log,
+    });
+
+    return res.status(200).json(STATUS_CODE[200]({ count: risks.length, risks }));
+  } catch (error) {
+    await logFailure({
+      eventType: "Read",
+      description: `Failed to read the model and vendor risks of project ID ${projectId}`,
+      error: error as Error,
+      ...log,
     });
 
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
