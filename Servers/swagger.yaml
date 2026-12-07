@@ -31222,3 +31222,14 @@ paths:
       security:
         -
           bearerAuth: []
+  /users/login-oidc:
+    post:
+      summary: 'Login User With Oidc'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: loginUserWithOidc

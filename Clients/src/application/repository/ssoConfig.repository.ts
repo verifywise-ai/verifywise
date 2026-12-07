@@ -44,6 +44,11 @@ export async function CheckSsoStatus(
   organizationId?: number;
   tenantId?: string;
   clientId?: string;
+  /** OIDC only. */
+  authorizationEndpoint?: string;
+  scopes?: string;
+  displayName?: string;
+  error?: string;
 }> {
   const params = new URLSearchParams({ provider });
   if (organizationId) params.set("organizationId", organizationId.toString());
@@ -55,5 +60,17 @@ export async function GetSsoOrgs(
   provider: string = "AzureAD",
 ): Promise<Array<{ id: number; name: string; ssoEnabled: boolean }>> {
   const response = await apiServices.get(`ssoConfig/orgs?provider=${provider}`);
+  return (response.data as any)?.data ?? response.data;
+}
+
+export interface SsoOrgProviders {
+  id: number;
+  name: string;
+  providers: { AzureAD: boolean; OIDC: boolean };
+}
+
+/** Every organization with the sign-in methods it has enabled (login page). */
+export async function GetSsoOrgProviders(): Promise<SsoOrgProviders[]> {
+  const response = await apiServices.get("ssoConfig/orgs");
   return (response.data as any)?.data ?? response.data;
 }

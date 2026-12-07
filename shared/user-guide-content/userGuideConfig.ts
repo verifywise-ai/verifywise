@@ -760,7 +760,7 @@ export const collections: Collection[] = [
     title: 'Settings & configuration',
     description: 'Configure VerifyWise to match your organization\'s needs.',
     icon: 'Settings',
-    articleCount: 6,
+    articleCount: 7,
     articles: [
       {
         id: 'organization-settings',
@@ -797,6 +797,12 @@ export const collections: Collection[] = [
         title: 'Super admin panel',
         description: 'Manage all organizations and users across the entire VerifyWise installation (super admin only).',
         keywords: ['super admin', 'organizations', 'users', 'invite', 'reset password', 'global', 'system admin', 'activity', 'audit'],
+      },
+      {
+        id: 'single-sign-on',
+        title: 'Single sign-on',
+        description: 'Let people sign in with Microsoft Entra ID or any OpenID Connect provider, such as Okta.',
+        keywords: ['sso', 'single sign-on', 'okta', 'openid connect', 'oidc', 'entra id', 'microsoft', 'azure ad', 'login', 'role mapping', 'groups'],
       },
     ],
   },
