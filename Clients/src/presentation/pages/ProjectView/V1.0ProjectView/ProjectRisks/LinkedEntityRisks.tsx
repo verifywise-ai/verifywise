@@ -32,6 +32,14 @@ const ORIGINS: Record<
 
 const noteSx = { fontSize: 13, color: "text.secondary" };
 
+/**
+ * Vendor risks store "High risk", model risks "High". Both are shown the
+ * model way so the column reads one way; "No risk" stays, as "No" alone
+ * says nothing. The level chip colours both spellings the same.
+ */
+const levelLabel = (level: string): string =>
+  level === "No risk" ? level : level.replace(/ risk$/, "");
+
 /** The server's names for a risk with none of its own; only these are translated. */
 const UNTITLED = new Set(["Untitled model risk", "Untitled vendor risk"]);
 
@@ -139,7 +147,7 @@ const LinkedEntityRisks = ({ projectId }: { projectId: number }) => {
                       </VWLink>
                     </TableCell>
                     <TableCell sx={singleTheme.tableStyles.primary.body.cell}>
-                      {risk.risk_level ? <Chip label={risk.risk_level} /> : "-"}
+                      {risk.risk_level ? <Chip label={levelLabel(risk.risk_level)} /> : "-"}
                     </TableCell>
                     <TableCell sx={singleTheme.tableStyles.primary.body.cell}>
                       {ownerName(risk.owner_id)}

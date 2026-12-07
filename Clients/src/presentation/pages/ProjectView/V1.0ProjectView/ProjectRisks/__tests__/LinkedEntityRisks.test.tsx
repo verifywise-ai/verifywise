@@ -72,6 +72,39 @@ describe("LinkedEntityRisks", () => {
     expect(within(vendorRow).getAllByText("-")).toHaveLength(2);
   });
 
+  it("shows a vendor risk's level the way a model risk's reads", async () => {
+    respond([{ ...VENDOR_RISK, risk_level: "Very high risk" }]);
+    renderWithProviders(<LinkedEntityRisks projectId={12} />);
+    const row = (await screen.findByText("Sub-processor outside the EU")).closest("tr")!;
+    expect(within(row).getByText("Very high")).toBeInTheDocument();
+    expect(within(row).queryByText("Very high risk")).not.toBeInTheDocument();
+  });
+
+  it("drops the word risk from every vendor level except No risk", async () => {
+    const stored = [
+      "Very high risk",
+      "High risk",
+      "Medium risk",
+      "Low risk",
+      "Very low risk",
+      "No risk",
+    ];
+    respond(
+      stored.map((level, i) => ({
+        ...VENDOR_RISK,
+        risk_id: i + 1,
+        risk_name: `Risk ${i}`,
+        risk_level: level,
+      })),
+    );
+    renderWithProviders(<LinkedEntityRisks projectId={12} />);
+    const shown = ["Very high", "High", "Medium", "Low", "Very low", "No risk"];
+    for (const [i, level] of shown.entries()) {
+      const row = (await screen.findByText(`Risk ${i}`)).closest("tr")!;
+      expect(within(row).getByText(level)).toBeInTheDocument();
+    }
+  });
+
   it("names the use case risk that already has the risk as its parent", async () => {
     respond([MODEL_RISK, VENDOR_RISK]);
     renderWithProviders(<LinkedEntityRisks projectId={12} />);
