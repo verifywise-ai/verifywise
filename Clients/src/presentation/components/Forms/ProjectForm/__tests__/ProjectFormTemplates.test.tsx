@@ -227,7 +227,7 @@ describe("ProjectForm use case templates", () => {
       "Likely risks: Embedded dataset bias, Discriminatory actions",
     );
     expect(preview).toHaveTextContent(
-      "The risk classification is a starting point. Confirm it with the risk classification assessment.",
+      "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.",
     );
   });
 

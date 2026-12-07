@@ -56,8 +56,8 @@ export const de: Record<string, string> = {
   "Why: {reason}": "Begründung: {reason}",
   "Recommended frameworks: {names}": "Empfohlene Rahmenwerke: {names}",
   "Likely risks: {titles}": "Wahrscheinliche Risiken: {titles}",
-  "The risk classification is a starting point. Confirm it with the risk classification assessment.":
-    "Die Risikoklassifizierung ist ein Ausgangspunkt. Bestätigen Sie sie mit der Bewertung der Risikoklassifizierung.",
+  "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.":
+    "Die Risikoklassifizierung ist ein Ausgangspunkt. Bestätigen Sie sie mit „Berechnen Sie Ihre KI-Risikoklassifizierung“ auf der Registerkarte „Einstellungen“ des Anwendungsfalls.",
   "Templates could not be loaded.": "Vorlagen konnten nicht geladen werden.",
   "Resume screening": "Screening von Lebensläufen",
   "Credit scoring of individuals": "Bonitätsbewertung natürlicher Personen",
@@ -161,8 +161,8 @@ export const fr: Record<string, string> = {
   "Why: {reason}": "Pourquoi : {reason}",
   "Recommended frameworks: {names}": "Référentiels recommandés : {names}",
   "Likely risks: {titles}": "Risques probables : {titles}",
-  "The risk classification is a starting point. Confirm it with the risk classification assessment.":
-    "La classification du risque est un point de départ. Confirmez-la avec l'évaluation de la classification du risque.",
+  "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.":
+    "La classification du risque est un point de départ. Confirmez-la avec « Calculer votre classification de risque IA » dans l'onglet « Paramètres » du cas d'usage.",
   "Templates could not be loaded.": "Les modèles n'ont pas pu être chargés.",
   "Resume screening": "Tri des CV",
   "Credit scoring of individuals": "Notation de crédit des particuliers",
@@ -264,8 +264,8 @@ export const es: Record<string, string> = {
   "Why: {reason}": "Motivo: {reason}",
   "Recommended frameworks: {names}": "Marcos recomendados: {names}",
   "Likely risks: {titles}": "Riesgos probables: {titles}",
-  "The risk classification is a starting point. Confirm it with the risk classification assessment.":
-    "La clasificación de riesgo es un punto de partida. Confírmela con la evaluación de clasificación de riesgo.",
+  "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.":
+    "La clasificación de riesgo es un punto de partida. Confírmela con «Calcula tu clasificación de riesgo de IA» en la pestaña «Configuración» del caso de uso.",
   "Templates could not be loaded.": "No se pudieron cargar las plantillas.",
   "Resume screening": "Selección de currículums",
   "Credit scoring of individuals": "Calificación crediticia de personas",

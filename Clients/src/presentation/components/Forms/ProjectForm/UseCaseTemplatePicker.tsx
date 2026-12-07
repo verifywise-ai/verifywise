@@ -87,7 +87,7 @@ export default function UseCaseTemplatePicker({
           </Typography>
           <Typography sx={{ fontSize: "13px", color: text.tertiary }}>
             {t(
-              "The risk classification is a starting point. Confirm it with the risk classification assessment.",
+              "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.",
             )}
           </Typography>
         </Stack>
