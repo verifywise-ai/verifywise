@@ -1,6 +1,6 @@
 # Single sign-on with any OpenID Connect provider (Okta first)
 
-Date: 2026-12-07. Status: draft for approval.
+Date: 2026-12-07. Status: approved 2026-12-07.
 
 ## Intent
 
@@ -36,8 +36,10 @@ Keycloak, Ping and others work the same way.
 - SAML.
 - SCIM provisioning and automatic deprovisioning. A user removed in Okta can no longer
   sign in; their VerifyWise account stays until an Admin removes it.
-- Changing Microsoft sign-in behaviour, including its role sync. It keeps working
-  unchanged; we only refactor shared code out of it.
+- Changing Microsoft sign-in behaviour, including its role sync, with one exception: it
+  also refuses accounts with a `super_admins` row (approved 2026-12-07, same reason as
+  for OIDC below). Otherwise it keeps working unchanged; we only refactor shared code
+  out of it.
 - Email-domain discovery or per-organization login URLs. The login page keeps its
   organization picker (`ssoConfig/orgs`), which is fine for single-customer on-prem
   installs. Needed later for the shared hosted service.
