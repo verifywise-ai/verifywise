@@ -162,6 +162,7 @@
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.2",
+    "@types/oidc-provider": "^9.16.0",
     "@types/pdf-parse": "^1.1.5",
     "@types/pg": "^8.23.1",
     "@types/sanitize-filename": "^1.6.3",
