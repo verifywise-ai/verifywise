@@ -1,9 +1,10 @@
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
+import json
 import math
 
 from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, NoDecode
 import dotenv
 
 from crud.purge import MAX_RETENTION_DAYS
@@ -58,7 +59,9 @@ class Settings(BaseSettings):
     # organization's own budget cannot raise (services/spend_quota.py).
     # AI_GATEWAY_QUOTA_TIERS: JSON of tier name to monthly ceiling in USD, e.g.
     # {"standard": 500, "enterprise": 5000}. Empty (the default) turns quotas off.
-    ai_gateway_quota_tiers: dict[str, float] = {}
+    # NoDecode: read as a string and parsed by _parse_quota_tiers, so an empty
+    # value (Compose passes unset variables as "") means "off", not a crash.
+    ai_gateway_quota_tiers: Annotated[dict[str, float], NoDecode] = {}
     # AI_GATEWAY_DEFAULT_QUOTA_TIER: the tier of an organization that has none
     # assigned. Empty: such an organization's spend is counted but not capped.
     ai_gateway_default_quota_tier: str = ""
@@ -74,8 +77,26 @@ class Settings(BaseSettings):
     @field_validator("rate_limit_fail_mode", mode="before")
     @classmethod
     def _normalize_fail_mode(cls, value):
-        """Accept " Open " or "CLOSED"; anything else still fails at startup."""
-        return value.strip().lower() if isinstance(value, str) else value
+        """Accept " Open " or "CLOSED", and empty as the default; anything else
+        still fails at startup."""
+        if isinstance(value, str):
+            return value.strip().lower() or "closed"
+        return value
+
+    @field_validator("ai_gateway_quota_tiers", mode="before")
+    @classmethod
+    def _parse_quota_tiers(cls, value):
+        """The env value is JSON; empty means no tiers (quotas off)."""
+        if not isinstance(value, str):
+            return value
+        if not value.strip():
+            return {}
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                f'AI_GATEWAY_QUOTA_TIERS must be JSON such as {{"standard": 500}}: {error}'
+            ) from error
 
     @field_validator("ai_gateway_quota_tiers", mode="after")
     @classmethod

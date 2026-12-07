@@ -54,6 +54,12 @@ def test_fail_mode_is_read_case_insensitively(monkeypatch, raw, expected):
     assert Settings().rate_limit_fail_mode == expected
 
 
+def test_an_empty_fail_mode_means_the_default(monkeypatch):
+    # Compose passes an unset ${RATE_LIMIT_FAIL_MODE:-} as "".
+    monkeypatch.setenv("RATE_LIMIT_FAIL_MODE", "")
+    assert Settings().rate_limit_fail_mode == "closed"
+
+
 def test_an_unknown_fail_mode_stops_startup(monkeypatch):
     # A typo must not quietly pick a mode.
     monkeypatch.setenv("RATE_LIMIT_FAIL_MODE", "opne")

@@ -48,6 +48,17 @@ aiGateway:
   workers: 1
   dbPoolSize: 5
   dbMaxOverflow: 10
+  # When Redis cannot answer: "closed" refuses rate-limited requests with a
+  # 503, "open" lets them through uncounted. The Agent Control hook denies
+  # either way.
+  rateLimitFailMode: closed
+  # Monthly AI spend ceilings in USD per organization, by tier name, e.g.
+  #   quotaTiers: { standard: 500, enterprise: 5000 }
+  #   defaultQuotaTier: standard
+  # Empty turns quotas off. An organization gets its row's tier or ceiling in
+  # ai_gateway_org_quotas, else defaultQuotaTier (empty: no ceiling).
+  quotaTiers: {}
+  defaultQuotaTier: ""
   # Scales the ai-gateway Deployment on CPU. Needs metrics-server in the
   # cluster. When enabled, replicas.aiGateway is ignored.
   autoscaling:

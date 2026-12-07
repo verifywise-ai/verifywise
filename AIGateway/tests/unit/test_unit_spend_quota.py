@@ -65,6 +65,21 @@ def test_tiers_are_read_from_json(monkeypatch):
     assert settings.ai_gateway_default_quota_tier == "standard"
 
 
+@pytest.mark.parametrize("raw", ["", "   "])
+def test_empty_tiers_mean_quotas_off(monkeypatch, raw):
+    # Compose passes an unset ${AI_GATEWAY_QUOTA_TIERS:-} as "".
+    monkeypatch.setenv("AI_GATEWAY_QUOTA_TIERS", raw)
+    monkeypatch.setenv("AI_GATEWAY_DEFAULT_QUOTA_TIER", "")
+    assert Settings().ai_gateway_quota_tiers == {}
+
+
+def test_tiers_that_are_not_json_stop_startup_with_a_readable_error(monkeypatch):
+    monkeypatch.setenv("AI_GATEWAY_QUOTA_TIERS", "standard=500")
+    monkeypatch.delenv("AI_GATEWAY_DEFAULT_QUOTA_TIER", raising=False)
+    with pytest.raises(ValidationError, match="AI_GATEWAY_QUOTA_TIERS must be JSON"):
+        Settings()
+
+
 @pytest.mark.parametrize(
     "tiers",
     ['{"free": 0}', '{"free": -5}', '{"free": "Infinity"}', '{" ": 5}'],

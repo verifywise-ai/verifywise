@@ -1,6 +1,6 @@
 # AIGateway — LLM Gateway Service
 
-> **Last Updated:** 2026-12-05
+> **Last Updated:** 2026-12-08
 
 ---
 
@@ -49,7 +49,7 @@ alembic upgrade head          # Run migrations
 alembic downgrade -1          # Rollback last
 ```
 
-Tables use `verifywise` schema with `search_path`. Main `ai_gateway_*` tables: endpoints, api_keys, virtual_keys, guardrails, guardrail_logs, guardrail_settings, spend_logs, cache, budgets, risk_settings, risk_suggestions, plus change-history, prompt and `mcp_*` (Agent Control) tables. See `src/database/migrations/versions/` for the full list.
+Tables use `verifywise` schema with `search_path`. Main `ai_gateway_*` tables: endpoints, api_keys, virtual_keys, guardrails, guardrail_logs, guardrail_settings, spend_logs, cache, budgets, org_quotas, risk_settings, risk_suggestions, plus change-history, prompt and `mcp_*` (Agent Control) tables. See `src/database/migrations/versions/` for the full list.
 
 A new column that references `users(id)` needs `ON DELETE SET NULL`: the backend's user deletion does not clear gateway tables, so a bare reference blocks deleting that user (`a0016` fixed the existing ones; `tests/test_config_change_notifications.py` fails on a new bare one).
 
@@ -66,6 +66,9 @@ DB_NAME=verifywise
 AI_GATEWAY_INTERNAL_KEY=...    # Must match Express backend
 AI_GATEWAY_PORT=8100
 REDIS_URL=redis://localhost:6379/0   # MCP sessions, rate limits, breaker; every container deployment must set it (Compose: redis://redis:6379/0)
+RATE_LIMIT_FAIL_MODE=closed    # Redis down: "closed" (default) answers 503, "open" lets requests through uncounted; the hook always denies
+AI_GATEWAY_QUOTA_TIERS=        # JSON tier -> monthly USD ceiling per organization, e.g. {"standard": 500}; empty = quotas off
+AI_GATEWAY_DEFAULT_QUOTA_TIER= # Tier of an organization with none assigned; empty = counted, not capped
 GUARDRAILS_PRELOAD_PII=true    # Load Presidio + spaCy en_core_web_md in the background at startup (skipped if the model is not installed)
 LLM_REQUEST_TIMEOUT_SECONDS=240  # Longest wait for an LLM provider (must be > 0; keep below the reverse proxy's /v1 read timeout)
 AI_GATEWAY_WORKERS=1           # Gateway processes in the container (start.sh); one process uses one core
@@ -97,6 +100,14 @@ exactly; bump them deliberately and re-check `nlp_configuration()`.
 source venv/bin/activate
 cd src && uvicorn app:app --host 0.0.0.0 --port 8100 --reload   # Development
 ```
+
+---
+
+## Rate limits and spend quotas
+
+**Rate limits** (`utils/rate_limit.py`, Redis sliding window per endpoint, virtual key and agent key). When Redis cannot answer, `check_rate_limit` follows `RATE_LIMIT_FAIL_MODE`: `closed` (default) raises `RateLimiterUnavailable`, an `HTTPException` (503, `Retry-After: 10`, `{"detail": "Rate limiter unavailable, please retry shortly"}`), so every caller that already passes a 429 through passes it unchanged; `open` allows the request uncounted. `fail_open=True/False` overrides the mode for one call. The Agent Control hook passes `fail_open=False` and answers `deny` (`"rate limiter unavailable"`), never `rate_limited`, which adapters let through. Other Redis-backed features (MCP sessions, breaker, anomaly detection) still fail open.
+
+**Spend quotas** (`services/spend_quota.py`, table `ai_gateway_org_quotas`, migration `a0020`). A deployment-set monthly AI spend ceiling per organization, always hard, on top of the organization's own budget, which cannot raise it. Tiers come from `AI_GATEWAY_QUOTA_TIERS` (validated at startup: positive ceilings, a defined default tier); with none, quotas are off and add no queries. An organization's ceiling is its row's `monthly_ceiling_usd`, else its `tier`'s, else the default tier's, else none (counted only); a tier no longer configured falls back to the default. `check_org_budget` reserves the quota and the budget in one transaction (either refusing keeps neither; a refused quota raises `OrgSpendQuotaExceeded`, 402) and `reconcile_budget` adjusts both. The first reservation of a month starts from zero, so no job resets quotas and `POST /internal/budget/reset` cannot. There is no API or UI for tiers yet: assign one in SQL (`INSERT INTO verifywise.ai_gateway_org_quotas (organization_id, tier) VALUES (12, 'enterprise') ON CONFLICT (organization_id) DO UPDATE SET tier = EXCLUDED.tier`).
 
 ---
 
