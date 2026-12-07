@@ -110,7 +110,7 @@ export const welcomeContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The stack runs on PostgreSQL and Redis. Authentication supports email and password, and single sign-on with Microsoft Entra ID.',
+      text: 'The stack runs on PostgreSQL and Redis. Authentication supports email and password, and single sign-on with Microsoft Entra ID or any OpenID Connect provider, such as Okta.',
     },
     {
       type: 'heading',
