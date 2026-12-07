@@ -287,8 +287,10 @@ Code: `Servers/services/frameworkEvidenceSuggestions/` (job and decisions),
   (`analysis_id`, `analysis_at`, the analysis's `analyzed_at`) and `requirements_hash` (a hash of
   the use case's requirement rows). A run skips a file whose row still matches both, so it is
   matched again only after a re-analysis or a change in the requirements. A file whose match
-  failed gets no row. The status's `unmatched_files` counts the viewer's analyzed files without a
-  row for their current analysis and requirements (cap leftovers, failed matches, new analyses).
+  failed gets a row with `failed_at`: it is neither offered nor matched for 24 hours
+  (`FAILED_MATCH_RETRY_HOURS`), unless its analysis or the requirements change. The status's
+  `unmatched_files` counts the viewer's analyzed files without such a row for their current
+  analysis and requirements (cap leftovers, new analyses, failed matches past the window).
 
 **Requirements.** Suggestions target the id space each drawer writes:
 

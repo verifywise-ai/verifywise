@@ -57,6 +57,13 @@ export const FAILED_ANALYSIS_RETRY_HOURS = 24;
 
 export type AnalysisAttemptOutcome = "no_text" | "failed";
 
+/**
+ * A file whose match failed is retried after this many hours (the same
+ * window as a failed analysis), or sooner when its analysis or the
+ * requirements change.
+ */
+export const FAILED_MATCH_RETRY_HOURS = FAILED_ANALYSIS_RETRY_HOURS;
+
 /** One kind of requirement row of a framework on a use case. */
 export interface RequirementLevel {
   /** The matcher's framework key for this level; unique per id space. */
@@ -280,7 +287,8 @@ const analyzedFilesSource = (viewer: Viewer) => {
 /**
  * Rows `a` not yet matched with their current analysis (id and analyzed_at)
  * against the current requirements (:selFrameworkId, :selHash). A file
- * whose match failed has no row, so it stays unmatched.
+ * whose match of that same state failed within FAILED_MATCH_RETRY_HOURS
+ * counts as handled; after the window it is unmatched again.
  */
 const NOT_MATCHED = `NOT EXISTS (
          SELECT 1 FROM framework_evidence_matched_files m
@@ -290,7 +298,9 @@ const NOT_MATCHED = `NOT EXISTS (
             AND m.file_id = a.file_id
             AND m.analysis_id = a.analysis_id
             AND m.analysis_at IS NOT DISTINCT FROM a.analyzed_at_ts
-            AND m.requirements_hash = :selHash)`;
+            AND m.requirements_hash = :selHash
+            AND (m.failed_at IS NULL
+                 OR m.failed_at >= NOW() - make_interval(hours => :matchRetryHours)))`;
 
 /**
  * The use case's analyzed files (see analyzedFilesSource). With a
@@ -318,6 +328,7 @@ export const getAnalyzedProjectFilesQuery = async (
       ...(selection
         ? {
             selFrameworkId: selection.frameworkId,
+            matchRetryHours: FAILED_MATCH_RETRY_HOURS,
             selHash: selection.requirementsHash,
             selLimit: selection.limit,
           }
@@ -351,6 +362,7 @@ export const countUnmatchedProjectFilesQuery = async (
         ...source.replacements,
         selFrameworkId: frameworkId,
         selHash: hash,
+        matchRetryHours: FAILED_MATCH_RETRY_HOURS,
       },
       type: QueryTypes.SELECT,
       ...(transaction ? { transaction } : {}),
@@ -359,7 +371,11 @@ export const countUnmatchedProjectFilesQuery = async (
   return Number(rows[0]?.n ?? 0);
 };
 
-/** Record that a file's analysis was matched against the requirements. */
+/**
+ * Record that a file's analysis was matched against the requirements, or,
+ * with `failed`, that the match failed (failed_at, retried after
+ * FAILED_MATCH_RETRY_HOURS).
+ */
 export const recordMatchedFileQuery = async (
   r: {
     organizationId: number;
@@ -370,19 +386,22 @@ export const recordMatchedFileQuery = async (
     /** The analysis's analyzed_at as Postgres text (AnalyzedFile.analyzed_at). */
     analysisAt: string | null;
     requirementsHash: string;
+    failed?: boolean;
   },
   transaction?: Transaction,
 ): Promise<void> => {
   await sequelize.query(
     `INSERT INTO framework_evidence_matched_files
        (organization_id, project_id, framework_id, file_id, analysis_id, analysis_at,
-        requirements_hash)
+        requirements_hash, failed_at)
      VALUES (:organizationId, :projectId, :frameworkId, :fileId, :analysisId,
-             CAST(:analysisAt AS timestamptz), :requirementsHash)
+             CAST(:analysisAt AS timestamptz), :requirementsHash,
+             CASE WHEN :failed THEN NOW() END)
      ON CONFLICT (organization_id, project_id, framework_id, file_id)
      DO UPDATE SET analysis_id = EXCLUDED.analysis_id, analysis_at = EXCLUDED.analysis_at,
-                   requirements_hash = EXCLUDED.requirements_hash, matched_at = NOW()`,
-    { replacements: { ...r }, ...(transaction ? { transaction } : {}) },
+                   requirements_hash = EXCLUDED.requirements_hash, matched_at = NOW(),
+                   failed_at = EXCLUDED.failed_at`,
+    { replacements: { ...r, failed: r.failed ?? false }, ...(transaction ? { transaction } : {}) },
   );
 };
 

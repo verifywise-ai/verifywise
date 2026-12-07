@@ -255,6 +255,16 @@ export async function matchProjectFiles(
     return { files: selected, linked: links };
   });
 
+  const matchedState = (file: (typeof files)[number]) => ({
+    organizationId,
+    projectId,
+    frameworkId,
+    fileId: Number(file.file_id),
+    analysisId: Number(file.analysis_id),
+    analysisAt: file.analyzed_at,
+    requirementsHash: hash,
+  });
+
   let suggestionsCreated = 0;
   let filesFailed = 0;
   for (const file of files) {
@@ -277,10 +287,14 @@ export async function matchProjectFiles(
         );
       }
     } catch (error) {
-      // No matched-files row: the file stays unmatched, counted in the
-      // status, and the next run tries it again.
+      // Recorded as failed: not offered again (status unmatched_files) nor
+      // picked by a run for FAILED_MATCH_RETRY_HOURS, unless its analysis
+      // or the requirements change.
       filesFailed += 1;
       logger.warn(`[frameworkEvidenceSuggestions] matching file ${fileId} failed`, error);
+      await inOrganizationScope(organizationId, (transaction) =>
+        recordMatchedFileQuery({ ...matchedState(file), failed: true }, transaction),
+      );
       continue;
     }
     matches = matches
@@ -318,18 +332,7 @@ export async function matchProjectFiles(
         );
         if (written === "inserted") count += 1;
       }
-      await recordMatchedFileQuery(
-        {
-          organizationId,
-          projectId,
-          frameworkId,
-          fileId,
-          analysisId: Number(file.analysis_id),
-          analysisAt: file.analyzed_at,
-          requirementsHash: hash,
-        },
-        transaction,
-      );
+      await recordMatchedFileQuery(matchedState(file), transaction);
       return count;
     });
     suggestionsCreated += inserted;

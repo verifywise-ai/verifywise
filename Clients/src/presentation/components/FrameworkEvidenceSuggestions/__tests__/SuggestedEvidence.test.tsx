@@ -77,6 +77,20 @@ describe("SuggestedEvidence", () => {
     mockStatus.mockResolvedValue({ state: "done", pending_approval: false });
   });
 
+  it("shows no Accept or Dismiss until the status has loaded", async () => {
+    let resolveStatus: (value: unknown) => void = () => undefined;
+    mockStatus.mockReturnValue(new Promise((resolve) => (resolveStatus = resolve)));
+    mockList.mockResolvedValue([suggestion]);
+    renderBlock();
+    expect(await screen.findByText(LINE)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Accept" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
+
+    resolveStatus({ state: "done", pending_approval: false });
+    expect(await screen.findByRole("button", { name: "Accept" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+  });
+
   it("keeps the line but hides Accept and Dismiss while the use case awaits approval", async () => {
     mockStatus.mockResolvedValue({ state: "done", pending_approval: true });
     mockList.mockResolvedValue([suggestion]);
@@ -94,7 +108,7 @@ describe("SuggestedEvidence", () => {
     renderBlock();
     expect(await screen.findByText(LINE)).toBeInTheDocument();
     expect(mockList).toHaveBeenCalledWith(7, 1, { entityType: "subcontrol", implId: 301 });
-    expect(screen.getByRole("button", { name: "Accept" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Accept" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
   });
 

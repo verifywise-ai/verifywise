@@ -37,6 +37,8 @@
  * framework_evidence_matched_files records, per use case, framework and
  * file, which analysis (id and analyzed_at) was matched against which
  * requirements (a hash of them), so an unchanged file is not matched again.
+ * failed_at is set when that match failed: the file is retried after 24
+ * hours, or sooner when its analysis or the requirements change.
  *
  * Both tables take the tenant_isolation policy of the other tenant tables.
  */
@@ -102,6 +104,22 @@ module.exports = {
           CONSTRAINT framework_evidence_suggestion_runs_unique
             UNIQUE (organization_id, project_id, framework_id)
         );`,
+        // Columns added after this migration's first version: added here too,
+        // so a database that ran an earlier version converges.
+        `ALTER TABLE verifywise.framework_evidence_suggestion_runs
+           ADD COLUMN IF NOT EXISTS run_token UUID;`,
+        `UPDATE verifywise.framework_evidence_suggestion_runs
+            SET run_token = md5(random()::text || id::text)::uuid
+          WHERE run_token IS NULL;`,
+        `ALTER TABLE verifywise.framework_evidence_suggestion_runs
+           ALTER COLUMN run_token SET NOT NULL;`,
+        `ALTER TABLE verifywise.framework_evidence_suggestion_runs
+           ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+           ADD COLUMN IF NOT EXISTS pending_mode VARCHAR(20)
+             CHECK (pending_mode IN ('analyze_and_match')),
+           ADD COLUMN IF NOT EXISTS pending_user_id INTEGER
+             REFERENCES verifywise.users(id) ON DELETE SET NULL,
+           ADD COLUMN IF NOT EXISTS pending_role VARCHAR(50);`,
         `ALTER TABLE verifywise.framework_evidence_suggestion_runs ENABLE ROW LEVEL SECURITY;`,
         `DROP POLICY IF EXISTS tenant_isolation ON verifywise.framework_evidence_suggestion_runs;`,
         `CREATE POLICY tenant_isolation ON verifywise.framework_evidence_suggestion_runs
@@ -131,9 +149,12 @@ module.exports = {
           analysis_at       TIMESTAMPTZ,
           requirements_hash VARCHAR(64) NOT NULL,
           matched_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          failed_at         TIMESTAMPTZ,
           CONSTRAINT framework_evidence_matched_files_unique
             UNIQUE (organization_id, project_id, framework_id, file_id)
         );`,
+        `ALTER TABLE verifywise.framework_evidence_matched_files
+           ADD COLUMN IF NOT EXISTS failed_at TIMESTAMPTZ;`,
         `ALTER TABLE verifywise.framework_evidence_matched_files ENABLE ROW LEVEL SECURITY;`,
         `DROP POLICY IF EXISTS tenant_isolation ON verifywise.framework_evidence_matched_files;`,
         `CREATE POLICY tenant_isolation ON verifywise.framework_evidence_matched_files

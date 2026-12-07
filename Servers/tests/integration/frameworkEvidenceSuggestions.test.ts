@@ -368,6 +368,12 @@ describe("framework evidence suggestions job", () => {
 
     const b = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
     await analyze(owner.orgId, b, owner.userId);
+    // The first file's failure is past its retry window, so both are matched.
+    await sequelize.query(
+      `UPDATE framework_evidence_matched_files SET failed_at = NOW() - INTERVAL '25 hours'
+        WHERE file_id = :a`,
+      { replacements: { a } },
+    );
     mockMatch.mockReset();
     // The first file's calls fail; the second file's succeed.
     mockMatch.mockImplementation(async (params: { candidates: any[]; summary: string }) => {
@@ -378,7 +384,10 @@ describe("framework evidence suggestions job", () => {
       );
     });
     await runMatch(owner.orgId, projectId, owner.userId);
-    expect((await runRow(owner.orgId, projectId)).status).toBe("done");
+    expect(await runRow(owner.orgId, projectId)).toMatchObject({
+      status: "done",
+      files_checked: 2,
+    });
   });
 
   it("analyzes unanalyzed files without linking them or keeping a fallback", async () => {
@@ -458,7 +467,7 @@ describe("framework evidence suggestions job", () => {
     expect(mockAnalyzeFile.mock.calls.map((c) => c[0].fileId)).toEqual([failing]);
   });
 
-  it("records no match for a file whose match failed, so it stays unmatched", async () => {
+  it("does not offer or retry a failed match for 24 hours, unless the analysis changes", async () => {
     const { owner, projectId, first } = await setup();
     const ok = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
     const failing = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
@@ -468,24 +477,55 @@ describe("framework evidence suggestions job", () => {
       `UPDATE evidence_ai_analysis SET summary = 'Unreadable' WHERE file_id = :failing`,
       { replacements: { failing } },
     );
+    const failingCalls = () =>
+      mockMatch.mock.calls.filter((c) => c[0].summary === "Unreadable").length;
     mockMatch.mockImplementation(async (params: { summary: string; candidates: any[] }) => {
       if (params.summary === "Unreadable") throw new Error("model refused");
       return params.candidates.some((c) => c.control_id === first.struct_id)
         ? [match(first.struct_id)]
         : [];
     });
+    const unmatched = async () =>
+      (
+        await owner.request.get(
+          `/api/v1/framework-evidence-suggestions/projects/${projectId}/frameworks/${EU}/status`,
+        )
+      ).body.data.unmatched_files;
 
     await runMatch(owner.orgId, projectId, owner.userId);
-
-    const matchedRows = (await sequelize.query(
-      `SELECT file_id FROM framework_evidence_matched_files WHERE project_id = :projectId`,
+    const rows = (await sequelize.query(
+      `SELECT file_id, failed_at FROM framework_evidence_matched_files
+        WHERE project_id = :projectId ORDER BY file_id`,
       { replacements: { projectId }, type: QueryTypes.SELECT },
-    )) as Array<{ file_id: number }>;
-    expect(matchedRows.map((r) => r.file_id)).toEqual([ok]);
-    const status = await owner.request.get(
-      `/api/v1/framework-evidence-suggestions/projects/${projectId}/frameworks/${EU}/status`,
+    )) as Array<{ file_id: number; failed_at: Date | null }>;
+    expect(rows.map((r) => [r.file_id, r.failed_at !== null])).toEqual([
+      [ok, false],
+      [failing, true],
+    ]);
+    // Not offered again, and the next run leaves it alone.
+    expect(await unmatched()).toBe(0);
+    mockMatch.mockClear();
+    await runMatch(owner.orgId, projectId, owner.userId);
+    expect(failingCalls()).toBe(0);
+
+    // A changed analysis is tried at once.
+    await reanalyze(failing);
+    expect(await unmatched()).toBe(1);
+    mockMatch.mockClear();
+    await runMatch(owner.orgId, projectId, owner.userId);
+    expect(failingCalls()).toBeGreaterThan(0);
+    expect(await unmatched()).toBe(0);
+
+    // After the window it is offered and tried again.
+    await sequelize.query(
+      `UPDATE framework_evidence_matched_files SET failed_at = NOW() - INTERVAL '25 hours'
+        WHERE file_id = :failing`,
+      { replacements: { failing } },
     );
-    expect(status.body.data.unmatched_files).toBe(1);
+    expect(await unmatched()).toBe(1);
+    mockMatch.mockClear();
+    await runMatch(owner.orgId, projectId, owner.userId);
+    expect(failingCalls()).toBeGreaterThan(0);
   });
 
   it("does not match a file again until its analysis changes", async () => {

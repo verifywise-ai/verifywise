@@ -47,7 +47,9 @@ const SuggestedEvidence = ({
   const can = useCanCheck();
   // The status query is the banner's, shared through the query cache.
   const { data: status } = useEvidenceSuggestionStatus(projectId, frameworkId);
-  const canDecide = can("framework.edit") && !status?.pending_approval;
+  // Hidden until the status is known, so Accept and Dismiss never flash on
+  // a use case that awaits approval.
+  const canDecide = can("framework.edit") && status !== undefined && !status.pending_approval;
   const { data: suggestions } = useEvidenceSuggestions(projectId, frameworkId, {
     entityType,
     implId,
