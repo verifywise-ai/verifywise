@@ -1483,9 +1483,12 @@ describe("user.ctrl", () => {
       );
       // The invited role (Editor, 3), not the IdP claim (Reviewer).
       expect(mockAddMember).toHaveBeenCalledWith(2, 1, 3, expect.anything());
+      // Issued inside the sign-in transaction, which created the membership.
       expect(generateUserTokens).toHaveBeenCalledWith(
         expect.objectContaining({ organizationId: 2, roleName: "Editor" }),
         res,
+        undefined,
+        expect.objectContaining({ commit: expect.any(Function) }),
       );
       expect(res.status).toHaveBeenCalledWith(202);
     });
@@ -2209,13 +2212,18 @@ describe("user.ctrl", () => {
 
     it("signs in with 202, passing every field and iss through", async () => {
       mockLoginWithOidc.mockImplementation(async (_p: any, issue: any) => {
-        const accessToken = await issue({ userId: 1 });
+        const accessToken = await issue({ userId: 1 }, "sign-in-transaction");
         return { status: "logged_in", email: "a@b.com", accessToken, electedSuperAdmin: false };
       });
       const res = createRes();
       await loginUserWithOidc(createReq({ body: oidcBody }), res);
       expect(mockLoginWithOidc).toHaveBeenCalledWith(oidcBody, expect.any(Function));
-      expect(generateUserTokens).toHaveBeenCalledWith({ userId: 1 }, res);
+      expect(generateUserTokens).toHaveBeenCalledWith(
+        { userId: 1 },
+        res,
+        undefined,
+        "sign-in-transaction",
+      );
       expect(res.status).toHaveBeenCalledWith(202);
       expect(res.json).toHaveBeenCalledWith({
         message: "Accepted",

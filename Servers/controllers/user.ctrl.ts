@@ -809,8 +809,8 @@ async function loginUserWithMicrosoft(req: Request, res: Response): Promise<any>
   try {
     const result = await loginWithMicrosoft(
       { code, organizationId, redirectUri, codeVerifier, nonce },
-      async (session) => {
-        const { accessToken } = await generateUserTokens(session, res);
+      async (session, transaction) => {
+        const { accessToken } = await generateUserTokens(session, res, undefined, transaction);
         return accessToken;
       },
     );
@@ -920,8 +920,8 @@ async function loginUserWithOidc(req: Request, res: Response): Promise<any> {
   try {
     const result = await loginWithOidc(
       { code, state, iss, organizationId, redirectUri, codeVerifier, nonce },
-      async (session) => {
-        const { accessToken } = await generateUserTokens(session, res);
+      async (session, transaction) => {
+        const { accessToken } = await generateUserTokens(session, res, undefined, transaction);
         return accessToken;
       },
     );

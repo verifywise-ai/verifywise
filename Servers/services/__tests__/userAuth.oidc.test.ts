@@ -283,12 +283,15 @@ describe("loginWithOidc", () => {
         electedSuperAdmin: false,
       });
       expect(getUserBySsoIdentityQuery).toHaveBeenCalledWith(ISSUER, "okta-sub-1", transaction);
-      expect(issueTokens).toHaveBeenCalledWith({
-        id: 7,
-        email: "ada@example.com",
-        roleName: "Editor",
-        organizationId: ORG,
-      });
+      expect(issueTokens).toHaveBeenCalledWith(
+        {
+          id: 7,
+          email: "ada@example.com",
+          roleName: "Editor",
+          organizationId: ORG,
+        },
+        transaction,
+      );
       expect(transaction.commit).toHaveBeenCalled();
       expect(createNewUserQuery).not.toHaveBeenCalled();
       expect(updateOrganizationMemberRoleQuery).not.toHaveBeenCalled();
@@ -303,6 +306,7 @@ describe("loginWithOidc", () => {
       expect(result).toMatchObject({ status: "logged_in", email: "ada@example.com" });
       expect(issueTokens).toHaveBeenCalledWith(
         expect.objectContaining({ email: "ada@example.com" }),
+        transaction,
       );
       expect(updateUserByIdQuery).not.toHaveBeenCalledWith(
         7,
@@ -334,7 +338,10 @@ describe("loginWithOidc", () => {
         transaction,
       );
       expect(markInvitationAcceptedQuery).not.toHaveBeenCalled();
-      expect(issueTokens).toHaveBeenCalledWith(expect.objectContaining({ roleName: "Editor" }));
+      expect(issueTokens).toHaveBeenCalledWith(
+        expect.objectContaining({ roleName: "Editor" }),
+        transaction,
+      );
     });
 
     it("gives a new account its mapped role when a group matches", async () => {
@@ -364,7 +371,10 @@ describe("loginWithOidc", () => {
         { organizationId: ORG, roleId: 2 },
         transaction,
       );
-      expect(issueTokens).toHaveBeenCalledWith(expect.objectContaining({ roleName: "Reviewer" }));
+      expect(issueTokens).toHaveBeenCalledWith(
+        expect.objectContaining({ roleName: "Reviewer" }),
+        transaction,
+      );
     });
 
     it.each([
@@ -413,7 +423,10 @@ describe("loginWithOidc", () => {
       expect(addOrganizationMemberQuery).toHaveBeenCalledWith(ORG, 7, 2, transaction);
       // The invited role on this sign-in, not the mapped Admin.
       expect(updateOrganizationMemberRoleQuery).not.toHaveBeenCalled();
-      expect(issueTokens).toHaveBeenCalledWith(expect.objectContaining({ roleName: "Reviewer" }));
+      expect(issueTokens).toHaveBeenCalledWith(
+        expect.objectContaining({ roleName: "Reviewer" }),
+        transaction,
+      );
     });
 
     it("signs in a matched member who is a super admin, flagged as elected", async () => {
@@ -433,7 +446,7 @@ describe("loginWithOidc", () => {
       m(getUserOrganizationsQuery).mockResolvedValue([membership(3, "Editor")]);
       const result = await loginWithOidc(params(), issueTokens);
       expect(result).toMatchObject({ status: "logged_in", email: "ada@example.com" });
-      expect(issueTokens).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }));
+      expect(issueTokens).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }), transaction);
       expect(sequelize.query).toHaveBeenCalledWith(
         expect.stringMatching(/^ROLLBACK TO SAVEPOINT /),
         expect.objectContaining({ transaction }),
@@ -455,7 +468,10 @@ describe("loginWithOidc", () => {
       m(getUserOrganizationsQuery).mockResolvedValue([membership(3, "Editor")]);
       await loginWithOidc(params(), issueTokens);
       expect(updateOrganizationMemberRoleQuery).toHaveBeenCalledWith(ORG, 7, 1, transaction);
-      expect(issueTokens).toHaveBeenCalledWith(expect.objectContaining({ roleName: "Admin" }));
+      expect(issueTokens).toHaveBeenCalledWith(
+        expect.objectContaining({ roleName: "Admin" }),
+        transaction,
+      );
     });
 
     it("never demotes the last Admin: keeps the role and logs a warning", async () => {
@@ -467,7 +483,10 @@ describe("loginWithOidc", () => {
       expect(result).toMatchObject({ status: "logged_in" });
       expect(isLastAdminQuery).toHaveBeenCalledWith(ORG, 7, transaction);
       expect(updateOrganizationMemberRoleQuery).not.toHaveBeenCalled();
-      expect(issueTokens).toHaveBeenCalledWith(expect.objectContaining({ roleName: "Admin" }));
+      expect(issueTokens).toHaveBeenCalledWith(
+        expect.objectContaining({ roleName: "Admin" }),
+        transaction,
+      );
       expect(warnings()).toEqual([expect.stringContaining("last Admin")]);
     });
 
@@ -477,7 +496,10 @@ describe("loginWithOidc", () => {
       m(getUserOrganizationsQuery).mockResolvedValue([membership(1, "Admin")]);
       await loginWithOidc(params(), issueTokens);
       expect(updateOrganizationMemberRoleQuery).toHaveBeenCalledWith(ORG, 7, 3, transaction);
-      expect(issueTokens).toHaveBeenCalledWith(expect.objectContaining({ roleName: "Editor" }));
+      expect(issueTokens).toHaveBeenCalledWith(
+        expect.objectContaining({ roleName: "Editor" }),
+        transaction,
+      );
     });
 
     it("keeps the member's role when no group is mapped", async () => {
@@ -487,7 +509,10 @@ describe("loginWithOidc", () => {
       await loginWithOidc(params(), issueTokens);
       expect(updateOrganizationMemberRoleQuery).not.toHaveBeenCalled();
       expect(isLastAdminQuery).not.toHaveBeenCalled();
-      expect(issueTokens).toHaveBeenCalledWith(expect.objectContaining({ roleName: "Reviewer" }));
+      expect(issueTokens).toHaveBeenCalledWith(
+        expect.objectContaining({ roleName: "Reviewer" }),
+        transaction,
+      );
     });
   });
 });
@@ -641,7 +666,10 @@ describe("loginWithOidc matched account with no membership", () => {
     const result = await loginWithOidc(params(), issueTokens);
     expect(result).toMatchObject({ status: "logged_in" });
     expect(addOrganizationMemberQuery).toHaveBeenCalledWith(ORG, 7, 4, transaction);
-    expect(issueTokens).toHaveBeenCalledWith(expect.objectContaining({ roleName: "Auditor" }));
+    expect(issueTokens).toHaveBeenCalledWith(
+      expect.objectContaining({ roleName: "Auditor" }),
+      transaction,
+    );
   });
 
   it("is refused without an invitation", async () => {

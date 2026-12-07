@@ -8,11 +8,12 @@
 jest.setTimeout(60000);
 process.env.OUTBOUND_ALLOW_LOOPBACK = "true";
 
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../../database/db";
 import { cleanupDatabase, createTestOrganization } from "./helpers";
 import { encryptSecret } from "../../utils/secretEncryption.utils";
+import { storeRefreshToken } from "../../utils/refreshToken.utils";
 import { loginWithOidc, type OidcLoginResult } from "../../services/userAuth.service";
 import {
   TEST_ACCOUNT_ID,
@@ -119,6 +120,30 @@ describe("loginWithOidc against a provider and the database", () => {
       }),
     ]);
     expect(await roleOf(users[0].id)).toBe(3);
+  });
+
+  it("stores the refresh token of a new account inside the sign-in transaction", async () => {
+    // The user row is not committed when the tokens are issued, so a refresh
+    // token written outside the transaction would break its foreign key.
+    const result = await loginWithOidc(await startSignIn(), async (session, transaction) => {
+      await storeRefreshToken({
+        userId: session.id,
+        organizationId: session.organizationId,
+        token: random(),
+        familyId: randomUUID(),
+        expiresAt: new Date(Date.now() + 60_000),
+        transaction,
+      });
+      return "access-token";
+    });
+
+    expect(result).toMatchObject({ status: "logged_in", email: EMAIL });
+    const [user] = await usersWithEmail();
+    const tokens = (await sequelize.query(
+      `SELECT user_id FROM refresh_tokens WHERE user_id = :userId`,
+      { replacements: { userId: user.id }, type: QueryTypes.SELECT },
+    )) as Array<{ user_id: number }>;
+    expect(tokens).toHaveLength(1);
   });
 
   it("signs the same account in again on a second sign-in", async () => {

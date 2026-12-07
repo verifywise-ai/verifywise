@@ -332,13 +332,21 @@ const PKCE_CODE_VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
 // The client sends 32 random bytes, base64url encoded (43 characters).
 const SSO_NONCE_PATTERN = /^[A-Za-z0-9\-._~]{16,128}$/;
 
-/** Issues the session tokens for the signed-in user; returns the access token. */
-export type IssueOrganizationTokens = (session: {
-  id: number;
-  email: string;
-  roleName: string;
-  organizationId: number;
-}) => Promise<string>;
+/**
+ * Issues the session tokens for the signed-in user; returns the access token.
+ * SSO sign-in calls it inside its transaction, before the commit, and passes
+ * that transaction: a first sign-in has just created the user there, so the
+ * refresh token row must be written in the same transaction.
+ */
+export type IssueOrganizationTokens = (
+  session: {
+    id: number;
+    email: string;
+    roleName: string;
+    organizationId: number;
+  },
+  transaction: Transaction,
+) => Promise<string>;
 
 type SsoSignedIn = {
   status: "logged_in";
@@ -423,12 +431,15 @@ async function completeSsoSignIn(
   transaction: Transaction,
 ): Promise<SsoSignedIn> {
   const { user, organizationId, roleName, joinedThroughInvitation, functionName } = signIn;
-  const accessToken = await issueTokens({
-    id: user.id!,
-    email: user.email,
-    roleName,
-    organizationId,
-  });
+  const accessToken = await issueTokens(
+    {
+      id: user.id!,
+      email: user.email,
+      roleName,
+      organizationId,
+    },
+    transaction,
+  );
 
   await transaction.commit();
 
