@@ -14,6 +14,16 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
 
+@pytest.fixture(autouse=True)
+def _quotas_off_unless_a_test_turns_them_on(monkeypatch):
+    """config loads AIGateway/.env, so a developer's AI_GATEWAY_QUOTA_TIERS would
+    otherwise add quota statements to every budget test."""
+    from config import settings
+
+    monkeypatch.setattr(settings, "ai_gateway_quota_tiers", {})
+    monkeypatch.setattr(settings, "ai_gateway_default_quota_tier", "")
+
+
 class FakeResult:
     """Mimics sqlalchemy.Result: .mappings() returns self, then fetchone/fetchall."""
 
@@ -38,6 +48,7 @@ class FakeSession:
         self._results = list(results or [])
         self.queries = []  # [(statement, params)] in call order
         self.commits = 0
+        self.rollbacks = 0
 
     async def execute(self, statement, params=None):
         self.queries.append((str(statement), params))
@@ -48,6 +59,9 @@ class FakeSession:
 
     async def commit(self):
         self.commits += 1
+
+    async def rollback(self):
+        self.rollbacks += 1
 
 
 def make_get_db(session):

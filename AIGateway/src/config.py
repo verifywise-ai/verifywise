@@ -1,6 +1,8 @@
 from pathlib import Path
 from typing import Literal
-from pydantic import Field, field_validator
+import math
+
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 import dotenv
 
@@ -52,6 +54,15 @@ class Settings(BaseSettings):
     # so the first PII scan does not wait for it (GUARDRAILS_PRELOAD_PII).
     guardrails_preload_pii: bool = True
 
+    # Per-organization monthly AI spend ceilings set by the deployment, which an
+    # organization's own budget cannot raise (services/spend_quota.py).
+    # AI_GATEWAY_QUOTA_TIERS: JSON of tier name to monthly ceiling in USD, e.g.
+    # {"standard": 500, "enterprise": 5000}. Empty (the default) turns quotas off.
+    ai_gateway_quota_tiers: dict[str, float] = {}
+    # AI_GATEWAY_DEFAULT_QUOTA_TIER: the tier of an organization that has none
+    # assigned. Empty: such an organization's spend is counted but not capped.
+    ai_gateway_default_quota_tier: str = ""
+
     @field_validator("ai_gateway_internal_key", mode="before")
     @classmethod
     def _trim_internal_key(cls, value):
@@ -65,6 +76,36 @@ class Settings(BaseSettings):
     def _normalize_fail_mode(cls, value):
         """Accept " Open " or "CLOSED"; anything else still fails at startup."""
         return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("ai_gateway_quota_tiers", mode="after")
+    @classmethod
+    def _check_quota_tiers(cls, tiers: dict[str, float]) -> dict[str, float]:
+        """Every tier needs a name and a positive, finite ceiling: a tier with
+        no ceiling would read as "unlimited" where a typo was meant."""
+        for name, ceiling in tiers.items():
+            if not name.strip():
+                raise ValueError("AI_GATEWAY_QUOTA_TIERS has a tier with an empty name")
+            if not math.isfinite(ceiling) or ceiling <= 0:
+                raise ValueError(
+                    f"AI_GATEWAY_QUOTA_TIERS: tier {name!r} needs a positive ceiling in USD"
+                )
+        return tiers
+
+    @field_validator("ai_gateway_default_quota_tier", mode="before")
+    @classmethod
+    def _trim_default_tier(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _default_tier_exists(self):
+        """A default tier that is not defined would leave every organization
+        without a ceiling, the opposite of what setting one asks for."""
+        tier = self.ai_gateway_default_quota_tier
+        if tier and tier not in self.ai_gateway_quota_tiers:
+            raise ValueError(
+                f"AI_GATEWAY_DEFAULT_QUOTA_TIER {tier!r} is not in AI_GATEWAY_QUOTA_TIERS"
+            )
+        return self
 
     @field_validator("mcp_audit_retention_min_days", mode="after")
     @classmethod

@@ -20,6 +20,12 @@ from config import settings
 from database.db import get_db
 from services.cost_service import _safe_cost
 from services.guardrail_service import scan_text_async
+from services.spend_quota import (
+    OrgSpendQuotaExceeded,
+    active_quota_tiers,
+    reconcile_org_quota,
+    reserve_org_quota,
+)
 from utils.encryption import decrypt as decrypt_api_key  # noqa: F401 — re-export
 from utils.redis import get_redis as _get_redis
 from utils.rate_limit import check_rate_limit
@@ -177,14 +183,26 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
 # ─── Budget Enforcement ──────────────────────────────────────────────────────
 
 async def check_org_budget(organization_id: int, estimated_cost: float) -> bool:
-    """Check if org budget allows the request. Atomic UPDATE prevents TOCTOU."""
+    """Reserve the estimate against the org's spend quota and its budget.
+
+    Atomic UPDATEs prevent TOCTOU, and both reservations share one transaction:
+    when either refuses, neither is kept. Returns False when a hard budget
+    refuses; raises OrgSpendQuotaExceeded (402) when the quota does.
+    """
     # Mirror reconcile_budget: never let a non-finite estimate mutate the
     # current_spend_usd counter (a NaN there defeats hard-limit enforcement).
     estimated_cost = _safe_cost(estimated_cost)
     if estimated_cost <= 0:
         return True
 
+    tiers = active_quota_tiers()
     async with get_db() as db:
+        if tiers is not None and not await reserve_org_quota(
+            db, organization_id, estimated_cost, tiers
+        ):
+            await db.rollback()
+            raise OrgSpendQuotaExceeded()
+
         result = await db.execute(
             text("""
                 UPDATE ai_gateway_budgets
@@ -195,7 +213,6 @@ async def check_org_budget(organization_id: int, estimated_cost: float) -> bool:
             """),
             {"org_id": organization_id, "cost": estimated_cost},
         )
-        await db.commit()
         row = result.mappings().fetchone()
         if row is None:
             check = await db.execute(
@@ -204,7 +221,10 @@ async def check_org_budget(organization_id: int, estimated_cost: float) -> bool:
             )
             budget = check.mappings().fetchone()
             if budget and budget["is_hard_limit"]:
+                # Also drops the quota reservation made above.
+                await db.rollback()
                 return False
+        await db.commit()
         return True
 
 
@@ -226,6 +246,8 @@ async def reconcile_budget(organization_id: int, estimated_cost: float, actual_c
             """),
             {"org_id": organization_id, "adjustment": adjustment},
         )
+        if active_quota_tiers() is not None:
+            await reconcile_org_quota(db, organization_id, adjustment)
         await db.commit()
 
 
