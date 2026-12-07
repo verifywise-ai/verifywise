@@ -38,7 +38,7 @@ export const singleSignOnContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The tab has a **Microsoft Entra ID** section and an **OpenID Connect** section. Each one has its own configuration form with its own on/off switch.',
+      text: 'The tab has an **Entra ID SSO configuration** section and an **OpenID Connect SSO configuration** section, each with its own configuration form. In the Entra ID section, turn sign-in on with the **Enable SSO** button under **Enable Entra ID SSO** (it becomes **Disable SSO** once on). In the OpenID Connect section, use the **Enable OpenID Connect sign-in** switch.',
     },
     {
       type: 'callout',
@@ -209,9 +209,9 @@ export const singleSignOnContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'First sign-in', text: 'Creates the person\'s VerifyWise account in that organization. If they were invited, they get the role from the invitation; otherwise they get their mapped role, or the default role.' },
-        { bold: 'Verified email', text: 'The provider must send a verified email address. Otherwise sign-in is refused.' },
+        { bold: 'Verified email', text: 'For OpenID Connect, the provider must send a verified email address. Otherwise sign-in is refused.' },
         { bold: 'Existing accounts', text: 'People who already sign in to VerifyWise with a password, or with Microsoft, keep signing in that way. Signing in through OpenID Connect with the same email address is refused.' },
-        { bold: 'Other organizations', text: 'An account created through OpenID Connect joins another organization when an Admin of that organization invites it, at its next sign-in there.' },
+        { bold: 'Other organizations', text: 'An account created through OpenID Connect joins another organization when that organization invites it and uses the same OpenID Connect provider, at its next sign-in there.' },
       ],
     },
     {
