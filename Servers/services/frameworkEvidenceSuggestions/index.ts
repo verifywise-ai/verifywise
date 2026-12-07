@@ -32,6 +32,7 @@ import {
 export {
   queueFrameworkEvidenceRun,
   requestFrameworkEvidenceSuggestions,
+  startEvidenceSuggestionsOnAdd,
   startFrameworkEvidenceRun,
 } from "./request";
 

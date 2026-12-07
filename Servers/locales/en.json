@@ -1741,5 +1741,6 @@
   "entity_type and impl_id must be given together": "entity_type and impl_id must be given together",
   "This suggestion was already decided": "This suggestion was already decided",
   "The requirement is no longer on this use case": "The requirement is no longer on this use case",
-  "This framework gets no evidence suggestions": "This framework gets no evidence suggestions"
+  "This framework gets no evidence suggestions": "This framework gets no evidence suggestions",
+  "The evidence suggestion setting must be true or false": "The evidence suggestion setting must be true or false"
 }

@@ -1748,5 +1748,6 @@
   "entity_type and impl_id must be given together": "entity_type et impl_id doivent être fournis ensemble",
   "This suggestion was already decided": "Une décision a déjà été prise pour cette suggestion",
   "The requirement is no longer on this use case": "L'exigence ne fait plus partie de ce cas d'usage",
-  "This framework gets no evidence suggestions": "Ce référentiel ne reçoit pas de suggestions de preuves"
+  "This framework gets no evidence suggestions": "Ce référentiel ne reçoit pas de suggestions de preuves",
+  "The evidence suggestion setting must be true or false": "Le paramètre des suggestions de preuves doit être true ou false"
 }

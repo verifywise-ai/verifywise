@@ -7,7 +7,9 @@
  */
 
 import { enqueueFrameworkEvidenceSuggestions } from "../automations/automationProducer";
+import logger from "../../utils/logger/fileLogger";
 import { withOrganizationScope } from "../../utils/slackWebhook.utils";
+import { getUseCaseOrgSettings } from "../../utils/useCaseOrgSettings.utils";
 import {
   finishRunQuery,
   getRequirementSource,
@@ -84,4 +86,28 @@ export async function requestFrameworkEvidenceSuggestions(
   const runToken = await startFrameworkEvidenceRun(data);
   if (runToken) await queueFrameworkEvidenceRun(data, runToken);
   return true;
+}
+
+/**
+ * After a framework is added to a use case: start a match run only when the
+ * organization turned on suggest_evidence_on_add (off by default, since a
+ * run spends its LLM key). The run row is marked running before this
+ * returns; the job is queued without waiting. Never throws: a failure is
+ * logged and must not fail the add.
+ */
+export async function startEvidenceSuggestionsOnAdd(data: FrameworkEvidenceRequest): Promise<void> {
+  const logError = (error: unknown) =>
+    logger.error(
+      `Could not start evidence suggestions for framework ${data.frameworkId} on project ${data.projectId}`,
+      error,
+    );
+  try {
+    if (!getRequirementSource(data.frameworkId)) return;
+    const settings = await getUseCaseOrgSettings(data.organizationId);
+    if (!settings.suggest_evidence_on_add) return;
+    const runToken = await startFrameworkEvidenceRun(data);
+    if (runToken) queueFrameworkEvidenceRun(data, runToken).catch(logError);
+  } catch (error) {
+    logError(error);
+  }
 }

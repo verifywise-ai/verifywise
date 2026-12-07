@@ -254,10 +254,26 @@ reads 0% while files exist.
 
 ### Framework evidence suggestions
 
-When a framework is added to a use case, VerifyWise suggests evidence for its requirements from the
-use case's files that already have an AI analysis. A person accepts or dismisses each suggestion.
-Accepting links the file as evidence and nothing else: the requirement's status is never changed.
-A file is only analyzed when someone clicks **Analyze and match**.
+VerifyWise suggests evidence for a use case framework's requirements from the use case's files that
+already have an AI analysis. A person accepts or dismisses each suggestion. Accepting links the file
+as evidence and nothing else: the requirement's status is never changed. A file is only analyzed
+when someone clicks **Analyze and match**.
+
+Matching uses the organization's LLM key, at most 300 model calls per run (`MAX_MODEL_CALLS_PER_RUN`
+in `services/frameworkEvidenceSuggestions/limits.ts`: 50 files x 6 calls). It runs when someone
+clicks **Analyze and match**, and on adding a framework only when the organization turned on
+**Suggest evidence when a framework is added** (`use_case_org_settings.suggest_evidence_on_add`,
+migration `20261208090000-add-suggest-evidence-on-add`). The setting is off by default, existing
+organizations included; an Admin (`organization.admin`) turns it on in Settings, Organization,
+under the use case defaults (`/api/v1/use-case-org-settings`, which also returns the bound as
+`evidence_match_max_model_calls`). The "Add framework" dialog says so under the framework list
+when the setting is on and the organization has an LLM key.
+
+Undoing results: a suggestion links nothing until Accept. **Dismiss** removes a suggestion for good
+(it is not suggested again for that file and requirement). An accepted file is removed like any
+other evidence: in the requirement's drawer, Evidence tab, the trash icon next to the file
+(tooltip "Delete" on EU AI Act subcontrols, "Delete file" in the other frameworks), then **Save**.
+That removes the link only; the file stays in the file manager.
 
 Code: `Servers/services/frameworkEvidenceSuggestions/` (job and decisions),
 `Servers/utils/frameworkEvidenceSuggestions.utils.ts` (queries),

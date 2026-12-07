@@ -49,8 +49,7 @@ jest.mock("../../database/db", () => ({
 }));
 
 jest.mock("../../services/frameworkEvidenceSuggestions", () => ({
-  startFrameworkEvidenceRun: jest.fn(),
-  queueFrameworkEvidenceRun: jest.fn(),
+  startEvidenceSuggestionsOnAdd: jest.fn(),
 }));
 
 jest.mock("../../utils/i18n.utils", () => ({
@@ -70,10 +69,7 @@ import {
   deleteFrameworkFromProjectQuery,
 } from "../../utils/framework.utils";
 import { hasPendingApprovalQuery } from "../../utils/approvalRequest.utils";
-import {
-  queueFrameworkEvidenceRun,
-  startFrameworkEvidenceRun,
-} from "../../services/frameworkEvidenceSuggestions";
+import { startEvidenceSuggestionsOnAdd } from "../../services/frameworkEvidenceSuggestions";
 import { FrameworkModel } from "../../domain.layer/models/frameworks/frameworks.model";
 import { sequelize } from "../../database/db";
 import { ValidationException } from "../../domain.layer/exceptions/custom.exception";
@@ -91,11 +87,8 @@ const mockDelete = deleteFrameworkFromProjectQuery as jest.MockedFunction<
 const mockHasPending = hasPendingApprovalQuery as jest.MockedFunction<
   typeof hasPendingApprovalQuery
 >;
-const mockStartRun = startFrameworkEvidenceRun as jest.MockedFunction<
-  typeof startFrameworkEvidenceRun
->;
-const mockQueueRun = queueFrameworkEvidenceRun as jest.MockedFunction<
-  typeof queueFrameworkEvidenceRun
+const mockStartOnAdd = startEvidenceSuggestionsOnAdd as jest.MockedFunction<
+  typeof startEvidenceSuggestionsOnAdd
 >;
 const mockFrameworkModel = FrameworkModel as jest.Mocked<typeof FrameworkModel>;
 const mockTransaction = sequelize.transaction as jest.MockedFunction<typeof sequelize.transaction>;
@@ -225,8 +218,7 @@ describe("getFrameworkById", () => {
 describe("addFrameworkToProject", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockStartRun.mockResolvedValue("token-1");
-    mockQueueRun.mockResolvedValue(undefined);
+    mockStartOnAdd.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -279,53 +271,14 @@ describe("addFrameworkToProject", () => {
       role: "Admin",
       mode: "match",
     };
-    expect(mockStartRun).toHaveBeenCalledWith(request);
-    expect(mockQueueRun).toHaveBeenCalledWith(request, "token-1");
+    expect(mockStartOnAdd).toHaveBeenCalledWith(request);
     expect(transaction.commit.mock.invocationCallOrder[0]).toBeLessThan(
-      mockStartRun.mock.invocationCallOrder[0],
+      mockStartOnAdd.mock.invocationCallOrder[0],
     );
     // The run row is running before the response is sent.
-    expect(mockStartRun.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(mockStartOnAdd.mock.invocationCallOrder[0]).toBeLessThan(
       res.status.mock.invocationCallOrder[0],
     );
-  });
-
-  it("still answers 200 when the run cannot be started, and queues nothing", async () => {
-    const transaction = {
-      commit: jest.fn().mockResolvedValue(undefined),
-      rollback: jest.fn().mockResolvedValue(undefined),
-    };
-    mockTransaction.mockResolvedValue(transaction as any);
-    mockHasPending.mockResolvedValue(false);
-    mockFrameworkModel.findByIdWithValidation.mockResolvedValue({ id: 1 } as any);
-    mockAdd.mockResolvedValue({ id: 1 } as any);
-    mockStartRun.mockRejectedValue(new Error("database busy"));
-    const res = createRes();
-
-    await addFrameworkToProject(createReq({ query: { frameworkId: "1", projectId: "2" } }), res);
-
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(mockQueueRun).not.toHaveBeenCalled();
-  });
-
-  it("still answers 200 when the suggestions job cannot be queued", async () => {
-    const transaction = {
-      commit: jest.fn().mockResolvedValue(undefined),
-      rollback: jest.fn().mockResolvedValue(undefined),
-    };
-    mockTransaction.mockResolvedValue(transaction as any);
-    mockHasPending.mockResolvedValue(false);
-    mockFrameworkModel.findByIdWithValidation.mockResolvedValue({ id: 1 } as any);
-    mockAdd.mockResolvedValue({ id: 1 } as any);
-    mockQueueRun.mockRejectedValue(new Error("Redis down"));
-    const req = createReq({ query: { frameworkId: "1", projectId: "2" } });
-    const res = createRes();
-
-    await addFrameworkToProject(req, res);
-    await new Promise((resolve) => setImmediate(resolve));
-
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(transaction.rollback).not.toHaveBeenCalled();
   });
 
   it("should return 403 when pending approval exists", async () => {
@@ -340,7 +293,7 @@ describe("addFrameworkToProject", () => {
 
     await addFrameworkToProject(req, res);
 
-    expect(mockStartRun).not.toHaveBeenCalled();
+    expect(mockStartOnAdd).not.toHaveBeenCalled();
 
     expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1);
     expect(transaction.rollback).toHaveBeenCalled();

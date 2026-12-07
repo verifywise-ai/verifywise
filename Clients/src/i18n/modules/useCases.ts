@@ -824,6 +824,9 @@ export const de: Record<string, string> = {
     "Diese Entscheidung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
   "Could not check the files. Try again.":
     "Die Dateien konnten nicht geprüft werden. Versuchen Sie es erneut.",
+  "Adding a framework checks this use case's analyzed files for matching evidence. This uses your organization's LLM key, up to {n} model calls.":
+    "Beim Hinzufügen eines Frameworks werden die analysierten Dateien dieses Anwendungsfalls auf passende Nachweise geprüft. Dabei wird der LLM-Schlüssel Ihrer Organisation verwendet, für bis zu {n} Modellaufrufe.",
+  "You can turn this off in Settings.": "Sie können dies in den Einstellungen deaktivieren.",
 };
 
 export const fr: Record<string, string> = {
@@ -1642,6 +1645,9 @@ export const fr: Record<string, string> = {
     "Preuve suggérée : {file} (correspondance IA, {score} %)",
   "Could not save this decision. Try again.": "Impossible d'enregistrer cette décision. Réessayez.",
   "Could not check the files. Try again.": "Impossible de vérifier les fichiers. Réessayez.",
+  "Adding a framework checks this use case's analyzed files for matching evidence. This uses your organization's LLM key, up to {n} model calls.":
+    "L'ajout d'un cadre recherche des preuves correspondantes dans les fichiers analysés de ce cas d'usage. Cela utilise la clé LLM de votre organisation, jusqu'à {n} appels au modèle.",
+  "You can turn this off in Settings.": "Vous pouvez désactiver cette option dans les paramètres.",
 };
 
 export const es: Record<string, string> = {
@@ -2457,4 +2463,7 @@ export const es: Record<string, string> = {
     "No se pudo guardar esta decisión. Inténtelo de nuevo.",
   "Could not check the files. Try again.":
     "No se pudieron revisar los archivos. Inténtelo de nuevo.",
+  "Adding a framework checks this use case's analyzed files for matching evidence. This uses your organization's LLM key, up to {n} model calls.":
+    "Añadir un marco busca evidencias coincidentes en los archivos analizados de este caso de uso. Esto usa la clave LLM de su organización, hasta {n} llamadas al modelo.",
+  "You can turn this off in Settings.": "Puede desactivarlo en Configuración.",
 };

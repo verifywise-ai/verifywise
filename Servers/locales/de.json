@@ -1748,5 +1748,6 @@
   "entity_type and impl_id must be given together": "entity_type und impl_id müssen zusammen angegeben werden",
   "This suggestion was already decided": "Über diesen Vorschlag wurde bereits entschieden",
   "The requirement is no longer on this use case": "Die Anforderung gehört nicht mehr zu diesem Anwendungsfall",
-  "This framework gets no evidence suggestions": "Für dieses Framework gibt es keine Nachweisvorschläge"
+  "This framework gets no evidence suggestions": "Für dieses Framework gibt es keine Nachweisvorschläge",
+  "The evidence suggestion setting must be true or false": "Die Einstellung für Nachweisvorschläge muss true oder false sein"
 }

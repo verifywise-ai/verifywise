@@ -12731,6 +12731,7 @@ export const v1UseCaseSettingsEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/v1/use-case-org-settings',
     summary: "Get Use Case Org Settings Handler",
+    description: "The organization's use case settings: default_geography and default_framework_ids for a new use case, suggest_evidence_on_add (adding a framework to a use case starts an evidence suggestions run, which uses the organization's LLM key; false by default), and evidence_match_max_model_calls (read only: the most model calls one run makes, 300). A missing row reads as no defaults and false. Every member may read them.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -12742,7 +12743,7 @@ export const v1UseCaseSettingsEndpoints: Endpoint[] = [
     method: 'PUT',
     path: '/v1/use-case-org-settings',
     summary: "Update Use Case Org Settings Handler",
-    description: "Requires role: Admin",
+    description: "Requires role: Admin (organization.admin). Partial update: only fields present change. default_geography (1 to 6, or null), default_framework_ids (use case-level framework ids), suggest_evidence_on_add (boolean). Answers 400 for an empty body or an invalid value. The response has the same shape as GET.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },

@@ -680,9 +680,31 @@ describe("framework evidence suggestion runs", () => {
     );
   });
 
-  it("reads as running right after the framework is added", async () => {
+  it("starts no run when a framework is added, while the organization setting is off", async () => {
     const { owner } = await setup();
     const projectId = await createTestProject(owner.orgId, owner.userId);
+    mockEnqueue.mockClear();
+    const added = await owner.request.post(
+      `/api/frameworks/toProject?frameworkId=${EU}&projectId=${projectId}`,
+    );
+    expect(added.status).toBe(200);
+    expect(await runRow(owner.orgId, projectId)).toBeUndefined();
+    expect(mockEnqueue).not.toHaveBeenCalled();
+    const status = await owner.request.get(
+      `/api/v1/framework-evidence-suggestions/projects/${projectId}/frameworks/${EU}/status`,
+    );
+    expect(status.body.data.state).toBe("not_run");
+  });
+
+  it("reads as running right after the framework is added, with the setting on", async () => {
+    const { owner } = await setup();
+    const turnedOn = await owner.request
+      .put("/api/v1/use-case-org-settings")
+      .send({ suggest_evidence_on_add: true });
+    expect(turnedOn.status).toBe(200);
+    expect(turnedOn.body.data.suggest_evidence_on_add).toBe(true);
+    const projectId = await createTestProject(owner.orgId, owner.userId);
+    mockEnqueue.mockClear();
     const added = await owner.request.post(
       `/api/frameworks/toProject?frameworkId=${EU}&projectId=${projectId}`,
     );
@@ -691,6 +713,27 @@ describe("framework evidence suggestion runs", () => {
       `/api/v1/framework-evidence-suggestions/projects/${projectId}/frameworks/${EU}/status`,
     );
     expect(status.body.data.state).toBe("running");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(mockEnqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId, frameworkId: EU, mode: "match" }),
+    );
+  });
+
+  it("is off for an organization whose settings row predates the setting", async () => {
+    const { owner } = await setup();
+    // A row written as before the column existed: only the earlier fields.
+    await sequelize.query(
+      `INSERT INTO use_case_org_settings (organization_id, default_geography, default_framework_ids)
+       VALUES (:orgId, 2, '{1}')
+       ON CONFLICT (organization_id) DO NOTHING`,
+      { replacements: { orgId: owner.orgId } },
+    );
+    const settings = await owner.request.get("/api/v1/use-case-org-settings");
+    expect(settings.body.data).toMatchObject({
+      default_geography: 2,
+      suggest_evidence_on_add: false,
+      evidence_match_max_model_calls: 300,
+    });
   });
 
   it("lets only the job holding the current token finish the run", async () => {

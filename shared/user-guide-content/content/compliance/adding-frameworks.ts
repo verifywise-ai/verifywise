@@ -190,7 +190,11 @@ export const addingFrameworksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: "When you add EU AI Act or another use case-level framework to a use case, VerifyWise looks for evidence you already have. It compares the use case's files that already have an AI analysis you can see with the new framework's requirements. This uses your organization's LLM key, and it runs in the background, so you can keep working.",
+      text: "VerifyWise can look for evidence you already have for a use case's EU AI Act or other use case-level framework. It compares the use case's files that already have an AI analysis you can see with the framework's requirements. This uses your organization's LLM key, up to 300 model calls per check, and it runs in the background, so you can keep working.",
+    },
+    {
+      type: 'paragraph',
+      text: "A check runs when someone clicks **Analyze and match** above the framework. It also runs when a framework is added, but only if an Admin turned on **Suggest evidence when a framework is added** in **Settings** > **Organization**, under the defaults for new use cases. That setting is off by default. While it's on and your organization has an LLM key, the Add framework dialog says so under the framework list.",
     },
     {
       type: 'paragraph',
@@ -202,6 +206,10 @@ export const addingFrameworksContent: ArticleContent = {
         { bold: 'Accept', text: 'Links the file to the requirement as evidence, the same as attaching it yourself. The requirement\'s status doesn\'t change.' },
         { bold: 'Dismiss', text: 'Removes the suggestion. The same file isn\'t suggested again for that requirement.' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'A suggestion links nothing until you accept it. To undo an accepted one, remove the file like any other evidence: in the requirement\'s Evidence tab, click the trash icon next to the file (**Delete**, or **Delete file** outside EU AI Act), then **Save**. The file stays in the file manager.',
     },
     {
       type: 'paragraph',
