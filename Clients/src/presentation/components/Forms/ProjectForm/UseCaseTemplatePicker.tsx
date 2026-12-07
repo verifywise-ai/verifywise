@@ -54,7 +54,7 @@ export default function UseCaseTemplatePicker({
       />
       <Typography sx={{ fontSize: "13px", color: text.tertiary }}>
         {t(
-          "A template fills in the description, risk classification and frameworks. You can change any of them before saving.",
+          "A template fills in the description, goal, industry, risk classification, high-risk role and frameworks. You can change any of them before saving.",
         )}
       </Typography>
       {selected && (

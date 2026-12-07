@@ -22,8 +22,13 @@ const frameworksResult = vi.hoisted(() => ({
 vi.mock("../../../../../application/hooks/useFrameworks", () => ({
   default: () => frameworksResult,
 }));
+// Stable object per test: the form's defaults effect depends on its identity.
+const defaultsResult = vi.hoisted(() => ({
+  data: undefined as unknown,
+  isError: false,
+}));
 vi.mock("../../../../../application/hooks/useUseCaseOrgSettings", () => ({
-  useUseCaseOrgSettings: () => ({ data: undefined }),
+  useUseCaseOrgSettings: () => defaultsResult,
 }));
 const templatesResult = vi.hoisted(() => ({
   data: undefined as unknown,
@@ -85,7 +90,14 @@ vi.mock("../../../../components/Inputs/Autocomplete", () => ({
   ),
 }));
 vi.mock("../../../Inputs/HighRiskRolesField", () => ({
-  default: (props: any) => <div data-testid="high-risk-roles">{props.value.join(",")}</div>,
+  default: (props: any) => (
+    <div>
+      <div data-testid="high-risk-roles">{props.value.join(",")}</div>
+      <button type="button" onClick={() => props.onChange(["Provider"])}>
+        Pick Provider
+      </button>
+    </div>
+  ),
 }));
 vi.mock("../../../../components/Inputs/Datepicker", () => ({
   default: () => <div data-testid="datepicker" />,
@@ -139,7 +151,7 @@ const CHATBOT = {
   target_industry: "Customer service",
   ai_risk_classification: "Limited risk",
   risk_classification_reason:
-    "Article 50(1): people must be told they are talking to an AI system, unless it is obvious.",
+    "Article 50(1): the provider must make sure people are told they are talking to an AI system, unless it is obvious.",
   high_risk_roles: [],
   frameworks: [{ id: 1, name: "EU AI Act" }],
   likely_risks: [{ source: "ibm", id: 69, title: "Lack of user disclosure" }],
@@ -163,6 +175,12 @@ describe("ProjectForm use case templates", () => {
     templatesResult.data = [RESUME, CHATBOT];
     templatesResult.isError = false;
     templatesResult.enabledCalls = [];
+    defaultsResult.data = {
+      organization_id: 1,
+      default_geography: null,
+      default_framework_ids: [],
+    };
+    defaultsResult.isError = false;
   });
 
   it("starts from a blank use case", () => {
@@ -172,7 +190,7 @@ describe("ProjectForm use case templates", () => {
     expect(screen.getByRole("option", { name: "Blank use case" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "A template fills in the description, risk classification and frameworks. You can change any of them before saving.",
+        "A template fills in the description, goal, industry, risk classification, high-risk role and frameworks. You can change any of them before saving.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("use-case-template-preview")).toBeNull();
@@ -238,6 +256,68 @@ describe("ProjectForm use case templates", () => {
     // EU AI Act is gone, so its risk fields are hidden again.
     expect(screen.queryByTestId("select-risk-classification-input")).toBeNull();
     expect(screen.queryByTestId("use-case-template-preview")).toBeNull();
+  });
+
+  it("keeps the user's high-risk roles when the template suggests none", () => {
+    defaultsResult.data = {
+      organization_id: 1,
+      default_geography: null,
+      default_framework_ids: [1],
+    };
+    renderCreateForm();
+    fireEvent.click(screen.getByRole("button", { name: "Pick Provider" }));
+    choose("customer-support-chatbot");
+    expect(screen.getByTestId("high-risk-roles")).toHaveTextContent("Provider");
+    choose("blank");
+    expect(screen.getByTestId("high-risk-roles")).toHaveTextContent("Provider");
+  });
+
+  it("adds the template's frameworks to the organization defaults and Blank restores them", () => {
+    defaultsResult.data = {
+      organization_id: 1,
+      default_geography: null,
+      default_framework_ids: [23],
+    };
+    renderCreateForm();
+    expect(frameworks()).toBe("Colorado Artificial Intelligence Act Framework");
+    choose("resume-screening");
+    expect(frameworks()).toBe(
+      "Colorado Artificial Intelligence Act Framework|EU AI Act|NYC Local Law 144 - Automated Employment Decision Tools",
+    );
+    choose("customer-support-chatbot");
+    expect(frameworks()).toBe("Colorado Artificial Intelligence Act Framework|EU AI Act");
+    choose("blank");
+    expect(frameworks()).toBe("Colorado Artificial Intelligence Act Framework");
+  });
+
+  it("waits for the organization defaults before offering templates", () => {
+    defaultsResult.data = undefined;
+    const { rerender } = renderCreateForm();
+    expect(screen.queryByTestId("use-case-template-select")).toBeNull();
+    defaultsResult.isError = true;
+    rerender(
+      <ProjectForm onClose={vi.fn()} defaultFrameworkType={FrameworkTypeEnum.ProjectBased} />,
+    );
+    expect(screen.getByTestId("use-case-template-select")).toBeInTheDocument();
+  });
+
+  it("keeps a field the user changed when switching to another template", () => {
+    renderCreateForm();
+    choose("resume-screening");
+    fireEvent.change(screen.getByTestId("field-goal-input"), { target: { value: "Our goal" } });
+    choose("customer-support-chatbot");
+    expect(fieldValue("goal-input")).toBe("Our goal");
+    expect(fieldValue("description-input")).toBe(CHATBOT.description);
+    choose("blank");
+    expect(fieldValue("goal-input")).toBe("Our goal");
+    expect(fieldValue("description-input")).toBe("");
+  });
+
+  it("ignores an unknown template id", () => {
+    renderCreateForm();
+    choose("resume-screening");
+    choose("no-such-template");
+    expect(fieldValue("description-input")).toBe(RESUME.description);
   });
 
   it("does not offer templates when editing a use case", () => {

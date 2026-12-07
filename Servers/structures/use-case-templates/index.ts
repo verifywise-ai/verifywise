@@ -126,7 +126,7 @@ export const USE_CASE_TEMPLATES: readonly UseCaseTemplate[] = [
     target_industry: "Customer service",
     ai_risk_classification: "Limited risk",
     risk_classification_reason:
-      "Article 50(1): people must be told they are talking to an AI system, unless it is obvious.",
+      "Article 50(1): the provider must make sure people are told they are talking to an AI system, unless it is obvious.",
     high_risk_roles: [],
     framework_ids: [EU_AI_ACT_FRAMEWORK_ID],
     likely_risks: [
@@ -164,7 +164,7 @@ export const USE_CASE_TEMPLATES: readonly UseCaseTemplate[] = [
     target_industry: "All industries",
     ai_risk_classification: "Limited risk",
     risk_classification_reason:
-      "Article 50(1) applies to people inside your organization too: employees must be told they are talking to an AI system, unless it is obvious.",
+      "Article 50(1): the provider must make sure people, including employees, are told they are talking to an AI system, unless it is obvious.",
     high_risk_roles: [],
     framework_ids: [EU_AI_ACT_FRAMEWORK_ID],
     likely_risks: [

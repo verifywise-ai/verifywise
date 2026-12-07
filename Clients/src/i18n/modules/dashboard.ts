@@ -49,8 +49,8 @@ export const de: Record<string, string> = {
   // GET /v1/use-case-templates (Servers/structures/use-case-templates), translated with t().
   "Start from a template": "Mit einer Vorlage beginnen",
   "Blank use case": "Leerer Anwendungsfall",
-  "A template fills in the description, risk classification and frameworks. You can change any of them before saving.":
-    "Eine Vorlage füllt die Beschreibung, die Risikoklassifizierung und die Rahmenwerke aus. Sie können alles vor dem Speichern ändern.",
+  "A template fills in the description, goal, industry, risk classification, high-risk role and frameworks. You can change any of them before saving.":
+    "Eine Vorlage füllt die Beschreibung, das Ziel, die Branche, die Risikoklassifizierung, die Hochrisikorolle und die Rahmenwerke aus. Sie können alles vor dem Speichern ändern.",
   "Suggested risk classification: {classification}":
     "Vorgeschlagene Risikoklassifizierung: {classification}",
   "Why: {reason}": "Begründung: {reason}",
@@ -99,12 +99,12 @@ export const de: Record<string, string> = {
     "Anhang III Nummer 5 Buchstabe b: KI-Systeme, die zur Bewertung der Kreditwürdigkeit von Personen oder zur Festlegung ihrer Bonitätsbewertung verwendet werden.",
   "Annex III, points 3(b) and 3(d): AI systems used to evaluate learning outcomes, or to detect prohibited behaviour of students during tests.":
     "Anhang III Nummer 3 Buchstaben b und d: KI-Systeme, die zur Bewertung von Lernergebnissen oder zur Erkennung verbotenen Verhaltens von Studierenden während Prüfungen verwendet werden.",
-  "Article 50(1): people must be told they are talking to an AI system, unless it is obvious.":
-    "Artikel 50 Absatz 1: Personen müssen darüber informiert werden, dass sie mit einem KI-System interagieren, sofern dies nicht offensichtlich ist.",
+  "Article 50(1): the provider must make sure people are told they are talking to an AI system, unless it is obvious.":
+    "Artikel 50 Absatz 1: Der Anbieter muss sicherstellen, dass Personen darüber informiert werden, dass sie mit einem KI-System interagieren, sofern dies nicht offensichtlich ist.",
   "Annex III, point 5(b) excludes AI systems used to detect financial fraud from the credit scoring category.":
     "Anhang III Nummer 5 Buchstabe b nimmt KI-Systeme zur Aufdeckung von Finanzbetrug von der Kategorie der Kreditwürdigkeitsprüfung aus.",
-  "Article 50(1) applies to people inside your organization too: employees must be told they are talking to an AI system, unless it is obvious.":
-    "Artikel 50 Absatz 1 gilt auch für Personen in Ihrer Organisation: Mitarbeitende müssen darüber informiert werden, dass sie mit einem KI-System interagieren, sofern dies nicht offensichtlich ist.",
+  "Article 50(1): the provider must make sure people, including employees, are told they are talking to an AI system, unless it is obvious.":
+    "Artikel 50 Absatz 1: Der Anbieter muss sicherstellen, dass Personen, auch Mitarbeitende, darüber informiert werden, dass sie mit einem KI-System interagieren, sofern dies nicht offensichtlich ist.",
 };
 
 export const fr: Record<string, string> = {
@@ -154,8 +154,8 @@ export const fr: Record<string, string> = {
   // GET /v1/use-case-templates (Servers/structures/use-case-templates), translated with t().
   "Start from a template": "Partir d'un modèle",
   "Blank use case": "Cas d'usage vierge",
-  "A template fills in the description, risk classification and frameworks. You can change any of them before saving.":
-    "Un modèle remplit la description, la classification du risque et les référentiels. Vous pouvez tout modifier avant d'enregistrer.",
+  "A template fills in the description, goal, industry, risk classification, high-risk role and frameworks. You can change any of them before saving.":
+    "Un modèle remplit la description, l'objectif, le secteur, la classification du risque, le rôle à haut risque et les référentiels. Vous pouvez tout modifier avant d'enregistrer.",
   "Suggested risk classification: {classification}":
     "Classification du risque suggérée : {classification}",
   "Why: {reason}": "Pourquoi : {reason}",
@@ -203,12 +203,12 @@ export const fr: Record<string, string> = {
     "Annexe III, point 5 b) : systèmes d'IA utilisés pour évaluer la solvabilité des personnes ou établir leur note de crédit.",
   "Annex III, points 3(b) and 3(d): AI systems used to evaluate learning outcomes, or to detect prohibited behaviour of students during tests.":
     "Annexe III, point 3 b) et d) : systèmes d'IA utilisés pour évaluer les acquis d'apprentissage ou pour détecter un comportement interdit des étudiants pendant les épreuves.",
-  "Article 50(1): people must be told they are talking to an AI system, unless it is obvious.":
-    "Article 50, paragraphe 1 : les personnes doivent être informées qu'elles échangent avec un système d'IA, sauf si cela est évident.",
+  "Article 50(1): the provider must make sure people are told they are talking to an AI system, unless it is obvious.":
+    "Article 50, paragraphe 1 : le fournisseur doit veiller à ce que les personnes soient informées qu'elles échangent avec un système d'IA, sauf si cela est évident.",
   "Annex III, point 5(b) excludes AI systems used to detect financial fraud from the credit scoring category.":
     "L'annexe III, point 5 b), exclut de la catégorie de la notation de crédit les systèmes d'IA utilisés pour détecter la fraude financière.",
-  "Article 50(1) applies to people inside your organization too: employees must be told they are talking to an AI system, unless it is obvious.":
-    "L'article 50, paragraphe 1, s'applique aussi aux personnes de votre organisation : les employés doivent être informés qu'ils échangent avec un système d'IA, sauf si cela est évident.",
+  "Article 50(1): the provider must make sure people, including employees, are told they are talking to an AI system, unless it is obvious.":
+    "Article 50, paragraphe 1 : le fournisseur doit veiller à ce que les personnes, y compris les employés, soient informées qu'elles échangent avec un système d'IA, sauf si cela est évident.",
 };
 
 export const es: Record<string, string> = {
@@ -257,8 +257,8 @@ export const es: Record<string, string> = {
   // GET /v1/use-case-templates (Servers/structures/use-case-templates), translated with t().
   "Start from a template": "Empezar con una plantilla",
   "Blank use case": "Caso de uso en blanco",
-  "A template fills in the description, risk classification and frameworks. You can change any of them before saving.":
-    "Una plantilla rellena la descripción, la clasificación de riesgo y los marcos. Puede cambiar cualquiera de ellos antes de guardar.",
+  "A template fills in the description, goal, industry, risk classification, high-risk role and frameworks. You can change any of them before saving.":
+    "Una plantilla rellena la descripción, el objetivo, el sector, la clasificación de riesgo, el rol de alto riesgo y los marcos. Puede cambiar cualquiera de ellos antes de guardar.",
   "Suggested risk classification: {classification}":
     "Clasificación de riesgo sugerida: {classification}",
   "Why: {reason}": "Motivo: {reason}",
@@ -306,10 +306,10 @@ export const es: Record<string, string> = {
     "Anexo III, punto 5, letra b): sistemas de IA utilizados para evaluar la solvencia de las personas o establecer su calificación crediticia.",
   "Annex III, points 3(b) and 3(d): AI systems used to evaluate learning outcomes, or to detect prohibited behaviour of students during tests.":
     "Anexo III, punto 3, letras b) y d): sistemas de IA utilizados para evaluar los resultados del aprendizaje o para detectar comportamientos prohibidos de los estudiantes durante las pruebas.",
-  "Article 50(1): people must be told they are talking to an AI system, unless it is obvious.":
-    "Artículo 50, apartado 1: se debe informar a las personas de que están hablando con un sistema de IA, salvo que resulte evidente.",
+  "Article 50(1): the provider must make sure people are told they are talking to an AI system, unless it is obvious.":
+    "Artículo 50, apartado 1: el proveedor debe garantizar que se informe a las personas de que están hablando con un sistema de IA, salvo que resulte evidente.",
   "Annex III, point 5(b) excludes AI systems used to detect financial fraud from the credit scoring category.":
     "El anexo III, punto 5, letra b), excluye de la categoría de calificación crediticia los sistemas de IA utilizados para detectar el fraude financiero.",
-  "Article 50(1) applies to people inside your organization too: employees must be told they are talking to an AI system, unless it is obvious.":
-    "El artículo 50, apartado 1, también se aplica a las personas de su organización: se debe informar a los empleados de que están hablando con un sistema de IA, salvo que resulte evidente.",
+  "Article 50(1): the provider must make sure people, including employees, are told they are talking to an AI system, unless it is obvious.":
+    "Artículo 50, apartado 1: el proveedor debe garantizar que se informe a las personas, incluidos los empleados, de que están hablando con un sistema de IA, salvo que resulte evidente.",
 };
