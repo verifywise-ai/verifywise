@@ -3,7 +3,7 @@ import "./App.css";
 import { ThemeProvider } from "@emotion/react";
 import light from "./presentation/themes/light";
 import { CssBaseline } from "@mui/material";
-import { useCallback, useMemo, useState, useEffect, Suspense, lazy } from "react";
+import { useCallback, useMemo, useState, useEffect, Suspense } from "react";
 import { Provider, useDispatch, useSelector } from "react-redux";
 import { PersistGate } from "redux-persist/integration/react";
 import { store, persistor } from "./application/redux/store";
@@ -20,7 +20,7 @@ import Alert from "./presentation/components/Alert";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { useLocation, useNavigate } from "react-router";
 import { ensureI18nModulesForPath } from "./i18n/domTranslator";
-import { clearChunkReloadFlag } from "./application/utils/deploymentHelpers";
+import { clearChunkReloadFlag, lazyWithRetry } from "./application/utils/deploymentHelpers";
 import ChunkErrorBoundary from "./presentation/components/ChunkErrorBoundary";
 import CommandPaletteErrorBoundary from "./presentation/components/CommandPalette/ErrorBoundary";
 import useCommandPalette from "./application/hooks/useCommandPalette";
@@ -47,9 +47,11 @@ import { SmartPromptProvider } from "./application/contexts/SmartPrompt.context"
 
 // Bundle diet (verifywise#4647 item 2): both widgets stay out of the entry
 // chunk. The command palette additionally mounts only on first open, since
-// it renders nothing visible while closed.
-const SmartPrompt = lazy(() => import("./presentation/components/SmartPrompt"));
-const CommandPalette = lazy(() =>
+// it renders nothing visible while closed. lazyWithRetry (not raw React.lazy)
+// so a stale deploy's missing chunk triggers the app's reload-and-recover
+// path instead of unmounting the tree.
+const SmartPrompt = lazyWithRetry(() => import("./presentation/components/SmartPrompt"));
+const CommandPalette = lazyWithRetry(() =>
   import("./presentation/components/CommandPalette").then((m) => ({
     default: m.CommandPalette,
   })),
@@ -228,9 +230,11 @@ function App() {
                       onClick={() => setAlert(null)}
                     />
                   )}
-                  <Suspense fallback={null}>
-                    <SmartPrompt />
-                  </Suspense>
+                  <ChunkErrorBoundary>
+                    <Suspense fallback={null}>
+                      <SmartPrompt />
+                    </Suspense>
+                  </ChunkErrorBoundary>
                   {paletteMounted && (
                     <Suspense fallback={null}>
                       <CommandPaletteErrorBoundary>
