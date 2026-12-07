@@ -18,7 +18,7 @@ interface QueueItemRowProps {
  * sidebar), a title that links to the record, one line saying why it is on
  * the list, an Overdue badge when due, and a button named after the next step
  * that opens the same page. The item to do next carries a "Next up" badge and
- * the filled button.
+ * the filled button. On a narrow screen the button wraps under the text.
  */
 const QueueItemRow = ({ item, isNext = false }: QueueItemRowProps) => {
   const { t } = useTranslation();
@@ -29,6 +29,7 @@ const QueueItemRow = ({ item, isNext = false }: QueueItemRowProps) => {
     <Stack
       direction="row"
       alignItems="center"
+      flexWrap="wrap"
       data-testid={`home-queue-item-${item.id}`}
       sx={{
         "gap": "12px",
@@ -48,7 +49,7 @@ const QueueItemRow = ({ item, isNext = false }: QueueItemRowProps) => {
           backgroundColor: navGroupColor[item.part].icon,
         }}
       />
-      <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Box sx={{ flex: "1 1 240px", minWidth: 0 }}>
         <Stack direction="row" alignItems="center" sx={{ gap: "8px", minWidth: 0 }}>
           <Typography
             component={RouterLink}

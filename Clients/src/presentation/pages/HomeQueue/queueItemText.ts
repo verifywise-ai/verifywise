@@ -121,20 +121,22 @@ export function queueItemText(
       title = fill(t(secondReview ? "Second review: {name}" : "Intake review: {name}"), {
         name: item.name || t("Anonymous"),
       });
-      details = [
-        secondReview
-          ? t("Approved once, second review still open")
-          : formName
-            ? fill(t('Submitted through "{form}" and waiting for a reviewer'), { form: formName })
-            : t("Waiting for a reviewer"),
-        waiting,
-      ];
+      // A second review keeps the form name as a fact: it tells rows apart.
+      details = secondReview
+        ? [t("Approved once, second review still open"), formName, waiting]
+        : [
+            formName
+              ? fill(t('Submitted through "{form}" and waiting for a reviewer'), { form: formName })
+              : t("Waiting for a reviewer"),
+            waiting,
+          ];
       action = "Review submission";
       break;
     }
     case "risks": {
       // The server reads a missing status as Not Started. Any other status is
-      // on the list because its deadline has passed.
+      // on the list because its deadline has passed, which `overdue` confirms;
+      // without it only ownership is claimed.
       const mitigation = str(meta.mitigationStatus)?.toLowerCase() ?? RISK_NOT_STARTED;
       title = fill(t("Risk: {name}"), { name: item.name });
       if (mitigation === RISK_NOT_STARTED) {
@@ -144,7 +146,9 @@ export function queueItemText(
         details = [t("You own this risk and its mitigation requires review"), due];
         action = "Review mitigation";
       } else {
-        details = [t("You own this risk and its mitigation deadline has passed"), due];
+        details = item.overdue
+          ? [t("You own this risk and its mitigation deadline has passed"), due]
+          : [t("You own this risk"), status(meta.mitigationStatus), due];
         action = "Update mitigation";
       }
       break;
@@ -166,7 +170,13 @@ export function queueItemText(
       break;
     case "incidents":
       title = fill(t("Incident: {name}"), { name: item.name || t("Untitled") });
-      details = [t("Assigned to you and still open"), status(meta.severity), waiting];
+      // "Open" would only repeat the reason; any other status says how far it is.
+      details = [
+        t("Assigned to you and still open"),
+        status(meta.severity),
+        str(meta.status)?.toLowerCase() === "open" ? null : status(meta.status),
+        waiting,
+      ];
       action = "Open incident";
       break;
     case "mrmFindings":

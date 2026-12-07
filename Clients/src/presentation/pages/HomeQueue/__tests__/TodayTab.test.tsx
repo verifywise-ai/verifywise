@@ -134,10 +134,20 @@ describe("TodayTab", () => {
     expect(within(approval).getByRole("button", { name: "Review request" })).toBeInTheDocument();
   });
 
-  it("marks only the first item as next up", () => {
+  it("marks only the first item as next up when every source answered", () => {
+    const { incidents: _failed, ...answered } = RESPONSE.sources;
+    hook.useHomeQueue.mockReturnValue(
+      queryState({ data: { ...RESPONSE, sources: answered }, isSuccess: true }),
+    );
     renderWithProviders(<TodayTab />);
     expect(screen.getAllByText("Next up")).toHaveLength(1);
     expect(screen.getByTestId("home-queue-next-tasks:7")).toBeInTheDocument();
+  });
+
+  it("names no next item while a source is unavailable", () => {
+    // RESPONSE has incidents unavailable, so the list may be missing a more urgent item.
+    renderWithProviders(<TodayTab />);
+    expect(screen.queryByText("Next up")).not.toBeInTheDocument();
   });
 
   it("colours the dot by part, neutral for the top group", () => {

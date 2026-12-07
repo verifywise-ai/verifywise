@@ -81,6 +81,9 @@ export const de: Record<string, string> = {
   // Next step
   "Next up": "Als Nächstes",
   "Review request": "Anfrage prüfen",
+  // Same key and text as the submission modal title in useCases.ts.
+  "Review submission": "Einreichung prüfen",
+  "You own this risk": "Sie verantworten dieses Risiko",
   "Open task": "Aufgabe öffnen",
   "Plan mitigation": "Minderung planen",
   "Review mitigation": "Minderung prüfen",
@@ -182,6 +185,8 @@ export const fr: Record<string, string> = {
   // Next step
   "Next up": "À faire ensuite",
   "Review request": "Examiner la demande",
+  "Review submission": "Examiner la soumission",
+  "You own this risk": "Vous êtes responsable de ce risque",
   "Open task": "Ouvrir la tâche",
   "Plan mitigation": "Planifier l'atténuation",
   "Review mitigation": "Revoir l'atténuation",
@@ -281,6 +286,8 @@ export const es: Record<string, string> = {
   // Next step
   "Next up": "Lo siguiente",
   "Review request": "Revisar la solicitud",
+  "Review submission": "Revisar el envío",
+  "You own this risk": "Usted es responsable de este riesgo",
   "Open task": "Abrir la tarea",
   "Plan mitigation": "Planificar la mitigación",
   "Review mitigation": "Revisar la mitigación",

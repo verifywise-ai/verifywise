@@ -96,7 +96,7 @@ describe("queueItemText", () => {
     expect(text.title.startsWith("Second review:")).toBe(true);
     expect(text).toEqual({
       title: "Second review: Legal team",
-      context: "Intake · Approved once, second review still open · waiting 3 days",
+      context: "Intake · Approved once, second review still open · AI use request · waiting 3 days",
       action: "Review submission",
     });
   });
@@ -131,9 +131,15 @@ describe("queueItemText", () => {
   });
 
   it("risks: requires review, a missing status, and a passed deadline", () => {
-    const risk = (mitigationStatus: string | null) =>
+    const risk = (mitigationStatus: string | null, overdue = true) =>
       queueItemText(
-        item({ source: "risks", name: "Drift", dueDate: "2026-11-01", meta: { mitigationStatus } }),
+        item({
+          source: "risks",
+          name: "Drift",
+          dueDate: "2026-11-01",
+          overdue,
+          meta: { mitigationStatus },
+        }),
         t,
         opts,
       );
@@ -146,6 +152,19 @@ describe("queueItemText", () => {
       context: "AI risks · You own this risk and its mitigation deadline has passed · due Nov 1",
       action: "Update mitigation",
     });
+    // Not overdue: the deadline is not claimed to have passed.
+    expect(risk("In Progress", false).context).toBe(
+      "AI risks · You own this risk · In progress · due Nov 1",
+    );
+  });
+
+  it("incidents: an Open status is not repeated after the reason", () => {
+    const text = queueItemText(
+      item({ source: "incidents", name: "INC-5", meta: { status: "Open", severity: "Minor" } }),
+      t,
+      opts,
+    );
+    expect(text.context).toBe("Incidents · Assigned to you and still open · Minor");
   });
 
   it("intake: first review names the form", () => {
@@ -228,7 +247,8 @@ describe("queueItemText", () => {
     );
     expect(text).toEqual({
       title: "Incident: INC-4",
-      context: "Incidents · Assigned to you and still open · Serious · waiting 10 days",
+      context:
+        "Incidents · Assigned to you and still open · Serious · Investigated · waiting 10 days",
       action: "Open incident",
     });
   });

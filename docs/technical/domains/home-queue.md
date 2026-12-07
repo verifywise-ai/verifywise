@@ -30,9 +30,9 @@ The server sends structured fields only (`source`, `name`, `dueDate`, `waitingSi
 | `context` | Module, then the reason the item is on the list, then its facts (severity, due date or waiting time), joined with " · " |
 | `action` | Button label naming the next step. The button only navigates to `item.url` |
 
-The reason restates the source's own rule and nothing more ("You own this risk and mitigation hasn't started"), so a change to a source rule needs a matching change here. Risks pick one of three reasons from `meta.mitigationStatus`: Not Started (or missing), Requires review, anything else (on the list because its deadline passed). Policy reviews give only the due date, because the item does not say whether the user is the owner or an assigned reviewer. Vendor reviews say "Yours to review", because the recipient is the reviewer or, with none set, the assignee.
+The reason restates the source's own rule and nothing more ("You own this risk and mitigation hasn't started"), so a change to a source rule needs a matching change here. Risks pick one of three reasons from `meta.mitigationStatus`: Not Started (or missing), Requires review, anything else with `overdue` true (its deadline passed). Any other status that is not overdue gets only "You own this risk" and the status, so a later change to the risk rule cannot make the row claim a passed deadline. Policy reviews give only the due date, because the item does not say whether the user is the owner or an assigned reviewer. Vendor reviews say "Yours to review", because the recipient is the reviewer or, with none set, the assignee.
 
-`TodayTab` passes `isNext` to the first row of the list as shown (after the source filter). That row gets a "Next up" badge and the contained button. The order is the server's (`sort.ts`), so "Next up" is the most overdue or soonest due item.
+`TodayTab` passes `isNext` to the first row of the list as shown (after the source filter). No row is marked while a source in scope is unavailable, since the missing source may hold a more urgent item. That row gets a "Next up" badge and the contained button. The order is the server's (`sort.ts`), so "Next up" is the most overdue or soonest due item.
 
 ## Sources
 
