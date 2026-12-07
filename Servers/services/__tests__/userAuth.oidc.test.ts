@@ -98,7 +98,7 @@ jest.mock("@azure/msal-node", () => ({
   })),
 }));
 
-import { loginWithMicrosoft, loginWithOidc } from "../userAuth.service";
+import { loginWithMicrosoft, loginWithOidc, oidcProfile } from "../userAuth.service";
 import { OidcError, redeemOidcCode } from "../oidc.service";
 import { sequelize } from "../../database/db";
 import {
@@ -558,5 +558,97 @@ describe("loginWithMicrosoft super admin identity", () => {
     });
     const result = await loginWithMicrosoft(msParams, issueTokens);
     expect(result).toMatchObject({ status: "logged_in", electedSuperAdmin: false });
+  });
+});
+
+describe("loginWithOidc names of a new account", () => {
+  const createdWith = () => {
+    const [name, surname, email] = m(UserModel.createNewUser).mock.calls[0];
+    return { name, surname, email };
+  };
+  const { UserModel: RealUserModel } = jest.requireActual<
+    typeof import("../../domain.layer/models/user/user.model")
+  >("../../domain.layer/models/user/user.model");
+  const passesValidation = async (profile: { name: string; surname: string; email: string }) => {
+    // The real check, on a plain object: the model needs a Sequelize
+    // instance to be constructed, and validateUserData only reads fields.
+    await expect(
+      RealUserModel.prototype.validateUserData.call(profile as never),
+    ).resolves.toBeUndefined();
+  };
+
+  beforeEach(() => {
+    m(getUserOrganizationsQuery).mockResolvedValue([membership(3, "Editor")]);
+  });
+
+  it("skips a one-letter given name for the full name, and takes the surname from it", async () => {
+    m(redeemOidcCode).mockResolvedValue(
+      identity({ givenName: "J", familyName: undefined, name: "Jo Smith" }),
+    );
+    await loginWithOidc(params(), issueTokens);
+    expect(createdWith()).toEqual({ name: "Jo Smith", surname: "Smith", email: "ada@example.com" });
+    await passesValidation(createdWith());
+  });
+
+  it("falls through a one-letter family name to the last word of the full name", async () => {
+    m(redeemOidcCode).mockResolvedValue(
+      identity({ givenName: "Ada", familyName: "O", name: "Ada Obi" }),
+    );
+    await loginWithOidc(params(), issueTokens);
+    expect(createdWith()).toMatchObject({ name: "Ada", surname: "Obi" });
+    await passesValidation(createdWith());
+  });
+
+  it("replaces placeholder names with the email local part and User", async () => {
+    m(redeemOidcCode).mockResolvedValue(
+      identity({ givenName: "-", familyName: "-", name: ".", email: "  ada@example.com " }),
+    );
+    await loginWithOidc(params(), issueTokens);
+    expect(createdWith()).toEqual({ name: "ada", surname: "User", email: "ada@example.com" });
+    expect(getPendingInvitationQuery).toHaveBeenCalledWith(ORG, "ada@example.com", transaction);
+    await passesValidation(createdWith());
+  });
+
+  it("trims names and keeps a one-word full name out of the surname", async () => {
+    expect(
+      oidcProfile(
+        identity({ givenName: "  Ada ", familyName: " x ", name: "Ada", email: "ada@example.com" }),
+      ),
+    ).toEqual({ name: "Ada", surname: "User", email: "ada@example.com" });
+  });
+
+  it("produces names the real account validation accepts for every fallback", async () => {
+    for (const overrides of [
+      { givenName: "J", familyName: "O", name: undefined, email: "j@example.com" },
+      { givenName: undefined, familyName: undefined, name: undefined },
+      { givenName: " ", familyName: "-", name: "A B" },
+    ]) {
+      await passesValidation(oidcProfile(identity(overrides)));
+    }
+  });
+});
+
+describe("loginWithOidc matched account with no membership", () => {
+  beforeEach(() => {
+    m(getUserBySsoIdentityQuery).mockResolvedValue(oidcUser());
+  });
+
+  it("joins through a valid invitation with the invited role", async () => {
+    m(getUserOrganizationsQuery)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([membership(4, "Auditor")]);
+    m(getPendingInvitationQuery).mockResolvedValue(pending(60_000, 4));
+    const result = await loginWithOidc(params(), issueTokens);
+    expect(result).toMatchObject({ status: "logged_in" });
+    expect(addOrganizationMemberQuery).toHaveBeenCalledWith(ORG, 7, 4, transaction);
+    expect(issueTokens).toHaveBeenCalledWith(expect.objectContaining({ roleName: "Auditor" }));
+  });
+
+  it("is refused without an invitation", async () => {
+    m(getUserOrganizationsQuery).mockResolvedValue([]);
+    const result = await loginWithOidc(params(), issueTokens);
+    expect(result).toEqual({ status: "membership_refused" });
+    expect(addOrganizationMemberQuery).not.toHaveBeenCalled();
+    expect(transaction.rollback).toHaveBeenCalled();
   });
 });

@@ -883,8 +883,9 @@ export async function loginWithOidc(
       const organizations = await getUserOrganizationsQuery(user.id!, transaction);
       const membership = organizations.find((o) => o.organization_id === orgId);
       if (!membership) {
-        const joined =
-          organizations.length > 0 ? await joinThroughInvitation(user, orgId, transaction) : null;
+        // The exact (issuer, sub) match proves the account, so one with no
+        // membership at all (a pure super admin) joins like any other.
+        const joined = await joinThroughInvitation(user, orgId, transaction);
         if (!joined) {
           await transaction.rollback();
           return { status: "membership_refused" };
@@ -913,6 +914,35 @@ export async function loginWithOidc(
   }
 }
 
+/** A name the account validation accepts: at least 2 characters after trimming. */
+const usableName = (...candidates: Array<string | undefined>): string =>
+  candidates.map((c) => c?.trim() ?? "").find((c) => c.length >= 2) ?? "User";
+
+/**
+ * The trimmed email and names a new OpenID Connect account is created with.
+ * Providers may send one-letter names or placeholders such as "-", which the
+ * account validation refuses, so each name falls through to the next usable
+ * candidate: first name from given name, full name, email local part;
+ * surname from family name, then the last word of a full name of two or
+ * more words; "User" when nothing fits.
+ */
+export function oidcProfile(identity: OidcIdentity): {
+  name: string;
+  surname: string;
+  email: string;
+} {
+  const email = identity.email.trim();
+  const words = identity.name?.trim().split(/\s+/) ?? [];
+  return {
+    name: usableName(identity.givenName, identity.name, email.split("@")[0]),
+    surname: usableName(
+      identity.familyName,
+      words.length >= 2 ? words[words.length - 1] : undefined,
+    ),
+    email,
+  };
+}
+
 /**
  * Creates the SSO-only account of a new OpenID Connect identity, accepting
  * the email's pending invitation when there is one (its role wins on this
@@ -930,9 +960,10 @@ async function createOidcAccount(
   try {
     return await runInSavepoint(
       async () => {
+        const profile = oidcProfile(identity);
         const invitation = await getPendingInvitationQuery(
           organizationId,
-          identity.email,
+          profile.email,
           transaction,
         );
         const accepted =
@@ -951,13 +982,8 @@ async function createOidcAccount(
           accepted > 0
             ? invitation!.role_id
             : (SSO_ROLE_MAP.get(mappedRole ?? config.default_role) ?? SSO_ROLE_MAP.get("Editor")!);
-        const name = identity.givenName || identity.name || "User";
         return createSsoAccount(
-          {
-            name,
-            surname: identity.familyName || identity.givenName || identity.name || "User",
-            email: identity.email,
-          },
+          profile,
           { provider: "OIDC", userId: identity.sub, issuer: identity.issuer },
           { organizationId, roleId },
           transaction,
