@@ -31,6 +31,8 @@ export interface OidcTestProvider {
   /** Issuer URL, without a trailing slash. */
   issuer: string;
   setClaims(claims: TestClaims): void;
+  /** Claims that replace `setClaims` values in user-info responses only. */
+  setUserInfoOverrides(overrides: TestClaims): void;
   /** Swap the signing key: later ID tokens are signed with a new key and the JWKS lists only it. */
   rotateSigningKey(): void;
   /** While on, the JWKS endpoint lists an unrelated key instead of the signing key. */
@@ -64,6 +66,7 @@ export async function startOidcTestProvider(
   options: OidcTestProviderOptions = {},
 ): Promise<OidcTestProvider> {
   let claims: TestClaims = {};
+  let userInfoOverrides: TestClaims = {};
   let provider: Provider;
   let decoyJwks = false;
   let discoveries = 0;
@@ -122,8 +125,8 @@ export async function startOidcTestProvider(
     async findAccount(_ctx, id) {
       return {
         accountId: id,
-        async claims() {
-          return { sub: id, ...claims };
+        async claims(use: string) {
+          return { sub: id, ...claims, ...(use === "userinfo" ? userInfoOverrides : {}) };
         },
       };
     },
@@ -206,6 +209,9 @@ export async function startOidcTestProvider(
     issuer,
     setClaims(next) {
       claims = next;
+    },
+    setUserInfoOverrides(next) {
+      userInfoOverrides = next;
     },
     rotateSigningKey: build,
     serveDecoyJwks(on) {

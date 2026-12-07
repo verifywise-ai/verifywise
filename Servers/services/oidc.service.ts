@@ -338,10 +338,14 @@ async function exchangeCode(
   const needsUserInfo = !email || emailVerified === undefined || groups === undefined;
   if (needsUserInfo && discovered.serverMetadata().userinfo_endpoint) {
     const userInfo = await client.fetchUserInfo(discovered, tokens.access_token, claims.sub);
+    // email and email_verified are a pair from one source: user-info's
+    // email_verified counts only for the email being returned. The library
+    // already refuses user-info whose sub differs from the ID token's.
+    const userInfoEmail = stringClaim(userInfo.email);
     if (!email) {
-      email = stringClaim(userInfo.email);
+      email = userInfoEmail;
       emailVerified = userInfo.email_verified;
-    } else if (emailVerified === undefined) {
+    } else if (emailVerified === undefined && userInfoEmail === email) {
       emailVerified = userInfo.email_verified;
     }
     groups ??= groupsFrom(userInfo[groupsClaim]);

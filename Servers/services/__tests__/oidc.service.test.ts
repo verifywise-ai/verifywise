@@ -97,6 +97,7 @@ describe("oidc.service", () => {
     invalidateOidcDiscovery(provider.issuer);
     provider.setClaims(VERIFIED_USER);
     provider.serveDecoyJwks(false);
+    provider.setUserInfoOverrides({});
     config = {
       issuer_url: provider.issuer,
       client_id: TEST_CLIENT_ID,
@@ -333,6 +334,22 @@ describe("oidc.service", () => {
     it("refuses email_verified false", async () => {
       provider.setClaims({ ...VERIFIED_USER, email_verified: false });
       await expectOidcError(redeemOidcCode(config, await signIn()), "email_not_verified");
+    });
+
+    it("refuses user-info email_verified that belongs to a different email", async () => {
+      const { email_verified: _verified, ...withoutVerified } = VERIFIED_USER;
+      provider.setClaims(withoutVerified);
+      provider.setUserInfoOverrides({ email: "someone.else@example.com", email_verified: true });
+      await expectOidcError(redeemOidcCode(config, await signIn()), "email_not_verified");
+    });
+
+    it("accepts user-info email_verified for the same email as the ID token", async () => {
+      const { email_verified: _verified, ...withoutVerified } = VERIFIED_USER;
+      provider.setClaims(withoutVerified);
+      provider.setUserInfoOverrides({ email: VERIFIED_USER.email, email_verified: true });
+      const identity = await redeemOidcCode(config, await signIn());
+      expect(identity.email).toBe(VERIFIED_USER.email);
+      expect(identity.emailVerified).toBe(true);
     });
 
     it("refuses an absent email_verified", async () => {
