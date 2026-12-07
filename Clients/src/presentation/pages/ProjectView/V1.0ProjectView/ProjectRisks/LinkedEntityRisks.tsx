@@ -32,6 +32,20 @@ const ORIGINS: Record<
 
 const noteSx = { fontSize: 13, color: "text.secondary" };
 
+/** The server's names for a risk with none of its own; only these are translated. */
+const UNTITLED = new Set(["Untitled model risk", "Untitled vendor risk"]);
+
+/** A vendor risk is named by its description, which can run to paragraphs. */
+const riskNameSx = {
+  fontSize: 13,
+  color: "text.primary",
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
+  overflow: "hidden",
+  overflowWrap: "anywhere",
+};
+
 /**
  * The risks of the models and vendors linked to this use case, under the use
  * case's own risks. Read-only: they are edited on the Model inventory and
@@ -42,7 +56,7 @@ const LinkedEntityRisks = ({ projectId }: { projectId: number }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { users } = useUsers();
-  const { data, isLoading, isError } = useUseCaseLinkedEntityRisks(projectId);
+  const { data, isLoading, isError, isSuccess } = useUseCaseLinkedEntityRisks(projectId);
   const risks = data?.risks ?? [];
 
   const ownerName = (ownerId: number | null) => {
@@ -63,13 +77,14 @@ const LinkedEntityRisks = ({ projectId }: { projectId: number }) => {
 
       {isLoading && <CustomizableSkeleton variant="rectangular" width="100%" height={120} />}
 
-      {isError && (
+      {/* A failed refresh keeps the rows already read, so the error shows only without them. */}
+      {isError && risks.length === 0 && (
         <Typography role="alert" sx={noteSx}>
           {t("The risks of linked models and vendors couldn't be loaded.")}
         </Typography>
       )}
 
-      {!isLoading && !isError && risks.length === 0 && (
+      {isSuccess && risks.length === 0 && (
         <Typography sx={noteSx}>
           {t("No risks on the models and vendors linked to this use case.")}
         </Typography>
@@ -98,8 +113,8 @@ const LinkedEntityRisks = ({ projectId }: { projectId: number }) => {
                     sx={singleTheme.tableStyles.primary.body.row}
                   >
                     <TableCell sx={singleTheme.tableStyles.primary.body.cell}>
-                      <Typography sx={{ fontSize: 13, color: "text.primary" }}>
-                        {t(risk.risk_name)}
+                      <Typography sx={riskNameSx} title={risk.risk_name}>
+                        {UNTITLED.has(risk.risk_name) ? t(risk.risk_name) : risk.risk_name}
                       </Typography>
                       {risk.linked_risks.length > 0 && (
                         <Typography sx={{ ...noteSx, mt: "4px" }}>

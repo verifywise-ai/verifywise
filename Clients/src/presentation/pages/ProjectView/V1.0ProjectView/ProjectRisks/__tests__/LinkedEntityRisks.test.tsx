@@ -95,6 +95,14 @@ describe("LinkedEntityRisks", () => {
     expect(mockNavigate).toHaveBeenLastCalledWith("/risk-management?riskId=21");
   });
 
+  it("sends no request and shows no empty message without a use case id", () => {
+    renderWithProviders(<LinkedEntityRisks projectId={0} />);
+    expect(mockGetRisks).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText("No risks on the models and vendors linked to this use case."),
+    ).not.toBeInTheDocument();
+  });
+
   it("says so when the linked models and vendors have no risks", async () => {
     respond([]);
     renderWithProviders(<LinkedEntityRisks projectId={12} />);
@@ -113,5 +121,27 @@ describe("LinkedEntityRisks", () => {
     expect(
       screen.queryByText("No risks on the models and vendors linked to this use case."),
     ).not.toBeInTheDocument();
+  });
+
+  // Last: it switches the page language, which later tests would inherit.
+  it("shows a user's risk name as typed and translates only the untitled fallback", async () => {
+    respond([
+      { ...MODEL_RISK, risk_name: "Owner" },
+      { ...VENDOR_RISK, risk_name: "Untitled vendor risk" },
+    ]);
+    const { setLanguage } = await import("../../../../../../i18n/domTranslator");
+    const { ensureI18nModulesForPath } = await import("../../../../../../i18n/domTranslator");
+    setLanguage("de");
+    await ensureI18nModulesForPath("/project-view");
+    try {
+      renderWithProviders(<LinkedEntityRisks projectId={12} />);
+      // "Owner" is a dictionary key ("Verantwortlicher"); as a risk name it is left alone.
+      expect(await screen.findByTitle("Owner")).toHaveTextContent("Owner");
+      expect(screen.getByTitle("Untitled vendor risk")).not.toHaveTextContent(
+        "Untitled vendor risk",
+      );
+    } finally {
+      setLanguage("en");
+    }
   });
 });

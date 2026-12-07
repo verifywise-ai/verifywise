@@ -53,6 +53,10 @@ function linkedRisksSql(targetColumn: string, parentId: string, visibilitySql: s
  * Linked models tab), vendors through vendors_projects. Null when the use case
  * is not in the organization.
  *
+ * The links are tested with EXISTS, so a model linked by two rows lists its
+ * risks once: the link table's unique constraint never fires while
+ * framework_id is NULL.
+ *
  * Model and vendor risks are visible to everyone in the organization, so only
  * the use case itself (the caller's route gate) and the child risks named in
  * `linked_risks` are access-scoped.
@@ -75,17 +79,18 @@ export async function getUseCaseLinkedEntityRisksQuery(
                 mr.risk_level::text AS risk_level,
                 mr.owner AS owner_id,
                 ${linkedRisksSql("target_model_risk_id", "mr.id", visibility.sql)} AS linked_risks
-           FROM model_inventories_projects_frameworks mp
-           JOIN model_inventories mi
-             ON mi.id = mp.model_inventory_id
-            AND mi.organization_id = :organizationId
+           FROM model_inventories mi
            JOIN model_risks mr
              ON mr.model_id = mi.id
             AND mr.organization_id = :organizationId
             AND mr.is_deleted = false
-          WHERE mp.project_id = p.id
-            AND mp.framework_id IS NULL
-            AND mp.organization_id = :organizationId
+          WHERE mi.organization_id = :organizationId
+            AND EXISTS (
+              SELECT 1 FROM model_inventories_projects_frameworks mp
+               WHERE mp.model_inventory_id = mi.id
+                 AND mp.project_id = p.id
+                 AND mp.framework_id IS NULL
+                 AND mp.organization_id = :organizationId)
 
          UNION ALL
 
@@ -97,16 +102,17 @@ export async function getUseCaseLinkedEntityRisksQuery(
                 vr.risk_level::text,
                 vr.action_owner,
                 ${linkedRisksSql("target_vendor_risk_id", "vr.id", visibility.sql)}
-           FROM vendors_projects vp
-           JOIN vendors v
-             ON v.id = vp.vendor_id
-            AND v.organization_id = :organizationId
+           FROM vendors v
            JOIN vendorrisks vr
              ON vr.vendor_id = v.id
             AND vr.organization_id = :organizationId
             AND vr.is_deleted = false
-          WHERE vp.project_id = p.id
-            AND vp.organization_id = :organizationId
+          WHERE v.organization_id = :organizationId
+            AND EXISTS (
+              SELECT 1 FROM vendors_projects vp
+               WHERE vp.vendor_id = v.id
+                 AND vp.project_id = p.id
+                 AND vp.organization_id = :organizationId)
        ) er ON true
       WHERE p.id = :projectId AND p.organization_id = :organizationId
       ORDER BY er.origin_type, er.origin_name, er.origin_id, er.risk_name, er.risk_id`,

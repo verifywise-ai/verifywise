@@ -86,6 +86,8 @@ beforeAll(async () => {
   modelA = await createTestModelInventory(orgId, { model: "Model on A" });
   const frameworkModel = await createTestModelInventory(orgId, { model: "Framework model" });
   const modelB = await createTestModelInventory(orgId, { model: "Model on B" });
+  // Twice: the link table's unique constraint does not cover a NULL framework.
+  await linkModelToProject(orgId, modelA, projectA);
   await linkModelToProject(orgId, modelA, projectA);
   await linkModelToFramework(orgId, frameworkModel, 1);
   await linkModelToProject(orgId, modelB, projectB);
@@ -139,7 +141,7 @@ afterAll(async () => {
 });
 
 describe("getUseCaseLinkedEntityRisksQuery", () => {
-  it("lists the active risks of the directly linked models and vendors, models first", async () => {
+  it("lists the active risks of the directly linked models and vendors once each, models first", async () => {
     const rows = await getUseCaseLinkedEntityRisksQuery(projectA, orgId, admin);
     expect(rows).toEqual([
       {
