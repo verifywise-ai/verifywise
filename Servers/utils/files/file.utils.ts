@@ -1,13 +1,15 @@
 /**
- * @fileoverview File Repository
+ * @fileoverview File Data Utils
  *
- * Consolidated repository for all file-related database operations.
+ * Consolidated data access for all file-related database operations.
  * Handles both project-level and organization-level files in a unified
- * files table following the repository pattern.
+ * files table. Lives in the utils layer per ADR 0002 (the repository
+ * pattern was retired; utils/ owns data access, services/ own business
+ * logic).
  *
  * Uses shared-schema multi-tenancy with organization_id column for isolation.
  *
- * @module repositories/file
+ * @module utils/files/file
  */
 
 import { sequelize } from "../database/db";
@@ -20,11 +22,8 @@ import {
 } from "../utils/retention.utils";
 import { ProjectModel } from "../domain.layer/models/project/project.model";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
-import { FILE_GROUP_LABEL_CASE_SQL } from "../utils/files/fileGroupLabel.sql";
-import {
-  attachLinkProjections,
-  FileEntityLinkProjection,
-} from "../utils/files/attachLinkProjections";
+import { FILE_GROUP_LABEL_CASE_SQL } from "./fileGroupLabel.sql";
+import { attachLinkProjections, FileEntityLinkProjection } from "./attachLinkProjections";
 import sanitizeFilename from "sanitize-filename";
 import { buildStorageKey, getFileStorage, resolveFileContent } from "../services/storage";
 import { deleteObjectOnCommit, registerPendingPut } from "../services/storage/transactionRegistry";
