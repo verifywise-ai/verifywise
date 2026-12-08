@@ -26,6 +26,16 @@ vi.mock("../../../../application/repository/tokens.repository", () => ({
   revokeApiToken: (...args: unknown[]) => revokeApiToken(...args),
 }));
 
+// The call log has its own tests (McpConnect/__tests__/McpCallLog.test.tsx);
+// here only the scope it is given matters.
+const callLogScopes: string[] = [];
+vi.mock("../McpConnect/McpCallLog", () => ({
+  default: ({ scope }: { scope: string }) => {
+    callLogScopes.push(scope);
+    return <div data-testid="mcp-call-log">{scope}</div>;
+  },
+}));
+
 import McpConnect from "../McpConnect";
 
 const writeText = vi.fn();
@@ -60,6 +70,15 @@ describe("McpConnect", () => {
     );
     // The test page runs on http://localhost, which neither service can reach.
     expect(screen.getByText(/they need a public https address/)).toBeInTheDocument();
+  });
+
+  it("shows the organization's call log, or the deployment's when asked", () => {
+    mockTools = { data: [], isLoading: false, isError: false };
+    const { unmount } = renderWithProviders(<McpConnect />);
+    expect(screen.getByTestId("mcp-call-log")).toHaveTextContent("organization");
+    unmount();
+    renderWithProviders(<McpConnect callLogScope="deployment" />);
+    expect(screen.getByTestId("mcp-call-log")).toHaveTextContent("deployment");
   });
 
   it("lists the signed-in clients and disconnects one", () => {

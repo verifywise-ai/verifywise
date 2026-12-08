@@ -1775,5 +1775,8 @@
   "role_mappings can have at most {max} entries": "role_mappings ne peut pas contenir plus de {max} entrées",
   "Each role mapping needs a group name": "Chaque association de rôle nécessite un nom de groupe",
   "Each role mapping needs a valid role": "Chaque association de rôle nécessite un rôle valide",
-  "default_role is not a valid role": "default_role n'est pas un rôle valide"
+  "default_role is not a valid role": "default_role n'est pas un rôle valide",
+  "Invalid scope": "Portée invalide",
+  "Invalid outcome": "Résultat invalide",
+  "Invalid tool name": "Nom d'outil invalide"
 }

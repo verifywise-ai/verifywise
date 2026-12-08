@@ -801,6 +801,25 @@ proxy layer sends them to the backend: `Clients/nginx.conf`, the Ansible host
 template, the Helm and Kubernetes ingresses, and the Vite dev proxy
 (`Clients/scripts/test-nginx-proxy.sh` checks the two nginx configs).
 
+## MCP Call Log
+
+Every JSON-RPC request an authenticated user sends to `/api/mcp` is logged in
+`mcp_call_logs` (columns: `docs/technical/architecture/database-schema.md`, MCP
+call log). Code: `Servers/mcp/callLog.ts` (recorder and middleware),
+`Servers/utils/mcpCallLog.utils.ts`, `Servers/controllers/mcpCallLog.ctrl.ts`,
+UI `Clients/src/presentation/pages/SettingsPage/McpConnect/McpCallLog.tsx`.
+
+| Step | What happens |
+|------|--------------|
+| Request | `recordMcpCalls` runs on the `/api/mcp` router before authentication and reads the requests in the body (messages with a method and an id). Notifications, GET and DELETE are not logged. |
+| Who | `authenticateJWTForMcp` sets `req.mcpGrantId` (an MCP sign-in) or `req.apiTokenId`; the row records the auth method, and the INSERT copies the user's email, the client's name and the token's name. |
+| Outcome | `routes/mcp.route.ts` wraps the transport's `send`, so the recorder sees each response: a result is `success`, a `tools/call` result with `isError` is `tool_error` (with the text the model got), a JSON-RPC error is `protocol_error`. A request the gate refuses (403) is `denied`; one that got no response is `failed`. |
+| Write | After the response finishes (or the client goes away), one row per request. A failed write is logged and never affects the call. A request that failed authentication writes nothing: there is no user to attribute it to, and logging it would let anyone write rows. |
+| Arguments | Only for `tools/call`: values under secret-looking keys (password, secret, token, API key, authorization, cookie, credential, private key) become `[redacted]`, and arguments over 4 KB are replaced by a preview. Results are never stored. |
+| Tenancy | The token's organization; null for a pure super admin and for any super admin's call to a deployment tool, so another organization's Admins never see those arguments. |
+| Read | `GET /api/v1/mcp-calls`: `scope=organization` (default) for the session organization's Admins, `scope=deployment` (rows without an organization) for super admins. Filters `outcome`, `tool`, `userId`; pages of up to 100. Shown under Call log in Settings → MCP and Super Admin → Settings → MCP. |
+| Retention | With the organization's audit records (`docs/technical/domains/data-retention.md`). |
+
 ## Password Reset Flow
 
 ### Request Reset (Sends Email)

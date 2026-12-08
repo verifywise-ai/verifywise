@@ -13738,6 +13738,33 @@ export const v1V1llmKeysEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Mcp Calls endpoints
+export const v1V1mcpCallsEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/mcp-calls',
+    summary: "List calls to the MCP server",
+    description: "Calls to /api/mcp, one per JSON-RPC request from an authenticated user, newest first. scope=organization (the default) lists the calls made with tokens for the session's organization, for its Admins. scope=deployment lists the calls without an organization (a pure super admin's, and super admins' calls to the deployment tools), for super admins. Tool arguments are stored with secret-looking values redacted and are capped at 4 KB; tool results are not stored.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'scope', in: 'query', type: 'string', required: false, description: "Whose calls: the session's organization (Admins), or the deployment-wide ones (super admins)." },
+      { name: 'outcome', in: 'query', type: 'string', required: false, description: "Only calls that ended this way." },
+      { name: 'tool', in: 'query', type: 'string', required: false, description: "Only calls to this tool, for example list_risks." },
+      { name: 'userId', in: 'query', type: 'integer', required: false, description: "Only calls by this user." },
+      { name: 'page', in: 'query', type: 'integer', required: false, description: "Page number, 1 to 10000." },
+      { name: 'pageSize', in: 'query', type: 'integer', required: false, description: "Entries per page, 1 to 100." },
+    ],
+    responses: [
+      { status: 200, description: "One page of calls, newest first, with the total that matches the filters and the tool names that have calls (for the tool filter)" },
+      { status: 400, description: "Invalid scope, page, pageSize, userId, outcome or tool" },
+      { status: 401, description: "Not signed in" },
+      { status: 403, description: "Not an Admin of the session's organization (scope=organization), or not a super admin (scope=deployment)" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Mcp Calls",
+  },
+];
+
 // v1: V1/Model Inventories endpoints
 export const v1V1modelInventoriesEndpoints: Endpoint[] = [
   {
@@ -15139,6 +15166,7 @@ export const allEndpoints = {
   v1V1intakeFormReviewTime: v1V1intakeFormReviewTimeEndpoints,
   v1V1lifecycleSettings: v1V1lifecycleSettingsEndpoints,
   v1V1llmKeys: v1V1llmKeysEndpoints,
+  v1V1mcpCalls: v1V1mcpCallsEndpoints,
   v1V1modelInventories: v1V1modelInventoriesEndpoints,
   v1V1modelRisks: v1V1modelRisksEndpoints,
   v1V1oauth: v1V1oauthEndpoints,

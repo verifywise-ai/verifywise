@@ -14,6 +14,7 @@ Admins see and set how long each kind of record is kept in **Settings → Data r
 | Evidence files | org default in `file_org_settings`, per-file `retention_policy` | never deleted (archived) |
 | Shadow AI events, daily rollups, alert history | Shadow AI settings | `shadowAiAggregation.service.ts` |
 | Super admin activity (`super_admin_activity`) | not configurable | never deleted (kept indefinitely), see below |
+| MCP call log (`mcp_call_logs`) | the audit records period (it is in `AUDIT_RECORD_TABLES`) | `data_retention_prune`; rows without an organization (a pure super admin's calls, and super admins' calls to the deployment tools) are deployment-wide and kept, like super admin activity |
 | MCP sign-in (`oauth_clients`, `oauth_authorization_codes`, `oauth_grants`, `oauth_refresh_tokens`) | not configurable: codes a day past expiry, refresh tokens at expiry, connections 30 days after revocation or once no live refresh token is left, clients 30 days old that no connection or code uses | daily job `mcp_oauth_cleanup` at 3:45 (`actions/mcpOAuthCleanup.ts`) |
 | Server logs | `LOG_RETENTION_DAYS` env (default 14), see [CONFIGURATION_REFERENCE.md](../../deployment/CONFIGURATION_REFERENCE.md) | winston daily rotation |
 
@@ -45,7 +46,7 @@ Every retention change leaves a ledger entry (`entity_type` `data_retention`, `e
 
 - Reads every org with an audit period in one query (`getOrgsWithAuditRetention`) and runs org by org; one org's failure is logged and does not stop the others. Orgs with no audit period are not touched.
 - Deletes in batches of 10,000 (`RETENTION_BATCH_SIZE`), at most 500 batches per table per org per run (`RETENTION_MAX_BATCHES`); a capped run continues the next day.
-- Order per org: audit ledger, then each table in `AUDIT_RECORD_TABLES` (`utils/dataRetention.utils.ts`: `event_logs`, the change history tables, `ai_action_audit_log`, `file_access_logs`, and `jira_incident_sync_events`, the Jira incidents sync activity, by `created_at`) with `WHERE organization_id = :org AND <timestamp> < :cutoff`. Whether each table exists is checked once per run with `auditTableExists` (`deleteAuditRowsBatch` assumes the table exists). A failing table is recorded and the rest continue.
+- Order per org: audit ledger, then each table in `AUDIT_RECORD_TABLES` (`utils/dataRetention.utils.ts`: `event_logs`, the change history tables, `ai_action_audit_log`, `file_access_logs`, `jira_incident_sync_events`, the Jira incidents sync activity, by `created_at`, and `mcp_call_logs`, the MCP call log, by `created_at`) with `WHERE organization_id = :org AND <timestamp> < :cutoff`. Whether each table exists is checked once per run with `auditTableExists` (`deleteAuditRowsBatch` assumes the table exists). A failing table is recorded and the rest continue.
 - Every transaction calls `set_config('app.current_org', :orgId, true)`.
 - If anything was deleted, one ledger entry is appended: "Retention removed N audit records before <date>".
 - Each run writes a row to `data_retention_runs` (`record_type`, `cutoff`, `deleted_count`, `status` of `success`, `capped` or `failed`, `error`); the tab reads it for "Last cleanup". The MRM prune and the Shadow AI cleanup also record runs there. All three go through `safeRecordRetentionRun`, which logs a recording failure and never fails the cleanup.

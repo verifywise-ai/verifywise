@@ -256,6 +256,9 @@ async function authenticate(
       req.isSuperAdmin = await isUserSuperAdmin(decoded.id);
     }
     req.authMethod = apiTokenRowId !== null ? "api_token" : "session";
+    // For the MCP call log (mcp/callLog.ts): which connection or token it was.
+    if (mcpGrantId !== null) req.mcpGrantId = mcpGrantId;
+    if (apiTokenRowId !== null) req.apiTokenId = apiTokenRowId;
 
     // Record API token usage on the fully-authenticated path. Best-effort:
     // a failure to update last_used_at must not block an otherwise valid

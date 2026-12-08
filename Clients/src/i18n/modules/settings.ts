@@ -489,8 +489,8 @@ export const de: Record<string, string> = {
   "Default retention policy": "Standard-Aufbewahrungsrichtlinie",
   "File retention": "Dateiaufbewahrung",
   "Audit records": "Auditdatensätze",
-  "Audit ledger, event log, change history, AI Advisor actions, file access logs":
-    "Audit-Ledger, Ereignisprotokoll, Änderungshistorie, Aktionen des KI-Advisors, Dateizugriffsprotokolle",
+  "Audit ledger, event log, change history, AI Advisor actions, file access logs, MCP calls":
+    "Audit-Ledger, Ereignisprotokoll, Änderungshistorie, Aktionen des KI-Advisors, Dateizugriffsprotokolle, MCP-Aufrufe",
   "AI Gateway guardrail logs": "Guardrail-Protokolle des AI Gateway",
   "AI Gateway spend logs": "Kostenprotokolle des AI Gateway",
   "Agent Control logs": "Agent-Control-Protokolle",
@@ -921,6 +921,25 @@ export const de: Record<string, string> = {
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Prüft die analysierten Dateien des Anwendungsfalls anhand der Anforderungen des neuen Frameworks und verwendet dazu den LLM-Schlüssel Ihrer Organisation. Ist die Option aus, läuft nichts, bis jemand auf „Analysieren und abgleichen“ klickt.",
   "Connect from Claude or ChatGPT": "Aus Claude oder ChatGPT verbinden",
+  "All outcomes": "Alle Ergebnisse",
+  "Call log": "Aufrufprotokoll",
+  "Calls could not be loaded.": "Die Aufrufe konnten nicht geladen werden.",
+  "Calls made without an organization: yours as a super admin, and every super admin's calls to the deployment tools. Arguments are stored with secrets removed; results are not stored.":
+    "Aufrufe ohne Organisation: Ihre als Super-Admin und die Aufrufe aller Super-Admins an die Werkzeuge der Installation. Argumente werden ohne Geheimnisse gespeichert, Ergebnisse gar nicht.",
+  "Console session": "Konsolensitzung",
+  "Every call MCP clients made in this organization, newest first. Arguments are stored with secrets removed; results are not stored.":
+    "Jeder Aufruf, den MCP-Clients in dieser Organisation gemacht haben, neueste zuerst. Argumente werden ohne Geheimnisse gespeichert, Ergebnisse gar nicht.",
+  "Filter by outcome": "Nach Ergebnis filtern",
+  "HTTP status": "HTTP-Status",
+  "Loading calls...": "Aufrufe werden geladen...",
+  "MCP client": "MCP-Client",
+  "Method": "Methode",
+  "No MCP calls yet. Every call a connected client makes appears here.":
+    "Noch keine MCP-Aufrufe. Jeder Aufruf eines verbundenen Clients erscheint hier.",
+  "No calls match these filters.": "Keine Aufrufe entsprechen diesen Filtern.",
+  "Protocol error": "Protokollfehler",
+  "Tool error": "Werkzeugfehler",
+  "User agent": "User-Agent",
 };
 
 export const fr: Record<string, string> = {
@@ -1411,8 +1430,8 @@ export const fr: Record<string, string> = {
   "Default retention policy": "Politique de rétention par défaut",
   "File retention": "Rétention des fichiers",
   "Audit records": "Enregistrements d'audit",
-  "Audit ledger, event log, change history, AI Advisor actions, file access logs":
-    "Registre d'audit, journal des événements, historique des modifications, actions de l'AI Advisor, journaux d'accès aux fichiers",
+  "Audit ledger, event log, change history, AI Advisor actions, file access logs, MCP calls":
+    "Registre d'audit, journal des événements, historique des modifications, actions de l'AI Advisor, journaux d'accès aux fichiers, appels MCP",
   "AI Gateway guardrail logs": "Journaux des garde-fous de l'AI Gateway",
   "AI Gateway spend logs": "Journaux de dépenses de l'AI Gateway",
   "Agent Control logs": "Journaux d'Agent Control",
@@ -1839,6 +1858,25 @@ export const fr: Record<string, string> = {
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Compare les fichiers analysés du cas d'usage aux exigences du nouveau cadre, avec la clé LLM de votre organisation. Si l'option est désactivée, rien ne s'exécute tant que personne ne clique sur Analyser et associer.",
   "Connect from Claude or ChatGPT": "Se connecter depuis Claude ou ChatGPT",
+  "All outcomes": "Tous les résultats",
+  "Call log": "Journal des appels",
+  "Calls could not be loaded.": "Les appels n'ont pas pu être chargés.",
+  "Calls made without an organization: yours as a super admin, and every super admin's calls to the deployment tools. Arguments are stored with secrets removed; results are not stored.":
+    "Appels effectués sans organisation : les vôtres en tant que super administrateur, et les appels de chaque super administrateur aux outils du déploiement. Les arguments sont enregistrés sans les secrets ; les résultats ne sont pas enregistrés.",
+  "Console session": "Session de la console",
+  "Every call MCP clients made in this organization, newest first. Arguments are stored with secrets removed; results are not stored.":
+    "Chaque appel effectué par des clients MCP dans cette organisation, du plus récent au plus ancien. Les arguments sont enregistrés sans les secrets ; les résultats ne sont pas enregistrés.",
+  "Filter by outcome": "Filtrer par résultat",
+  "HTTP status": "Statut HTTP",
+  "Loading calls...": "Chargement des appels...",
+  "MCP client": "Client MCP",
+  "Method": "Méthode",
+  "No MCP calls yet. Every call a connected client makes appears here.":
+    "Aucun appel MCP pour l'instant. Chaque appel d'un client connecté apparaît ici.",
+  "No calls match these filters.": "Aucun appel ne correspond à ces filtres.",
+  "Protocol error": "Erreur de protocole",
+  "Tool error": "Erreur de l'outil",
+  "User agent": "Agent utilisateur",
 };
 
 export const es: Record<string, string> = {
@@ -2326,8 +2364,8 @@ export const es: Record<string, string> = {
   "Default retention policy": "Política de retención predeterminada",
   "File retention": "Retención de archivos",
   "Audit records": "Registros de auditoría",
-  "Audit ledger, event log, change history, AI Advisor actions, file access logs":
-    "Libro de auditoría, registro de eventos, historial de cambios, acciones del AI Advisor, registros de acceso a archivos",
+  "Audit ledger, event log, change history, AI Advisor actions, file access logs, MCP calls":
+    "Libro de auditoría, registro de eventos, historial de cambios, acciones del AI Advisor, registros de acceso a archivos, llamadas MCP",
   "AI Gateway guardrail logs": "Registros de guardrails del AI Gateway",
   "AI Gateway spend logs": "Registros de gasto del AI Gateway",
   "Agent Control logs": "Registros de Agent Control",
@@ -2752,4 +2790,23 @@ export const es: Record<string, string> = {
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Compara los archivos analizados del caso de uso con los requisitos del nuevo marco, usando la clave LLM de su organización. Si está desactivado, no se ejecuta nada hasta que alguien haga clic en Analizar y asociar.",
   "Connect from Claude or ChatGPT": "Conectar desde Claude o ChatGPT",
+  "All outcomes": "Todos los resultados",
+  "Call log": "Registro de llamadas",
+  "Calls could not be loaded.": "No se pudieron cargar las llamadas.",
+  "Calls made without an organization: yours as a super admin, and every super admin's calls to the deployment tools. Arguments are stored with secrets removed; results are not stored.":
+    "Llamadas hechas sin organización: las tuyas como superadministrador y las de cada superadministrador a las herramientas de la instalación. Los argumentos se guardan sin secretos; los resultados no se guardan.",
+  "Console session": "Sesión de la consola",
+  "Every call MCP clients made in this organization, newest first. Arguments are stored with secrets removed; results are not stored.":
+    "Cada llamada que los clientes MCP hicieron en esta organización, las más recientes primero. Los argumentos se guardan sin secretos; los resultados no se guardan.",
+  "Filter by outcome": "Filtrar por resultado",
+  "HTTP status": "Estado HTTP",
+  "Loading calls...": "Cargando llamadas...",
+  "MCP client": "Cliente MCP",
+  "Method": "Método",
+  "No MCP calls yet. Every call a connected client makes appears here.":
+    "Aún no hay llamadas MCP. Cada llamada de un cliente conectado aparece aquí.",
+  "No calls match these filters.": "Ninguna llamada coincide con estos filtros.",
+  "Protocol error": "Error de protocolo",
+  "Tool error": "Error de la herramienta",
+  "User agent": "Agente de usuario",
 };

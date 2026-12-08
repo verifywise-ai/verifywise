@@ -18,6 +18,8 @@ import {
 import { formatRelativeDate } from "../../../../application/utils/dateFormatter";
 import { isPublicHttpsOrigin } from "../../../../application/utils/publicOrigin";
 import { radiusPx } from "../../../themes/palette";
+import type { McpCallLogScope } from "../../../../domain/types/McpCallLog";
+import McpCallLog from "./McpCallLog";
 
 const SERVER_NAME = "verifywise";
 /** Tokens this tab issues are named with this prefix, so it can clean up its own. */
@@ -132,6 +134,11 @@ const Step: React.FC<{ number: number; title: string; children: React.ReactNode 
 interface McpConnectProps {
   /** Shown as an info alert, with token creation turned off, when this tab is not the one to use. */
   disabledReason?: string;
+  /**
+   * Which calls the call log shows: the organization's (Settings → MCP), or
+   * the deployment-wide ones (Super Admin → Settings → MCP).
+   */
+  callLogScope?: McpCallLogScope;
 }
 
 /**
@@ -149,7 +156,10 @@ interface McpConnectProps {
  * the server's own answer for the signed-in user (useMcpTools) rather than a
  * list of its own.
  */
-const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
+const McpConnect: React.FC<McpConnectProps> = ({
+  disabledReason,
+  callLogScope = "organization",
+}) => {
   const theme = useTheme();
   const { userId } = useAuth();
   const { data: tools, isLoading: toolsLoading, isError: toolsFailed } = useMcpTools();
@@ -507,6 +517,8 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
           </Panel>
         </Stack>
       </Stack>
+
+      <McpCallLog scope={callLogScope} />
     </Stack>
   );
 };

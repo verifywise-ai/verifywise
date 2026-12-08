@@ -1775,5 +1775,8 @@
   "role_mappings can have at most {max} entries": "role_mappings darf höchstens {max} Einträge enthalten",
   "Each role mapping needs a group name": "Jede Rollenzuordnung benötigt einen Gruppennamen",
   "Each role mapping needs a valid role": "Jede Rollenzuordnung benötigt eine gültige Rolle",
-  "default_role is not a valid role": "default_role ist keine gültige Rolle"
+  "default_role is not a valid role": "default_role ist keine gültige Rolle",
+  "Invalid scope": "Ungültiger Bereich",
+  "Invalid outcome": "Ungültiges Ergebnis",
+  "Invalid tool name": "Ungültiger Werkzeugname"
 }

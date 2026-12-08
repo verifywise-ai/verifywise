@@ -1768,5 +1768,8 @@
   "role_mappings can have at most {max} entries": "role_mappings can have at most {max} entries",
   "Each role mapping needs a group name": "Each role mapping needs a group name",
   "Each role mapping needs a valid role": "Each role mapping needs a valid role",
-  "default_role is not a valid role": "default_role is not a valid role"
+  "default_role is not a valid role": "default_role is not a valid role",
+  "Invalid scope": "Invalid scope",
+  "Invalid outcome": "Invalid outcome",
+  "Invalid tool name": "Invalid tool name"
 }
