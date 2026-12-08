@@ -1,7 +1,7 @@
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 
-// Mock the DB layer so we can inspect the SQL each repository function issues.
-const mockQuery = jest.fn<any>();
+// Mock the DB layer so we can inspect the SQL each util function issues.
+const mockQuery = jest.fn<(...args: any[]) => Promise<any>>();
 jest.mock("../../../database/db", () => ({
   sequelize: { query: (...args: any[]) => mockQuery(...args) },
 }));
