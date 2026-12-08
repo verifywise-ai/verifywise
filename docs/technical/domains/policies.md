@@ -67,7 +67,7 @@ policy_clauses
 └── updated_at
 ```
 
-Migration `20261208085558-create-policy-clauses`. `link_id` has no foreign key: the table it points at depends on `link_type`, and the two AI Gateway tables are created by the gateway's own migrations. The table has the `tenant_isolation` RLS policy and is in the tenant isolation registry (`policy-clauses.isolation.test.ts`).
+Migration `20261208090500-create-policy-clauses`. `link_id` has no foreign key: the table it points at depends on `link_type`, and the two AI Gateway tables are created by the gateway's own migrations. The table has the `tenant_isolation` RLS policy and is in the tenant isolation registry (`policy-clauses.isolation.test.ts`).
 
 ### Reviewer Assignment Table
 
