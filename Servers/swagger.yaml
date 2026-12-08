@@ -31293,3 +31293,216 @@ paths:
       tags:
         - Users
       operationId: loginUserWithOidc
+  /v1/policies/clause-counts:
+    get:
+      summary: 'Get policy clause counts'
+      description: 'Clause counts per policy for the policy list, as { [policyId]: { total, linked } }. linked counts the clauses whose linked item still exists in the organization. A policy with no clauses is absent. Open to any member of the organization.'
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: getPolicyClauseCounts
+      security:
+        -
+          bearerAuth: []
+  /v1/policies/clause-link-options:
+    get:
+      summary: 'Get policy clause link options'
+      description: 'What a clause can be linked to, as [{ type, available, options: [{ id, name }] }] in this order: ai_gateway_guardrail, agent_control_key, shadow_ai_rule, approval_workflow, training. Each group lists the organization''s items by name, at most 500. available is false when the type''s table cannot be read in this deployment (the AI Gateway tables are created by the gateway service). Needs policy.edit.'
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Missing policy.edit'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: getPolicyClauseLinkOptions
+      security:
+        -
+          bearerAuth: []
+  '/v1/policies/{id}/clauses':
+    get:
+      summary: 'Get policy clauses'
+      description: 'The policy''s clauses in order, each with its live status read from the linked item, as { clauses, total, linked }. status is { state, linked, target: { type, id, name } | null, last_30_days: { masked, blocked } | null }. state is one of guardrail_blocks, guardrail_masks, guardrail_on, guardrail_off, agent_key_enforce, agent_key_monitor, agent_key_off, shadow_rule_on, shadow_rule_off, approval_workflow, training or written_only (no link, or the linked item was not found). last_30_days is set for a guardrail only: its masked and blocked log rows in the last 30 days. Open to any member of the organization.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The policy id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid policy ID'
+        '401':
+          description: Unauthorized
+        '404':
+          description: 'Policy not found in the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: getPolicyClauses
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Add a policy clause'
+      description: 'Adds a clause at the end of the list. Body { text, link_type?, link_id? }: text is trimmed, 1 to 1000 characters; link_type is one of ai_gateway_guardrail, agent_control_key, shadow_ai_rule, approval_workflow, training, and link_id the id of an item of that type in the organization; both or neither. At most 200 clauses per policy. Recorded in the policy change history. Refused with 409 while the policy has a pending approval request. Needs policy.edit. Returns the clause with its status.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The policy id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - text
+              properties:
+                text:
+                  type: string
+                  maxLength: 1000
+                link_type:
+                  type: string
+                  nullable: true
+                  enum: [ai_gateway_guardrail, agent_control_key, shadow_ai_rule, approval_workflow, training]
+                link_id:
+                  type: integer
+                  nullable: true
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: 'Invalid policy ID, or a field error on text, link_type or link_id ({ message, errors: [{ field, message }] })'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Missing policy.edit'
+        '404':
+          description: 'Policy not found in the organization'
+        '409':
+          description: 'The policy has a pending approval request'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: createPolicyClause
+      security:
+        -
+          bearerAuth: []
+  '/v1/policies/{id}/clauses/{clauseId}':
+    put:
+      summary: 'Update a policy clause'
+      description: 'Replaces the clause''s text and link. Same body and rules as adding a clause; send link_type and link_id as null to remove the link. Text and link changes are recorded in the policy change history. Refused with 409 while the policy has a pending approval request. Needs policy.edit.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The policy id'
+          schema:
+            type: integer
+        -
+          name: clauseId
+          in: path
+          required: true
+          description: 'The clause id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - text
+              properties:
+                text:
+                  type: string
+                  maxLength: 1000
+                link_type:
+                  type: string
+                  nullable: true
+                link_id:
+                  type: integer
+                  nullable: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid policy or clause ID, or a field error on text, link_type or link_id'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Missing policy.edit'
+        '404':
+          description: 'Policy or clause not found in the organization'
+        '409':
+          description: 'The policy has a pending approval request'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: updatePolicyClause
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Delete a policy clause'
+      description: 'Deletes the clause and records it in the policy change history. Refused with 409 while the policy has a pending approval request. Needs policy.edit.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The policy id'
+          schema:
+            type: integer
+        -
+          name: clauseId
+          in: path
+          required: true
+          description: 'The clause id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid policy or clause ID'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Missing policy.edit'
+        '404':
+          description: 'Policy or clause not found in the organization'
+        '409':
+          description: 'The policy has a pending approval request'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: deletePolicyClause
+      security:
+        -
+          bearerAuth: []

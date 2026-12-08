@@ -20,9 +20,10 @@ import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper
 
 const FILE_NAME = "policyApproval.ctrl.ts";
 
-/** Positive integer policy id from the path, or null. */
-function parsePolicyId(req: Request): number | null {
-  const raw = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+/** Positive integer from a path parameter (default `id`), or null. */
+export function parsePolicyId(req: Request, param = "id"): number | null {
+  const value = req.params[param];
+  const raw = Array.isArray(value) ? value[0] : value;
   if (!/^\d+$/.test(String(raw ?? ""))) return null;
   const id = Number(raw);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
@@ -32,7 +33,7 @@ function parsePolicyId(req: Request): number | null {
  * Maps the service's domain errors to HTTP. Returns null for anything else,
  * which the caller answers with 500.
  */
-function sendDomainError(req: Request, res: Response, error: unknown): Response | null {
+export function sendDomainError(req: Request, res: Response, error: unknown): Response | null {
   if (error instanceof ValidationException) {
     return res.status(400).json(policyValidationExceptionResponse(req, error));
   }
@@ -49,13 +50,13 @@ function sendDomainError(req: Request, res: Response, error: unknown): Response 
 }
 
 /** Domain errors are expected outcomes, not failures worth an error log. */
-const isDomainError = (error: unknown): boolean =>
+export const isDomainError = (error: unknown): boolean =>
   error instanceof ValidationException ||
   error instanceof NotFoundException ||
   error instanceof ForbiddenException ||
   error instanceof ConflictException;
 
-const invalidIdResponse = (req: Request, res: Response) =>
+export const invalidIdResponse = (req: Request, res: Response) =>
   res.status(400).json(STATUS_CODE[400](req.t!("Invalid policy ID")));
 
 // POST /v1/policies/:id/submit-for-approval  body { workflow_id?: number }
