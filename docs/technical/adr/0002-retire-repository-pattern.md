@@ -10,7 +10,7 @@
 (commit `f9bfacee79`) but was never adopted: at the time of this decision it
 contains exactly one implementation file (`file.repository.ts`, ~1,500 lines)
 plus an `index.ts` barrel that nothing imports. The de-facto data layer of the
-backend is `utils/*.utils.ts` raw SQL (63+ files), and the documented
+backend is `utils/*.utils.ts` raw SQL (225+ files), and the documented
 architecture in `Servers/CLAUDE.md` (Route -> Controller -> Utils -> Model)
 has no repository layer at all.
 
@@ -43,7 +43,7 @@ It moves to `Servers/utils/files/file.utils.ts` (matching the `*.utils.ts`
 naming convention and the existing `utils/files/` domain folder), and its
 tests move to `Servers/utils/files/__tests__/`. This preserves the unique
 test coverage the repository tests hold (org_id projection regression guard,
-storage-provider routing, external-object cleanup) and the 11 importer sites
+storage-provider routing, external-object cleanup), and all 10 importer files
 change only their import paths.
 
 ### 3. Layer contract going forward
@@ -57,13 +57,14 @@ change only their import paths.
 
 Merging the pre-existing functional drift between `utils/files/file.utils.ts`,
 `utils/fileUpload.utils.ts`, and `utils/files/evidenceFiles.utils.ts` is
-explicitly out of scope here and is recorded as follow-up work.
+explicitly out of scope here and is tracked in
+[#5683](https://github.com/verifywise-ai/verifywise/issues/5683).
 
 ## Consequences
 
 - Contributors have one obvious home for new data access; code review no
   longer needs to arbitrate repository-vs-utils placement.
-- The 11 importer sites and 2 test files change import paths only; no API
+- The 10 importer files and 2 test files change import paths only; no API
   contract, SQL, or runtime behavior changes.
 - History is preserved via `git mv` (follow with `git log --follow`).
 - Future services should prefer `*.service.ts` naming; the legacy

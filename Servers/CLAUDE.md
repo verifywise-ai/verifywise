@@ -147,9 +147,11 @@ and the reference-data seeds that run with migrations.
 5. **Model** (`domain.layer/models/{entity}/`) — Sequelize-typescript decorators
 
 **Data access vs business logic:** `utils/` owns SQL and only SQL (no HTTP
-request/response types); `services/` owns orchestration and rules (no SQL —
-it calls `utils/`). Legacy `*Service.ts` filenames (e.g. `emailService.ts`)
-are grandfathered; new services use `*.service.ts`.
+request/response types); `services/` own orchestration and rules. New SQL
+belongs in `utils/` — legacy services with inline `sequelize.query()` calls
+(91 service files today) are grandfathered until individually touched.
+Legacy `*Service.ts` filenames (e.g. `emailService.ts`) are likewise
+grandfathered; new services use `*.service.ts`.
 
 **Don't forget:** Register new routes. New endpoints and changed API contracts belong
 under `/api/v1` (see **API Versioning** below):
