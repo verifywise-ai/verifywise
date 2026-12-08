@@ -140,6 +140,57 @@ export const de: Record<string, string> = {
     "Die Richtlinie wird wieder zum Entwurf. Sie können sie später erneut einreichen.",
   "Replaces the team members of each selected policy with this user.":
     "Ersetzt die Teammitglieder jeder ausgewählten Richtlinie durch diesen Benutzer.",
+  // Policy clauses
+  "{linked} of {total} clauses linked to a rule":
+    "{linked} von {total} Klauseln mit einer Regel verknüpft",
+  "List the rules in this policy, then link each one to what carries it out in VerifyWise.":
+    "Listen Sie die Regeln dieser Richtlinie auf und verknüpfen Sie jede mit dem, was sie in VerifyWise umsetzt.",
+  "Add clause": "Klausel hinzufügen",
+  "Edit clause": "Klausel bearbeiten",
+  "Delete clause": "Klausel löschen",
+  "Clause": "Klausel",
+  "Carried out by": "Umgesetzt durch",
+  "Linked to": "Verknüpft mit",
+  "No link": "Keine Verknüpfung",
+  "Written only": "Nur schriftlich",
+  "Written only means the clause is in the policy, but nothing in VerifyWise is linked to it yet.":
+    "Nur schriftlich bedeutet, dass die Klausel in der Richtlinie steht, aber noch nichts in VerifyWise mit ihr verknüpft ist.",
+  "Waiting for approval. Withdraw the request to edit the clauses.":
+    "Wartet auf Genehmigung. Ziehen Sie die Anfrage zurück, um die Klauseln zu bearbeiten.",
+  "Could not load the clauses.": "Die Klauseln konnten nicht geladen werden.",
+  "Type or paste one rule from the policy.":
+    "Geben Sie eine Regel aus der Richtlinie ein oder fügen Sie sie ein.",
+  "Delete this clause?": "Diese Klausel löschen?",
+  "The clause is removed from the policy. This cannot be undone.":
+    "Die Klausel wird aus der Richtlinie entfernt. Dies kann nicht rückgängig gemacht werden.",
+  "Clause is required": "Die Klausel ist erforderlich",
+  "Clause must be 1000 characters or fewer": "Die Klausel darf höchstens 1000 Zeichen lang sein",
+  "Enforced by guardrail: {name} (on, blocks)":
+    "Durchgesetzt durch Guardrail: {name} (aktiv, blockiert)",
+  "Enforced by guardrail: {name} (on, masks)":
+    "Durchgesetzt durch Guardrail: {name} (aktiv, maskiert)",
+  "Linked to guardrail: {name} (on)": "Verknüpft mit Guardrail: {name} (aktiv)",
+  "Linked to guardrail: {name} (off)": "Verknüpft mit Guardrail: {name} (inaktiv)",
+  "Enforced by Agent Control key: {name} (enforce mode)":
+    "Durchgesetzt durch Agent-Control-Schlüssel: {name} (Durchsetzungsmodus)",
+  "Linked to Agent Control key: {name} (monitor mode, does not block)":
+    "Verknüpft mit Agent-Control-Schlüssel: {name} (Überwachungsmodus, blockiert nicht)",
+  "Linked to Agent Control key: {name} (off)":
+    "Verknüpft mit Agent-Control-Schlüssel: {name} (inaktiv)",
+  "Monitored by Shadow AI rule: {name} (on)": "Überwacht durch Shadow-AI-Regel: {name} (aktiv)",
+  "Monitored by Shadow AI rule: {name} (off)": "Überwacht durch Shadow-AI-Regel: {name} (inaktiv)",
+  "Supported by approval workflow: {name}": "Unterstützt durch Genehmigungsworkflow: {name}",
+  "Supported by training: {name}": "Unterstützt durch Schulung: {name}",
+  "AI Gateway guardrails": "AI-Gateway-Guardrails",
+  "Agent Control keys": "Agent-Control-Schlüssel",
+  "Shadow AI rules": "Shadow-AI-Regeln",
+  "{count} masked": "{count} maskiert",
+  "{count} blocked": "{count} blockiert",
+  "{linked} of {total} linked": "{linked} von {total} verknüpft",
+  "Clause added": "Klausel hinzugefügt",
+  "Clause changed": "Klausel geändert",
+  "Clause link": "Klauselverknüpfung",
+  "Clause removed": "Klausel entfernt",
 };
 
 export const fr: Record<string, string> = {
@@ -281,6 +332,55 @@ export const fr: Record<string, string> = {
     "La politique repasse en brouillon. Vous pourrez la soumettre à nouveau plus tard.",
   "Replaces the team members of each selected policy with this user.":
     "Remplace les membres de l'équipe de chaque politique sélectionnée par cet utilisateur.",
+  // Policy clauses
+  "{linked} of {total} clauses linked to a rule": "{linked} clauses sur {total} liées à une règle",
+  "List the rules in this policy, then link each one to what carries it out in VerifyWise.":
+    "Listez les règles de cette politique, puis liez chacune à ce qui l'applique dans VerifyWise.",
+  "Add clause": "Ajouter une clause",
+  "Edit clause": "Modifier la clause",
+  "Delete clause": "Supprimer la clause",
+  "Clause": "Clause",
+  "Carried out by": "Appliquée par",
+  "Linked to": "Liée à",
+  "No link": "Aucun lien",
+  "Written only": "Écrite seulement",
+  "Written only means the clause is in the policy, but nothing in VerifyWise is linked to it yet.":
+    "Écrite seulement signifie que la clause figure dans la politique, mais que rien dans VerifyWise n'y est encore lié.",
+  "Waiting for approval. Withdraw the request to edit the clauses.":
+    "En attente d'approbation. Retirez la demande pour modifier les clauses.",
+  "Could not load the clauses.": "Impossible de charger les clauses.",
+  "Type or paste one rule from the policy.": "Saisissez ou collez une règle de la politique.",
+  "Delete this clause?": "Supprimer cette clause ?",
+  "The clause is removed from the policy. This cannot be undone.":
+    "La clause est retirée de la politique. Cette action est irréversible.",
+  "Clause is required": "La clause est obligatoire",
+  "Clause must be 1000 characters or fewer": "La clause doit contenir 1000 caractères au maximum",
+  "Enforced by guardrail: {name} (on, blocks)":
+    "Appliquée par le garde-fou : {name} (actif, bloque)",
+  "Enforced by guardrail: {name} (on, masks)":
+    "Appliquée par le garde-fou : {name} (actif, masque)",
+  "Linked to guardrail: {name} (on)": "Liée au garde-fou : {name} (actif)",
+  "Linked to guardrail: {name} (off)": "Liée au garde-fou : {name} (inactif)",
+  "Enforced by Agent Control key: {name} (enforce mode)":
+    "Appliquée par la clé Agent Control : {name} (mode application)",
+  "Linked to Agent Control key: {name} (monitor mode, does not block)":
+    "Liée à la clé Agent Control : {name} (mode surveillance, ne bloque pas)",
+  "Linked to Agent Control key: {name} (off)": "Liée à la clé Agent Control : {name} (inactive)",
+  "Monitored by Shadow AI rule: {name} (on)": "Surveillée par la règle Shadow AI : {name} (active)",
+  "Monitored by Shadow AI rule: {name} (off)":
+    "Surveillée par la règle Shadow AI : {name} (inactive)",
+  "Supported by approval workflow: {name}": "Soutenue par le workflow d'approbation : {name}",
+  "Supported by training: {name}": "Soutenue par la formation : {name}",
+  "AI Gateway guardrails": "Garde-fous AI Gateway",
+  "Agent Control keys": "Clés Agent Control",
+  "Shadow AI rules": "Règles Shadow AI",
+  "{count} masked": "{count} masqués",
+  "{count} blocked": "{count} bloqués",
+  "{linked} of {total} linked": "{linked} sur {total} liées",
+  "Clause added": "Clause ajoutée",
+  "Clause changed": "Clause modifiée",
+  "Clause link": "Lien de la clause",
+  "Clause removed": "Clause supprimée",
 };
 
 export const es: Record<string, string> = {
@@ -421,4 +521,55 @@ export const es: Record<string, string> = {
     "La política vuelve a borrador. Puede enviarla de nuevo más tarde.",
   "Replaces the team members of each selected policy with this user.":
     "Reemplaza a los miembros del equipo de cada política seleccionada por este usuario.",
+  // Policy clauses
+  "{linked} of {total} clauses linked to a rule":
+    "{linked} de {total} cláusulas vinculadas a una regla",
+  "List the rules in this policy, then link each one to what carries it out in VerifyWise.":
+    "Enumere las reglas de esta política y vincule cada una con lo que la aplica en VerifyWise.",
+  "Add clause": "Añadir cláusula",
+  "Edit clause": "Editar cláusula",
+  "Delete clause": "Eliminar cláusula",
+  "Clause": "Cláusula",
+  "Carried out by": "Aplicada por",
+  "Linked to": "Vinculada a",
+  "No link": "Sin vínculo",
+  "Written only": "Solo escrita",
+  "Written only means the clause is in the policy, but nothing in VerifyWise is linked to it yet.":
+    "Solo escrita significa que la cláusula está en la política, pero nada en VerifyWise está vinculado a ella todavía.",
+  "Waiting for approval. Withdraw the request to edit the clauses.":
+    "Pendiente de aprobación. Retire la solicitud para editar las cláusulas.",
+  "Could not load the clauses.": "No se pudieron cargar las cláusulas.",
+  "Type or paste one rule from the policy.": "Escriba o pegue una regla de la política.",
+  "Delete this clause?": "¿Eliminar esta cláusula?",
+  "The clause is removed from the policy. This cannot be undone.":
+    "La cláusula se elimina de la política. Esta acción no se puede deshacer.",
+  "Clause is required": "La cláusula es obligatoria",
+  "Clause must be 1000 characters or fewer": "La cláusula debe tener 1000 caracteres como máximo",
+  "Enforced by guardrail: {name} (on, blocks)": "Aplicada por la barrera: {name} (activa, bloquea)",
+  "Enforced by guardrail: {name} (on, masks)":
+    "Aplicada por la barrera: {name} (activa, enmascara)",
+  "Linked to guardrail: {name} (on)": "Vinculada a la barrera: {name} (activa)",
+  "Linked to guardrail: {name} (off)": "Vinculada a la barrera: {name} (inactiva)",
+  "Enforced by Agent Control key: {name} (enforce mode)":
+    "Aplicada por la clave de Agent Control: {name} (modo de aplicación)",
+  "Linked to Agent Control key: {name} (monitor mode, does not block)":
+    "Vinculada a la clave de Agent Control: {name} (modo de supervisión, no bloquea)",
+  "Linked to Agent Control key: {name} (off)":
+    "Vinculada a la clave de Agent Control: {name} (inactiva)",
+  "Monitored by Shadow AI rule: {name} (on)":
+    "Supervisada por la regla de Shadow AI: {name} (activa)",
+  "Monitored by Shadow AI rule: {name} (off)":
+    "Supervisada por la regla de Shadow AI: {name} (inactiva)",
+  "Supported by approval workflow: {name}": "Respaldada por el flujo de aprobación: {name}",
+  "Supported by training: {name}": "Respaldada por la formación: {name}",
+  "AI Gateway guardrails": "Barreras de AI Gateway",
+  "Agent Control keys": "Claves de Agent Control",
+  "Shadow AI rules": "Reglas de Shadow AI",
+  "{count} masked": "{count} enmascarados",
+  "{count} blocked": "{count} bloqueados",
+  "{linked} of {total} linked": "{linked} de {total} vinculadas",
+  "Clause added": "Cláusula añadida",
+  "Clause changed": "Cláusula modificada",
+  "Clause link": "Vínculo de la cláusula",
+  "Clause removed": "Cláusula eliminada",
 };

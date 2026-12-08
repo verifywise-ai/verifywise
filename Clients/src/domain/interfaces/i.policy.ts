@@ -95,3 +95,66 @@ export interface PolicyApprovalState {
   can_approve_directly: boolean;
   can_withdraw: boolean;
 }
+
+// ── Policy clauses (api/v1/policies/:id/clauses) ──────────────────────
+
+export type PolicyClauseLinkType =
+  | "ai_gateway_guardrail"
+  | "agent_control_key"
+  | "shadow_ai_rule"
+  | "approval_workflow"
+  | "training";
+
+/** Which "Carried out by" wording a clause shows; decided by the server. */
+export type PolicyClauseState =
+  | "guardrail_blocks"
+  | "guardrail_masks"
+  | "guardrail_on"
+  | "guardrail_off"
+  | "agent_key_enforce"
+  | "agent_key_monitor"
+  | "agent_key_off"
+  | "shadow_rule_on"
+  | "shadow_rule_off"
+  | "approval_workflow"
+  | "training"
+  | "written_only";
+
+export interface PolicyClauseStatus {
+  state: PolicyClauseState;
+  linked: boolean;
+  /** action is set for a guardrail only ("block" or "mask"). */
+  target: { type: PolicyClauseLinkType; id: number; name: string; action?: string | null } | null;
+  /** Guardrails only: masked and blocked log rows in the last 30 days. */
+  last_30_days: { masked: number; blocked: number } | null;
+}
+
+export interface PolicyClause {
+  id: number;
+  policy_id: number;
+  text: string;
+  link_type: PolicyClauseLinkType | null;
+  link_id: number | null;
+  position: number;
+  status: PolicyClauseStatus;
+}
+
+export interface PolicyClauseList {
+  clauses: PolicyClause[];
+  total: number;
+  linked: number;
+}
+
+export interface PolicyClauseInput {
+  text: string;
+  link_type: PolicyClauseLinkType | null;
+  link_id: number | null;
+}
+
+export interface PolicyClauseLinkOptionGroup {
+  type: PolicyClauseLinkType;
+  available: boolean;
+  options: Array<{ id: number; name: string }>;
+}
+
+export type PolicyClauseCounts = Record<number, { total: number; linked: number }>;
