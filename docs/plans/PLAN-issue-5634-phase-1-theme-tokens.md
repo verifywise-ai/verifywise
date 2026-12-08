@@ -3,7 +3,7 @@
 - **Branch:** `docs/phase-1-theme-tokens` (off `develop`)
 - **Size:** Small
 - **Gate mode:** Interactive — stop for review after every task. Do not auto-advance.
-- **Status:** Task 2 committed. Wave 3 not started.
+- **Status:** Task 3 committed. Wave 4 not started.
 
 Docs only. Do not edit `shared/design-tokens/`, `Clients/src/presentation/themes/`, screens, or the StyleGuide (`Clients/src/presentation/pages/StyleGuide/` and `docs/api-docs/src/components/StyleGuide/`). Spacing, shadow, and icon-size sections stay, including a `#d0d5dd` row that sits next to a radius line this plan does touch.
 
@@ -102,7 +102,9 @@ Expect no matches in `colors.md`, `typography.md`, `accessibility.md`, or `icons
 
 ## Wave 3 — Frontend guides
 
-### Task 3 — Align `styling.md` and the constants table in `components.md`
+### Task 3 — Align `styling.md` and the constants table in `components.md` (done)
+
+Verification: the task `rg` command matches `cardMixins.interactive()` in `styling.md`. That is the mixin name, not the Inter font, so it was left. No matches for the old brand hex, `#1c2130`, `#d0d5dd`, `borderRadius: "4px"`, or `4px (buttons`. Box Shadow and Spacing System were not edited.
 
 **Edit** `docs/technical/frontend/styling.md`
 

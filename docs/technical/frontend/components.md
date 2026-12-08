@@ -726,9 +726,9 @@ return (
 
 | Property | Value |
 |----------|-------|
-| Primary color | `#13715B` |
-| Border color | `#d0d5dd` |
-| Border radius | `4px` |
+| Primary color | `#14715B` |
+| Border color | `border.dark` (`#D1D5D5`) |
+| Border radius | `radiusPx.sm` (2px) |
 | Button height | `34px` |
 | Spacing unit | `8px` (theme.spacing(1)) |
 
