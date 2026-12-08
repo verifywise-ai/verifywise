@@ -25,6 +25,7 @@ import { notifyAiDetectionScanFailed } from "./scanNotifications";
 import { IServiceContext } from "../../domain.layer/interfaces/i.aiDetection";
 import { ScheduleFrequency } from "../../domain.layer/interfaces/i.aiDetectionRepository";
 import redisClient from "../../database/redis";
+import { inOrganizationScope } from "../../utils/rlsScope.utils";
 
 /** Scans stuck longer than this are marked as failed */
 const STALE_SCAN_TIMEOUT_MINUTES = 30;
@@ -74,99 +75,106 @@ export async function processScheduledAiDetectionScans(): Promise<void> {
       console.log(`[ScheduledScan] Acquired lock for org ${orgId}`);
 
       try {
-        // Recover stale scans stuck in active states (server crash/restart)
-        const staleIds = await markStaleScansFailed(orgId, STALE_SCAN_TIMEOUT_MINUTES);
-        if (staleIds.length > 0) {
-          logger.warn(`Marked ${staleIds.length} stale scan(s) as failed for org ${orgId}`);
-          // These scans never reached the failure handler, so announce them
-          // here. Best-effort and not awaited: the notifier never throws, and
-          // the catch keeps any surprise out of the scheduler. No notified_at
-          // claim: this UPDATE ... RETURNING already returns each scan once,
-          // and a scan that was only slow can still announce its completion.
-          for (const scanId of staleIds) {
-            notifyAiDetectionScanFailed(scanId, orgId, { claim: false }).catch((err) => {
-              logger.error(`Failed to announce stale scan ${scanId} for org ${orgId}:`, err);
-            });
+        // The per-org body runs inside an RLS scope: the managed transaction
+        // sets app.current_org and routes every unbound query through it, so
+        // the scoped-table queries below see this organization's rows.
+        await inOrganizationScope(orgId, async () => {
+          // Recover stale scans stuck in active states (server crash/restart)
+          const staleIds = await markStaleScansFailed(orgId, STALE_SCAN_TIMEOUT_MINUTES);
+          if (staleIds.length > 0) {
+            logger.warn(`Marked ${staleIds.length} stale scan(s) as failed for org ${orgId}`);
+            // These scans never reached the failure handler, so announce them
+            // here. Best-effort and not awaited: the notifier never throws, and
+            // the catch keeps any surprise out of the scheduler. No notified_at
+            // claim: this UPDATE ... RETURNING already returns each scan once,
+            // and a scan that was only slow can still announce its completion.
+            for (const scanId of staleIds) {
+              notifyAiDetectionScanFailed(scanId, orgId, { claim: false }).catch((err) => {
+                logger.error(`Failed to announce stale scan ${scanId} for org ${orgId}:`, err);
+              });
+            }
           }
-        }
 
-        const dueRepos = await getRepositoriesDueForScanQuery(orgId);
-        console.log(`[ScheduledScan] Org ${orgId}: ${dueRepos.length} repo(s) due for scan`);
+          const dueRepos = await getRepositoriesDueForScanQuery(orgId);
+          console.log(`[ScheduledScan] Org ${orgId}: ${dueRepos.length} repo(s) due for scan`);
 
-        if (dueRepos.length === 0) continue;
-
-        logger.info(`Found ${dueRepos.length} repositories due for scheduled scan in org ${orgId}`);
-
-        for (const repo of dueRepos) {
-          try {
-            // Check if a scan is already running for this repo
-            const activeScan = await getActiveScanForRepoQuery(
-              repo.repository_owner,
-              repo.repository_name,
-              orgId,
-            );
-
-            if (activeScan) {
-              console.log(
-                `[ScheduledScan] SKIP ${repo.repository_owner}/${repo.repository_name} — scan already in progress (scan #${activeScan.id})`,
-              );
-              logger.info(
-                `Skipping scheduled scan for ${repo.repository_owner}/${repo.repository_name} - scan already in progress`,
-              );
-              continue;
-            }
-
-            // Advance next_scan_at BEFORE starting the scan to prevent
-            // the same repo being picked up by the next check cycle
-            if (repo.schedule_frequency) {
-              const nextScanAt = computeNextScanAt(
-                repo.schedule_frequency as ScheduleFrequency,
-                repo.schedule_day_of_week ?? null,
-                repo.schedule_day_of_month ?? null,
-                repo.schedule_hour,
-                repo.schedule_minute,
-              );
-              await updateRepositoryNextScanAtQuery(repo.id!, nextScanAt, orgId);
-              console.log(
-                `[ScheduledScan] Next scan for ${repo.repository_owner}/${repo.repository_name}: ${nextScanAt.toISOString()}`,
-              );
-              logger.info(
-                `Next scheduled scan for ${repo.repository_owner}/${repo.repository_name}: ${nextScanAt.toISOString()}`,
-              );
-            }
-
-            // Use the repo's created_by user as the triggering user
-            const ctx: IServiceContext = {
-              userId: repo.created_by,
-              role: "Admin",
-              organizationId: orgId,
-            };
-
-            console.log(
-              `[ScheduledScan] STARTING scan for ${repo.repository_owner}/${repo.repository_name} (repo #${repo.id}, user #${repo.created_by})`,
-            );
+          if (dueRepos.length > 0) {
             logger.info(
-              `Starting scheduled scan for ${repo.repository_owner}/${repo.repository_name}`,
-            );
-
-            await startScan(repo.repository_url, ctx, {
-              repositoryId: repo.id,
-              triggeredByType: "scheduled",
-            });
-            console.log(
-              `[ScheduledScan] STARTED scan for ${repo.repository_owner}/${repo.repository_name}`,
-            );
-          } catch (repoError) {
-            console.error(
-              `[ScheduledScan] FAILED for ${repo.repository_owner}/${repo.repository_name}:`,
-              repoError,
-            );
-            logger.error(
-              `Failed to process scheduled scan for repo ${repo.repository_owner}/${repo.repository_name}:`,
-              repoError,
+              `Found ${dueRepos.length} repositories due for scheduled scan in org ${orgId}`,
             );
           }
-        }
+
+          for (const repo of dueRepos) {
+            try {
+              // Check if a scan is already running for this repo
+              const activeScan = await getActiveScanForRepoQuery(
+                repo.repository_owner,
+                repo.repository_name,
+                orgId,
+              );
+
+              if (activeScan) {
+                console.log(
+                  `[ScheduledScan] SKIP ${repo.repository_owner}/${repo.repository_name} — scan already in progress (scan #${activeScan.id})`,
+                );
+                logger.info(
+                  `Skipping scheduled scan for ${repo.repository_owner}/${repo.repository_name} - scan already in progress`,
+                );
+                continue;
+              }
+
+              // Advance next_scan_at BEFORE starting the scan to prevent
+              // the same repo being picked up by the next check cycle
+              if (repo.schedule_frequency) {
+                const nextScanAt = computeNextScanAt(
+                  repo.schedule_frequency as ScheduleFrequency,
+                  repo.schedule_day_of_week ?? null,
+                  repo.schedule_day_of_month ?? null,
+                  repo.schedule_hour,
+                  repo.schedule_minute,
+                );
+                await updateRepositoryNextScanAtQuery(repo.id!, nextScanAt, orgId);
+                console.log(
+                  `[ScheduledScan] Next scan for ${repo.repository_owner}/${repo.repository_name}: ${nextScanAt.toISOString()}`,
+                );
+                logger.info(
+                  `Next scheduled scan for ${repo.repository_owner}/${repo.repository_name}: ${nextScanAt.toISOString()}`,
+                );
+              }
+
+              // Use the repo's created_by user as the triggering user
+              const ctx: IServiceContext = {
+                userId: repo.created_by,
+                role: "Admin",
+                organizationId: orgId,
+              };
+
+              console.log(
+                `[ScheduledScan] STARTING scan for ${repo.repository_owner}/${repo.repository_name} (repo #${repo.id}, user #${repo.created_by})`,
+              );
+              logger.info(
+                `Starting scheduled scan for ${repo.repository_owner}/${repo.repository_name}`,
+              );
+
+              await startScan(repo.repository_url, ctx, {
+                repositoryId: repo.id,
+                triggeredByType: "scheduled",
+              });
+              console.log(
+                `[ScheduledScan] STARTED scan for ${repo.repository_owner}/${repo.repository_name}`,
+              );
+            } catch (repoError) {
+              console.error(
+                `[ScheduledScan] FAILED for ${repo.repository_owner}/${repo.repository_name}:`,
+                repoError,
+              );
+              logger.error(
+                `Failed to process scheduled scan for repo ${repo.repository_owner}/${repo.repository_name}:`,
+                repoError,
+              );
+            }
+          }
+        });
       } catch (tenantError) {
         logger.error(`Error processing scheduled scans for org ${orgId}:`, tenantError);
       } finally {

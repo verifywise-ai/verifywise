@@ -6,6 +6,10 @@
  * @module tests/scheduledScanProcessor
  */
 
+jest.mock("../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
+
 jest.mock("../../../utils/organization.utils", () => ({
   getAllOrganizationsQuery: jest.fn(),
 }));
