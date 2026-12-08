@@ -477,7 +477,7 @@ export const collections: Collection[] = [
         id: 'policy-management',
         title: 'Policy management basics',
         description: 'Create and organize policies for AI governance.',
-        keywords: ['policy', 'create', 'manage', 'governance', 'document'],
+        keywords: ['policy', 'create', 'manage', 'governance', 'document', 'clause', 'enforce'],
       },
       {
         id: 'policy-versioning',

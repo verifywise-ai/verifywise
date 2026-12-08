@@ -14,6 +14,7 @@ A Policy in VerifyWise is a rich-text governance document for establishing AI go
 - Link to risks and evidence. The link route accepts only these two types. `control` remains in the type enum, and the linked-objects response groups rows by `control`, `risk` or `evidence`
 - Change history tracking
 - Review date scheduling
+- Clauses: the rules a policy states, each linked to what carries it out in VerifyWise (see [Clauses](#clauses))
 
 ## Database Schema
 
@@ -49,6 +50,24 @@ policy_linked_objects
 ├── created_at
 └── updated_at
 ```
+
+### Policy Clauses Table
+
+```
+policy_clauses
+├── id (PK)
+├── organization_id (FK → organizations, ON DELETE CASCADE)
+├── policy_id (FK → policy_manager, ON DELETE CASCADE)
+├── text (TEXT, 1 to 1000 characters)
+├── link_type (NULL, or ai_gateway_guardrail / agent_control_key / shadow_ai_rule / approval_workflow / training)
+├── link_id (NULL, or the item's id; set together with link_type)
+├── position
+├── created_by (FK → users, ON DELETE SET NULL)
+├── created_at
+└── updated_at
+```
+
+Migration `20261208085558-create-policy-clauses`. `link_id` has no foreign key: the table it points at depends on `link_type`, and the two AI Gateway tables are created by the gateway's own migrations. The table has the `tenant_isolation` RLS policy and is in the tenant isolation registry (`policy-clauses.isolation.test.ts`).
 
 ### Reviewer Assignment Table
 
@@ -203,7 +222,7 @@ The change history (`GET /policy-change-history/:id`) and linked-objects (`GET /
 
 Deleting a policy rejects its pending approval request in the same transaction ("The policy was deleted."), and the requester is notified after the commit. The advisor's `agent_delete_policy` does the same. Both go through `rejectPendingPolicyRequestOnDelete`, which locks the policy row (`FOR UPDATE`, by organization) before it reads the pending request, as submit does, so a submit racing the delete cannot leave a pending request on a deleted policy.
 
-`deletePolicyByIdQuery(organizationId, id, userId, transaction)` also removes, in the same transaction and filtered by `organization_id`, the rows that point at the policy without a foreign key: `policy_folder_mappings`, `ce_marking_policies`, `task_entity_links` (`entity_type 'policy'`) and `share_links` (`resource_type 'policy'`). `policy_change_history` is kept on purpose. It then records a deletion entry for the acting user (`recordEntityDeletion`). That write is best-effort and savepointed, so a failure never fails the delete, and it is skipped when there is no acting user. The advisor's `agent_delete_policy` uses the same query.
+The policy's clauses go with it (`policy_clauses.policy_id` is `ON DELETE CASCADE`). `deletePolicyByIdQuery(organizationId, id, userId, transaction)` also removes, in the same transaction and filtered by `organization_id`, the rows that point at the policy without a foreign key: `policy_folder_mappings`, `ce_marking_policies`, `task_entity_links` (`entity_type 'policy'`) and `share_links` (`resource_type 'policy'`). `policy_change_history` is kept on purpose. It then records a deletion entry for the acting user (`recordEntityDeletion`). That write is best-effort and savepointed, so a failure never fails the delete, and it is skipped when there is no acting user. The advisor's `agent_delete_policy` uses the same query.
 
 ### Policy approval (v1)
 
@@ -334,6 +353,66 @@ Create and update accept only `title`, `content_html`, `status`, `tags`, `next_r
 
 Folder assignment (`PATCH /policies/:id/folders`) returns 404 for another organization's policy and 403 for another organization's folder. Reading a policy's folders joins folders on the organization.
 
+## Clauses
+
+A policy has a short list of clauses, kept apart from its HTML document (`content_html` and its sanitizer are not involved). Each clause is one rule the policy states, typed or pasted by an editor, and may be linked to one item in VerifyWise that carries it out. The policy editor shows them in a Clauses card under the policy details; the policy list shows a Clauses column.
+
+### Link targets
+
+| `link_type` | Table (name column) | Managed at | Notes |
+|-------------|---------------------|------------|-------|
+| `ai_gateway_guardrail` | `ai_gateway_guardrails` (`name`; `is_active`, `action`) | `/ai-gateway/guardrails` | Created by the AI Gateway's alembic migrations (a0001). The gateway accepts `action` `block` or `mask` only. |
+| `agent_control_key` | `ai_gateway_mcp_agent_keys` (`name`; `enforcement_mode`, `is_active`, `revoked_at`, `expires_at`) | `/ai-gateway/mcp/agent-keys` | Created by the AI Gateway (a0004; `enforcement_mode` 'enforce' or 'monitor' from a0014). On only while active, not revoked and not expired. |
+| `shadow_ai_rule` | `shadow_ai_rules` (`name`; `is_active`) | `/shadow-ai/rules` | Rules alert, notify and create tasks; they never block. |
+| `approval_workflow` | `approval_workflows` (`workflow_title`) | `/approval-workflows` | |
+| `training` | `trainingregistar` (`training_name`) | `/training` | |
+
+Every read and the write-time check filter by `organization_id`. The two AI Gateway tables live in the same database but this service does not create them, so a deployment or test database may not have them, or may have an older version. Their reads check the table with `to_regclass` first (the pattern of `utils/dataRetention.utils.ts`) and run in a savepoint when a request transaction is open; when a table is missing or the read fails, its items read as not found. The page keeps working: such a link shows "Written only" and the picker leaves the kind out (`available: false`).
+
+### Status
+
+The server resolves each clause's state from the linked item as it is now (`resolvePolicyClauseStatus` in `utils/policyClauseStatus.utils.ts`); the client words it (`application/utils/policyClauseText.ts`):
+
+| State | When | "Carried out by" |
+|-------|------|------------------|
+| `guardrail_blocks` | Guardrail on, action `block` | Enforced by guardrail: {name} (on, blocks) |
+| `guardrail_masks` | Guardrail on, action `mask` | Enforced by guardrail: {name} (on, masks) |
+| `guardrail_on` | Guardrail on, any other action | Linked to guardrail: {name} (on) |
+| `guardrail_off` | Guardrail off | Linked to guardrail: {name} (off) |
+| `agent_key_enforce` | Key on, `enforcement_mode` enforce | Enforced by Agent Control key: {name} (enforce mode) |
+| `agent_key_monitor` | Key on, `enforcement_mode` monitor | Linked to Agent Control key: {name} (monitor mode, does not block) |
+| `agent_key_off` | Key inactive, revoked or expired | Linked to Agent Control key: {name} (off) |
+| `shadow_rule_on` / `shadow_rule_off` | Shadow AI rule `is_active` | Monitored by Shadow AI rule: {name} (on) / (off) |
+| `approval_workflow` | Any approval workflow | Supported by approval workflow: {name} |
+| `training` | Any training | Supported by training: {name} |
+| `written_only` | No link, or the item was not found (deleted, or its table cannot be read) | "Written only" chip |
+
+A clause counts as linked when its state is not `written_only`. "Last 30 days" is for guardrails only: the rows of `ai_gateway_guardrail_logs` for the guardrail (`organization_id`, `guardrail_id`) with `created_at` in the last 30 days, counted by `action_taken` `masked` and `blocked` (the values the gateway's own guardrail stats count; a0018 rewrote the old `mask` rows). The cell shows "{n} masked" and/or "{n} blocked" for the non-zero counts, or "0 masked" / "0 blocked" by the guardrail's action when both are zero; every other row, and a guardrail whose logs cannot be read, shows a dash.
+
+### Rules
+
+- Reads (`GET /:id/clauses`, `GET /clause-counts`) are open to any member, like reading a policy. Writes and the picker's options need `policy.edit`, like `PUT /policies/:id`.
+- Text is trimmed and must be 1 to 1000 characters. `link_type` must be one of the five types and `link_id` a positive JSON integer naming an item of that type in the caller's organization, or both are null or missing. At most 200 clauses per policy. A refusal is a `400` with `{ message, errors: [{ field, message }] }` (field `text`, `link_type` or `link_id`), translated.
+- A write locks the policy row (`FOR UPDATE`, by organization, `lockPolicyForClauseChange` in `utils/policyStatus.utils.ts`), then reads the pending approval request. While the policy has a Pending request every clause write is a `409`: "This policy is waiting for approval. Withdraw the request to change its clauses." The editor shows "Waiting for approval. Withdraw the request to edit the clauses." and disables the add, edit and delete actions.
+- With RLS enforced, writes join the request's org-scoped transaction in a savepoint; otherwise they open their own transaction.
+- Each write is recorded in `policy_change_history` as an `updated` entry for the acting user: field "Clause added" (`-` → the text, with the link in brackets), "Clause changed" (old → new text), "Clause link" (old → new link, as "Training: AI literacy" or `-`) and "Clause removed" (the text → `-`).
+- New clauses go to the end (`position` = highest + 1). There is no reordering endpoint yet.
+
+### Endpoints (v1)
+
+All under `/api/v1/policies` (`routes/v1/policies.route.ts`, `controllers/policyClauses.ctrl.ts`, `services/policies/policyClauses.service.ts`). Responses use the `{ message, data }` envelope.
+
+| Method | Endpoint | Auth | Returns |
+|--------|----------|------|---------|
+| GET | `/v1/policies/:id/clauses` | Any member | `{ clauses: [{ id, policy_id, text, link_type, link_id, position, created_by, created_at, updated_at, status }], total, linked }`; `status` is `{ state, linked, target: { type, id, name, action? } \| null, last_30_days: { masked, blocked } \| null }` |
+| POST | `/v1/policies/:id/clauses` | `policy.edit` | `201`, the clause with its status. Body `{ text, link_type?, link_id? }` |
+| PUT | `/v1/policies/:id/clauses/:clauseId` | `policy.edit` | The clause. Same body; null link clears it |
+| DELETE | `/v1/policies/:id/clauses/:clauseId` | `policy.edit` | `{ id }` |
+| GET | `/v1/policies/clause-link-options` | `policy.edit` | `[{ type, available, options: [{ id, name }] }]` in the picker's order, at most 500 per type, by name |
+| GET | `/v1/policies/clause-counts` | Any member | `{ [policyId]: { total, linked } }`; a policy with no clauses is absent |
+
+`400` for an id that is not a positive integer ("Invalid policy ID", "Invalid clause ID"), `404` for a policy or clause outside the organization ("Policy not found", "Clause not found"), `409` for the pending lock.
+
 ## Rich Text Editor
 
 ### TipTap Integration
@@ -443,6 +522,7 @@ POST /policy-linked/:policyId/linked-objects
 - Policy deletion (as the acting user; see [Policy CRUD](#policy-crud))
 - Content edits: field "Content", with a plain-text excerpt of at most 120 characters (tags stripped, entities decoded, cut with an ellipsis). A change is recorded only when the stored HTML actually changed, even if the excerpts match (`htmlExcerpt` and `fieldComparators` in `config/changeHistory.config.ts`)
 - Bulk archive, set reviewer and set tags: one entry per changed policy
+- Clauses added, changed, relinked or removed (see [Clauses](#clauses))
 
 ### History Entry
 
@@ -549,7 +629,11 @@ The compliance score counts a policy as overdue when `next_review_date::date` is
 | `controllers/policy.ctrl.ts` | Controller |
 | `controllers/policyApproval.ctrl.ts` | v1 approval controller |
 | `routes/policy.route.ts` | Routes |
-| `routes/v1/policies.route.ts` | v1 approval routes |
+| `routes/v1/policies.route.ts` | v1 approval and clause routes |
+| `controllers/policyClauses.ctrl.ts` | v1 clause controller |
+| `services/policies/policyClauses.service.ts` | Clause validation, lock, history, reads with status |
+| `utils/policyClause.utils.ts` | Clause queries and the linked items' reads |
+| `utils/policyClauseStatus.utils.ts` | Link types and the clause status |
 | `scripts/apiDeprecations.ts` | Deprecated endpoints read by the swagger generator |
 | `services/policies/policyExporter.ts` | Export service |
 
@@ -563,6 +647,9 @@ The compliance score counts a policy as overdue when `next_review_date::date` is
 | `components/Policies/PolicyForm.tsx` | Form |
 | `pages/PolicyDashboard/PolicyEditor/PolicyApprovalSection.tsx` | Approval section in the editor sidebar |
 | `application/hooks/usePolicyApproval.ts` | Approval state query and actions |
+| `pages/PolicyDashboard/PolicyEditor/PolicyClausesSection.tsx` | Clauses card in the editor |
+| `application/hooks/usePolicyClauses.ts` | Clause queries and mutations, list counts |
+| `application/utils/policyClauseText.ts` | Clause wording, target routes, last 30 days |
 | `application/utils/policyStatusOptions.ts` | Statuses the dropdown offers |
 | `repository/policy.repository.ts` | API calls |
 
