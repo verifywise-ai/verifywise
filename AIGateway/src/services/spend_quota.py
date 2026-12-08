@@ -62,29 +62,31 @@ def active_quota_tiers() -> Optional[QuotaTiers]:
     )
 
 
-# Spend this month: what is stored, unless period_start is an earlier month.
-_SPEND_THIS_MONTH = (
-    "CASE WHEN period_start < DATE_TRUNC('month', NOW()) THEN 0 ELSE current_spend_usd END"
-)
-
-# The organization's ceiling, as listed in the module docstring. A tier that is
-# not in :tiers (or a NULL tier) reads as NULL and falls through to the default.
-_CEILING = """COALESCE(
-    monthly_ceiling_usd,
-    CAST(CAST(:tiers AS JSONB) ->> tier AS NUMERIC),
-    CAST(CAST(:tiers AS JSONB) ->> CAST(:default_tier AS TEXT) AS NUMERIC)
-)"""
-
 # Adds :cost to this month's spend unless that would pass the ceiling. FOR UPDATE
 # makes concurrent reservations for one organization queue on its row, each
 # seeing the spend the one before it committed.
-_RESERVE = text(f"""
+#
+# spend: what is stored, unless period_start is an earlier month.
+# ceiling: as listed in the module docstring. A tier that is not in :tiers (or a
+# NULL tier) reads as NULL and falls through to the default.
+#
+# A plain literal on purpose: every value is a bound parameter, and Semgrep's
+# avoid-sqlalchemy-text rule flags text() given anything but a literal.
+_RESERVE = text("""
     UPDATE ai_gateway_org_quotas AS q
     SET current_spend_usd = s.spend + :cost,
         period_start = DATE_TRUNC('month', NOW()),
         updated_at = NOW()
     FROM (
-        SELECT organization_id, {_SPEND_THIS_MONTH} AS spend, {_CEILING} AS ceiling
+        SELECT
+            organization_id,
+            CASE WHEN period_start < DATE_TRUNC('month', NOW()) THEN 0
+                 ELSE current_spend_usd END AS spend,
+            COALESCE(
+                monthly_ceiling_usd,
+                CAST(CAST(:tiers AS JSONB) ->> tier AS NUMERIC),
+                CAST(CAST(:tiers AS JSONB) ->> CAST(:default_tier AS TEXT) AS NUMERIC)
+            ) AS ceiling
         FROM ai_gateway_org_quotas
         WHERE organization_id = :org_id
         FOR UPDATE
