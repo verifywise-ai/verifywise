@@ -6,6 +6,7 @@ import {
 import { notifyApprovalStepOverdueEscalation } from "../../inAppNotification.service";
 import logger, { logStructured } from "../../../utils/logger/fileLogger";
 import { frontendBaseUrl } from "../../../utils/frontendUrl.utils";
+import { inOrganizationScope } from "../../../utils/rlsScope.utils";
 
 /**
  * Approval SLA escalation — hourly sweep.
@@ -80,16 +81,21 @@ export async function runApprovalOverdueSweep(
 export async function runApprovalOverdueSweepAllOrgs(): Promise<void> {
   const organizations = await getAllOrganizationsQuery();
   for (const org of organizations) {
-    if (org.id === undefined || org.id === null) continue;
+    const organizationId = org.id;
+    if (organizationId === undefined || organizationId === null) continue;
     try {
-      const summary = await runApprovalOverdueSweep(org.id);
+      // RLS: run the org's queries inside a scoped transaction; the catch
+      // stays outside the scope so a failure rolls back and skips only this org.
+      const summary = await inOrganizationScope(organizationId, () =>
+        runApprovalOverdueSweep(organizationId),
+      );
       if (summary.escalated > 0) {
         logger.info(
-          `Approval overdue sweep org ${org.id}: scanned=${summary.scanned} escalated=${summary.escalated}`,
+          `Approval overdue sweep org ${organizationId}: scanned=${summary.scanned} escalated=${summary.escalated}`,
         );
       }
     } catch (error) {
-      logger.error(`❌ Approval overdue sweep failed for org ${org.id}:`, error);
+      logger.error(`❌ Approval overdue sweep failed for org ${organizationId}:`, error);
     }
   }
 }

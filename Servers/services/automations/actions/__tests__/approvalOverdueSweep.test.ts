@@ -8,6 +8,10 @@ import { notifyApprovalStepOverdueEscalation } from "../../../inAppNotification.
 import { getAllOrganizationsQuery } from "../../../../utils/organization.utils";
 import logger from "../../../../utils/logger/fileLogger";
 
+jest.mock("../../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
+
 jest.mock("../../../../utils/approvalRequest.utils", () => ({
   getOverdueApprovalStepsQuery: jest.fn(),
   markApprovalStepEscalatedQuery: jest.fn(),

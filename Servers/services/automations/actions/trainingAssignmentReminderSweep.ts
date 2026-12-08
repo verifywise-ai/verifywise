@@ -6,6 +6,7 @@ import {
 import { notifyTrainingReminder } from "../../inAppNotification.service";
 import logger from "../../../utils/logger/fileLogger";
 import { frontendBaseUrl } from "../../../utils/frontendUrl.utils";
+import { inOrganizationScope } from "../../../utils/rlsScope.utils";
 
 /**
  * Daily training reminder sweep (#5260).
@@ -56,16 +57,21 @@ export async function runTrainingAssignmentReminderSweep(
 export async function runTrainingAssignmentReminderSweepAllOrgs(): Promise<void> {
   const organizations = await getAllOrganizationsQuery();
   for (const org of organizations) {
-    if (org.id === undefined || org.id === null) continue;
+    const organizationId = org.id;
+    if (organizationId === undefined || organizationId === null) continue;
     try {
-      const summary = await runTrainingAssignmentReminderSweep(org.id);
+      // RLS: run the org's queries inside a scoped transaction; the catch
+      // stays outside the scope so a failure rolls back and skips only this org.
+      const summary = await inOrganizationScope(organizationId, () =>
+        runTrainingAssignmentReminderSweep(organizationId),
+      );
       if (summary.candidates > 0) {
         logger.info(
-          `Training reminder sweep org ${org.id}: candidates=${summary.candidates} notified=${summary.notified}`,
+          `Training reminder sweep org ${organizationId}: candidates=${summary.candidates} notified=${summary.notified}`,
         );
       }
     } catch (error) {
-      logger.error(`❌ Training reminder sweep failed for org ${org.id}:`, error);
+      logger.error(`❌ Training reminder sweep failed for org ${organizationId}:`, error);
     }
   }
 }
