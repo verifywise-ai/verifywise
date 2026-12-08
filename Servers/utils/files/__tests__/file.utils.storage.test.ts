@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 // inspected, and mock the storage layer so provider routing can be exercised
 // without any network or SDK.
 const mockQuery = jest.fn<any>();
-jest.mock("../../database/db", () => ({
+jest.mock("../../../database/db", () => ({
   sequelize: { query: (...args: any[]) => mockQuery(...args) },
 }));
 
 const mockPut = jest.fn<any>();
 const mockBuildStorageKey = jest.fn<any>();
 const mockResolveFileContent = jest.fn<any>();
-jest.mock("../../services/storage", () => ({
+jest.mock("../../../services/storage", () => ({
   getFileStorage: () => ({ put: (...args: any[]) => mockPut(...args) }),
   buildStorageKey: (...args: any[]) => mockBuildStorageKey(...args),
   resolveFileContent: (...args: any[]) => mockResolveFileContent(...args),
@@ -19,13 +19,13 @@ jest.mock("../../services/storage", () => ({
 
 const mockRegisterPendingPut = jest.fn<any>();
 const mockDeleteObjectOnCommit = jest.fn<any>();
-jest.mock("../../services/storage/transactionRegistry", () => ({
+jest.mock("../../../services/storage/transactionRegistry", () => ({
   registerPendingPut: (...args: any[]) => mockRegisterPendingPut(...args),
   deleteObjectOnCommit: (...args: any[]) => mockDeleteObjectOnCommit(...args),
 }));
 
-jest.mock("../../utils/retention.utils", () => {
-  const actual = jest.requireActual("../../utils/retention.utils") as any;
+jest.mock("../../retention.utils", () => {
+  const actual = jest.requireActual("../../retention.utils") as any;
   return {
     ...actual,
     resolveFileExpiryOnCreate: jest
@@ -34,7 +34,7 @@ jest.mock("../../utils/retention.utils", () => {
   };
 });
 
-import { deleteFileById, getFilePreview, uploadOrganizationFile } from "../file.repository";
+import { deleteFileById, getFilePreview, uploadOrganizationFile } from "../file.utils";
 
 const ORG_ID = 7;
 

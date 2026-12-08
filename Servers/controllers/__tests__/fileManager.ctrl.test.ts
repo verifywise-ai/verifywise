@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
-jest.mock("../../repositories/file.repository", () => ({
+jest.mock("../../utils/files/file.utils", () => ({
   uploadOrganizationFile: jest.fn(),
   getFileById: jest.fn(),
   getOrganizationFiles: jest.fn(),
@@ -74,7 +74,7 @@ import {
   searchFilesByContent,
   updateFileMetadata,
   uploadOrganizationFile,
-} from "../../repositories/file.repository";
+} from "../../utils/files/file.utils";
 import { extractText, normalizeText } from "../../services/fileIngestion/textExtractor";
 import { notifyRequesterRejected } from "../../services/notification.service";
 import {

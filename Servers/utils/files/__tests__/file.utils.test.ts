@@ -2,13 +2,13 @@ import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 
 // Mock the DB layer so we can inspect the SQL each repository function issues.
 const mockQuery = jest.fn<any>();
-jest.mock("../../database/db", () => ({
+jest.mock("../../../database/db", () => ({
   sequelize: { query: (...args: any[]) => mockQuery(...args) },
 }));
 
-import { getFileWithMetadata } from "../file.repository";
+import { getFileWithMetadata } from "../file.utils";
 
-describe("file.repository — getFileWithMetadata", () => {
+describe("file.utils — getFileWithMetadata", () => {
   beforeEach(() => {
     mockQuery.mockReset();
     mockQuery.mockResolvedValue([{ id: 1, organization_id: 1 }]);
