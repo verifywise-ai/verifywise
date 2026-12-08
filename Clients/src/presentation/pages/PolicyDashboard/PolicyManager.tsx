@@ -87,7 +87,7 @@ const POLICY_TABLE_COLUMNS: ColumnConfig<PolicyColumnKey>[] = [
   { key: "author", label: "Author", defaultVisible: true },
   { key: "last_updated", label: "Last updated", defaultVisible: true },
   { key: "updated_by", label: "Updated by", defaultVisible: true },
-  { key: "clauses", label: "Clauses", defaultVisible: true },
+  { key: "clauses", label: "Clauses", defaultVisible: true, addedAfterSavedState: true },
   { key: "actions", label: "Actions", defaultVisible: true, alwaysVisible: true },
 ];
 

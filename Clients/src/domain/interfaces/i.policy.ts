@@ -120,11 +120,25 @@ export type PolicyClauseState =
   | "training"
   | "written_only";
 
+/**
+ * Why a clause is written only: no link stored, the item is gone, or its
+ * table could not be read (the stored link is kept and may still be valid).
+ */
+export type PolicyClauseUnlinkedReason = "not_linked" | "missing" | "unavailable";
+
 export interface PolicyClauseStatus {
   state: PolicyClauseState;
   linked: boolean;
-  /** action is set for a guardrail only ("block" or "mask"). */
-  target: { type: PolicyClauseLinkType; id: number; name: string; action?: string | null } | null;
+  /** Set for a written-only clause; null when linked. */
+  reason: PolicyClauseUnlinkedReason | null;
+  /** action ("block" or "mask") and guardrail_type are set for a guardrail only. */
+  target: {
+    type: PolicyClauseLinkType;
+    id: number;
+    name: string;
+    action?: string | null;
+    guardrail_type?: string | null;
+  } | null;
   /** Guardrails only: masked and blocked log rows in the last 30 days. */
   last_30_days: { masked: number; blocked: number } | null;
 }

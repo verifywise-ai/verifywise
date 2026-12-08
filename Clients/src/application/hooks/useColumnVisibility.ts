@@ -45,6 +45,14 @@ export interface ColumnConfig<TKey extends string = string> {
   minWidth?: number | string;
   /** Optional sort key if different from column key */
   sortKey?: string;
+  /**
+   * Set on a column added after this table already saved visibility without
+   * the list of known columns (saved before that list existed). Such a saved
+   * set is read as having seen every column except these, so a defaultVisible
+   * column marked here is shown to those users once. Columns added after the
+   * list exists need no marker.
+   */
+  addedAfterSavedState?: boolean;
 }
 
 /**
@@ -96,6 +104,7 @@ export function useColumnVisibility<TKey extends string = string>(
   // migrated once via the StorageService legacy-key mechanism.
   const storageKey = dynamicKeys.columns(tableId);
   const legacyKey = `${storagePrefix}:${tableId}`;
+  const knownKey = dynamicKeys.columnsKnown(tableId);
 
   // Get default visible columns
   const getDefaultVisibleColumns = useCallback((): Set<TKey> => {
@@ -110,15 +119,30 @@ export function useColumnVisibility<TKey extends string = string>(
       const validColumns = parsed.filter((key) => columns.some((c) => c.key === key));
       // Always include alwaysVisible columns
       const alwaysVisibleKeys = columns.filter((c) => c.alwaysVisible).map((c) => c.key);
-      return new Set([...validColumns, ...alwaysVisibleKeys]);
+      // A defaultVisible column the saved state has never seen is new to the
+      // user: show it once. One they have seen and hidden stays hidden.
+      const known = storageService.getRaw<string[] | null>(knownKey, null);
+      const seen = new Set<string>(
+        Array.isArray(known)
+          ? known
+          : columns.filter((c) => !c.addedAfterSavedState).map((c) => c.key),
+      );
+      const newDefaults = columns
+        .filter((c) => c.defaultVisible && !seen.has(c.key))
+        .map((c) => c.key);
+      return new Set([...validColumns, ...alwaysVisibleKeys, ...newDefaults]);
     }
     return getDefaultVisibleColumns();
   });
 
-  // Persist when visibility changes
+  // Persist when visibility changes, with the columns this state has now seen
   useEffect(() => {
     storageService.setRaw(storageKey, Array.from(visibleColumns));
-  }, [visibleColumns, storageKey]);
+    const known = storageService.getRaw<string[] | null>(knownKey, null);
+    const seen = new Set<string>(Array.isArray(known) ? known : []);
+    columns.forEach((c) => seen.add(c.key));
+    storageService.setRaw(knownKey, Array.from(seen));
+  }, [visibleColumns, storageKey, knownKey, columns]);
 
   /**
    * Toggle a column's visibility

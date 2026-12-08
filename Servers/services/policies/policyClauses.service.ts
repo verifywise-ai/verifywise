@@ -130,13 +130,22 @@ export function parsePolicyClauseInput(body: unknown): PolicyClauseInput {
   return { text, linkType: rawType, linkId: rawId };
 }
 
-/** The linked item, which must exist in the organization (400 otherwise). */
+/**
+ * The linked item, which must exist in the organization (400 otherwise).
+ * Inside a write, `transaction` is the one holding the policy lock.
+ */
 async function requireLinkTarget(
   organizationId: number,
   input: PolicyClauseInput,
+  transaction?: Transaction,
 ): Promise<PolicyClauseLinkTarget | null> {
   if (!input.linkType || input.linkId === null) return null;
-  const target = await getPolicyClauseTargetQuery(organizationId, input.linkType, input.linkId);
+  const target = await getPolicyClauseTargetQuery(
+    organizationId,
+    input.linkType,
+    input.linkId,
+    transaction,
+  );
   if (!target) {
     throw new ValidationException(POLICY_CLAUSE_MESSAGES.linkNotFound, "link_id", input.linkId);
   }
@@ -156,7 +165,7 @@ async function withStatuses(
   organizationId: number,
   rows: PolicyClauseRow[],
 ): Promise<PolicyClauseView[]> {
-  const targets = await getPolicyClauseTargetsQuery(organizationId, rows);
+  const { found: targets, unavailable } = await getPolicyClauseTargetsQuery(organizationId, rows);
   const guardrailIds = rows
     .filter(
       (r) =>
@@ -178,6 +187,7 @@ async function withStatuses(
       row.link_type === "ai_gateway_guardrail" && row.link_id !== null
         ? (activity?.get(Number(row.link_id)) ?? null)
         : null,
+      row.link_type !== null && unavailable.has(row.link_type),
     );
     return {
       id: Number(row.id),
@@ -217,7 +227,7 @@ export async function getPolicyClauseCounts(
   organizationId: number,
 ): Promise<Record<number, { total: number; linked: number }>> {
   const links = await getOrganizationClauseLinksQuery(organizationId);
-  const targets = await getPolicyClauseTargetsQuery(organizationId, links);
+  const { found: targets } = await getPolicyClauseTargetsQuery(organizationId, links);
   const counts: Record<number, { total: number; linked: number }> = {};
   for (const { policy_id, link_type, link_id } of links) {
     const id = Number(policy_id);
@@ -335,11 +345,17 @@ export async function updatePolicyClause(params: {
 }): Promise<PolicyClauseView> {
   const { organizationId, policyId, clauseId, userId } = params;
   const input = parsePolicyClauseInput(params.body);
-  const target = await requireLinkTarget(organizationId, input);
 
   const row = await inClauseWrite(organizationId, policyId, async (transaction) => {
     const before = await getPolicyClauseByIdQuery(organizationId, policyId, clauseId, transaction);
     if (!before) throw new NotFoundException(POLICY_CLAUSE_MESSAGES.clauseNotFound);
+    // The link is checked only when it changes: a kept link stays valid even
+    // when its table cannot be read right now (an edit of the text alone
+    // must not fail or drop it).
+    const linkChanged =
+      before.link_type !== input.linkType ||
+      (before.link_id === null ? null : Number(before.link_id)) !== input.linkId;
+    const target = linkChanged ? await requireLinkTarget(organizationId, input, transaction) : null;
     const updated = await updatePolicyClauseQuery(
       {
         organizationId,
@@ -366,9 +382,6 @@ export async function updatePolicyClause(params: {
         transaction,
       );
     }
-    const linkChanged =
-      before.link_type !== input.linkType ||
-      (before.link_id === null ? null : Number(before.link_id)) !== input.linkId;
     if (linkChanged) {
       const previous =
         before.link_type && before.link_id !== null
@@ -376,6 +389,8 @@ export async function updatePolicyClause(params: {
               organizationId,
               before.link_type,
               Number(before.link_id),
+              // The lock is held: read on this transaction's connection.
+              transaction,
             )
           : null;
       await recordEntityChange(

@@ -8,6 +8,7 @@ import { sequelize } from "../../database/db";
 import {
   getGuardrailActivityQuery,
   getPolicyClauseLinkOptionsQuery,
+  getPolicyClauseTargetQuery,
   getPolicyClauseTargetsQuery,
   linkKey,
   selectFromOptionalTable,
@@ -47,18 +48,58 @@ describe("policyClause.utils", () => {
     });
   });
 
+  describe("getPolicyClauseTargetQuery with a transaction", () => {
+    const transaction = { id: "write-tx" } as never;
+
+    it("runs every read of a gateway item on the given transaction, in a savepoint", async () => {
+      answer(true, [{ id: 4, name: "PII mask" }]);
+      await getPolicyClauseTargetQuery(5, "ai_gateway_guardrail", 4, transaction);
+      expect(query.mock.calls.length).toBeGreaterThan(0);
+      for (const [, opts] of query.mock.calls) expect(opts.transaction).toBe(transaction);
+      const sqls = query.mock.calls.map(([sql]) => String(sql));
+      expect(sqls.some((sql) => sql.startsWith("SAVEPOINT"))).toBe(true);
+    });
+
+    it("rolls back to the savepoint when the optional read fails, keeping the transaction usable", async () => {
+      answer(true, new Error("permission denied"));
+      query.mockImplementation(async (sql: string) => {
+        if (sql.includes("to_regclass")) return [{ reg: "t" }];
+        if (sql.startsWith("SAVEPOINT") || sql.startsWith("ROLLBACK TO")) return [];
+        throw new Error("permission denied");
+      });
+      expect(await getPolicyClauseTargetQuery(5, "agent_control_key", 2, transaction)).toBeNull();
+      const sqls = query.mock.calls.map(([sql]) => String(sql));
+      expect(sqls.some((sql) => sql.startsWith("ROLLBACK TO SAVEPOINT"))).toBe(true);
+    });
+
+    it("runs the read of a core item on the given transaction", async () => {
+      answer(true, [{ id: 9, name: "AI literacy" }]);
+      await getPolicyClauseTargetQuery(5, "training", 9, transaction);
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(query.mock.calls[0][1].transaction).toBe(transaction);
+    });
+  });
+
   describe("getPolicyClauseTargetsQuery", () => {
     it("reads each type once, scoped to the organization, and keys the found items", async () => {
       query.mockImplementation(async (sql: string) => {
         if (sql.includes("to_regclass")) return [{ reg: "t" }];
         if (sql.includes("ai_gateway_guardrails")) {
-          return [{ id: 4, name: "PII mask", is_active: true, action: "mask" }];
+          return [
+            {
+              id: 4,
+              name: "PII mask",
+              is_active: true,
+              action: "mask",
+              guardrail_type: "pii",
+            },
+          ];
         }
         if (sql.includes("trainingregistar")) return [{ id: 9, name: "AI literacy" }];
         return [];
       });
 
-      const found = await getPolicyClauseTargetsQuery(5, [
+      const { found, unavailable } = await getPolicyClauseTargetsQuery(5, [
         { link_type: "ai_gateway_guardrail", link_id: 4 },
         { link_type: "ai_gateway_guardrail", link_id: 4 },
         { link_type: "training", link_id: 9 },
@@ -70,7 +111,9 @@ describe("policyClause.utils", () => {
         name: "PII mask",
         action: "mask",
         is_active: true,
+        guardrail_type: "pii",
       });
+      expect(unavailable.size).toBe(0);
       expect(found.get(linkKey("training", 9))?.name).toBe("AI literacy");
       expect(found.has(linkKey("training", 10))).toBe(false);
 
@@ -85,12 +128,22 @@ describe("policyClause.utils", () => {
       expect(guardrailRead![1].replacements.ids).toEqual([4]);
     });
 
-    it("finds nothing for a gateway type when its table is absent", async () => {
+    it("finds nothing for a gateway type when its table is absent, and marks it unavailable", async () => {
       answer(false);
-      const found = await getPolicyClauseTargetsQuery(5, [
+      const { found, unavailable } = await getPolicyClauseTargetsQuery(5, [
         { link_type: "agent_control_key", link_id: 2 },
       ]);
       expect(found.size).toBe(0);
+      expect([...unavailable]).toEqual(["agent_control_key"]);
+    });
+
+    it("tells a missing item from an unreadable table", async () => {
+      answer(true, []);
+      const { found, unavailable } = await getPolicyClauseTargetsQuery(5, [
+        { link_type: "ai_gateway_guardrail", link_id: 4 },
+      ]);
+      expect(found.size).toBe(0);
+      expect(unavailable.size).toBe(0);
     });
 
     it("counts an Agent Control key as on only while active, not revoked and not expired", async () => {

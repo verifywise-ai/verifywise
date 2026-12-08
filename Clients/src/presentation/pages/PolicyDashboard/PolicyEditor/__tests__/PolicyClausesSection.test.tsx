@@ -31,17 +31,19 @@ function clause(
   id: number,
   status: Partial<PolicyClauseStatus>,
   text = `Clause ${id}`,
+  storedLink?: Pick<PolicyClause, "link_type" | "link_id">,
 ): PolicyClause {
   return {
     id,
     policy_id: 12,
     text,
-    link_type: status.target?.type ?? null,
-    link_id: status.target?.id ?? null,
+    link_type: storedLink?.link_type ?? status.target?.type ?? null,
+    link_id: storedLink?.link_id ?? status.target?.id ?? null,
     position: id,
     status: {
       state: "written_only",
       linked: Boolean(status.target),
+      reason: status.target ? null : "not_linked",
       target: null,
       last_30_days: null,
       ...status,
@@ -288,6 +290,113 @@ describe("PolicyClausesSection", () => {
         link_id: null,
       }),
     );
+  });
+
+  it("keeps a link whose item cannot be read when only the text is edited", async () => {
+    repo.updatePolicyClause.mockResolvedValue(clause(1, {}));
+    renderSection(
+      list([
+        clause(1, { reason: "unavailable" }, "Typo", {
+          link_type: "agent_control_key",
+          link_id: 2,
+        }),
+      ]),
+    );
+
+    fireEvent.click(await screen.findByTestId("policy-clause-edit-1"));
+    const picker = screen.getByRole("combobox");
+    await waitFor(() => expect(picker).not.toHaveAttribute("aria-disabled", "true"));
+    expect(picker).toHaveTextContent("Agent Control key that cannot be read right now");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Fixed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(repo.updatePolicyClause).toHaveBeenCalledWith(12, 1, {
+        text: "Fixed",
+        link_type: "agent_control_key",
+        link_id: 2,
+      }),
+    );
+  });
+
+  it("starts as not linked when the linked item was deleted", async () => {
+    repo.updatePolicyClause.mockResolvedValue(clause(1, {}));
+    renderSection(
+      list([clause(1, { reason: "missing" }, "Old", { link_type: "training", link_id: 99 })]),
+    );
+
+    fireEvent.click(await screen.findByTestId("policy-clause-edit-1"));
+    const picker = screen.getByRole("combobox");
+    await waitFor(() => expect(picker).not.toHaveAttribute("aria-disabled", "true"));
+    expect(picker).toHaveTextContent("Not linked");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(repo.updatePolicyClause).toHaveBeenCalledWith(12, 1, {
+        text: "Old",
+        link_type: null,
+        link_id: null,
+      }),
+    );
+  });
+
+  it("shows the current link when the options do not include it", async () => {
+    renderSection(
+      list([
+        clause(1, {
+          state: "shadow_rule_on",
+          target: { type: "shadow_ai_rule", id: 77, name: "Old rule" },
+        }),
+      ]),
+    );
+    fireEvent.click(await screen.findByTestId("policy-clause-edit-1"));
+    await openPicker();
+    expect(screen.getByText("Current link")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Shadow AI rule: Old rule" })).toBeInTheDocument();
+  });
+
+  it("says so when the items to link cannot be loaded, and keeps the link", async () => {
+    repo.getPolicyClauseLinkOptions.mockRejectedValue(new Error("Bad Gateway"));
+    repo.updatePolicyClause.mockResolvedValue(clause(1, {}));
+    renderSection(
+      list([
+        clause(
+          1,
+          { state: "training", target: { type: "training", id: 8, name: "AI literacy" } },
+          "Train staff",
+        ),
+      ]),
+    );
+
+    fireEvent.click(await screen.findByTestId("policy-clause-edit-1"));
+    expect(await screen.findByTestId("policy-clause-options-error")).toHaveTextContent(
+      "Could not load the items to link.",
+    );
+    expect(screen.getByRole("combobox")).toHaveTextContent("Training: AI literacy");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(repo.updatePolicyClause).toHaveBeenCalledWith(12, 1, {
+        text: "Train staff",
+        link_type: "training",
+        link_id: 8,
+      }),
+    );
+  });
+
+  it.each([
+    ["pii", "/ai-gateway/guardrails/pii"],
+    ["content_filter", "/ai-gateway/guardrails/content-filter"],
+    [null, "/ai-gateway/guardrails"],
+  ])("links a %s guardrail to %s", async (guardrailType, href) => {
+    renderSection(
+      list([
+        clause(1, {
+          state: "guardrail_blocks",
+          target: { ...guardrailTarget("block"), guardrail_type: guardrailType },
+        }),
+      ]),
+    );
+    expect(await screen.findByRole("link", { name: "PII mask" })).toHaveAttribute("href", href);
   });
 
   it("deletes a clause after a confirmation", async () => {

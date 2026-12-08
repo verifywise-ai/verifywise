@@ -23,11 +23,13 @@ describe("resolvePolicyClauseStatus", () => {
     expect(status).toEqual({
       state,
       linked: true,
+      reason: null,
       target: {
         type: "ai_gateway_guardrail",
         id: 4,
         name: "PII mask",
         action: target.action ?? null,
+        guardrail_type: null,
       },
       last_30_days: { masked: 3, blocked: 1 },
     });
@@ -75,16 +77,30 @@ describe("resolvePolicyClauseStatus", () => {
   });
 
   it.each([
-    ["no link", null, null],
-    ["a missing target (deleted, other organization, unreadable table)", "training", null],
-    ["an unknown link type", "spreadsheet", { id: 1, name: "x" }],
-  ])("is written only for %s", (_label, linkType, target) => {
-    expect(resolvePolicyClauseStatus(linkType, target)).toEqual({
+    ["no link", null, null, false, "not_linked"],
+    ["a missing target (deleted, other organization)", "training", null, false, "missing"],
+    ["a target whose table cannot be read", "agent_control_key", null, true, "unavailable"],
+    ["an unknown link type", "spreadsheet", { id: 1, name: "x" }, false, "not_linked"],
+  ] as const)("is written only for %s", (_label, linkType, target, unavailable, reason) => {
+    expect(resolvePolicyClauseStatus(linkType, target, null, unavailable)).toEqual({
       state: "written_only",
       linked: false,
+      reason,
       target: null,
       last_30_days: null,
     });
+  });
+
+  it("returns the guardrail's type for the link to its tab", () => {
+    expect(
+      resolvePolicyClauseStatus("ai_gateway_guardrail", {
+        id: 4,
+        name: "Blocked words",
+        is_active: true,
+        action: "block",
+        guardrail_type: "content_filter",
+      }).target,
+    ).toMatchObject({ guardrail_type: "content_filter" });
   });
 });
 

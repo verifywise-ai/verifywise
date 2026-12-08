@@ -24,7 +24,10 @@ jest.mock("../../../utils/policyClause.utils", () => {
     getPolicyClauseLinkOptionsQuery: jest.fn(),
     getPolicyClausesQuery: jest.fn(async () => []),
     getPolicyClauseTargetQuery: jest.fn(),
-    getPolicyClauseTargetsQuery: jest.fn(async () => new Map()),
+    getPolicyClauseTargetsQuery: jest.fn(async () => ({
+      found: new Map(),
+      unavailable: new Set(),
+    })),
     insertPolicyClauseQuery: jest.fn(),
     updatePolicyClauseQuery: jest.fn(),
   };
@@ -51,6 +54,12 @@ import {
 } from "../policyClauses.service";
 
 const lock = lockPolicyForClauseChange as jest.Mock;
+
+/** A getPolicyClauseTargetsQuery result. */
+const targetsOf = (found: Map<string, unknown>, unavailable: string[] = []) => ({
+  found,
+  unavailable: new Set(unavailable),
+});
 const utils = clauseUtils as unknown as Record<string, jest.Mock>;
 
 const row = (overrides: Record<string, unknown> = {}) => ({
@@ -155,7 +164,12 @@ describe("policyClauses.service", () => {
         ValidationException,
         POLICY_CLAUSE_MESSAGES.linkNotFound,
       );
-      expect(utils.getPolicyClauseTargetQuery).toHaveBeenCalledWith(5, "ai_gateway_guardrail", 77);
+      expect(utils.getPolicyClauseTargetQuery).toHaveBeenCalledWith(
+        5,
+        "ai_gateway_guardrail",
+        77,
+        undefined,
+      );
       expect(utils.insertPolicyClauseQuery).not.toHaveBeenCalled();
     });
 
@@ -196,7 +210,7 @@ describe("policyClauses.service", () => {
       const created = row({ link_type: "ai_gateway_guardrail", link_id: 4 });
       utils.insertPolicyClauseQuery.mockResolvedValueOnce(created);
       utils.getPolicyClauseTargetsQuery.mockResolvedValueOnce(
-        new Map([["ai_gateway_guardrail:4", target]]),
+        targetsOf(new Map([["ai_gateway_guardrail:4", target]])),
       );
       utils.getGuardrailActivityQuery.mockResolvedValueOnce(
         new Map([[4, { masked: 212, blocked: 9 }]]),
@@ -239,7 +253,14 @@ describe("policyClauses.service", () => {
       expect(view.status).toEqual({
         state: "guardrail_masks",
         linked: true,
-        target: { type: "ai_gateway_guardrail", id: 4, name: "PII mask", action: "mask" },
+        reason: null,
+        target: {
+          type: "ai_gateway_guardrail",
+          id: 4,
+          name: "PII mask",
+          action: "mask",
+          guardrail_type: null,
+        },
         last_30_days: { masked: 212, blocked: 9 },
       });
     });
@@ -299,7 +320,60 @@ describe("policyClauses.service", () => {
         ["Clause changed", "Old", "New"],
         ["Clause link", "Training: AI literacy", "-"],
       ]);
+      // The previous item is read while the lock is held: on that transaction.
+      expect(utils.getPolicyClauseTargetQuery).toHaveBeenCalledWith(
+        5,
+        "training",
+        8,
+        mockTransaction,
+      );
       utils.getPolicyClauseTargetQuery.mockReset();
+    });
+
+    it("checks a new link on the write's transaction", async () => {
+      utils.getPolicyClauseByIdQuery.mockResolvedValueOnce(row({ text: "Same" }));
+      utils.getPolicyClauseTargetQuery.mockResolvedValue({ id: 6, name: "New tool" });
+      utils.updatePolicyClauseQuery.mockResolvedValueOnce(
+        row({ text: "Same", link_type: "shadow_ai_rule", link_id: 6 }),
+      );
+      await updatePolicyClause({
+        organizationId: 5,
+        policyId: 3,
+        clauseId: 11,
+        userId: 9,
+        body: { text: "Same", link_type: "shadow_ai_rule", link_id: 6 },
+      });
+      const calls = utils.getPolicyClauseTargetQuery.mock.calls;
+      expect(calls.length).toBeGreaterThan(0);
+      for (const call of calls) expect(call[3]).toBe(mockTransaction);
+      utils.getPolicyClauseTargetQuery.mockReset();
+    });
+
+    it("keeps an unchanged link without checking it, even when its table cannot be read", async () => {
+      utils.getPolicyClauseByIdQuery.mockResolvedValueOnce(
+        row({ text: "Typo", link_type: "agent_control_key", link_id: 2 }),
+      );
+      utils.updatePolicyClauseQuery.mockResolvedValueOnce(
+        row({ text: "Fixed", link_type: "agent_control_key", link_id: 2 }),
+      );
+      utils.getPolicyClauseTargetsQuery.mockResolvedValueOnce(
+        targetsOf(new Map(), ["agent_control_key"]),
+      );
+      const view = await updatePolicyClause({
+        organizationId: 5,
+        policyId: 3,
+        clauseId: 11,
+        userId: 9,
+        body: { text: "Fixed", link_type: "agent_control_key", link_id: 2 },
+      });
+      expect(utils.getPolicyClauseTargetQuery).not.toHaveBeenCalled();
+      expect(utils.updatePolicyClauseQuery).toHaveBeenCalledWith(
+        expect.objectContaining({ linkType: "agent_control_key", linkId: 2 }),
+        mockTransaction,
+      );
+      expect(view.link_type).toBe("agent_control_key");
+      expect(view.link_id).toBe(2);
+      expect(view.status.reason).toBe("unavailable");
     });
 
     it("records nothing when neither the text nor the link changed", async () => {
@@ -348,7 +422,7 @@ describe("policyClauses.service", () => {
         row({ id: 3, link_type: "agent_control_key", link_id: 2 }),
       ]);
       utils.getPolicyClauseTargetsQuery.mockResolvedValueOnce(
-        new Map([["shadow_ai_rule:6", { id: 6, name: "New tool", is_active: true }]]),
+        targetsOf(new Map([["shadow_ai_rule:6", { id: 6, name: "New tool", is_active: true }]])),
       );
 
       const list = await listPolicyClauses(5, 3);
@@ -358,6 +432,12 @@ describe("policyClauses.service", () => {
         "written_only",
         "shadow_rule_on",
         "written_only",
+      ]);
+      expect(list.clauses.map((c) => c.status.reason)).toEqual(["not_linked", null, "missing"]);
+      // The stored link is always returned.
+      expect([list.clauses[2].link_type, list.clauses[2].link_id]).toEqual([
+        "agent_control_key",
+        2,
       ]);
     });
 
@@ -374,7 +454,7 @@ describe("policyClauses.service", () => {
         { policy_id: 4, link_type: "training", link_id: 99 },
       ]);
       utils.getPolicyClauseTargetsQuery.mockResolvedValueOnce(
-        new Map([["training:8", { id: 8, name: "AI literacy" }]]),
+        targetsOf(new Map([["training:8", { id: 8, name: "AI literacy" }]])),
       );
       expect(await getPolicyClauseCounts(5)).toEqual({
         3: { total: 2, linked: 1 },

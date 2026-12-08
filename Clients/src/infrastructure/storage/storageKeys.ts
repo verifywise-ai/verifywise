@@ -147,6 +147,8 @@ export const dynamicKeys = {
   paginationRows: (tableKey: string) => `${NAMESPACE}pagination_rows_${tableKey}`,
   sorting: (storageKey: string) => `${NAMESPACE}${storageKey}_sorting`,
   columns: (tableId: string) => `${NAMESPACE}columns_${tableId}`,
+  /** The column keys a table's saved visibility has already seen (see useColumnVisibility). */
+  columnsKnown: (tableId: string) => `${NAMESPACE}columns_known_${tableId}`,
   deadlineSnooze: (userId: number | string) => `${NAMESPACE}deadline_snooze_${userId}`,
   /** Progress saved by the retired step-by-step onboarding modal; only ever removed now. */
   legacyOnboarding: (userId: number | string) => `${NAMESPACE}onboarding_${userId}`,

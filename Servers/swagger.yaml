@@ -31332,7 +31332,7 @@ paths:
   '/v1/policies/{id}/clauses':
     get:
       summary: 'Get policy clauses'
-      description: 'The policy''s clauses in order, each with its live status read from the linked item, as { clauses, total, linked }. status is { state, linked, target: { type, id, name } | null, last_30_days: { masked, blocked } | null }. state is one of guardrail_blocks, guardrail_masks, guardrail_on, guardrail_off, agent_key_enforce, agent_key_monitor, agent_key_off, shadow_rule_on, shadow_rule_off, approval_workflow, training or written_only (no link, or the linked item was not found). last_30_days is set for a guardrail only: its masked and blocked log rows in the last 30 days. Open to any member of the organization.'
+      description: 'The policy''s clauses in order, each with its live status read from the linked item, as { clauses, total, linked }. status is { state, linked, reason, target: { type, id, name, action?, guardrail_type? } | null, last_30_days: { masked, blocked } | null }. state is one of guardrail_blocks, guardrail_masks, guardrail_on, guardrail_off, agent_key_enforce, agent_key_monitor, agent_key_off, shadow_rule_on, shadow_rule_off, approval_workflow, training or written_only (no link, or the linked item was not found). reason is null for a linked clause; for a written-only one it is not_linked, missing (the item is gone) or unavailable (its table could not be read; the link is kept). link_type and link_id are always the stored link. last_30_days is set for a guardrail only: its masked and blocked log rows in the last 30 days. Open to any member of the organization.'
       parameters:
         -
           name: id

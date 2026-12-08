@@ -49,7 +49,7 @@ const GUARDRAIL_LOGS_TABLE = "ai_gateway_guardrail_logs";
  * active, not revoked and not expired.
  */
 const TARGET_SELECTS: Record<PolicyClauseLinkType, string> = {
-  ai_gateway_guardrail: `SELECT id, name, is_active, action
+  ai_gateway_guardrail: `SELECT id, name, is_active, action, guardrail_type
      FROM ai_gateway_guardrails WHERE organization_id = :organizationId`,
   agent_control_key: `SELECT id, name, enforcement_mode,
        (is_active AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())) AS is_active
@@ -75,14 +75,19 @@ export async function tableExists(table: string, transaction?: Transaction): Pro
 /**
  * Runs a SELECT on a table this service does not own. Returns null when the
  * table does not exist or the read fails (an older table without a column,
- * no privilege), in a savepoint when a request transaction is open.
+ * no privilege). It runs in `transaction` when given (a write's own
+ * transaction, which holds the policy lock), else in the request's
+ * transaction when one is open, and then in a savepoint, so a failed read
+ * never aborts that transaction.
  */
 export async function selectFromOptionalTable<T>(
   table: string,
   sql: string,
   replacements: Record<string, unknown>,
+  explicitTransaction?: Transaction,
 ): Promise<T[] | null> {
-  const transaction = asyncLocalStorage.getStore()?.transaction as Transaction | undefined;
+  const transaction =
+    explicitTransaction ?? (asyncLocalStorage.getStore()?.transaction as Transaction | undefined);
   if (!(await tableExists(table, transaction))) return null;
   try {
     return await runInSavepoint(
@@ -106,13 +111,20 @@ const toTarget = (row: Record<string, unknown>): PolicyClauseLinkTarget => ({
   name: String(row.name ?? ""),
   is_active: row.is_active === undefined ? undefined : Boolean(row.is_active),
   action: (row.action as string | null | undefined) ?? undefined,
+  guardrail_type: (row.guardrail_type as string | null | undefined) ?? undefined,
   enforcement_mode: (row.enforcement_mode as string | null | undefined) ?? undefined,
 });
 
+/**
+ * The items of one type, by id or (ids null) the first options by name.
+ * null when the type's table cannot be read. `transaction` is passed by a
+ * write that holds the policy lock, so the read uses that connection.
+ */
 async function selectTargets(
   linkType: PolicyClauseLinkType,
   organizationId: number,
   ids: number[] | null,
+  transaction?: Transaction,
 ): Promise<PolicyClauseLinkTarget[] | null> {
   const filter = ids ? " AND id IN (:ids)" : "";
   const order = ids ? "" : ` ORDER BY name, id LIMIT ${POLICY_CLAUSE_OPTIONS_LIMIT}`;
@@ -120,25 +132,38 @@ async function selectTargets(
   const replacements = ids ? { organizationId, ids } : { organizationId };
   const gatewayTable = GATEWAY_TABLES[linkType];
   const rows = gatewayTable
-    ? await selectFromOptionalTable<Record<string, unknown>>(gatewayTable, sql, replacements)
-    : ((await sequelize.query(sql, { replacements, type: QueryTypes.SELECT })) as Record<
-        string,
-        unknown
-      >[]);
+    ? await selectFromOptionalTable<Record<string, unknown>>(
+        gatewayTable,
+        sql,
+        replacements,
+        transaction,
+      )
+    : ((await sequelize.query(sql, {
+        replacements,
+        type: QueryTypes.SELECT,
+        transaction,
+      })) as Record<string, unknown>[]);
   return rows ? rows.map(toTarget) : null;
 }
 
 /** Key of a link in the maps below. */
 export const linkKey = (linkType: string, linkId: number): string => `${linkType}:${linkId}`;
 
+export interface PolicyClauseTargets {
+  /** The linked items that exist in the organization, keyed by linkKey. */
+  found: Map<string, PolicyClauseLinkTarget>;
+  /** Types whose table could not be read: their links are unknown, not gone. */
+  unavailable: Set<PolicyClauseLinkType>;
+}
+
 /**
- * The linked items that exist in the organization, keyed by linkKey. A link
- * whose item is missing (or whose table cannot be read) has no entry.
+ * The linked items of these links. A link whose item is missing has no entry
+ * in `found`; a link whose table cannot be read has its type in `unavailable`.
  */
 export async function getPolicyClauseTargetsQuery(
   organizationId: number,
   links: Array<{ link_type: string | null; link_id: number | null }>,
-): Promise<Map<string, PolicyClauseLinkTarget>> {
+): Promise<PolicyClauseTargets> {
   const idsByType = new Map<PolicyClauseLinkType, Set<number>>();
   for (const { link_type, link_id } of links) {
     if (!link_type || link_id == null) continue;
@@ -149,20 +174,27 @@ export async function getPolicyClauseTargetsQuery(
   }
 
   const found = new Map<string, PolicyClauseLinkTarget>();
+  const unavailable = new Set<PolicyClauseLinkType>();
   for (const [type, ids] of idsByType) {
     const targets = await selectTargets(type, organizationId, [...ids]);
+    if (targets === null) unavailable.add(type);
     for (const target of targets ?? []) found.set(linkKey(type, target.id), target);
   }
-  return found;
+  return { found, unavailable };
 }
 
-/** One linked item in the organization, or null. */
+/**
+ * One linked item in the organization, or null. A write that holds the
+ * policy lock passes its transaction so the read does not wait on a second
+ * pool connection.
+ */
 export async function getPolicyClauseTargetQuery(
   organizationId: number,
   linkType: PolicyClauseLinkType,
   linkId: number,
+  transaction?: Transaction,
 ): Promise<PolicyClauseLinkTarget | null> {
-  const targets = await selectTargets(linkType, organizationId, [linkId]);
+  const targets = await selectTargets(linkType, organizationId, [linkId], transaction);
   return targets?.[0] ?? null;
 }
 

@@ -387,7 +387,7 @@ The server resolves each clause's state from the linked item as it is now (`reso
 | `training` | Any training | Supported by training: {name} |
 | `written_only` | No link, or the item was not found (deleted, or its table cannot be read) | "Written only" chip |
 
-A clause counts as linked when its state is not `written_only`. "Last 30 days" is for guardrails only: the rows of `ai_gateway_guardrail_logs` for the guardrail (`organization_id`, `guardrail_id`) with `created_at` in the last 30 days, counted by `action_taken` `masked` and `blocked` (the values the gateway's own guardrail stats count; a0018 rewrote the old `mask` rows). The cell shows "{n} masked" and/or "{n} blocked" for the non-zero counts, or "0 masked" / "0 blocked" by the guardrail's action when both are zero; every other row, and a guardrail whose logs cannot be read, shows a dash.
+A clause counts as linked when its state is not `written_only`. A written-only clause has a `reason`: `not_linked` (no link stored), `missing` (the item is gone) or `unavailable` (its table could not be read, so the stored link may still be valid). The edit dialog keeps the stored link unless the user changes the picker; it starts as "Not linked" only for `missing`. When the stored link is not among the picker's options (unavailable type, options failed to load, beyond the 500 cap) the dialog adds it as its own entry. A guardrail's name links to its tab, `/ai-gateway/guardrails/pii` or `/ai-gateway/guardrails/content-filter` by `guardrail_type`, else the guardrails page. "Last 30 days" is for guardrails only: the rows of `ai_gateway_guardrail_logs` for the guardrail (`organization_id`, `guardrail_id`) with `created_at` in the last 30 days, counted by `action_taken` `masked` and `blocked` (the values the gateway's own guardrail stats count; a0018 rewrote the old `mask` rows). The cell shows "{n} masked" and/or "{n} blocked" for the non-zero counts, or "0 masked" / "0 blocked" by the guardrail's action when both are zero; every other row, and a guardrail whose logs cannot be read, shows a dash.
 
 ### Rules
 
@@ -396,6 +396,7 @@ A clause counts as linked when its state is not `written_only`. "Last 30 days" i
 - A write locks the policy row (`FOR UPDATE`, by organization, `lockPolicyForClauseChange` in `utils/policyStatus.utils.ts`), then reads the pending approval request. While the policy has a Pending request every clause write is a `409`: "This policy is waiting for approval. Withdraw the request to change its clauses." The editor shows "Waiting for approval. Withdraw the request to edit the clauses." and disables the add, edit and delete actions.
 - With RLS enforced, writes join the request's org-scoped transaction in a savepoint; otherwise they open their own transaction.
 - Each write is recorded in `policy_change_history` as an `updated` entry for the acting user: field "Clause added" (`-` → the text, with the link in brackets), "Clause changed" (old → new text), "Clause link" (old → new link, as "Training: AI literacy" or `-`) and "Clause removed" (the text → `-`).
+- An update checks the link only when it changes, on the write's transaction (it holds the policy lock, so every read inside the write uses that connection, optional gateway reads in a savepoint). A kept link is not re-checked, so fixing a clause's text works while its table cannot be read.
 - New clauses go to the end (`position` = highest + 1). There is no reordering endpoint yet.
 
 ### Endpoints (v1)
@@ -404,7 +405,7 @@ All under `/api/v1/policies` (`routes/v1/policies.route.ts`, `controllers/policy
 
 | Method | Endpoint | Auth | Returns |
 |--------|----------|------|---------|
-| GET | `/v1/policies/:id/clauses` | Any member | `{ clauses: [{ id, policy_id, text, link_type, link_id, position, created_by, created_at, updated_at, status }], total, linked }`; `status` is `{ state, linked, target: { type, id, name, action? } \| null, last_30_days: { masked, blocked } \| null }` |
+| GET | `/v1/policies/:id/clauses` | Any member | `{ clauses: [{ id, policy_id, text, link_type, link_id, position, created_by, created_at, updated_at, status }], total, linked }`; `status` is `{ state, linked, reason, target: { type, id, name, action?, guardrail_type? } \| null, last_30_days: { masked, blocked } \| null }`; `link_type` and `link_id` are always the stored link |
 | POST | `/v1/policies/:id/clauses` | `policy.edit` | `201`, the clause with its status. Body `{ text, link_type?, link_id? }` |
 | PUT | `/v1/policies/:id/clauses/:clauseId` | `policy.edit` | The clause. Same body; null link clears it |
 | DELETE | `/v1/policies/:id/clauses/:clauseId` | `policy.edit` | `{ id }` |
@@ -650,6 +651,7 @@ The compliance score counts a policy as overdue when `next_review_date::date` is
 | `pages/PolicyDashboard/PolicyEditor/PolicyClausesSection.tsx` | Clauses card in the editor |
 | `application/hooks/usePolicyClauses.ts` | Clause queries and mutations, list counts |
 | `application/utils/policyClauseText.ts` | Clause wording, target routes, last 30 days |
+| `application/hooks/useColumnVisibility.ts` | Column visibility; a column added later (`addedAfterSavedState` for state saved before known columns were stored) appears once for returning users |
 | `application/utils/policyStatusOptions.ts` | Statuses the dropdown offers |
 | `repository/policy.repository.ts` | API calls |
 

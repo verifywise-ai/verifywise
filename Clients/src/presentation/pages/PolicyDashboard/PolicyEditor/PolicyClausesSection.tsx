@@ -34,7 +34,8 @@ import { getApiErrorReason } from "../../../../application/utils/apiErrorReason"
 import {
   carriedOutParts,
   CLAUSE_LINK_GROUP_LABELS,
-  CLAUSE_TARGET_ROUTES,
+  CLAUSE_LINK_KIND_LABELS,
+  clauseTargetRoute,
   lastThirtyDaysText,
   WRITTEN_ONLY_TEXT,
 } from "../../../../application/utils/policyClauseText";
@@ -86,9 +87,11 @@ export function PolicyClausesSection({ policyId, canEdit, locked }: PolicyClause
   const [deleting, setDeleting] = useState<PolicyClause | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const { data: optionGroups, isLoading: optionsLoading } = usePolicyClauseLinkOptions(
-    editing !== null,
-  );
+  const {
+    data: optionGroups,
+    isLoading: optionsLoading,
+    isError: optionsFailed,
+  } = usePolicyClauseLinkOptions(editing !== null);
 
   const genericError = t("Something went wrong, please try again");
   const canChange = canEdit && !locked;
@@ -100,19 +103,44 @@ export function PolicyClausesSection({ policyId, canEdit, locked }: PolicyClause
         label: t(CLAUSE_LINK_GROUP_LABELS[g.type]),
         items: g.options.map((o) => ({ value: `${g.type}:${o.id}`, label: o.name })),
       }));
-    return [
+    const result = [
       { label: t("No link"), items: [{ value: NO_LINK, label: t("Not linked") }] },
       ...linked,
     ];
-  }, [optionGroups, t]);
+    // The clause's stored link when the options do not include it (the
+    // options failed to load, its kind cannot be read, or it is beyond the
+    // options limit): offered as its own entry so the picker shows it.
+    const clause = editing !== null && editing !== "new" ? editing : null;
+    const current = clause ? linkValue(clause.link_type, clause.link_id) : NO_LINK;
+    if (clause?.link_type && current !== NO_LINK && clause.status.reason !== "missing") {
+      const offered = linked.some((g) => g.items.some((i) => i.value === current));
+      if (!offered) {
+        const kind = t(CLAUSE_LINK_KIND_LABELS[clause.link_type]);
+        result.push({
+          label: t("Current link"),
+          items: [
+            {
+              value: current,
+              label: clause.status.target
+                ? `${kind}: ${clause.status.target.name}`
+                : fill(t("{kind} that cannot be read right now"), { kind }),
+            },
+          ],
+        });
+      }
+    }
+    return result;
+  }, [optionGroups, editing, t]);
 
   const openDialog = (clause: PolicyClause | "new") => {
     saveMutation.reset();
     setEditing(clause);
     setText(clause === "new" ? "" : clause.text);
-    // A link whose item was deleted is not offered again: the dialog starts unlinked.
+    // The stored link is kept unless the user changes the picker, also when
+    // its item cannot be read right now. Only a link whose item was deleted
+    // starts as "Not linked".
     setLink(
-      clause === "new" || !clause.status.linked
+      clause === "new" || clause.status.reason === "missing"
         ? NO_LINK
         : linkValue(clause.link_type, clause.link_id),
     );
@@ -187,7 +215,7 @@ export function PolicyClausesSection({ policyId, canEdit, locked }: PolicyClause
         {parts.before}
         <Link
           component={RouterLink}
-          to={CLAUSE_TARGET_ROUTES[clause.status.target.type]}
+          to={clauseTargetRoute(clause.status.target)}
           underline="hover"
           sx={{ color: "brand.primary", fontSize: "13px" }}
         >
@@ -359,6 +387,11 @@ export function PolicyClausesSection({ policyId, canEdit, locked }: PolicyClause
             loadingText={t("Loading...")}
             placeholder={t("Not linked")}
           />
+          {optionsFailed && (
+            <Typography sx={textSx} role="alert" data-testid="policy-clause-options-error">
+              {t("Could not load the items to link.")}
+            </Typography>
+          )}
           {formError && <Alert variant="error" body={formError} inline />}
         </Stack>
       </StandardModal>

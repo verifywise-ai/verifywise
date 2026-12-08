@@ -124,6 +124,7 @@ describe("Policy clauses", () => {
     expect(rule.body.data.status).toEqual({
       state: "shadow_rule_on",
       linked: true,
+      reason: null,
       target: { type: "shadow_ai_rule", id: ruleId, name: "New AI tool" },
       last_30_days: null,
     });
@@ -265,8 +266,21 @@ describe("Policy clauses", () => {
     );
     const list = await admin.get(base(policyId));
     expect(list.status).toBe(200);
-    expect(list.body.data.clauses[0].status.state).toBe("written_only");
+    const stored = list.body.data.clauses[0];
+    expect(stored.status.state).toBe("written_only");
+    expect(stored.status.reason).toBe("unavailable");
+    expect([stored.link_type, stored.link_id]).toEqual(["ai_gateway_guardrail", 1]);
     expect(list.body.data.linked).toBe(0);
+
+    // Editing the text with the stored link kept succeeds and keeps the link.
+    const edited = await admin
+      .put(`${base(policyId)}/${stored.id}`)
+      .send({ text: "PII is always masked.", link_type: "ai_gateway_guardrail", link_id: 1 });
+    expect(edited.status).toBe(200);
+    expect([edited.body.data.link_type, edited.body.data.link_id]).toEqual([
+      "ai_gateway_guardrail",
+      1,
+    ]);
   });
 
   it("locks clauses while the policy waits for approval", async () => {

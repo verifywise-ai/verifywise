@@ -27,12 +27,35 @@ const CARRIED_OUT_KEYS: Record<Exclude<PolicyClauseState, "written_only">, strin
 };
 
 /** The page where each kind of item is managed. */
-export const CLAUSE_TARGET_ROUTES: Record<PolicyClauseLinkType, string> = {
+const CLAUSE_TARGET_ROUTES: Record<PolicyClauseLinkType, string> = {
   ai_gateway_guardrail: "/ai-gateway/guardrails",
   agent_control_key: "/ai-gateway/mcp/agent-keys",
   shadow_ai_rule: "/shadow-ai/rules",
   approval_workflow: "/approval-workflows",
   training: "/training",
+};
+
+/** The guardrails page's tab for each guardrail type (routes.tsx, /ai-gateway/guardrails/:tab). */
+const GUARDRAIL_TABS: Record<string, string> = {
+  pii: "pii",
+  content_filter: "content-filter",
+};
+
+/** Where a linked item is managed: a guardrail's own tab, else its kind's page. */
+export function clauseTargetRoute(target: NonNullable<PolicyClauseStatus["target"]>): string {
+  const base = CLAUSE_TARGET_ROUTES[target.type];
+  if (target.type !== "ai_gateway_guardrail") return base;
+  const tab = target.guardrail_type ? GUARDRAIL_TABS[target.guardrail_type] : undefined;
+  return tab ? `${base}/${tab}` : base;
+}
+
+/** One item of each kind, for a link the picker has no option for. */
+export const CLAUSE_LINK_KIND_LABELS: Record<PolicyClauseLinkType, string> = {
+  ai_gateway_guardrail: "AI Gateway guardrail",
+  agent_control_key: "Agent Control key",
+  shadow_ai_rule: "Shadow AI rule",
+  approval_workflow: "Approval workflow",
+  training: "Training",
 };
 
 /** Picker group headings, in the order the server returns the groups. */

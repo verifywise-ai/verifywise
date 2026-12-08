@@ -37,6 +37,8 @@ export interface PolicyClauseLinkTarget {
   is_active?: boolean | null;
   /** Guardrail action: "block" or "mask". */
   action?: string | null;
+  /** Guardrail type: "pii" or "content_filter". */
+  guardrail_type?: string | null;
   /** Agent Control key mode: "enforce" or "monitor". */
   enforcement_mode?: string | null;
 }
@@ -61,22 +63,37 @@ export type PolicyClauseState =
   | "training"
   | "written_only";
 
+/**
+ * Why a clause is written only: no link stored, the linked item is gone, or
+ * its table could not be read (the link is kept and may still be valid).
+ */
+export type PolicyClauseUnlinkedReason = "not_linked" | "missing" | "unavailable";
+
 export interface PolicyClauseStatus {
   state: PolicyClauseState;
   /** The clause points at an item that still exists in the organization. */
   linked: boolean;
-  /** action is set for a guardrail only ("block" or "mask"). */
-  target: { type: PolicyClauseLinkType; id: number; name: string; action?: string | null } | null;
+  /** Set for a written-only clause; null when linked. */
+  reason: PolicyClauseUnlinkedReason | null;
+  /** action and guardrail_type are set for a guardrail only. */
+  target: {
+    type: PolicyClauseLinkType;
+    id: number;
+    name: string;
+    action?: string | null;
+    guardrail_type?: string | null;
+  } | null;
   /** Guardrails only: the guardrail's log counts; null when they cannot be read. */
   last_30_days: GuardrailActivity | null;
 }
 
-const WRITTEN_ONLY: PolicyClauseStatus = {
+const writtenOnly = (reason: PolicyClauseUnlinkedReason): PolicyClauseStatus => ({
   state: "written_only",
   linked: false,
+  reason,
   target: null,
   last_30_days: null,
-};
+});
 
 const guardrailState = (target: PolicyClauseLinkTarget): PolicyClauseState => {
   if (!target.is_active) return "guardrail_off";
@@ -95,14 +112,17 @@ const agentKeyState = (target: PolicyClauseLinkTarget): PolicyClauseState => {
 /**
  * The status of one clause. A clause with no link, or whose linked item was
  * not found (deleted, another organization's, or its table is not readable
- * here), is "Written only".
+ * here), is "Written only"; `reason` says which. `unavailable` is true when
+ * the link's table could not be read.
  */
 export function resolvePolicyClauseStatus(
   linkType: string | null | undefined,
   target: PolicyClauseLinkTarget | null | undefined,
   activity?: GuardrailActivity | null,
+  unavailable = false,
 ): PolicyClauseStatus {
-  if (!isPolicyClauseLinkType(linkType) || !target) return WRITTEN_ONLY;
+  if (!isPolicyClauseLinkType(linkType)) return writtenOnly("not_linked");
+  if (!target) return writtenOnly(unavailable ? "unavailable" : "missing");
 
   let state: PolicyClauseState;
   switch (linkType) {
@@ -126,9 +146,16 @@ export function resolvePolicyClauseStatus(
   return {
     state,
     linked: true,
+    reason: null,
     target:
       linkType === "ai_gateway_guardrail"
-        ? { type: linkType, id: target.id, name: target.name, action: target.action ?? null }
+        ? {
+            type: linkType,
+            id: target.id,
+            name: target.name,
+            action: target.action ?? null,
+            guardrail_type: target.guardrail_type ?? null,
+          }
         : { type: linkType, id: target.id, name: target.name },
     last_30_days: linkType === "ai_gateway_guardrail" ? (activity ?? null) : null,
   };

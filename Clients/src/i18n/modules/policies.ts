@@ -191,6 +191,12 @@ export const de: Record<string, string> = {
   "Clause changed": "Klausel geändert",
   "Clause link": "Klauselverknüpfung",
   "Clause removed": "Klausel entfernt",
+  "AI Gateway guardrail": "AI-Gateway-Guardrail",
+  "Agent Control key": "Agent-Control-Schlüssel",
+  "Shadow AI rule": "Shadow-AI-Regel",
+  "Current link": "Aktuelle Verknüpfung",
+  "{kind} that cannot be read right now": "{kind}, das gerade nicht gelesen werden kann",
+  "Could not load the items to link.": "Die verknüpfbaren Elemente konnten nicht geladen werden.",
 };
 
 export const fr: Record<string, string> = {
@@ -381,6 +387,12 @@ export const fr: Record<string, string> = {
   "Clause changed": "Clause modifiée",
   "Clause link": "Lien de la clause",
   "Clause removed": "Clause supprimée",
+  "AI Gateway guardrail": "Garde-fou AI Gateway",
+  "Agent Control key": "Clé Agent Control",
+  "Shadow AI rule": "Règle Shadow AI",
+  "Current link": "Lien actuel",
+  "{kind} that cannot be read right now": "{kind} illisible pour le moment",
+  "Could not load the items to link.": "Impossible de charger les éléments à lier.",
 };
 
 export const es: Record<string, string> = {
@@ -572,4 +584,10 @@ export const es: Record<string, string> = {
   "Clause changed": "Cláusula modificada",
   "Clause link": "Vínculo de la cláusula",
   "Clause removed": "Cláusula eliminada",
+  "AI Gateway guardrail": "Barrera de AI Gateway",
+  "Agent Control key": "Clave de Agent Control",
+  "Shadow AI rule": "Regla de Shadow AI",
+  "Current link": "Vínculo actual",
+  "{kind} that cannot be read right now": "{kind} que no se puede leer ahora",
+  "Could not load the items to link.": "No se pudieron cargar los elementos para vincular.",
 };
