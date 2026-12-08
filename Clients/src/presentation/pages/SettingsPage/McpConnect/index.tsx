@@ -16,6 +16,7 @@ import {
   useRevokeMcpConnection,
 } from "../../../../application/hooks/useMcpOAuth";
 import { formatRelativeDate } from "../../../../application/utils/dateFormatter";
+import { isPublicHttpsOrigin } from "../../../../application/utils/publicOrigin";
 import { radiusPx } from "../../../themes/palette";
 
 const SERVER_NAME = "verifywise";
@@ -153,6 +154,7 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
   const { userId } = useAuth();
   const { data: tools, isLoading: toolsLoading, isError: toolsFailed } = useMcpTools();
   const endpoint = `${window.location.origin}/api/mcp`;
+  const reachableFromInternet = isPublicHttpsOrigin(window.location);
   const { data: connections, isLoading: connectionsLoading } = useMcpConnections();
   const revokeConnection = useRevokeMcpConnection();
 
@@ -253,8 +255,8 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
       >
         <Stack sx={{ flex: 1, minWidth: 0, maxWidth: 640 }} gap={theme.spacing(8)}>
           <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
-            Use VerifyWise from Claude Code, or any MCP client, with the tools listed on the right.
-            The server runs here — nothing is installed on your machine.
+            Use VerifyWise from Claude Code, Claude, ChatGPT or any MCP client, with the tools
+            listed on the right. The server runs here — nothing is installed on your machine.
           </Typography>
 
           <Step number={1} title="Add VerifyWise to Claude Code">
@@ -316,6 +318,45 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
             </Box>
             .
           </Typography>
+
+          <Stack gap={theme.spacing(4)}>
+            <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+              Connect from Claude or ChatGPT
+            </Typography>
+            <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+              Add VerifyWise as a connector with this server URL. You sign in to VerifyWise in the
+              browser, the same way as above; there is no token to paste.
+            </Typography>
+            {!reachableFromInternet && (
+              <Alert
+                variant="warning"
+                body={`Claude and ChatGPT connect from their own servers, so they need a public https address. ${window.location.origin} is not one: open this page on the deployment's public address to get a URL they can reach.`}
+                isToast={false}
+                inline
+              />
+            )}
+            <Snippet value={endpoint} label="server URL" testId="mcp-server-url" />
+            <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+              <Box component="span" sx={{ fontWeight: 500 }}>
+                Claude
+              </Box>{" "}
+              (claude.ai or the desktop app): open Settings → Connectors, choose Add custom
+              connector, name it VerifyWise, paste the URL and add it, then choose Connect. On Team
+              and Enterprise plans an owner may need to add it for the organization first.
+            </Typography>
+            <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+              <Box component="span" sx={{ fontWeight: 500 }}>
+                ChatGPT
+              </Box>
+              : open Settings → Apps & Connectors, turn on Developer mode under Advanced settings,
+              then choose Create. Name it VerifyWise, paste the URL, choose OAuth for
+              authentication, and create it.
+            </Typography>
+            <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+              Either way your browser opens VerifyWise: check the organization and allow the
+              connection. It appears under Connected clients, where you can disconnect it.
+            </Typography>
+          </Stack>
 
           <Stack gap={theme.spacing(4)}>
             <Typography sx={{ fontSize: 13, fontWeight: 500 }}>

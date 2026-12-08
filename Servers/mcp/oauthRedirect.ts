@@ -62,3 +62,28 @@ export function redirectDisplayHost(redirectUri: string): string {
     return redirectUri;
   }
 }
+
+/**
+ * Web assistants whose connectors sign in to MCP servers, by the exact
+ * callback each one publishes. A client registering itself can name any
+ * redirect URI it likes, but a code sent to one of these goes to that
+ * assistant and nobody else, so the consent page can say which assistant will
+ * act for the user instead of warning about an unknown website.
+ *
+ * Exact matches only: a different path on the same host is not the
+ * assistant's OAuth callback and is warned about like any other website.
+ */
+const HOSTED_ASSISTANT_CALLBACKS: Record<string, string> = {
+  // https://support.claude.com: custom connectors, OAuth callback URL.
+  "https://claude.ai/api/mcp/auth_callback": "Claude",
+  "https://claude.com/api/mcp/auth_callback": "Claude",
+  // OpenAI Apps SDK, authentication: the connector redirect, and the one used
+  // while an app is reviewed on the platform.
+  "https://chatgpt.com/connector_platform_oauth_redirect": "ChatGPT",
+  "https://platform.openai.com/apps-manage/oauth": "ChatGPT",
+};
+
+/** The web assistant a redirect URI is the published callback of, or null. */
+export function hostedAssistantFor(redirectUri: string): string | null {
+  return HOSTED_ASSISTANT_CALLBACKS[redirectUri] ?? null;
+}

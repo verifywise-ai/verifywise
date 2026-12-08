@@ -50,6 +50,18 @@ describe("McpConnect", () => {
     expect(screen.getByText("No clients signed in yet.")).toBeInTheDocument();
   });
 
+  /** Claude and ChatGPT connectors take the server URL and sign in through the browser. */
+  it("gives Claude and ChatGPT the server URL, and warns when they could not reach it", () => {
+    mockTools = { data: [], isLoading: false, isError: false };
+    renderWithProviders(<McpConnect />);
+    expect(screen.getByText("Connect from Claude or ChatGPT")).toBeInTheDocument();
+    expect(screen.getByTestId("mcp-server-url")).toHaveTextContent(
+      `${window.location.origin}/api/mcp`,
+    );
+    // The test page runs on http://localhost, which neither service can reach.
+    expect(screen.getByText(/they need a public https address/)).toBeInTheDocument();
+  });
+
   it("lists the signed-in clients and disconnects one", () => {
     mockTools = { data: [], isLoading: false, isError: false };
     mockConnections = {

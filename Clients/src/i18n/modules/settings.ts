@@ -920,6 +920,7 @@ export const de: Record<string, string> = {
     "Nachweise vorschlagen, wenn ein Framework hinzugefügt wird",
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Prüft die analysierten Dateien des Anwendungsfalls anhand der Anforderungen des neuen Frameworks und verwendet dazu den LLM-Schlüssel Ihrer Organisation. Ist die Option aus, läuft nichts, bis jemand auf „Analysieren und abgleichen“ klickt.",
+  "Connect from Claude or ChatGPT": "Aus Claude oder ChatGPT verbinden",
 };
 
 export const fr: Record<string, string> = {
@@ -1837,6 +1838,7 @@ export const fr: Record<string, string> = {
   "Suggest evidence when a framework is added": "Suggérer des preuves lors de l'ajout d'un cadre",
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Compare les fichiers analysés du cas d'usage aux exigences du nouveau cadre, avec la clé LLM de votre organisation. Si l'option est désactivée, rien ne s'exécute tant que personne ne clique sur Analyser et associer.",
+  "Connect from Claude or ChatGPT": "Se connecter depuis Claude ou ChatGPT",
 };
 
 export const es: Record<string, string> = {
@@ -2749,4 +2751,5 @@ export const es: Record<string, string> = {
   "Suggest evidence when a framework is added": "Sugerir evidencias al añadir un marco",
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Compara los archivos analizados del caso de uso con los requisitos del nuevo marco, usando la clave LLM de su organización. Si está desactivado, no se ejecuta nada hasta que alguien haga clic en Analizar y asociar.",
+  "Connect from Claude or ChatGPT": "Conectar desde Claude o ChatGPT",
 };

@@ -7613,6 +7613,28 @@ export const mcpSigninEndpoints: Endpoint[] = [
     ],
     tag: "MCP sign-in",
   },
+  {
+    method: 'GET',
+    path: '/.well-known/oauth-protected-resource',
+    summary: "Get Protected Resource Metadata",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "MCP sign-in",
+  },
+  {
+    method: 'GET',
+    path: '/.well-known/oauth-authorization-server',
+    summary: "Get Authorization Server Metadata",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "MCP sign-in",
+  },
 ];
 
 // Model Inventory endpoints
@@ -13808,6 +13830,28 @@ export const v1V1oauthEndpoints: Endpoint[] = [
     path: '/v1/oauth/connections/{id}',
     summary: "Revoke Connection Handler",
     requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Oauth",
+  },
+  {
+    method: 'GET',
+    path: '/v1/oauth/.well-known/oauth-authorization-server',
+    summary: "Get Issuer Relative Metadata",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Oauth",
+  },
+  {
+    method: 'GET',
+    path: '/v1/oauth/.well-known/openid-configuration',
+    summary: "Get Issuer Relative Metadata",
+    requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
       { status: 500, description: "Internal server error" },

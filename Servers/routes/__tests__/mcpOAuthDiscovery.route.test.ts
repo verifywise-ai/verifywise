@@ -74,6 +74,16 @@ describe("MCP sign-in discovery", () => {
     expect(server.body.token_endpoint).toBe("https://vw.example.com/api/v1/oauth/token");
   });
 
+  /** For clients that skip the resource or issuer path (the 2025-03-26 spec looked only at the root). */
+  it("serves both documents at the bare site root too", async () => {
+    const resource = await request(app).get("/.well-known/oauth-protected-resource");
+    expect(resource.status).toBe(200);
+    expect(resource.body.resource).toBe("https://vw.example.com/api/mcp");
+    const server = await request(app).get("/.well-known/oauth-authorization-server");
+    expect(server.status).toBe(200);
+    expect(server.body.issuer).toBe("https://vw.example.com/api/v1/oauth");
+  });
+
   it("offers no sign-in without FRONTEND_URL", async () => {
     delete process.env.FRONTEND_URL;
     const res = await request(app).post("/api/mcp").send({});

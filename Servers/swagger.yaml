@@ -31293,3 +31293,47 @@ paths:
       tags:
         - Users
       operationId: loginUserWithOidc
+  /v1/oauth/.well-known/oauth-authorization-server:
+    get:
+      summary: 'Get Issuer Relative Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: getIssuerRelativeMetadata
+  /v1/oauth/.well-known/openid-configuration:
+    get:
+      summary: 'Get Issuer Relative Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: v1_oauth_getIssuerRelativeMetadata
+  /.well-known/oauth-protected-resource:
+    get:
+      summary: 'Get Protected Resource Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'MCP sign-in'
+      operationId: __well_known_getProtectedResourceMetadata
+  /.well-known/oauth-authorization-server:
+    get:
+      summary: 'Get Authorization Server Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'MCP sign-in'
+      operationId: __well_known_getAuthorizationServerMetadata
