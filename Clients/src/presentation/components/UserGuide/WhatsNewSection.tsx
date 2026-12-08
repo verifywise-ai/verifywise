@@ -12,7 +12,7 @@ interface ChangelogEntry {
 const CHANGELOG: ChangelogEntry[] = [
   {
     version: "v2.8.0",
-    date: "December 7, 2026",
+    date: "December 8, 2026",
     title: "OpenID Connect sign-in, use case templates and evidence suggestions",
     summary:
       "Admins can set up single sign-on through Okta or any other OpenID Connect provider. A new use case can start from a built-in template. A use case now shows the risks of the models and vendors linked to it. When a framework is added, VerifyWise can suggest evidence you already have. Home says why each item needs you.",

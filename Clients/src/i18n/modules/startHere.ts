@@ -9,6 +9,8 @@ export const de: Record<string, string> = {
   "Complete a risk assessment": "Risikobewertung abschließen",
   "VerifyWise November 2026: vendor research and approvals":
     "VerifyWise November 2026: Lieferantenrecherche und Freigaben",
+  "VerifyWise 2.8: Okta sign-in and use case templates":
+    "VerifyWise 2.8: Okta-Anmeldung und Vorlagen für Anwendungsfälle",
   "AI contracts: what companies lose in the fine print":
     "KI-Verträge: Was Unternehmen im Kleingedruckten verlieren",
   "EN 18286 explained: EU AI Act vs. ISO 42001":
@@ -72,6 +74,8 @@ export const fr: Record<string, string> = {
   "Complete a risk assessment": "Compléter une évaluation des risques",
   "VerifyWise November 2026: vendor research and approvals":
     "VerifyWise novembre 2026 : recherche fournisseurs et approbations",
+  "VerifyWise 2.8: Okta sign-in and use case templates":
+    "VerifyWise 2.8 : connexion Okta et modèles de cas d'usage",
   "AI contracts: what companies lose in the fine print":
     "Contrats d'IA : ce que les entreprises perdent dans les petites lignes",
   "EN 18286 explained: EU AI Act vs. ISO 42001":
@@ -135,6 +139,8 @@ export const es: Record<string, string> = {
   "Complete a risk assessment": "Completar una evaluación de riesgos",
   "VerifyWise November 2026: vendor research and approvals":
     "VerifyWise noviembre de 2026: investigación de proveedores y aprobaciones",
+  "VerifyWise 2.8: Okta sign-in and use case templates":
+    "VerifyWise 2.8: inicio de sesión con Okta y plantillas de casos de uso",
   "AI contracts: what companies lose in the fine print":
     "Contratos de IA: lo que las empresas pierden en la letra pequeña",
   "EN 18286 explained: EU AI Act vs. ISO 42001":
