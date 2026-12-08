@@ -4592,6 +4592,8 @@ export const de: Record<string, string> = {
     "Lieferantenrecherche, Framework-Anforderungen in Berichten und Freigaben für Anwendungsfälle",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "Die EU-KI-Verordnung für die Organisation, Saudi NAII und MCP-Anmeldung",
+  "OpenID Connect sign-in, use case templates and evidence suggestions":
+    "OpenID-Connect-Anmeldung, Vorlagen für Anwendungsfälle und Nachweisvorschläge",
   // Unified sidebar (phase 2)
   "Record": "Erfassen",
   "Workspace": "Arbeitsbereich",
@@ -9308,6 +9310,8 @@ export const fr: Record<string, string> = {
     "Recherche sur les fournisseurs, exigences des référentiels dans les rapports et approbation des cas d'usage",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "L'AI Act de l'UE pour l'organisation, le NAII saoudien et la connexion MCP",
+  "OpenID Connect sign-in, use case templates and evidence suggestions":
+    "Connexion OpenID Connect, modèles de cas d'usage et suggestions de preuves",
 
   "Request": "Requête",
   // Unified sidebar (phase 2)
@@ -14026,6 +14030,8 @@ export const es: Record<string, string> = {
     "Investigación de proveedores, requisitos de marcos en los informes y aprobación de casos de uso",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "La Ley de IA de la UE para la organización, el NAII saudí y el inicio de sesión de MCP",
+  "OpenID Connect sign-in, use case templates and evidence suggestions":
+    "Inicio de sesión con OpenID Connect, plantillas de casos de uso y sugerencias de evidencias",
   // Unified sidebar (phase 2)
   "Record": "Registrar",
   "Workspace": "Espacio de trabajo",
