@@ -3,7 +3,7 @@
 - **Branch:** `docs/phase-1-theme-tokens` (off `develop`)
 - **Size:** Small
 - **Gate mode:** Interactive — stop for review after every task. Do not auto-advance.
-- **Status:** Task 3 committed. Wave 4 not started.
+- **Status:** Task 4 committed. All four tasks are done.
 
 Docs only. Do not edit `shared/design-tokens/`, `Clients/src/presentation/themes/`, screens, or the StyleGuide (`Clients/src/presentation/pages/StyleGuide/` and `docs/api-docs/src/components/StyleGuide/`). Spacing, shadow, and icon-size sections stay, including a `#d0d5dd` row that sits next to a radius line this plan does touch.
 
@@ -132,7 +132,13 @@ Expect no matches outside Box Shadow and Spacing System. A spacing `4px` in thos
 
 ## Wave 4 — Review
 
-### Task 4 — Check the nine files against the acceptance criteria
+### Task 4 — Check the nine files against the acceptance criteria (done)
+
+1. **Phase 1 palette and type scale.** Met. Each of the nine files carries a phase 1 value: `#14715B` in `design-tokens.md`, `colors.md`, `accessibility.md`, `icons.md`, `styling.md`, and `components.md`; Geist Mono and card title 14 / 600 in `typography.md` and `design-tokens.md`; `radiusPx.sm` in `dos-and-donts.md` and `component-patterns.md`.
+2. **Old rules gone.** No `#13715B`, no `radiusPx.search`, and no "4px border radius" / "Border radius | 4px". The `rg` command matches four lines. Three are the `#d0d5dd` border rows this plan leaves in place: `dos-and-donts.md` lines 21 and 55, and `component-patterns.md` line 44. The fourth is `accessibility.md` line 33, `text.primary` `#1c2130`, left by task 2 with the other contrast rows. It still shows the pre-phase-1 text color.
+3. **Tokens and screens unchanged.** `git diff --stat` for `shared/design-tokens`, `Clients`, and `docs/api-docs` prints nothing. The same command against `develop...HEAD` prints nothing.
+
+This plan does not open a pull request.
 
 ```bash
 rg -n -i '#13715B|#1C2130|#d0d5dd|#D0D5DD|radiusPx\.search|Border radius 4px|4px border radius|Border radius \| 4px' \
