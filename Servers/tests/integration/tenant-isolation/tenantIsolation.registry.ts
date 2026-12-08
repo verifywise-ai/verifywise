@@ -178,6 +178,13 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     baseRoute: "/api/v1/projects",
   },
   {
+    // Clauses are sub-resources of a policy (no read-by-id route), so a
+    // hand-written file covers them.
+    name: "policy_clauses",
+    tables: ["policy_clauses"],
+    baseRoute: "/api/v1/policies/:id/clauses",
+  },
+  {
     name: "training_assignments",
     tables: ["training_assignments"],
     baseRoute: "/api/v1/training/assignments",
