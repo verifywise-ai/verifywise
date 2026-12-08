@@ -36,6 +36,7 @@ import { PolicyContentEditor } from "./PolicyEditor/PolicyContentEditor";
 import { PolicyHeader } from "./PolicyEditor/PolicyHeader";
 import { PolicyMetadataSidebar } from "./PolicyEditor/PolicyMetadataSidebar";
 import { PolicyReviewPanel } from "./PolicyEditor/PolicyReviewPanel";
+import { PolicyClausesSection } from "./PolicyEditor/PolicyClausesSection";
 import { isPolicyFormDirty } from "./PolicyEditor/policyFormDirty";
 import { radiusPx } from "../../themes/palette";
 import { fill, pluralKey } from "../../../i18n/fill";
@@ -645,6 +646,15 @@ export default function PolicyEditorPage() {
             hasUnsavedChanges={hasUnsavedChanges}
             onApprovalChanged={reloadPolicy}
           />
+
+          {/* Clauses are kept apart from the document; a new policy gets them once saved. */}
+          {!isNew && policy?.id != null && (
+            <PolicyClausesSection
+              policyId={policy.id}
+              canEdit={!readOnly}
+              locked={hasPendingApproval}
+            />
+          )}
 
           <PolicyContentEditor
             editor={editor}

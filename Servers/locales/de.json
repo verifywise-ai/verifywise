@@ -1775,5 +1775,14 @@
   "role_mappings can have at most {max} entries": "role_mappings darf höchstens {max} Einträge enthalten",
   "Each role mapping needs a group name": "Jede Rollenzuordnung benötigt einen Gruppennamen",
   "Each role mapping needs a valid role": "Jede Rollenzuordnung benötigt eine gültige Rolle",
-  "default_role is not a valid role": "default_role ist keine gültige Rolle"
+  "default_role is not a valid role": "default_role ist keine gültige Rolle",
+  "A policy can have at most 200 clauses": "Eine Richtlinie kann höchstens 200 Klauseln haben",
+  "Choose the linked item from the list": "Wählen Sie das verknüpfte Element aus der Liste",
+  "Choose what the clause is linked to from the list": "Wählen Sie aus der Liste, womit die Klausel verknüpft ist",
+  "Clause is required": "Die Klausel ist erforderlich",
+  "Clause must be 1000 characters or fewer": "Die Klausel darf höchstens 1000 Zeichen lang sein",
+  "Clause not found": "Klausel nicht gefunden",
+  "Invalid clause ID": "Ungültige Klausel-ID",
+  "The linked item was not found": "Das verknüpfte Element wurde nicht gefunden",
+  "This policy is waiting for approval. Withdraw the request to change its clauses.": "Diese Richtlinie wartet auf Genehmigung. Ziehen Sie die Anfrage zurück, um ihre Klauseln zu ändern."
 }
