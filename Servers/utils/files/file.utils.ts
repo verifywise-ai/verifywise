@@ -12,22 +12,25 @@
  * @module utils/files/file
  */
 
-import { sequelize } from "../database/db";
+import { sequelize } from "../../database/db";
 import { QueryTypes, Transaction } from "sequelize";
-import { FileModel, FileSource, RetentionPolicy } from "../domain.layer/models/file/file.model";
+import { FileModel, FileSource, RetentionPolicy } from "../../domain.layer/models/file/file.model";
 import {
   computeExpiryDate,
   resolveFileExpiryOnCreate,
   toExpiryDateString,
-} from "../utils/retention.utils";
-import { ProjectModel } from "../domain.layer/models/project/project.model";
-import { ValidationException } from "../domain.layer/exceptions/custom.exception";
+} from "../retention.utils";
+import { ProjectModel } from "../../domain.layer/models/project/project.model";
+import { ValidationException } from "../../domain.layer/exceptions/custom.exception";
 import { FILE_GROUP_LABEL_CASE_SQL } from "./fileGroupLabel.sql";
 import { attachLinkProjections, FileEntityLinkProjection } from "./attachLinkProjections";
 import sanitizeFilename from "sanitize-filename";
-import { buildStorageKey, getFileStorage, resolveFileContent } from "../services/storage";
-import { deleteObjectOnCommit, registerPendingPut } from "../services/storage/transactionRegistry";
-import { StorageObjectRef } from "../services/storage/types";
+import { buildStorageKey, getFileStorage, resolveFileContent } from "../../services/storage";
+import {
+  deleteObjectOnCommit,
+  registerPendingPut,
+} from "../../services/storage/transactionRegistry";
+import { StorageObjectRef } from "../../services/storage/types";
 
 // Re-export FileSource for backward compatibility
 export { FileSource };
