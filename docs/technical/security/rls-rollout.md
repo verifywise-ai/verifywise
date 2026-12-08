@@ -1,6 +1,6 @@
 # PostgreSQL Row-Level Security Rollout
 
-Status: **Phase 2 implemented behind a flag (2026-07-21)** — policies installed (Phase 1); runtime role + `SET LOCAL` enforcement shipped but OFF by default (`RLS_ENFORCEMENT_ENABLED=false`).
+Status: **Phase 2 implemented behind a flag (2026-07-21); background-job scoping and CI policy evaluation landed (2026-12-08, verifywise#4618 item 6)** — policies installed (Phase 1); runtime role + `SET LOCAL` enforcement shipped but OFF by default (`RLS_ENFORCEMENT_ENABLED=false`). Remaining before flipping the flag in an environment: provision `DB_APP_PASSWORD` + re-run the app-role migration, decide the SuperAdmin/no-org bypass design, then follow "How to enable".
 
 Companion runbook: `docs/technical/security/tenant-isolation.md` (application-level isolation).
 
@@ -84,13 +84,31 @@ until the flag and the app-role credentials are set.
    before enabling.
 
 3. **Background jobs**: the automation worker already iterates orgs — set
-   `app.current_org` per org iteration. **Not yet wired** — required before
-   enabling (jobs run outside a request context, so the fail-closed GUC
-   would return zero rows under the app role).
+   `app.current_org` per org iteration. **Done (2026-12-08,
+   verifywise#4618 item 6)**: `Servers/utils/rlsScope.utils.ts` provides
+   `inOrganizationScope(orgId, work)` — a managed transaction with
+   transaction-local `SET LOCAL app.current_org` whose transaction is stored
+   in the AsyncLocalStorage context, so every unbound `sequelize.query`
+   inside `work` routes through it (the same mechanism the request
+   middleware uses, without threading a transaction parameter through every
+   callee). Wired into the per-org loops of the automation worker (report
+   notifications, risk anomaly, compliance score, overdue tasks, weekly
+   digest), the ten per-org automation sweeps, AI-detection scheduled
+   scans, vendor-research scans and vrdb relabel, vendor review reminders,
+   agent discovery sync, the PMM hourly check, and the three workflow
+   scans. Intentional owner-level cross-org listings (`getAllOrganizationsQuery`
+   loops themselves, `listScanOrganizationsQuery`, the intake worker-start
+   backfill) stay outside the scope — they run as the owner role per §4.3 of
+   the runbook.
 
 4. **Verify**: run the tenant-isolation integration matrix with the app
    role, then force-fail one query's WHERE clause and confirm the DB still
-   returns zero cross-tenant rows.
+   returns zero cross-tenant rows. **Done in CI**: the `rls: on` leg of the
+   `tenant-isolation-tests` job sets `DB_APP_USER=verifywise_app`, so the
+   matrix now connects as the non-owner role and the Phase 1 policies
+   evaluate on every request (before this, the leg used the owner
+   connection and only proved the middleware machinery). The per-finding
+   force-fail drill remains a manual pre-production step.
 
 ### How to enable (once the checklist below is done)
 
@@ -117,7 +135,7 @@ until the flag and the app-role credentials are set.
   exempted by the middleware; they need the owner/bypass role or
   `SECURITY DEFINER` functions per the note above.
 - **Background jobs** (Phase 2 item 3) must set `app.current_org` per org
-  iteration.
+  iteration. — **Done**, see Phase 2 item 3 above.
 
 ## Phase 3 — Deferred tables
 
