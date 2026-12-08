@@ -8,41 +8,41 @@ Scale hex lives in `shared/design-tokens/primitives.ts`. Semantic tokens live in
 
 | Token                            | Value     | Usage                        |
 | -------------------------------- | --------- | ---------------------------- |
-| `brand.primary` / `primary.main` | `#13715B` | Brand green, primary actions |
-| `brand.primaryHover`             | `#0F5A47` | Hover state for primary      |
-| `brand.primaryLight`             | `#E6F0EC` | Light variant                |
-| `brand.primaryDark`              | `#10614D` | Dark variant                 |
+| `brand.primary` / `primary.main` | `#14715B` | Brand green, primary actions |
+| `brand.primaryHover`             | `#075443` | Hover state for primary      |
+| `brand.primaryLight`             | `#D9F2E9` | Light variant                |
+| `brand.primaryDark`              | `#075443` | Dark variant                 |
 
 ## Text
 
 | Token            | Value     | Usage                    |
 | ---------------- | --------- | ------------------------ |
-| `text.primary`   | `#1C2130` | Main body text           |
-| `text.secondary` | `#344054` | Supporting text          |
-| `text.tertiary`  | `#475467` | Muted text, placeholders |
-| `text.accent`    | `#838C99` | Hints                    |
-| `text.disabled`  | `#9CA3AF` | Disabled text            |
-| `text.icon`      | `#667085` | Default icon color       |
+| `text.primary`   | `#1A2E2B` | Main body text           |
+| `text.secondary` | `#33453F` | Supporting text          |
+| `text.tertiary`  | `#495A56` | Muted text, placeholders |
+| `text.accent`    | `#8A9894` | Hints                    |
+| `text.disabled`  | `#A3AFAC` | Disabled text            |
+| `text.icon`      | `#6B7C78` | Default icon color       |
 
 ## Backgrounds
 
 | Token               | Value     | Usage                          |
 | ------------------- | --------- | ------------------------------ |
-| `background.main`   | `#FFFFFF` | Page background                |
-| `background.alt`    | `#F9FAFB` | Alternate panels               |
-| `background.modal`  | `#F9FAFB` | Modal background               |
-| `background.fill`   | `#E6F0EC` | Fill areas, selected tint      |
-| `background.accent` | `#F9FAFB` | Subtle accent areas            |
-| `background.hover`  | `#F3F4F6` | Hover states                   |
-| `secondary.main`    | `#F4F4F4` | Secondary button fill          |
-| `secondary.dark`    | `#e3e3e3` | Secondary hover and other fill |
+| `background.main`   | `#FFFFFF` | Page background                            |
+| `background.alt`    | `#FAFAFA` | Alternate panels                           |
+| `background.modal`  | `#FAFAFA` | Modal background                           |
+| `background.fill`   | `#D9F2E9` | Fill areas, selected tint                  |
+| `background.accent` | `#FAFAFA` | Subtle accent areas                        |
+| `background.hover`  | `#F3F6F5` | Hover states                               |
+| `secondary.main`    | `#F4F4F4` | MUI secondary fill (not CustomizableButton) |
+| `secondary.dark`    | `#e3e3e3` | Secondary hover and other fill             |
 
 ## Borders
 
 | Token          | Value     | Usage                     |
 | -------------- | --------- | ------------------------- |
-| `border.light` | `#E5E7EB` | Subtle separators         |
-| `border.dark`  | `#D0D5DD` | Default borders, dividers |
+| `border.light` | `#E4E6E6` | Subtle separators         |
+| `border.dark`  | `#D1D5D5` | Default borders, dividers |
 
 > **Standard border:** Use `theme.palette.border.dark` for card borders and dividers.
 
@@ -52,34 +52,34 @@ Scale hex lives in `shared/design-tokens/primitives.ts`. Semantic tokens live in
 
 | Token                   | Value     | Usage                                                |
 | ----------------------- | --------- | ---------------------------------------------------- |
-| `status.success.text`   | `#138A5E` | Success text                                         |
-| `status.success.bg`     | `#E6F4EA` | Badge/chip background                                |
-| `status.success.border` | `#C8E6D0` | Success borders                                      |
-| `status.success.strong` | `#079455` | Transient confirmation only. Not on the green scale. |
+| `status.success.text`   | `#17703B` | Success text                                         |
+| `status.success.bg`     | `#DCF2E4` | Badge/chip background                                |
+| `status.success.border` | `#A6DDB9` | Success borders                                      |
+| `status.success.strong` | `#22A55A` | Transient confirmation only. Not on the green scale. |
 
 ### Error
 
 | Token                 | Value     | Usage                 |
 | --------------------- | --------- | --------------------- |
-| `status.error.text`   | `#D32F2F` | Error text            |
-| `status.error.bg`     | `#FFD6D6` | Badge/chip background |
-| `status.error.border` | `#F5B8B8` | Error borders         |
+| `status.error.text`   | `#B91C1C` | Error text            |
+| `status.error.bg`     | `#FDE2E2` | Badge/chip background |
+| `status.error.border` | `#F5B5B5` | Error borders         |
 
 ### Warning
 
 | Token                   | Value     | Usage                 |
 | ----------------------- | --------- | --------------------- |
-| `status.warning.text`   | `#795548` | Warning text          |
-| `status.warning.bg`     | `#FFF8E1` | Badge/chip background |
-| `status.warning.border` | `#F5E6B8` | Warning borders       |
+| `status.warning.text`   | `#9A4D05` | Warning text          |
+| `status.warning.bg`     | `#FDEBD5` | Badge/chip background |
+| `status.warning.border` | `#F8C98F` | Warning borders       |
 
 ### Info
 
 | Token                | Value     | Usage           |
 | -------------------- | --------- | --------------- |
-| `status.info.text`   | `#1565C0` | Info text       |
-| `status.info.bg`     | `#E3F2FD` | Info background |
-| `status.info.border` | `#BBDEFB` | Info borders    |
+| `status.info.text`   | `#2D6F99` | Info text       |
+| `status.info.bg`     | `#E3F2FC` | Info background |
+| `status.info.border` | `#BFE0F5` | Info borders    |
 
 ## Usage in code
 

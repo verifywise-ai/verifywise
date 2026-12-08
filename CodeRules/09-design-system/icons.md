@@ -40,7 +40,7 @@ Do NOT use non-standard sizes like 15px, 17px, 19px.
 | Purpose | Color |
 |---------|-------|
 | Default | `#667085` (text.tertiary) |
-| Primary | `#13715B` (primary.main) |
+| Primary | `#14715B` (primary.main) |
 | Success | `#17b26a` |
 | Error | `#f04438` |
 | Warning | `#fdb022` |

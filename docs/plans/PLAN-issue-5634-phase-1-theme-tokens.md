@@ -3,7 +3,7 @@
 - **Branch:** `docs/phase-1-theme-tokens` (off `develop`)
 - **Size:** Small
 - **Gate mode:** Interactive — stop for review after every task. Do not auto-advance.
-- **Status:** Task 1 committed. Wave 2 not started.
+- **Status:** Task 2 committed. Wave 3 not started.
 
 Docs only. Do not edit `shared/design-tokens/`, `Clients/src/presentation/themes/`, screens, or the StyleGuide (`Clients/src/presentation/pages/StyleGuide/` and `docs/api-docs/src/components/StyleGuide/`). Spacing, shadow, and icon-size sections stay, including a `#d0d5dd` row that sits next to a radius line this plan does touch.
 
@@ -73,7 +73,9 @@ Expect no matches. `#14715B` and `#D1D5D5` may remain.
 
 ## Wave 2 — Code rules
 
-### Task 2 — Update the six CodeRules files
+### Task 2 — Update the six CodeRules files (done)
+
+Verification: the task `rg` command matches only the untouched `#d0d5dd` border rows in `dos-and-donts.md` (the Colors card-border row and the Borders & Radius row) and `component-patterns.md` (the input border row). Two further hits are outside this task's edit list and were left: `accessibility.md` still has `#1c2130` on the text.primary contrast row, and `component-patterns.md` still has `fontSize: 16` on the empty-state heading. `colors.md`, `typography.md`, and `icons.md` have no matches.
 
 **Edit**
 
