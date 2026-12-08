@@ -301,6 +301,10 @@ export const vendorManagementContent: ArticleContent = {
       text: 'You can link a vendor to approved use cases. If a linked use case is later pending approval or rejected, the link stays: the vendor form shows it with its status, for example "Fraud scoring (Pending approval)", and saving keeps it.',
     },
     {
+      type: 'paragraph',
+      text: 'A vendor lists the use cases you can open. If it is also linked to use cases you cannot open, those links are not shown to you, and saving the vendor keeps them.',
+    },
+    {
       type: 'callout',
       variant: 'warning',
       title: 'Important',

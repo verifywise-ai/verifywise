@@ -20,6 +20,7 @@ from crud.cache import (
     get_global_cache_settings,
     get_cache_entry_count,
 )
+from services import lookup_cache
 from services.cost_service import _safe_cost
 
 logger = logging.getLogger("uvicorn")
@@ -65,7 +66,9 @@ def generate_cache_key(
     payload: dict = {
         "model": model,
         "messages": [_canonical_message(m) for m in messages],
-        "temperature": temperature,
+        # An endpoint's default comes from a DECIMAL column, which json.dumps
+        # refuses; as a float it hashes like the same value sent by a client.
+        "temperature": float(temperature) if temperature is not None else None,
         "max_tokens": max_tokens,
     }
     if top_p is not None:
@@ -77,9 +80,18 @@ def generate_cache_key(
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+async def global_cache_settings(organization_id: int) -> dict:
+    """The org's global cache settings, through the lookup cache. Shared
+    between requests: callers must not change them."""
+    return await lookup_cache.fetch(
+        "cache_settings", organization_id,
+        lambda: get_global_cache_settings(organization_id),
+    )
+
+
 async def is_cache_globally_enabled(organization_id: int) -> bool:
     """Check if caching is globally enabled for the org. Defaults to True if no settings row."""
-    settings = await get_global_cache_settings(organization_id)
+    settings = await global_cache_settings(organization_id)
     return settings.get("cache_global_enabled", True)
 
 
@@ -141,7 +153,7 @@ async def store_in_cache(
         return
 
     # Check max entries limit
-    settings = await get_global_cache_settings(organization_id)
+    settings = await global_cache_settings(organization_id)
     max_entries = settings.get("cache_max_entries_per_org", 50000)
     current_count = await get_cache_entry_count(organization_id)
     if current_count >= max_entries:

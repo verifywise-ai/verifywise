@@ -51,8 +51,7 @@ Notes:
   `http://uptime-kuma:3001/metrics?token=<token>`) mapped to that gauge name,
   or via a tiny OTLP-pushing shim.
 - Notifications: point Kuma's webhook/notification channels at the same
-  `${ALERTMANAGER_WEBHOOK_URL}`-style bridge used by Alertmanager, or add
-  Kuma as a GlitchTip-adjacent notification target.
+  `${ALERTMANAGER_WEBHOOK_URL}`-style bridge used by Alertmanager.
 
 ## Monitors config export example
 

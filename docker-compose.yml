@@ -151,6 +151,13 @@ services:
       # this the gateway falls back to localhost, where nothing listens.
       # An env file value (e.g. an external Redis) still wins over the default.
       - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      # Throughput: processes in this container, and each one's database pool.
+      # See "AI Gateway" in docs/deployment/CONFIGURATION_REFERENCE.md.
+      - AI_GATEWAY_WORKERS=${AI_GATEWAY_WORKERS:-1}
+      - DB_POOL_SIZE=${DB_POOL_SIZE:-5}
+      - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-10}
+      - LOOKUP_CACHE_TTL_SECONDS=${LOOKUP_CACHE_TTL_SECONDS:-30}
+      - SPEND_LOG_ASYNC=${SPEND_LOG_ASYNC:-true}
     restart: unless-stopped
 
 volumes:

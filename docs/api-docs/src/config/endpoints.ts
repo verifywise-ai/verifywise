@@ -12421,6 +12421,17 @@ export const userEndpoints: Endpoint[] = [
     ],
     tag: "Users",
   },
+  {
+    method: 'POST',
+    path: '/users/login-oidc',
+    summary: "Login User With Oidc",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Users",
+  },
 ];
 
 // v1: Change History endpoints
@@ -12731,6 +12742,7 @@ export const v1UseCaseSettingsEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/v1/use-case-org-settings',
     summary: "Get Use Case Org Settings Handler",
+    description: "The organization's use case settings: default_geography and default_framework_ids for a new use case, suggest_evidence_on_add (adding a framework to a use case starts an evidence suggestions run, which uses the organization's LLM key; false by default), and evidence_match_max_model_calls (read only: the most model calls one run makes, 300). A missing row reads as no defaults and false. Every member may read them.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -12742,13 +12754,31 @@ export const v1UseCaseSettingsEndpoints: Endpoint[] = [
     method: 'PUT',
     path: '/v1/use-case-org-settings',
     summary: "Update Use Case Org Settings Handler",
-    description: "Requires role: Admin",
+    description: "Requires role: Admin (organization.admin). Partial update: only fields present change. default_geography (1 to 6, or null), default_framework_ids (use case-level framework ids), suggest_evidence_on_add (boolean). Answers 400 for an empty body or an invalid value. The response has the same shape as GET.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: Use Case Settings",
+  },
+];
+
+// v1: Use Case Templates endpoints
+export const v1UseCaseTemplatesEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/use-case-templates',
+    summary: "List the built-in use case templates",
+    description: "Read-only library of templates that prefill the \"Create use case\" form. A template suggests a description, goal, target industry, EU AI Act risk classification with its reason, high-risk roles, recommended frameworks (only frameworks a use case can take) and likely risks from the built-in MIT and IBM risk catalogs. Nothing is created: the client fills the form and the user saves the use case. The list is the same for every organization. Text is English; the client translates it. Requires the useCase.edit permission, as creating a use case does.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "The templates, with framework names and risk titles resolved" },
+      { status: 401, description: "Missing or invalid token" },
+      { status: 403, description: "The role lacks the useCase.edit permission" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Use Case Templates",
   },
 ];
 
@@ -13185,6 +13215,113 @@ export const v1V1dashboardEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Framework Evidence Suggestions endpoints
+export const v1V1frameworkEvidenceSuggestionsEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/status',
+    summary: "Get the evidence suggestion status of a framework on a use case",
+    description: "The state of the last suggestion run for the use case and framework, the counts of suggestions the caller sees by status, the number of the use case's files without any AI analysis, and whether the organization has an LLM key. A run is queued when the framework is added to the use case and by POST .../analyze-and-match. Needs read access to the use case.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'projectId', in: 'path', type: 'integer', required: true, description: "The use case id" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "The framework id: 1 (EU AI Act) or a bundled use case framework" },
+    ],
+    responses: [
+      { status: 200, description: "The status" },
+      { status: 400, description: "An id is not a positive integer" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "No read access to the use case" },
+      { status: 404, description: "Use case not found in the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'GET',
+    path: '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/suggestions',
+    summary: "List evidence suggestions for a framework on a use case",
+    description: "Suggestions pairing one of the use case's files with one of the framework's requirements, best match first. Only suggestions whose file the caller may read, whose requirement is still on the use case, and that are not private to another user (a match from a private analysis is shown to its author only). A suggestion awaiting a decision whose file has since been linked to the requirement is left out. Needs read access to the use case.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'projectId', in: 'path', type: 'integer', required: true, description: "The use case id" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "The framework id: 1 (EU AI Act) or a bundled use case framework" },
+      { name: 'status', in: 'query', type: 'string', required: false, description: "Defaults to suggested" },
+      { name: 'entity_type', in: 'query', type: 'string', required: false, description: "With impl_id: only this requirement" },
+      { name: 'impl_id', in: 'query', type: 'integer', required: false, description: "With entity_type: only this requirement (the use case's row id)" },
+    ],
+    responses: [
+      { status: 200, description: "The suggestions; empty for a framework that gets none" },
+      { status: 400, description: "Invalid status, or only one of entity_type and impl_id" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "No read access to the use case" },
+      { status: 404, description: "Use case not found in the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'POST',
+    path: '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/analyze-and-match',
+    summary: "Analyze the use case's unanalyzed files, then match them to the framework",
+    description: "Queues a run that analyzes, as the caller and with public visibility, the use case's files that have no AI analysis at all (at most 25 per run, through the same analysis as POST /api/evidence-ai/analyze/{fileId}; a file with no extractable text is skipped from then on, and one whose analysis failed is retried after 24 hours, with no fallback analysis stored), then matches the files with an analysis the caller can see against the framework's requirements (at most 50 files per run, newest analyses first, skipping a file whose analysis and requirements have not changed since it was last matched; the next run takes the rest). The analysis never links a file to a control. With no unanalyzed files it only matches again. When a run of this use case and framework is already running, nothing new is queued and the status shows that run; if that run only matches, this request is recorded and its run starts, as the caller, when that run finishes. Needs write access to the use case, framework.edit and fileManager.contribute, and an LLM key.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'projectId', in: 'path', type: 'integer', required: true, description: "The use case id" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "The framework id: 1 (EU AI Act) or a bundled use case framework" },
+    ],
+    responses: [
+      { status: 202, description: "Queued; the status after queueing" },
+      { status: 400, description: "An id is not a positive integer, the framework gets no suggestions, or the organization has no LLM key" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing framework.edit or fileManager.contribute, or no write access to the use case" },
+      { status: 404, description: "Use case not found in the organization, or the framework is not on it" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'POST',
+    path: '/v1/framework-evidence-suggestions/{id}/accept',
+    summary: "Accept an evidence suggestion",
+    description: "Links the suggested file to the requirement as evidence (file_entity_links, link_type evidence), the link attaching the file in the requirement's drawer writes, and records who decided and when. The requirement's status is not changed. Needs write access to the use case, framework.edit, and read access to the file. Refused while the use case has a pending approval request.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The suggestion id" },
+    ],
+    responses: [
+      { status: 200, description: "Accepted" },
+      { status: 400, description: "The id is not a positive integer" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing framework.edit, no write access to the use case or the file, or the use case has a pending approval request" },
+      { status: 404, description: "Suggestion not found in the organization" },
+      { status: 409, description: "Already accepted or dismissed, or the requirement is no longer on the use case" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'POST',
+    path: '/v1/framework-evidence-suggestions/{id}/dismiss',
+    summary: "Dismiss an evidence suggestion",
+    description: "Records the dismissal and who decided. A dismissed suggestion is not suggested again for the same file and requirement. Needs write access to the use case, framework.edit, and read access to the file.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The suggestion id" },
+    ],
+    responses: [
+      { status: 200, description: "Dismissed" },
+      { status: 400, description: "The id is not a positive integer" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing framework.edit, or no write access to the use case or the file" },
+      { status: 404, description: "Suggestion not found in the organization" },
+      { status: 409, description: "Already accepted or dismissed" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+];
+
 // v1: V1/Groups endpoints
 export const v1V1groupsEndpoints: Endpoint[] = [
   {
@@ -13487,10 +13624,10 @@ export const v1V1llmKeysEndpoints: Endpoint[] = [
     method: 'POST',
     path: '/v1/llm-keys',
     summary: "Create an LLM key, checked with its provider first",
-    description: "Checks the key with its provider before saving: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint whose /models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.",
+    description: "Checks the key with its provider before saving: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint or one of the other providers whose models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.",
     requiresAuth: true,
     requestBody: {
-      "name": "Anthropic | OpenAI | OpenRouter | Custom (required)",
+      "name": "Anthropic | OpenAI | OpenRouter | Custom | Gemini | Mistral | xAI | Cohere | Groq | DeepSeek | Together | Fireworks (required)",
       "key": "string (required)",
       "model": "string (required)",
       "url": "string (optional)",
@@ -13511,13 +13648,13 @@ export const v1V1llmKeysEndpoints: Endpoint[] = [
     method: 'PATCH',
     path: '/v1/llm-keys/{id}',
     summary: "Update an LLM key, checked with its provider first",
-    description: "Checks the key with its provider before saving when the body changes the provider, key, URL, model or headers (unsent fields keep their stored values). A change of provider or endpoint must send the key again (otherwise 400, before any provider call), and drops the stored custom headers unless the body sends custom_headers. A url without a name applies only to a Custom key: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint whose /models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.",
+    description: "Checks the key with its provider before saving when the body changes the provider, key, URL, model or headers (unsent fields keep their stored values). A change of provider or endpoint must send the key again (otherwise 400, before any provider call), and drops the stored custom headers unless the body sends custom_headers. A url without a name applies only to a Custom key: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint or one of the other providers whose models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
     ],
     requestBody: {
-      "name": "Anthropic | OpenAI | OpenRouter | Custom (optional)",
+      "name": "Anthropic | OpenAI | OpenRouter | Custom | Gemini | Mistral | xAI | Cohere | Groq | DeepSeek | Together | Fireworks (optional)",
       "key": "string (optional)",
       "model": "string (optional)",
       "url": "string (optional)",
@@ -13531,6 +13668,48 @@ export const v1V1llmKeysEndpoints: Endpoint[] = [
       { status: 403, description: "Forbidden - requires the llmKeys.admin permission (Admin by default)" },
       { status: 404, description: "No LLM key with this id in the organization" },
       { status: 409, description: "The provider could not be reached to check the key: data is { message, code: unreachable }. Resend with skip_verification: true to save anyway." },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Llm Keys",
+  },
+  {
+    method: 'POST',
+    path: '/v1/llm-keys/models',
+    summary: "List the chat models a key can use, before it is saved",
+    description: "One request to the provider's own models list (Anthropic GET /v1/models, Gemini GET {url}/models, Cohere GET /v1/models?endpoint=chat, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout per page, at most 8 MiB read per page, paged lists followed for at most 5 pages and 15 seconds in all. Only chat models are returned: the provider's own capability fields where it has them, and ids naming embeddings, speech, audio, images, moderation, reranking, guard, realtime, video or OCR models, and legacy completion-only base models (babbage, davinci), are left out. Models are sorted with defaultModel first when listed, then by name. defaultModel is the model the form picks first: claude-haiku-4-5-20251001 for Anthropic, gpt-4.1-mini for OpenAI, openai/gpt-4o-mini for OpenRouter, otherwise the provider default the server uses (null for Custom); a key saved without a model still runs on the server default. complete is false when pages were left unread or the 15 seconds ran out. A refused key is a 400 with data.code invalid_key (data.reason bad_characters when the key has characters no key can have); a list that could not be read (network error, timeout, 5xx, 429, a 401/403 for a key that may not list models, a Custom URL the outbound policy refuses, or a body that is not a models list) is a 409 with data.code unreachable. The key is never returned. The body is checked as for POST /v1/llm-keys: a known provider, a url for Custom (ignored for the other providers, which use their fixed URL), custom_headers as string pairs.",
+    requiresAuth: true,
+    requestBody: {
+      "name": "Anthropic | OpenAI | OpenRouter | Custom | Gemini | Mistral | xAI | Cohere | Groq | DeepSeek | Together | Fireworks (required)",
+      "key": "string (required)",
+      "url": "string (optional)",
+      "custom_headers": "object (optional, nullable)",
+    },
+    responses: [
+      { status: 200, description: "The chat models the key can use" },
+      { status: 400, description: "Invalid body, or the provider rejected the key: data is { message, code: invalid_key, reason? }" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - requires the llmKeys.admin permission (Admin by default)" },
+      { status: 409, description: "The models list could not be read: data is { message, code: unreachable }. The form falls back to typing the model." },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Llm Keys",
+  },
+  {
+    method: 'GET',
+    path: '/v1/llm-keys/{id}/models',
+    summary: "List the chat models a saved key can use",
+    description: "One request to the provider's own models list (Anthropic GET /v1/models, Gemini GET {url}/models, Cohere GET /v1/models?endpoint=chat, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout per page, at most 8 MiB read per page, paged lists followed for at most 5 pages and 15 seconds in all. Only chat models are returned: the provider's own capability fields where it has them, and ids naming embeddings, speech, audio, images, moderation, reranking, guard, realtime, video or OCR models, and legacy completion-only base models (babbage, davinci), are left out. Models are sorted with defaultModel first when listed, then by name. defaultModel is the model the form picks first: claude-haiku-4-5-20251001 for Anthropic, gpt-4.1-mini for OpenAI, openai/gpt-4o-mini for OpenRouter, otherwise the provider default the server uses (null for Custom); a key saved without a model still runs on the server default. complete is false when pages were left unread or the 15 seconds ran out. A refused key is a 400 with data.code invalid_key (data.reason bad_characters when the key has characters no key can have); a list that could not be read (network error, timeout, 5xx, 429, a 401/403 for a key that may not list models, a Custom URL the outbound policy refuses, or a body that is not a models list) is a 409 with data.code unreachable. The key is never returned. Uses the stored key, URL and custom headers of the LLM key with this id in the caller's organization.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
+    ],
+    responses: [
+      { status: 200, description: "The chat models the key can use" },
+      { status: 400, description: "The provider rejected the stored key: data is { message, code: invalid_key, reason? }" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - requires the llmKeys.admin permission (Admin by default)" },
+      { status: 404, description: "No LLM key with this id in the organization" },
+      { status: 409, description: "The models list could not be read: data is { message, code: unreachable }. The form falls back to typing the model." },
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: V1/Llm Keys",
@@ -13872,6 +14051,23 @@ export const v1V1projectsEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 400, description: "The id is not a positive integer" },
+      { status: 403, description: "No read access to the use case" },
+      { status: 404, description: "Use case not found in the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Projects",
+  },
+  {
+    method: 'GET',
+    path: '/v1/projects/{id}/linked-entity-risks',
+    summary: "Get Use Case Linked Entity Risks",
+    description: "The active (not archived) risks of the models and vendors linked to this use case, as { count, risks: [{ origin_type, origin_id, origin_name, risk_id, risk_name, risk_level, owner_id, linked_risks }] }. origin_type is model or vendor, and origin_id the model inventory or vendor id. A model counts through its direct use case link (a framework link does not), a vendor through its use case link. risk_level is on the origin's own scale. linked_risks names the risks of this use case that have the row as their confirmed parent, narrowed to the ones the caller can see. Rows are ordered by origin type, origin name and risk name. Open to a user who may read the use case.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The use case id" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
       { status: 403, description: "No read access to the use case" },
       { status: 404, description: "Use case not found in the organization" },
       { status: 500, description: "Internal server error" },
@@ -14334,7 +14530,7 @@ export const vendorEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/vendors/project-id/{id}',
     summary: "Get vendors by project ID",
-    description: "Retrieves all vendors associated with a specific project. Returns 404 if the project does not exist.",
+    description: "Retrieves all vendors associated with a specific project. Open to a user who may read the use case. Returns 404 if the project does not exist.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Project ID" },
@@ -14342,6 +14538,7 @@ export const vendorEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Vendors retrieved successfully" },
       { status: 401, description: "Unauthorized - missing or invalid JWT" },
+      { status: 403, description: "The caller may not read this use case" },
       { status: 404, description: "Project not found" },
       { status: 500, description: "Internal server error" },
     ],
@@ -14603,6 +14800,7 @@ export const vendorRiskEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/vendorRisks/by-projid/{id}',
     summary: "Get All Vendor Risks",
+    description: "The vendor risks of the vendors linked to a use case. Open to a user who may read the use case.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'string', required: true, description: "The id" },
@@ -14611,6 +14809,7 @@ export const vendorRiskEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "The caller may not read this use case" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Vendor Risks",
@@ -14882,12 +15081,14 @@ export const allEndpoints = {
   v1Policies: v1PoliciesEndpoints,
   v1RiskImport: v1RiskImportEndpoints,
   v1UseCaseSettings: v1UseCaseSettingsEndpoints,
+  v1UseCaseTemplates: v1UseCaseTemplatesEndpoints,
   v1V1aiAppLifecycle: v1V1aiAppLifecycleEndpoints,
   v1V1aiApps: v1V1aiAppsEndpoints,
   v1V1aiDetection: v1V1aiDetectionEndpoints,
   v1V1aiDetectionRepositories: v1V1aiDetectionRepositoriesEndpoints,
   v1V1changeNotices: v1V1changeNoticesEndpoints,
   v1V1dashboard: v1V1dashboardEndpoints,
+  v1V1frameworkEvidenceSuggestions: v1V1frameworkEvidenceSuggestionsEndpoints,
   v1V1groups: v1V1groupsEndpoints,
   v1V1home: v1V1homeEndpoints,
   v1V1importedFrameworkAssessments: v1V1importedFrameworkAssessmentsEndpoints,

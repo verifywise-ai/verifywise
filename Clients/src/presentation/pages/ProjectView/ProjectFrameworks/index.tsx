@@ -17,6 +17,7 @@ import { useCanCheck, usePermissionsSettled } from "../../../../application/hook
 import { useSearchParams } from "react-router";
 import { text, palette as vwPalette } from "../../../themes/palette";
 import OrganizationObligationsStatus from "./OrganizationObligationsStatus";
+import EvidenceSuggestionBanner from "../../../components/FrameworkEvidenceSuggestions/EvidenceSuggestionBanner";
 import EuAiActTrackers, { EuAiActTrackerTab } from "../EuAiActTrackers";
 
 export const FRAMEWORK_IDS = {
@@ -302,7 +303,15 @@ const ProjectFrameworks = ({
         projectId: project.id,
         frameworkId: selectedFrameworkId,
       });
-      return <GenericFramework projectId={Number(project.id)} frameworkId={selectedFrameworkId} />;
+      return (
+        <>
+          <EvidenceSuggestionBanner
+            projectId={Number(project.id)}
+            frameworkId={Number(selectedFrameworkId)}
+          />
+          <GenericFramework projectId={Number(project.id)} frameworkId={selectedFrameworkId} />
+        </>
+      );
     }
     console.debug("[fw] ProjectFrameworks dispatch → ComplianceTracker (EU AI Act)", {
       projectId: project.id,
@@ -311,6 +320,10 @@ const ProjectFrameworks = ({
     return (
       <>
         <OrganizationObligationsStatus />
+        <EvidenceSuggestionBanner
+          projectId={Number(project.id)}
+          frameworkId={FRAMEWORK_IDS.EU_AI_ACT}
+        />
         <EuAiActTrackers
           project={project}
           frameworkId={FRAMEWORK_IDS.EU_AI_ACT}

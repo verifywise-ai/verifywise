@@ -95,6 +95,29 @@ describe("/api/v1/use-case-org-settings", () => {
     },
   );
 
+  it.each(["Editor", "Reviewer", "Auditor"])(
+    "answers 403 when an %s turns on evidence suggestions on add",
+    async (role) => {
+      const res = await request(app)
+        .put(ROUTE)
+        .set("Authorization", "Bearer t")
+        .set("x-role", role)
+        .send({ suggest_evidence_on_add: true });
+      expect(res.status).toBe(403);
+      expect(upsertUseCaseOrgSettings).not.toHaveBeenCalled();
+    },
+  );
+
+  it("lets an Admin turn on evidence suggestions on add", async () => {
+    const res = await request(app)
+      .put(ROUTE)
+      .set("Authorization", "Bearer t")
+      .set("x-org", "7")
+      .send({ suggest_evidence_on_add: true });
+    expect(res.status).toBe(200);
+    expect(upsertUseCaseOrgSettings).toHaveBeenCalledWith(7, { suggest_evidence_on_add: true });
+  });
+
   it("lets an Admin change them, only in the organization of the token", async () => {
     const res = await request(app)
       .put(ROUTE)

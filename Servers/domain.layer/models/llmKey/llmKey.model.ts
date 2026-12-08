@@ -19,7 +19,8 @@ export class LLMKeyModel extends Model<LLMKeyModel> implements ILLMKey {
   key!: string;
 
   @Column({
-    type: DataType.ENUM("Anthropic", "OpenAI", "OpenRouter", "Custom"),
+    // Any name in LLM_PROVIDER_NAMES; validated in the API, stored as text.
+    type: DataType.STRING,
     allowNull: false,
   })
   name!: LLMProvider;

@@ -184,6 +184,45 @@ export const addingFrameworksContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'suggested-evidence',
+      level: 2,
+      text: 'Suggested evidence',
+    },
+    {
+      type: 'paragraph',
+      text: "VerifyWise can look for evidence you already have for a use case's EU AI Act or other use case-level framework. It compares the use case's files that already have an AI analysis you can see with the framework's requirements. This uses your organization's LLM key, up to 300 model calls per check, and it runs in the background, so you can keep working.",
+    },
+    {
+      type: 'paragraph',
+      text: "A check runs when someone clicks **Analyze and match** above the framework. It also runs when a framework is added, but only if an Admin turned on **Suggest evidence when a framework is added** in **Settings** > **Organization**, under the defaults for new use cases. That setting is off by default. While it's on and your organization has an LLM key, the Add framework dialog says so under the framework list.",
+    },
+    {
+      type: 'paragraph',
+      text: 'A match shows at the top of the requirement\'s **Evidence** tab, for example "Suggested evidence: risk-policy.pdf (AI match, 82%)". In EU AI Act, open a control and look at the Evidence tab of each subcontrol.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Accept', text: 'Links the file to the requirement as evidence, the same as attaching it yourself. The requirement\'s status doesn\'t change.' },
+        { bold: 'Dismiss', text: 'Removes the suggestion. The same file isn\'t suggested again for that requirement.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'A suggestion links nothing until you accept it. To undo an accepted one, remove the file like any other evidence: in the requirement\'s Evidence tab, click the trash icon next to the file (**Delete**, or **Delete file** outside EU AI Act), then **Save**. The file stays in the file manager.',
+    },
+    {
+      type: 'paragraph',
+      text: 'A line above the framework tells you what happened: "Checking this use case\'s analyzed files..." while the check runs, "Could not check the files. Try again." if the check failed, "Add an LLM key in Settings to get evidence suggestions." if your organization has no LLM key (click it to open the LLM key settings), or how many files weren\'t checked because they have no analysis yet. Files with no readable text aren\'t counted, and neither are files whose analysis failed in the last day.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'Files are only analyzed when you ask',
+      text: "Adding a framework never analyzes a file. To include files that have no analysis yet, click **Analyze and match** in that line. VerifyWise analyzes up to 25 of them at a time, visible to everyone in your organization, then checks again. A file it couldn't analyze is tried again a day later. Each check covers up to 50 files, newest analyses first; a file that hasn't changed since its last check is skipped. When analyzed files are still waiting to be checked, the button shows on its own; click it to check them. The button is also there to try again after a failed check, after adding an LLM key, and for frameworks added before suggestions existed. With no LLM key, only the link to the settings shows. Analyzing never links a file to a requirement; only Accept does. Matches that come from your private analysis are shown only to you.",
+    },
+    {
+      type: 'heading',
       id: 'rules',
       level: 2,
       text: 'Rules to know',
@@ -194,7 +233,7 @@ export const addingFrameworksContent: ArticleContent = {
         { bold: 'No duplicates', text: 'A framework can only be added once to the same organization or use case.' },
         { bold: 'Type must match', text: 'Organization-level frameworks go on the Frameworks page, use case-level frameworks go on use cases. You can\'t mix them.' },
         { bold: 'EU AI Act (organization)', text: 'Added for you, not from the dialog. It is the part of EU AI Act that applies to the organization as a whole, shown with the same requirements and assessments screens and numbers as EU AI Act. The first time a use case gets EU AI Act, VerifyWise adds EU AI Act (organization) to the Frameworks page, and creates the organization-level project if there is none. While a use case has EU AI Act, it can\'t be removed and the organization-level project can\'t be deleted.' },
-        { bold: 'Pending approval', text: 'While a use case has a pending approval request, you can\'t add or remove its frameworks. VerifyWise shows "This use case has a pending approval request…" until the approval process is complete.' },
+        { bold: 'Pending approval', text: 'While a use case has a pending approval request, you can\'t add or remove its frameworks, or accept or dismiss suggested evidence (the suggestions stay listed). VerifyWise shows "This use case has a pending approval request…" until the approval process is complete.' },
         { bold: 'Starting point', text: 'Adding a framework creates all of its requirements with the status "Not started".' },
       ],
     },
@@ -264,6 +303,8 @@ export const addingFrameworksContent: ArticleContent = {
         { action: 'View frameworks and requirements', roles: 'Admin, Reviewer, Editor, Auditor' },
         { action: 'Add or remove frameworks', roles: 'Admin, Editor' },
         { action: 'Update requirements', roles: 'Admin, Editor (Auditors can add auditor feedback)' },
+        { action: 'Accept or dismiss suggested evidence', roles: 'Admin, Editor' },
+        { action: 'Analyze and match', roles: 'Admin, Editor' },
       ],
     },
     {

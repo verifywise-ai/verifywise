@@ -81,8 +81,22 @@ export default defineConfig({
               priority: 20,
             },
             {
+              // Core MUI ships with the entry chunk (Alert, theme, buttons),
+              // so it is always preloaded.
               name: "vendor-mui",
-              test: /node_modules\/@mui\/(material|lab|x-charts|x-date-pickers)\//,
+              test: /node_modules\/(@mui\/(material|system|icons-material|styles)\/|@emotion\/)/,
+              priority: 10,
+            },
+            {
+              // The x-* packages are only reached through lazy routes (the
+              // shared Datepicker, charts in dashboards). Keeping them out of
+              // vendor-mui stops them from being hoisted into the eager
+              // preload graph just because they share the old group.
+              // NOTE: when adding another @mui/x-* or @mui/lab dependency,
+              // extend this regex AND the vendor-mui one above so the new
+              // package matches exactly one group.
+              name: "vendor-mui-x",
+              test: /node_modules\/@mui\/(x-charts|x-date-pickers|lab)\//,
               priority: 10,
             },
             {
@@ -142,13 +156,19 @@ export default defineConfig({
         "src/**/**/tests/**",
         "src/i18n/**",
       ],
+      // Honest floors (see docs/COVERAGE_RATCHET.md): measured on develop
+      // 2026-12-07 at stmts 67.0% / branches 59.6% / funcs 61.5% / lines 68.3%,
+      // so the gate fails on any real regression while the ratchet plan in
+      // docs/COVERAGE_RATCHET.md raises these ~5 points per month. The old
+      // 50/40/45/50 values sat ~15 points below reality, so the gate could
+      // not fail without a catastrophic regression (verifywise#4647 item 1).
       thresholds: process.env.VITEST_SHARD_RUN
         ? undefined
         : {
-            statements: 50,
-            branches: 40,
-            functions: 45,
-            lines: 50,
+            statements: 65,
+            branches: 58,
+            functions: 60,
+            lines: 66,
           },
     },
   },

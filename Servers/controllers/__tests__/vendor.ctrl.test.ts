@@ -53,6 +53,7 @@ function createMockReq(partial: Partial<Request> = {}): Partial<Request> {
   return {
     organizationId: 1,
     userId: 1,
+    role: "Editor",
     t: (key: string) => key,
     ...partial,
   } as Partial<Request>;
@@ -80,7 +81,8 @@ describe("vendor.ctrl", () => {
 
       await getAllVendors(req, res as Response);
 
-      expect(mockGetAllVendorsQuery).toHaveBeenCalledWith(1);
+      // The reader goes with the read: each vendor names only the use cases they can see.
+      expect(mockGetAllVendorsQuery).toHaveBeenCalledWith(1, { userId: 1, role: "Editor" });
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: vendors }));
     });
@@ -119,7 +121,9 @@ describe("vendor.ctrl", () => {
 
       await getVendorById(req, res as Response);
 
-      expect(mockGetVendorByIdQuery).toHaveBeenCalledWith(1, 1);
+      expect(mockGetVendorByIdQuery).toHaveBeenCalledWith(1, 1, {
+        viewer: { userId: 1, role: "Editor" },
+      });
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ data: vendor }));
     });

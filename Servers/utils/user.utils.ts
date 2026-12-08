@@ -40,7 +40,7 @@ import { AutomationModel } from "../domain.layer/models/automation/automation.mo
 import { addOrganizationMemberQuery } from "./organizationMember.utils";
 import { formatEntityFieldChanges, recordEntityFieldChangeBulk } from "./changeHistory.base.utils";
 import { runInSavepoint } from "../config/changeHistory.config";
-import logger from "./logger/fileLogger";
+import logger, { logStructuredError } from "./logger/fileLogger";
 import { revokeUserOrganizationTokens } from "./refreshToken.utils";
 
 /**
@@ -103,9 +103,38 @@ export const getUserByEmailQuery = async (email: string): Promise<UserModel | nu
 
     return (userObj as UserModel | undefined) ?? null;
   } catch (error) {
-    console.error("Error getting user by email:", error);
+    logStructuredError(
+      "Error getting user by email",
+      error,
+      "getUserByEmailQuery",
+      "user.utils.ts",
+    );
     throw error;
   }
+};
+
+/**
+ * The OpenID Connect account with this identity: the provider's issuer and
+ * the subject it gives the user. The pair is unique (users_sso_identity_uidx);
+ * an email never stands in for it.
+ */
+export const getUserBySsoIdentityQuery = async (
+  issuer: string,
+  sub: string,
+  transaction?: Transaction,
+): Promise<UserModel | null> => {
+  const [userObj] = await sequelize.query(
+    `SELECT users.*
+       FROM users
+      WHERE sso_provider = 'OIDC' AND sso_issuer = :issuer AND sso_user_id = :sub
+      LIMIT 1`,
+    {
+      replacements: { issuer, sub },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  );
+  return (userObj as UserModel | undefined) ?? null;
 };
 
 /**
@@ -302,14 +331,14 @@ export const createNewUserQuery = async (
   transaction: Transaction,
   is_demo: boolean = false,
 ): Promise<UserModel> => {
-  const { name, surname, email, password_hash, sso_provider, sso_user_id } = user;
+  const { name, surname, email, password_hash, sso_provider, sso_user_id, sso_issuer } = user;
   const created_at = new Date();
   const last_login = new Date();
 
   try {
     const result = await sequelize.query(
-      `INSERT INTO users (name, surname, email, password_hash, created_at, last_login, is_demo, sso_provider, sso_user_id)
-        VALUES (:name, :surname, :email, :password_hash, :created_at, :last_login, :is_demo, :sso_provider, :sso_user_id) RETURNING *`,
+      `INSERT INTO users (name, surname, email, password_hash, created_at, last_login, is_demo, sso_provider, sso_user_id, sso_issuer)
+        VALUES (:name, :surname, :email, :password_hash, :created_at, :last_login, :is_demo, :sso_provider, :sso_user_id, :sso_issuer) RETURNING *`,
       {
         replacements: {
           name,
@@ -321,6 +350,7 @@ export const createNewUserQuery = async (
           is_demo,
           sso_provider: sso_provider ?? null,
           sso_user_id: sso_user_id ?? null,
+          sso_issuer: sso_issuer ?? null,
         },
         mapToModel: true,
         model: UserModel,
@@ -338,7 +368,7 @@ export const createNewUserQuery = async (
     created.role_id = membership.roleId;
     return created;
   } catch (error) {
-    console.error("Error creating new user:", error);
+    logStructuredError("Error creating new user", error, "createNewUserQuery", "user.utils.ts");
     throw error;
   }
 };
@@ -689,7 +719,12 @@ export const checkUserExistsQuery = async (): Promise<boolean> => {
     });
     return result[0].count > 0;
   } catch (error) {
-    console.error("Error checking user existence:", error);
+    logStructuredError(
+      "Error checking user existence",
+      error,
+      "checkUserExistsQuery",
+      "user.utils.ts",
+    );
     throw error;
   }
 };

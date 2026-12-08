@@ -188,9 +188,9 @@ describe("vendor and vendor risk writes", () => {
 
       expect(res.status).toBe(202);
       expect(await vendorLinks(vendorId)).toEqual([another, hidden].sort((a, b) => a - b));
-      expect([...res.body.data.projects].sort((a: number, b: number) => a - b)).toEqual(
-        [another, hidden].sort((a, b) => a - b),
-      );
+      // The response names the links the Editor can see; `hidden` is kept
+      // in storage and left out of it.
+      expect(res.body.data.projects).toEqual([another]);
     });
 
     it("links a new vendor only to use cases its creator can see", async () => {

@@ -2,11 +2,11 @@
 
 ## Overview
 
-The AI Advisor is a multi-domain conversational interface that provides intelligent insights across VerifyWise data. It uses LLM providers (Anthropic, OpenAI, OpenRouter) with tool-calling capabilities to query and analyze risks, models, vendors, incidents, tasks, and policies.
+The AI Advisor is a multi-domain conversational interface that provides intelligent insights across VerifyWise data. It uses any of 12 LLM providers (Anthropic, OpenAI, OpenRouter, Custom, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks) with tool-calling capabilities to query and analyze risks, models, vendors, incidents, tasks, and policies.
 
 ## Key Features
 
-- Multi-provider LLM support (Anthropic, OpenAI, OpenRouter)
+- Multi-provider LLM support: 12 providers through one registry (Anthropic, OpenAI, OpenRouter, Custom, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks)
 - 7 specialized domains with 25 tools
 - Agentic loop with tool execution
 - Conversation persistence per domain
@@ -46,22 +46,37 @@ The AI Advisor is a multi-domain conversational interface that provides intellig
 
 ### Supported Providers
 
-| Provider | API URL | Model Examples |
-|----------|---------|----------------|
-| Anthropic | `https://api.anthropic.com/v1` | claude-3-opus, claude-3-sonnet |
-| OpenAI | `https://api.openai.com/v1/` | gpt-4, gpt-4-turbo |
-| OpenRouter | `https://openrouter.ai/api/v1/` | Various models |
+The providers, their URLs, default models and SDKs are one registry,
+`Servers/advisor/llmProviders.ts` (`LLM_PROVIDER_NAMES`). The full table with
+each provider's URL and default model is in
+[integrations.md](./integrations.md#supported-providers).
+
+| Provider | SDK |
+|----------|-----|
+| Anthropic | `@ai-sdk/anthropic` |
+| OpenAI | `@ai-sdk/openai` (Responses API) |
+| OpenRouter | `@ai-sdk/openai` (Chat Completions) |
+| Custom | `@ai-sdk/openai` (Chat Completions, user-entered URL) |
+| Gemini | `@ai-sdk/google` |
+| Mistral | `@ai-sdk/mistral` |
+| xAI | `@ai-sdk/xai` |
+| Cohere | `@ai-sdk/cohere` |
+| Groq | `@ai-sdk/groq` |
+| DeepSeek | `@ai-sdk/deepseek` |
+| Together | `@ai-sdk/togetherai` |
+| Fireworks | `@ai-sdk/fireworks` |
 
 ### LLM Key Management
 
 ```typescript
 interface ILLMKey {
   id: number;
-  key: string;           // Encrypted API key
-  name: LLMProvider;     // "Anthropic" | "OpenAI" | "OpenRouter"
-  url?: string;          // Custom endpoint (optional)
+  key: string;           // API key
+  name: LLMProvider;     // One of the 12 names in LLM_PROVIDER_NAMES
+  url?: string | null;   // Registry URL, or the endpoint for Custom
   model: string;         // Model identifier
-  created_at: Date;
+  custom_headers?: Record<string, string> | null;
+  created_at?: Date;
 }
 ```
 
@@ -123,35 +138,14 @@ The agent orchestrates LLM calls and tool execution:
    b. Return to client
 ```
 
-### Anthropic Implementation
+### Building the model
 
-```typescript
-// Uses native Anthropic SDK
-const response = await anthropic.messages.create({
-  model: llmKey.model,
-  max_tokens: 4096,
-  system: systemPrompt,
-  tools: convertedTools,  // OpenAI format → Anthropic format
-  messages: conversationHistory
-});
-```
-
-### OpenAI-Compatible Implementation
-
-```typescript
-// Works for OpenAI and OpenRouter
-const client = new OpenAI({
-  apiKey: llmKey.key,
-  baseURL: getLLMProviderUrl(llmKey.name)
-});
-
-const response = await client.chat.completions.create({
-  model: llmKey.model,
-  messages: conversationHistory,
-  tools: toolDefinitions,
-  tool_choice: "auto"
-});
-```
+`createModel` in `Servers/advisor/aiSdkAgent.ts` builds the AI SDK model
+through `createModelFromKey` (`Servers/advisor/llmModelFactory.ts`), which
+looks the key's provider up in the registry and passes its key, URL, model
+(the registry default when none is saved) and custom headers to that
+provider's SDK. Native OpenAI uses the Responses API; OpenRouter and Custom
+use Chat Completions.
 
 ## Available Domains & Tools
 

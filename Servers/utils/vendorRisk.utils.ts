@@ -10,6 +10,7 @@ import {
 } from "./changeHistory.base.utils";
 import { findUserFieldOutsideOrganization, parseReferencedIds } from "./user.utils";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
+import { projectVisibilitySql, type ProjectViewer } from "./projectVisibility.utils";
 import { calculateRiskLevel } from "./riskLevel.utils";
 
 export const getVendorRisksByProjectIdQuery = async (
@@ -440,10 +441,21 @@ export const deleteVendorRisksForVendorQuery = async (
   return ids;
 };
 
+/**
+ * Every vendor risk of the organization, one row per use case its vendor is
+ * linked to (one row with no use case when it is linked to none).
+ *
+ * @param viewer the reader, to leave out the use cases they cannot see
+ *   (projectVisibilitySql: none for an Admin). A risk whose vendor is linked
+ *   only to such use cases is listed once, with no use case. Omit for a
+ *   caller that reads for the system.
+ */
 export const getAllVendorRisksAllProjectsQuery = async (
   organizationId: number,
   filter: "active" | "deleted" | "all" = "active",
+  viewer?: ProjectViewer,
 ) => {
+  const visibility = viewer ? projectVisibilitySql("p", viewer) : { sql: "", replacements: {} };
   let whereClause = "";
   switch (filter) {
     case "active":
@@ -479,12 +491,15 @@ export const getAllVendorRisksAllProjectsQuery = async (
       p.project_title AS project_title
     FROM vendorRisks AS vr
     JOIN vendors AS v ON vr.vendor_id = v.id AND v.organization_id = :organizationId
-    LEFT JOIN vendors_projects AS vp ON v.id = vp.vendor_id AND vp.organization_id = :organizationId
-    LEFT JOIN projects AS p ON vp.project_id = p.id AND p.organization_id = :organizationId
+    LEFT JOIN (
+      vendors_projects AS vp
+      JOIN projects AS p
+        ON vp.project_id = p.id AND p.organization_id = :organizationId${visibility.sql}
+    ) ON v.id = vp.vendor_id AND vp.organization_id = :organizationId
     WHERE vr.organization_id = :organizationId ${whereClause}
     ORDER BY vp.project_id, v.id, vr.id`,
     {
-      replacements: { organizationId },
+      replacements: { organizationId, ...visibility.replacements },
       type: QueryTypes.SELECT,
     },
   )) as any[];

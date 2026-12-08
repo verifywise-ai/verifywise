@@ -1,5 +1,5 @@
 from pathlib import Path
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 import dotenv
 
@@ -18,6 +18,14 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     encryption_key: str = ""
     express_backend_url: str = "http://localhost:3000"
+
+    # Longest wait for an LLM provider (LLM_REQUEST_TIMEOUT_SECONDS). For a
+    # non-streamed chat completion or an embeddings call it is the whole call;
+    # for a stream, the wait for the response to start and for each next chunk.
+    # Keep it below the reverse proxy's read timeout for /v1 (300 s in the
+    # bundled nginx), or the proxy gives up first: the client never sees the
+    # gateway's 504 and a fallback endpoint has no time left to answer.
+    llm_request_timeout_seconds: float = Field(default=240.0, gt=0)
 
     # MCP Gateway
     mcp_tool_cache_ttl_seconds: int = 300
@@ -38,6 +46,16 @@ class Settings(BaseSettings):
     # Load the PII engine (Presidio + spaCy model) in the background at startup
     # so the first PII scan does not wait for it (GUARDRAILS_PRELOAD_PII).
     guardrails_preload_pii: bool = True
+
+    # How long a gateway process may reuse a virtual key, endpoint or guardrail
+    # configuration it has read (LOOKUP_CACHE_TTL_SECONDS). A change made
+    # through the gateway takes effect at once whatever this is; the period
+    # only bounds a change the cache was not told about. 0 turns the cache off.
+    lookup_cache_ttl_seconds: float = Field(default=30.0, ge=0)
+
+    # Write spend rows and settle budgets after the response is sent, in
+    # batches (SPEND_LOG_ASYNC). false writes them before the response.
+    spend_log_async: bool = True
 
     @field_validator("ai_gateway_internal_key", mode="before")
     @classmethod

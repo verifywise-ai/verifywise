@@ -1,7 +1,31 @@
-export type LLMProviderId = "anthropic" | "openai" | "openrouter" | "custom";
+export type LLMProviderId =
+  | "anthropic"
+  | "openai"
+  | "gemini"
+  | "mistral"
+  | "xai"
+  | "cohere"
+  | "groq"
+  | "deepseek"
+  | "together"
+  | "fireworks"
+  | "openrouter"
+  | "custom";
 
-// Display names for providers (used in forms and UI)
-export type LLMProviderName = "Anthropic" | "OpenAI" | "OpenRouter" | "Custom";
+// Display names for providers (used in forms and UI). Also the stored `name`.
+export type LLMProviderName =
+  | "Anthropic"
+  | "OpenAI"
+  | "Gemini"
+  | "Mistral"
+  | "xAI"
+  | "Cohere"
+  | "Groq"
+  | "DeepSeek"
+  | "Together"
+  | "Fireworks"
+  | "OpenRouter"
+  | "Custom";
 
 export interface LLMKeysData {
   id: number;
@@ -61,7 +85,7 @@ export class LLMKeysModel {
   }
 
   /**
-   * Provider configurations with API key info
+   * Provider configurations with API key info, in the order the form shows them.
    */
   static readonly PROVIDER_CONFIGS: LLMProviderConfig[] = [
     {
@@ -77,6 +101,62 @@ export class LLMKeysModel {
       keyPrefix: "sk-",
       keyPlaceholder: "sk-proj-...",
       apiKeyUrl: "https://platform.openai.com/api-keys",
+    },
+    {
+      id: "gemini",
+      name: "Gemini",
+      keyPrefix: "",
+      keyPlaceholder: "Paste your Gemini API key",
+      apiKeyUrl: "https://aistudio.google.com/app/apikey",
+    },
+    {
+      id: "mistral",
+      name: "Mistral",
+      keyPrefix: "",
+      keyPlaceholder: "Paste your Mistral API key",
+      apiKeyUrl: "https://console.mistral.ai/api-keys",
+    },
+    {
+      id: "xai",
+      name: "xAI",
+      keyPrefix: "",
+      keyPlaceholder: "Paste your xAI API key",
+      apiKeyUrl: "https://console.x.ai",
+    },
+    {
+      id: "cohere",
+      name: "Cohere",
+      keyPrefix: "",
+      keyPlaceholder: "Paste your Cohere API key",
+      apiKeyUrl: "https://dashboard.cohere.com/api-keys",
+    },
+    {
+      id: "groq",
+      name: "Groq",
+      keyPrefix: "",
+      keyPlaceholder: "Paste your Groq API key",
+      apiKeyUrl: "https://console.groq.com/keys",
+    },
+    {
+      id: "deepseek",
+      name: "DeepSeek",
+      keyPrefix: "",
+      keyPlaceholder: "Paste your DeepSeek API key",
+      apiKeyUrl: "https://platform.deepseek.com/api_keys",
+    },
+    {
+      id: "together",
+      name: "Together",
+      keyPrefix: "",
+      keyPlaceholder: "Paste your Together API key",
+      apiKeyUrl: "https://api.together.ai/settings/api-keys",
+    },
+    {
+      id: "fireworks",
+      name: "Fireworks",
+      keyPrefix: "",
+      keyPlaceholder: "Paste your Fireworks API key",
+      apiKeyUrl: "https://fireworks.ai/account/api-keys",
     },
     {
       id: "openrouter",

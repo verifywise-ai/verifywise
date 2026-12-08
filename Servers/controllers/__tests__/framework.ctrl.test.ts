@@ -48,6 +48,10 @@ jest.mock("../../database/db", () => ({
   },
 }));
 
+jest.mock("../../services/frameworkEvidenceSuggestions", () => ({
+  startEvidenceSuggestionsOnAdd: jest.fn(),
+}));
+
 jest.mock("../../utils/i18n.utils", () => ({
   translateError: jest.fn((_req: any, error: any) => (error as Error).message),
 }));
@@ -65,6 +69,7 @@ import {
   deleteFrameworkFromProjectQuery,
 } from "../../utils/framework.utils";
 import { hasPendingApprovalQuery } from "../../utils/approvalRequest.utils";
+import { startEvidenceSuggestionsOnAdd } from "../../services/frameworkEvidenceSuggestions";
 import { FrameworkModel } from "../../domain.layer/models/frameworks/frameworks.model";
 import { sequelize } from "../../database/db";
 import { ValidationException } from "../../domain.layer/exceptions/custom.exception";
@@ -81,6 +86,9 @@ const mockDelete = deleteFrameworkFromProjectQuery as jest.MockedFunction<
 >;
 const mockHasPending = hasPendingApprovalQuery as jest.MockedFunction<
   typeof hasPendingApprovalQuery
+>;
+const mockStartOnAdd = startEvidenceSuggestionsOnAdd as jest.MockedFunction<
+  typeof startEvidenceSuggestionsOnAdd
 >;
 const mockFrameworkModel = FrameworkModel as jest.Mocked<typeof FrameworkModel>;
 const mockTransaction = sequelize.transaction as jest.MockedFunction<typeof sequelize.transaction>;
@@ -210,6 +218,7 @@ describe("getFrameworkById", () => {
 describe("addFrameworkToProject", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockStartOnAdd.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -240,6 +249,38 @@ describe("addFrameworkToProject", () => {
     expect(res.json).toHaveBeenCalledWith({ message: "OK", data: result });
   });
 
+  it("queues evidence suggestions after the commit, for the adding user", async () => {
+    const transaction = {
+      commit: jest.fn().mockResolvedValue(undefined),
+      rollback: jest.fn().mockResolvedValue(undefined),
+    };
+    mockTransaction.mockResolvedValue(transaction as any);
+    mockHasPending.mockResolvedValue(false);
+    mockFrameworkModel.findByIdWithValidation.mockResolvedValue({ id: 1 } as any);
+    mockAdd.mockResolvedValue({ id: 1 } as any);
+    const req = createReq({ query: { frameworkId: "1", projectId: "2" } });
+    const res = createRes();
+
+    await addFrameworkToProject(req, res);
+
+    const request = {
+      organizationId: 1,
+      projectId: 2,
+      frameworkId: 1,
+      userId: 1,
+      role: "Admin",
+      mode: "match",
+    };
+    expect(mockStartOnAdd).toHaveBeenCalledWith(request);
+    expect(transaction.commit.mock.invocationCallOrder[0]).toBeLessThan(
+      mockStartOnAdd.mock.invocationCallOrder[0],
+    );
+    // The run row is running before the response is sent.
+    expect(mockStartOnAdd.mock.invocationCallOrder[0]).toBeLessThan(
+      res.status.mock.invocationCallOrder[0],
+    );
+  });
+
   it("should return 403 when pending approval exists", async () => {
     const transaction = {
       commit: jest.fn().mockResolvedValue(undefined),
@@ -251,6 +292,8 @@ describe("addFrameworkToProject", () => {
     const res = createRes();
 
     await addFrameworkToProject(req, res);
+
+    expect(mockStartOnAdd).not.toHaveBeenCalled();
 
     expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1);
     expect(transaction.rollback).toHaveBeenCalled();

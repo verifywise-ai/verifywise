@@ -2,6 +2,7 @@ import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { ILLMKey, LLMProvider } from "../domain.layer/interfaces/i.llmKey";
 import { LLMKeyModel } from "../domain.layer/models/llmKey/llmKey.model";
+import { LLM_PROVIDER_NAMES, getProviderSpec } from "../advisor/llmProviders";
 
 /**
  * Masks an API key, showing only the last 4 characters
@@ -25,10 +26,10 @@ export const getLLMKeysQuery = async (organizationId: number) => {
  * Gets LLM keys including the actual API key (for internal use only, e.g., advisor)
  * WARNING: This returns sensitive data - do not expose to API responses
  */
-export const getLLMKeysWithKeyQuery = async (organizationId: number) => {
+export const getLLMKeysWithKeyQuery = async (organizationId: number, transaction?: Transaction) => {
   const result = (await sequelize.query(
     `SELECT id, name, url, model, key, custom_headers, created_at FROM llm_keys WHERE organization_id = :organizationId ORDER BY created_at DESC;`,
-    { replacements: { organizationId } },
+    { replacements: { organizationId }, ...(transaction ? { transaction } : {}) },
   )) as [LLMKeyModel[], number];
   return result[0];
 };
@@ -162,16 +163,10 @@ export const deleteLLMKeyQuery = async (id: number, organizationId: number) => {
   return result.length > 0;
 };
 
-const standardProviderUrls: Record<string, string> = {
-  Anthropic: "https://api.anthropic.com/v1",
-  OpenAI: "https://api.openai.com/v1/",
-  OpenRouter: "https://openrouter.ai/api/v1/",
-};
-
 export const getLLMProviderUrl = (provider: LLMProvider): string => {
-  return standardProviderUrls[provider] || "";
+  return getProviderSpec(provider)?.defaultUrl ?? "";
 };
 
 export const isValidLLMProvider = (provider: string): provider is LLMProvider => {
-  return ["Anthropic", "OpenAI", "OpenRouter", "Custom"].includes(provider);
+  return (LLM_PROVIDER_NAMES as readonly string[]).includes(provider);
 };

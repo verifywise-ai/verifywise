@@ -43,6 +43,10 @@ import {
   recomputeVendorRiskLinksBatch,
 } from "../riskLinks/vendorRelated";
 import { suggestDirectionForComponent } from "../riskLinks/direction/direction.service";
+import {
+  runFrameworkEvidenceSuggestions,
+  type FrameworkEvidenceJobData,
+} from "../frameworkEvidenceSuggestions/runner";
 import { runFileExpirySweepAllOrgs } from "./actions/fileExpirySweep";
 import { runLifecycleConfirmationSweepAllOrgs } from "./actions/lifecycleConfirmationSweep";
 import { runTrainingAssignmentReminderSweepAllOrgs } from "./actions/trainingAssignmentReminderSweep";
@@ -617,6 +621,8 @@ export const createAutomationWorker = () => {
             riskIds: number[];
           };
           await suggestDirectionForComponent(organizationId, riskIds);
+        } else if (name === "framework_evidence_suggestions") {
+          await runFrameworkEvidenceSuggestions(job.data as FrameworkEvidenceJobData);
         } else if (name === "intake_assessment") {
           await runIntakeAssessment(job.data as IntakeAssessmentJobData);
         } else if (name === "intake_notify_cap") {

@@ -1,6 +1,6 @@
 # Risk Management Domain
 
-**Last Updated:** 2026-11-24
+**Last Updated:** 2026-12-07
 
 ## Overview
 
@@ -479,6 +479,7 @@ risk linked only via `answers_eu__risks` is still a `gap`.
 | POST | `/modelRisks/` | Create |
 | PUT | `/modelRisks/:id` | Update |
 | DELETE | `/modelRisks/:id` | Delete |
+| GET | `/v1/projects/:id/linked-entity-risks` | Active risks of the models and vendors linked to a use case (see [Risks of a use case's linked models and vendors](#risks-of-a-use-cases-linked-models-and-vendors)) |
 
 ### Risk History
 
@@ -571,6 +572,31 @@ The "no `projects_risks` row" test does not filter on `projects_risks.organizati
 ### Risks of one use case
 
 `GET /projectRisks/by-projid/:id` adds a second condition (`projectRiskVisibilitySql`). A user who cannot access that use case gets only the risks they own or approve on it. This holds even when a risk is shared with another use case they can access, so the list never reveals what a hidden use case holds. The route filters in the query instead of using `requireProjectAccess`, which keeps its status codes unchanged. The per-use-case quantitative portfolio and the AI advisor's `get_risk_analytics` for one use case use the same condition. Every caller already joins the risk to the use case, so the condition is only "the user can access this use case, or owns or approves the risk": under that join it implies the general rule.
+
+### Risks of a use case's linked models and vendors
+
+The use case's risks tab lists a second, read-only table under the use case's own risks: the active risks of the models and vendors linked to it (`ProjectRisks/LinkedEntityRisks.tsx`). It reads `GET /api/v1/projects/:id/linked-entity-risks` (`getUseCaseLinkedEntityRisksQuery` in `utils/useCaseLinkedEntityRisks.utils.ts`), which answers `{ count, risks }` with one row per risk:
+
+| Field | Meaning |
+|-------|---------|
+| `origin_type`, `origin_id`, `origin_name` | `model` with the model inventory id plus the model name, or `vendor` with the vendor id plus its name |
+| `risk_id`, `risk_name` | The model risk or vendor risk. A vendor risk has no name, so its description stands in; an empty one is "Untitled model risk" or "Untitled vendor risk" |
+| `risk_level` | On the origin's own scale: Low to Critical for a model risk, the "… risk" labels for a vendor risk. Never converted |
+| `owner_id` | `model_risks.owner` or `vendorrisks.action_owner`; the client names the user |
+| `linked_risks` | The risks of this use case that have the row as their confirmed parent (`risk_links`, `inherits_from`, `confirmed`), as `[{ id, risk_name }]` |
+
+Which rows are listed:
+
+- a model counts through its direct use case link (`model_inventories_projects_frameworks` with `project_id` set and `framework_id` NULL, as on the Linked models tab). A framework link does not count;
+- a vendor counts through `vendors_projects`;
+- archived model and vendor risks are left out;
+- rows are ordered by origin type (models first), origin name and risk name.
+
+Nothing is stored, and no `risk_links` row is written. A row shows because its model or vendor is linked to the use case. Removing that link removes the row. This is separate from value-chain inheritance (see [Value-chain inheritance](#value-chain-inheritance)), where a person or the direction pass makes a use case risk the child of a model or vendor risk. `linked_risks` is where the two meet, so a reader can tell that a listed risk is already tracked by a risk of the use case. A suggested link, or a confirmed child that is on another use case only, is not named.
+
+Access: a user who may read the use case (`requireProjectAccess`, 403 otherwise; 404 for a use case outside the organization). Model and vendor risks are visible to the whole organization, so the rows are not narrowed. The child risks in `linked_risks` are narrowed, because read access to a use case is wider than risk visibility: a task assignee reads the use case but not its risks. The query applies `riskVisibilitySql` to them. A hidden child is left out of `linked_risks`, and its row is kept.
+
+The table does not change the tab's count or the severity tiles, which count the use case's own risks.
 
 ### Writes
 

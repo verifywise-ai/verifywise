@@ -30,7 +30,10 @@ export async function getAllVendors(req: Request, res: Response): Promise<any> {
   });
 
   try {
-    const vendors = await getAllVendorsQuery(req.organizationId!);
+    const vendors = await getAllVendorsQuery(req.organizationId!, {
+      userId: req.userId!,
+      role: req.role!,
+    });
 
     if (vendors) {
       await logSuccess({
@@ -82,7 +85,9 @@ export async function getVendorById(req: Request, res: Response): Promise<any> {
   });
 
   try {
-    const vendor = await getVendorByIdQuery(vendorId, req.organizationId!);
+    const vendor = await getVendorByIdQuery(vendorId, req.organizationId!, {
+      viewer: { userId: req.userId!, role: req.role! },
+    });
 
     if (vendor) {
       await logSuccess({

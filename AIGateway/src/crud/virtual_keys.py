@@ -7,6 +7,7 @@ from sqlalchemy import text
 # fragments (here the role_visibility predicate), reused rather than redefined.
 from crud.endpoints import _text, role_visibility
 from database.db import get_db
+from services import lookup_cache
 
 
 def generate_virtual_key() -> dict:
@@ -86,7 +87,7 @@ async def _attach_endpoint_names(db, org_id: int, role_id: int, keys: list[dict]
                 + role_filter
                 + """) AS visible
                 FROM ai_gateway_endpoints e
-                LEFT JOIN ai_gateway_api_keys k ON k.id = e.api_key_id
+                LEFT JOIN ai_gateway_api_keys k ON k.id = e.api_key_id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.id = ANY(:ids)
                 """
             ),
@@ -103,6 +104,7 @@ async def _attach_endpoint_names(db, org_id: int, role_id: int, keys: list[dict]
         key["missing_endpoint_ids"] = [eid for eid in key_ids if eid not in existing]
 
 
+@lookup_cache.invalidates
 async def create_virtual_key(org_id: int, data: dict) -> Optional[dict]:
     key_data = generate_virtual_key()
 
@@ -209,6 +211,7 @@ async def create_virtual_key(org_id: int, data: dict) -> Optional[dict]:
     return None
 
 
+@lookup_cache.invalidates
 async def update_virtual_key(org_id: int, key_id: int, data: dict) -> Optional[dict]:
     set_clauses = []
     params: dict[str, Any] = {"org_id": org_id, "key_id": key_id}
@@ -287,6 +290,7 @@ async def update_virtual_key(org_id: int, key_id: int, data: dict) -> Optional[d
     return None
 
 
+@lookup_cache.invalidates
 async def revoke_virtual_key(org_id: int, key_id: int) -> Optional[dict]:
     async with get_db() as db:
         result = await db.execute(
@@ -307,6 +311,7 @@ async def revoke_virtual_key(org_id: int, key_id: int) -> Optional[dict]:
     return False
 
 
+@lookup_cache.invalidates
 async def delete_virtual_key(org_id: int, key_id: int) -> Optional[dict]:
     async with get_db() as db:
         result = await db.execute(

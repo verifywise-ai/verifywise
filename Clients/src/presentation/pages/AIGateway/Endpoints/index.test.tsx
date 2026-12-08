@@ -338,6 +338,55 @@ describe("AIGateway - Endpoints", () => {
     ).toHaveLength(2);
   });
 
+  it("custom provider shows a typed model field", async () => {
+    (apiServices.get as any).mockImplementation(
+      mockGetImplementation({
+        apiKeys: [
+          ...mockApiKeys,
+          { id: 3, key_name: "Lab vLLM", provider: "custom_openai", is_active: true },
+        ],
+      }),
+    );
+    renderWithProviders(<EndpointsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add endpoint" })).not.toBeDisabled();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Add endpoint" })).toBeInTheDocument(),
+    );
+
+    fireEvent.change(screen.getByLabelText(/^Endpoint name/), {
+      target: { value: "Lab model" },
+    });
+    selectComboboxOption(0, "Custom (OpenAI-compatible)");
+
+    const modelField = screen.getByLabelText(/^Model name/);
+    expect(
+      screen.getByText(
+        "The model id your server expects, for example meta-llama/Llama-3.1-8B-Instruct",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.change(modelField, { target: { value: "openai/gpt-oss-20b" } });
+
+    // Provider, then API key: the model is a text field, not a select.
+    selectComboboxOption(1, "Lab vLLM (custom_openai)");
+    fireEvent.click(screen.getByRole("button", { name: "Create endpoint" }));
+
+    await waitFor(() => {
+      expect(apiServices.post).toHaveBeenCalledWith(
+        "/ai-gateway/endpoints",
+        expect.objectContaining({
+          provider: "custom_openai",
+          model: "openai/gpt-oss-20b",
+          api_key_id: 3,
+        }),
+        { suppressGlobalErrorToast: true },
+      );
+    });
+  });
+
   it("updates an existing endpoint via patch", async () => {
     renderWithProviders(<EndpointsPage />);
 

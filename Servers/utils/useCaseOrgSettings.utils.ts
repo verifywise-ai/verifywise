@@ -14,12 +14,18 @@ export interface UseCaseOrgSettings {
   organization_id: number;
   default_geography: number | null;
   default_framework_ids: number[];
+  /**
+   * Adding a framework to a use case starts an evidence suggestions run,
+   * which spends the organization's LLM key. Off by default.
+   */
+  suggest_evidence_on_add: boolean;
 }
 
 /** PARTIAL update: only fields present (!== undefined) change. */
 export interface UseCaseOrgSettingsUpdate {
   default_geography?: number | null;
   default_framework_ids?: number[];
+  suggest_evidence_on_add?: boolean;
 }
 
 /** Read the org's use case settings; a missing row resolves to no defaults. */
@@ -28,7 +34,7 @@ export const getUseCaseOrgSettings = async (
   transaction?: Transaction,
 ): Promise<UseCaseOrgSettings> => {
   const rows = (await sequelize.query(
-    `SELECT organization_id, default_geography, default_framework_ids
+    `SELECT organization_id, default_geography, default_framework_ids, suggest_evidence_on_add
        FROM use_case_org_settings
       WHERE organization_id = :organizationId
       LIMIT 1`,
@@ -39,6 +45,7 @@ export const getUseCaseOrgSettings = async (
       organization_id: organizationId,
       default_geography: null,
       default_framework_ids: [],
+      suggest_evidence_on_add: false,
     }
   );
 };
@@ -54,9 +61,9 @@ export const upsertUseCaseOrgSettings = async (
 ): Promise<UseCaseOrgSettings> => {
   const rows = (await sequelize.query(
     `INSERT INTO use_case_org_settings
-       (organization_id, default_geography, default_framework_ids)
+       (organization_id, default_geography, default_framework_ids, suggest_evidence_on_add)
      VALUES
-       (:organizationId, :geography, CAST(:frameworkIds AS int[]))
+       (:organizationId, :geography, CAST(:frameworkIds AS int[]), :suggestEvidence)
      ON CONFLICT (organization_id)
      DO UPDATE SET
        default_geography = CASE
@@ -67,14 +74,20 @@ export const upsertUseCaseOrgSettings = async (
          WHEN :frameworksProvided THEN CAST(:frameworkIds AS int[])
          ELSE use_case_org_settings.default_framework_ids
        END,
+       suggest_evidence_on_add = CASE
+         WHEN :suggestEvidenceProvided THEN :suggestEvidence
+         ELSE use_case_org_settings.suggest_evidence_on_add
+       END,
        updated_at = now()
-     RETURNING organization_id, default_geography, default_framework_ids`,
+     RETURNING organization_id, default_geography, default_framework_ids, suggest_evidence_on_add`,
     {
       replacements: {
         organizationId,
         geographyProvided: update.default_geography !== undefined,
         geography: update.default_geography ?? null,
         frameworksProvided: update.default_framework_ids !== undefined,
+        suggestEvidenceProvided: update.suggest_evidence_on_add !== undefined,
+        suggestEvidence: update.suggest_evidence_on_add ?? false,
         // A Postgres array literal: an empty list is '{}', never {NULL}. The
         // ids are integers the caller has checked, so the literal is safe;
         // it is still bound as a replacement, not interpolated.
