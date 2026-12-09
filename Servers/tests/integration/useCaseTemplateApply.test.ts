@@ -9,6 +9,8 @@ import { cleanupDatabase, createTestUser, seedFrameworks } from "./helpers";
 import { buildTenantContext, TenantContext } from "./tenant-isolation/tenantIsolation.harness";
 import { createTestApp, testRequest } from "./setup";
 import { sendInAppNotification } from "../../services/inAppNotification.service";
+import * as useCaseFramework from "../../services/useCaseFramework.service";
+import { createTestProject } from "../factories";
 
 // tests/integration/setup.ts mocks the in-app notification service.
 const sendInApp = sendInAppNotification as unknown as jest.Mock;
@@ -467,6 +469,115 @@ describe("a template's missing items and pushing them", () => {
       { project_id: foreign.id, project_title: null, reason: "not_linked", frameworks_only: false },
     ]);
     expect(await linkedTemplateRisks(foreign.id)).toHaveLength(2);
+  });
+
+  it("a use case that throws mid-push is rolled back and reported; the others commit", async () => {
+    const template = await createTemplate(admin);
+    const broken = await createUseCase(admin, template.id);
+    const fine = await createUseCase(admin, template.id);
+    const privacyId = await growTemplate(admin, template);
+    const actual = useCaseFramework.addFrameworkToUseCase;
+    const spy = jest
+      .spyOn(useCaseFramework, "addFrameworkToUseCase")
+      .mockImplementation(async (params, tx) => {
+        if (params.projectId === broken.id) throw new Error("boom");
+        return actual(params, tx);
+      });
+    try {
+      const res = await apply(
+        admin,
+        template.id,
+        [broken, fine].map((u) => ({
+          project_id: u.id,
+          framework_ids: [EU],
+          template_risk_ids: [privacyId],
+        })),
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({
+        updated: 1,
+        skipped: [
+          {
+            project_id: broken.id,
+            project_title: broken.title,
+            reason: "failed",
+            frameworks_only: false,
+          },
+        ],
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    // The broken use case's risk (added before the throw) was rolled back.
+    expect(await linkedTemplateRisks(broken.id)).toHaveLength(2);
+    expect(await attachedFrameworks(broken.id)).toEqual([]);
+    const history = await select(
+      `SELECT 1 FROM use_case_change_history
+        WHERE use_case_id = :id AND field_name IN ('Framework', 'Risk')`,
+      { id: broken.id },
+    );
+    expect(history).toHaveLength(0);
+    expect(await linkedTemplateRisks(fine.id)).toHaveLength(3);
+    expect(await attachedFrameworks(fine.id)).toContain(EU);
+  });
+
+  it("a framework the add path refuses is reported; the risks still count", async () => {
+    const template = await createTemplate(admin);
+    const useCase = await createUseCase(admin, template.id);
+    const privacyId = await growTemplate(admin, template);
+    const spy = jest
+      .spyOn(useCaseFramework, "addFrameworkToUseCase")
+      .mockResolvedValue({ added: false, reason: "not_added" });
+    try {
+      const res = await apply(admin, template.id, [
+        { project_id: useCase.id, framework_ids: [EU], template_risk_ids: [privacyId] },
+      ]);
+      expect(res.body.data).toEqual({
+        updated: 1,
+        skipped: [
+          {
+            project_id: useCase.id,
+            project_title: useCase.title,
+            reason: "failed",
+            frameworks_only: true,
+          },
+        ],
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await linkedTemplateRisks(useCase.id)).toHaveLength(3);
+    expect(await attachedFrameworks(useCase.id)).toEqual([]);
+  });
+
+  it("an organizational project sent to apply is not linked", async () => {
+    const template = await createTemplate(admin);
+    const projectId = await createTestProject(admin.orgId, admin.userId, {
+      project_title: "Organization",
+    });
+    await sequelize.query(
+      `UPDATE projects SET is_organizational = true, use_case_template_id = :templateId
+        WHERE id = :projectId`,
+      { replacements: { templateId: template.id, projectId } },
+    );
+    expect((await missing(admin, template.id)).body.data).toEqual([]);
+
+    const res = await apply(admin, template.id, [
+      { project_id: projectId, framework_ids: [], template_risk_ids: template.riskIds },
+    ]);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({
+      updated: 0,
+      skipped: [
+        {
+          project_id: projectId,
+          project_title: "Organization",
+          reason: "not_linked",
+          frameworks_only: false,
+        },
+      ],
+    });
+    expect(await linkedTemplateRisks(projectId)).toHaveLength(0);
   });
 
   it("missing and apply answer 404 for another organization's template", async () => {

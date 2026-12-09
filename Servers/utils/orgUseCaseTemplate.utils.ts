@@ -409,3 +409,15 @@ export async function latestUseCaseApprovalStatus(
   )) as { status: string | null }[];
   return rows[0]?.status ?? null;
 }
+
+/** The use case's title, or null when it is not the organization's. */
+export async function selectUseCaseTitle(
+  projectId: number,
+  organizationId: number,
+): Promise<string | null> {
+  const rows = (await sequelize.query(
+    `SELECT project_title FROM projects WHERE id = :projectId AND organization_id = :organizationId`,
+    { replacements: { projectId, organizationId }, type: QueryTypes.SELECT },
+  )) as { project_title: string }[];
+  return rows[0]?.project_title ?? null;
+}

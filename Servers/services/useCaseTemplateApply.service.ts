@@ -28,6 +28,7 @@ import {
   latestUseCaseApprovalStatus,
   lockUseCaseForTemplate,
   selectMissingItems,
+  selectUseCaseTitle,
 } from "../utils/orgUseCaseTemplate.utils";
 import { recordEntityChange } from "../utils/changeHistory.base.utils";
 import { ApprovalRequestStatus } from "../domain.layer/enums/approval-workflow.enum";
@@ -230,9 +231,12 @@ async function applyToUseCase(
   item: ApplyMissingItem,
   ctx: ApplyMissingContext,
   tx: Transaction,
+  seen: { projectTitle: string | null },
 ): Promise<AppliedUseCase | Skip> {
   const { organizationId, userId } = ctx;
   const useCase = await lockUseCaseForTemplate(item.project_id, organizationId, tx);
+  // Kept for the "failed" skip, should a later step throw and roll this back.
+  seen.projectTitle = useCase?.project_title ?? null;
   if (!useCase || useCase.use_case_template_id !== template.id || useCase.is_organizational) {
     return skipOf(item.project_id, useCase?.project_title ?? null, "not_linked");
   }
@@ -291,9 +295,11 @@ async function applyToUseCase(
         skip = skipOf(useCase.id, useCase.project_title, "approval_pending", true);
         break;
       }
+      // Not expected (template frameworks are validated); reported so the Admin sees it.
       logger.warn(
         `Template ${template.id}: framework ${frameworkId} not added to use case ${useCase.id} (${outcome.reason})`,
       );
+      skip ??= skipOf(useCase.id, useCase.project_title, "failed", true);
       continue;
     }
     added.push(frameworkId);
@@ -365,6 +371,19 @@ async function runAppliedSideEffects(
   }
 }
 
+/** The use case's title read outside the rolled-back transaction; null when unreadable. */
+async function titleAfterFailure(
+  projectId: number,
+  organizationId: number,
+): Promise<string | null> {
+  try {
+    return await selectUseCaseTitle(projectId, organizationId);
+  } catch (error) {
+    logger.error(`Could not read the title of use case ${projectId}:`, error);
+    return null;
+  }
+}
+
 /**
  * Adds the selected missing frameworks and risks of a template to the use
  * cases linked to it. Additions only. Each use case runs in its own
@@ -372,7 +391,8 @@ async function runAppliedSideEffects(
  *
  * Skipped, with the reason: a use case no longer linked (or not the
  * organization's), a retired one, one whose latest approval request was
- * rejected or withdrawn, and one that failed. With a pending approval request
+ * rejected or withdrawn, and one that failed (a framework the add path
+ * refused is a `failed` skip with `frameworks_only`). With a pending approval request
  * the risks are added and the frameworks skipped (`frameworks_only`). Ids no
  * longer in the template, or no longer missing, are ignored.
  *
@@ -393,6 +413,7 @@ export async function applyMissingItems(
     const tx = await beginOrganizationTransaction(ctx.organizationId);
     let outcome: AppliedUseCase | Skip;
     let templateName = "";
+    const seen: { projectTitle: string | null } = { projectTitle: null };
     try {
       // Read in the use case's transaction: the template may have changed since the review.
       const template = await getOrgUseCaseTemplate(templateId, ctx.organizationId, tx);
@@ -400,13 +421,15 @@ export async function applyMissingItems(
         outcome = skipOf(item.project_id, null, "not_linked");
       } else {
         templateName = template.name;
-        outcome = await applyToUseCase(template, item, ctx, tx);
+        outcome = await applyToUseCase(template, item, ctx, tx, seen);
       }
       await tx.commit();
     } catch (error) {
       await rollbackUnlessFinished(tx);
       logger.error(`Pushing template ${templateId} to use case ${item.project_id} failed:`, error);
-      result.skipped.push(skipOf(item.project_id, null, "failed"));
+      const title =
+        seen.projectTitle ?? (await titleAfterFailure(item.project_id, ctx.organizationId));
+      result.skipped.push(skipOf(item.project_id, title, "failed"));
       continue;
     }
 
