@@ -13,6 +13,7 @@ import {
 } from "../middleware/validators/orgUseCaseTemplate.validator";
 import { useCaseFrameworkName } from "../structures/use-case-templates";
 import { beginOrganizationTransaction } from "../utils/aiDetectionDecisions.utils";
+import logger from "../utils/logger/fileLogger";
 import {
   deleteOrgUseCaseTemplateRow,
   deleteTemplateRisksExcept,
@@ -87,6 +88,19 @@ const asDuplicateName = (error: unknown): unknown =>
     ? new ValidationException(DUPLICATE_NAME_MESSAGE, "name")
     : error;
 
+/**
+ * Roll back unless the transaction already ended (a commit that failed), and
+ * never let a rollback error replace the error being handled.
+ */
+async function rollbackUnlessFinished(transaction: Transaction): Promise<void> {
+  if ((transaction as Transaction & { finished?: string }).finished) return;
+  try {
+    await transaction.rollback();
+  } catch (rollbackError) {
+    logger.error("Use case template rollback failed:", rollbackError);
+  }
+}
+
 export async function createOrgUseCaseTemplate(
   input: OrgUseCaseTemplateInput,
   ctx: OrgUseCaseTemplateContext,
@@ -108,7 +122,7 @@ export async function createOrgUseCaseTemplate(
     await transaction.commit();
     return created!;
   } catch (error) {
-    await transaction.rollback();
+    await rollbackUnlessFinished(transaction);
     throw asDuplicateName(error);
   }
 }
@@ -152,7 +166,7 @@ export async function updateOrgUseCaseTemplate(
     await transaction.commit();
     return updated!;
   } catch (error) {
-    await transaction.rollback();
+    await rollbackUnlessFinished(transaction);
     throw asDuplicateName(error);
   }
 }
@@ -168,7 +182,7 @@ export async function deleteOrgUseCaseTemplate(
     await transaction.commit();
     return deleted;
   } catch (error) {
-    await transaction.rollback();
+    await rollbackUnlessFinished(transaction);
     throw error;
   }
 }

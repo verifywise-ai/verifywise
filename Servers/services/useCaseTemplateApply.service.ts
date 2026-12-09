@@ -123,8 +123,13 @@ export async function runTemplateRisksCreatedSideEffects(
   organizationId: number,
   userId: number,
 ): Promise<void> {
+  // Each risk on its own, so one failure does not skip the rest.
   for (const risk of risks) {
-    await logEvent("Create", `Project risk created: ${risk.risk_name}`, userId, organizationId);
+    try {
+      await logEvent("Create", `Project risk created: ${risk.risk_name}`, userId, organizationId);
+    } catch (error) {
+      logger.error(`Failed to log template risk ${risk.id} creation:`, error);
+    }
     enqueueRiskLinkRecompute(organizationId, risk.id!).catch((err) =>
       logger.error("Failed to enqueue risk link recompute:", err),
     );

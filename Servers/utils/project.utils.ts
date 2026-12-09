@@ -479,6 +479,13 @@ export interface NewProjectServerFields {
   requireOwner?: boolean;
 }
 
+/**
+ * Whether a project being created is organization-wide. The v1 create body is
+ * converted to a boolean by its validator, so only true counts.
+ */
+export const isOrganizationWideProject = (project: { is_organizational?: unknown }): boolean =>
+  project.is_organizational === true;
+
 export const createNewProjectQuery = async (
   project: Partial<ProjectModel> & { enable_ai_data_insertion?: boolean },
   members: number[],
@@ -504,7 +511,7 @@ export const createNewProjectQuery = async (
   // Frameworks are optional for use cases; default to empty array
   const projectFrameworks = frameworks || [];
   const allowedFrameworks: number[] = [];
-  if (project.is_organizational === true) {
+  if (isOrganizationWideProject(project)) {
     const result = (await sequelize.query(
       `SELECT id FROM frameworks WHERE is_organizational = true;`,
       { transaction },
@@ -594,7 +601,7 @@ export const createNewProjectQuery = async (
         department: department.department,
         // Checked against the organization by createUseCaseService. An
         // organization-wide project never takes a use case template.
-        use_case_template_id: project.is_organizational
+        use_case_template_id: isOrganizationWideProject(project)
           ? null
           : (project.use_case_template_id ?? null),
         ...roles.replacements,

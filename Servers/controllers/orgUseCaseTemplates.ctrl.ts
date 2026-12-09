@@ -84,7 +84,7 @@ export async function getOrgUseCaseTemplateHandler(req: Request, res: Response) 
     const id = Number(req.params.id);
     const template = await getOrgUseCaseTemplate(id, req.organizationId!);
     if (!template) {
-      return res.status(404).json(STATUS_CODE[404]("Use case template not found"));
+      return res.status(404).json(STATUS_CODE[404](req.t!("Use case template not found")));
     }
     await logSuccess({
       eventType: "Read",
@@ -157,7 +157,7 @@ export async function deleteOrgUseCaseTemplateHandler(req: Request, res: Respons
   try {
     const id = Number(req.params.id);
     if (!(await deleteOrgUseCaseTemplate(id, req.organizationId!))) {
-      return res.status(404).json(STATUS_CODE[404]("Use case template not found"));
+      return res.status(404).json(STATUS_CODE[404](req.t!("Use case template not found")));
     }
     await logSuccess({
       eventType: "Delete",

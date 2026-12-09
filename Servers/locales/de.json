@@ -1787,5 +1787,12 @@
   "This policy is waiting for approval. Withdraw the request to change its clauses.": "Diese Richtlinie wartet auf Genehmigung. Ziehen Sie die Anfrage zurück, um ihre Klauseln zu ändern.",
   "Items added from a use case template": "Elemente aus einer Anwendungsfallvorlage hinzugefügt",
   "The \"{template}\" template added {count} items to \"{useCase}\".": "Die Vorlage „{template}“ hat {count} Elemente zu „{useCase}“ hinzugefügt.",
-  "Use case template not found": "Anwendungsfallvorlage nicht gefunden"
+  "Use case template not found": "Anwendungsfallvorlage nicht gefunden",
+  "A new template cannot reuse risk ids": "Eine neue Vorlage kann keine Risiko-IDs wiederverwenden",
+  "A template body is required": "Ein Vorlageninhalt ist erforderlich",
+  "A template holds at most 50 risks": "Eine Vorlage enthält höchstens 50 Risiken",
+  "A template with this name already exists.": "Eine Vorlage mit diesem Namen existiert bereits.",
+  "framework_ids must be an array of positive integers": "framework_ids muss ein Array positiver ganzer Zahlen sein",
+  "risks must be an array": "risks muss ein Array sein",
+  "risks must not repeat an id": "risks darf keine ID wiederholen"
 }

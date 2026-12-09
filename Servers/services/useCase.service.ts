@@ -19,6 +19,7 @@ import {
   ensureProjectMemberQuery,
   getCurrentProjectMembers,
   hasProjectColumnUpdate,
+  isOrganizationWideProject,
   keepPreviousOwnerAsMemberQuery,
   updateProjectByIdQuery,
 } from "../utils/project.utils";
@@ -98,7 +99,7 @@ async function loadTemplateForCreate(
   transaction: Transaction,
 ): Promise<OrgUseCaseTemplate | null> {
   const raw = input.use_case_template_id as unknown;
-  if (raw === undefined || raw === null || input.is_organizational === true) return null;
+  if (raw === undefined || raw === null || isOrganizationWideProject(input)) return null;
   const id = Number(raw);
   const template =
     Number.isInteger(id) && id > 0

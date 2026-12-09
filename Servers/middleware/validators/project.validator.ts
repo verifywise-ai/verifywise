@@ -183,6 +183,8 @@ export const validateCreateProjectV1 = [
     .withMessage("start_date is required and must be a valid ISO 8601 date"),
   ...optionalProjectBodyFields,
   ...externalOwnerBodyFields,
+  // "true"/"false" strings pass isBoolean above; store and test a real boolean.
+  body("is_organizational").optional({ values: "null" }).toBoolean(),
   // An organization use case template; its risks are copied in on create.
   body("use_case_template_id")
     .optional({ values: "null" })

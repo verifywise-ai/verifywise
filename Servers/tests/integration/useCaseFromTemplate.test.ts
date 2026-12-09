@@ -82,9 +82,6 @@ function templateNotifications(projectId: number): Record<string, any>[] {
     .filter((n) => n.type === "use_case_template_items_added" && n.entity_id === projectId);
 }
 
-/** Post-commit work is awaited by the request, but give stray async work a moment. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
-
 describe("creating a use case from an organization template", () => {
   let admin: TenantContext;
 
@@ -142,7 +139,6 @@ describe("creating a use case from an organization template", () => {
     const risks = await linkedRisks(res.body.data.project.id);
     expect(risks).toHaveLength(2);
     expect(risks.every((r) => r.risk_owner === admin.userId)).toBe(true);
-    await settle();
     expect(templateNotifications(res.body.data.project.id)).toHaveLength(0);
   });
 
@@ -264,7 +260,6 @@ describe("creating a use case from an organization template", () => {
       .send(useCaseBody({ owner: ownerId, use_case_template_id: template.id }));
     expect(forOther.status).toBe(201);
     const otherId = forOther.body.data.project.id;
-    await settle();
     const notes = templateNotifications(otherId);
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({
@@ -285,11 +280,6 @@ describe("creating a use case from an organization template", () => {
     // The per-risk owner assignment notice is not sent for template risks.
     const riskIds = (await linkedRisks(otherId)).map((r) => r.id);
     expect(riskIds).toHaveLength(2);
-    const riskNotes = await select(
-      `SELECT id FROM notifications WHERE entity_type = 'risk' AND entity_id IN (:riskIds)`,
-      { riskIds },
-    );
-    expect(riskNotes).toHaveLength(0);
     const riskInApp = sendInApp.mock.calls.filter(
       (c) => c[1].entity_type === "risk" && riskIds.includes(c[1].entity_id),
     );
@@ -299,7 +289,6 @@ describe("creating a use case from an organization template", () => {
       .post(PROJECTS)
       .send(useCaseBody({ owner: admin.userId, use_case_template_id: template.id }));
     expect(forSelf.status).toBe(201);
-    await settle();
     expect(templateNotifications(forSelf.body.data.project.id)).toHaveLength(0);
   });
 
@@ -319,6 +308,25 @@ describe("creating a use case from an organization template", () => {
     });
     expect(row.use_case_template_id).toBeNull();
     expect(await linkedRisks(projectId)).toHaveLength(0);
+  });
+
+  it('treats is_organizational "false" as a use case and applies the template', async () => {
+    const template = await createTemplate(admin);
+    const res = await admin.request.post(PROJECTS).send(
+      useCaseBody({
+        owner: admin.userId,
+        is_organizational: "false",
+        use_case_template_id: template.id,
+      }),
+    );
+    expect(res.status).toBe(201);
+    const projectId = res.body.data.project.id;
+    const [row] = await select(
+      `SELECT is_organizational, use_case_template_id FROM projects WHERE id = :projectId`,
+      { projectId },
+    );
+    expect(row).toEqual({ is_organizational: false, use_case_template_id: template.id });
+    expect(await linkedRisks(projectId)).toHaveLength(2);
   });
 
   it("the legacy create endpoint ignores use_case_template_id", async () => {

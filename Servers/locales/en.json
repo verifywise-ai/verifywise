@@ -1780,5 +1780,12 @@
   "This policy is waiting for approval. Withdraw the request to change its clauses.": "This policy is waiting for approval. Withdraw the request to change its clauses.",
   "Items added from a use case template": "Items added from a use case template",
   "The \"{template}\" template added {count} items to \"{useCase}\".": "The \"{template}\" template added {count} items to \"{useCase}\".",
-  "Use case template not found": "Use case template not found"
+  "Use case template not found": "Use case template not found",
+  "A new template cannot reuse risk ids": "A new template cannot reuse risk ids",
+  "A template body is required": "A template body is required",
+  "A template holds at most 50 risks": "A template holds at most 50 risks",
+  "A template with this name already exists.": "A template with this name already exists.",
+  "framework_ids must be an array of positive integers": "framework_ids must be an array of positive integers",
+  "risks must be an array": "risks must be an array",
+  "risks must not repeat an id": "risks must not repeat an id"
 }
