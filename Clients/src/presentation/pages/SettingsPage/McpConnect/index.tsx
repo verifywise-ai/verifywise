@@ -378,20 +378,17 @@ const McpConnect: React.FC<McpConnectProps> = ({
               )}
             </Typography>
             {!reachableFromInternet && (
-              // The body is translated already; the alert splits it around the address.
-              <Box data-vw-no-translate="true">
-                <Alert
-                  variant="warning"
-                  body={fill(
-                    t(
-                      "Claude and ChatGPT connect from their own servers, so they need a public https address. {origin} is not one: open this page on the deployment's public address to get a URL they can reach.",
-                    ),
-                    { origin: window.location.origin },
-                  )}
-                  isToast={false}
-                  inline
-                />
-              </Box>
+              <Alert
+                variant="warning"
+                body={fill(
+                  t(
+                    "Claude and ChatGPT connect from their own servers, so they need a public https address. {origin} is not one: open this page on the deployment's public address to get a URL they can reach.",
+                  ),
+                  { origin: window.location.origin },
+                )}
+                isToast={false}
+                inline
+              />
             )}
             <Snippet
               value={endpoint}

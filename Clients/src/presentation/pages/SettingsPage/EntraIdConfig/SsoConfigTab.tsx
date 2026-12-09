@@ -5,6 +5,8 @@ import Alert from "../../../components/Alert";
 import { Button } from "../../../components/button";
 import Select from "../../../components/Inputs/Select";
 import { useAuth } from "../../../../application/hooks/useAuth";
+import useTranslation from "../../../../application/hooks/useTranslation";
+import { fill } from "../../../../i18n/fill";
 import {
   GetSsoConfig,
   ToggleSsoStatus,
@@ -33,6 +35,7 @@ const cloudEnvironments = [
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const SsoConfigTab: React.FC = () => {
+  const { t } = useTranslation();
   const { organizationId } = useAuth();
   const theme = useTheme();
 
@@ -192,7 +195,12 @@ const SsoConfigTab: React.FC = () => {
       <Box sx={{ height: "16px" }} />
       <Alert
         variant="info"
-        body={`Need help finding these values? Visit Azure Portal → Microsoft Entra ID → App registrations → [Your App]. Under Authentication → Redirect URIs, register exactly this URL: ${window.location.origin}/auth/microsoft/callback`}
+        body={fill(
+          t(
+            "Need help finding these values? Visit Azure Portal → Microsoft Entra ID → App registrations → [Your App]. Under Authentication → Redirect URIs, register exactly this URL: {url}",
+          ),
+          { url: `${window.location.origin}/auth/microsoft/callback` },
+        )}
         inline
         isToast={false}
       />
@@ -220,7 +228,7 @@ const SsoConfigTab: React.FC = () => {
                 sx={{ width: "100%" }}
               />
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1, fontSize: "12px" }}>
-                Found in Azure Portal &gt; Microsoft Entra ID &gt; Overview &gt; Tenant ID
+                {t("Found in Azure Portal > Microsoft Entra ID > Overview > Tenant ID")}
               </Typography>
             </Box>
             <Box sx={{ flex: 1 }}>
@@ -234,8 +242,9 @@ const SsoConfigTab: React.FC = () => {
                 sx={{ width: "100%" }}
               />
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1, fontSize: "12px" }}>
-                Found in Azure Portal &gt; App registrations &gt; [Your App] &gt; Application
-                (client) ID
+                {t(
+                  "Found in Azure Portal > App registrations > [Your App] > Application (client) ID",
+                )}
               </Typography>
             </Box>
           </Stack>
@@ -291,8 +300,9 @@ const SsoConfigTab: React.FC = () => {
         </Typography>
         <Box sx={{ marginBottom: theme.spacing(3) }}>
           <Typography variant="body2" color="text.secondary" sx={{ fontSize: "13px" }}>
-            Enable SSO authentication for this organization. Configuration must be saved before
-            enabling.
+            {t(
+              "Enable SSO authentication for this organization. Configuration must be saved before enabling.",
+            )}
           </Typography>
         </Box>
         <Stack direction="row" justifyContent="flex-end">
@@ -302,7 +312,11 @@ const SsoConfigTab: React.FC = () => {
             disabled={isEnabling || !hasSavedConfig}
             sx={{ height: "34px", fontSize: 13, fontWeight: 400, textTransform: "none" }}
           >
-            {isEnabling ? "Processing..." : config.isEnabled ? "Disable SSO" : "Enable SSO"}
+            {isEnabling
+              ? t("Processing...")
+              : config.isEnabled
+                ? t("Disable SSO")
+                : t("Enable SSO")}
           </Button>
         </Stack>
       </Box>

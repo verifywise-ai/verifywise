@@ -13,9 +13,12 @@ const AlertBody: React.FC<AlertBodyProps> = ({ body, textColor }) => {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
 
-  // Ensure body is a string and handle non-string values
-  const bodyString = typeof body === "string" ? body : String(body || "");
-  const linkMatch = bodyString.match(/https?:\/\/[^\s]+/);
+  // Translated whole before the link is split out: the DOM translator looks up
+  // each text node, and the pieces either side of a link are no key on their
+  // own. A body that is already translated, or is no key, comes back unchanged.
+  const bodyString = t(typeof body === "string" ? body : String(body || ""));
+  // Punctuation that ends the sentence is not part of the link.
+  const linkMatch = bodyString.match(/https?:\/\/[^\s]*[^\s.,;:!?)]/);
   const link = linkMatch ? linkMatch[0] : null;
 
   // Limit link to 35 characters
@@ -34,7 +37,10 @@ const AlertBody: React.FC<AlertBodyProps> = ({ body, textColor }) => {
   };
 
   return (
-    <Typography sx={{ fontWeight: 400, color: textColor, whiteSpace: "pre-line" }}>
+    <Typography
+      sx={{ fontWeight: 400, color: textColor, whiteSpace: "pre-line" }}
+      data-vw-no-translate={link ? "true" : undefined}
+    >
       {link ? (
         <>
           {bodyString.split(link)[0]}
