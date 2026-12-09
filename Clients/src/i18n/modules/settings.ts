@@ -244,6 +244,8 @@ export const de: Record<string, string> = {
     "Die Schaltflächenbeschriftung darf höchstens {max} Zeichen lang sein",
   "Could not save the configuration": "Die Konfiguration konnte nicht gespeichert werden",
   "Could not update the sign-in status": "Der Anmeldestatus konnte nicht aktualisiert werden",
+  "Some changes are not saved yet. Save again to keep them.":
+    "Einige Änderungen sind noch nicht gespeichert. Speichern Sie erneut, um sie zu übernehmen.",
   "Could not load the OpenID Connect settings. Reload the page to try again.":
     "Die OpenID-Connect-Einstellungen konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
   "Saved. Leave blank to keep it.": "Gespeichert. Leer lassen, um es beizubehalten.",
@@ -1166,6 +1168,8 @@ export const fr: Record<string, string> = {
     "Le libellé du bouton ne doit pas dépasser {max} caractères",
   "Could not save the configuration": "Impossible d'enregistrer la configuration",
   "Could not update the sign-in status": "Impossible de mettre à jour l'état de la connexion",
+  "Some changes are not saved yet. Save again to keep them.":
+    "Certaines modifications ne sont pas encore enregistrées. Enregistrez à nouveau pour les conserver.",
   "Could not load the OpenID Connect settings. Reload the page to try again.":
     "Impossible de charger les paramètres OpenID Connect. Rechargez la page pour réessayer.",
   "Saved. Leave blank to keep it.": "Enregistré. Laissez vide pour le conserver.",
@@ -2081,6 +2085,8 @@ export const es: Record<string, string> = {
     "La etiqueta del botón no puede superar los {max} caracteres",
   "Could not save the configuration": "No se pudo guardar la configuración",
   "Could not update the sign-in status": "No se pudo actualizar el estado del inicio de sesión",
+  "Some changes are not saved yet. Save again to keep them.":
+    "Algunos cambios aún no se han guardado. Guarde de nuevo para conservarlos.",
   "Could not load the OpenID Connect settings. Reload the page to try again.":
     "No se pudo cargar la configuración de OpenID Connect. Recargue la página para volver a intentarlo.",
   "Saved. Leave blank to keep it.": "Guardado. Déjelo en blanco para conservarlo.",
