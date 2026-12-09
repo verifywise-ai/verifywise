@@ -1,6 +1,6 @@
 # Servers — Backend Development Guide
 
-> **Last Updated:** 2026-11-26
+> **Last Updated:** 2026-12-08
 
 ---
 
