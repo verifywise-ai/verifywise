@@ -352,7 +352,7 @@ A built-in, read-only library. There is no table and no migration: the templates
 | PUT | `/v1/organization-use-case-templates/:id` | `organization.admin` | Replace. Risks sent with an id keep it (updated in place); risks left out are removed |
 | DELETE | `/v1/organization-use-case-templates/:id` | `organization.admin` | Delete |
 | GET | `/v1/organization-use-case-templates/:id/missing` | `organization.admin` | Per linked use case, the missing framework ids and template risk ids |
-| POST | `/v1/organization-use-case-templates/:id/apply` | `organization.admin` | Add selected missing items. Body `{ items: [{ project_id, framework_ids, template_risk_ids }] }`, at most 500 items; answers `{ updated, skipped: [{ project_id, project_title, reason, frameworks_only }] }` |
+| POST | `/v1/organization-use-case-templates/:id/apply` | `organization.admin` | Add selected missing items. Body `{ items: [{ project_id, framework_ids, template_risk_ids }] }`, at most 500 items; answers `{ updated, skipped: [{ project_id, project_title, reason, frameworks_only, framework_ids? }] }`; `framework_ids` (only on a `failed` frameworks-only skip) lists the frameworks the add path refused |
 
 The built-ins endpoint `GET /v1/use-case-templates` is unchanged.
 
@@ -365,7 +365,7 @@ The built-ins endpoint `GET /v1/use-case-templates` is unchanged.
 - a framework is missing when the use case neither has it (`projects_frameworks`) nor has it parked for approval (`projects.pending_frameworks`). A framework waiting for approval is therefore not missing;
 - a template risk is missing when no active (not archived) register risk linked to the use case has `use_case_template_risk_id` pointing at it. A risk the owner archived counts as missing again.
 
-Retired use cases (`lifecycle_stage = 'retired'`) and organization-wide projects are left out. There are no template versions: "missing" is the template as it is now compared with the use case.
+Retired use cases (`lifecycle_stage = 'retired'`), organization-wide projects and use cases whose latest approval request (newest `created_at`, then highest id) is Rejected or Withdrawn are left out; apply would skip those whole. The "latest" subquery is shared with apply (`latestUseCaseApprovalStatusSql` in `utils/orgUseCaseTemplate.utils.ts`). There are no template versions: "missing" is the template as it is now compared with the use case.
 
 **Apply** (`applyMissingItems`). Additions only: nothing on a use case is changed or removed.
 
@@ -373,7 +373,7 @@ Retired use cases (`lifecycle_stage = 'retired'`) and organization-wide projects
 - Risks are created as on create (owner rule, links, `use_case_template_risk_id`).
 - Frameworks go through `addFrameworkToUseCase` (`services/useCaseFramework.service.ts`), the service the manual add-framework controller also calls, inside the use case's transaction.
 - When the use case has a pending approval request, its risks are added and its frameworks are skipped (`approval_pending`, `frameworks_only`). When its latest approval request was rejected or withdrawn, the whole use case is skipped (`approval_rejected`, `approval_withdrawn`). Retired use cases are skipped (`retired`).
-- A use case whose transaction throws is skipped as `failed`. A framework the add path refuses for another reason is also `failed`, with `frameworks_only`.
+- A use case whose transaction throws is skipped as `failed`. A framework the add path refuses for another reason is also `failed`, with `frameworks_only` and `framework_ids` listing every refused framework; the frameworks that were added stay added, and the result view names the refused ones ("Some frameworks not added: …" when others went in).
 - Each addition is written to the use case change history ("Added from template <name>: <risk or framework>").
 - After the commit: the risk side effects, the event log and, when the organization has turned on `suggest_evidence_on_add`, an evidence suggestion run for each added framework (`startEvidenceSuggestionsOnAdd`); then the owner notification. A failure there is logged and does not fail the push.
 - `updated` counts the use cases that gained at least one item.

@@ -46,7 +46,7 @@ async function userIn(orgId: number, roleId: number): Promise<number> {
 async function createTemplate(
   ctx: TenantContext,
   extra: Record<string, unknown> = {},
-): Promise<{ id: number; riskIds: number[] }> {
+): Promise<{ id: number; name: string; riskIds: number[] }> {
   const res = await ctx.request.post(TEMPLATES).send({
     name: `Refund agent ${(counter += 1)}`,
     framework_ids: [1],
@@ -54,7 +54,11 @@ async function createTemplate(
     ...extra,
   });
   expect(res.status).toBe(201);
-  return { id: res.body.data.id, riskIds: res.body.data.risks.map((r: any) => r.id) };
+  return {
+    id: res.body.data.id,
+    name: res.body.data.name,
+    riskIds: res.body.data.risks.map((r: any) => r.id),
+  };
 }
 
 const useCaseBody = (extra: Record<string, unknown> = {}) => ({
@@ -104,6 +108,8 @@ describe("creating a use case from an organization template", () => {
     expect(res.status).toBe(201);
     const projectId = res.body.data.project.id;
     expect(res.body.data.project.use_case_template_id).toBe(template.id);
+    // The client caches the created row as is; the Template column reads the name.
+    expect(res.body.data.project.use_case_template_name).toBe(template.name);
 
     const [stored] = await select(
       `SELECT use_case_template_id FROM projects WHERE id = :projectId`,

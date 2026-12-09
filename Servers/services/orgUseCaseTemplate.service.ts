@@ -54,20 +54,22 @@ export async function getOrgUseCaseTemplate(
 async function assertFrameworksAllowed(ids: number[], transaction: Transaction): Promise<void> {
   const outOfScope = ids.filter((id) => useCaseFrameworkName(id) === null);
   if (outOfScope.length > 0) {
+    const ids = outOfScope.join(", ");
     throw new ValidationException(
-      `Framework ${outOfScope.join(", ")} cannot be added to a use case template`,
+      `Framework ${ids} cannot be added to a use case template`,
       "framework_ids",
       outOfScope,
+      { i18nKey: "Framework {ids} cannot be added to a use case template", i18nVars: { ids } },
     );
   }
   const existing = new Set(await existingFrameworkIds(ids, transaction));
   const missing = ids.filter((id) => !existing.has(id));
   if (missing.length > 0) {
-    throw new ValidationException(
-      `Unknown framework ${missing.join(", ")}`,
-      "framework_ids",
-      missing,
-    );
+    const ids = missing.join(", ");
+    throw new ValidationException(`Unknown framework ${ids}`, "framework_ids", missing, {
+      i18nKey: "Unknown framework {ids}",
+      i18nVars: { ids },
+    });
   }
 }
 
@@ -149,9 +151,12 @@ export async function updateOrgUseCaseTemplate(
     const ownRiskIds = new Set(await selectTemplateRiskIds(id, ctx.organizationId, transaction));
     const foreign = parsed.risks.filter((r) => r.id !== undefined && !ownRiskIds.has(r.id));
     if (foreign.length > 0) {
+      const ids = foreign.map((r) => r.id).join(", ");
       throw new ValidationException(
-        `Risk ${foreign.map((r) => r.id).join(", ")} does not belong to this template`,
+        `Risk ${ids} does not belong to this template`,
         "risks",
+        undefined,
+        { i18nKey: "Risk {ids} does not belong to this template", i18nVars: { ids } },
       );
     }
 

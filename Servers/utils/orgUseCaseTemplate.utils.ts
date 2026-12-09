@@ -287,10 +287,28 @@ export async function deleteOrgUseCaseTemplateRow(
 }
 
 /**
+ * SQL scalar subquery: the status of the use case's most recent approval
+ * request (newest created_at, then highest id), NULL when it has none.
+ * `projectRef` is a column or a named replacement for the use case id; the
+ * query needs `:organizationId`. Shared by the push (which skips a use case
+ * whose latest request is Rejected or Withdrawn) and the missing list (which
+ * leaves those use cases out), so both read "latest" the same way.
+ */
+const latestUseCaseApprovalStatusSql = (projectRef: string): string =>
+  `(SELECT ar.status FROM approval_requests ar
+     WHERE ar.organization_id = :organizationId
+       AND ar.entity_type = 'use_case'
+       AND ar.entity_id = ${projectRef}
+     ORDER BY ar.created_at DESC NULLS LAST, ar.id DESC
+     LIMIT 1)`;
+
+/**
  * Per use case linked to the template, the template frameworks and template
  * risks it lacks; only use cases lacking at least one. One query.
  *
- * Left out: organization-wide projects and retired use cases. A framework is
+ * Left out: organization-wide projects, retired use cases and use cases whose
+ * latest approval request was rejected or withdrawn (a push skips those
+ * whole; see latestUseCaseApprovalStatus). A framework is
  * missing when the use case neither has it (projects_frameworks) nor has it
  * parked for approval (projects.pending_frameworks). A template risk is
  * missing when no active (not archived) register risk linked to the use case
@@ -350,6 +368,8 @@ export async function selectMissingItems(
           AND p.use_case_template_id = :templateId
           AND p.is_organizational IS NOT TRUE
           AND p.lifecycle_stage IS DISTINCT FROM 'retired'
+          AND COALESCE(${latestUseCaseApprovalStatusSql("p.id")}::text, '')
+              NOT IN ('Rejected', 'Withdrawn')
           AND (CAST(:projectId AS int) IS NULL OR p.id = :projectId)
      ) m
      WHERE cardinality(m.framework_ids) > 0 OR cardinality(m.template_risk_ids) > 0
@@ -399,12 +419,7 @@ export async function latestUseCaseApprovalStatus(
   transaction: Transaction,
 ): Promise<string | null> {
   const rows = (await sequelize.query(
-    `SELECT status FROM approval_requests
-      WHERE organization_id = :organizationId
-        AND entity_type = 'use_case'
-        AND entity_id = :projectId
-      ORDER BY created_at DESC NULLS LAST, id DESC
-      LIMIT 1`,
+    `SELECT ${latestUseCaseApprovalStatusSql(":projectId")} AS status`,
     { replacements: { projectId, organizationId }, type: QueryTypes.SELECT, transaction },
   )) as { status: string | null }[];
   return rows[0]?.status ?? null;

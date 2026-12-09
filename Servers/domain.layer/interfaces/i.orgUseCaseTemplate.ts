@@ -70,5 +70,10 @@ export interface ApplyMissingResult {
     reason: ApplySkipReason;
     /** True when the risks were added but the frameworks skipped (pending approval). */
     frameworks_only: boolean;
+    /**
+     * On a frameworks-only "failed" skip: the frameworks the add path refused.
+     * Others in the same push may have been added.
+     */
+    framework_ids?: number[];
   }[];
 }

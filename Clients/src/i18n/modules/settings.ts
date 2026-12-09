@@ -993,6 +993,8 @@ export const de: Record<string, string> = {
   "No longer uses this template": "Verwendet diese Vorlage nicht mehr",
   "Could not be updated": "Konnte nicht aktualisiert werden",
   "{reason}: frameworks not added": "{reason}: Rahmenwerke nicht hinzugefügt",
+  "Frameworks not added: {names}": "Rahmenwerke nicht hinzugefügt: {names}",
+  "Some frameworks not added: {names}": "Einige Rahmenwerke nicht hinzugefügt: {names}",
 };
 
 export const fr: Record<string, string> = {
@@ -1983,6 +1985,8 @@ export const fr: Record<string, string> = {
   "No longer uses this template": "N'utilise plus ce modèle",
   "Could not be updated": "N'a pas pu être mis à jour",
   "{reason}: frameworks not added": "{reason} : référentiels non ajoutés",
+  "Frameworks not added: {names}": "Référentiels non ajoutés : {names}",
+  "Some frameworks not added: {names}": "Certains référentiels non ajoutés : {names}",
 };
 
 export const es: Record<string, string> = {
@@ -2968,4 +2972,6 @@ export const es: Record<string, string> = {
   "No longer uses this template": "Ya no usa esta plantilla",
   "Could not be updated": "No se pudo actualizar",
   "{reason}: frameworks not added": "{reason}: marcos no añadidos",
+  "Frameworks not added: {names}": "Marcos no añadidos: {names}",
+  "Some frameworks not added: {names}": "Algunos marcos no añadidos: {names}",
 };

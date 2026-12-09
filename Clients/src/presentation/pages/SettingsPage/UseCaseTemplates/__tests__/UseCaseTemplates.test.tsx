@@ -38,6 +38,7 @@ vi.mock("../../../../../application/hooks/useFrameworks", () => ({
 }));
 
 import UseCaseTemplates from "../index";
+import { skipReasonText } from "../ApplyMissingModal";
 
 const risk = (id: number, name: string, sort = 0) => ({
   id,
@@ -367,6 +368,56 @@ describe("Use case templates settings tab", () => {
     expect(within(skipped).getByText("Approval rejected")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByTestId("apply-skipped-list")).not.toBeInTheDocument());
+  });
+
+  it("names the frameworks not added when only some of them failed", async () => {
+    repo.list.mockResolvedValue([
+      template({
+        frameworks: [
+          { id: 12, name: "NYC Local Law 144" },
+          { id: 13, name: "Colorado AI Act" },
+        ],
+      }),
+    ]);
+    repo.missing.mockResolvedValue([{ ...missingRows[0], framework_ids: [12, 13] }]);
+    repo.apply.mockResolvedValue({
+      updated: 1,
+      skipped: [
+        {
+          project_id: 101,
+          project_title: "Refunds EU",
+          reason: "failed",
+          frameworks_only: true,
+          framework_ids: [13],
+        },
+      ],
+    } satisfies ApplyMissingResult);
+    renderTab();
+    fireEvent.click(await screen.findByTestId("use-case-template-review-7"));
+    fireEvent.click(await screen.findByRole("button", { name: "Add selected" }));
+    const skipped = await screen.findByTestId("apply-skipped-list");
+    expect(
+      within(skipped).getByText("Some frameworks not added: Colorado AI Act"),
+    ).toBeInTheDocument();
+  });
+
+  it("words a frameworks-only failure by what the server reports", () => {
+    const t = (key: string) => key;
+    const name = (id: number) => (id === 12 ? "NYC Local Law 144" : `Framework ${id}`);
+    const base = {
+      project_id: 101,
+      project_title: "Refunds EU",
+      reason: "failed" as const,
+      frameworks_only: true,
+    };
+    expect(skipReasonText(t, { ...base, framework_ids: [12] }, name, [12])).toBe(
+      "Frameworks not added: NYC Local Law 144",
+    );
+    expect(skipReasonText(t, { ...base, framework_ids: [12] }, name, [12, 13])).toBe(
+      "Some frameworks not added: NYC Local Law 144",
+    );
+    // An older server sends no ids.
+    expect(skipReasonText(t, base, name, [12])).toBe("Could not be updated: frameworks not added");
   });
 
   it('"Add selected" is disabled when nothing is ticked', async () => {

@@ -108,16 +108,25 @@ describe("Organization use case templates API", () => {
       .put(`${BASE}/${two.body.data.id}`)
       .send(payload({ name: "Other", risks: [foreign] }));
     expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain(
+      `Risk ${foreign.id} does not belong to this template`,
+    );
   });
 
   it("refuses an organizational framework", async () => {
     const res = await admin.request.post(BASE).send(payload({ framework_ids: [2] }));
     expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain(
+      "Framework 2 cannot be added to a use case template",
+    );
   });
 
   it("refuses an unknown framework", async () => {
     const res = await admin.request.post(BASE).send(payload({ framework_ids: [9999] }));
     expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain(
+      "Framework 9999 cannot be added to a use case template",
+    );
   });
 
   it("refuses a duplicate name ignoring case", async () => {
@@ -131,11 +140,13 @@ describe("Organization use case templates API", () => {
     const risks = Array.from({ length: 51 }, (_, i) => risk(`Risk ${i}`));
     const res = await admin.request.post(BASE).send(payload({ risks }));
     expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain("A template holds at most 50 risks");
   });
 
   it("refuses a goal over 256 characters", async () => {
     const res = await admin.request.post(BASE).send(payload({ goal: "x".repeat(257) }));
     expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain("goal must be at most 256 characters");
   });
 
   it("refuses a risk with an invalid likelihood", async () => {
@@ -143,6 +154,7 @@ describe("Organization use case templates API", () => {
       .post(BASE)
       .send(payload({ risks: [risk("Bad", { likelihood: "Sometimes" })] }));
     expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain("risks[0].likelihood must be one of: ");
   });
 
   it("refuses a risk category the risk register does not have", async () => {
@@ -150,6 +162,28 @@ describe("Organization use case templates API", () => {
       .post(BASE)
       .send(payload({ risks: [risk("Bad", { risk_category: ["Security risk"] })] }));
     expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain("risks[0].risk_category holds an unknown category");
+  });
+
+  it("sends validation messages in the request language", async () => {
+    const long = await admin.request
+      .post(BASE)
+      .set("Accept-Language", "de")
+      .send(payload({ name: "x".repeat(129) }));
+    expect(long.status).toBe(400);
+    expect(JSON.stringify(long.body)).toContain("name darf höchstens 128 Zeichen lang sein");
+
+    const unknown = await admin.request
+      .post(BASE)
+      .set("Accept-Language", "fr")
+      .send(payload({ framework_ids: [9999] }));
+    expect(unknown.status).toBe(400);
+    expect(JSON.stringify(unknown.body)).toContain(
+      "Le référentiel 9999 ne peut pas être ajouté à un modèle de cas d'usage",
+    );
+
+    const english = await admin.request.post(BASE).send(payload({ name: "x".repeat(129) }));
+    expect(JSON.stringify(english.body)).toContain("name must be at most 128 characters");
   });
 
   it("refuses a missing name, an invalid classification and an invalid role", async () => {

@@ -283,6 +283,7 @@ async function applyToUseCase(
   }
 
   const added: number[] = [];
+  const refused: number[] = [];
   let skip: Skip | null = null;
   const frameworkNames = new Map(template.frameworks.map((f) => [f.id, f.name]));
   for (const frameworkId of frameworkIds) {
@@ -299,7 +300,11 @@ async function applyToUseCase(
       logger.warn(
         `Template ${template.id}: framework ${frameworkId} not added to use case ${useCase.id} (${outcome.reason})`,
       );
-      skip ??= skipOf(useCase.id, useCase.project_title, "failed", true);
+      refused.push(frameworkId);
+      skip = {
+        ...skipOf(useCase.id, useCase.project_title, "failed", true),
+        framework_ids: refused,
+      };
       continue;
     }
     added.push(frameworkId);
@@ -392,7 +397,8 @@ async function titleAfterFailure(
  * Skipped, with the reason: a use case no longer linked (or not the
  * organization's), a retired one, one whose latest approval request was
  * rejected or withdrawn, and one that failed (a framework the add path
- * refused is a `failed` skip with `frameworks_only`). With a pending approval request
+ * refused is a `failed` skip with `frameworks_only` and the refused ids in
+ * `framework_ids`; the others still go in). With a pending approval request
  * the risks are added and the frameworks skipped (`frameworks_only`). Ids no
  * longer in the template, or no longer missing, are ignored.
  *

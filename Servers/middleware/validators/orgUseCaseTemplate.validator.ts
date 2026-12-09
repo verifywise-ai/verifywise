@@ -11,6 +11,7 @@ import {
 import { HIGH_RISK_ROLE_ORDER, normalizeHighRiskRoles } from "../../utils/highRiskRoles.utils";
 import { AI_LIFECYCLE_PHASES, LIKELIHOODS, SEVERITIES } from "./risks.validator";
 import { PROJECT_RISK_CATEGORIES_SET } from "../../utils/risk.utils";
+import { interpolate } from "../../utils/i18n.utils";
 
 export const MAX_TEMPLATE_NAME_LENGTH = 128;
 export const MAX_TEMPLATE_GOAL_LENGTH = 256;
@@ -30,18 +31,27 @@ export const templateIdParam = [
   handleValidationErrors,
 ];
 
-const fail = (message: string, field: string, value?: unknown): never => {
-  throw new ValidationException(message, field, value);
+type MessageVars = Record<string, string | number>;
+
+/**
+ * Throws a 400. `key` is a fixed message key with named placeholders filled
+ * from `vars`; the controller translates it (translateError reads i18nKey).
+ */
+const fail = (key: string, field: string, value?: unknown, vars?: MessageVars): never => {
+  throw new ValidationException(interpolate(key, vars), field, value, {
+    i18nKey: key,
+    i18nVars: vars,
+  });
 };
 
 /** "" and null mean none; anything else must be a string. */
 const optionalText = (value: unknown, field: string, max?: number): string | null => {
   if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string") return fail(`${field} must be a string`, field, value);
+  if (typeof value !== "string") return fail("{field} must be a string", field, value, { field });
   const text = value.trim();
   if (text === "") return null;
   if (max !== undefined && text.length > max) {
-    return fail(`${field} must be at most ${max} characters`, field, value);
+    return fail("{field} must be at most {max} characters", field, value, { field, max });
   }
   return text;
 };
@@ -49,7 +59,10 @@ const optionalText = (value: unknown, field: string, max?: number): string | nul
 const optionalChoice = (value: unknown, field: string, allowed: string[]): string | null => {
   const text = optionalText(value, field);
   if (text !== null && !allowed.includes(text)) {
-    return fail(`${field} must be one of: ${allowed.join(", ")}`, field, value);
+    return fail("{field} must be one of: {values}", field, value, {
+      field,
+      values: allowed.join(", "),
+    });
   }
   return text;
 };
@@ -72,11 +85,14 @@ export interface ParsedTemplateInput {
 const parseRisk = (raw: unknown, index: number): ParsedRiskInput => {
   const prefix = `risks[${index}]`;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return fail(`${prefix} must be an object`, prefix);
+    return fail("{field} must be an object", prefix, undefined, { field: prefix });
   }
   const risk = raw as Record<string, unknown>;
   const name = optionalText(risk.risk_name, `${prefix}.risk_name`, 255);
-  if (!name) return fail(`${prefix}.risk_name is required`, `${prefix}.risk_name`);
+  if (!name) {
+    const field = `${prefix}.risk_name`;
+    return fail("{field} is required", field, undefined, { field });
+  }
 
   let category: string[] = [];
   if (risk.risk_category !== undefined && risk.risk_category !== null) {
@@ -84,24 +100,23 @@ const parseRisk = (raw: unknown, index: number): ParsedRiskInput => {
       !Array.isArray(risk.risk_category) ||
       !risk.risk_category.every((c) => typeof c === "string")
     ) {
-      return fail(`${prefix}.risk_category must be an array of strings`, `${prefix}.risk_category`);
+      const field = `${prefix}.risk_category`;
+      return fail("{field} must be an array of strings", field, undefined, { field });
     }
     category = [...new Set(risk.risk_category.map((c: string) => c.trim()).filter(Boolean))];
   }
   // Copied into risks.risk_category, an enum: anything else would fail the insert.
   const unknownCategory = category.find((c) => !PROJECT_RISK_CATEGORIES_SET.has(c));
   if (unknownCategory !== undefined) {
-    return fail(
-      `${prefix}.risk_category holds an unknown category`,
-      `${prefix}.risk_category`,
-      unknownCategory,
-    );
+    const field = `${prefix}.risk_category`;
+    return fail("{field} holds an unknown category", field, unknownCategory, { field });
   }
 
   let id: number | undefined;
   if (risk.id !== undefined && risk.id !== null) {
     if (!Number.isInteger(risk.id) || (risk.id as number) < 1) {
-      return fail(`${prefix}.id must be a positive integer`, `${prefix}.id`, risk.id);
+      const field = `${prefix}.id`;
+      return fail("{field} must be a positive integer", field, risk.id, { field });
     }
     id = risk.id as number;
   }
@@ -144,11 +159,9 @@ export function parseOrgUseCaseTemplateInput(body: unknown): ParsedTemplateInput
       !Array.isArray(list) ||
       !list.every((r) => (HIGH_RISK_ROLE_ORDER as readonly unknown[]).includes(r))
     ) {
-      return fail(
-        `high_risk_roles must name only these roles: ${HIGH_RISK_ROLE_ORDER.join(", ")}`,
-        "high_risk_roles",
-        list,
-      );
+      return fail("high_risk_roles must name only these roles: {roles}", "high_risk_roles", list, {
+        roles: HIGH_RISK_ROLE_ORDER.join(", "),
+      });
     }
     roles = normalizeHighRiskRoles(list);
   }
@@ -168,7 +181,9 @@ export function parseOrgUseCaseTemplateInput(body: unknown): ParsedTemplateInput
     rawRisks = input.risks;
   }
   if (rawRisks.length > MAX_TEMPLATE_RISKS) {
-    return fail(`A template holds at most ${MAX_TEMPLATE_RISKS} risks`, "risks");
+    return fail("A template holds at most {max} risks", "risks", undefined, {
+      max: MAX_TEMPLATE_RISKS,
+    });
   }
   const risks = rawRisks.map(parseRisk);
   const ids = risks.flatMap((r) => (r.id === undefined ? [] : [r.id]));

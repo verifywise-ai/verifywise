@@ -26,14 +26,29 @@ const SKIP_REASONS: Record<ApplySkipReason, string> = {
   failed: "Could not be updated",
 };
 
-/** The reason a use case was skipped, saying so when only its frameworks were left out. */
+/**
+ * The reason a use case was skipped, saying so when only its frameworks were
+ * left out. When the server names the refused frameworks, they are listed,
+ * and "some" says that the other frameworks sent were added.
+ */
 export const skipReasonText = (
   t: (key: string) => string,
   skip: ApplyMissingResult["skipped"][number],
+  frameworkName: (id: number) => string = String,
+  sentFrameworkIds: number[] = [],
 ): string => {
   const reason = t(SKIP_REASONS[skip.reason]);
   if (!skip.frameworks_only || skip.reason === "approval_pending") return reason;
-  return fill(t("{reason}: frameworks not added"), { reason });
+  const refused = skip.framework_ids ?? [];
+  if (refused.length === 0) return fill(t("{reason}: frameworks not added"), { reason });
+  const names = refused.map(frameworkName).join(", ");
+  const someAdded = sentFrameworkIds.some((id) => !refused.includes(id));
+  return fill(
+    t(someAdded ? "Some frameworks not added: {names}" : "Frameworks not added: {names}"),
+    {
+      names,
+    },
+  );
 };
 
 const itemKey = (projectId: number, kind: "framework" | "risk", id: number) =>
@@ -52,6 +67,8 @@ export default function ApplyMissingModal({ template, onClose }: ApplyMissingMod
   // Everything starts ticked, so only what the Admin unticks is kept.
   const [unticked, setUnticked] = useState<Set<string>>(new Set());
   const [result, setResult] = useState<ApplyMissingResult | null>(null);
+  // What was sent, so the result can tell "some frameworks" from all of them.
+  const [sent, setSent] = useState<ApplyMissingItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const plural = (count: number, one: string, other: string) =>
@@ -87,7 +104,9 @@ export default function ApplyMissingModal({ template, onClose }: ApplyMissingMod
     if (applyItems.isPending || selection.length === 0) return;
     setError(null);
     try {
-      setResult(await applyItems.mutateAsync({ id: template.id, items: selection }));
+      const applied = await applyItems.mutateAsync({ id: template.id, items: selection });
+      setSent(selection);
+      setResult(applied);
     } catch (err) {
       setError(getClientErrorReason(err) ?? t("The items could not be added."));
     }
@@ -127,7 +146,12 @@ export default function ApplyMissingModal({ template, onClose }: ApplyMissingMod
                     {skip.project_title ?? fill(t("Use case {id}"), { id: skip.project_id })}
                   </Typography>
                   <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
-                    {skipReasonText(t, skip)}
+                    {skipReasonText(
+                      t,
+                      skip,
+                      frameworkName,
+                      sent.find((item) => item.project_id === skip.project_id)?.framework_ids,
+                    )}
                   </Typography>
                 </Stack>
               ))}

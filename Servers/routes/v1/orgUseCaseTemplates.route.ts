@@ -68,7 +68,8 @@ router.get(
  * Add selected missing items: body { items: [{ project_id, framework_ids,
  * template_risk_ids }] }, at most 500. Additions only, one transaction per use
  * case. Answers { updated, skipped: [{ project_id, project_title, reason,
- * frameworks_only }] }.
+ * frameworks_only, framework_ids? }] }; framework_ids lists the refused
+ * frameworks on a frameworks-only "failed" skip.
  */
 router.post(
   "/:id/apply",

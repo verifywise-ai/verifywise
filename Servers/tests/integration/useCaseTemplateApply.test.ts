@@ -224,6 +224,33 @@ describe("a template's missing items and pushing them", () => {
     expect(await attachedFrameworks(useCase.id)).toEqual([]);
   });
 
+  it("use cases whose latest approval was rejected or withdrawn are left out; pending stays", async () => {
+    const template = await createTemplate(admin);
+    const rejected = await createUseCase(admin, template.id);
+    const withdrawn = await createUseCase(admin, template.id);
+    const pending = await createUseCase(admin, template.id);
+    const reapproved = await createUseCase(admin, template.id);
+    const privacyId = await growTemplate(admin, template);
+    await addApprovalRequest(admin.orgId, rejected.id, "Approved", "NOW() - INTERVAL '2 days'");
+    await addApprovalRequest(admin.orgId, rejected.id, "Rejected", "NOW() - INTERVAL '1 day'");
+    await addApprovalRequest(admin.orgId, withdrawn.id, "Withdrawn");
+    await addApprovalRequest(admin.orgId, pending.id, "Rejected", "NOW() - INTERVAL '2 days'");
+    await addApprovalRequest(admin.orgId, pending.id, "Pending", "NOW() - INTERVAL '1 day'");
+    // An approval after the rejection: the latest one counts, as in apply.
+    await addApprovalRequest(admin.orgId, reapproved.id, "Rejected", "NOW() - INTERVAL '2 days'");
+    await addApprovalRequest(admin.orgId, reapproved.id, "Approved", "NOW() - INTERVAL '1 day'");
+
+    const res = await missing(admin, template.id);
+    expect(res.status).toBe(200);
+    const listed = res.body.data.map((row: any) => row.project_id);
+    expect(listed).not.toContain(rejected.id);
+    expect(listed).not.toContain(withdrawn.id);
+    expect(listed).toEqual(expect.arrayContaining([pending.id, reapproved.id]));
+    expect(listed).toHaveLength(2);
+    const pendingRow = res.body.data.find((row: any) => row.project_id === pending.id);
+    expect(pendingRow.template_risk_ids).toEqual([privacyId]);
+  });
+
   it("apply adds the selected frameworks and risks and writes change history", async () => {
     const template = await createTemplate(admin, "Refund agent");
     const ownerId = await createTestUser(
@@ -540,6 +567,7 @@ describe("a template's missing items and pushing them", () => {
             project_title: useCase.title,
             reason: "failed",
             frameworks_only: true,
+            framework_ids: [EU],
           },
         ],
       });
@@ -548,6 +576,48 @@ describe("a template's missing items and pushing them", () => {
     }
     expect(await linkedTemplateRisks(useCase.id)).toHaveLength(3);
     expect(await attachedFrameworks(useCase.id)).toEqual([]);
+  });
+
+  it("a framework refused next to one added is reported by id; the added one stays", async () => {
+    const template = await createTemplate(admin);
+    const useCase = await createUseCase(admin, template.id);
+    await growTemplate(admin, template);
+    // A second template framework, written directly: the API takes only use case frameworks.
+    const SECOND = 2;
+    await sequelize.query(
+      `INSERT INTO use_case_template_frameworks (template_id, framework_id, organization_id)
+       VALUES (:templateId, :frameworkId, :orgId)`,
+      { replacements: { templateId: template.id, frameworkId: SECOND, orgId: admin.orgId } },
+    );
+    const realAdd = useCaseFramework.addFrameworkToUseCase;
+    const spy = jest
+      .spyOn(useCaseFramework, "addFrameworkToUseCase")
+      .mockImplementation(async (params, tx) =>
+        params.frameworkId === SECOND ? { added: false, reason: "not_added" } : realAdd(params, tx),
+      );
+    try {
+      const res = await apply(admin, template.id, [
+        { project_id: useCase.id, framework_ids: [EU, SECOND], template_risk_ids: [] },
+      ]);
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({
+        updated: 1,
+        skipped: [
+          {
+            project_id: useCase.id,
+            project_title: useCase.title,
+            reason: "failed",
+            frameworks_only: true,
+            framework_ids: [SECOND],
+          },
+        ],
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    const attached = await attachedFrameworks(useCase.id);
+    expect(attached).toContain(EU);
+    expect(attached).not.toContain(SECOND);
   });
 
   it("an organizational project sent to apply is not linked", async () => {
