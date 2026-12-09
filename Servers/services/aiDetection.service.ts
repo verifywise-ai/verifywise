@@ -67,7 +67,7 @@ import {
   getBaselineFindingsQuery,
 } from "../utils/aiDetection.utils";
 import { getActiveSuppressionsQuery } from "../utils/aiDetectionSuppression.utils";
-import { outsideOrganizationScope, setOrganizationScope } from "../utils/rlsScope.utils";
+import { inOrganizationQueryScope, setOrganizationScope } from "../utils/rlsScope.utils";
 import {
   applyGovernanceDecisionsToScanQuery,
   beginOrganizationTransaction,
@@ -1191,9 +1191,10 @@ export async function startScan(
 
     // Start async scanning process (non-blocking)
     // Errors are handled internally by executeScan via updateScanProgressQuery.
-    // Started outside the caller's RLS scope: it outlives that scope's (or the
-    // request's) transaction, which commits before the scan finishes.
-    outsideOrganizationScope(() =>
+    // It outlives the caller's transaction (request or job scope), so it runs
+    // in a per-query RLS scope of its own: each query is bound to the
+    // organization in a short transaction, and progress stays visible.
+    inOrganizationQueryScope(ctx.organizationId, () =>
       executeScan(scan.id!, owner, repo, ctx).catch(() => {
         // Error already handled and logged in executeScan
       }),
@@ -1637,6 +1638,7 @@ async function executeIncrementalScan(
   const transaction = await sequelize.transaction();
   let committed = false;
   try {
+    await setOrganizationScope(transaction, ctx.organizationId);
     const allFindings = [...newFindingInputs, ...carriedForwardInputs];
 
     // Count what is stored: the batch insert merges case-variant duplicates
@@ -2045,6 +2047,7 @@ async function executeScan(
     const transaction = await sequelize.transaction();
     let committed = false;
     try {
+      await setOrganizationScope(transaction, ctx.organizationId);
       // Deduplicate findings by name+provider+findingType+modelName to avoid ON CONFLICT errors
       // Each finding type is kept separate (library, api_call, secret, model_ref, rag_component, agent)
       // For model_ref findings, also separate by extracted model name
@@ -2610,6 +2613,7 @@ export async function deleteScan(
 
   const transaction = await sequelize.transaction();
   try {
+    await setOrganizationScope(transaction, ctx.organizationId);
     await deleteScanQuery(scanId, ctx.organizationId, transaction);
     await transaction.commit();
 

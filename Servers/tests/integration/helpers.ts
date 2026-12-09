@@ -1,4 +1,5 @@
 import { sequelize } from "../../database/db";
+import "./rlsOwnerRouting";
 import bcrypt from "bcrypt";
 import { execSync } from "child_process";
 import path from "path";

@@ -13,6 +13,13 @@ type RequestContext = {
    */
   transaction?: Transaction;
   /**
+   * Per-query RLS scope (inOrganizationQueryScope): with no `transaction`,
+   * enableRlsQueryScoping runs each unbound query in its own short
+   * transaction bound to this organization. Only read while RLS enforcement
+   * is on.
+   */
+  rlsOrganizationId?: number;
+  /**
    * The caller's local date as their browser sent it (CLIENT_DATE_HEADER),
    * unchecked. Read it with getRequestClientDate and check it before use
    * (incidentToday accepts it only when it is today somewhere on earth).

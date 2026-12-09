@@ -115,3 +115,27 @@ export const outsideOrganizationScope = <T>(work: () => T): T => {
   if (!store?.transaction) return work();
   return asyncLocalStorage.run({ ...store, transaction: undefined }, work);
 };
+
+/**
+ * Run long-running `work` bound to one organization without holding a
+ * transaction for its whole duration. While RLS enforcement is on, each
+ * unbound query inside `work` runs in its own short transaction with
+ * `app.current_org` set (see enableRlsQueryScoping), so progress writes are
+ * visible to other connections at once and no pooled connection sits idle
+ * between steps. Any transaction already in the context is dropped, so
+ * nothing in `work` reaches a transaction its caller commits meanwhile; the
+ * rest of the context (user, organization, client date) is kept.
+ *
+ * Code inside `work` that opens its own transaction must still bind it with
+ * `setOrganizationScope`. With enforcement off, `work` runs directly.
+ */
+export const inOrganizationQueryScope = <T>(organizationId: number, work: () => T): T => {
+  if (!isRlsEnforcementEnabled()) {
+    return work();
+  }
+  const store = asyncLocalStorage.getStore();
+  return asyncLocalStorage.run(
+    { ...store, transaction: undefined, rlsOrganizationId: organizationId },
+    work,
+  );
+};

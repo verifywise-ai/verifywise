@@ -24,7 +24,8 @@ jest.mock("../../database/db", () => ({
   },
 }));
 
-import { isRlsEnforcementEnabled, rlsEnforcement } from "../rls.middleware";
+import { enableRlsQueryScoping, isRlsEnforcementEnabled, rlsEnforcement } from "../rls.middleware";
+import { asyncLocalStorage } from "../../utils/context/context";
 
 const buildRes = () => {
   const handlers: Record<string, () => void> = {};
@@ -179,6 +180,72 @@ describe("rls.middleware", () => {
 
       expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
       expect(mockTransaction.rollback).not.toHaveBeenCalled();
+    });
+  });
+  describe("enableRlsQueryScoping", () => {
+    const build = () => {
+      const original = jest.fn<(sql: unknown, options?: any) => Promise<unknown>>();
+      original.mockResolvedValue("result");
+      const instance: any = {
+        query: original,
+        transaction: jest.fn(async (run: (t: unknown) => Promise<unknown>) => run({ tx: "own" })),
+      };
+      enableRlsQueryScoping(instance);
+      return { instance, original };
+    };
+
+    it("leaves query untouched while the flag is off", () => {
+      delete process.env.RLS_ENFORCEMENT_ENABLED;
+      const { instance, original } = build();
+      expect(instance.query).toBe(original);
+    });
+
+    it("passes an explicit transaction through", async () => {
+      process.env.RLS_ENFORCEMENT_ENABLED = "true";
+      const { instance, original } = build();
+      await asyncLocalStorage.run({ transaction: { tx: "store" } as any }, () =>
+        instance.query("SELECT 1", { transaction: { tx: "explicit" } }),
+      );
+      expect(original).toHaveBeenCalledWith("SELECT 1", { transaction: { tx: "explicit" } });
+      expect(instance.transaction).not.toHaveBeenCalled();
+    });
+
+    it("routes an unbound query through the context's transaction", async () => {
+      process.env.RLS_ENFORCEMENT_ENABLED = "true";
+      const { instance, original } = build();
+      await asyncLocalStorage.run({ transaction: { tx: "store" } as any }, () =>
+        instance.query("SELECT 1", { type: "SELECT" }),
+      );
+      expect(original).toHaveBeenCalledWith("SELECT 1", {
+        type: "SELECT",
+        transaction: { tx: "store" },
+      });
+    });
+
+    it("runs each query of a per-query scope in its own transaction bound to the organization", async () => {
+      process.env.RLS_ENFORCEMENT_ENABLED = "true";
+      const { instance, original } = build();
+      const result = await asyncLocalStorage.run({ rlsOrganizationId: 7 }, () =>
+        instance.query("SELECT 1", { type: "SELECT" }),
+      );
+      expect(result).toBe("result");
+      expect(instance.transaction).toHaveBeenCalledTimes(1);
+      expect(original).toHaveBeenNthCalledWith(1, "SET LOCAL app.current_org = :orgId", {
+        replacements: { orgId: "7" },
+        transaction: { tx: "own" },
+      });
+      expect(original).toHaveBeenNthCalledWith(2, "SELECT 1", {
+        type: "SELECT",
+        transaction: { tx: "own" },
+      });
+    });
+
+    it("leaves a query with no context unscoped", async () => {
+      process.env.RLS_ENFORCEMENT_ENABLED = "true";
+      const { instance, original } = build();
+      await instance.query("SELECT 1");
+      expect(original).toHaveBeenCalledWith("SELECT 1", undefined);
+      expect(instance.transaction).not.toHaveBeenCalled();
     });
   });
 });

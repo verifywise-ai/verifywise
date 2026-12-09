@@ -144,9 +144,26 @@ export const enableRlsQueryScoping = (sequelizeInstance: Sequelize): void => {
 
   const originalQuery = sequelizeInstance.query.bind(sequelizeInstance);
   (sequelizeInstance as any).query = (sql: any, options?: any) => {
-    const transaction = asyncLocalStorage.getStore()?.transaction;
-    if (transaction && !options?.transaction) {
-      options = { ...(options ?? {}), transaction };
+    if (options?.transaction) {
+      return (originalQuery as any)(sql, options);
+    }
+    const store = asyncLocalStorage.getStore();
+    if (store?.transaction) {
+      return (originalQuery as any)(sql, { ...(options ?? {}), transaction: store.transaction });
+    }
+    // Per-query scope (inOrganizationQueryScope in utils/rlsScope.utils.ts):
+    // long-running work bound to one organization runs each query in its own
+    // short transaction with the GUC set, instead of holding one transaction
+    // (and its connection) for the whole run.
+    const organizationId = store?.rlsOrganizationId;
+    if (organizationId !== undefined && organizationId !== null) {
+      return sequelizeInstance.transaction(async (transaction) => {
+        await (originalQuery as any)("SET LOCAL app.current_org = :orgId", {
+          replacements: { orgId: String(organizationId) },
+          transaction,
+        });
+        return (originalQuery as any)(sql, { ...(options ?? {}), transaction });
+      });
     }
     return (originalQuery as any)(sql, options);
   };
