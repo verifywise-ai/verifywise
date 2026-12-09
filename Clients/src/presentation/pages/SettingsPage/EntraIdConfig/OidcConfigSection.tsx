@@ -19,6 +19,8 @@ const MASKED_SECRET = "********";
 const MAX_MAPPINGS = 50;
 const MAX_BUTTON_LABEL = 40;
 const ROUTE = "ssoConfig?provider=OIDC";
+// Shown when the form holds changes that a save did not store.
+const NOT_SAVED_TEXT = "Some changes are not saved yet. Save again to keep them.";
 
 const ROLES = ["Admin", "Reviewer", "Editor", "Auditor"].map((role) => ({
   _id: role,
@@ -140,20 +142,23 @@ const OidcConfigSection: React.FC = () => {
     return next;
   };
 
-  // Errors appear on save; after that each one shows only while its problem
-  // remains, so it goes as soon as it is fixed and none is added before the
-  // next save. Worked out on every render, in the current language.
+  // Errors appear for the fields the last save found invalid, and each shows
+  // only while that field is invalid: it goes once fixed and returns if the
+  // field is made invalid again. Other fields get none until the next save.
+  // Worked out on every render, in the current language.
   const currentErrors = validate(form);
   const errors: FormErrors = {};
   for (const field of flaggedFields) {
     if (currentErrors[field]) errors[field] = currentErrors[field];
   }
 
-  // An edit retires the message of the last failed save, and of a save still
-  // in flight: its result describes values the form has moved past.
+  // A failed save's message stays until the next save, so the user always
+  // knows the form is not saved. After an edit the server's reason may no
+  // longer fit the form, so it gives way to a plain "not saved" notice. The
+  // count lets a save still in flight tell that the form moved on.
   const edited = () => {
     editCount.current += 1;
-    setSaveError(null);
+    setSaveError((prev) => (prev ? t(NOT_SAVED_TEXT) : prev));
   };
 
   const update = <K extends keyof OidcForm>(field: K, value: OidcForm[K]) => {
@@ -192,7 +197,10 @@ const OidcConfigSection: React.FC = () => {
     const status = (error as { status?: number })?.status;
     if (status == null || status >= 500) return t("An error occurred. Please try again later");
     const message = (error as Error)?.message;
-    return message ? t(message) : fallback;
+    // Without a message in the response body the exception carries axios's
+    // own English text, which the toast never showed either.
+    if (!message || message === `Request failed with status code ${status}`) return fallback;
+    return t(message);
   };
 
   const handleSave = async () => {
@@ -228,13 +236,15 @@ const OidcConfigSection: React.FC = () => {
       // typed while the request was in flight has not been saved yet.
       setForm((prev) => (prev.clientSecret === sentSecret ? { ...prev, clientSecret: "" } : prev));
       setHasSavedConfig(true);
+      // Edits made while the request was in flight were not part of it.
+      if (editCount.current !== editsAtSend) setSaveError(t(NOT_SAVED_TEXT));
     } catch (error) {
       // After an edit the server's reason may no longer apply to the form, but
-      // the user still needs to know nothing was saved.
+      // the user still needs to know it is not saved.
       setSaveError(
         editCount.current === editsAtSend
           ? failureText(error, t("Could not save the configuration"))
-          : t("Your last save did not go through. Save again to keep your changes."),
+          : t(NOT_SAVED_TEXT),
       );
     } finally {
       setIsSaving(false);

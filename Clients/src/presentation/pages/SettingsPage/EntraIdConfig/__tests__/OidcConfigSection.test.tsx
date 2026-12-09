@@ -36,6 +36,8 @@ const savedConfig = {
   },
 };
 
+const NOT_SAVED = "Some changes are not saved yet. Save again to keep them.";
+
 /** A rejected request as the repository throws it: message and HTTP status. */
 const rejected = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
@@ -266,7 +268,7 @@ describe("OidcConfigSection", () => {
     expect(mockUpdateSsoConfig).not.toHaveBeenCalled();
   });
 
-  it("clears a failed save's message once the form is edited", async () => {
+  it("turns a failed save's reason into a not-saved notice once the form is edited", async () => {
     const user = userEvent.setup();
     mockGetSsoConfig.mockResolvedValue(savedConfig);
     mockUpdateSsoConfig.mockRejectedValue(
@@ -282,6 +284,42 @@ describe("OidcConfigSection", () => {
     expect(
       screen.queryByText("The issuer URL must be a public HTTPS address"),
     ).not.toBeInTheDocument();
+    expect(screen.getByText(NOT_SAVED)).toBeInTheDocument();
+  });
+
+  it("uses the fallback text for a rejection with no message in its body", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    mockUpdateSsoConfig.mockRejectedValue(rejected("Request failed with status code 400", 400));
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(await screen.findByText("Could not save the configuration")).toBeInTheDocument();
+    expect(screen.queryByText("Request failed with status code 400")).not.toBeInTheDocument();
+  });
+
+  it("says edits made while a successful save was in flight are not saved", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    let succeed: (value: unknown) => void = () => {};
+    mockUpdateSsoConfig.mockImplementation(() => new Promise((resolve) => (succeed = resolve)));
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(mockUpdateSsoConfig).toHaveBeenCalled());
+    await user.type(screen.getByLabelText(/Extra scopes/), " offline_access");
+    await act(async () => succeed({}));
+    expect(screen.getByText(NOT_SAVED)).toBeInTheDocument();
+  });
+
+  it("shows nothing after a save with no edits in flight", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(mockUpdateSsoConfig).toHaveBeenCalled());
+    expect(screen.queryByText(NOT_SAVED)).not.toBeInTheDocument();
   });
 
   it("shows a failed enable in the enable card", async () => {
@@ -347,12 +385,10 @@ describe("OidcConfigSection", () => {
     expect(
       screen.queryByText("The issuer URL must be a public HTTPS address"),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Your last save did not go through. Save again to keep your changes."),
-    ).toBeInTheDocument();
+    expect(screen.getByText(NOT_SAVED)).toBeInTheDocument();
   });
 
-  it("clears a failed save's message when a mapping is added", async () => {
+  it("turns a failed save's reason into a not-saved notice when a mapping is added", async () => {
     const user = userEvent.setup();
     mockGetSsoConfig.mockResolvedValue(savedConfig);
     mockUpdateSsoConfig.mockRejectedValue(
@@ -368,6 +404,7 @@ describe("OidcConfigSection", () => {
     expect(
       screen.queryByText("The issuer URL must be a public HTTPS address"),
     ).not.toBeInTheDocument();
+    expect(screen.getByText(NOT_SAVED)).toBeInTheDocument();
   });
 
   it("keeps a failed enable's message when the save is blocked by validation", async () => {
