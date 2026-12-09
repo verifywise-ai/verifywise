@@ -2,6 +2,8 @@ import { Stack, Typography } from "@mui/material";
 import type { SelectChangeEvent } from "@mui/material";
 import Select from "../../Inputs/Select";
 import useTranslation from "../../../../application/hooks/useTranslation";
+import { useCan } from "../../../../application/hooks/useCan";
+import { VWLink } from "../../Link";
 import { fill } from "../../../../i18n/fill";
 import type { UseCaseTemplate } from "../../../../application/repository/useCaseTemplates.repository";
 import type { OrgUseCaseTemplate } from "../../../../domain/types/OrgUseCaseTemplate";
@@ -13,8 +15,10 @@ interface UseCaseTemplatePickerProps {
   templates: UseCaseTemplate[];
   /** The organization's templates, listed first. Their text is shown as typed. */
   orgTemplates: OrgUseCaseTemplate[];
-  /** No template could be loaded: only a note is shown. */
+  /** No template could be loaded: a note and the hint are shown instead of the picker. */
   loadFailed: boolean;
+  /** The organization's templates loaded and there are none: the hint stands out a little more. */
+  noOrgTemplates: boolean;
   value: string;
   onChange: (templateId: string) => void;
 }
@@ -27,21 +31,78 @@ const previewSx = {
   borderRadius: radiusPx.sm,
 } as const;
 
+const TEMPLATES_SETTINGS_PATH = "/settings/use-case-templates";
+
+/**
+ * Where templates come from. An Admin gets a link to the library, opened in a new tab so the
+ * half-filled form stays; anyone else is told their Admin adds them. The link text is found in the
+ * translated sentence, so a language can place it where it needs; a translation that lost it still
+ * gets the link after the sentence.
+ */
+function TemplateHint({ emphasized }: { emphasized: boolean }) {
+  const { t } = useTranslation();
+  const isAdmin = useCan("organization.admin");
+  const sx = { fontSize: "13px", color: emphasized ? text.secondary : text.tertiary };
+
+  if (!isAdmin) {
+    return (
+      <Typography data-testid="use-case-template-hint" sx={sx}>
+        {t("Your Admin can add your organization's templates in Settings.")}
+      </Typography>
+    );
+  }
+
+  const sentence = t("Save your own standards as templates in Settings → Use case templates.");
+  const linkText = t("Use case templates");
+  const link = (
+    <VWLink
+      url={TEMPLATES_SETTINGS_PATH}
+      openInNewTab
+      testId="use-case-template-hint-link"
+      sx={{ fontSize: "inherit", fontWeight: "inherit" }}
+    >
+      {linkText}
+    </VWLink>
+  );
+  const at = sentence.indexOf(linkText);
+  return (
+    // Already translated: the DOM translator must not look up the split parts.
+    <Typography data-testid="use-case-template-hint" data-vw-no-translate="true" sx={sx}>
+      {at === -1 ? (
+        <>
+          {sentence} {link}
+        </>
+      ) : (
+        <>
+          {sentence.slice(0, at)}
+          {link}
+          {sentence.slice(at + linkText.length)}
+        </>
+      )}
+    </Typography>
+  );
+}
+
 /** "Start from a template" on the create use case form, with a preview of the chosen one. */
 export default function UseCaseTemplatePicker({
   templates,
   orgTemplates,
   loadFailed,
+  noOrgTemplates,
   value,
   onChange,
 }: UseCaseTemplatePickerProps) {
   const { t } = useTranslation();
+  const hint = <TemplateHint emphasized={noOrgTemplates} />;
 
   if (loadFailed) {
     return (
-      <Typography data-testid="use-case-template-error" sx={lineSx}>
-        {t("Templates could not be loaded.")}
-      </Typography>
+      <Stack sx={{ gap: "8px" }}>
+        <Typography data-testid="use-case-template-error" sx={lineSx}>
+          {t("Templates could not be loaded.")}
+        </Typography>
+        {hint}
+      </Stack>
     );
   }
 
@@ -90,6 +151,7 @@ export default function UseCaseTemplatePicker({
           "A template fills in the description, goal, industry, risk classification, high-risk role and frameworks. You can change any of them before saving.",
         )}
       </Typography>
+      {hint}
       {selected && (
         <Stack data-testid="use-case-template-preview" sx={previewSx}>
           <Typography sx={{ ...lineSx, fontWeight: 600 }}>

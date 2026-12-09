@@ -185,6 +185,9 @@ const AiOrNotScreening: React.FC<AiOrNotScreeningProps> = ({
             If classified as AI, it should enter your AI inventory and follow your AI governance
             lifecycle.
           </Typography>
+          <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
+            Next, you can start from a template.
+          </Typography>
         </Stack>
       </Box>
 

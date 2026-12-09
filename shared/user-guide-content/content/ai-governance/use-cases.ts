@@ -110,7 +110,7 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'At the top of the creation form, **Start from a template** lists your organization\'s own templates first, under **Your templates**, then six built-in templates under **Built-in**: Resume screening, Credit scoring of individuals, Student assessment and exam proctoring, Customer support chatbot, Payment fraud detection and Internal knowledge assistant. The two group names show only when both kinds exist. The form starts with **Blank use case**.',
+      text: 'At the top of the creation form, **Start from a template** lists your organization\'s own templates first, under **Your templates**, then six built-in templates under **Built-in**: Resume screening, Credit scoring of individuals, Student assessment and exam proctoring, Customer support chatbot, Payment fraud detection and Internal knowledge assistant. The two group names show only when both kinds exist. The form starts with **Blank use case**. A line under the picker says where templates come from: Admins get a link to **Settings → Use case templates** that opens in a new tab, so the form they started is kept, and everyone else is told their Admin adds them.',
     },
     {
       type: 'paragraph',

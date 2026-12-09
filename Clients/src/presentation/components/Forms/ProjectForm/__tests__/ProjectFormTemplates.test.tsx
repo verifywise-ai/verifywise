@@ -55,6 +55,10 @@ vi.mock("../../../../../application/hooks/useOrgUseCaseTemplates", () => ({
     };
   },
 }));
+const canResult = vi.hoisted(() => ({ isAdmin: true }));
+vi.mock("../../../../../application/hooks/useCan", () => ({
+  useCan: (key: string) => (key === "organization.admin" ? canResult.isAdmin : true),
+}));
 vi.mock("../../../CustomFieldsSection", () => ({
   default: () => null,
 }));
@@ -143,6 +147,7 @@ import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import { ProjectForm } from "../index";
 import { FrameworkTypeEnum } from "../constants";
 import { createProject } from "../../../../../application/repository/project.repository";
+import { text } from "../../../../themes/palette";
 
 const RESUME = {
   id: "resume-screening",
@@ -240,6 +245,7 @@ describe("ProjectForm use case templates", () => {
     orgTemplatesResult.data = [];
     orgTemplatesResult.isError = false;
     orgTemplatesResult.enabledCalls = [];
+    canResult.isAdmin = true;
   });
 
   it("starts from a blank use case", () => {
@@ -560,6 +566,55 @@ describe("ProjectForm use case templates", () => {
         />,
       );
       expect(orgTemplatesResult.enabledCalls.every((enabled) => !enabled)).toBe(true);
+    });
+  });
+
+  describe("template hint", () => {
+    const hint = () => screen.getByTestId("use-case-template-hint");
+
+    it("points an Admin to Settings with a link that opens in a new tab", () => {
+      orgTemplatesResult.data = [REFUND_AGENT];
+      renderCreateForm();
+      expect(hint()).toHaveTextContent(
+        "Save your own standards as templates in Settings → Use case templates.",
+      );
+      const link = screen.getByRole("link", { name: "Use case templates" });
+      expect(hint()).toContainElement(link);
+      expect(link).toHaveAttribute("href", "/settings/use-case-templates");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(hint()).toHaveStyle({ color: text.tertiary });
+    });
+
+    it("tells anyone else their Admin can add templates, without a link", () => {
+      canResult.isAdmin = false;
+      orgTemplatesResult.data = [REFUND_AGENT];
+      renderCreateForm();
+      expect(hint()).toHaveTextContent(
+        "Your Admin can add your organization's templates in Settings.",
+      );
+      expect(screen.queryByRole("link", { name: "Use case templates" })).toBeNull();
+    });
+
+    it("stands out a little more when the organization has no templates", () => {
+      orgTemplatesResult.data = [];
+      renderCreateForm();
+      expect(hint()).toHaveTextContent(
+        "Save your own standards as templates in Settings → Use case templates.",
+      );
+      expect(hint()).toHaveStyle({ color: text.secondary, fontSize: "13px" });
+    });
+
+    it("is still shown when the templates could not be loaded", () => {
+      templatesResult.data = undefined;
+      templatesResult.isError = true;
+      orgTemplatesResult.data = undefined;
+      orgTemplatesResult.isError = true;
+      renderCreateForm();
+      expect(screen.getByTestId("use-case-template-error")).toBeInTheDocument();
+      expect(hint()).toHaveTextContent(
+        "Save your own standards as templates in Settings → Use case templates.",
+      );
     });
   });
 });

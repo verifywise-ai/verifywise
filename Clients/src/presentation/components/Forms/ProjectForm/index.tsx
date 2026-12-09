@@ -904,6 +904,7 @@ export const ProjectForm = ({
                   templates={useCaseTemplates ?? []}
                   orgTemplates={orgTemplates ?? []}
                   loadFailed={templatesLoadFailed}
+                  noOrgTemplates={orgTemplates?.length === 0}
                   value={templateId}
                   onChange={handleTemplateChange}
                 />

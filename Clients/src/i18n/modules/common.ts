@@ -500,6 +500,7 @@ export const de: Record<string, string> = {
     "Dieses kurze Screening (7 Fragen) hilft zu bestimmen, ob Ihr System gemäß EU-KI-Verordnung, NIST AI RMF und ISO/IEC 42001 als KI-System gilt.",
   "If classified as AI, it should enter your AI inventory and follow your AI governance lifecycle.":
     "Wenn als KI eingestuft, sollte es in Ihr KI-Inventar aufgenommen werden und Ihrem KI-Governance-Lebenszyklus folgen.",
+  "Next, you can start from a template.": "Als Nächstes können Sie mit einer Vorlage beginnen.",
   "Step": "Schritt",
   "of": "von",
   "Page": "Seite",
@@ -5217,6 +5218,7 @@ export const fr: Record<string, string> = {
     "Ce filtrage rapide (7 questions) permet de déterminer si votre système est qualifié de système d'IA selon le RIA, le NIST AI RMF et l'ISO/IEC 42001.",
   "If classified as AI, it should enter your AI inventory and follow your AI governance lifecycle.":
     "S'il est classé comme IA, il doit être ajouté à votre inventaire IA et suivre votre cycle de vie de gouvernance IA.",
+  "Next, you can start from a template.": "Vous pourrez ensuite partir d'un modèle.",
   "Step": "Étape",
   "of": "sur",
   "Page": "Page",
@@ -9942,6 +9944,7 @@ export const es: Record<string, string> = {
     "Esta breve evaluación (7 preguntas) ayuda a determinar si su sistema se considera un sistema de IA según el EU AI Act, el NIST AI RMF y la ISO/IEC 42001.",
   "If classified as AI, it should enter your AI inventory and follow your AI governance lifecycle.":
     "Si se clasifica como IA, debe incorporarse a su inventario de IA y seguir su ciclo de vida de gobernanza de IA.",
+  "Next, you can start from a template.": "A continuación, puede partir de una plantilla.",
   "Step": "Paso",
   "of": "de",
   "Page": "Página",
