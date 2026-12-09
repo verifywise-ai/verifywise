@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Work only in the worktree `/Users/gorkemcetin/verifywise-uct` on branch `feature/org-use-case-templates`. Never touch `/Users/gorkemcetin/verifywise` (demo checkout).
-- Commit format `type(scope): description` with a body; scope `use-cases`. No mention of AI or Claude in commits.
+- Commit format `type(scope): description` with a body; scope `use-cases`. No tool attributions in commits.
 - Application SQL uses unqualified table names and `organization_id = :organizationId` on every tenant query; migration DDL uses the `verifywise.` prefix. Migration timestamp from `date +%Y%m%d%H%M%S`.
 - New endpoints only under `/api/v1`, registered in `Servers/routes/v1/index.ts` with the two-arg `router.use("/path", routes)` form.
 - Permissions: picker list `useCase.edit`; manage, missing, apply `organization.admin`.
