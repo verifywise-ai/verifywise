@@ -43,7 +43,7 @@ jest.mock("../../database/db", () => ({
     transaction: jest.fn().mockResolvedValue({ commit: jest.fn(), rollback: jest.fn() }),
   },
 }));
-jest.mock("../../repositories/file.repository", () => ({
+jest.mock("../../utils/files/file.utils", () => ({
   createFileEntityLink: jest.fn(),
   deleteFileEntityLink: jest.fn(),
   getFilesWithMetadataForEntity: jest.fn(),
@@ -87,7 +87,7 @@ import { addFileToAnswerEU } from "../../utils/eu.utils";
 import { getUserProjects } from "../../utils/project.utils";
 import { assertOrgOwnsIds } from "../../utils/bulkAction.utils";
 import { ForbiddenException } from "../../domain.layer/exceptions/custom.exception";
-import { createFileEntityLink, deleteFileEntityLink } from "../../repositories/file.repository";
+import { createFileEntityLink, deleteFileEntityLink } from "../../utils/files/file.utils";
 
 const mockGetFile = getFileById as jest.MockedFunction<typeof getFileById>;
 const mockGetFileMeta = getFileMetadataByProjectId as jest.MockedFunction<

@@ -762,7 +762,7 @@ validateFileUpload(file) {
 | `controllers/evidenceHub.ctrl.ts`                        | Evidence controller                                           |
 | `controllers/fileManager.ctrl.ts`                        | File manager controller (upload, download, metadata, preview) |
 | `controllers/file.ctrl.ts`                               | File controller                                               |
-| `repositories/file.repository.ts`                        | File database queries                                         |
+| `utils/files/file.utils.ts`                        | File database queries                                         |
 | `routes/evidenceHub.route.ts`                            | Evidence routes                                               |
 | `routes/fileManager.route.ts`                            | File manager routes                                           |
 
