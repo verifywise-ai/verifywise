@@ -4,22 +4,33 @@ import Select from "../../Inputs/Select";
 import useTranslation from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import type { UseCaseTemplate } from "../../../../application/repository/useCaseTemplates.repository";
+import type { OrgUseCaseTemplate } from "../../../../domain/types/OrgUseCaseTemplate";
 import { border, radiusPx, text } from "../../../themes/palette";
-import { BLANK_TEMPLATE_ID } from "./useCaseTemplateFill";
+import { BLANK_TEMPLATE_ID, orgTemplatePickerId } from "./useCaseTemplateFill";
 
 interface UseCaseTemplatePickerProps {
+  /** The built-in templates. Their text is English and goes through t(). */
   templates: UseCaseTemplate[];
-  /** The templates could not be loaded: only a note is shown. */
+  /** The organization's templates, listed first. Their text is shown as typed. */
+  orgTemplates: OrgUseCaseTemplate[];
+  /** No template could be loaded: only a note is shown. */
   loadFailed: boolean;
   value: string;
   onChange: (templateId: string) => void;
 }
 
 const lineSx = { fontSize: "13px", color: text.secondary } as const;
+const previewSx = {
+  gap: "4px",
+  padding: "12px",
+  border: `1px solid ${border.light}`,
+  borderRadius: radiusPx.sm,
+} as const;
 
 /** "Start from a template" on the create use case form, with a preview of the chosen one. */
 export default function UseCaseTemplatePicker({
   templates,
+  orgTemplates,
   loadFailed,
   value,
   onChange,
@@ -35,10 +46,28 @@ export default function UseCaseTemplatePicker({
   }
 
   const selected = templates.find((template) => template.id === value);
+  const selectedOrg = orgTemplates.find((template) => orgTemplatePickerId(template.id) === value);
   const items = [
     { _id: BLANK_TEMPLATE_ID, name: t("Blank use case") },
+    ...orgTemplates.map((template) => ({
+      _id: orgTemplatePickerId(template.id),
+      name: template.name,
+      noTranslate: true,
+    })),
     ...templates.map((template) => ({ _id: template.id, name: t(template.name) })),
   ];
+  // A group label shows only over a group that has entries.
+  const dividers = [
+    ...(orgTemplates.length > 0 ? [{ index: 1, label: t("Your templates") }] : []),
+    ...(templates.length > 0 ? [{ index: 1 + orgTemplates.length, label: t("Built-in") }] : []),
+  ];
+  const classificationNote = (
+    <Typography sx={{ fontSize: "13px", color: text.tertiary }}>
+      {t(
+        "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.",
+      )}
+    </Typography>
+  );
 
   return (
     <Stack sx={{ gap: "8px" }}>
@@ -48,6 +77,7 @@ export default function UseCaseTemplatePicker({
         label={t("Start from a template")}
         value={value}
         items={items}
+        dividers={dividers}
         onChange={(event: SelectChangeEvent<string | number>) =>
           onChange(String(event.target.value))
         }
@@ -58,15 +88,7 @@ export default function UseCaseTemplatePicker({
         )}
       </Typography>
       {selected && (
-        <Stack
-          data-testid="use-case-template-preview"
-          sx={{
-            gap: "4px",
-            padding: "12px",
-            border: `1px solid ${border.light}`,
-            borderRadius: radiusPx.sm,
-          }}
-        >
+        <Stack data-testid="use-case-template-preview" sx={previewSx}>
           <Typography sx={{ ...lineSx, fontWeight: 600 }}>
             {fill(t("Suggested risk classification: {classification}"), {
               classification: t(selected.ai_risk_classification),
@@ -85,11 +107,33 @@ export default function UseCaseTemplatePicker({
               titles: selected.likely_risks.map((risk) => risk.title).join(", "),
             })}
           </Typography>
-          <Typography sx={{ fontSize: "13px", color: text.tertiary }}>
-            {t(
-              "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.",
-            )}
+          {classificationNote}
+        </Stack>
+      )}
+      {selectedOrg && (
+        <Stack data-testid="use-case-template-preview" sx={previewSx}>
+          {selectedOrg.ai_risk_classification && (
+            <Typography sx={{ ...lineSx, fontWeight: 600 }}>
+              {fill(t("Suggested risk classification: {classification}"), {
+                classification: t(selectedOrg.ai_risk_classification),
+              })}
+            </Typography>
+          )}
+          {selectedOrg.frameworks.length > 0 && (
+            <Typography sx={lineSx}>
+              {fill(t("Recommended frameworks: {names}"), {
+                names: selectedOrg.frameworks.map((fw) => fw.name).join(", "),
+              })}
+            </Typography>
+          )}
+          <Typography sx={lineSx} data-vw-no-translate="true">
+            {selectedOrg.risks.length > 0
+              ? fill(t("Risks added to the risk register: {names}"), {
+                  names: selectedOrg.risks.map((risk) => risk.risk_name).join(", "),
+                })
+              : t("No risks will be added")}
           </Typography>
+          {selectedOrg.ai_risk_classification && classificationNote}
         </Stack>
       )}
     </Stack>

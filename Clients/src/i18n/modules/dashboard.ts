@@ -59,6 +59,11 @@ export const de: Record<string, string> = {
   "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.":
     "Die Risikoklassifizierung ist ein Ausgangspunkt. Bestätigen Sie sie mit „Berechnen Sie Ihre KI-Risikoklassifizierung“ auf der Registerkarte „Einstellungen“ des Anwendungsfalls.",
   "Templates could not be loaded.": "Vorlagen konnten nicht geladen werden.",
+  "Your templates": "Ihre Vorlagen",
+  "Built-in": "Integriert",
+  "Risks added to the risk register: {names}":
+    "Risiken, die dem Risikoregister hinzugefügt werden: {names}",
+  "No risks will be added": "Es werden keine Risiken hinzugefügt",
   "Resume screening": "Screening von Lebensläufen",
   "Credit scoring of individuals": "Bonitätsbewertung natürlicher Personen",
   "Student assessment and exam proctoring":
@@ -164,6 +169,10 @@ export const fr: Record<string, string> = {
   "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.":
     "La classification du risque est un point de départ. Confirmez-la avec « Calculer votre classification de risque IA » dans l'onglet « Paramètres » du cas d'usage.",
   "Templates could not be loaded.": "Les modèles n'ont pas pu être chargés.",
+  "Your templates": "Vos modèles",
+  "Built-in": "Intégrés",
+  "Risks added to the risk register: {names}": "Risques ajoutés au registre des risques : {names}",
+  "No risks will be added": "Aucun risque ne sera ajouté",
   "Resume screening": "Tri des CV",
   "Credit scoring of individuals": "Notation de crédit des particuliers",
   "Student assessment and exam proctoring": "Évaluation des étudiants et surveillance des examens",
@@ -267,6 +276,10 @@ export const es: Record<string, string> = {
   "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.":
     "La clasificación de riesgo es un punto de partida. Confírmela con «Calcula tu clasificación de riesgo de IA» en la pestaña «Configuración» del caso de uso.",
   "Templates could not be loaded.": "No se pudieron cargar las plantillas.",
+  "Your templates": "Sus plantillas",
+  "Built-in": "Integradas",
+  "Risks added to the risk register: {names}": "Riesgos añadidos al registro de riesgos: {names}",
+  "No risks will be added": "No se añadirá ningún riesgo",
   "Resume screening": "Selección de currículums",
   "Credit scoring of individuals": "Calificación crediticia de personas",
   "Student assessment and exam proctoring": "Evaluación de estudiantes y supervisión de exámenes",
