@@ -10,6 +10,7 @@ import { notifyLifecycleConfirmationDue } from "../../inAppNotification.service"
 import { notifyExternalOwnerConfirmationDue } from "../../externalOwnerNotification.service";
 import logger from "../../../utils/logger/fileLogger";
 import { frontendBaseUrl } from "../../../utils/frontendUrl.utils";
+import { inOrganizationScope } from "../../../utils/rlsScope.utils";
 
 /**
  * Daily "still live?" sweep (#5187).
@@ -100,17 +101,25 @@ export async function runLifecycleConfirmationSweep(
 export async function runLifecycleConfirmationSweepAllOrgs(): Promise<void> {
   const organizations = await getAllOrganizationsQuery();
   for (const org of organizations) {
-    if (org.id === undefined || org.id === null) continue;
+    const organizationId = org.id;
+    if (organizationId === undefined || organizationId === null) continue;
     for (const entity of Object.values(LIFECYCLE_ENTITIES)) {
       try {
-        const summary = await runLifecycleConfirmationSweep(org.id, entity);
+        // RLS: run the org's queries inside a scoped transaction; the catch
+        // stays outside the scope so a failure rolls back and skips only this org.
+        const summary = await inOrganizationScope(organizationId, () =>
+          runLifecycleConfirmationSweep(organizationId, entity),
+        );
         if (summary.candidates > 0) {
           logger.info(
-            `Still-live sweep org ${org.id} ${entity.key}: candidates=${summary.candidates} notified=${summary.notified}`,
+            `Still-live sweep org ${organizationId} ${entity.key}: candidates=${summary.candidates} notified=${summary.notified}`,
           );
         }
       } catch (error) {
-        logger.error(`❌ Still-live sweep failed for org ${org.id} (${entity.key}):`, error);
+        logger.error(
+          `❌ Still-live sweep failed for org ${organizationId} (${entity.key}):`,
+          error,
+        );
       }
     }
   }

@@ -50,6 +50,13 @@ services:
       - DB_PASSWORD=${DB_PASSWORD:?DB_PASSWORD must be set in the env file before starting}
       - DB_NAME=$DB_NAME
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set in the env file before starting}
+      # RLS Phase 2 (verifywise#4618): non-owner runtime role + enforcement
+      # flag. Set DB_APP_PASSWORD and run migrations once with the flag off so
+      # verifywise_app is created, then set RLS_ENFORCEMENT_ENABLED=true and
+      # DB_APP_USER. See docs/technical/security/rls-rollout.md. Off by default.
+      - RLS_ENFORCEMENT_ENABLED=${RLS_ENFORCEMENT_ENABLED:-false}
+      - DB_APP_USER=${DB_APP_USER:-}
+      - DB_APP_PASSWORD=${DB_APP_PASSWORD:-}
       - SMTP_HOST=smtp.gmail.com
       - SMTP_PORT=587
       - LLM_EVALS_URL=http://eval_server:8000

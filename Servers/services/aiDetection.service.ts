@@ -67,6 +67,7 @@ import {
   getBaselineFindingsQuery,
 } from "../utils/aiDetection.utils";
 import { getActiveSuppressionsQuery } from "../utils/aiDetectionSuppression.utils";
+import { outsideOrganizationScope, setOrganizationScope } from "../utils/rlsScope.utils";
 import {
   applyGovernanceDecisionsToScanQuery,
   beginOrganizationTransaction,
@@ -1151,6 +1152,7 @@ export async function startScan(
 
     let scan: IScan;
     try {
+      await setOrganizationScope(transaction, ctx.organizationId);
       scan = await createScanQuery(scanInput, ctx.organizationId, transaction);
       await transaction.commit();
     } catch (dbError: unknown) {
@@ -1188,10 +1190,14 @@ export async function startScan(
     });
 
     // Start async scanning process (non-blocking)
-    // Errors are handled internally by executeScan via updateScanProgressQuery
-    executeScan(scan.id!, owner, repo, ctx).catch(() => {
-      // Error already handled and logged in executeScan
-    });
+    // Errors are handled internally by executeScan via updateScanProgressQuery.
+    // Started outside the caller's RLS scope: it outlives that scope's (or the
+    // request's) transaction, which commits before the scan finishes.
+    outsideOrganizationScope(() =>
+      executeScan(scan.id!, owner, repo, ctx).catch(() => {
+        // Error already handled and logged in executeScan
+      }),
+    );
 
     return scan;
   } catch (error) {
