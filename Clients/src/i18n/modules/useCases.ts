@@ -815,10 +815,10 @@ export const de: Record<string, string> = {
     "1 Datei ist noch nicht analysiert und wurde daher nicht geprüft.",
   "{n} files aren't analyzed yet, so they weren't checked.":
     "{n} Dateien sind noch nicht analysiert und wurden daher nicht geprüft.",
-  "1 analyzed file hasn't been checked against this framework yet.":
-    "1 analysierte Datei wurde noch nicht mit diesem Framework abgeglichen.",
-  "{n} analyzed files haven't been checked against this framework yet.":
-    "{n} analysierte Dateien wurden noch nicht mit diesem Framework abgeglichen.",
+  "1 analyzed file still needs to be checked against this framework.":
+    "1 analysierte Datei muss noch mit diesem Framework abgeglichen werden.",
+  "{n} analyzed files still need to be checked against this framework.":
+    "{n} analysierte Dateien müssen noch mit diesem Framework abgeglichen werden.",
   "Analyze and match": "Analysieren und abgleichen",
   "Could not start the analysis. Try again.":
     "Die Analyse konnte nicht gestartet werden. Versuchen Sie es erneut.",
@@ -1656,10 +1656,10 @@ export const fr: Record<string, string> = {
     "1 fichier n'est pas encore analysé, il n'a donc pas été vérifié.",
   "{n} files aren't analyzed yet, so they weren't checked.":
     "{n} fichiers ne sont pas encore analysés, ils n'ont donc pas été vérifiés.",
-  "1 analyzed file hasn't been checked against this framework yet.":
-    "1 fichier analysé n'a pas encore été comparé à ce référentiel.",
-  "{n} analyzed files haven't been checked against this framework yet.":
-    "{n} fichiers analysés n'ont pas encore été comparés à ce référentiel.",
+  "1 analyzed file still needs to be checked against this framework.":
+    "1 fichier analysé doit encore être comparé à ce référentiel.",
+  "{n} analyzed files still need to be checked against this framework.":
+    "{n} fichiers analysés doivent encore être comparés à ce référentiel.",
   "Analyze and match": "Analyser et associer",
   "Could not start the analysis. Try again.": "Impossible de lancer l'analyse. Réessayez.",
   "Suggested evidence: {file} (AI match, {score}%)":
@@ -2489,10 +2489,10 @@ export const es: Record<string, string> = {
     "1 archivo aún no se ha analizado, así que no se revisó.",
   "{n} files aren't analyzed yet, so they weren't checked.":
     "{n} archivos aún no se han analizado, así que no se revisaron.",
-  "1 analyzed file hasn't been checked against this framework yet.":
-    "1 archivo analizado aún no se ha comparado con este marco.",
-  "{n} analyzed files haven't been checked against this framework yet.":
-    "{n} archivos analizados aún no se han comparado con este marco.",
+  "1 analyzed file still needs to be checked against this framework.":
+    "1 archivo analizado aún debe compararse con este marco.",
+  "{n} analyzed files still need to be checked against this framework.":
+    "{n} archivos analizados aún deben compararse con este marco.",
   "Analyze and match": "Analizar y asociar",
   "Could not start the analysis. Try again.": "No se pudo iniciar el análisis. Inténtelo de nuevo.",
   "Suggested evidence: {file} (AI match, {score}%)":

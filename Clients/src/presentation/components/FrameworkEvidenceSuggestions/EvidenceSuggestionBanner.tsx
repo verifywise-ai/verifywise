@@ -18,8 +18,8 @@ export const RUNNING_TEXT =
 export const NO_KEY_TEXT = "Add an LLM key in Settings to get evidence suggestions.";
 const UNANALYZED_ONE = "1 file isn't analyzed yet, so it wasn't checked.";
 const UNANALYZED_OTHER = "{n} files aren't analyzed yet, so they weren't checked.";
-const UNMATCHED_ONE = "1 analyzed file hasn't been checked against this framework yet.";
-const UNMATCHED_OTHER = "{n} analyzed files haven't been checked against this framework yet.";
+const UNMATCHED_ONE = "1 analyzed file still needs to be checked against this framework.";
+const UNMATCHED_OTHER = "{n} analyzed files still need to be checked against this framework.";
 const ANALYZE_FAILED = "Could not start the analysis. Try again.";
 export const RUN_FAILED_TEXT = "Could not check the files. Try again.";
 
@@ -84,8 +84,9 @@ const EvidenceSuggestionBanner = ({ projectId, frameworkId }: EvidenceSuggestion
     const n = data.unmatched_files;
     message = fill(t(pluralKey(lang, n, UNMATCHED_ONE, UNMATCHED_OTHER)), { n });
   }
-  // A run helps when the last one failed, or when there are files it could
-  // check: unanalyzed ones, or analyzed ones not yet matched. Before any run,
+  // A run helps when there are files it could check: unanalyzed ones, or
+  // analyzed ones not yet matched. A failed run is always offered a retry,
+  // with its own sentence, even if no file is waiting now. Before any run,
   // or after one that had no key, both counts at zero mean the viewer has no
   // file a run could check, so the banner stays hidden rather than offering a
   // button that would do nothing.

@@ -73,7 +73,7 @@ describe("EvidenceSuggestionBanner", () => {
     expect(await screen.findByRole("button", { name: "Analyze and match" })).toBeInTheDocument();
     expect(screen.queryByText(NO_KEY)).not.toBeInTheDocument();
     expect(
-      screen.getByText("2 analyzed files haven't been checked against this framework yet."),
+      screen.getByText("2 analyzed files still need to be checked against this framework."),
     ).toBeInTheDocument();
   });
 
@@ -155,7 +155,7 @@ describe("EvidenceSuggestionBanner", () => {
       <EvidenceSuggestionBanner projectId={7} frameworkId={1} />,
     );
     expect(
-      await screen.findByText("1 analyzed file hasn't been checked against this framework yet."),
+      await screen.findByText("1 analyzed file still needs to be checked against this framework."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Analyze and match" })).toBeInTheDocument();
     unmount();
@@ -163,7 +163,7 @@ describe("EvidenceSuggestionBanner", () => {
     mockStatus.mockResolvedValue(status({ unmatched_files: 3 }));
     renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
     expect(
-      await screen.findByText("3 analyzed files haven't been checked against this framework yet."),
+      await screen.findByText("3 analyzed files still need to be checked against this framework."),
     ).toBeInTheDocument();
   });
 
