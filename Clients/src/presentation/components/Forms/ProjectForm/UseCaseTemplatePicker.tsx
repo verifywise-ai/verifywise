@@ -56,11 +56,14 @@ export default function UseCaseTemplatePicker({
     })),
     ...templates.map((template) => ({ _id: template.id, name: t(template.name) })),
   ];
-  // A group label shows only over a group that has entries.
-  const dividers = [
-    ...(orgTemplates.length > 0 ? [{ index: 1, label: t("Your templates") }] : []),
-    ...(templates.length > 0 ? [{ index: 1 + orgTemplates.length, label: t("Built-in") }] : []),
-  ];
+  // Group labels show only when both groups have entries; a lone label adds nothing.
+  const dividers =
+    orgTemplates.length > 0 && templates.length > 0
+      ? [
+          { index: 1, label: t("Your templates") },
+          { index: 1 + orgTemplates.length, label: t("Built-in") },
+        ]
+      : [];
   const classificationNote = (
     <Typography sx={{ fontSize: "13px", color: text.tertiary }}>
       {t(

@@ -476,7 +476,7 @@ describe("ProjectForm use case templates", () => {
       templatesResult.data = [];
       orgTemplatesResult.data = [REFUND_AGENT];
       renderCreateForm();
-      expect(optionTexts()).toEqual(["Blank use case", "Your templates", "Refund agent"]);
+      expect(optionTexts()).toEqual(["Blank use case", "Refund agent"]);
     });
 
     it("an Editor whose org template request fails still gets the built-ins", () => {
@@ -485,11 +485,19 @@ describe("ProjectForm use case templates", () => {
       renderCreateForm();
       expect(optionTexts()).toEqual([
         "Blank use case",
-        "Built-in",
         "Resume screening",
         "Customer support chatbot",
       ]);
       expect(screen.queryByTestId("use-case-template-error")).toBeNull();
+    });
+
+    it('shows no "Built-in" label when the organization has no templates', () => {
+      renderCreateForm();
+      expect(optionTexts()).toEqual([
+        "Blank use case",
+        "Resume screening",
+        "Customer support chatbot",
+      ]);
     });
 
     it("waits for the organization's templates before offering the picker", () => {
