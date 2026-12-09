@@ -73,7 +73,10 @@ describe("McpCallLog", () => {
     const row = await screen.findByTestId("mcp-call-41");
     expect(screen.queryByText("No risk with id 9.")).not.toBeInTheDocument();
     fireEvent.click(row);
-    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Hide call details" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     expect(screen.getByText("No risk with id 9.")).toBeInTheDocument();
     expect(screen.getByText(/"riskId": 9/)).toBeInTheDocument();
     expect(screen.getByText("203.0.113.9")).toBeInTheDocument();
@@ -82,16 +85,21 @@ describe("McpCallLog", () => {
     expect(screen.queryByText("No risk with id 9.")).not.toBeInTheDocument();
   });
 
-  it("opens and closes a call from the keyboard", async () => {
+  it("opens and closes a call with its toggle button, which names the details it controls", async () => {
     respond([CALL]);
     renderWithProviders(<McpCallLog scope="organization" />);
-    const row = await screen.findByTestId("mcp-call-41");
-    expect(row).toHaveAttribute("tabindex", "0");
-    fireEvent.keyDown(row, { key: "Enter" });
-    expect(row).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("No risk with id 9.")).toBeInTheDocument();
-    fireEvent.keyDown(row, { key: " " });
-    expect(row).toHaveAttribute("aria-expanded", "false");
+    await screen.findByTestId("mcp-call-41");
+    const toggle = screen.getByRole("button", { name: "Show call details" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-label", "Hide call details");
+    const controlled = document.getElementById(toggle.getAttribute("aria-controls")!);
+    expect(controlled).toHaveTextContent("No risk with id 9.");
+    // One click on the button toggles once, even though the row is clickable too.
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("No risk with id 9.")).not.toBeInTheDocument();
   });
 
   it("filters by outcome and by tool", async () => {

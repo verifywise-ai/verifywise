@@ -3,9 +3,28 @@ import type { NextFunction, Request, Response } from "express";
 
 jest.mock("../server", () => ({ DEPLOYMENT_TOOL_NAMES: new Set(["list_organizations"]) }));
 jest.mock("../../utils/mcpCallLog.utils", () => ({ insertMcpCallLogsQuery: jest.fn() }));
+// The scope a query runs in: "request" until outsideOrganizationScope leaves
+// it, then the organization inOrganizationScope sets, or null for none.
+let mockScope: number | null | "request" = "request";
 jest.mock("../../utils/rlsScope.utils", () => ({
-  inOrganizationScope: jest.fn((_organizationId: number, work: () => unknown) => work()),
-  outsideOrganizationScope: jest.fn((work: () => unknown) => work()),
+  inOrganizationScope: jest.fn(async (organizationId: number, work: () => Promise<unknown>) => {
+    const previous = mockScope;
+    mockScope = organizationId;
+    try {
+      return await work();
+    } finally {
+      mockScope = previous;
+    }
+  }),
+  outsideOrganizationScope: jest.fn(async (work: () => Promise<unknown>) => {
+    const previous = mockScope;
+    mockScope = null;
+    try {
+      return await work();
+    } finally {
+      mockScope = previous;
+    }
+  }),
 }));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
@@ -294,7 +313,17 @@ describe("writeMcpCallRows", () => {
     userAgent: null,
   });
 
-  it("writes each organization's rows in that organization's RLS scope", async () => {
+  /** Each insert call: the organizations of its rows, and the scope it ran in. */
+  const writes = () => {
+    const seen: Array<{ organizations: Array<number | null>; scope: unknown }> = [];
+    insert.mockImplementation(async (rows: InsertMcpCallRow[]) => {
+      seen.push({ organizations: rows.map((r) => r.organizationId), scope: mockScope });
+    });
+    return seen;
+  };
+
+  it("writes each organization's rows inside that organization's RLS scope", async () => {
+    const seen = writes();
     await writeMcpCallRows([
       row(3, "list_risks"),
       row(null, "list_organizations"),
@@ -303,25 +332,36 @@ describe("writeMcpCallRows", () => {
 
     expect(outsideScope).toHaveBeenCalledTimes(1);
     expect(orgScope).toHaveBeenCalledTimes(1);
-    expect(orgScope).toHaveBeenCalledWith(3, expect.any(Function));
-    expect(insert).toHaveBeenCalledTimes(2);
-    const written = insert.mock.calls.map(([rows]) =>
-      (rows as InsertMcpCallRow[]).map((r) => [r.organizationId, r.toolName]),
-    );
-    expect(written).toEqual(
+    expect(seen).toEqual(
       expect.arrayContaining([
-        [
-          [3, "list_risks"],
-          [3, "get_risk"],
-        ],
-        [[null, "list_organizations"]],
+        { organizations: [3, 3], scope: 3 },
+        { organizations: [null], scope: null },
       ]),
     );
+    expect(seen).toHaveLength(2);
   });
 
-  it("writes rows without an organization outside any organization scope", async () => {
+  it("writes rows without an organization outside the request's scope and any organization's", async () => {
+    const seen = writes();
     await writeMcpCallRows([row(null, "list_organizations")]);
     expect(orgScope).not.toHaveBeenCalled();
-    expect(insert).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual([{ organizations: [null], scope: null }]);
+  });
+
+  it("still writes the other organizations' rows when one write fails, and logs the failure", async () => {
+    const seen: Array<number | null> = [];
+    insert.mockImplementation(async (rows: InsertMcpCallRow[]) => {
+      if (rows[0].organizationId === null) throw new Error("row-level security");
+      seen.push(rows[0].organizationId);
+    });
+
+    await expect(
+      writeMcpCallRows([row(null, "list_organizations"), row(3, "list_risks")]),
+    ).resolves.toBeUndefined();
+
+    expect(seen).toEqual([3]);
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining("organization none): row-level security"),
+    );
   });
 });

@@ -1,6 +1,7 @@
 import React, { Fragment, useMemo, useState } from "react";
 import {
   Box,
+  IconButton,
   SelectChangeEvent,
   Stack,
   Table,
@@ -17,7 +18,7 @@ import Select from "../../../components/Inputs/Select";
 import StatusBadge from "../../../components/StatusBadge";
 import StandardTablePagination from "../../../components/Table/StandardTablePagination";
 import singleTheme from "../../../themes/v1SingleTheme";
-import { border, radiusPx } from "../../../themes/palette";
+import { border, brand, radiusPx } from "../../../themes/palette";
 import { fontFamily } from "../../../themes/typography";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import useTranslation from "../../../../application/hooks/useTranslation";
@@ -37,6 +38,7 @@ const TABLE_KEY = "mcp-call-log";
 const DEFAULT_ROWS = 25;
 const ROWS_PER_PAGE_OPTIONS = [10, 25, 50, 100];
 const ALL = "all";
+const detailsId = (id: number) => `mcp-call-details-${id}`;
 const COLUMNS = ["Time", "User", "Call", "Client", "Outcome", "Duration"];
 
 const OUTCOME_LABELS: Record<McpCallOutcome, { label: string; variant: ChipVariant }> = {
@@ -210,20 +212,32 @@ const McpCallLog: React.FC<McpCallLogProps> = ({ scope }) => {
                   <TableRow
                     hover
                     onClick={() => toggle(entry.id)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        toggle(entry.id);
-                      }
-                    }}
-                    tabIndex={0}
-                    aria-expanded={isOpen}
                     data-testid={`mcp-call-${entry.id}`}
                     sx={{ ...tableStyles.body.row, cursor: "pointer" }}
                   >
                     <TableCell sx={{ ...tableStyles.body.cell, whiteSpace: "nowrap" }}>
                       <Stack direction="row" alignItems="center" gap="6px">
-                        {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        <IconButton
+                          size="small"
+                          aria-expanded={isOpen}
+                          aria-controls={isOpen ? detailsId(entry.id) : undefined}
+                          aria-label={isOpen ? t("Hide call details") : t("Show call details")}
+                          onClick={(event) => {
+                            // The row toggles on click too; toggle once.
+                            event.stopPropagation();
+                            toggle(entry.id);
+                          }}
+                          sx={{
+                            "padding": "2px",
+                            "borderRadius": radiusPx.sm,
+                            "&:focus-visible": {
+                              outline: `2px solid ${brand.primary}`,
+                              outlineOffset: "1px",
+                            },
+                          }}
+                        >
+                          {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        </IconButton>
                         {formatDate(entry.createdAt, { includeTime: true })}
                       </Stack>
                     </TableCell>
@@ -253,7 +267,7 @@ const McpCallLog: React.FC<McpCallLogProps> = ({ scope }) => {
                     </TableCell>
                   </TableRow>
                   {isOpen && (
-                    <TableRow sx={tableStyles.body.row}>
+                    <TableRow id={detailsId(entry.id)} sx={tableStyles.body.row}>
                       <TableCell colSpan={COLUMNS.length} sx={tableStyles.body.cell}>
                         {renderDetails(entry)}
                       </TableCell>

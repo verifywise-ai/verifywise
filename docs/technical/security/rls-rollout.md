@@ -175,7 +175,11 @@ to the RLS policy migration pattern above.
   organization's rows in `inOrganizationScope`. Rows without an organization (a
   pure super admin's calls, and super admins' calls to the deployment tools) are
   super-admin traffic: under enforcement the app role cannot write or read them,
-  so they need the owner/bypass role like the other super-admin flows.
+  so they need the owner/bypass role like the other super-admin flows. Until
+  that role is wired, with enforcement on those calls are not logged and Super
+  Admin → Settings → MCP shows none. The policy reads the setting through
+  `NULLIF(..., '')`, so a reused connection whose setting is `''` matches no
+  row instead of failing the cast.
 - Super-admin cross-org reads must go through the owner/bypass role, not the
   app role.
 - Do not use plain `SET` on pooled connections: the org id would leak into

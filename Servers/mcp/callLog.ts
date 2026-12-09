@@ -213,7 +213,11 @@ export class McpCallRecorder {
  * enforcement is on. The write runs after the response, when the request's
  * own RLS transaction may already be committed, so it leaves that scope
  * first. Rows without an organization are written unscoped: they belong to
- * the super-admin flows that rls-rollout.md routes through the owner role.
+ * the super-admin flows that rls-rollout.md routes through the owner role,
+ * so with enforcement on and no such role their write fails.
+ *
+ * Each organization's rows are written on their own: one that fails is
+ * logged and does not keep the others out of their logs. Never rejects.
  */
 export async function writeMcpCallRows(rows: InsertMcpCallRow[]): Promise<void> {
   const byOrganization = new Map<number | null, InsertMcpCallRow[]>();
@@ -224,10 +228,18 @@ export async function writeMcpCallRows(rows: InsertMcpCallRow[]): Promise<void> 
   }
   await outsideOrganizationScope(async () => {
     for (const [organizationId, group] of byOrganization) {
-      if (organizationId === null) {
-        await insertMcpCallLogsQuery(group);
-      } else {
-        await inOrganizationScope(organizationId, () => insertMcpCallLogsQuery(group));
+      try {
+        if (organizationId === null) {
+          await insertMcpCallLogsQuery(group);
+        } else {
+          await inOrganizationScope(organizationId, () => insertMcpCallLogsQuery(group));
+        }
+      } catch (error) {
+        logger.error(
+          `❌ Could not write the MCP call log (organization ${organizationId ?? "none"}): ${
+            (error as Error).message
+          }`,
+        );
       }
     }
   });
@@ -254,9 +266,8 @@ export function recordMcpCalls(req: Request, res: Response, next: NextFunction) 
     if (req.userId === undefined) return;
     const rows = recorder.rows(req, res);
     if (rows.length === 0) return;
-    writeMcpCallRows(rows).catch((error: Error) => {
-      logger.error(`❌ Could not write the MCP call log: ${error.message}`);
-    });
+    // Logs its own failures and never rejects.
+    void writeMcpCallRows(rows);
   };
   // finish: the response went out; close: the client went away first.
   res.on("finish", write);

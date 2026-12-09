@@ -255,6 +255,8 @@ export const de: Record<string, string> = {
     "Öffnen Sie Settings → Apps & Connectors, aktivieren Sie unter Advanced settings den Developer mode und wählen Sie dann Create. Nennen Sie ihn VerifyWise, fügen Sie die URL ein, wählen Sie OAuth als Authentifizierung und legen Sie ihn an.",
   "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.":
     "In beiden Fällen öffnet Ihr Browser VerifyWise: Prüfen Sie die Organisation und erlauben Sie die Verbindung. Sie erscheint unter Verbundene Clients, wo Sie sie trennen können.",
+  "Show call details": "Aufrufdetails anzeigen",
+  "Hide call details": "Aufrufdetails ausblenden",
 };
 
 export const fr: Record<string, string> = {
@@ -510,6 +512,8 @@ export const fr: Record<string, string> = {
     "Ouvrez Settings → Apps & Connectors, activez Developer mode sous Advanced settings, puis choisissez Create. Nommez-le VerifyWise, collez l'URL, choisissez OAuth pour l'authentification et créez-le.",
   "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.":
     "Dans les deux cas, votre navigateur ouvre VerifyWise : vérifiez l'organisation et autorisez la connexion. Elle apparaît sous Clients connectés, où vous pouvez la déconnecter.",
+  "Show call details": "Afficher les détails de l'appel",
+  "Hide call details": "Masquer les détails de l'appel",
 };
 
 export const es: Record<string, string> = {
@@ -762,4 +766,6 @@ export const es: Record<string, string> = {
     "Abra Settings → Apps & Connectors, active Developer mode en Advanced settings y elija Create. Llámelo VerifyWise, pegue la URL, elija OAuth como autenticación y créelo.",
   "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.":
     "En ambos casos, su navegador abre VerifyWise: compruebe la organización y permita la conexión. Aparece en Clientes conectados, donde puede desconectarla.",
+  "Show call details": "Mostrar detalles de la llamada",
+  "Hide call details": "Ocultar detalles de la llamada",
 };
