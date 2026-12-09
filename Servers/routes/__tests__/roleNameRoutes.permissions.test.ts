@@ -254,7 +254,7 @@ const ROLE_NAME_ALLOWLIST: Record<string, { count: number; reason: string }> = {
   "middleware/mcpAccess.middleware.ts": {
     count: 1,
     reason:
-      "The MCP server and its sign-in admit org Admins and super admins; no catalog key; Settings > MCP matches.",
+      "The MCP server, its sign-in and its call log admit org Admins and super admins; no catalog key; Settings > MCP matches.",
   },
 };
 

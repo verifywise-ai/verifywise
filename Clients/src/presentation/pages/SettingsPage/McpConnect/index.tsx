@@ -11,12 +11,17 @@ import {
 } from "../../../../application/repository/tokens.repository";
 import { useAuth } from "../../../../application/hooks/useAuth";
 import { useMcpTools } from "../../../../application/hooks/useMcpTools";
+import useTranslation from "../../../../application/hooks/useTranslation";
+import { fill } from "../../../../i18n/fill";
 import {
   useMcpConnections,
   useRevokeMcpConnection,
 } from "../../../../application/hooks/useMcpOAuth";
 import { formatRelativeDate } from "../../../../application/utils/dateFormatter";
+import { isPublicHttpsOrigin } from "../../../../application/utils/publicOrigin";
 import { radiusPx } from "../../../themes/palette";
+import type { McpCallLogScope } from "../../../../domain/types/McpCallLog";
+import McpCallLog from "./McpCallLog";
 
 const SERVER_NAME = "verifywise";
 /** Tokens this tab issues are named with this prefix, so it can clean up its own. */
@@ -30,6 +35,20 @@ const EXPIRY_ITEMS = [
   { _id: 90, name: "90 days" },
   { _id: 180, name: "180 days" },
 ];
+
+/** How to add the server as a connector in each web assistant. Product names stay untranslated. */
+const CONNECTOR_STEPS = [
+  {
+    product: "Claude",
+    steps:
+      "In claude.ai or the desktop app, open Settings → Connectors, choose Add custom connector, name it VerifyWise, paste the URL and add it, then choose Connect. On Team and Enterprise plans an owner may need to add it for the organization first.",
+  },
+  {
+    product: "ChatGPT",
+    steps:
+      "Open Settings → Apps & Connectors, turn on Developer mode under Advanced settings, then choose Create. Name it VerifyWise, paste the URL, choose OAuth for authentication, and create it.",
+  },
+] as const;
 
 /** Read-only command block with a copy button. */
 const Snippet: React.FC<{ value: string; label: string; testId: string }> = ({
@@ -131,6 +150,11 @@ const Step: React.FC<{ number: number; title: string; children: React.ReactNode 
 interface McpConnectProps {
   /** Shown as an info alert, with token creation turned off, when this tab is not the one to use. */
   disabledReason?: string;
+  /**
+   * Which calls the call log shows: the organization's (Settings → MCP), or
+   * the deployment-wide ones (Super Admin → Settings → MCP).
+   */
+  callLogScope?: McpCallLogScope;
 }
 
 /**
@@ -148,11 +172,16 @@ interface McpConnectProps {
  * the server's own answer for the signed-in user (useMcpTools) rather than a
  * list of its own.
  */
-const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
+const McpConnect: React.FC<McpConnectProps> = ({
+  disabledReason,
+  callLogScope = "organization",
+}) => {
   const theme = useTheme();
+  const { t } = useTranslation();
   const { userId } = useAuth();
   const { data: tools, isLoading: toolsLoading, isError: toolsFailed } = useMcpTools();
   const endpoint = `${window.location.origin}/api/mcp`;
+  const reachableFromInternet = isPublicHttpsOrigin(window.location);
   const { data: connections, isLoading: connectionsLoading } = useMcpConnections();
   const revokeConnection = useRevokeMcpConnection();
 
@@ -186,15 +215,15 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
       const response = await getApiTokens({ routeUrl: "/tokens" });
       const existing: any[] = response?.data?.data ?? [];
       const mine = existing.filter(
-        (t) =>
-          typeof t?.name === "string" &&
-          t.name.startsWith(TOKEN_NAME_PREFIX) &&
-          t.created_by === userId &&
-          !t.revoked,
+        (item) =>
+          typeof item?.name === "string" &&
+          item.name.startsWith(TOKEN_NAME_PREFIX) &&
+          item.created_by === userId &&
+          !item.revoked,
       );
       await Promise.all(
-        mine.map((t) =>
-          revokeApiToken({ routeUrl: `/tokens/${t.id}/revoke` }).catch(() => undefined),
+        mine.map((item) =>
+          revokeApiToken({ routeUrl: `/tokens/${item.id}/revoke` }).catch(() => undefined),
         ),
       );
     } catch {
@@ -253,8 +282,8 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
       >
         <Stack sx={{ flex: 1, minWidth: 0, maxWidth: 640 }} gap={theme.spacing(8)}>
           <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
-            Use VerifyWise from Claude Code, or any MCP client, with the tools listed on the right.
-            The server runs here — nothing is installed on your machine.
+            Use VerifyWise from Claude Code, Claude, ChatGPT or any MCP client, with the tools
+            listed on the right. The server runs here — nothing is installed on your machine.
           </Typography>
 
           <Step number={1} title="Add VerifyWise to Claude Code">
@@ -316,6 +345,46 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
             </Box>
             .
           </Typography>
+
+          <Stack gap={theme.spacing(4)}>
+            <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+              {t("Connect from Claude or ChatGPT")}
+            </Typography>
+            <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+              {t(
+                "Add VerifyWise as a connector with this server URL. You sign in to VerifyWise in the browser, the same way as above; there is no token to paste.",
+              )}
+            </Typography>
+            {!reachableFromInternet && (
+              <Alert
+                variant="warning"
+                body={fill(
+                  t(
+                    "Claude and ChatGPT connect from their own servers, so they need a public https address. {origin} is not one: open this page on the deployment's public address to get a URL they can reach.",
+                  ),
+                  { origin: window.location.origin },
+                )}
+                isToast={false}
+                inline
+              />
+            )}
+            <Snippet value={endpoint} label="server URL" testId="mcp-server-url" />
+            {CONNECTOR_STEPS.map(({ product, steps }) => (
+              <Stack key={product} gap="2px">
+                <Typography sx={{ fontSize: 12, fontWeight: 500 }} translate="no">
+                  {product}
+                </Typography>
+                <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                  {t(steps)}
+                </Typography>
+              </Stack>
+            ))}
+            <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+              {t(
+                "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.",
+              )}
+            </Typography>
+          </Stack>
 
           <Stack gap={theme.spacing(4)}>
             <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
@@ -466,6 +535,8 @@ const McpConnect: React.FC<McpConnectProps> = ({ disabledReason }) => {
           </Panel>
         </Stack>
       </Stack>
+
+      <McpCallLog scope={callLogScope} />
     </Stack>
   );
 };

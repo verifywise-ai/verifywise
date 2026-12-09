@@ -260,6 +260,8 @@ const KNOWN_DEMO_STRINGS = new Set([
   "Usage example",
   "With retrieval context",
   "VerifyWise", // brand name, doesn't translate
+  "Claude", // product names on the MCP connect tab, don't translate
+  "ChatGPT",
   // AI Trust Index — English content mirrored verbatim from the public website
   // feed/rubric (verifywise.ai/ai-trust-index.json). This surface displays the
   // upstream assessment in English by design; these labels are not translated.

@@ -110,6 +110,18 @@ describe("discovery", () => {
       code_challenge_methods_supported: ["S256"],
     });
   });
+
+  /** Hosted connectors may authenticate with HTTP Basic, accepted by mcp/oauthClientAuth.ts. */
+  it("advertises every client authentication method the endpoints accept", () => {
+    const metadata = authorizationServerMetadata()!;
+    for (const methods of [
+      metadata.token_endpoint_auth_methods_supported,
+      metadata.revocation_endpoint_auth_methods_supported,
+    ]) {
+      expect(methods).toEqual(["none", "client_secret_post", "client_secret_basic"]);
+    }
+    expect(protectedResourceMetadata()).toMatchObject({ bearer_methods_supported: ["header"] });
+  });
 });
 
 describe("authorize and consent", () => {
