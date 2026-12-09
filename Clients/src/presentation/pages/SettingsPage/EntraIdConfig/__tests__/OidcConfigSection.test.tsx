@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 
@@ -35,6 +35,9 @@ const savedConfig = {
     },
   },
 };
+
+/** A rejected request as the repository throws it: message and HTTP status. */
+const rejected = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
 describe("OidcConfigSection", () => {
   beforeEach(() => {
@@ -178,7 +181,7 @@ describe("OidcConfigSection", () => {
     const user = userEvent.setup();
     mockGetSsoConfig.mockResolvedValue(savedConfig);
     mockUpdateSsoConfig.mockRejectedValue(
-      new Error("The discovery document names a different issuer than the one configured"),
+      rejected("The discovery document names a different issuer than the one configured"),
     );
     renderWithProviders(<OidcConfigSection />);
     await screen.findByDisplayValue("0oa123");
@@ -267,7 +270,7 @@ describe("OidcConfigSection", () => {
     const user = userEvent.setup();
     mockGetSsoConfig.mockResolvedValue(savedConfig);
     mockUpdateSsoConfig.mockRejectedValue(
-      new Error("The issuer URL must be a public HTTPS address"),
+      rejected("The issuer URL must be a public HTTPS address"),
     );
     renderWithProviders(<OidcConfigSection />);
     await screen.findByDisplayValue("0oa123");
@@ -284,7 +287,7 @@ describe("OidcConfigSection", () => {
   it("shows a failed enable in the enable card", async () => {
     const user = userEvent.setup();
     mockGetSsoConfig.mockResolvedValue(savedConfig);
-    mockToggleSsoStatus.mockRejectedValue(new Error("Save the configuration first"));
+    mockToggleSsoStatus.mockRejectedValue(rejected("Save the configuration first"));
     renderWithProviders(<OidcConfigSection />);
     await screen.findByDisplayValue("0oa123");
     await user.click(screen.getByRole("switch", { name: "Enable OpenID Connect sign-in" }));
@@ -292,6 +295,72 @@ describe("OidcConfigSection", () => {
     // Rendered after the switch, in the same card.
     const toggle = screen.getByRole("switch", { name: "Enable OpenID Connect sign-in" });
     expect(toggle.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows the generic message for a server or network failure", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    mockUpdateSsoConfig.mockRejectedValueOnce(rejected("Request failed with status code 500", 500));
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(
+      await screen.findByText("An error occurred. Please try again later"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Request failed with status code 500")).not.toBeInTheDocument();
+
+    // No status at all: the request never got an answer.
+    mockToggleSsoStatus.mockRejectedValueOnce(new Error("Network Error"));
+    await user.click(screen.getByRole("switch", { name: "Enable OpenID Connect sign-in" }));
+    await waitFor(() =>
+      expect(screen.getAllByText("An error occurred. Please try again later")).toHaveLength(2),
+    );
+    expect(screen.queryByText("Network Error")).not.toBeInTheDocument();
+  });
+
+  it("clears a failed enable's message when the configuration is saved", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    mockToggleSsoStatus.mockRejectedValue(rejected("Save the configuration first"));
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("switch", { name: "Enable OpenID Connect sign-in" }));
+    expect(await screen.findByText("Save the configuration first")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Save the configuration first")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("does not show a failure for values edited while the save was in flight", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    let fail: (error: Error) => void = () => {};
+    mockUpdateSsoConfig.mockImplementation(() => new Promise((_, reject) => (fail = reject)));
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(mockUpdateSsoConfig).toHaveBeenCalled());
+    await user.type(screen.getByLabelText(/Issuer URL/), "/v1");
+    await act(async () => fail(rejected("The issuer URL must be a public HTTPS address")));
+    expect(
+      screen.queryByText("The issuer URL must be a public HTTPS address"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps a secret typed while the save was in flight", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    let succeed: (value: unknown) => void = () => {};
+    mockUpdateSsoConfig.mockImplementation(() => new Promise((resolve) => (succeed = resolve)));
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(mockUpdateSsoConfig).toHaveBeenCalled());
+    const secret = screen.getByPlaceholderText("Saved. Leave blank to keep it.");
+    await user.type(secret, "rotated");
+    await act(async () => succeed({}));
+    expect(secret).toHaveValue("rotated");
   });
 
   it("clears the mapping error when the empty mapping is filled in or removed", async () => {

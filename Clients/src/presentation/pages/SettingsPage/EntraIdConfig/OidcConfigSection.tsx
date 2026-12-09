@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Box, CircularProgress, Stack, Typography, useTheme } from "@mui/material";
 import { Copy, Trash2 } from "lucide-react";
 import Field from "../../../components/Inputs/Field";
@@ -80,7 +80,10 @@ const OidcConfigSection: React.FC = () => {
   const theme = useTheme();
 
   const [form, setForm] = useState<OidcForm>(EMPTY_FORM);
-  const [errors, setErrors] = useState<FormErrors>({});
+  // The fields the last save found invalid.
+  const [flaggedFields, setFlaggedFields] = useState<(keyof FormErrors)[]>([]);
+  // Counts edits, so a save that returns after an edit does not show its error.
+  const editCount = useRef(0);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -137,27 +140,25 @@ const OidcConfigSection: React.FC = () => {
     return next;
   };
 
-  // After an edit, an error stays only while its problem does: errors shown by
-  // the last save disappear once fixed, and no new ones appear before a save.
-  useEffect(() => {
-    setErrors((prev) => {
-      const shown = Object.keys(prev) as (keyof FormErrors)[];
-      if (shown.length === 0) return prev;
-      const current = validate(form);
-      const kept: FormErrors = {};
-      for (const field of shown) {
-        if (current[field]) kept[field] = current[field];
-      }
-      return Object.keys(kept).length === shown.length ? prev : kept;
-    });
-    // validate reads only form, hasSavedConfig and t; re-check on form edits.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form]);
+  // Errors appear on save; after that each one shows only while its problem
+  // remains, so it goes as soon as it is fixed and none is added before the
+  // next save. Worked out on every render, in the current language.
+  const currentErrors = validate(form);
+  const errors: FormErrors = {};
+  for (const field of flaggedFields) {
+    if (currentErrors[field]) errors[field] = currentErrors[field];
+  }
 
-  // An edit also retires the message of the last failed save.
+  // An edit retires the message of the last failed save, and of a save still
+  // in flight: its result describes values the form has moved past.
+  const edited = () => {
+    editCount.current += 1;
+    setSaveError(null);
+  };
+
   const update = <K extends keyof OidcForm>(field: K, value: OidcForm[K]) => {
     setForm((prev) => ({ ...prev, [field]: value }));
-    setSaveError(null);
+    edited();
   };
 
   const updateMapping = (index: number, patch: Partial<RoleMapping>) => {
@@ -165,7 +166,7 @@ const OidcConfigSection: React.FC = () => {
       ...prev,
       roleMappings: prev.roleMappings.map((m, i) => (i === index ? { ...m, ...patch } : m)),
     }));
-    setSaveError(null);
+    edited();
   };
 
   const removeMapping = (index: number) => {
@@ -173,15 +174,28 @@ const OidcConfigSection: React.FC = () => {
       ...prev,
       roleMappings: prev.roleMappings.filter((_, i) => i !== index),
     }));
-    setSaveError(null);
+    edited();
+  };
+
+  // The inline text for a failed request: what the global toast would have
+  // said, the generic message for server and network failures and the
+  // server's own message for a rejected request.
+  const failureText = (error: unknown, fallback: string): string => {
+    const status = (error as { status?: number })?.status;
+    if (status == null || status >= 500) return t("An error occurred. Please try again later");
+    const message = (error as Error)?.message;
+    return message ? t(message) : fallback;
   };
 
   const handleSave = async () => {
     const next = validate(form);
-    setErrors(next);
+    setFlaggedFields(Object.keys(next) as (keyof FormErrors)[]);
     setSaveError(null);
+    setToggleError(null);
     if (Object.keys(next).length > 0) return;
 
+    const sentSecret = form.clientSecret;
+    const editsAtSend = editCount.current;
     setIsSaving(true);
     try {
       await UpdateSsoConfig(
@@ -190,7 +204,7 @@ const OidcConfigSection: React.FC = () => {
           body: {
             issuer_url: form.issuerUrl.trim(),
             client_id: form.clientId.trim(),
-            client_secret: form.clientSecret.trim() || MASKED_SECRET,
+            client_secret: sentSecret.trim() || MASKED_SECRET,
             display_name: form.displayName.trim() || undefined,
             scopes: form.scopes.trim() || undefined,
             groups_claim: form.groupsClaim.trim() || undefined,
@@ -201,10 +215,14 @@ const OidcConfigSection: React.FC = () => {
         // The error is shown next to the Save button, not as a toast too.
         { suppressGlobalErrorToast: true },
       );
-      update("clientSecret", "");
+      // Empty the secret field only if it still holds what was sent: a secret
+      // typed while the request was in flight has not been saved yet.
+      setForm((prev) => (prev.clientSecret === sentSecret ? { ...prev, clientSecret: "" } : prev));
       setHasSavedConfig(true);
     } catch (error) {
-      setSaveError((error as Error)?.message || t("Could not save the configuration"));
+      if (editCount.current === editsAtSend) {
+        setSaveError(failureText(error, t("Could not save the configuration")));
+      }
     } finally {
       setIsSaving(false);
     }
@@ -224,7 +242,7 @@ const OidcConfigSection: React.FC = () => {
       );
       setIsEnabled((prev) => !prev);
     } catch (error) {
-      setToggleError((error as Error)?.message || t("Could not update the sign-in status"));
+      setToggleError(failureText(error, t("Could not update the sign-in status")));
     } finally {
       setIsEnabling(false);
     }
