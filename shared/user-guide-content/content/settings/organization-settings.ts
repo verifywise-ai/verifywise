@@ -181,7 +181,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Use the **MCP** section under **Settings** to connect Claude Code or another MCP client to VerifyWise. Only Admins see this section. The server runs in your VerifyWise deployment, so there is nothing to install. The connection is limited to your own organization.',
+      text: 'Use the **MCP** section under **Settings** to connect Claude Code, Claude, ChatGPT or another MCP client to VerifyWise. Only Admins see this section. The server runs in your VerifyWise deployment, so there is nothing to install. The connection is limited to your own organization.',
     },
     {
       type: 'ordered-list',
@@ -198,6 +198,41 @@ export const organizationSettingsContent: ArticleContent = {
     {
       type: 'paragraph',
       text: 'For an MCP client without browser sign-in, use **Connect with a token instead** in the MCP section. It creates an API token and shows a command that contains it. Anyone who has the command can use those tools as you, and creating a new command revokes the token you got from this section last time. If you are also a super admin, set up the connection from **Super Admin**, **Settings**, **MCP** instead.',
+    },
+    {
+      type: 'heading',
+      id: 'connect-claude-chatgpt',
+      level: 2,
+      text: 'Connecting Claude or ChatGPT',
+    },
+    {
+      type: 'paragraph',
+      text: 'Claude and ChatGPT can use VerifyWise as a connector. They connect from their own servers, so your deployment needs a public https address. Copy the server URL under **Connect from Claude or ChatGPT** in the MCP section. You sign in through the browser, so there is no token to paste.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { text: 'In Claude (claude.ai or the desktop app), open **Settings**, **Connectors** and choose **Add custom connector**. Name it VerifyWise, paste the URL, add it and select **Connect**. On Team and Enterprise plans an owner may need to add it for the organization first.' },
+        { text: 'In ChatGPT, open **Settings**, **Apps & Connectors**, turn on **Developer mode** under **Advanced settings** and choose **Create**. Name it VerifyWise, paste the URL, choose OAuth for authentication and create it.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Your browser then opens VerifyWise, and the page names the assistant asking for access. Check the organization and select **Allow**. The connector then appears under **Connected clients**, where you can disconnect it.',
+    },
+    {
+      type: 'heading',
+      id: 'mcp-call-log',
+      level: 2,
+      text: 'MCP call log',
+    },
+    {
+      type: 'paragraph',
+      text: 'The **Call log** at the bottom of the MCP section lists every call MCP clients made in your organization, newest first, including calls that were refused. Each row shows who made the call, the tool, the client, the outcome and how long it took. Select a row to see the arguments, any error, the IP address and the user agent. You can filter the list by outcome or by tool.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Values that look like secrets, such as passwords and tokens, are removed from the arguments before they are stored, and tool results are not stored at all. Calls are deleted with your other audit records once they pass the audit retention period set under **Data retention**.',
     },
     {
       type: 'heading',

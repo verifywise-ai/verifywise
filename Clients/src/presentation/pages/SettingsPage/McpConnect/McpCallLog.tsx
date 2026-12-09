@@ -18,6 +18,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import StandardTablePagination from "../../../components/Table/StandardTablePagination";
 import singleTheme from "../../../themes/v1SingleTheme";
 import { border, radiusPx } from "../../../themes/palette";
+import { fontFamily } from "../../../themes/typography";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import useTranslation from "../../../../application/hooks/useTranslation";
 import { useMcpCalls } from "../../../../application/hooks/useMcpCalls";
@@ -118,8 +119,10 @@ const McpCallLog: React.FC<McpCallLogProps> = ({ scope }) => {
   const rangeStart = total === 0 ? 0 : page * rowsPerPage + 1;
   const rangeEnd = Math.min((page + 1) * rowsPerPage, total);
 
+  const toggle = (id: number) => setExpanded((current) => (current === id ? null : id));
+
   const renderDetails = (entry: McpCallEntry) => (
-    <Stack gap="8px" sx={{ py: 1 }}>
+    <Stack gap="8px" sx={{ padding: "2px 0" }}>
       {entry.errorMessage && <Detail label={t("Error")}>{entry.errorMessage}</Detail>}
       <Detail label={t("Arguments")}>
         {entry.arguments === null ? (
@@ -130,8 +133,8 @@ const McpCallLog: React.FC<McpCallLogProps> = ({ scope }) => {
             translate="no"
             sx={{
               m: 0,
-              p: 1.5,
-              fontFamily: "monospace",
+              padding: "8px",
+              fontFamily: fontFamily.mono,
               fontSize: 12,
               whiteSpace: "pre-wrap",
               border: `1px solid ${border.dark}`,
@@ -160,7 +163,7 @@ const McpCallLog: React.FC<McpCallLogProps> = ({ scope }) => {
   const renderBody = () => {
     if (isLoading) {
       return (
-        <Box sx={{ py: 6, textAlign: "center" }}>
+        <Box sx={{ padding: "12px 0", textAlign: "center" }}>
           <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
             {t("Loading calls...")}
           </Typography>
@@ -206,7 +209,14 @@ const McpCallLog: React.FC<McpCallLogProps> = ({ scope }) => {
                 <Fragment key={entry.id}>
                   <TableRow
                     hover
-                    onClick={() => setExpanded(isOpen ? null : entry.id)}
+                    onClick={() => toggle(entry.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        toggle(entry.id);
+                      }
+                    }}
+                    tabIndex={0}
                     aria-expanded={isOpen}
                     data-testid={`mcp-call-${entry.id}`}
                     sx={{ ...tableStyles.body.row, cursor: "pointer" }}
@@ -223,7 +233,7 @@ const McpCallLog: React.FC<McpCallLogProps> = ({ scope }) => {
                       </Typography>
                     </TableCell>
                     <TableCell sx={tableStyles.body.cell}>
-                      <Typography sx={{ fontSize: 13, fontFamily: "monospace" }} translate="no">
+                      <Typography sx={{ fontSize: 13, fontFamily: fontFamily.mono }} translate="no">
                         {entry.toolName ?? entry.method ?? "—"}
                       </Typography>
                     </TableCell>

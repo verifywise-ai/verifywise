@@ -169,6 +169,13 @@ to the RLS policy migration pattern above.
   policy, only when the owner belongs to exactly one organization. It stays
   nullable: rows whose owner is gone, has no membership or belongs to several
   organizations keep NULL, never send, and are invisible under enforcement.
+- `mcp_call_logs` carries the policy (`20261208093500-rls-policy-mcp-call-logs.js`).
+  `recordMcpCalls` writes after the response, so `writeMcpCallRows`
+  (`Servers/mcp/callLog.ts`) leaves the request's RLS transaction and writes each
+  organization's rows in `inOrganizationScope`. Rows without an organization (a
+  pure super admin's calls, and super admins' calls to the deployment tools) are
+  super-admin traffic: under enforcement the app role cannot write or read them,
+  so they need the owner/bypass role like the other super-admin flows.
 - Super-admin cross-org reads must go through the owner/bypass role, not the
   app role.
 - Do not use plain `SET` on pooled connections: the org id would leak into

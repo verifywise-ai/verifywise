@@ -69,7 +69,11 @@ describe("McpConnect", () => {
       `${window.location.origin}/api/mcp`,
     );
     // The test page runs on http://localhost, which neither service can reach.
-    expect(screen.getByText(/they need a public https address/)).toBeInTheDocument();
+    expect(screen.getByText(/they need a public https address/)).toHaveTextContent(
+      `${window.location.origin} is not one`,
+    );
+    expect(screen.getByText(/choose Add custom connector/)).toBeInTheDocument();
+    expect(screen.getByText(/choose OAuth for authentication/)).toBeInTheDocument();
   });
 
   it("shows the organization's call log, or the deployment's when asked", () => {

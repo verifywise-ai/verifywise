@@ -171,7 +171,7 @@ CREATE TABLE organizations (
 
 ### MCP call log
 
-**Table:** `mcp_call_logs`. Migration `20261208093434`. One row per JSON-RPC request an authenticated user sends to `/api/mcp`, written by `recordMcpCalls` (`Servers/mcp/callLog.ts`) after the response goes out, read by `GET /api/v1/mcp-calls`. Tenancy is `organization_id`, the organization of the token that made the call; it is null for a pure super admin, and for any super admin's call to a deployment tool (`DEPLOYMENT_TOOL_NAMES` in `Servers/mcp/server.ts`), so an organization's Admins never read another organization's details in those arguments. Pruned with the organization's audit records (`AUDIT_RECORD_TABLES`); rows without an organization are kept.
+**Table:** `mcp_call_logs`. Migration `20261208093434`. One row per JSON-RPC request an authenticated user sends to `/api/mcp`, written by `recordMcpCalls` (`Servers/mcp/callLog.ts`) after the response goes out, read by `GET /api/v1/mcp-calls`. Tenancy is `organization_id`, the organization of the token that made the call; it is null for a pure super admin, and for any super admin's call to a deployment tool (`DEPLOYMENT_TOOL_NAMES` in `Servers/mcp/server.ts`), so an organization's Admins never read another organization's details in those arguments. Pruned with the organization's audit records (`AUDIT_RECORD_TABLES`); rows without an organization are kept. Carries the `tenant_isolation` RLS policy (migration `20261208093500`); rows without an organization match no organization under enforcement (see `docs/technical/security/rls-rollout.md`).
 
 | Column | Type | Notes |
 |--------|------|-------|

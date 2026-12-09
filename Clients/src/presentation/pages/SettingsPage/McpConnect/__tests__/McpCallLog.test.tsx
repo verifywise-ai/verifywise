@@ -82,6 +82,18 @@ describe("McpCallLog", () => {
     expect(screen.queryByText("No risk with id 9.")).not.toBeInTheDocument();
   });
 
+  it("opens and closes a call from the keyboard", async () => {
+    respond([CALL]);
+    renderWithProviders(<McpCallLog scope="organization" />);
+    const row = await screen.findByTestId("mcp-call-41");
+    expect(row).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("No risk with id 9.")).toBeInTheDocument();
+    fireEvent.keyDown(row, { key: " " });
+    expect(row).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("filters by outcome and by tool", async () => {
     respond([CALL]);
     renderWithProviders(<McpCallLog scope="organization" />);

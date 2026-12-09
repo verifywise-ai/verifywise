@@ -3,6 +3,10 @@ import type { NextFunction, Request, Response } from "express";
 
 jest.mock("../server", () => ({ DEPLOYMENT_TOOL_NAMES: new Set(["list_organizations"]) }));
 jest.mock("../../utils/mcpCallLog.utils", () => ({ insertMcpCallLogsQuery: jest.fn() }));
+jest.mock("../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: jest.fn((_organizationId: number, work: () => unknown) => work()),
+  outsideOrganizationScope: jest.fn((work: () => unknown) => work()),
+}));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
   default: { error: jest.fn(), info: jest.fn(), warn: jest.fn(), debug: jest.fn() },
@@ -15,11 +19,15 @@ import {
   mcpCallRecorderOf,
   recordMcpCalls,
   redactArguments,
+  writeMcpCallRows,
 } from "../callLog";
-import { insertMcpCallLogsQuery } from "../../utils/mcpCallLog.utils";
+import { insertMcpCallLogsQuery, type InsertMcpCallRow } from "../../utils/mcpCallLog.utils";
+import { inOrganizationScope, outsideOrganizationScope } from "../../utils/rlsScope.utils";
 import logger from "../../utils/logger/fileLogger";
 
 const insert = insertMcpCallLogsQuery as jest.Mock;
+const orgScope = inOrganizationScope as jest.Mock;
+const outsideScope = outsideOrganizationScope as jest.Mock;
 
 function fakeReq(overrides: Partial<Request> = {}): Request {
   return {
@@ -265,5 +273,55 @@ describe("recordMcpCalls", () => {
     res.emit("finish");
     await new Promise((resolve) => setImmediate(resolve));
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining("db down"));
+  });
+});
+
+describe("writeMcpCallRows", () => {
+  const row = (organizationId: number | null, toolName: string): InsertMcpCallRow => ({
+    organizationId,
+    userId: 7,
+    authMethod: "oauth",
+    oauthGrantId: 1,
+    apiTokenId: null,
+    method: "tools/call",
+    toolName,
+    arguments: null,
+    outcome: "success",
+    errorMessage: null,
+    httpStatus: 200,
+    durationMs: 5,
+    ipAddress: null,
+    userAgent: null,
+  });
+
+  it("writes each organization's rows in that organization's RLS scope", async () => {
+    await writeMcpCallRows([
+      row(3, "list_risks"),
+      row(null, "list_organizations"),
+      row(3, "get_risk"),
+    ]);
+
+    expect(outsideScope).toHaveBeenCalledTimes(1);
+    expect(orgScope).toHaveBeenCalledTimes(1);
+    expect(orgScope).toHaveBeenCalledWith(3, expect.any(Function));
+    expect(insert).toHaveBeenCalledTimes(2);
+    const written = insert.mock.calls.map(([rows]) =>
+      (rows as InsertMcpCallRow[]).map((r) => [r.organizationId, r.toolName]),
+    );
+    expect(written).toEqual(
+      expect.arrayContaining([
+        [
+          [3, "list_risks"],
+          [3, "get_risk"],
+        ],
+        [[null, "list_organizations"]],
+      ]),
+    );
+  });
+
+  it("writes rows without an organization outside any organization scope", async () => {
+    await writeMcpCallRows([row(null, "list_organizations")]);
+    expect(orgScope).not.toHaveBeenCalled();
+    expect(insert).toHaveBeenCalledTimes(1);
   });
 });

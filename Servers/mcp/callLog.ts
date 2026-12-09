@@ -34,6 +34,7 @@ import {
   type McpAuthMethod,
   type McpCallOutcome,
 } from "../utils/mcpCallLog.utils";
+import { inOrganizationScope, outsideOrganizationScope } from "../utils/rlsScope.utils";
 import { DEPLOYMENT_TOOL_NAMES } from "./server";
 
 /** The most of a call's arguments kept, as JSON. */
@@ -206,6 +207,32 @@ export class McpCallRecorder {
   }
 }
 
+/**
+ * Write the rows of one request, each organization's in its own RLS scope
+ * (app.current_org), as the table's tenant_isolation policy requires once RLS
+ * enforcement is on. The write runs after the response, when the request's
+ * own RLS transaction may already be committed, so it leaves that scope
+ * first. Rows without an organization are written unscoped: they belong to
+ * the super-admin flows that rls-rollout.md routes through the owner role.
+ */
+export async function writeMcpCallRows(rows: InsertMcpCallRow[]): Promise<void> {
+  const byOrganization = new Map<number | null, InsertMcpCallRow[]>();
+  for (const row of rows) {
+    const group = byOrganization.get(row.organizationId) ?? [];
+    group.push(row);
+    byOrganization.set(row.organizationId, group);
+  }
+  await outsideOrganizationScope(async () => {
+    for (const [organizationId, group] of byOrganization) {
+      if (organizationId === null) {
+        await insertMcpCallLogsQuery(group);
+      } else {
+        await inOrganizationScope(organizationId, () => insertMcpCallLogsQuery(group));
+      }
+    }
+  });
+}
+
 const RECORDER = "mcpCallRecorder";
 
 /** The recorder of this request, for the handler to show responses to. */
@@ -227,7 +254,7 @@ export function recordMcpCalls(req: Request, res: Response, next: NextFunction) 
     if (req.userId === undefined) return;
     const rows = recorder.rows(req, res);
     if (rows.length === 0) return;
-    insertMcpCallLogsQuery(rows).catch((error: Error) => {
+    writeMcpCallRows(rows).catch((error: Error) => {
       logger.error(`❌ Could not write the MCP call log: ${error.message}`);
     });
   };

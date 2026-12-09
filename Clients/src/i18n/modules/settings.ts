@@ -942,6 +942,33 @@ export const de: Record<string, string> = {
   "Protocol error": "Protokollfehler",
   "Tool error": "Werkzeugfehler",
   "User agent": "User-Agent",
+  "Add VerifyWise to Claude Code": "VerifyWise zu Claude Code hinzufügen",
+  "Token expires in": "Token läuft ab in",
+  "Connect with a token instead": "Stattdessen mit einem Token verbinden",
+  "Connected clients": "Verbundene Clients",
+  "Disconnect": "Trennen",
+  "No clients signed in yet.": "Noch keine Clients angemeldet.",
+  "Check it worked": "Prüfen, ob es funktioniert hat",
+  "Your command appears here once it is created.":
+    "Ihr Befehl erscheint hier, sobald er erstellt wurde.",
+  "Tools it adds": "Hinzugefügte Tools",
+  "Couldn't load the tool list. Reload the page to try again.":
+    "Die Tool-Liste konnte nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
+  "Preparing...": "Wird vorbereitet...",
+  "Failed to create the token.": "Das Token konnte nicht erstellt werden.",
+  "Creating a command revokes the token issued to you here last time. Anything set up with the previous command, on this machine or another, stops working immediately.":
+    "Beim Erstellen eines Befehls wird das Token widerrufen, das Ihnen hier zuletzt ausgestellt wurde. Alles, was mit dem vorherigen Befehl eingerichtet wurde, auf diesem oder einem anderen Rechner, funktioniert sofort nicht mehr.",
+  "Unknown user": "Unbekannter Benutzer",
+  "Add VerifyWise as a connector with this server URL. You sign in to VerifyWise in the browser, the same way as above; there is no token to paste.":
+    "Fügen Sie VerifyWise mit dieser Server-URL als Connector hinzu. Sie melden sich wie oben im Browser bei VerifyWise an; es muss kein Token eingefügt werden.",
+  "Claude and ChatGPT connect from their own servers, so they need a public https address. {origin} is not one: open this page on the deployment's public address to get a URL they can reach.":
+    "Claude und ChatGPT verbinden sich von ihren eigenen Servern aus und brauchen daher eine öffentliche https-Adresse. {origin} ist keine: Öffnen Sie diese Seite unter der öffentlichen Adresse der Installation, um eine URL zu erhalten, die sie erreichen.",
+  "In claude.ai or the desktop app, open Settings → Connectors, choose Add custom connector, name it VerifyWise, paste the URL and add it, then choose Connect. On Team and Enterprise plans an owner may need to add it for the organization first.":
+    "Öffnen Sie in claude.ai oder der Desktop-App Settings → Connectors, wählen Sie Add custom connector, nennen Sie ihn VerifyWise, fügen Sie die URL ein und fügen Sie ihn hinzu, dann wählen Sie Connect. In Team- und Enterprise-Plänen muss ihn eventuell zuerst ein Owner für die Organisation hinzufügen.",
+  "Open Settings → Apps & Connectors, turn on Developer mode under Advanced settings, then choose Create. Name it VerifyWise, paste the URL, choose OAuth for authentication, and create it.":
+    "Öffnen Sie Settings → Apps & Connectors, aktivieren Sie unter Advanced settings den Developer mode und wählen Sie dann Create. Nennen Sie ihn VerifyWise, fügen Sie die URL ein, wählen Sie OAuth als Authentifizierung und legen Sie ihn an.",
+  "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.":
+    "In beiden Fällen öffnet Ihr Browser VerifyWise: Prüfen Sie die Organisation und erlauben Sie die Verbindung. Sie erscheint unter Verbundene Clients, wo Sie sie trennen können.",
 };
 
 export const fr: Record<string, string> = {
@@ -1881,6 +1908,32 @@ export const fr: Record<string, string> = {
   "Protocol error": "Erreur de protocole",
   "Tool error": "Erreur de l'outil",
   "User agent": "Agent utilisateur",
+  "Add VerifyWise to Claude Code": "Ajouter VerifyWise à Claude Code",
+  "Token expires in": "Le jeton expire dans",
+  "Connect with a token instead": "Se connecter plutôt avec un jeton",
+  "Connected clients": "Clients connectés",
+  "Disconnect": "Déconnecter",
+  "No clients signed in yet.": "Aucun client connecté pour l'instant.",
+  "Check it worked": "Vérifier que cela fonctionne",
+  "Your command appears here once it is created.": "Votre commande apparaît ici une fois créée.",
+  "Tools it adds": "Outils ajoutés",
+  "Couldn't load the tool list. Reload the page to try again.":
+    "Impossible de charger la liste des outils. Rechargez la page pour réessayer.",
+  "Preparing...": "Préparation...",
+  "Failed to create the token.": "Impossible de créer le jeton.",
+  "Creating a command revokes the token issued to you here last time. Anything set up with the previous command, on this machine or another, stops working immediately.":
+    "Créer une commande révoque le jeton qui vous a été délivré ici la dernière fois. Tout ce qui a été configuré avec la commande précédente, sur cette machine ou une autre, cesse immédiatement de fonctionner.",
+  "Unknown user": "Utilisateur inconnu",
+  "Add VerifyWise as a connector with this server URL. You sign in to VerifyWise in the browser, the same way as above; there is no token to paste.":
+    "Ajoutez VerifyWise comme connecteur avec cette URL de serveur. Vous vous connectez à VerifyWise dans le navigateur, comme ci-dessus ; aucun jeton à coller.",
+  "Claude and ChatGPT connect from their own servers, so they need a public https address. {origin} is not one: open this page on the deployment's public address to get a URL they can reach.":
+    "Claude et ChatGPT se connectent depuis leurs propres serveurs et ont donc besoin d'une adresse https publique. {origin} n'en est pas une : ouvrez cette page à l'adresse publique du déploiement pour obtenir une URL qu'ils peuvent joindre.",
+  "In claude.ai or the desktop app, open Settings → Connectors, choose Add custom connector, name it VerifyWise, paste the URL and add it, then choose Connect. On Team and Enterprise plans an owner may need to add it for the organization first.":
+    "Dans claude.ai ou l'application de bureau, ouvrez Settings → Connectors, choisissez Add custom connector, nommez-le VerifyWise, collez l'URL et ajoutez-le, puis choisissez Connect. Avec les offres Team et Enterprise, un propriétaire devra peut-être d'abord l'ajouter pour l'organisation.",
+  "Open Settings → Apps & Connectors, turn on Developer mode under Advanced settings, then choose Create. Name it VerifyWise, paste the URL, choose OAuth for authentication, and create it.":
+    "Ouvrez Settings → Apps & Connectors, activez Developer mode sous Advanced settings, puis choisissez Create. Nommez-le VerifyWise, collez l'URL, choisissez OAuth pour l'authentification et créez-le.",
+  "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.":
+    "Dans les deux cas, votre navigateur ouvre VerifyWise : vérifiez l'organisation et autorisez la connexion. Elle apparaît sous Clients connectés, où vous pouvez la déconnecter.",
 };
 
 export const es: Record<string, string> = {
@@ -2815,4 +2868,30 @@ export const es: Record<string, string> = {
   "Protocol error": "Error de protocolo",
   "Tool error": "Error de la herramienta",
   "User agent": "Agente de usuario",
+  "Add VerifyWise to Claude Code": "Añade VerifyWise a Claude Code",
+  "Token expires in": "El token caduca en",
+  "Connect with a token instead": "Conéctate con un token",
+  "Connected clients": "Clientes conectados",
+  "Disconnect": "Desconectar",
+  "No clients signed in yet.": "Aún no hay clientes conectados.",
+  "Check it worked": "Comprobar que funcionó",
+  "Your command appears here once it is created.": "Tu comando aparecerá aquí una vez creado.",
+  "Tools it adds": "Herramientas que añade",
+  "Couldn't load the tool list. Reload the page to try again.":
+    "No se pudo cargar la lista de herramientas. Recarga la página para volver a intentarlo.",
+  "Preparing...": "Preparando...",
+  "Failed to create the token.": "No se pudo crear el token.",
+  "Creating a command revokes the token issued to you here last time. Anything set up with the previous command, on this machine or another, stops working immediately.":
+    "Al crear un comando se revoca el token que se te emitió aquí la última vez. Todo lo configurado con el comando anterior, en este equipo o en otro, deja de funcionar de inmediato.",
+  "Unknown user": "Usuario desconocido",
+  "Add VerifyWise as a connector with this server URL. You sign in to VerifyWise in the browser, the same way as above; there is no token to paste.":
+    "Añada VerifyWise como conector con esta URL del servidor. Iniciará sesión en VerifyWise en el navegador, igual que arriba; no hace falta pegar ningún token.",
+  "Claude and ChatGPT connect from their own servers, so they need a public https address. {origin} is not one: open this page on the deployment's public address to get a URL they can reach.":
+    "Claude y ChatGPT se conectan desde sus propios servidores, por lo que necesitan una dirección https pública. {origin} no lo es: abra esta página en la dirección pública de la instalación para obtener una URL a la que puedan acceder.",
+  "In claude.ai or the desktop app, open Settings → Connectors, choose Add custom connector, name it VerifyWise, paste the URL and add it, then choose Connect. On Team and Enterprise plans an owner may need to add it for the organization first.":
+    "En claude.ai o la aplicación de escritorio, abra Settings → Connectors, elija Add custom connector, llámelo VerifyWise, pegue la URL y añádalo; después elija Connect. En los planes Team y Enterprise, puede que un propietario tenga que añadirlo antes para la organización.",
+  "Open Settings → Apps & Connectors, turn on Developer mode under Advanced settings, then choose Create. Name it VerifyWise, paste the URL, choose OAuth for authentication, and create it.":
+    "Abra Settings → Apps & Connectors, active Developer mode en Advanced settings y elija Create. Llámelo VerifyWise, pegue la URL, elija OAuth como autenticación y créelo.",
+  "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.":
+    "En ambos casos, su navegador abre VerifyWise: compruebe la organización y permita la conexión. Aparece en Clientes conectados, donde puede desconectarla.",
 };

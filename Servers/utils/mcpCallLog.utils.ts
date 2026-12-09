@@ -7,7 +7,7 @@
  * one. See docs/technical/security/tenant-isolation.md.
  */
 
-import { QueryTypes } from "sequelize";
+import { QueryTypes, type Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 
 export const MCP_CALL_OUTCOMES = [
@@ -44,8 +44,14 @@ export interface InsertMcpCallRow {
  * the API token's name are copied in the same statement, so a row keeps them
  * after the account, connection or token is gone. Text is cut to the column
  * widths: a long value must not lose the entry.
+ *
+ * Without a transaction the statement runs in the caller's RLS scope
+ * (writeMcpCallRows in mcp/callLog.ts sets it per organization).
  */
-export async function insertMcpCallLogsQuery(rows: InsertMcpCallRow[]): Promise<void> {
+export async function insertMcpCallLogsQuery(
+  rows: InsertMcpCallRow[],
+  transaction?: Transaction,
+): Promise<void> {
   for (const row of rows) {
     await sequelize.query(
       `INSERT INTO mcp_call_logs (
@@ -84,6 +90,7 @@ export async function insertMcpCallLogsQuery(rows: InsertMcpCallRow[]): Promise<
           ipAddress: row.ipAddress,
           userAgent: row.userAgent,
         },
+        transaction,
       },
     );
   }
