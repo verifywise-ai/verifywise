@@ -1787,6 +1787,7 @@
   "This policy is waiting for approval. Withdraw the request to change its clauses.": "Cette politique est en attente d'approbation. Retirez la demande pour modifier ses clauses.",
   "Items added from a use case template": "Éléments ajoutés depuis un modèle de cas d'usage",
   "The \"{template}\" template added {count} items to \"{useCase}\".": "Le modèle « {template} » a ajouté {count} éléments à « {useCase} ».",
+  "The \"{template}\" template added 1 item to \"{useCase}\".": "Le modèle « {template} » a ajouté 1 élément à « {useCase} ».",
   "Use case template not found": "Modèle de cas d'usage introuvable",
   "A new template cannot reuse risk ids": "Un nouveau modèle ne peut pas réutiliser des ID de risque",
   "A template body is required": "Le contenu du modèle est requis",

@@ -71,7 +71,7 @@ const ProjectList = ({
     () => [
       { key: "ucId", label: "Use case ID", defaultVisible: true, alwaysVisible: true },
       { key: "title", label: "Use case title", defaultVisible: true, alwaysVisible: true },
-      { key: "template", label: "Template", defaultVisible: true },
+      { key: "template", label: "Template", defaultVisible: true, addedAfterSavedState: true },
       { key: "risk", label: "AI risk level", defaultVisible: true },
       { key: "role", label: "Role", defaultVisible: true },
       { key: "startDate", label: "Start date", defaultVisible: true },

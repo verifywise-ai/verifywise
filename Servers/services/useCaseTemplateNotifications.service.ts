@@ -39,7 +39,10 @@ export async function notifyTemplateItemsAdded(
       user_id: ownerId,
       type: NotificationType.USE_CASE_TEMPLATE_ITEMS_ADDED,
       titleKey: "Items added from a use case template",
-      messageKey: 'The "{template}" template added {count} items to "{useCase}".',
+      messageKey:
+        count === 1
+          ? 'The "{template}" template added 1 item to "{useCase}".'
+          : 'The "{template}" template added {count} items to "{useCase}".',
       messageVars: {
         template: templateName,
         count: String(count),

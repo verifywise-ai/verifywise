@@ -40,6 +40,20 @@ describe("notifyTemplateItemsAdded", () => {
     });
   });
 
+  it("uses the singular wording when one item was added", async () => {
+    await notifyTemplateItemsAdded({ ...base, riskCount: 1, frameworkCount: 0 });
+    const input = send.mock.calls[0][1];
+    expect(input.messageKey).toBe('The "{template}" template added 1 item to "{useCase}".');
+    expect(translate("en", input.messageKey, input.messageVars)).toBe(
+      'The "Refund agent" template added 1 item to "Refund bot".',
+    );
+    for (const lang of ["de", "fr"]) {
+      expect(translate(lang, input.messageKey, input.messageVars)).not.toBe(
+        'The "Refund agent" template added 1 item to "Refund bot".',
+      );
+    }
+  });
+
   it("skips a use case with no user owner", async () => {
     await notifyTemplateItemsAdded({ ...base, useCase: { ...base.useCase, owner: null } });
     expect(send).not.toHaveBeenCalled();

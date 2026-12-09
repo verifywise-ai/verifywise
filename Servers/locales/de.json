@@ -1787,6 +1787,7 @@
   "This policy is waiting for approval. Withdraw the request to change its clauses.": "Diese Richtlinie wartet auf Genehmigung. Ziehen Sie die Anfrage zurück, um ihre Klauseln zu ändern.",
   "Items added from a use case template": "Elemente aus einer Anwendungsfallvorlage hinzugefügt",
   "The \"{template}\" template added {count} items to \"{useCase}\".": "Die Vorlage „{template}“ hat {count} Elemente zu „{useCase}“ hinzugefügt.",
+  "The \"{template}\" template added 1 item to \"{useCase}\".": "Die Vorlage „{template}“ hat 1 Element zu „{useCase}“ hinzugefügt.",
   "Use case template not found": "Anwendungsfallvorlage nicht gefunden",
   "A new template cannot reuse risk ids": "Eine neue Vorlage kann keine Risiko-IDs wiederverwenden",
   "A template body is required": "Ein Vorlageninhalt ist erforderlich",
