@@ -921,6 +921,8 @@ export const de: Record<string, string> = {
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Prüft die analysierten Dateien des Anwendungsfalls anhand der Anforderungen des neuen Frameworks und verwendet dazu den LLM-Schlüssel Ihrer Organisation. Ist die Option aus, läuft nichts, bis jemand auf „Analysieren und abgleichen“ klickt.",
   // Use case templates (Settings → Use case templates).
+  "Potential impact can't be longer than 255 characters.":
+    "Die potenzielle Auswirkung darf nicht länger als 255 Zeichen sein.",
   "Use case templates": "Anwendungsfallvorlagen",
   "Starting points for new use cases, with frameworks and risks":
     "Ausgangspunkte für neue Anwendungsfälle, mit Rahmenwerken und Risiken",
@@ -1909,6 +1911,8 @@ export const fr: Record<string, string> = {
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Compare les fichiers analysés du cas d'usage aux exigences du nouveau cadre, avec la clé LLM de votre organisation. Si l'option est désactivée, rien ne s'exécute tant que personne ne clique sur Analyser et associer.",
   // Use case templates (Settings → Use case templates).
+  "Potential impact can't be longer than 255 characters.":
+    "L'impact potentiel ne peut pas dépasser 255 caractères.",
   "Use case templates": "Modèles de cas d'usage",
   "Starting points for new use cases, with frameworks and risks":
     "Points de départ pour de nouveaux cas d'usage, avec référentiels et risques",
@@ -2892,6 +2896,8 @@ export const es: Record<string, string> = {
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Compara los archivos analizados del caso de uso con los requisitos del nuevo marco, usando la clave LLM de su organización. Si está desactivado, no se ejecuta nada hasta que alguien haga clic en Analizar y asociar.",
   // Use case templates (Settings → Use case templates).
+  "Potential impact can't be longer than 255 characters.":
+    "El impacto potencial no puede superar los 255 caracteres.",
   "Use case templates": "Plantillas de casos de uso",
   "Starting points for new use cases, with frameworks and risks":
     "Puntos de partida para nuevos casos de uso, con marcos y riesgos",

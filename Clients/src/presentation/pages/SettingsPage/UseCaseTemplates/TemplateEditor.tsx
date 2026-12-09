@@ -20,18 +20,25 @@ import type {
   OrgUseCaseTemplateInput,
 } from "../../../../domain/types/OrgUseCaseTemplate";
 import { fill } from "../../../../i18n/fill";
-import TemplateRisksEditor, { type RiskDraft } from "./TemplateRisksEditor";
+import { checkStringValidation } from "../../../../application/validations/stringValidation";
+import TemplateRisksEditor, {
+  MAX_IMPACT_LENGTH,
+  NOT_SET,
+  clearableItems,
+  type RiskDraft,
+  type RiskRowErrors,
+} from "./TemplateRisksEditor";
 
 /** The server's limits (orgUseCaseTemplate.validator.ts). */
 const MAX_NAME_LENGTH = 128;
 const MAX_GOAL_LENGTH = 256;
 
 /** The classifications a template may carry: the ones the server accepts for templates. */
-const CLASSIFICATION_ITEMS = [
+const CLASSIFICATIONS: string[] = [
   AiRiskClassification.HIGH_RISK,
   AiRiskClassification.LIMITED_RISK,
   AiRiskClassification.MINIMAL_RISK,
-].map((name) => ({ _id: name, name }));
+];
 
 interface FrameworkOption {
   id: number;
@@ -49,7 +56,8 @@ const toDrafts = (template: OrgUseCaseTemplate | null): RiskDraft[] =>
     .sort((a, b) => a.sort_order - b.sort_order)
     .map(({ sort_order: _sortOrder, ...risk }) => ({ ...risk, key: `risk-${risk.id}` }));
 
-const blankToNull = (text: string) => (text.trim() === "" ? null : text.trim());
+/** Trimmed text, or null when empty or only whitespace. */
+const blankToNull = (text: string | null | undefined) => text?.trim() || null;
 
 export default function TemplateEditor({ template, onClose }: TemplateEditorProps) {
   const theme = useTheme();
@@ -71,7 +79,7 @@ export default function TemplateEditor({ template, onClose }: TemplateEditorProp
   );
   const [risks, setRisks] = useState<RiskDraft[]>(() => toDrafts(template));
   const [errors, setErrors] = useState<{ name?: string; goal?: string }>({});
-  const [riskErrors, setRiskErrors] = useState<Record<string, string>>({});
+  const [riskErrors, setRiskErrors] = useState<Record<string, RiskRowErrors>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -103,9 +111,19 @@ export default function TemplateEditor({ template, onClose }: TemplateEditorProp
     if (goal.trim().length > MAX_GOAL_LENGTH) {
       nextErrors.goal = fill(t("Use at most {max} characters"), { max: MAX_GOAL_LENGTH });
     }
-    const nextRiskErrors: Record<string, string> = {};
+    const nextRiskErrors: Record<string, RiskRowErrors> = {};
     for (const risk of risks) {
-      if (!risk.risk_name.trim()) nextRiskErrors[risk.key] = t("Enter a risk name");
+      const rowErrors: RiskRowErrors = {};
+      if (!risk.risk_name.trim()) rowErrors.name = t("Enter a risk name");
+      // The same limit and message as the risk form (RisksSection), on the stored text.
+      const impact = checkStringValidation(
+        "Potential impact",
+        (risk.impact ?? "").trim(),
+        0,
+        MAX_IMPACT_LENGTH,
+      );
+      if (!impact.accepted) rowErrors.impact = t(impact.message);
+      if (rowErrors.name || rowErrors.impact) nextRiskErrors[risk.key] = rowErrors;
     }
     setErrors(nextErrors);
     setRiskErrors(nextRiskErrors);
@@ -121,7 +139,7 @@ export default function TemplateEditor({ template, onClose }: TemplateEditorProp
       description: blankToNull(description),
       goal: blankToNull(goal),
       target_industry: blankToNull(industry),
-      ai_risk_classification: classification || null,
+      ai_risk_classification: classification === NOT_SET ? null : classification,
       high_risk_roles: roles,
       framework_ids: frameworkIds,
       // An id keeps an existing risk in place, so use cases do not see it as missing.
@@ -129,6 +147,8 @@ export default function TemplateEditor({ template, onClose }: TemplateEditorProp
         ...(id === undefined ? {} : { id }),
         ...risk,
         risk_name: risk.risk_name.trim(),
+        risk_description: blankToNull(risk.risk_description),
+        impact: blankToNull(risk.impact),
       })),
     };
     setIsSubmitting(true);
@@ -195,7 +215,7 @@ export default function TemplateEditor({ template, onClose }: TemplateEditorProp
             id="template-classification"
             label={t("AI risk classification")}
             placeholder={t("Not set")}
-            items={CLASSIFICATION_ITEMS}
+            items={clearableItems(CLASSIFICATIONS, t("Not set"))}
             value={classification}
             onChange={(event) => setClassification(String(event.target.value))}
             sx={{ flex: 1, minWidth: 0 }}

@@ -193,6 +193,74 @@ describe("Use case templates settings tab", () => {
     expect(repo.update.mock.calls[0][1].risks.map((r: { id?: number }) => r.id)).toEqual([32]);
   });
 
+  /** Picks an option of a house Select; its id is on the hidden input beside the combobox. */
+  const pick = async (id: string, option: string) => {
+    const input = document.getElementById(id) as HTMLElement;
+    const trigger = input.parentElement?.querySelector('[role="combobox"]') as HTMLElement;
+    fireEvent.mouseDown(trigger);
+    fireEvent.click(await screen.findByRole("option", { name: option }));
+  };
+
+  it("a classification set then cleared saves as null", async () => {
+    repo.list.mockResolvedValue([template()]);
+    repo.update.mockResolvedValue(template());
+    renderTab();
+    fireEvent.click(await screen.findByTestId("use-case-template-edit-7"));
+    await pick("template-classification", "High risk");
+    await pick("template-classification", "Not set");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(repo.update).toHaveBeenCalledTimes(1));
+    expect(repo.update.mock.calls[0][1].ai_risk_classification).toBeNull();
+  });
+
+  it("a risk's likelihood can be cleared", async () => {
+    repo.list.mockResolvedValue([template()]);
+    repo.update.mockResolvedValue(template());
+    renderTab();
+    fireEvent.click(await screen.findByTestId("use-case-template-edit-7"));
+    await pick("template-risk-likelihood-risk-31", "Not set");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(repo.update).toHaveBeenCalledTimes(1));
+    const [first, second] = repo.update.mock.calls[0][1].risks;
+    expect(first.likelihood).toBeNull();
+    expect(second.likelihood).toBe("Possible");
+  });
+
+  it("saves whitespace-only description and impact as null", async () => {
+    repo.list.mockResolvedValue([template()]);
+    repo.update.mockResolvedValue(template());
+    renderTab();
+    fireEvent.click(await screen.findByTestId("use-case-template-edit-7"));
+    fireEvent.click(screen.getByRole("button", { name: "Show details of Wrong refund" }));
+    fireEvent.change(document.getElementById("template-risk-description-risk-31") as HTMLElement, {
+      target: { value: "   " },
+    });
+    fireEvent.change(document.getElementById("template-risk-impact-risk-31") as HTMLElement, {
+      target: { value: "  " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(repo.update).toHaveBeenCalledTimes(1));
+    const [first] = repo.update.mock.calls[0][1].risks;
+    expect(first.risk_description).toBeNull();
+    expect(first.impact).toBeNull();
+  });
+
+  it("refuses an impact longer than 255 characters on that risk", async () => {
+    repo.list.mockResolvedValue([template()]);
+    renderTab();
+    fireEvent.click(await screen.findByTestId("use-case-template-edit-7"));
+    fireEvent.click(screen.getByRole("button", { name: "Show details of Biased decisions" }));
+    fireEvent.change(document.getElementById("template-risk-impact-risk-32") as HTMLElement, {
+      target: { value: "x".repeat(256) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const row = screen.getByTestId("template-risk-1");
+    expect(
+      await within(row).findByText("Potential impact can't be longer than 255 characters."),
+    ).toBeInTheDocument();
+    expect(repo.update).not.toHaveBeenCalled();
+  });
+
   it("delete confirmation says how many use cases use it", async () => {
     repo.list.mockResolvedValue([template()]);
     repo.remove.mockResolvedValue(undefined);
@@ -299,6 +367,35 @@ describe("Use case templates settings tab", () => {
     expect(within(skipped).getByText("Approval rejected")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByTestId("apply-skipped-list")).not.toBeInTheDocument());
+  });
+
+  it('"Add selected" is disabled when nothing is ticked', async () => {
+    repo.list.mockResolvedValue([template()]);
+    repo.missing.mockResolvedValue([missingRows[1]]);
+    renderTab();
+    fireEvent.click(await screen.findByTestId("use-case-template-review-7"));
+    const useCase = await screen.findByTestId("missing-use-case-102");
+    expect(screen.getByRole("button", { name: "Add selected" })).toBeEnabled();
+    fireEvent.click(within(useCase).getByRole("checkbox", { name: "Biased decisions" }));
+    expect(screen.getByRole("button", { name: "Add selected" })).toBeDisabled();
+  });
+
+  it("shows an apply error in the modal", async () => {
+    repo.list.mockResolvedValue([template()]);
+    repo.missing.mockResolvedValue(missingRows);
+    repo.apply.mockRejectedValue(
+      new CustomException("A push for this template is already running.", 400, {
+        data: "A push for this template is already running.",
+      }),
+    );
+    renderTab();
+    fireEvent.click(await screen.findByTestId("use-case-template-review-7"));
+    fireEvent.click(await screen.findByRole("button", { name: "Add selected" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A push for this template is already running.",
+    );
+    // The selection stays, so the Admin can try again.
+    expect(screen.getByRole("button", { name: "Add selected" })).toBeInTheDocument();
   });
 
   it("says so when no use case is missing items", async () => {

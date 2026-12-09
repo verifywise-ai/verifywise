@@ -31,20 +31,20 @@ export async function getOrgUseCaseTemplate(id: number): Promise<OrgUseCaseTempl
   return unwrap(await apiServices.get(`${ROUTE}/${id}`));
 }
 
-/** The editor shows the reason for a refused save itself, so no global toast. */
-const EDITOR_ERRORS_INLINE = { suppressGlobalErrorToast: true };
+/** The editor and the apply modal show a refused request's reason themselves, so no global toast. */
+const ERRORS_SHOWN_INLINE = { suppressGlobalErrorToast: true };
 
 export async function createOrgUseCaseTemplate(
   input: OrgUseCaseTemplateInput,
 ): Promise<OrgUseCaseTemplate> {
-  return unwrap(await apiServices.post(ROUTE, input, EDITOR_ERRORS_INLINE));
+  return unwrap(await apiServices.post(ROUTE, input, ERRORS_SHOWN_INLINE));
 }
 
 export async function updateOrgUseCaseTemplate(
   id: number,
   input: OrgUseCaseTemplateInput,
 ): Promise<OrgUseCaseTemplate> {
-  return unwrap(await apiServices.put(`${ROUTE}/${id}`, input, EDITOR_ERRORS_INLINE));
+  return unwrap(await apiServices.put(`${ROUTE}/${id}`, input, ERRORS_SHOWN_INLINE));
 }
 
 export async function deleteOrgUseCaseTemplate(id: number): Promise<void> {
@@ -61,5 +61,5 @@ export async function applyTemplateMissingItems(
   id: number,
   items: ApplyMissingItem[],
 ): Promise<ApplyMissingResult> {
-  return unwrap(await apiServices.post(`${ROUTE}/${id}/apply`, { items }));
+  return unwrap(await apiServices.post(`${ROUTE}/${id}/apply`, { items }, ERRORS_SHOWN_INLINE));
 }

@@ -37,17 +37,39 @@ export const emptyRisk = (): RiskDraft => ({
   impact: null,
 });
 
-/** The risk form's values are the stored ones, so each item's name is also its value. */
-const byName = (items: riskType[]) => items.map((item) => ({ _id: item.name, name: item.name }));
-const LIKELIHOOD_ITEMS = byName(likelihoodItems);
-const SEVERITY_ITEMS = byName(riskSeverityItems);
-const PHASE_ITEMS = byName(aiLifecyclePhase);
+/** The longest impact the risk register stores (risks.impact is VARCHAR(255)). */
+export const MAX_IMPACT_LENGTH = 255;
+
+/** A select's empty choice: "" clears the value, which is saved as null. */
+export const NOT_SET = "";
+
+/**
+ * Select items with a leading "Not set" that clears the value. The risk form's
+ * values are the stored ones, so each item's name is also its value.
+ */
+export const clearableItems = (names: string[], notSetLabel: string) => [
+  { _id: NOT_SET, name: notSetLabel },
+  ...names.map((name) => ({ _id: name, name })),
+];
+const names = (items: riskType[]) => items.map((item) => item.name);
+const LIKELIHOODS = names(likelihoodItems);
+const SEVERITIES = names(riskSeverityItems);
+const PHASES = names(aiLifecyclePhase);
+
+/** Text that is empty or only whitespace is stored as null. */
+export const optional = (value: string): string | null => (value.trim() === "" ? null : value);
+
+/** Errors on one risk row. */
+export interface RiskRowErrors {
+  name?: string;
+  impact?: string;
+}
 
 interface TemplateRisksEditorProps {
   risks: RiskDraft[];
   onChange: (risks: RiskDraft[]) => void;
-  /** Name errors by risk key. */
-  errors: Record<string, string>;
+  /** Errors by risk key. */
+  errors: Record<string, RiskRowErrors>;
 }
 
 export default function TemplateRisksEditor({ risks, onChange, errors }: TemplateRisksEditorProps) {
@@ -77,7 +99,7 @@ export default function TemplateRisksEditor({ risks, onChange, errors }: Templat
     onChange([...risks, risk]);
   };
 
-  const optional = (value: string) => (value === "" ? null : value);
+  const notSet = t("Not set");
 
   return (
     <Stack sx={{ gap: "8px" }}>
@@ -89,7 +111,9 @@ export default function TemplateRisksEditor({ risks, onChange, errors }: Templat
       )}
       {risks.map((risk, index) => {
         const label = risk.risk_name.trim() || fill(t("risk {n}"), { n: index + 1 });
-        const isOpen = expanded.has(risk.key);
+        const rowErrors = errors[risk.key];
+        // An impact error lives in the details, so they open to show it.
+        const isOpen = expanded.has(risk.key) || Boolean(rowErrors?.impact);
         return (
           <Stack
             key={risk.key}
@@ -109,14 +133,14 @@ export default function TemplateRisksEditor({ risks, onChange, errors }: Templat
                   isRequired
                   value={risk.risk_name}
                   onChange={(event) => update(risk.key, { risk_name: event.target.value })}
-                  error={errors[risk.key]}
+                  error={errors[risk.key]?.name}
                 />
               </Box>
               <Select
                 id={`template-risk-likelihood-${risk.key}`}
                 label={t("Likelihood")}
-                placeholder={t("Not set")}
-                items={LIKELIHOOD_ITEMS}
+                placeholder={notSet}
+                items={clearableItems(LIKELIHOODS, notSet)}
                 value={risk.likelihood ?? ""}
                 onChange={(event) =>
                   update(risk.key, { likelihood: optional(String(event.target.value)) })
@@ -126,8 +150,8 @@ export default function TemplateRisksEditor({ risks, onChange, errors }: Templat
               <Select
                 id={`template-risk-severity-${risk.key}`}
                 label={t("Severity")}
-                placeholder={t("Not set")}
-                items={SEVERITY_ITEMS}
+                placeholder={notSet}
+                items={clearableItems(SEVERITIES, notSet)}
                 value={risk.severity ?? ""}
                 onChange={(event) =>
                   update(risk.key, { severity: optional(String(event.target.value)) })
@@ -206,8 +230,8 @@ export default function TemplateRisksEditor({ risks, onChange, errors }: Templat
                   <Select
                     id={`template-risk-phase-${risk.key}`}
                     label={t("AI lifecycle phase")}
-                    placeholder={t("Not set")}
-                    items={PHASE_ITEMS}
+                    placeholder={notSet}
+                    items={clearableItems(PHASES, notSet)}
                     value={risk.ai_lifecycle_phase ?? ""}
                     onChange={(event) =>
                       update(risk.key, {
@@ -224,6 +248,7 @@ export default function TemplateRisksEditor({ risks, onChange, errors }: Templat
                       onChange={(event) =>
                         update(risk.key, { impact: optional(event.target.value) })
                       }
+                      error={rowErrors?.impact}
                     />
                   </Box>
                 </Stack>
