@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: backend
-        image: ghcr.io/verifywise-ai/verifywise-backend:v2.5
+        image: ghcr.io/verifywise-ai/verifywise-backend:v2.8.0
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 3000
