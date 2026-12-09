@@ -8,6 +8,7 @@ vi.mock("date-fns", () => ({
 }));
 
 import { formatDistanceToNow, isValid } from "date-fns";
+import { de } from "date-fns/locale";
 
 describe("dateFormatter utils", () => {
   beforeEach(() => {
@@ -51,6 +52,20 @@ describe("dateFormatter utils", () => {
       expect(passedDate).toBeInstanceOf(Date);
       expect((passedDate as Date).toISOString()).toBe(input);
       expect(passedOptions).toEqual({ addSuffix: true });
+    });
+
+    it("words the date in the interface language when one is given", () => {
+      (isValid as unknown as ReturnType<typeof vi.fn>).mockReturnValue(true);
+      (formatDistanceToNow as unknown as ReturnType<typeof vi.fn>).mockReturnValue("vor 5 Minuten");
+
+      expect(formatRelativeDate("2026-01-22T12:00:00.000Z", "de")).toBe("vor 5 Minuten");
+      expect(vi.mocked(formatDistanceToNow).mock.calls[0][1]).toEqual({
+        addSuffix: true,
+        locale: de,
+      });
+
+      formatRelativeDate("2026-01-22T12:00:00.000Z", "en");
+      expect(vi.mocked(formatDistanceToNow).mock.calls[1][1]?.locale).toBeUndefined();
     });
 
     it("handles PostgreSQL format (space-separated) by normalizing to ISO", () => {

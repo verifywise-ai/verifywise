@@ -922,55 +922,14 @@ export const de: Record<string, string> = {
     "Nachweise vorschlagen, wenn ein Framework hinzugefügt wird",
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Prüft die analysierten Dateien des Anwendungsfalls anhand der Anforderungen des neuen Frameworks und verwendet dazu den LLM-Schlüssel Ihrer Organisation. Ist die Option aus, läuft nichts, bis jemand auf „Analysieren und abgleichen“ klickt.",
-  "Connect from Claude or ChatGPT": "Aus Claude oder ChatGPT verbinden",
-  "All outcomes": "Alle Ergebnisse",
-  "Call log": "Aufrufprotokoll",
-  "Calls could not be loaded.": "Die Aufrufe konnten nicht geladen werden.",
-  "Calls made without an organization: yours as a super admin, and every super admin's calls to the deployment tools. Arguments are stored with secrets removed; results are not stored.":
-    "Aufrufe ohne Organisation: Ihre als Super-Admin und die Aufrufe aller Super-Admins an die Werkzeuge der Installation. Argumente werden ohne Geheimnisse gespeichert, Ergebnisse gar nicht.",
-  "Console session": "Konsolensitzung",
-  "Every call MCP clients made in this organization, newest first. Arguments are stored with secrets removed; results are not stored.":
-    "Jeder Aufruf, den MCP-Clients in dieser Organisation gemacht haben, neueste zuerst. Argumente werden ohne Geheimnisse gespeichert, Ergebnisse gar nicht.",
-  "Filter by outcome": "Nach Ergebnis filtern",
   "HTTP status": "HTTP-Status",
-  "Loading calls...": "Aufrufe werden geladen...",
   "MCP client": "MCP-Client",
   "Method": "Methode",
-  "No MCP calls yet. Every call a connected client makes appears here.":
-    "Noch keine MCP-Aufrufe. Jeder Aufruf eines verbundenen Clients erscheint hier.",
-  "No calls match these filters.": "Keine Aufrufe entsprechen diesen Filtern.",
-  "Protocol error": "Protokollfehler",
-  "Tool error": "Werkzeugfehler",
-  "User agent": "User-Agent",
-  "Add VerifyWise to Claude Code": "VerifyWise zu Claude Code hinzufügen",
-  "Token expires in": "Token läuft ab in",
-  "Connect with a token instead": "Stattdessen mit einem Token verbinden",
-  "Connected clients": "Verbundene Clients",
   "Disconnect": "Trennen",
-  "No clients signed in yet.": "Noch keine Clients angemeldet.",
-  "Check it worked": "Prüfen, ob es funktioniert hat",
-  "Your command appears here once it is created.":
-    "Ihr Befehl erscheint hier, sobald er erstellt wurde.",
-  "Tools it adds": "Hinzugefügte Tools",
-  "Couldn't load the tool list. Reload the page to try again.":
-    "Die Tool-Liste konnte nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
-  "Preparing...": "Wird vorbereitet...",
-  "Failed to create the token.": "Das Token konnte nicht erstellt werden.",
-  "Creating a command revokes the token issued to you here last time. Anything set up with the previous command, on this machine or another, stops working immediately.":
-    "Beim Erstellen eines Befehls wird das Token widerrufen, das Ihnen hier zuletzt ausgestellt wurde. Alles, was mit dem vorherigen Befehl eingerichtet wurde, auf diesem oder einem anderen Rechner, funktioniert sofort nicht mehr.",
   "Unknown user": "Unbekannter Benutzer",
-  "Add VerifyWise as a connector with this server URL. You sign in to VerifyWise in the browser, the same way as above; there is no token to paste.":
-    "Fügen Sie VerifyWise mit dieser Server-URL als Connector hinzu. Sie melden sich wie oben im Browser bei VerifyWise an; es muss kein Token eingefügt werden.",
-  "Claude and ChatGPT connect from their own servers, so they need a public https address. {origin} is not one: open this page on the deployment's public address to get a URL they can reach.":
-    "Claude und ChatGPT verbinden sich von ihren eigenen Servern aus und brauchen daher eine öffentliche https-Adresse. {origin} ist keine: Öffnen Sie diese Seite unter der öffentlichen Adresse der Installation, um eine URL zu erhalten, die sie erreichen.",
-  "In claude.ai or the desktop app, open Settings → Connectors, choose Add custom connector, name it VerifyWise, paste the URL and add it, then choose Connect. On Team and Enterprise plans an owner may need to add it for the organization first.":
-    "Öffnen Sie in claude.ai oder der Desktop-App Settings → Connectors, wählen Sie Add custom connector, nennen Sie ihn VerifyWise, fügen Sie die URL ein und fügen Sie ihn hinzu, dann wählen Sie Connect. In Team- und Enterprise-Plänen muss ihn eventuell zuerst ein Owner für die Organisation hinzufügen.",
-  "Open Settings → Apps & Connectors, turn on Developer mode under Advanced settings, then choose Create. Name it VerifyWise, paste the URL, choose OAuth for authentication, and create it.":
-    "Öffnen Sie Settings → Apps & Connectors, aktivieren Sie unter Advanced settings den Developer mode und wählen Sie dann Create. Nennen Sie ihn VerifyWise, fügen Sie die URL ein, wählen Sie OAuth als Authentifizierung und legen Sie ihn an.",
-  "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.":
-    "In beiden Fällen öffnet Ihr Browser VerifyWise: Prüfen Sie die Organisation und erlauben Sie die Verbindung. Sie erscheint unter Verbundene Clients, wo Sie sie trennen können.",
-  "Show call details": "Aufrufdetails anzeigen",
-  "Hide call details": "Aufrufdetails ausblenden",
+  "Create command": "Befehl erstellen",
+  "Loading…": "Wird geladen…",
+  "No organization": "Keine Organisation",
 };
 
 export const fr: Record<string, string> = {
@@ -1890,54 +1849,14 @@ export const fr: Record<string, string> = {
   "Suggest evidence when a framework is added": "Suggérer des preuves lors de l'ajout d'un cadre",
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Compare les fichiers analysés du cas d'usage aux exigences du nouveau cadre, avec la clé LLM de votre organisation. Si l'option est désactivée, rien ne s'exécute tant que personne ne clique sur Analyser et associer.",
-  "Connect from Claude or ChatGPT": "Se connecter depuis Claude ou ChatGPT",
-  "All outcomes": "Tous les résultats",
-  "Call log": "Journal des appels",
-  "Calls could not be loaded.": "Les appels n'ont pas pu être chargés.",
-  "Calls made without an organization: yours as a super admin, and every super admin's calls to the deployment tools. Arguments are stored with secrets removed; results are not stored.":
-    "Appels effectués sans organisation : les vôtres en tant que super administrateur, et les appels de chaque super administrateur aux outils du déploiement. Les arguments sont enregistrés sans les secrets ; les résultats ne sont pas enregistrés.",
-  "Console session": "Session de la console",
-  "Every call MCP clients made in this organization, newest first. Arguments are stored with secrets removed; results are not stored.":
-    "Chaque appel effectué par des clients MCP dans cette organisation, du plus récent au plus ancien. Les arguments sont enregistrés sans les secrets ; les résultats ne sont pas enregistrés.",
-  "Filter by outcome": "Filtrer par résultat",
   "HTTP status": "Statut HTTP",
-  "Loading calls...": "Chargement des appels...",
   "MCP client": "Client MCP",
   "Method": "Méthode",
-  "No MCP calls yet. Every call a connected client makes appears here.":
-    "Aucun appel MCP pour l'instant. Chaque appel d'un client connecté apparaît ici.",
-  "No calls match these filters.": "Aucun appel ne correspond à ces filtres.",
-  "Protocol error": "Erreur de protocole",
-  "Tool error": "Erreur de l'outil",
-  "User agent": "Agent utilisateur",
-  "Add VerifyWise to Claude Code": "Ajouter VerifyWise à Claude Code",
-  "Token expires in": "Le jeton expire dans",
-  "Connect with a token instead": "Se connecter plutôt avec un jeton",
-  "Connected clients": "Clients connectés",
   "Disconnect": "Déconnecter",
-  "No clients signed in yet.": "Aucun client connecté pour l'instant.",
-  "Check it worked": "Vérifier que cela fonctionne",
-  "Your command appears here once it is created.": "Votre commande apparaît ici une fois créée.",
-  "Tools it adds": "Outils ajoutés",
-  "Couldn't load the tool list. Reload the page to try again.":
-    "Impossible de charger la liste des outils. Rechargez la page pour réessayer.",
-  "Preparing...": "Préparation...",
-  "Failed to create the token.": "Impossible de créer le jeton.",
-  "Creating a command revokes the token issued to you here last time. Anything set up with the previous command, on this machine or another, stops working immediately.":
-    "Créer une commande révoque le jeton qui vous a été délivré ici la dernière fois. Tout ce qui a été configuré avec la commande précédente, sur cette machine ou une autre, cesse immédiatement de fonctionner.",
   "Unknown user": "Utilisateur inconnu",
-  "Add VerifyWise as a connector with this server URL. You sign in to VerifyWise in the browser, the same way as above; there is no token to paste.":
-    "Ajoutez VerifyWise comme connecteur avec cette URL de serveur. Vous vous connectez à VerifyWise dans le navigateur, comme ci-dessus ; aucun jeton à coller.",
-  "Claude and ChatGPT connect from their own servers, so they need a public https address. {origin} is not one: open this page on the deployment's public address to get a URL they can reach.":
-    "Claude et ChatGPT se connectent depuis leurs propres serveurs et ont donc besoin d'une adresse https publique. {origin} n'en est pas une : ouvrez cette page à l'adresse publique du déploiement pour obtenir une URL qu'ils peuvent joindre.",
-  "In claude.ai or the desktop app, open Settings → Connectors, choose Add custom connector, name it VerifyWise, paste the URL and add it, then choose Connect. On Team and Enterprise plans an owner may need to add it for the organization first.":
-    "Dans claude.ai ou l'application de bureau, ouvrez Settings → Connectors, choisissez Add custom connector, nommez-le VerifyWise, collez l'URL et ajoutez-le, puis choisissez Connect. Avec les offres Team et Enterprise, un propriétaire devra peut-être d'abord l'ajouter pour l'organisation.",
-  "Open Settings → Apps & Connectors, turn on Developer mode under Advanced settings, then choose Create. Name it VerifyWise, paste the URL, choose OAuth for authentication, and create it.":
-    "Ouvrez Settings → Apps & Connectors, activez Developer mode sous Advanced settings, puis choisissez Create. Nommez-le VerifyWise, collez l'URL, choisissez OAuth pour l'authentification et créez-le.",
-  "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.":
-    "Dans les deux cas, votre navigateur ouvre VerifyWise : vérifiez l'organisation et autorisez la connexion. Elle apparaît sous Clients connectés, où vous pouvez la déconnecter.",
-  "Show call details": "Afficher les détails de l'appel",
-  "Hide call details": "Masquer les détails de l'appel",
+  "Create command": "Créer la commande",
+  "Loading…": "Chargement…",
+  "No organization": "Aucune organisation",
 };
 
 export const es: Record<string, string> = {
@@ -2852,52 +2771,12 @@ export const es: Record<string, string> = {
   "Suggest evidence when a framework is added": "Sugerir evidencias al añadir un marco",
   "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
     "Compara los archivos analizados del caso de uso con los requisitos del nuevo marco, usando la clave LLM de su organización. Si está desactivado, no se ejecuta nada hasta que alguien haga clic en Analizar y asociar.",
-  "Connect from Claude or ChatGPT": "Conectar desde Claude o ChatGPT",
-  "All outcomes": "Todos los resultados",
-  "Call log": "Registro de llamadas",
-  "Calls could not be loaded.": "No se pudieron cargar las llamadas.",
-  "Calls made without an organization: yours as a super admin, and every super admin's calls to the deployment tools. Arguments are stored with secrets removed; results are not stored.":
-    "Llamadas hechas sin organización: las tuyas como superadministrador y las de cada superadministrador a las herramientas de la instalación. Los argumentos se guardan sin secretos; los resultados no se guardan.",
-  "Console session": "Sesión de la consola",
-  "Every call MCP clients made in this organization, newest first. Arguments are stored with secrets removed; results are not stored.":
-    "Cada llamada que los clientes MCP hicieron en esta organización, las más recientes primero. Los argumentos se guardan sin secretos; los resultados no se guardan.",
-  "Filter by outcome": "Filtrar por resultado",
   "HTTP status": "Estado HTTP",
-  "Loading calls...": "Cargando llamadas...",
   "MCP client": "Cliente MCP",
   "Method": "Método",
-  "No MCP calls yet. Every call a connected client makes appears here.":
-    "Aún no hay llamadas MCP. Cada llamada de un cliente conectado aparece aquí.",
-  "No calls match these filters.": "Ninguna llamada coincide con estos filtros.",
-  "Protocol error": "Error de protocolo",
-  "Tool error": "Error de la herramienta",
-  "User agent": "Agente de usuario",
-  "Add VerifyWise to Claude Code": "Añade VerifyWise a Claude Code",
-  "Token expires in": "El token caduca en",
-  "Connect with a token instead": "Conéctate con un token",
-  "Connected clients": "Clientes conectados",
   "Disconnect": "Desconectar",
-  "No clients signed in yet.": "Aún no hay clientes conectados.",
-  "Check it worked": "Comprobar que funcionó",
-  "Your command appears here once it is created.": "Tu comando aparecerá aquí una vez creado.",
-  "Tools it adds": "Herramientas que añade",
-  "Couldn't load the tool list. Reload the page to try again.":
-    "No se pudo cargar la lista de herramientas. Recarga la página para volver a intentarlo.",
-  "Preparing...": "Preparando...",
-  "Failed to create the token.": "No se pudo crear el token.",
-  "Creating a command revokes the token issued to you here last time. Anything set up with the previous command, on this machine or another, stops working immediately.":
-    "Al crear un comando se revoca el token que se te emitió aquí la última vez. Todo lo configurado con el comando anterior, en este equipo o en otro, deja de funcionar de inmediato.",
   "Unknown user": "Usuario desconocido",
-  "Add VerifyWise as a connector with this server URL. You sign in to VerifyWise in the browser, the same way as above; there is no token to paste.":
-    "Añada VerifyWise como conector con esta URL del servidor. Iniciará sesión en VerifyWise en el navegador, igual que arriba; no hace falta pegar ningún token.",
-  "Claude and ChatGPT connect from their own servers, so they need a public https address. {origin} is not one: open this page on the deployment's public address to get a URL they can reach.":
-    "Claude y ChatGPT se conectan desde sus propios servidores, por lo que necesitan una dirección https pública. {origin} no lo es: abra esta página en la dirección pública de la instalación para obtener una URL a la que puedan acceder.",
-  "In claude.ai or the desktop app, open Settings → Connectors, choose Add custom connector, name it VerifyWise, paste the URL and add it, then choose Connect. On Team and Enterprise plans an owner may need to add it for the organization first.":
-    "En claude.ai o la aplicación de escritorio, abra Settings → Connectors, elija Add custom connector, llámelo VerifyWise, pegue la URL y añádalo; después elija Connect. En los planes Team y Enterprise, puede que un propietario tenga que añadirlo antes para la organización.",
-  "Open Settings → Apps & Connectors, turn on Developer mode under Advanced settings, then choose Create. Name it VerifyWise, paste the URL, choose OAuth for authentication, and create it.":
-    "Abra Settings → Apps & Connectors, active Developer mode en Advanced settings y elija Create. Llámelo VerifyWise, pegue la URL, elija OAuth como autenticación y créelo.",
-  "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.":
-    "En ambos casos, su navegador abre VerifyWise: compruebe la organización y permita la conexión. Aparece en Clientes conectados, donde puede desconectarla.",
-  "Show call details": "Mostrar detalles de la llamada",
-  "Hide call details": "Ocultar detalles de la llamada",
+  "Create command": "Crear comando",
+  "Loading…": "Cargando…",
+  "No organization": "Sin organización",
 };

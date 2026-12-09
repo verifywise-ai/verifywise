@@ -1,12 +1,18 @@
-import { formatDistanceToNow, isValid } from "date-fns";
+import { formatDistanceToNow, isValid, type Locale } from "date-fns";
+import { de, es, fr } from "date-fns/locale";
+import type { Lang } from "../../i18n/translations";
+
+/** date-fns locales for the interface languages; English is date-fns's default. */
+const RELATIVE_DATE_LOCALES: Partial<Record<Lang, Locale>> = { de, fr, es };
 
 /**
  * Format a date to a human-readable relative time format
  * Uses date-fns for consistent, localized relative time formatting
  * @param dateInput - ISO date string, date-parseable string, or Date object
+ * @param lang - Interface language to word it in ("vor 3 Tagen"); English when omitted
  * @returns Formatted date string (e.g., "5 minutes ago", "about 2 hours ago", "3 days ago")
  */
-export const formatRelativeDate = (dateInput: string | Date): string => {
+export const formatRelativeDate = (dateInput: string | Date, lang?: Lang): string => {
   if (!dateInput) return "Unknown";
 
   let date: Date;
@@ -29,5 +35,8 @@ export const formatRelativeDate = (dateInput: string | Date): string => {
   }
   if (!isValid(date)) return "Unknown";
 
-  return formatDistanceToNow(date, { addSuffix: true });
+  return formatDistanceToNow(date, {
+    addSuffix: true,
+    locale: lang ? RELATIVE_DATE_LOCALES[lang] : undefined,
+  });
 };

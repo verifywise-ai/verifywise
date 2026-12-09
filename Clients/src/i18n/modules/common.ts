@@ -3143,6 +3143,7 @@ export const de: Record<string, string> = {
   "Less than 100": "Weniger als 100",
   "Limited risk": "Begrenztes Risiko",
   "Link copied to clipboard": "Link in die Zwischenablage kopiert",
+  "Copy link to clipboard": "Link in die Zwischenablage kopieren",
   "Link policies to risks and evidence for full traceability and compliance mapping.":
     "Verknüpfen Sie Richtlinien mit Risiken und Nachweisen für vollständige Nachverfolgbarkeit und Compliance-Zuordnung.",
   "Link vendor risks to project risks for end-to-end supply chain visibility.":
@@ -7870,6 +7871,7 @@ export const fr: Record<string, string> = {
   "Less than 100": "Moins de 100",
   "Limited risk": "Risque limité",
   "Link copied to clipboard": "Lien copié dans le presse-papiers",
+  "Copy link to clipboard": "Copier le lien dans le presse-papiers",
   "Link policies to risks and evidence for full traceability and compliance mapping.":
     "Liez les politiques aux risques et preuves pour une traçabilité complète et un mappage de conformité.",
   "Link vendor risks to project risks for end-to-end supply chain visibility.":
@@ -12581,6 +12583,7 @@ export const es: Record<string, string> = {
   "Less than 100": "Menos de 100",
   "Limited risk": "Riesgo limitado",
   "Link copied to clipboard": "Enlace copiado al portapapeles",
+  "Copy link to clipboard": "Copiar el enlace al portapapeles",
   "Link policies to risks and evidence for full traceability and compliance mapping.":
     "Vincule las políticas a los riesgos y la evidencia para lograr una trazabilidad completa y un mapeo del cumplimiento.",
   "Link vendor risks to project risks for end-to-end supply chain visibility.":
