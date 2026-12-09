@@ -232,6 +232,68 @@ describe("OidcConfigSection", () => {
     expect(screen.queryByText("Client secret is required")).not.toBeInTheDocument();
   });
 
+  it("keeps the mapping error while an empty group remains", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByText("Add mapping"));
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(await screen.findByText("Every mapping needs a group name")).toBeInTheDocument();
+    // Editing the other, already valid mapping does not fix the empty one.
+    await user.type(screen.getAllByLabelText("Group name")[0], "-team");
+    expect(screen.getByText("Every mapping needs a group name")).toBeInTheDocument();
+  });
+
+  it("keeps the button label error while the label is still too long", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    const label = screen.getByLabelText(/Button label/);
+    await user.clear(label);
+    await user.type(label, "x".repeat(45));
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    const message = "Button label must be 40 characters or fewer";
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    await user.type(label, "{Backspace}");
+    expect(screen.getByText(message)).toBeInTheDocument();
+    await user.type(label, "{Backspace}{Backspace}{Backspace}{Backspace}");
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(mockUpdateSsoConfig).not.toHaveBeenCalled();
+  });
+
+  it("clears a failed save's message once the form is edited", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    mockUpdateSsoConfig.mockRejectedValue(
+      new Error("The issuer URL must be a public HTTPS address"),
+    );
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(
+      await screen.findByText("The issuer URL must be a public HTTPS address"),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Issuer URL/), "/v1");
+    expect(
+      screen.queryByText("The issuer URL must be a public HTTPS address"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a failed enable in the enable card", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    mockToggleSsoStatus.mockRejectedValue(new Error("Save the configuration first"));
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("switch", { name: "Enable OpenID Connect sign-in" }));
+    const message = await screen.findByText("Save the configuration first");
+    // Rendered after the switch, in the same card.
+    const toggle = screen.getByRole("switch", { name: "Enable OpenID Connect sign-in" });
+    expect(toggle.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("clears the mapping error when the empty mapping is filled in or removed", async () => {
     const user = userEvent.setup();
     mockGetSsoConfig.mockResolvedValue(savedConfig);

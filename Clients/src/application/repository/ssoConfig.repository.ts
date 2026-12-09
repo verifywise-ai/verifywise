@@ -31,19 +31,24 @@ interface SsoWriteOptions {
   suppressGlobalErrorToast?: boolean;
 }
 
+const ssoPut = (routeUrl: string, body: unknown, options: SsoWriteOptions) =>
+  options.suppressGlobalErrorToast
+    ? apiServices.put(routeUrl, body, { suppressGlobalErrorToast: true })
+    : apiServices.put(routeUrl, body);
+
 export async function UpdateSsoConfig(
   { routeUrl, body }: RequestParams,
-  { suppressGlobalErrorToast = false }: SsoWriteOptions = {},
+  options: SsoWriteOptions = {},
 ): Promise<any> {
-  const response = await apiServices.put(routeUrl, body, { suppressGlobalErrorToast });
+  const response = await ssoPut(routeUrl, body, options);
   return response.data;
 }
 
 export async function ToggleSsoStatus(
   { routeUrl, body }: RequestParams,
-  { suppressGlobalErrorToast = false }: SsoWriteOptions = {},
+  options: SsoWriteOptions = {},
 ): Promise<any> {
-  const response = await apiServices.put(routeUrl, body, { suppressGlobalErrorToast });
+  const response = await ssoPut(routeUrl, body, options);
   return response.data;
 }
 

@@ -49,9 +49,6 @@ interface FormErrors {
   mappings?: string;
 }
 
-// Form fields that carry their own validation error.
-const FIELDS_WITH_ERRORS = ["issuerUrl", "clientId", "clientSecret", "displayName"] as const;
-
 const EMPTY_FORM: OidcForm = {
   issuerUrl: "",
   clientId: "",
@@ -84,7 +81,8 @@ const OidcConfigSection: React.FC = () => {
 
   const [form, setForm] = useState<OidcForm>(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
-  const [serverError, setServerError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [toggleError, setToggleError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isEnabling, setIsEnabling] = useState(false);
@@ -120,20 +118,46 @@ const OidcConfigSection: React.FC = () => {
     load();
   }, [organizationId]);
 
-  // Editing a field clears its own error; the rest wait for the next save.
-  const clearError = (field: keyof FormErrors) => {
-    setErrors((prev) => {
-      if (!prev[field]) return prev;
-      const { [field]: _cleared, ...rest } = prev;
-      return rest;
-    });
+  const validate = (values: OidcForm): FormErrors => {
+    const next: FormErrors = {};
+    // A saved secret is kept when the field is left blank.
+    if (!values.issuerUrl.trim()) next.issuerUrl = t("Issuer URL is required");
+    if (!values.clientId.trim()) next.clientId = t("Client ID is required");
+    if (!values.clientSecret.trim() && !hasSavedConfig) {
+      next.clientSecret = t("Client secret is required");
+    }
+    if (values.displayName.length > MAX_BUTTON_LABEL) {
+      next.displayName = fill(t("Button label must be {max} characters or fewer"), {
+        max: MAX_BUTTON_LABEL,
+      });
+    }
+    if (values.roleMappings.some((m) => !m.group.trim())) {
+      next.mappings = t("Every mapping needs a group name");
+    }
+    return next;
   };
 
+  // After an edit, an error stays only while its problem does: errors shown by
+  // the last save disappear once fixed, and no new ones appear before a save.
+  useEffect(() => {
+    setErrors((prev) => {
+      const shown = Object.keys(prev) as (keyof FormErrors)[];
+      if (shown.length === 0) return prev;
+      const current = validate(form);
+      const kept: FormErrors = {};
+      for (const field of shown) {
+        if (current[field]) kept[field] = current[field];
+      }
+      return Object.keys(kept).length === shown.length ? prev : kept;
+    });
+    // validate reads only form, hasSavedConfig and t; re-check on form edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form]);
+
+  // An edit also retires the message of the last failed save.
   const update = <K extends keyof OidcForm>(field: K, value: OidcForm[K]) => {
     setForm((prev) => ({ ...prev, [field]: value }));
-    if ((FIELDS_WITH_ERRORS as readonly string[]).includes(field)) {
-      clearError(field as keyof FormErrors);
-    }
+    setSaveError(null);
   };
 
   const updateMapping = (index: number, patch: Partial<RoleMapping>) => {
@@ -141,7 +165,7 @@ const OidcConfigSection: React.FC = () => {
       ...prev,
       roleMappings: prev.roleMappings.map((m, i) => (i === index ? { ...m, ...patch } : m)),
     }));
-    clearError("mappings");
+    setSaveError(null);
   };
 
   const removeMapping = (index: number) => {
@@ -149,32 +173,13 @@ const OidcConfigSection: React.FC = () => {
       ...prev,
       roleMappings: prev.roleMappings.filter((_, i) => i !== index),
     }));
-    clearError("mappings");
-  };
-
-  const validate = (): FormErrors => {
-    const next: FormErrors = {};
-    // A saved secret is kept when the field is left blank.
-    if (!form.issuerUrl.trim()) next.issuerUrl = t("Issuer URL is required");
-    if (!form.clientId.trim()) next.clientId = t("Client ID is required");
-    if (!form.clientSecret.trim() && !hasSavedConfig) {
-      next.clientSecret = t("Client secret is required");
-    }
-    if (form.displayName.length > MAX_BUTTON_LABEL) {
-      next.displayName = fill(t("Button label must be {max} characters or fewer"), {
-        max: MAX_BUTTON_LABEL,
-      });
-    }
-    if (form.roleMappings.some((m) => !m.group.trim())) {
-      next.mappings = t("Every mapping needs a group name");
-    }
-    return next;
+    setSaveError(null);
   };
 
   const handleSave = async () => {
-    const next = validate();
+    const next = validate(form);
     setErrors(next);
-    setServerError(null);
+    setSaveError(null);
     if (Object.keys(next).length > 0) return;
 
     setIsSaving(true);
@@ -193,13 +198,13 @@ const OidcConfigSection: React.FC = () => {
             default_role: form.defaultRole,
           },
         },
-        // The error is shown in the form (serverError), not as a toast too.
+        // The error is shown next to the Save button, not as a toast too.
         { suppressGlobalErrorToast: true },
       );
       update("clientSecret", "");
       setHasSavedConfig(true);
     } catch (error) {
-      setServerError((error as Error)?.message || t("Could not save the configuration"));
+      setSaveError((error as Error)?.message || t("Could not save the configuration"));
     } finally {
       setIsSaving(false);
     }
@@ -207,18 +212,19 @@ const OidcConfigSection: React.FC = () => {
 
   const handleToggle = async () => {
     setIsEnabling(true);
-    setServerError(null);
+    setToggleError(null);
     try {
       await ToggleSsoStatus(
         {
           routeUrl: `ssoConfig/${isEnabled ? "disable" : "enable"}?provider=OIDC`,
           body: {},
         },
+        // The error is shown in the enable card, not as a toast too.
         { suppressGlobalErrorToast: true },
       );
       setIsEnabled((prev) => !prev);
     } catch (error) {
-      setServerError((error as Error)?.message || t("Could not update the sign-in status"));
+      setToggleError((error as Error)?.message || t("Could not update the sign-in status"));
     } finally {
       setIsEnabling(false);
     }
@@ -272,11 +278,6 @@ const OidcConfigSection: React.FC = () => {
               inline
               isToast={false}
             />
-          </Box>
-        )}
-        {serverError && (
-          <Box sx={{ mb: "16px" }}>
-            <Alert variant="error" body={serverError} inline isToast={false} />
           </Box>
         )}
 
@@ -474,6 +475,11 @@ const OidcConfigSection: React.FC = () => {
           </Box>
         </Stack>
 
+        {saveError && (
+          <Box sx={{ mt: "16px" }}>
+            <Alert variant="error" body={saveError} inline isToast={false} />
+          </Box>
+        )}
         <Stack direction="row" justifyContent="flex-end" sx={{ mt: "16px" }}>
           <CustomizableButton
             variant="contained"
@@ -508,6 +514,11 @@ const OidcConfigSection: React.FC = () => {
             />
           )}
         </Stack>
+        {toggleError && (
+          <Box sx={{ mt: "16px" }}>
+            <Alert variant="error" body={toggleError} inline isToast={false} />
+          </Box>
+        )}
       </Box>
     </Box>
   );
