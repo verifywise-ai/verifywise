@@ -18,6 +18,15 @@
  * SuperAdmin and no-organization paths, which rlsEnforcement exempts and the
  * rollout runbook leaves to the owner/bypass role.
  *
+ * A transaction opened with no request context at all (a test calling a query
+ * function that opens its own, or a job helper called straight from a test)
+ * is opened on the owner connection too, and every query given an owner
+ * transaction runs there. In the application such code runs inside a request
+ * or an organization scope, where enableRlsQueryScoping binds the transaction
+ * to the organization. Requests always have a context (authentication starts
+ * it before rlsEnforcement opens the request transaction), so their
+ * transactions stay on the app role.
+ *
  * A no-op unless RLS_ENFORCEMENT_ENABLED=true and DB_APP_USER are both set.
  */
 
@@ -32,8 +41,10 @@ const usesAppRole = (): boolean =>
   !!process.env.DB_APP_USER;
 
 export function installRlsOwnerRouting(): void {
+  type TransactionArg = { transaction?: { sequelize?: unknown } } | ((t: unknown) => unknown);
   const target = sequelize as unknown as Record<PropertyKey, unknown> & {
-    query: (sql: unknown, options?: { transaction?: unknown }) => Promise<unknown>;
+    query: (sql: unknown, options?: { transaction?: { sequelize?: unknown } }) => Promise<unknown>;
+    transaction: (first?: TransactionArg, second?: (t: unknown) => unknown) => Promise<unknown>;
   };
   if (!usesAppRole() || target[INSTALLED]) return;
 
@@ -59,10 +70,21 @@ export function installRlsOwnerRouting(): void {
 
   const appQuery = target.query.bind(sequelize);
   target.query = (sql, options) => {
+    if (options?.transaction?.sequelize === owner) {
+      return owner.query(sql as string, options as never);
+    }
     if (options?.transaction || asyncLocalStorage.getStore()?.transaction) {
       return appQuery(sql, options);
     }
     return owner.query(sql as string, options as never);
+  };
+
+  const appTransaction = target.transaction.bind(sequelize);
+  const ownerTransaction = owner.transaction.bind(owner) as typeof target.transaction;
+  target.transaction = (first, second) => {
+    const parent = typeof first === "function" ? undefined : first?.transaction;
+    const onOwner = parent ? parent.sequelize === owner : !asyncLocalStorage.getStore();
+    return onOwner ? ownerTransaction(first, second) : appTransaction(first, second);
   };
   target[INSTALLED] = true;
 

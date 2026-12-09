@@ -253,6 +253,12 @@ jobs:
           # (#4680) Flag read by Servers/middleware/rls.middleware.ts and the
           # RLS pack (tests/integration/tenant-isolation/rls.enforcement.test.ts).
           RLS_ENFORCEMENT_ENABLED: ${{ matrix.rls == 'on' && 'true' || '' }}
+          # The RLS leg connects the application as the non-owner app role, so
+          # Postgres evaluates the policies on every request query. Test
+          # fixtures, cleanup and assertions reach an owner connection through
+          # tests/integration/rlsOwnerRouting.ts; migrations run as the owner
+          # (globalSetup.js drops DB_APP_USER for them).
+          DB_APP_USER: ${{ matrix.rls == 'on' && 'verifywise_app' || '' }}
         run: npm run test:integration -- --testPathPatterns=tenant-isolation
 
       # These suites live outside tests/integration/tenant-isolation/, so the

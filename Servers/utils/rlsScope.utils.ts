@@ -10,9 +10,7 @@
  * RLS middleware's AsyncLocalStorage scoping never applies to them; without
  * this helper their scoped-table queries would fail closed (zero rows) once
  * RLS_ENFORCEMENT_ENABLED connects the runtime as the non-owner
- * `verifywise_app` role. An explicit transaction also does not inherit a
- * request's RLS scope, so request handlers that open their own transaction
- * use the same helper.
+ * `verifywise_app` role.
  *
  * A managed transaction: it commits when `work` resolves and rolls back when
  * it throws. `set_config(..., true)` is transaction-local, so the
@@ -83,14 +81,15 @@ export const inOrganizationScope = <T>(
       replacements: { orgId: String(organizationId) },
       transaction,
     });
-    return asyncLocalStorage.run({ transaction }, work);
+    return asyncLocalStorage.run({ organizationId, transaction }, work);
   });
 };
 
 /**
  * Bind an explicit transaction to one organization when RLS enforcement is on.
- * An explicit transaction never inherits a scope's or request's
- * `app.current_org`, so code that opens its own must set it. A no-op while
+ * A transaction opened inside a request or scope already starts with that
+ * context's `app.current_org` (enableRlsQueryScoping); this is for one opened
+ * outside any scope, or bound to a different organization. A no-op while
  * enforcement is off.
  */
 export const setOrganizationScope = async (
@@ -126,8 +125,9 @@ export const outsideOrganizationScope = <T>(work: () => T): T => {
  * nothing in `work` reaches a transaction its caller commits meanwhile; the
  * rest of the context (user, organization, client date) is kept.
  *
- * Code inside `work` that opens its own transaction must still bind it with
- * `setOrganizationScope`. With enforcement off, `work` runs directly.
+ * A transaction that code inside `work` opens itself is bound to the
+ * organization too (enableRlsQueryScoping). With enforcement off, `work`
+ * runs directly.
  */
 export const inOrganizationQueryScope = <T>(organizationId: number, work: () => T): T => {
   if (!isRlsEnforcementEnabled()) {

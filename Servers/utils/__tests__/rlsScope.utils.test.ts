@@ -64,7 +64,7 @@ describe("inOrganizationScope", () => {
     expect(setCall[1].transaction).toEqual({ tx: 1 });
     // The ALS store must carry the transaction so enableRlsQueryScoping
     // routes unbound queries through it.
-    expect(storeDuringWork).toEqual({ transaction: { tx: 1 } });
+    expect(storeDuringWork).toEqual({ organizationId: 42, transaction: { tx: 1 } });
   });
 });
 
