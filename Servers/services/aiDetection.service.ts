@@ -1638,7 +1638,6 @@ async function executeIncrementalScan(
   const transaction = await sequelize.transaction();
   let committed = false;
   try {
-    await setOrganizationScope(transaction, ctx.organizationId);
     const allFindings = [...newFindingInputs, ...carriedForwardInputs];
 
     // Count what is stored: the batch insert merges case-variant duplicates
@@ -2047,7 +2046,6 @@ async function executeScan(
     const transaction = await sequelize.transaction();
     let committed = false;
     try {
-      await setOrganizationScope(transaction, ctx.organizationId);
       // Deduplicate findings by name+provider+findingType+modelName to avoid ON CONFLICT errors
       // Each finding type is kept separate (library, api_call, secret, model_ref, rag_component, agent)
       // For model_ref findings, also separate by extracted model name
@@ -2613,7 +2611,6 @@ export async function deleteScan(
 
   const transaction = await sequelize.transaction();
   try {
-    await setOrganizationScope(transaction, ctx.organizationId);
     await deleteScanQuery(scanId, ctx.organizationId, transaction);
     await transaction.commit();
 

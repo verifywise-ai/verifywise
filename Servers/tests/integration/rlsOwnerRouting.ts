@@ -8,9 +8,9 @@
  * the app role those fail: TRUNCATE is not granted, and inserts or reads with
  * no `app.current_org` are refused by the policies (fail closed).
  *
- * This routes every query that carries no RLS transaction (neither an
- * explicit `transaction` option nor one in the AsyncLocalStorage context) to
- * an owner connection. Request queries run inside the request's RLS
+ * This routes every query outside an RLS scope (no explicit app-role
+ * `transaction` option, no transaction and no per-query organization in the
+ * AsyncLocalStorage context) to an owner connection. Request queries run inside the request's RLS
  * transaction and keep going to the app role, so the policies are evaluated
  * on them. An explicit transaction opened as the app role stays on it too.
  *
@@ -18,14 +18,15 @@
  * SuperAdmin and no-organization paths, which rlsEnforcement exempts and the
  * rollout runbook leaves to the owner/bypass role.
  *
- * A transaction opened with no request context at all (a test calling a query
- * function that opens its own, or a job helper called straight from a test)
- * is opened on the owner connection too, and every query given an owner
+ * Transactions follow the same rule. One opened outside any scope (a test
+ * calling a query function or migration that opens its own, a super admin
+ * request) is opened on the owner connection, and every query given an owner
  * transaction runs there. In the application such code runs inside a request
  * or an organization scope, where enableRlsQueryScoping binds the transaction
- * to the organization. Requests always have a context (authentication starts
- * it before rlsEnforcement opens the request transaction), so their
- * transactions stay on the app role.
+ * to the organization. The request transaction itself, which rlsEnforcement
+ * opens once authentication has put the organization in the context, stays
+ * on the app role, and so does everything run in a per-query scope
+ * (inOrganizationQueryScope).
  *
  * A no-op unless RLS_ENFORCEMENT_ENABLED=true and DB_APP_USER are both set.
  */
@@ -68,22 +69,35 @@ export function installRlsOwnerRouting(): void {
     },
   );
 
+  // A context is scoped when it holds an RLS transaction (request or job
+  // scope) or names an organization for per-query scoping. Its work stays on
+  // the app role so the policies are evaluated; everything else is the
+  // owner's.
+  const inScope = (): boolean => {
+    const store = asyncLocalStorage.getStore();
+    return !!store?.transaction || !!store?.rlsOrganizationId;
+  };
+
   const appQuery = target.query.bind(sequelize);
   target.query = (sql, options) => {
-    if (options?.transaction?.sequelize === owner) {
-      return owner.query(sql as string, options as never);
-    }
-    if (options?.transaction || asyncLocalStorage.getStore()?.transaction) {
-      return appQuery(sql, options);
-    }
-    return owner.query(sql as string, options as never);
+    const onOwner = options?.transaction ? options.transaction.sequelize === owner : !inScope();
+    return onOwner ? owner.query(sql as string, options as never) : appQuery(sql, options);
+  };
+
+  // rlsEnforcement opens the request transaction before the context holds
+  // it: a context with an organization but no transaction yet is that
+  // moment, and the transaction must be the app role's. A super admin's
+  // context carries organization 0 and stays with the owner.
+  const opensRequestTransaction = (): boolean => {
+    const store = asyncLocalStorage.getStore();
+    return !store?.transaction && (store?.organizationId ?? 0) > 0;
   };
 
   const appTransaction = target.transaction.bind(sequelize);
   const ownerTransaction = owner.transaction.bind(owner) as typeof target.transaction;
   target.transaction = (first, second) => {
     const parent = typeof first === "function" ? undefined : first?.transaction;
-    const onOwner = parent ? parent.sequelize === owner : !asyncLocalStorage.getStore();
+    const onOwner = parent ? parent.sequelize === owner : !inScope() && !opensRequestTransaction();
     return onOwner ? ownerTransaction(first, second) : appTransaction(first, second);
   };
   target[INSTALLED] = true;

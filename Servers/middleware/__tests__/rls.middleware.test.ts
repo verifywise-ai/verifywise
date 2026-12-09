@@ -243,6 +243,18 @@ describe("rls.middleware", () => {
       expect(original).toHaveBeenCalledTimes(2);
     });
 
+    it("does not bind a per-query scope whose organization is not a positive id", async () => {
+      process.env.RLS_ENFORCEMENT_ENABLED = "true";
+      const { instance, original, openTransaction } = build();
+      await asyncLocalStorage.run({ rlsOrganizationId: 0 }, () => instance.query("SELECT 1"));
+      await asyncLocalStorage.run({ rlsOrganizationId: 0 }, () =>
+        instance.transaction(async () => undefined),
+      );
+      expect(original).toHaveBeenCalledTimes(1);
+      expect(original).toHaveBeenCalledWith("SELECT 1", undefined);
+      expect(openTransaction).toHaveBeenCalledTimes(1);
+    });
+
     it("leaves a query with no context unscoped", async () => {
       process.env.RLS_ENFORCEMENT_ENABLED = "true";
       const { instance, original, openTransaction } = build();

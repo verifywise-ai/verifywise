@@ -104,8 +104,10 @@ until the flag and the app-role credentials are set.
    With enforcement off, `inOrganizationScope` runs `work` directly with no
    transaction: nothing would be routed into one, and holding it would only
    keep a pooled connection idle per running job. Work started inside a scope
-   without being awaited must be started with `outsideOrganizationScope`, or
-   it reaches the scope's transaction after it committed.
+   without being awaited must be started with `inOrganizationQueryScope`
+   (or `outsideOrganizationScope` when it must not be bound), or it reaches
+   the scope's transaction after it committed. The stale-scan failure
+   notification of the AI detection scheduler runs this way.
 
    **Explicit transactions.** A transaction that code opens itself
    (`sequelize.transaction()`, managed or not) runs on its own connection,

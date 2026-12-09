@@ -135,13 +135,17 @@ export const rlsEnforcement = async (
  * `organizationId` alone is not enough: authentication stores 0 for a super
  * admin, whose requests rlsEnforcement leaves unscoped.
  */
+const validOrganizationId = (organizationId: unknown): number | undefined =>
+  typeof organizationId === "number" && Number.isInteger(organizationId) && organizationId > 0
+    ? organizationId
+    : undefined;
+
 const scopedOrganizationId = (
   store: ReturnType<typeof asyncLocalStorage.getStore>,
-): number | undefined => {
-  const organizationId =
-    store?.rlsOrganizationId ?? (store?.transaction ? store.organizationId : undefined);
-  return typeof organizationId === "number" && organizationId > 0 ? organizationId : undefined;
-};
+): number | undefined =>
+  validOrganizationId(
+    store?.rlsOrganizationId ?? (store?.transaction ? store.organizationId : undefined),
+  );
 
 /**
  * Wraps sequelize.query so that, when enforcement is enabled, every query
@@ -208,8 +212,8 @@ export const enableRlsQueryScoping = (sequelizeInstance: Sequelize): void => {
     // long-running work bound to one organization runs each query in its own
     // short transaction with the GUC set, instead of holding one transaction
     // (and its connection) for the whole run.
-    const organizationId = store?.rlsOrganizationId;
-    if (organizationId !== undefined && organizationId !== null) {
+    const organizationId = validOrganizationId(store?.rlsOrganizationId);
+    if (organizationId !== undefined) {
       return originalTransaction(async (transaction: Transaction) => {
         await bindOrganization(transaction, organizationId);
         return (originalQuery as any)(sql, { ...(options ?? {}), transaction });

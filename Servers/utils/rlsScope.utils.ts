@@ -64,7 +64,8 @@ export const withOrganizationScope = <T>(
  *
  * Do not start un-awaited work inside `work` that issues queries: it inherits
  * the store and would reach the transaction after it committed. Start it with
- * `outsideOrganizationScope`.
+ * `inOrganizationQueryScope(organizationId, ...)`, or with
+ * `outsideOrganizationScope` when it must not be bound to the organization.
  *
  * NOTE: replaces the whole ALS store for `work`'s duration — meant for
  * non-request contexts (jobs). Do not nest inside request handling.
