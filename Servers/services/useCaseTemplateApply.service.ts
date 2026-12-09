@@ -29,6 +29,7 @@ import {
   lockUseCaseForTemplate,
   selectMissingItems,
   selectUseCaseTitle,
+  templateRiskPresentSql,
 } from "../utils/orgUseCaseTemplate.utils";
 import { recordEntityChange } from "../utils/changeHistory.base.utils";
 import { ApprovalRequestStatus } from "../domain.layer/enums/approval-workflow.enum";
@@ -51,8 +52,9 @@ export interface CreateRisksFromTemplateParams {
  * already have, linked to the use case and to the template risk. Runs inside
  * the caller's transaction.
  *
- * "Already has" means an active (not archived) risk linked to the use case
- * whose use_case_template_risk_id is that template risk. It is checked here,
+ * "Already has" means a risk linked to the use case whose
+ * use_case_template_risk_id is that template risk, an archived one included
+ * (the owner removed it; a push does not undo that). See templateRiskPresentSql. It is checked here,
  * on the caller's transaction, so a caller that locks the use case row first
  * cannot create a risk twice. Ids that are not template risks of this
  * organization are skipped.
@@ -74,16 +76,7 @@ export async function createRisksFromTemplate(
        FROM use_case_template_risks tr
       WHERE tr.organization_id = :organizationId
         AND tr.id IN (:ids)
-        AND NOT EXISTS (
-          SELECT 1
-            FROM risks r
-            JOIN projects_risks pr
-              ON pr.risk_id = r.id AND pr.organization_id = :organizationId
-           WHERE r.organization_id = :organizationId
-             AND pr.project_id = :useCaseId
-             AND r.is_deleted = false
-             AND r.use_case_template_risk_id = tr.id
-        )
+        AND NOT ${templateRiskPresentSql("tr.id", ":useCaseId")}
       ORDER BY tr.sort_order, tr.id`,
     {
       replacements: { organizationId, ids, useCaseId },

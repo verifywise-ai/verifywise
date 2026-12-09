@@ -104,11 +104,11 @@ Template text is shown and copied as the Admin typed it; unlike the built-ins it
 
 For a use case linked to a template:
 - a **missing framework** is a template framework the use case neither has (`projects_frameworks`) nor has parked for approval (`projects.pending_frameworks`). A use case created under an approval workflow therefore shows no false missing frameworks;
-- a **missing risk** is a template risk with no active (not archived) register risk linked to this use case whose `use_case_template_risk_id` points at it.
+- a **missing risk** is a template risk with no register risk linked to this use case whose `use_case_template_risk_id` points at it. An archived (deleted) risk still counts as present: the owner removed it on purpose.
 
 Use cases whose `lifecycle_stage` is `retired` are left out: nothing is pushed to a retired system.
 
-A risk the owner archived or unlinked counts as missing again. The push preview lists it per use case and the Admin can untick it. We accept this instead of tracking declined items.
+A risk the owner archived is not offered again and a push never re-creates it: the push only adds, and must not undo an owner's deletion. A risk the owner only unlinked from the use case (risk kept) counts as missing and is listed in the push preview, where the Admin can untick it.
 
 Computed by one query per template, returning per use case the missing framework ids and template risk ids.
 
@@ -162,7 +162,7 @@ The paths are a proposal; the builder may align them with the router's conventio
 - de / fr / es strings for every new UI string (CI gates de and fr; es is expected), in an i18n module the Settings and overview routes load.
 - In-app user guide: extend "Starting from a template" in `ai-governance/use-cases` and add a page or section for managing templates in Settings; mirror to the website copy.
 - Technical doc: rewrite the "Use case templates" section of `docs/technical/domains/use-cases.md` to cover both kinds.
-- Tests: tenant isolation for the new tables; permission tests (Editor can list for the picker, cannot manage; Admin can); create-from-template creates risks and the link; missing-items query (archived risk counts as missing); push idempotency, the pending-approval frameworks skip, the rejected/withdrawn skip and the retired skip; one notification per owner per action (none to the actor); template delete clears links and keeps risks; framework validation refuses organizational frameworks.
+- Tests: tenant isolation for the new tables; permission tests (Editor can list for the picker, cannot manage; Admin can); create-from-template creates risks and the link; missing-items query (archived risk is not missing and is not re-added; unlinked risk counts as missing); push idempotency, the pending-approval frameworks skip, the rejected/withdrawn skip and the retired skip; one notification per owner per action (none to the actor); template delete clears links and keeps risks; framework validation refuses organizational frameworks.
 - What's new entry at release time (not in this PR).
 
 ## Decisions log

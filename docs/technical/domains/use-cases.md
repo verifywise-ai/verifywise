@@ -363,7 +363,7 @@ The built-ins endpoint `GET /v1/use-case-templates` is unchanged.
 **Missing items** (`getMissingItemsForTemplate`, one query per template). For a use case linked to the template:
 
 - a framework is missing when the use case neither has it (`projects_frameworks`) nor has it parked for approval (`projects.pending_frameworks`). A framework waiting for approval is therefore not missing;
-- a template risk is missing when no active (not archived) register risk linked to the use case has `use_case_template_risk_id` pointing at it. A risk the owner archived counts as missing again.
+- a template risk is missing when no register risk linked to the use case has `use_case_template_risk_id` pointing at it. A risk the owner archived (deleted) counts as present, so it is not listed and a push does not add it back; a risk only unlinked from the use case is still missing. Missing items and apply share one SQL fragment (`templateRiskPresentSql`).
 
 Retired use cases (`lifecycle_stage = 'retired'`), organization-wide projects and use cases whose latest approval request (newest `created_at`, then highest id) is Rejected or Withdrawn are left out; apply would skip those whole. The "latest" subquery is shared with apply (`latestUseCaseApprovalStatusSql` in `utils/orgUseCaseTemplate.utils.ts`). There are no template versions: "missing" is the template as it is now compared with the use case.
 

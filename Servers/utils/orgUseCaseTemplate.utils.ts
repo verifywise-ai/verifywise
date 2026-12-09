@@ -303,6 +303,27 @@ const latestUseCaseApprovalStatusSql = (projectRef: string): string =>
      LIMIT 1)`;
 
 /**
+ * SQL boolean: the template risk `templateRiskRef` is already present on the
+ * use case `projectRef`, that is a register risk linked to the use case was
+ * made from it. An archived (is_deleted) risk counts as present: the owner
+ * removed it on purpose, and a push only adds. A risk merely unlinked from the
+ * use case (no projects_risks row) is not present. Shared by the missing-items
+ * query and the push so both agree. Binds :organizationId.
+ */
+export const templateRiskPresentSql = (
+  templateRiskRef: string,
+  projectRef: string,
+): string => `EXISTS (
+  SELECT 1
+    FROM risks r
+    JOIN projects_risks pr
+      ON pr.risk_id = r.id AND pr.organization_id = :organizationId
+   WHERE r.organization_id = :organizationId
+     AND pr.project_id = ${projectRef}
+     AND r.use_case_template_risk_id = ${templateRiskRef}
+)`;
+
+/**
  * Per use case linked to the template, the template frameworks and template
  * risks it lacks; only use cases lacking at least one. One query.
  *
@@ -311,8 +332,10 @@ const latestUseCaseApprovalStatusSql = (projectRef: string): string =>
  * whole; see latestUseCaseApprovalStatus). A framework is
  * missing when the use case neither has it (projects_frameworks) nor has it
  * parked for approval (projects.pending_frameworks). A template risk is
- * missing when no active (not archived) register risk linked to the use case
- * was made from it. With `projectId`, only that use case.
+ * missing when no register risk linked to the use case was made from it,
+ * archived (deleted) ones included: the owner removed it on purpose and a push
+ * must not undo that (templateRiskPresentSql). A risk only unlinked from the
+ * use case still counts as missing. With `projectId`, only that use case.
  */
 export async function selectMissingItems(
   templateId: number,
@@ -351,16 +374,7 @@ export async function selectMissingItems(
                   FROM use_case_template_risks tr
                  WHERE tr.template_id = :templateId
                    AND tr.organization_id = :organizationId
-                   AND NOT EXISTS (
-                     SELECT 1
-                       FROM risks r
-                       JOIN projects_risks pr
-                         ON pr.risk_id = r.id AND pr.organization_id = :organizationId
-                      WHERE r.organization_id = :organizationId
-                        AND pr.project_id = p.id
-                        AND r.is_deleted = false
-                        AND r.use_case_template_risk_id = tr.id
-                   )
+                   AND NOT ${templateRiskPresentSql("tr.id", "p.id")}
               ), '{}') AS template_risk_ids
          FROM projects p
          LEFT JOIN users u ON u.id = p.owner

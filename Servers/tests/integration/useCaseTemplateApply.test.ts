@@ -176,13 +176,45 @@ describe("a template's missing items and pushing them", () => {
     expect(typeof res.body.data[0].owner_name).toBe("string");
   });
 
-  it("an archived template-made risk counts as missing again", async () => {
+  it("an archived template-made risk is not missing and is not re-added", async () => {
+    const template = await createTemplate(admin);
+    const useCase = await createUseCase(admin, template.id);
+    const [bias, drift] = await linkedTemplateRisks(useCase.id);
+    // The owner deletes (archives) the risk through the app's own route.
+    const del = await admin.request.delete(`/api/projectRisks/${bias.id}`);
+    expect(del.status).toBe(200);
+    const [archived] = await select(`SELECT is_deleted FROM risks WHERE id = :id`, { id: bias.id });
+    expect(archived.is_deleted).toBe(true);
+
+    const res = await missing(admin, template.id);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([]);
+
+    const pushed = await apply(admin, template.id, [
+      {
+        project_id: useCase.id,
+        framework_ids: [],
+        template_risk_ids: [bias.use_case_template_risk_id],
+      },
+    ]);
+    expect(pushed.status).toBe(200);
+    const after = await linkedTemplateRisks(useCase.id);
+    expect(after.map((r) => r.id)).toEqual([bias.id, drift.id]);
+    expect(
+      after.filter((r) => r.use_case_template_risk_id === bias.use_case_template_risk_id),
+    ).toHaveLength(1);
+  });
+
+  it("a template-made risk only unlinked from the use case still counts as missing", async () => {
     const template = await createTemplate(admin);
     const useCase = await createUseCase(admin, template.id);
     const [bias] = await linkedTemplateRisks(useCase.id);
-    await sequelize.query(`UPDATE risks SET is_deleted = true WHERE id = :id`, {
-      replacements: { id: bias.id },
-    });
+    await sequelize.query(
+      `DELETE FROM projects_risks WHERE risk_id = :id AND project_id = :projectId`,
+      {
+        replacements: { id: bias.id, projectId: useCase.id },
+      },
+    );
 
     const res = await missing(admin, template.id);
     expect(res.status).toBe(200);

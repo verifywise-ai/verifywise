@@ -358,7 +358,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When you add a framework or a risk to a template, the use cases already made from it do not get it. Select **Review missing items** on the template to see which ones lack something, and add it.',
+      text: 'When you add a framework or a risk to a template, the use cases already made from it do not get it. Select **Review missing items** on the template to see which ones lack something, and add it. Risks an owner deleted from a use case are not added back.',
     },
     {
       type: 'bullet-list',
