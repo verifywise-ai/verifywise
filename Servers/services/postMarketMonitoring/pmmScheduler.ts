@@ -10,6 +10,7 @@
  */
 
 import { getAllOrganizationsQuery } from "../../utils/organization.utils";
+import { inOrganizationScope } from "../../utils/rlsScope.utils";
 import { sequelize } from "../../database/db";
 import {
   getActiveConfigsForNotificationHourQuery,
@@ -347,11 +348,15 @@ export async function processPMMHourlyCheck(): Promise<void> {
     const organizationName = org.name || "Organization";
 
     try {
-      // Check if we should create new cycles (at the notification hour)
-      await checkAndCreateNewCycles(organizationId, currentHour);
+      // RLS (verifywise#4618): cycle lookups/writes hit RLS-scoped tables;
+      // inOrganizationScope opens the org's transaction they route through.
+      await inOrganizationScope(organizationId, async () => {
+        // Check if we should create new cycles (at the notification hour)
+        await checkAndCreateNewCycles(organizationId, currentHour);
 
-      // Process pending cycles (reminders, escalations)
-      await processPendingCycles(organizationId, organizationName);
+        // Process pending cycles (reminders, escalations)
+        await processPendingCycles(organizationId, organizationName);
+      });
     } catch (error) {
       logger.error(`Error processing PMM for organization ${org.id}:`, error);
       // Continue with next organization

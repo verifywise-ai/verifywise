@@ -27,7 +27,7 @@ jest.mock("../../utils/datasetChangeHistory.utils", () => ({
   trackDatasetChanges: jest.fn().mockReturnValue([]),
   recordDatasetFieldChanges: jest.fn(),
 }));
-jest.mock("../../repositories/file.repository", () => ({
+jest.mock("../../utils/files/file.utils", () => ({
   uploadOrganizationFile: jest.fn(),
   createFileEntityLink: jest.fn(),
 }));
@@ -50,7 +50,7 @@ import {
 } from "../../utils/dataset.utils";
 import { createNewDataset, updateDatasetById } from "../dataset.ctrl";
 import { uploadDatasetFile } from "../../extensions/dataset-bulk-upload/datasetBulkUpload.ctrl";
-import { uploadOrganizationFile } from "../../repositories/file.repository";
+import { uploadOrganizationFile } from "../../utils/files/file.utils";
 import { ValidationException } from "../../domain.layer/exceptions/custom.exception";
 
 const outsideModel = () =>

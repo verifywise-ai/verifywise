@@ -4,6 +4,12 @@ jest.mock("../../../database/db", () => ({
 }));
 jest.mock("../../../utils/logger/fileLogger", () => ({ logStructuredError: jest.fn() }));
 jest.mock("../../../utils/organization.utils", () => ({ getAllOrganizationsQuery: jest.fn() }));
+
+// Passthrough for the per-org RLS scope wrapper the sweep body runs in (the
+// db mock above has no sequelize.transaction, so the real helper cannot run).
+jest.mock("../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
 jest.mock("../../../utils/vendor.utils", () => ({ getVendorByIdQuery: jest.fn() }));
 jest.mock("../automationProducer", () => ({ enqueueAutomationAction: jest.fn() }));
 jest.mock("../../inAppNotification.service", () => ({ notifyVendorReviewDue: jest.fn() }));

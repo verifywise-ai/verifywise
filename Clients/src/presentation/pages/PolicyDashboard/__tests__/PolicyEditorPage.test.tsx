@@ -97,6 +97,12 @@ vi.mock("../../../components/Policies/PolicyForm", () => ({
 }));
 
 // The toolbar and table menu need a real ProseMirror view; the lock tests use a fake editor.
+// The clauses card has its own tests; here only where it is shown matters.
+vi.mock("../PolicyEditor/PolicyClausesSection", () => ({
+  PolicyClausesSection: ({ locked }: { locked: boolean }) => (
+    <div data-testid="policy-clauses-section" data-locked={String(locked)} />
+  ),
+}));
 vi.mock("../PolicyEditor/PolicyToolbar", () => ({
   PolicyToolbar: () => <div data-testid="policy-toolbar" />,
 }));
@@ -405,6 +411,8 @@ describe("PolicyEditorPage", () => {
       expect(screen.queryByTestId("policy-toolbar")).not.toBeInTheDocument();
       expect(screen.getByTestId("policy-import-docx")).toBeDisabled();
       expect(document.querySelector(".edit-title-icon")).toBeNull();
+      // The clauses are locked with the title and content.
+      expect(screen.getByTestId("policy-clauses-section")).toHaveAttribute("data-locked", "true");
       // Other fields stay editable, and Save still saves them.
       expect(screen.getByTestId("fill-valid-form")).toBeEnabled();
       expect(screen.getByText("Save").closest("button")).toBeEnabled();

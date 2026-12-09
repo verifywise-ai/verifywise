@@ -69,20 +69,22 @@ beforeEach(async () => {
 ```typescript
 // services/user.service.test.ts
 import { UserService } from './user.service';
-import { UserRepository } from '../repositories/user.repository';
+import { getUserById, getUserByEmail, createUser } from '../utils/user.utils';
 import { User } from '../models/User';
 import { NotFoundError, ConflictError } from '../utils/errors';
 
-// Mock the repository
-jest.mock('../repositories/user.repository');
+// Mock the utils layer (data access lives in utils/ per ADR 0002 —
+// there is no repository layer)
+jest.mock('../utils/user.utils');
 
 describe('UserService', () => {
   let userService: UserService;
-  let mockRepository: jest.Mocked<UserRepository>;
+  const mockGetUserById = getUserById as jest.MockedFunction<typeof getUserById>;
+  const mockGetUserByEmail = getUserByEmail as jest.MockedFunction<typeof getUserByEmail>;
+  const mockCreateUser = createUser as jest.MockedFunction<typeof createUser>;
 
   beforeEach(() => {
-    mockRepository = new UserRepository() as jest.Mocked<UserRepository>;
-    userService = new UserService(mockRepository);
+    userService = new UserService();
   });
 
   afterEach(() => {
@@ -92,16 +94,16 @@ describe('UserService', () => {
   describe('findById', () => {
     it('returns user when found', async () => {
       const mockUser = { id: '1', name: 'John', email: 'john@example.com' };
-      mockRepository.findById.mockResolvedValue(mockUser as User);
+      mockGetUserById.mockResolvedValue(mockUser as User);
 
       const result = await userService.findById('1');
 
       expect(result).toEqual(mockUser);
-      expect(mockRepository.findById).toHaveBeenCalledWith('1');
+      expect(mockGetUserById).toHaveBeenCalledWith('1');
     });
 
     it('throws NotFoundError when user not found', async () => {
-      mockRepository.findById.mockResolvedValue(null);
+      mockGetUserById.mockResolvedValue(null);
 
       await expect(userService.findById('999')).rejects.toThrow(NotFoundError);
     });
@@ -115,8 +117,8 @@ describe('UserService', () => {
     };
 
     it('creates user with hashed password', async () => {
-      mockRepository.findByEmail.mockResolvedValue(null);
-      mockRepository.create.mockResolvedValue({
+      mockGetUserByEmail.mockResolvedValue(null);
+      mockCreateUser.mockResolvedValue({
         id: '1',
         email: createData.email,
         name: createData.name,
@@ -125,14 +127,14 @@ describe('UserService', () => {
       const result = await userService.create(createData);
 
       expect(result.email).toBe(createData.email);
-      expect(mockRepository.create).toHaveBeenCalled();
+      expect(mockCreateUser).toHaveBeenCalled();
       // Verify password was hashed
-      const createCall = mockRepository.create.mock.calls[0][0];
+      const createCall = mockCreateUser.mock.calls[0][0];
       expect(createCall.password).not.toBe(createData.password);
     });
 
     it('throws ConflictError when email exists', async () => {
-      mockRepository.findByEmail.mockResolvedValue({ id: '1' } as User);
+      mockGetUserByEmail.mockResolvedValue({ id: '1' } as User);
 
       await expect(userService.create(createData)).rejects.toThrow(ConflictError);
     });

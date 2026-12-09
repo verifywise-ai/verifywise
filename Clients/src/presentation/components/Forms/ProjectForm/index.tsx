@@ -873,6 +873,8 @@ export const ProjectForm = ({
                   loadFailed={templatesFailed}
                   value={templateId}
                   onChange={handleTemplateChange}
+                  // The same rule the form validates on save.
+                  roleNeeded={highRiskRolesError(values.high_risk_roles, hasEuAiAct) !== ""}
                 />
               )}
 

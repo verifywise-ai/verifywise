@@ -7,6 +7,7 @@ import {
 import { notifyRevalidationDue } from "../../../utils/mrmAlerts.utils";
 import { MrmRevalidationTriggerSource } from "../../../domain.layer/enums/mrmMonitoring.enum";
 import logger from "../../../utils/logger/fileLogger";
+import { inOrganizationScope } from "../../../utils/rlsScope.utils";
 
 /**
  * MRM (Model Risk Management) — Branch 3 scheduled revalidation sweep.
@@ -140,16 +141,21 @@ export async function runRevalidationSweepAllOrgs(): Promise<void> {
   const now = new Date();
   const organizations = await getAllOrganizationsQuery();
   for (const org of organizations) {
-    if (org.id === undefined || org.id === null) continue;
+    const organizationId = org.id;
+    if (organizationId === undefined || organizationId === null) continue;
     try {
-      const summary = await runRevalidationSweep(org.id, now);
+      // RLS: run the org's queries inside a scoped transaction; the catch
+      // stays outside the scope so a failure rolls back and skips only this org.
+      const summary = await inOrganizationScope(organizationId, () =>
+        runRevalidationSweep(organizationId, now),
+      );
       if (summary.due > 0) {
         logger.info(
-          `MRM revalidation sweep org ${org.id}: due=${summary.due} opened=${summary.opened} annotated=${summary.annotated}`,
+          `MRM revalidation sweep org ${organizationId}: due=${summary.due} opened=${summary.opened} annotated=${summary.annotated}`,
         );
       }
     } catch (error) {
-      logger.error(`❌ MRM revalidation sweep failed for org ${org.id}:`, error);
+      logger.error(`❌ MRM revalidation sweep failed for org ${organizationId}:`, error);
     }
   }
 }

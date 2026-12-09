@@ -56,6 +56,8 @@ export const de: Record<string, string> = {
   "Why: {reason}": "Begründung: {reason}",
   "Recommended frameworks: {names}": "Empfohlene Rahmenwerke: {names}",
   "Likely risks: {titles}": "Wahrscheinliche Risiken: {titles}",
+  "Choose a high-risk role below: EU AI Act needs one before you can save.":
+    "Wählen Sie unten eine Hochrisiko-Rolle: Der EU AI Act verlangt eine, bevor Sie speichern können.",
   "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.":
     "Die Risikoklassifizierung ist ein Ausgangspunkt. Bestätigen Sie sie mit „Berechnen Sie Ihre KI-Risikoklassifizierung“ auf der Registerkarte „Einstellungen“ des Anwendungsfalls.",
   "Templates could not be loaded.": "Vorlagen konnten nicht geladen werden.",
@@ -161,6 +163,8 @@ export const fr: Record<string, string> = {
   "Why: {reason}": "Pourquoi : {reason}",
   "Recommended frameworks: {names}": "Référentiels recommandés : {names}",
   "Likely risks: {titles}": "Risques probables : {titles}",
+  "Choose a high-risk role below: EU AI Act needs one before you can save.":
+    "Choisissez un rôle à haut risque ci-dessous : l'EU AI Act en demande un avant l'enregistrement.",
   "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.":
     "La classification du risque est un point de départ. Confirmez-la avec « Calculer votre classification de risque IA » dans l'onglet « Paramètres » du cas d'usage.",
   "Templates could not be loaded.": "Les modèles n'ont pas pu être chargés.",
@@ -264,6 +268,8 @@ export const es: Record<string, string> = {
   "Why: {reason}": "Motivo: {reason}",
   "Recommended frameworks: {names}": "Marcos recomendados: {names}",
   "Likely risks: {titles}": "Riesgos probables: {titles}",
+  "Choose a high-risk role below: EU AI Act needs one before you can save.":
+    "Elija un rol de alto riesgo a continuación: la EU AI Act exige uno antes de guardar.",
   "The risk classification is a starting point. Confirm it with Calculate your AI risk classification on the use case's Settings tab.":
     "La clasificación de riesgo es un punto de partida. Confírmela con «Calcula tu clasificación de riesgo de IA» en la pestaña «Configuración» del caso de uso.",
   "Templates could not be loaded.": "No se pudieron cargar las plantillas.",

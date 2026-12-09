@@ -1778,5 +1778,14 @@
   "default_role is not a valid role": "default_role n'est pas un rôle valide",
   "Invalid scope": "Portée invalide",
   "Invalid outcome": "Résultat invalide",
-  "Invalid tool name": "Nom d'outil invalide"
+  "Invalid tool name": "Nom d'outil invalide",
+  "A policy can have at most 200 clauses": "Une politique peut contenir au plus 200 clauses",
+  "Choose the linked item from the list": "Choisissez l'élément lié dans la liste",
+  "Choose what the clause is linked to from the list": "Choisissez dans la liste ce à quoi la clause est liée",
+  "Clause is required": "La clause est obligatoire",
+  "Clause must be 1000 characters or fewer": "La clause doit contenir 1000 caractères au maximum",
+  "Clause not found": "Clause introuvable",
+  "Invalid clause ID": "ID de clause non valide",
+  "The linked item was not found": "L'élément lié est introuvable",
+  "This policy is waiting for approval. Withdraw the request to change its clauses.": "Cette politique est en attente d'approbation. Retirez la demande pour modifier ses clauses."
 }

@@ -5,6 +5,7 @@ import {
 } from "../../../utils/riskLink.utils";
 import { notifyParentLevelChanged } from "../../inAppNotification.service";
 import logger from "../../../utils/logger/fileLogger";
+import { inOrganizationScope } from "../../../utils/rlsScope.utils";
 
 /**
  * Stale-inheritance notification — nightly sweep.
@@ -64,16 +65,21 @@ export async function runStaleInheritanceNotifySweep(
 export async function runStaleInheritanceNotifySweepAllOrgs(): Promise<void> {
   const organizations = await getAllOrganizationsQuery();
   for (const org of organizations) {
-    if (org.id === undefined || org.id === null) continue;
+    const organizationId = org.id;
+    if (organizationId === undefined || organizationId === null) continue;
     try {
-      const summary = await runStaleInheritanceNotifySweep(org.id);
+      // RLS: run the org's queries inside a scoped transaction; the catch
+      // stays outside the scope so a failure rolls back and skips only this org.
+      const summary = await inOrganizationScope(organizationId, () =>
+        runStaleInheritanceNotifySweep(organizationId),
+      );
       if (summary.notified > 0) {
         logger.info(
-          `Stale-inheritance sweep org ${org.id}: candidates=${summary.candidates} notified=${summary.notified}`,
+          `Stale-inheritance sweep org ${organizationId}: candidates=${summary.candidates} notified=${summary.notified}`,
         );
       }
     } catch (error) {
-      logger.error(`❌ Stale-inheritance sweep failed for org ${org.id}:`, error);
+      logger.error(`❌ Stale-inheritance sweep failed for org ${organizationId}:`, error);
     }
   }
 }

@@ -1778,5 +1778,14 @@
   "default_role is not a valid role": "default_role ist keine gültige Rolle",
   "Invalid scope": "Ungültiger Bereich",
   "Invalid outcome": "Ungültiges Ergebnis",
-  "Invalid tool name": "Ungültiger Werkzeugname"
+  "Invalid tool name": "Ungültiger Werkzeugname",
+  "A policy can have at most 200 clauses": "Eine Richtlinie kann höchstens 200 Klauseln haben",
+  "Choose the linked item from the list": "Wählen Sie das verknüpfte Element aus der Liste",
+  "Choose what the clause is linked to from the list": "Wählen Sie aus der Liste, womit die Klausel verknüpft ist",
+  "Clause is required": "Die Klausel ist erforderlich",
+  "Clause must be 1000 characters or fewer": "Die Klausel darf höchstens 1000 Zeichen lang sein",
+  "Clause not found": "Klausel nicht gefunden",
+  "Invalid clause ID": "Ungültige Klausel-ID",
+  "The linked item was not found": "Das verknüpfte Element wurde nicht gefunden",
+  "This policy is waiting for approval. Withdraw the request to change its clauses.": "Diese Richtlinie wartet auf Genehmigung. Ziehen Sie die Anfrage zurück, um ihre Klauseln zu ändern."
 }
