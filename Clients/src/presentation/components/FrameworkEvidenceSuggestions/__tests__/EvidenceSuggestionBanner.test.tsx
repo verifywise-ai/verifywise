@@ -203,9 +203,28 @@ describe("EvidenceSuggestionBanner", () => {
     expect(screen.queryByRole("button", { name: "Analyze and match" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["without framework.edit", new Set(["fileManager.contribute"])],
+    ["without fileManager.contribute", new Set(["framework.edit"])],
+    ["with neither", new Set<string>()],
+  ])("renders nothing for analyzed files waiting to be matched %s", async (_label, keys) => {
+    granted = keys;
+    // Before the first run, and after a done run: files wait, nothing to act on.
+    for (const state of ["not_run", "done"]) {
+      mockStatus.mockResolvedValue(status({ state, unmatched_files: 3 }));
+      const { unmount } = renderWithProviders(
+        <EvidenceSuggestionBanner projectId={7} frameworkId={1} />,
+      );
+      await waitFor(() => expect(mockStatus).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByTestId("evidence-suggestion-banner")).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
   it("renders nothing before the first run to users who cannot start one", async () => {
     granted = new Set();
-    mockStatus.mockResolvedValue(status({ state: "not_run" }));
+    mockStatus.mockResolvedValue(status({ state: "not_run", unmatched_files: 2 }));
     renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
     await waitFor(() => expect(mockStatus).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 0));

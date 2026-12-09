@@ -80,9 +80,6 @@ const EvidenceSuggestionBanner = ({ projectId, frameworkId }: EvidenceSuggestion
   } else if (data.unanalyzed_files > 0) {
     const n = data.unanalyzed_files;
     message = fill(t(pluralKey(lang, n, UNANALYZED_ONE, UNANALYZED_OTHER)), { n });
-  } else if (data.unmatched_files > 0) {
-    const n = data.unmatched_files;
-    message = fill(t(pluralKey(lang, n, UNMATCHED_ONE, UNMATCHED_OTHER)), { n });
   }
   // A run helps when there are files it could check: unanalyzed ones, or
   // analyzed ones not yet matched. A failed run is always offered a retry,
@@ -94,6 +91,12 @@ const EvidenceSuggestionBanner = ({ projectId, frameworkId }: EvidenceSuggestion
   const runWouldHelp = data.state === "failed" || hasFilesToCheck;
   const showAnalyze =
     !running && !noKeyNow && runWouldHelp && can("framework.edit") && can("fileManager.contribute");
+  // Analyzed files waiting to be matched only matter to someone who can start
+  // the run that matches them, so that sentence goes with the button.
+  if (!message && showAnalyze && data.unmatched_files > 0) {
+    const n = data.unmatched_files;
+    message = fill(t(pluralKey(lang, n, UNMATCHED_ONE, UNMATCHED_OTHER)), { n });
+  }
   if (!message && !showAnalyze) return null;
 
   return (
