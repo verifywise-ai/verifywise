@@ -82,6 +82,15 @@ export const de: Record<string, string> = {
   "{organization} · signed in {signedIn} · last used {lastUsed}":
     "{organization} · angemeldet {signedIn} · zuletzt genutzt {lastUsed}",
   "{organization} · signed in {signedIn}": "{organization} · angemeldet {signedIn}",
+  "All tools": "Alle Tools",
+  "Arguments": "Argumente",
+  "IP address": "IP-Adresse",
+  "Filter by tool": "Nach Tool filtern",
+  "Denied": "Abgelehnt",
+  "Call": "Aufruf",
+  "Client": "Client",
+  "You are also a super admin, so set up MCP from Super Admin → Settings → MCP. A connection made there gives you these tools and the super-admin ones together.":
+    "Sie sind auch Super-Administrator. Richten Sie MCP daher unter Super-Administrator → Einstellungen → MCP ein. Eine dort eingerichtete Verbindung gibt Ihnen diese Tools und die des Super-Administrators zusammen.",
 };
 
 export const fr: Record<string, string> = {
@@ -163,6 +172,15 @@ export const fr: Record<string, string> = {
   "{organization} · signed in {signedIn} · last used {lastUsed}":
     "{organization} · connecté {signedIn} · dernière utilisation {lastUsed}",
   "{organization} · signed in {signedIn}": "{organization} · connecté {signedIn}",
+  "All tools": "Tous les outils",
+  "Arguments": "Arguments",
+  "IP address": "Adresse IP",
+  "Filter by tool": "Filtrer par outil",
+  "Denied": "Refusé",
+  "Call": "Appel",
+  "Client": "Client",
+  "You are also a super admin, so set up MCP from Super Admin → Settings → MCP. A connection made there gives you these tools and the super-admin ones together.":
+    "Vous êtes aussi super administrateur : configurez donc MCP depuis Super administrateur → Paramètres → MCP. Une connexion établie à cet endroit vous donne ces outils et ceux du super administrateur ensemble.",
 };
 
 export const es: Record<string, string> = {
@@ -244,4 +262,13 @@ export const es: Record<string, string> = {
   "{organization} · signed in {signedIn} · last used {lastUsed}":
     "{organization} · sesión iniciada {signedIn} · último uso {lastUsed}",
   "{organization} · signed in {signedIn}": "{organization} · sesión iniciada {signedIn}",
+  "All tools": "Todas las herramientas",
+  "Arguments": "Argumentos",
+  "IP address": "Dirección IP",
+  "Filter by tool": "Filtrar por herramienta",
+  "Denied": "Denegado",
+  "Call": "Llamada",
+  "Client": "Cliente",
+  "You are also a super admin, so set up MCP from Super Admin → Settings → MCP. A connection made there gives you these tools and the super-admin ones together.":
+    "También es superadministrador, así que configure MCP desde Superadministrador → Configuración → MCP. Una conexión creada allí le da estas herramientas y las de superadministrador a la vez.",
 };

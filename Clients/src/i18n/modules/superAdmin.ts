@@ -60,7 +60,6 @@ export const de: Record<string, string> = {
   "Connect Claude Code to this organization": "Claude Code mit dieser Organisation verbinden",
   "After you answer, your browser goes to": "Nach Ihrer Antwort wechselt Ihr Browser zu",
   "Could not send your answer.": "Ihre Antwort konnte nicht gesendet werden.",
-  "Disconnect": "Trennen",
   "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
     "Nur Admins und Super Admins können einen MCP-Client verbinden. Melden Sie sich mit einem solchen Konto an oder brechen Sie ab.",
   "Remove user": "Benutzer entfernen",
@@ -210,14 +209,7 @@ export const de: Record<string, string> = {
   "Couldn't copy the link. Select it and copy it yourself.":
     "Der Link konnte nicht kopiert werden. Markieren Sie ihn und kopieren Sie ihn selbst.",
   "Failed to create the reset link": "Link zum Zurücksetzen konnte nicht erstellt werden",
-  "HTTP status": "HTTP-Status",
-  "MCP client": "MCP-Client",
-  "Method": "Methode",
-  "Create command": "Befehl erstellen",
   "Loading…": "Wird geladen…",
-  "No organization": "Keine Organisation",
-  "{count} day": "{count} Tag",
-  "{count} days": "{count} Tage",
 };
 
 export const fr: Record<string, string> = {
@@ -279,7 +271,6 @@ export const fr: Record<string, string> = {
   "Connect Claude Code to this organization": "Connecter Claude Code à cette organisation",
   "After you answer, your browser goes to": "Après votre réponse, votre navigateur ouvre",
   "Could not send your answer.": "Impossible d'envoyer votre réponse.",
-  "Disconnect": "Déconnecter",
   "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
     "Seuls les Admins et les super admins peuvent connecter un client MCP. Connectez-vous avec un tel compte, ou annulez.",
   "Remove user": "Retirer l'utilisateur",
@@ -429,14 +420,7 @@ export const fr: Record<string, string> = {
   "Couldn't copy the link. Select it and copy it yourself.":
     "Impossible de copier le lien. Sélectionnez-le et copiez-le vous-même.",
   "Failed to create the reset link": "Impossible de créer le lien de réinitialisation",
-  "HTTP status": "Statut HTTP",
-  "MCP client": "Client MCP",
-  "Method": "Méthode",
-  "Create command": "Créer la commande",
   "Loading…": "Chargement…",
-  "No organization": "Aucune organisation",
-  "{count} day": "{count} jour",
-  "{count} days": "{count} jours",
 };
 
 export const es: Record<string, string> = {
@@ -496,7 +480,6 @@ export const es: Record<string, string> = {
   "Connect Claude Code to this organization": "Conectar Claude Code a esta organización",
   "After you answer, your browser goes to": "Cuando respondas, tu navegador irá a",
   "Could not send your answer.": "No se pudo enviar tu respuesta.",
-  "Disconnect": "Desconectar",
   "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
     "Solo los Admins y los super admins pueden conectar un cliente MCP. Inicia sesión con una cuenta así o cancela.",
   "Remove user": "Quitar usuario",
@@ -645,12 +628,5 @@ export const es: Record<string, string> = {
   "Couldn't copy the link. Select it and copy it yourself.":
     "No se pudo copiar el enlace. Selecciónalo y cópialo tú mismo.",
   "Failed to create the reset link": "No se pudo crear el enlace de restablecimiento",
-  "HTTP status": "Estado HTTP",
-  "MCP client": "Cliente MCP",
-  "Method": "Método",
-  "Create command": "Crear comando",
   "Loading…": "Cargando…",
-  "No organization": "Sin organización",
-  "{count} day": "{count} día",
-  "{count} days": "{count} días",
 };

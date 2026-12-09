@@ -10,10 +10,15 @@ const RELATIVE_DATE_LOCALES: Partial<Record<Lang, Locale>> = { de, fr, es };
  * Uses date-fns for consistent, localized relative time formatting
  * @param dateInput - ISO date string, date-parseable string, or Date object
  * @param lang - Interface language to word it in ("vor 3 Tagen"); English when omitted
+ * @param unknownLabel - Shown for a missing or invalid date; pass it translated with `lang`
  * @returns Formatted date string (e.g., "5 minutes ago", "about 2 hours ago", "3 days ago")
  */
-export const formatRelativeDate = (dateInput: string | Date, lang?: Lang): string => {
-  if (!dateInput) return "Unknown";
+export const formatRelativeDate = (
+  dateInput: string | Date,
+  lang?: Lang,
+  unknownLabel = "Unknown",
+): string => {
+  if (!dateInput) return unknownLabel;
 
   let date: Date;
   if (dateInput instanceof Date) {
@@ -33,7 +38,7 @@ export const formatRelativeDate = (dateInput: string | Date, lang?: Lang): strin
 
     date = new Date(normalizedDateString);
   }
-  if (!isValid(date)) return "Unknown";
+  if (!isValid(date)) return unknownLabel;
 
   return formatDistanceToNow(date, {
     addSuffix: true,

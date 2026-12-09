@@ -54,6 +54,12 @@ describe("dateFormatter utils", () => {
       expect(passedOptions).toEqual({ addSuffix: true });
     });
 
+    it("shows the given label for a missing or invalid date", () => {
+      expect(formatRelativeDate("", "de", "Unbekannt")).toBe("Unbekannt");
+      (isValid as unknown as ReturnType<typeof vi.fn>).mockReturnValue(false);
+      expect(formatRelativeDate("not-a-date", "de", "Unbekannt")).toBe("Unbekannt");
+    });
+
     it("words the date in the interface language when one is given", () => {
       (isValid as unknown as ReturnType<typeof vi.fn>).mockReturnValue(true);
       (formatDistanceToNow as unknown as ReturnType<typeof vi.fn>).mockReturnValue("vor 5 Minuten");

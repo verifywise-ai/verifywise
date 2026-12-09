@@ -61,10 +61,16 @@ const Snippet: React.FC<{ value: string; copyLabel: string; testId: string }> = 
   const theme = useTheme();
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = useCallback(() => {
-    navigator.clipboard.writeText(value);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = useCallback(async () => {
+    // navigator.clipboard exists only in a secure context, and this tab also
+    // serves plain-http deployments: show the tick only once the copy is made.
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
   }, [value]);
 
   return (
@@ -275,7 +281,7 @@ const McpConnect: React.FC<McpConnectProps> = ({
 
   return (
     <Stack gap={theme.spacing(8)} sx={{ pt: 4 }}>
-      {disabledReason && <Alert variant="info" body={disabledReason} isToast={false} inline />}
+      {disabledReason && <Alert variant="info" body={t(disabledReason)} isToast={false} inline />}
 
       <Stack
         direction={{ xs: "column", lg: "row" }}
@@ -568,9 +574,9 @@ const McpConnect: React.FC<McpConnectProps> = ({
                           ),
                           {
                             organization: connection.organization_name ?? t("No organization"),
-                            signedIn: formatRelativeDate(connection.created_at, lang),
+                            signedIn: formatRelativeDate(connection.created_at, lang, t("Unknown")),
                             lastUsed: connection.last_used_at
-                              ? formatRelativeDate(connection.last_used_at, lang)
+                              ? formatRelativeDate(connection.last_used_at, lang, t("Unknown"))
                               : "",
                           },
                         )}

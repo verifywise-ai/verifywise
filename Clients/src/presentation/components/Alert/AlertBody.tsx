@@ -22,10 +22,14 @@ const AlertBody: React.FC<AlertBodyProps> = ({ body, textColor }) => {
   const limitedLink = link && link.length > 25 ? link.substring(0, 25) + "..." : link;
 
   const handleCopy = async () => {
-    if (link) {
+    if (!link) return;
+    // navigator.clipboard exists only in a secure context (https or localhost).
+    try {
       await navigator.clipboard.writeText(link);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
     }
   };
 
