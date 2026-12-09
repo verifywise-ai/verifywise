@@ -3,6 +3,7 @@ import { sequelize } from "../database/db";
 import {
   OrgUseCaseTemplate,
   OrgUseCaseTemplateRisk,
+  UseCaseMissingItems,
 } from "../domain.layer/interfaces/i.orgUseCaseTemplate";
 import {
   ParsedRiskInput,
@@ -283,4 +284,128 @@ export async function deleteOrgUseCaseTemplateRow(
     { replacements: { id, organizationId }, type: QueryTypes.SELECT, transaction },
   );
   return rows.length > 0;
+}
+
+/**
+ * Per use case linked to the template, the template frameworks and template
+ * risks it lacks; only use cases lacking at least one. One query.
+ *
+ * Left out: organization-wide projects and retired use cases. A framework is
+ * missing when the use case neither has it (projects_frameworks) nor has it
+ * parked for approval (projects.pending_frameworks). A template risk is
+ * missing when no active (not archived) register risk linked to the use case
+ * was made from it. With `projectId`, only that use case.
+ */
+export async function selectMissingItems(
+  templateId: number,
+  organizationId: number,
+  projectId: number | null = null,
+  transaction?: Transaction,
+): Promise<UseCaseMissingItems[]> {
+  const rows = (await sequelize.query(
+    `SELECT m.* FROM (
+       SELECT p.id AS project_id, p.project_title,
+              COALESCE(
+                NULLIF(TRIM(CONCAT_WS(' ', u.name, u.surname)), ''),
+                NULLIF(TRIM(p.external_owner_name), '')
+              ) AS owner_name,
+              COALESCE((
+                SELECT array_agg(tf.framework_id ORDER BY tf.framework_id)
+                  FROM use_case_template_frameworks tf
+                 WHERE tf.template_id = :templateId
+                   AND tf.organization_id = :organizationId
+                   AND NOT EXISTS (
+                     SELECT 1 FROM projects_frameworks pf
+                      WHERE pf.organization_id = :organizationId
+                        AND pf.project_id = p.id
+                        AND pf.framework_id = tf.framework_id
+                   )
+                   AND NOT (
+                     jsonb_typeof(p.pending_frameworks) = 'array'
+                     AND EXISTS (
+                       SELECT 1 FROM jsonb_array_elements_text(p.pending_frameworks) pending(id)
+                        WHERE pending.id = tf.framework_id::text
+                     )
+                   )
+              ), '{}') AS framework_ids,
+              COALESCE((
+                SELECT array_agg(tr.id ORDER BY tr.sort_order, tr.id)
+                  FROM use_case_template_risks tr
+                 WHERE tr.template_id = :templateId
+                   AND tr.organization_id = :organizationId
+                   AND NOT EXISTS (
+                     SELECT 1
+                       FROM risks r
+                       JOIN projects_risks pr
+                         ON pr.risk_id = r.id AND pr.organization_id = :organizationId
+                      WHERE r.organization_id = :organizationId
+                        AND pr.project_id = p.id
+                        AND r.is_deleted = false
+                        AND r.use_case_template_risk_id = tr.id
+                   )
+              ), '{}') AS template_risk_ids
+         FROM projects p
+         LEFT JOIN users u ON u.id = p.owner
+        WHERE p.organization_id = :organizationId
+          AND p.use_case_template_id = :templateId
+          AND p.is_organizational IS NOT TRUE
+          AND p.lifecycle_stage IS DISTINCT FROM 'retired'
+          AND (CAST(:projectId AS int) IS NULL OR p.id = :projectId)
+     ) m
+     WHERE cardinality(m.framework_ids) > 0 OR cardinality(m.template_risk_ids) > 0
+     ORDER BY lower(m.project_title), m.project_id`,
+    {
+      replacements: { templateId, organizationId, projectId },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  )) as UseCaseMissingItems[];
+  return rows.map((row) => ({
+    ...row,
+    framework_ids: row.framework_ids.map(Number),
+    template_risk_ids: row.template_risk_ids.map(Number),
+  }));
+}
+
+export interface LockedUseCase {
+  id: number;
+  project_title: string;
+  owner: number | null;
+  use_case_template_id: number | null;
+  is_organizational: boolean | null;
+  lifecycle_stage: string | null;
+}
+
+/** Locks the use case row for the transaction; null when it is not the organization's. */
+export async function lockUseCaseForTemplate(
+  projectId: number,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<LockedUseCase | null> {
+  const rows = (await sequelize.query(
+    `SELECT id, project_title, owner, use_case_template_id, is_organizational, lifecycle_stage
+       FROM projects
+      WHERE id = :projectId AND organization_id = :organizationId
+      FOR UPDATE`,
+    { replacements: { projectId, organizationId }, type: QueryTypes.SELECT, transaction },
+  )) as LockedUseCase[];
+  return rows[0] ?? null;
+}
+
+/** Status of the use case's most recent approval request, or null when it has none. */
+export async function latestUseCaseApprovalStatus(
+  projectId: number,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<string | null> {
+  const rows = (await sequelize.query(
+    `SELECT status FROM approval_requests
+      WHERE organization_id = :organizationId
+        AND entity_type = 'use_case'
+        AND entity_id = :projectId
+      ORDER BY created_at DESC NULLS LAST, id DESC
+      LIMIT 1`,
+    { replacements: { projectId, organizationId }, type: QueryTypes.SELECT, transaction },
+  )) as { status: string | null }[];
+  return rows[0]?.status ?? null;
 }

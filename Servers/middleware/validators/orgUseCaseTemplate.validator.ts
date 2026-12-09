@@ -4,6 +4,7 @@ import { ValidationException } from "../../domain.layer/exceptions/custom.except
 import { HighRiskRole } from "../../domain.layer/enums/high-risk-role.enum";
 import { AiRiskClassification } from "../../domain.layer/enums/ai-risk-classification.enum";
 import {
+  ApplyMissingItem,
   OrgUseCaseTemplateInput,
   OrgUseCaseTemplateRiskInput,
 } from "../../domain.layer/interfaces/i.orgUseCaseTemplate";
@@ -14,6 +15,8 @@ import { PROJECT_RISK_CATEGORIES_SET } from "../../utils/risk.utils";
 export const MAX_TEMPLATE_NAME_LENGTH = 128;
 export const MAX_TEMPLATE_GOAL_LENGTH = 256;
 export const MAX_TEMPLATE_RISKS = 50;
+/** Use cases one push may name. */
+export const MAX_APPLY_ITEMS = 500;
 
 /** The classifications a built-in template (and the use case form) offers. */
 export const TEMPLATE_RISK_CLASSIFICATIONS: string[] = [
@@ -185,4 +188,36 @@ export function parseOrgUseCaseTemplateInput(body: unknown): ParsedTemplateInput
     framework_ids: frameworkIds,
     risks,
   };
+}
+
+const isPositiveIntArray = (value: unknown): value is number[] =>
+  Array.isArray(value) && value.every((id) => Number.isInteger(id) && id > 0);
+
+/**
+ * Checks a push body, `{ items: [{ project_id, framework_ids, template_risk_ids }] }`,
+ * and returns the items with repeated ids dropped. Which ids are still
+ * missing is decided by the service, inside each use case's transaction.
+ */
+export function parseApplyMissingItems(body: unknown): ApplyMissingItem[] {
+  const items = (body as { items?: unknown } | null | undefined)?.items;
+  if (!Array.isArray(items) || items.length > MAX_APPLY_ITEMS) {
+    return fail("items must be an array of at most 500 use cases", "items");
+  }
+  return items.map((raw) => {
+    const item = (raw ?? {}) as Record<string, unknown>;
+    if (!Number.isInteger(item.project_id) || (item.project_id as number) < 1) {
+      return fail("Each item needs a positive integer project_id", "items", item.project_id);
+    }
+    if (!isPositiveIntArray(item.framework_ids)) {
+      return fail("framework_ids must be an array of positive integers", "framework_ids");
+    }
+    if (!isPositiveIntArray(item.template_risk_ids)) {
+      return fail("template_risk_ids must be an array of positive integers", "template_risk_ids");
+    }
+    return {
+      project_id: item.project_id as number,
+      framework_ids: [...new Set(item.framework_ids)],
+      template_risk_ids: [...new Set(item.template_risk_ids)],
+    };
+  });
 }

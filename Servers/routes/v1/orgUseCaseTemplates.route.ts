@@ -3,9 +3,11 @@ import authenticateJWT from "../../middleware/auth.middleware";
 import authorize from "../../middleware/accessControl.middleware";
 import { templateIdParam } from "../../middleware/validators/orgUseCaseTemplate.validator";
 import {
+  applyOrgUseCaseTemplateMissingHandler,
   createOrgUseCaseTemplateHandler,
   deleteOrgUseCaseTemplateHandler,
   getOrgUseCaseTemplateHandler,
+  getOrgUseCaseTemplateMissingHandler,
   listOrgUseCaseTemplatesHandler,
   updateOrgUseCaseTemplateHandler,
 } from "../../controllers/orgUseCaseTemplates.ctrl";
@@ -47,6 +49,33 @@ router.delete(
   authorize("organization.admin"),
   templateIdParam,
   deleteOrgUseCaseTemplateHandler,
+);
+
+/**
+ * The use cases linked to the template that lack some of its frameworks or
+ * risks: per use case, the missing framework ids and template risk ids.
+ * Retired and organization-wide projects are left out.
+ */
+router.get(
+  "/:id/missing",
+  authenticateJWT,
+  authorize("organization.admin"),
+  templateIdParam,
+  getOrgUseCaseTemplateMissingHandler,
+);
+
+/**
+ * Add selected missing items: body { items: [{ project_id, framework_ids,
+ * template_risk_ids }] }, at most 500. Additions only, one transaction per use
+ * case. Answers { updated, skipped: [{ project_id, project_title, reason,
+ * frameworks_only }] }.
+ */
+router.post(
+  "/:id/apply",
+  authenticateJWT,
+  authorize("organization.admin"),
+  templateIdParam,
+  applyOrgUseCaseTemplateMissingHandler,
 );
 
 export default router;

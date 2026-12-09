@@ -13,6 +13,11 @@ import {
   listOrgUseCaseTemplates,
   updateOrgUseCaseTemplate,
 } from "../services/orgUseCaseTemplate.service";
+import {
+  applyMissingItems,
+  getMissingItemsForTemplate,
+} from "../services/useCaseTemplateApply.service";
+import { parseApplyMissingItems } from "../middleware/validators/orgUseCaseTemplate.validator";
 
 const FILE = "orgUseCaseTemplates.ctrl.ts";
 
@@ -169,5 +174,56 @@ export async function deleteOrgUseCaseTemplateHandler(req: Request, res: Respons
     return res.status(200).json(STATUS_CODE[200]({ id }));
   } catch (error) {
     return fail(req, res, "Delete", functionName, "failed to delete use case template", error);
+  }
+}
+
+/** The use cases linked to the template that lack some of its frameworks or risks. */
+export async function getOrgUseCaseTemplateMissingHandler(req: Request, res: Response) {
+  const functionName = "getOrgUseCaseTemplateMissingHandler";
+  logProcessing({
+    description: "starting getMissingItemsForTemplate",
+    functionName,
+    fileName: FILE,
+    ...context(req),
+  });
+  try {
+    const id = Number(req.params.id);
+    const missing = await getMissingItemsForTemplate(id, req.organizationId!);
+    await logSuccess({
+      eventType: "Read",
+      description: `Read missing items of use case template ${id}: ${missing.length} use cases`,
+      functionName,
+      fileName: FILE,
+      ...context(req),
+    });
+    return res.status(200).json(STATUS_CODE[200](missing));
+  } catch (error) {
+    return fail(req, res, "Read", functionName, "failed to read missing template items", error);
+  }
+}
+
+/** Adds the selected missing frameworks and risks to the template's use cases. */
+export async function applyOrgUseCaseTemplateMissingHandler(req: Request, res: Response) {
+  const functionName = "applyOrgUseCaseTemplateMissingHandler";
+  logProcessing({
+    description: "starting applyMissingItems",
+    functionName,
+    fileName: FILE,
+    ...context(req),
+  });
+  try {
+    const id = Number(req.params.id);
+    const items = parseApplyMissingItems(req.body);
+    const result = await applyMissingItems(id, items, { ...context(req), role: req.role ?? "" });
+    await logSuccess({
+      eventType: "Update",
+      description: `Pushed use case template ${id}: ${result.updated} use cases updated, ${result.skipped.length} skipped`,
+      functionName,
+      fileName: FILE,
+      ...context(req),
+    });
+    return res.status(200).json(STATUS_CODE[200](result));
+  } catch (error) {
+    return fail(req, res, "Update", functionName, "failed to push template items", error);
   }
 }

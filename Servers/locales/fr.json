@@ -1794,5 +1794,8 @@
   "A template with this name already exists.": "Un modèle portant ce nom existe déjà.",
   "framework_ids must be an array of positive integers": "framework_ids doit être un tableau d'entiers positifs",
   "risks must be an array": "risks doit être un tableau",
-  "risks must not repeat an id": "risks ne doit pas répéter un ID"
+  "risks must not repeat an id": "risks ne doit pas répéter un ID",
+  "items must be an array of at most 500 use cases": "items doit être un tableau d'au plus 500 cas d'usage",
+  "Each item needs a positive integer project_id": "Chaque élément nécessite un project_id entier positif",
+  "template_risk_ids must be an array of positive integers": "template_risk_ids doit être un tableau d'entiers positifs"
 }

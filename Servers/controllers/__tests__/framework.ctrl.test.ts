@@ -240,7 +240,7 @@ describe("addFrameworkToProject", () => {
 
     await addFrameworkToProject(req, res);
 
-    expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1);
+    expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1, transaction);
     expect(mockFrameworkModel.findByIdWithValidation).toHaveBeenCalledWith(1);
     expect(mockAdd).toHaveBeenCalledWith(1, 2, 1, transaction, 1);
     expect(transaction.commit).toHaveBeenCalled();
@@ -295,7 +295,7 @@ describe("addFrameworkToProject", () => {
 
     expect(mockStartOnAdd).not.toHaveBeenCalled();
 
-    expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1);
+    expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1, transaction);
     expect(transaction.rollback).toHaveBeenCalled();
     expect(transaction.commit).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(403);
@@ -318,7 +318,7 @@ describe("addFrameworkToProject", () => {
 
     await addFrameworkToProject(req, res);
 
-    expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1);
+    expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1, transaction);
     expect(mockFrameworkModel.findByIdWithValidation).toHaveBeenCalledWith(1);
     expect(transaction.rollback).toHaveBeenCalled();
     expect(transaction.commit).not.toHaveBeenCalled();
@@ -341,7 +341,7 @@ describe("addFrameworkToProject", () => {
 
     await addFrameworkToProject(req, res);
 
-    expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1);
+    expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1, transaction);
     expect(mockFrameworkModel.findByIdWithValidation).toHaveBeenCalledWith(1);
     expect(mockAdd).toHaveBeenCalledWith(1, 2, 1, transaction, 1);
     expect(transaction.rollback).toHaveBeenCalled();

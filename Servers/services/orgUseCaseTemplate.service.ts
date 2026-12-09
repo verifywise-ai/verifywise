@@ -92,7 +92,7 @@ const asDuplicateName = (error: unknown): unknown =>
  * Roll back unless the transaction already ended (a commit that failed), and
  * never let a rollback error replace the error being handled.
  */
-async function rollbackUnlessFinished(transaction: Transaction): Promise<void> {
+export async function rollbackUnlessFinished(transaction: Transaction): Promise<void> {
   if ((transaction as Transaction & { finished?: string }).finished) return;
   try {
     await transaction.rollback();

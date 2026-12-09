@@ -1794,5 +1794,8 @@
   "A template with this name already exists.": "Eine Vorlage mit diesem Namen existiert bereits.",
   "framework_ids must be an array of positive integers": "framework_ids muss ein Array positiver ganzer Zahlen sein",
   "risks must be an array": "risks muss ein Array sein",
-  "risks must not repeat an id": "risks darf keine ID wiederholen"
+  "risks must not repeat an id": "risks darf keine ID wiederholen",
+  "items must be an array of at most 500 use cases": "items muss ein Array mit höchstens 500 Anwendungsfällen sein",
+  "Each item needs a positive integer project_id": "Jedes Element benötigt eine positive ganze Zahl als project_id",
+  "template_risk_ids must be an array of positive integers": "template_risk_ids muss ein Array positiver ganzer Zahlen sein"
 }

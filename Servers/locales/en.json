@@ -1787,5 +1787,8 @@
   "A template with this name already exists.": "A template with this name already exists.",
   "framework_ids must be an array of positive integers": "framework_ids must be an array of positive integers",
   "risks must be an array": "risks must be an array",
-  "risks must not repeat an id": "risks must not repeat an id"
+  "risks must not repeat an id": "risks must not repeat an id",
+  "items must be an array of at most 500 use cases": "items must be an array of at most 500 use cases",
+  "Each item needs a positive integer project_id": "Each item needs a positive integer project_id",
+  "template_risk_ids must be an array of positive integers": "template_risk_ids must be an array of positive integers"
 }
