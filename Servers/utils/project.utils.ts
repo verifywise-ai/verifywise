@@ -333,7 +333,28 @@ export const getAllProjectsQuery = async (
   );
   const importedByProject = await getImportedFrameworksForProjectsQuery(projectIds, organizationId);
 
+  // One query for every template name on the page, org-scoped.
+  const templateIds = [
+    ...new Set(
+      projects
+        .map((p) => p.use_case_template_id)
+        .filter((id): id is number => typeof id === "number"),
+    ),
+  ];
+  const templateNames = new Map<number, string>();
+  if (templateIds.length > 0) {
+    const templateRows = await sequelize.query<{ id: number; name: string }>(
+      `SELECT id, name FROM use_case_templates
+        WHERE organization_id = :organizationId AND id IN (:templateIds)`,
+      { replacements: { organizationId, templateIds }, type: QueryTypes.SELECT },
+    );
+    for (const row of templateRows) templateNames.set(row.id, row.name);
+  }
+
   for (let project of projects) {
+    (project.dataValues as any)["use_case_template_name"] =
+      (project.use_case_template_id != null && templateNames.get(project.use_case_template_id)) ||
+      null;
     const projectFramework = (await sequelize.query(
       `
         SELECT

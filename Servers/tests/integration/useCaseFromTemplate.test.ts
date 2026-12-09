@@ -342,4 +342,23 @@ describe("creating a use case from an organization template", () => {
     expect(row.use_case_template_id).toBeNull();
     expect(await linkedRisks(projectId)).toHaveLength(0);
   });
+  it("the use case list carries the template name", async () => {
+    const template = await createTemplate(admin, { name: "Refund agent list" });
+    const withTemplate = await admin.request
+      .post(PROJECTS)
+      .send(useCaseBody({ owner: admin.userId, use_case_template_id: template.id }));
+    const without = await admin.request.post(PROJECTS).send(useCaseBody({ owner: admin.userId }));
+    expect(withTemplate.status).toBe(201);
+    expect(without.status).toBe(201);
+
+    const list = await admin.request.get("/api/projects");
+    expect(list.status).toBe(200);
+    const byId = new Map<number, any>(list.body.data.map((p: any) => [p.id, p]));
+    const linked = byId.get(withTemplate.body.data.project.id);
+    const plain = byId.get(without.body.data.project.id);
+    expect(linked.use_case_template_id).toBe(template.id);
+    expect(linked.use_case_template_name).toBe("Refund agent list");
+    expect(plain.use_case_template_id).toBeNull();
+    expect(plain.use_case_template_name).toBeNull();
+  });
 });

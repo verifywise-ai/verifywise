@@ -3614,6 +3614,7 @@ export const de: Record<string, string> = {
   "Technological risk": "Technologisches Risiko",
   "Technology details": "Technologiedetails",
   "Templates": "Vorlagen",
+  "Template": "Vorlage",
   "These measures ensure systems operate within their intended scope and comply with provided instructions.":
     "Diese Maßnahmen stellen sicher, dass Systeme innerhalb ihres vorgesehenen Geltungsbereichs arbeiten und den bereitgestellten Anweisungen entsprechen.",
   "Third-Party Audit Report": "Drittparteien-Auditbericht",
@@ -8343,6 +8344,7 @@ export const fr: Record<string, string> = {
   "Technological risk": "Risque technologique",
   "Technology details": "Détails technologiques",
   "Templates": "Modèles",
+  "Template": "Modèle",
   "These measures ensure systems operate within their intended scope and comply with provided instructions.":
     "Ces mesures garantissent que les systèmes fonctionnent dans leur portée prévue et respectent les instructions fournies.",
   "Third-Party Audit Report": "Rapport d'audit tiers",
@@ -13058,6 +13060,7 @@ export const es: Record<string, string> = {
   "Technological risk": "Riesgo tecnológico",
   "Technology details": "Detalles de la tecnología",
   "Templates": "Plantillas",
+  "Template": "Plantilla",
   "These measures ensure systems operate within their intended scope and comply with provided instructions.":
     "Estas medidas garantizan que los sistemas operen dentro de su ámbito previsto y cumplan las instrucciones proporcionadas.",
   "Third-Party Audit Report": "Informe de auditoría de terceros",
