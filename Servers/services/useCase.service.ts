@@ -40,8 +40,15 @@ import {
 import { logStructured } from "../utils/logger/fileLogger";
 import { seesAllProjects } from "../utils/projectVisibility.utils";
 import { changesExternalOwner } from "../utils/externalOwner.utils";
-import { ForbiddenException } from "../domain.layer/exceptions/custom.exception";
-import { writtenValues } from "../utils/changeHistory.base.utils";
+import {
+  ForbiddenException,
+  ValidationException,
+} from "../domain.layer/exceptions/custom.exception";
+import { recordEntityChange, writtenValues } from "../utils/changeHistory.base.utils";
+import { RiskModel } from "../domain.layer/models/risks/risk.model";
+import { OrgUseCaseTemplate } from "../domain.layer/interfaces/i.orgUseCaseTemplate";
+import { getOrgUseCaseTemplate } from "./orgUseCaseTemplate.service";
+import { createRisksFromTemplate } from "./useCaseTemplateApply.service";
 
 export interface UseCaseServiceContext {
   userId: number;
@@ -65,6 +72,8 @@ export type CreateUseCaseServiceInput = Partial<ProjectModel> & {
   enable_ai_data_insertion?: boolean;
   /** Legacy single-role field; resolved against `high_risk_roles` then dropped. */
   type_of_high_risk_role?: HighRiskRole | null;
+  /** An organization use case template of this organization; its risks are copied in. */
+  use_case_template_id?: number | null;
 };
 
 export interface CreateUseCaseServiceResult {
@@ -72,6 +81,35 @@ export interface CreateUseCaseServiceResult {
   /** The framework rows instantiated for this use case, keyed by framework. */
   frameworks: { [key: string]: object };
   approvalResult: Awaited<ReturnType<typeof createUseCaseApprovalRequest>>;
+  /** Register risks copied from the use case template, for the post-commit side effects. */
+  templateRisks: RiskModel[];
+  /** The template's name, or null when the use case was not created from one. */
+  templateName: string | null;
+}
+
+/**
+ * The organization template a new use case is created from, or null when none
+ * was asked for or the project is organization-wide (which never takes one).
+ * An id that is not a template of this organization is a 400.
+ */
+async function loadTemplateForCreate(
+  input: CreateUseCaseServiceInput,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<OrgUseCaseTemplate | null> {
+  const raw = input.use_case_template_id as unknown;
+  if (raw === undefined || raw === null || input.is_organizational === true) return null;
+  const id = Number(raw);
+  const template =
+    Number.isInteger(id) && id > 0
+      ? await getOrgUseCaseTemplate(id, organizationId, transaction)
+      : null;
+  if (!template) {
+    throw new ValidationException("Use case template not found", "use_case_template_id", raw, {
+      i18nKey: "Use case template not found",
+    });
+  }
+  return template;
 }
 
 /**
@@ -82,6 +120,7 @@ export interface CreateUseCaseServiceResult {
  *  2. INSERT the use case (+ projects_members)
  *  3. Instantiate each chosen framework, unless an approval workflow defers it
  *  4. Record the creation in use case history
+ *  4b. Copy the organization template's risks, when created from one
  *  5. Open an approval request when a workflow is attached
  */
 export async function createUseCaseService(
@@ -98,6 +137,11 @@ export async function createUseCaseService(
   // 1. Either role field may be sent; store the resolved list only.
   const highRiskRoles = resolveHighRiskRolesWrite(projectData, []) ?? [];
   delete projectData.type_of_high_risk_role;
+
+  // The template is checked before anything is written; only its id is stored.
+  const template = await loadTemplateForCreate(projectData, ctx.organizationId, transaction);
+  projectData.use_case_template_id = template?.id;
+
   const newProject = { ...projectData, high_risk_roles: highRiskRoles } as Partial<ProjectModel> & {
     members: number[] | undefined;
     framework: number[];
@@ -178,6 +222,33 @@ export async function createUseCaseService(
     );
   }
 
+  // 4b. The template's risks, created even when an approval workflow parks the
+  //     frameworks: they help the approver judge the use case.
+  let templateRisks: RiskModel[] = [];
+  if (template && createdProject.id) {
+    templateRisks = await createRisksFromTemplate(
+      {
+        useCaseId: createdProject.id,
+        ownerId: createdProject.owner ?? null,
+        actorUserId: ctx.userId,
+        organizationId: ctx.organizationId,
+        templateRiskIds: template.risks.map((r) => r.id),
+      },
+      transaction,
+    );
+    await recordEntityChange(
+      "use_case",
+      createdProject.id,
+      "updated",
+      ctx.userId,
+      ctx.organizationId,
+      "Template",
+      "",
+      template.name,
+      transaction,
+    );
+  }
+
   // Log strings kept verbatim from project.ctrl.ts so existing log searches
   // keep matching after the extraction.
   logStructured(
@@ -196,7 +267,13 @@ export async function createUseCaseService(
     usableWorkflow,
   );
 
-  return { useCase: createdProject, frameworks, approvalResult };
+  return {
+    useCase: createdProject,
+    frameworks,
+    approvalResult,
+    templateRisks,
+    templateName: template?.name ?? null,
+  };
 }
 
 export type UpdateUseCaseServiceInput = Partial<ProjectModel> & {

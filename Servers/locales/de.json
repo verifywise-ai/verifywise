@@ -1784,5 +1784,8 @@
   "Clause not found": "Klausel nicht gefunden",
   "Invalid clause ID": "Ungültige Klausel-ID",
   "The linked item was not found": "Das verknüpfte Element wurde nicht gefunden",
-  "This policy is waiting for approval. Withdraw the request to change its clauses.": "Diese Richtlinie wartet auf Genehmigung. Ziehen Sie die Anfrage zurück, um ihre Klauseln zu ändern."
+  "This policy is waiting for approval. Withdraw the request to change its clauses.": "Diese Richtlinie wartet auf Genehmigung. Ziehen Sie die Anfrage zurück, um ihre Klauseln zu ändern.",
+  "Items added from a use case template": "Elemente aus einer Anwendungsfallvorlage hinzugefügt",
+  "The \"{template}\" template added {count} items to \"{useCase}\".": "Die Vorlage „{template}“ hat {count} Elemente zu „{useCase}“ hinzugefügt.",
+  "Use case template not found": "Anwendungsfallvorlage nicht gefunden"
 }

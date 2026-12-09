@@ -11,7 +11,7 @@ const PICKER = "/api/v1/use-case-templates/organization";
 const risk = (name: string, extra: Record<string, unknown> = {}) => ({
   risk_name: name,
   risk_description: `${name} description`,
-  risk_category: ["Security risk"],
+  risk_category: ["Cybersecurity risk"],
   likelihood: "Possible",
   severity: "Major",
   ai_lifecycle_phase: "Deployment & integration",
@@ -142,6 +142,13 @@ describe("Organization use case templates API", () => {
     const res = await admin.request
       .post(BASE)
       .send(payload({ risks: [risk("Bad", { likelihood: "Sometimes" })] }));
+    expect(res.status).toBe(400);
+  });
+
+  it("refuses a risk category the risk register does not have", async () => {
+    const res = await admin.request
+      .post(BASE)
+      .send(payload({ risks: [risk("Bad", { risk_category: ["Security risk"] })] }));
     expect(res.status).toBe(400);
   });
 

@@ -9,6 +9,7 @@ import {
 } from "../../domain.layer/interfaces/i.orgUseCaseTemplate";
 import { HIGH_RISK_ROLE_ORDER, normalizeHighRiskRoles } from "../../utils/highRiskRoles.utils";
 import { AI_LIFECYCLE_PHASES, LIKELIHOODS, SEVERITIES } from "./risks.validator";
+import { PROJECT_RISK_CATEGORIES_SET } from "../../utils/risk.utils";
 
 export const MAX_TEMPLATE_NAME_LENGTH = 128;
 export const MAX_TEMPLATE_GOAL_LENGTH = 256;
@@ -83,6 +84,15 @@ const parseRisk = (raw: unknown, index: number): ParsedRiskInput => {
       return fail(`${prefix}.risk_category must be an array of strings`, `${prefix}.risk_category`);
     }
     category = [...new Set(risk.risk_category.map((c: string) => c.trim()).filter(Boolean))];
+  }
+  // Copied into risks.risk_category, an enum: anything else would fail the insert.
+  const unknownCategory = category.find((c) => !PROJECT_RISK_CATEGORIES_SET.has(c));
+  if (unknownCategory !== undefined) {
+    return fail(
+      `${prefix}.risk_category holds an unknown category`,
+      `${prefix}.risk_category`,
+      unknownCategory,
+    );
   }
 
   let id: number | undefined;

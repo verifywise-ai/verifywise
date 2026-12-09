@@ -1777,5 +1777,8 @@
   "Clause not found": "Clause not found",
   "Invalid clause ID": "Invalid clause ID",
   "The linked item was not found": "The linked item was not found",
-  "This policy is waiting for approval. Withdraw the request to change its clauses.": "This policy is waiting for approval. Withdraw the request to change its clauses."
+  "This policy is waiting for approval. Withdraw the request to change its clauses.": "This policy is waiting for approval. Withdraw the request to change its clauses.",
+  "Items added from a use case template": "Items added from a use case template",
+  "The \"{template}\" template added {count} items to \"{useCase}\".": "The \"{template}\" template added {count} items to \"{useCase}\".",
+  "Use case template not found": "Use case template not found"
 }

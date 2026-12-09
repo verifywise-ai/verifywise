@@ -557,12 +557,12 @@ export const createNewProjectQuery = async (
       organization_id, uc_id, project_title, owner, external_owner_name, external_owner_email, start_date, geography, target_industry, description, ai_risk_classification,
       high_risk_roles, goal, status, last_updated, last_updated_by, is_demo, is_organizational, approval_workflow_id,
       pending_frameworks, enable_ai_data_insertion, use_case_category, use_case_purpose, use_case_audience, deployment_context,
-      lifecycle_stage, department
+      lifecycle_stage, department, use_case_template_id
     ) VALUES (
       :organization_id, :uc_id, :project_title, :owner, :external_owner_name, :external_owner_email, :start_date, :geography, :target_industry, :description, :ai_risk_classification,
       ${roles.sql}, :goal, :status, :last_updated, :last_updated_by, :is_demo, :is_organizational, :approval_workflow_id,
       :pending_frameworks, :enable_ai_data_insertion, :use_case_category, :use_case_purpose, :use_case_audience, :deployment_context,
-      :lifecycle_stage, :department
+      :lifecycle_stage, :department, :use_case_template_id
     ) RETURNING *`,
     {
       replacements: {
@@ -592,6 +592,11 @@ export const createNewProjectQuery = async (
         deployment_context: project.deployment_context || null,
         lifecycle_stage: LifecycleStage.PLANNED,
         department: department.department,
+        // Checked against the organization by createUseCaseService. An
+        // organization-wide project never takes a use case template.
+        use_case_template_id: project.is_organizational
+          ? null
+          : (project.use_case_template_id ?? null),
         ...roles.replacements,
       },
       mapToModel: true,

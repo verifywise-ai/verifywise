@@ -183,6 +183,12 @@ export const validateCreateProjectV1 = [
     .withMessage("start_date is required and must be a valid ISO 8601 date"),
   ...optionalProjectBodyFields,
   ...externalOwnerBodyFields,
+  // An organization use case template; its risks are copied in on create.
+  body("use_case_template_id")
+    .optional({ values: "null" })
+    .isInt({ min: 1, max: MAX_INT_ID })
+    .withMessage("use_case_template_id must be a positive integer")
+    .toInt(),
   handleValidationErrors,
 ];
 

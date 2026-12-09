@@ -57,6 +57,10 @@ import {
   notifyUseCaseUpdated,
 } from "../services/useCaseNotifications.service";
 import { stripExternalOwnerFields } from "../utils/externalOwner.utils";
+import { RiskModel } from "../domain.layer/models/risks/risk.model";
+import { runTemplateRisksCreatedSideEffects } from "../services/useCaseTemplateApply.service";
+import { notifyTemplateItemsAdded } from "../services/useCaseTemplateNotifications.service";
+import logger from "../utils/logger/fileLogger";
 
 import { translateError } from "../utils/i18n.utils";
 
@@ -236,6 +240,42 @@ export async function getProjectById(req: Request, res: Response): Promise<any> 
   }
 }
 
+/**
+ * After a use case created from an organization template commits: the risk
+ * side effects (event log, link recompute) and the owner's one notification.
+ * Best effort: the use case is saved, so a failure here is logged, not sent.
+ */
+async function runUseCaseTemplateSideEffects(
+  useCase: ProjectModel,
+  templateName: string,
+  templateRisks: RiskModel[],
+  userId: number,
+  organizationId: number,
+): Promise<void> {
+  try {
+    await runTemplateRisksCreatedSideEffects(templateRisks, organizationId, userId);
+  } catch (error) {
+    logger.error("Failed to run use case template risk side effects:", error);
+  }
+  try {
+    await notifyTemplateItemsAdded({
+      organizationId,
+      actorUserId: userId,
+      useCase: {
+        id: useCase.id!,
+        project_title: useCase.project_title,
+        owner: useCase.owner ?? null,
+      },
+      templateName,
+      riskCount: templateRisks.length,
+      // The create form chose the frameworks, so only the risks count.
+      frameworkCount: 0,
+    });
+  } catch (error) {
+    logger.error("Failed to send use case template notification:", error);
+  }
+}
+
 export async function createProject(req: Request, res: Response): Promise<any> {
   const transaction = await sequelize.transaction();
   const projectData = {
@@ -252,14 +292,20 @@ export async function createProject(req: Request, res: Response): Promise<any> {
   });
 
   try {
-    // Only /api/v1/projects accepts external owners; the legacy body is frozen.
+    // Only /api/v1/projects accepts external owners and use case templates; the
+    // legacy body is frozen.
     const acceptsExternalOwner = res.locals?.acceptsExternalOwner === true;
-    if (!acceptsExternalOwner) stripExternalOwnerFields(projectData);
+    if (!acceptsExternalOwner) {
+      stripExternalOwnerFields(projectData);
+      delete projectData.use_case_template_id;
+    }
 
     const {
       useCase: createdProject,
       frameworks,
       approvalResult,
+      templateRisks,
+      templateName,
     } = await createUseCaseService(
       projectData,
       {
@@ -292,6 +338,16 @@ export async function createProject(req: Request, res: Response): Promise<any> {
         req.organizationId!,
         CREATE_LOG,
       );
+
+      if (templateName !== null) {
+        await runUseCaseTemplateSideEffects(
+          createdProject,
+          templateName,
+          templateRisks,
+          req.userId!,
+          req.organizationId!,
+        );
+      }
 
       return res.status(201).json(
         STATUS_CODE[201]({

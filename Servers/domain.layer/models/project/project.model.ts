@@ -279,6 +279,7 @@ export class ProjectModel extends Model<ProjectModel> implements IProjectAttribu
       last_confirmed_at: this.last_confirmed_at ?? null,
       last_confirmed_by: this.last_confirmed_by ?? null,
       department: this.department ?? null,
+      use_case_template_id: this.use_case_template_id ?? null,
       _source: (this as any)._source,
       // Include dynamically added properties from queries
       framework: dataValues?.framework,
