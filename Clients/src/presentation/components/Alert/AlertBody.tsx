@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { Box, IconButton, Typography } from "@mui/material";
 import { Copy as ContentCopyIcon } from "lucide-react";
+import useTranslation from "../../../application/hooks/useTranslation";
 
 interface AlertBodyProps {
   body: string;
@@ -9,6 +10,7 @@ interface AlertBodyProps {
 }
 
 const AlertBody: React.FC<AlertBodyProps> = ({ body, textColor }) => {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
 
   // Ensure body is a string and handle non-string values
@@ -20,10 +22,14 @@ const AlertBody: React.FC<AlertBodyProps> = ({ body, textColor }) => {
   const limitedLink = link && link.length > 25 ? link.substring(0, 25) + "..." : link;
 
   const handleCopy = async () => {
-    if (link) {
+    if (!link) return;
+    // navigator.clipboard exists only in a secure context (https or localhost).
+    try {
       await navigator.clipboard.writeText(link);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
     }
   };
 
@@ -40,7 +46,7 @@ const AlertBody: React.FC<AlertBodyProps> = ({ body, textColor }) => {
                 e.stopPropagation();
                 handleCopy();
               }}
-              aria-label={copied ? "Link copied to clipboard" : "Copy link to clipboard"}
+              aria-label={copied ? t("Link copied to clipboard") : t("Copy link to clipboard")}
               sx={{ paddingLeft: 3 }}
             >
               <Box
@@ -54,7 +60,7 @@ const AlertBody: React.FC<AlertBodyProps> = ({ body, textColor }) => {
               >
                 {copied ? (
                   <Typography variant="caption" sx={{ color: textColor }} aria-live="polite">
-                    Copied!
+                    {t("Copied!")}
                   </Typography>
                 ) : (
                   <ContentCopyIcon size={13} style={{ color: textColor }} aria-hidden="true" />

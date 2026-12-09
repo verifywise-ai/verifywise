@@ -1,3 +1,5 @@
+import { createElement, Fragment, type ReactNode } from "react";
+
 /**
  * Fills `{name}` placeholders in a translated template.
  *
@@ -13,6 +15,24 @@ export function fill(template: string, values: Record<string, string | number>):
   return template.replace(/\{(\w+)\}/g, (placeholder, name: string) =>
     Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : placeholder,
   );
+}
+
+/**
+ * Like `fill`, for a sentence whose values are elements, such as a command
+ * set in code type inside the text. The template is still translated whole
+ * with `t()`, so each language places the elements where its grammar needs
+ * them. Returns the pieces to render as a fragment's children.
+ *
+ * Mark the element that holds them `data-vw-no-translate="true"`: its text is
+ * already translated, and the DOM translator would otherwise look up each
+ * piece between the elements as a string of its own.
+ */
+export function fillNodes(template: string, values: Record<string, ReactNode>): ReactNode[] {
+  return template.split(/(\{\w+\})/).map((part, index) => {
+    const name = /^\{(\w+)\}$/.exec(part)?.[1];
+    if (name === undefined || !Object.prototype.hasOwnProperty.call(values, name)) return part;
+    return createElement(Fragment, { key: index }, values[name]);
+  });
 }
 
 /**

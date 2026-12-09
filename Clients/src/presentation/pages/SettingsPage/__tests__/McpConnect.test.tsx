@@ -46,6 +46,23 @@ describe("McpConnect", () => {
     mockConnections = { data: [], isLoading: false };
   });
 
+  /** Plain-http deployments have no clipboard API: a failed copy must not show the tick. */
+  it("shows the copied tick only when the copy succeeds", async () => {
+    mockTools = { data: [], isLoading: false, isError: false };
+    renderWithProviders(<McpConnect />);
+    const copy = screen.getByTestId("mcp-sign-in-command-copy");
+    writeText.mockClear();
+
+    writeText.mockRejectedValueOnce(new Error("Clipboard unavailable"));
+    fireEvent.click(copy);
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(copy.querySelector(".lucide-check")).toBeNull();
+
+    writeText.mockResolvedValueOnce(undefined);
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy.querySelector(".lucide-check")).not.toBeNull());
+  });
+
   /** Browser sign-in needs no token: the command only names the server. */
   it("gives a sign-in command without a token", () => {
     mockTools = { data: [], isLoading: false, isError: false };
