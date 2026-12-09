@@ -541,6 +541,14 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     tables: ["oauth_grants", "oauth_authorization_codes"],
     baseRoute: "/api/v1/oauth/connections",
   },
+  {
+    // Organization use case templates: Admin-managed library of use case
+    // starting points (frameworks and risks), pushed to linked use cases.
+    name: "use_case_templates",
+    tables: ["use_case_templates", "use_case_template_frameworks", "use_case_template_risks"],
+    baseRoute: "/api/v1/organization-use-case-templates",
+    testFile: "use-case-templates.isolation.test.ts",
+  },
 ];
 
 /** Flat set of all tenant-scoped tables declared in the registry. */

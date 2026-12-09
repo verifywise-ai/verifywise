@@ -222,6 +222,12 @@ export class ProjectModel extends Model<ProjectModel> implements IProjectAttribu
   })
   department?: string | null;
 
+  @Column({
+    type: DataType.INTEGER,
+    allowNull: true,
+  })
+  use_case_template_id?: number | null;
+
   static async CreateNewProject(projectAttributes: Partial<IProjectAttributes>) {
     // Convert Partial<IProjectAttributes> to Optional<ProjectModel, NullishPropertiesOf<ProjectModel>>
     const attributes = projectAttributes as any;

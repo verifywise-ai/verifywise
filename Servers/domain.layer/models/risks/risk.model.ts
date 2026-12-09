@@ -284,6 +284,12 @@ export class RiskModel extends Model<RiskModel> implements IRisk {
   })
   deleted_at?: Date;
 
+  @Column({
+    type: DataType.INTEGER,
+    allowNull: true,
+  })
+  use_case_template_risk_id?: number | null;
+
   /**
    * Create a new project risk with validation
    */
