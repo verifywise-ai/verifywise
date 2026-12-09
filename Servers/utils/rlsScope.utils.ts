@@ -24,6 +24,7 @@
 
 import { sequelize } from "../database/db";
 import { asyncLocalStorage } from "./context/context";
+import { isRlsEnforcementEnabled } from "../middleware/rls.middleware";
 import { QueryTypes, Transaction } from "sequelize";
 
 export const withOrganizationScope = <T>(
@@ -55,9 +56,17 @@ export const withOrganizationScope = <T>(
  * only lives for `work`'s duration.
  *
  * A managed transaction: it commits when `work` resolves and rolls back when
- * it throws, so one tenant's failure never persists partial writes. Harmless
- * while RLS enforcement is off (the query-scoping wrapper is not installed,
- * the transaction simply commits).
+ * it throws, so one tenant's failure never persists partial writes.
+ *
+ * With RLS enforcement off, `work` runs directly, with no transaction: the
+ * query-scoping wrapper is not installed then, so a transaction here would
+ * route nothing and only hold a pooled connection idle for the whole
+ * per-organization body, while `work`'s own queries take other connections.
+ * Under concurrent jobs that exhausts the pool.
+ *
+ * Do not start un-awaited work inside `work` that issues queries: it inherits
+ * the store and would reach the transaction after it committed. Start it with
+ * `outsideOrganizationScope`.
  *
  * NOTE: replaces the whole ALS store for `work`'s duration — meant for
  * non-request contexts (jobs). Do not nest inside request handling.
@@ -65,11 +74,44 @@ export const withOrganizationScope = <T>(
 export const inOrganizationScope = <T>(
   organizationId: number,
   work: () => Promise<T>,
-): Promise<T> =>
-  sequelize.transaction(async (transaction) => {
+): Promise<T> => {
+  if (!isRlsEnforcementEnabled()) {
+    return work();
+  }
+  return sequelize.transaction(async (transaction) => {
     await sequelize.query(`SET LOCAL app.current_org = :orgId`, {
       replacements: { orgId: String(organizationId) },
       transaction,
     });
     return asyncLocalStorage.run({ transaction }, work);
   });
+};
+
+/**
+ * Bind an explicit transaction to one organization when RLS enforcement is on.
+ * An explicit transaction never inherits a scope's or request's
+ * `app.current_org`, so code that opens its own must set it. A no-op while
+ * enforcement is off.
+ */
+export const setOrganizationScope = async (
+  transaction: Transaction,
+  organizationId: number,
+): Promise<void> => {
+  if (!isRlsEnforcementEnabled()) return;
+  await sequelize.query(`SET LOCAL app.current_org = :orgId`, {
+    replacements: { orgId: String(organizationId) },
+    transaction,
+  });
+};
+
+/**
+ * Run `work` without the caller's RLS transaction, so none of its queries is
+ * routed into a transaction that the caller's scope (or request) commits
+ * while `work` is still running. The rest of the context (user, organization,
+ * client date) is kept. For fire-and-forget work started from inside a scope.
+ */
+export const outsideOrganizationScope = <T>(work: () => T): T => {
+  const store = asyncLocalStorage.getStore();
+  if (!store?.transaction) return work();
+  return asyncLocalStorage.run({ ...store, transaction: undefined }, work);
+};

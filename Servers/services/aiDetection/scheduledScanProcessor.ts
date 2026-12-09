@@ -25,7 +25,7 @@ import { notifyAiDetectionScanFailed } from "./scanNotifications";
 import { IServiceContext } from "../../domain.layer/interfaces/i.aiDetection";
 import { ScheduleFrequency } from "../../domain.layer/interfaces/i.aiDetectionRepository";
 import redisClient from "../../database/redis";
-import { inOrganizationScope } from "../../utils/rlsScope.utils";
+import { inOrganizationScope, outsideOrganizationScope } from "../../utils/rlsScope.utils";
 
 /** Scans stuck longer than this are marked as failed */
 const STALE_SCAN_TIMEOUT_MINUTES = 30;
@@ -88,10 +88,13 @@ export async function processScheduledAiDetectionScans(): Promise<void> {
             // the catch keeps any surprise out of the scheduler. No notified_at
             // claim: this UPDATE ... RETURNING already returns each scan once,
             // and a scan that was only slow can still announce its completion.
+            // Started outside the RLS scope: they outlive its transaction.
             for (const scanId of staleIds) {
-              notifyAiDetectionScanFailed(scanId, orgId, { claim: false }).catch((err) => {
-                logger.error(`Failed to announce stale scan ${scanId} for org ${orgId}:`, err);
-              });
+              outsideOrganizationScope(() =>
+                notifyAiDetectionScanFailed(scanId, orgId, { claim: false }).catch((err) => {
+                  logger.error(`Failed to announce stale scan ${scanId} for org ${orgId}:`, err);
+                }),
+              );
             }
           }
 

@@ -253,13 +253,6 @@ jobs:
           # (#4680) Flag read by Servers/middleware/rls.middleware.ts and the
           # RLS pack (tests/integration/tenant-isolation/rls.enforcement.test.ts).
           RLS_ENFORCEMENT_ENABLED: ${{ matrix.rls == 'on' && 'true' || '' }}
-          # Connect as the non-owner verifywise_app role on the RLS-on leg so
-          # the Phase 1 tenant_isolation policies actually evaluate on every
-          # request. Without this the runtime used the owner connection, to
-          # which Postgres does not apply RLS, and the job only proved the
-          # middleware machinery — not the database-level enforcement the
-          # production rollout depends on (verifywise#4618 item 6).
-          DB_APP_USER: ${{ matrix.rls == 'on' && 'verifywise_app' || '' }}
         run: npm run test:integration -- --testPathPatterns=tenant-isolation
 
       # These suites live outside tests/integration/tenant-isolation/, so the

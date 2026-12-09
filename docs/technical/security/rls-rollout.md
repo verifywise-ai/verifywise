@@ -1,6 +1,6 @@
 # PostgreSQL Row-Level Security Rollout
 
-Status: **Phase 2 implemented behind a flag (2026-07-21); background-job scoping and CI policy evaluation landed (2026-12-08, verifywise#4618 item 6)** — policies installed (Phase 1); runtime role + `SET LOCAL` enforcement shipped but OFF by default (`RLS_ENFORCEMENT_ENABLED=false`). Remaining before flipping the flag in an environment: provision `DB_APP_PASSWORD` + re-run the app-role migration, decide the SuperAdmin/no-org bypass design, then follow "How to enable".
+Status: **Phase 2 implemented behind a flag (2026-07-21); background-job scoping landed (2026-12-08, verifywise#4618 item 6)** — policies installed (Phase 1); runtime role + `SET LOCAL` enforcement shipped but OFF by default (`RLS_ENFORCEMENT_ENABLED=false`). Remaining before flipping the flag in an environment: provision `DB_APP_PASSWORD` + re-run the app-role migration, decide the SuperAdmin/no-org bypass design, make the CI matrix evaluate the policies (item 4), scope AI detection scan execution, then follow "How to enable".
 
 Companion runbook: `docs/technical/security/tenant-isolation.md` (application-level isolation).
 
@@ -101,14 +101,30 @@ until the flag and the app-role credentials are set.
    backfill) stay outside the scope — they run as the owner role per §4.3 of
    the runbook.
 
+   With enforcement off, `inOrganizationScope` runs `work` directly with no
+   transaction: nothing would be routed into one, and holding it would only
+   keep a pooled connection idle per running job. Work started inside a scope
+   without being awaited must be started with `outsideOrganizationScope`, or
+   it reaches the scope's transaction after it committed. Code that opens its
+   own transaction calls `setOrganizationScope(transaction, orgId)`.
+
+   **Still open:** the AI detection scan itself (`executeScan`, started
+   without being awaited from `startScan`) runs outside any scope, so under
+   enforcement its queries fail closed. It needs per-step scoping rather
+   than one transaction, which would hide scan progress until the scan ends.
+
 4. **Verify**: run the tenant-isolation integration matrix with the app
    role, then force-fail one query's WHERE clause and confirm the DB still
-   returns zero cross-tenant rows. **Done in CI**: the `rls: on` leg of the
-   `tenant-isolation-tests` job sets `DB_APP_USER=verifywise_app`, so the
-   matrix now connects as the non-owner role and the Phase 1 policies
-   evaluate on every request (before this, the leg used the owner
-   connection and only proved the middleware machinery). The per-finding
-   force-fail drill remains a manual pre-production step.
+   returns zero cross-tenant rows. **Not yet in CI**: the `rls: on` leg of
+   the `tenant-isolation-tests` job connects as the owner, to which Postgres
+   does not apply RLS, so it proves the middleware machinery but not the
+   policies. Setting `DB_APP_USER` there is not enough: the suite's fixtures
+   and `cleanupDatabase()` use the application's own connection, and as
+   `verifywise_app` the TRUNCATE is denied and fixture inserts without
+   `app.current_org` fail the policies' `WITH CHECK`. The harness needs an
+   owner connection for fixtures and cleanup, with the app connecting as
+   `verifywise_app`, and migrations must keep running as the owner. The
+   per-finding force-fail drill remains a manual pre-production step.
 
 ### How to enable (once the checklist below is done)
 

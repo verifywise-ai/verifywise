@@ -11,6 +11,9 @@
  * @module tests/proactiveJobs
  */
 
+jest.mock("../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
 jest.mock("../../../utils/proactiveDetection.utils", () => ({
   detectRiskAnomaly: jest.fn(),
   findOverdueTasks: jest.fn(),
