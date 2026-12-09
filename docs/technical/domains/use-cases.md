@@ -201,6 +201,11 @@ Read models: `GET /api/v1/use-case-lifecycle/summary` (stale ids and the interva
 | DELETE | `/v1/projects/:id?archive_risks_linked_only_here=true\|false` | Delete project, optionally archiving the risks linked only to it |
 | GET | `/v1/projects/:id/risks-linked-only-here` | Active risks linked only to this use case |
 | GET | `/v1/use-case-templates` | Built-in use case templates for the create form (read-only; `useCase.edit`). See [Use case templates](#use-case-templates) |
+| GET | `/v1/use-case-templates/organization` | The organization's own templates for the create form (`useCase.edit`) |
+| GET / POST | `/v1/organization-use-case-templates` | List / create the organization's templates (`organization.admin`) |
+| GET / PUT / DELETE | `/v1/organization-use-case-templates/:id` | Read / replace / delete one template (`organization.admin`) |
+| GET | `/v1/organization-use-case-templates/:id/missing` | Use cases missing the template's frameworks or risks (`organization.admin`) |
+| POST | `/v1/organization-use-case-templates/:id/apply` | Add selected missing items to use cases (`organization.admin`) |
 | GET | `/v1/projects/:id/linked-entity-risks` | Active risks of the models and vendors linked to this use case, for the risks tab (see [risk management](./risk-management.md#risks-of-a-use-cases-linked-models-and-vendors)) |
 
 ### Progress Endpoints
@@ -295,7 +300,21 @@ The advisor's use case tools (`advisor/functions/useCaseFunctions.ts`) run as th
 
 ## Use case templates
 
-A built-in, read-only library that prefills the "Create use case" form. There is no table and no migration: the templates ship with the code in `Servers/structures/use-case-templates/index.ts`. Nothing is created from a template; the form is filled and the user saves the use case through the usual `POST /projects`.
+Two kinds of template prefill the "Create use case" form.
+
+| | Built-in | Organization |
+|---|---|---|
+| Where it lives | Code: `Servers/structures/use-case-templates/index.ts` | Tables `use_case_templates`, `use_case_template_frameworks`, `use_case_template_risks` (org-scoped, registered in `tenantIsolation.registry.ts`) |
+| Who writes it | Developers | Organization Admins (Settings, Use case templates) |
+| What it fills | Text, classification, roles, frameworks; "likely risks" are shown for reference | The same, and real risks created in the risk register on save |
+| Linked to the use case | No: nothing is stored | Yes: `projects.use_case_template_id` (nullable FK, `ON DELETE SET NULL`) |
+| Language | Translated through i18n | Shown as the Admin typed it |
+
+A built-in template never links to anything, so a code change to a built-in never changes a customer's use cases.
+
+### Built-in templates
+
+A built-in, read-only library. There is no table and no migration: the templates ship with the code. Nothing is created from a built-in template; the form is filled and the user saves the use case through the usual `POST /projects`.
 
 **Endpoint.** `GET /api/v1/use-case-templates` (`routes/v1/useCaseTemplates.route.ts`, `controllers/useCaseTemplates.ctrl.ts`) takes `authenticateJWT` and `authorize("useCase.edit")`, the permission creating a use case takes, so Reviewers and Auditors get 403. The answer holds no organization data and is the same in every organization. Each template has `id`, `name`, `description`, `goal`, `target_industry`, `ai_risk_classification` (a stored classification name), `risk_classification_reason`, `high_risk_roles`, `frameworks` (`{ id, name }`) and `likely_risks` (`{ source: "mit" | "ibm", id, title }`).
 
@@ -315,6 +334,57 @@ A built-in, read-only library that prefills the "Create use case" form. There is
 **Translation.** Template text is English. The form translates it with `t()` (`useTranslation`), keyed by the English strings in the `dashboard` i18n module, which the `/overview` route (where the create form opens) loads. Description, goal and target industry are written into the form in the user's language. A new or changed template string needs its de, fr and es entries there.
 
 **Form behaviour** (`Clients/src/presentation/components/Forms/ProjectForm`: `UseCaseTemplatePicker.tsx`, `useCaseTemplateFill.ts`). The picker ("Start from a template", default "Blank use case") shows only when creating a project-based use case, never when editing, and waits for the framework list. The picker also waits for the organization's use case defaults (loaded or failed), so the values kept for "Blank use case" include the default frameworks. Choosing a template writes description, goal, target industry and AI risk classification, writes high-risk roles only when the template suggests some (otherwise the roles stay as they are), and adds the template's frameworks that the form offers to the ones already selected (deduplicated by id; none is removed). Title, owner, members, start date, geography and status are never touched. Choosing another template first puts the previous template's untouched fields back to their pre-template values, then applies the new one; a field the user changed since the previous template is left alone. Choosing "Blank use case" puts back, for each field still holding what the template wrote, the value it had before the first template was chosen (for frameworks, the pre-template set); a field the user changed keeps the user's value. A preview lists the suggested classification, the reason, the recommended frameworks and the likely risks; the likely risks are not added to the risk register.
+
+### Organization templates
+
+**Tables.** `use_case_templates` (name, unique per organization case-insensitively through an index on `organization_id, lower(name)`; description, goal, target industry, AI risk classification, `high_risk_roles`), `use_case_template_frameworks` (`template_id`, `framework_id`) and `use_case_template_risks` (the risk columns of `risks`: `risk_name`, `risk_description`, `risk_category`, `likelihood`, `severity`, `ai_lifecycle_phase`, `impact`, plus `sort_order`). Template risks are not register risks: they never appear in the risk register, counts, dashboards or exports. `risks.use_case_template_risk_id` (nullable FK, `ON DELETE SET NULL`) records which template risk a register risk was made from. The migration is `20261208205208-create-use-case-templates.js`. Limits: name required and at most 128 characters, goal at most 256, at most 50 risks, `high_risk_roles` only `Provider` or `Deployer` (normalised with `utils/highRiskRoles.utils.ts`). Frameworks must be ones a use case can take (EU AI Act, id 1, or a bundled framework with `is_organizational: false`); validation is in `middleware/validators/orgUseCaseTemplate.validator.ts`.
+
+**Permissions.** Reading the library for the picker takes `useCase.edit`. Creating, editing, deleting, listing for the library, reading missing items and applying them take `organization.admin`, which is a permission key, so a custom role that holds it manages templates too. Creating a use case from a template takes the same permission as creating a use case.
+
+**Endpoints** (all under `/api/v1`; handlers in `controllers/orgUseCaseTemplates.ctrl.ts`, routes in `routes/v1/orgUseCaseTemplates.route.ts`, logic in `services/orgUseCaseTemplate.service.ts`, SQL in `utils/orgUseCaseTemplate.utils.ts`):
+
+| Method | Path | Permission | Purpose |
+|---|---|---|---|
+| GET | `/v1/use-case-templates/organization` | `useCase.edit` | The organization's templates with frameworks and risks, for the picker |
+| GET | `/v1/organization-use-case-templates` | `organization.admin` | List, by name, with how many use cases use each |
+| POST | `/v1/organization-use-case-templates` | `organization.admin` | Create |
+| GET | `/v1/organization-use-case-templates/:id` | `organization.admin` | One template with frameworks and risks |
+| PUT | `/v1/organization-use-case-templates/:id` | `organization.admin` | Replace. Risks sent with an id keep it (updated in place); risks left out are removed |
+| DELETE | `/v1/organization-use-case-templates/:id` | `organization.admin` | Delete |
+| GET | `/v1/organization-use-case-templates/:id/missing` | `organization.admin` | Per linked use case, the missing framework ids and template risk ids |
+| POST | `/v1/organization-use-case-templates/:id/apply` | `organization.admin` | Add selected missing items. Body `{ items: [{ project_id, framework_ids, template_risk_ids }] }`, at most 500 items; answers `{ updated, skipped: [{ project_id, project_title, reason, frameworks_only }] }` |
+
+The built-ins endpoint `GET /v1/use-case-templates` is unchanged.
+
+**Create from a template.** The create request carries `use_case_template_id`, only for an organization template and never for an organization-wide project. `createUseCaseService` (`services/useCase.service.ts`) checks that the template belongs to the organization (a missing or foreign id is a validation error), stores the id on the use case and, in the same transaction, creates one register risk per template risk through `createRisksFromTemplate` (`services/useCaseTemplateApply.service.ts`). The risks come from the template rows on the server, never from the client. Each goes through `createRiskService` with `SYSTEM_RISK_VIEWER`, linked to the use case in `projects_risks` and to the template risk, with empty mitigation fields. The risk owner is the use case owner; for an externally owned use case (no user owner) it is the user creating it. The creation is written to the use case change history as a "Template" entry. The risks are created even when an approval workflow parks the frameworks in `projects.pending_frameworks`. Frameworks still come from the form: a template framework the user removed before saving stays removed and shows as missing later.
+
+**Notifications.** Template-created risks skip the per-risk owner notification (`notifyRiskAssignee`). The event log and the risk link recompute still run (`runTemplateRisksCreatedSideEffects`). Instead the use case owner gets one in-app notification per action (`services/useCaseTemplateNotifications.service.ts`, no email), for example "8 risks from the Refund agent template were added to Refund agent v3". None is sent when the owner is the acting user, when the use case has no user owner, or when nothing was added. The same rule applies on apply.
+
+**Missing items** (`getMissingItemsForTemplate`, one query per template). For a use case linked to the template:
+
+- a framework is missing when the use case neither has it (`projects_frameworks`) nor has it parked for approval (`projects.pending_frameworks`). A framework waiting for approval is therefore not missing;
+- a template risk is missing when no active (not archived) register risk linked to the use case has `use_case_template_risk_id` pointing at it. A risk the owner archived counts as missing again.
+
+Retired use cases (`lifecycle_stage = 'retired'`) and organization-wide projects are left out. There are no template versions: "missing" is the template as it is now compared with the use case.
+
+**Apply** (`applyMissingItems`). Additions only: nothing on a use case is changed or removed.
+
+- Each use case runs in its own transaction, so a failure on one does not undo the others. The use case row is locked first and the missing set is recomputed inside the transaction, so two pushes at once, or a double click, add each risk once. Ids that are no longer in the template, or no longer missing, are ignored; a use case no longer linked to the template, or no longer the organization's, is skipped as `not_linked`.
+- Risks are created as on create (owner rule, links, `use_case_template_risk_id`).
+- Frameworks go through `addFrameworkToUseCase` (`services/useCaseFramework.service.ts`), the service the manual add-framework controller also calls, inside the use case's transaction.
+- When the use case has a pending approval request, its risks are added and its frameworks are skipped (`approval_pending`, `frameworks_only`). When its latest approval request was rejected or withdrawn, the whole use case is skipped (`approval_rejected`, `approval_withdrawn`). Retired use cases are skipped (`retired`).
+- A use case whose transaction throws is skipped as `failed`. A framework the add path refuses for another reason is also `failed`, with `frameworks_only`.
+- Each addition is written to the use case change history ("Added from template <name>: <risk or framework>").
+- After the commit: the risk side effects, the event log and, when the organization has turned on `suggest_evidence_on_add`, an evidence suggestion run for each added framework (`startEvidenceSuggestionsOnAdd`); then the owner notification. A failure there is logged and does not fail the push.
+- `updated` counts the use cases that gained at least one item.
+
+**Delete.** Deleting a template clears `use_case_template_id` on its use cases and `use_case_template_risk_id` on the register risks made from it. The use cases keep their frameworks and risks. Deleting a single template risk from a template does the same for the risks made from it.
+
+**Form.** `UseCaseTemplatePicker.tsx` lists the organization's templates first under "Your templates", then the built-ins under "Built-in"; the group labels show only when both lists have entries. The picker shows when either list has entries. Choosing a template uses the same fill logic as a built-in (`useCaseTemplateFill.ts`). The preview of an organization template lists the classification, the frameworks and "Risks added to the risk register" with the risk names; a template with no frameworks and no risks says nothing will be added. The use cases table has a "Template" column (the use case list query joins the template name; no filter).
+
+**Settings screen.** Settings, Use case templates (`Clients/src/presentation/pages/SettingsPage/UseCaseTemplates/`), visible and rendered only with `organization.admin`. The list shows name, frameworks, risks and used-by, with search and a "New template" button. `TemplateEditor.tsx` holds the fields, a framework multi-select limited to use case frameworks, and `TemplateRisksEditor.tsx` for the risks (add, edit, remove, reorder). Deleting asks for confirmation and says how many use cases keep their frameworks and risks and lose only the link. "Review missing items" opens `ApplyMissingModal.tsx`: each use case with missing items, each item ticked, then "Add selected"; the result shows how many use cases were updated and each skipped use case with its reason. Strings are in the `settings` i18n module (picker strings in `dashboard`).
+
+**Tests.** Integration: `tests/integration/useCaseTemplatesSchema.test.ts`, `orgUseCaseTemplates.test.ts` (CRUD, permissions, validation, ids kept on update), `useCaseFromTemplate.test.ts` (risks, link, owner rule, notification), `useCaseTemplateApply.test.ts` (missing query, idempotency, approval pending/rejected/withdrawn, retired, not linked, failed items) and `tenant-isolation/use-case-templates.isolation.test.ts`. Unit: `services/__tests__/useCaseTemplateNotifications.service.test.ts`. Client: `SettingsPage/UseCaseTemplates/__tests__`, `ProjectFormTemplates.test.tsx`, `ProjectTableView.test.tsx`.
 
 ## Create Project
 
