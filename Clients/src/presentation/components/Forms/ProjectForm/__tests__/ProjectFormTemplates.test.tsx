@@ -323,6 +323,44 @@ describe("ProjectForm use case templates", () => {
     expect(screen.queryByTestId("use-case-template-preview")).toBeNull();
   });
 
+  describe("high-risk role note", () => {
+    const ROLE_NEEDED = "Choose a high-risk role below: EU AI Act needs one before you can save.";
+
+    it("asks for a role when the template adds EU AI Act without suggesting one", () => {
+      renderCreateForm();
+      choose("customer-support-chatbot");
+      expect(screen.getByTestId("use-case-template-preview")).toHaveTextContent(ROLE_NEEDED);
+      fireEvent.click(screen.getByRole("button", { name: "Pick Provider" }));
+      expect(screen.queryByTestId("use-case-template-role-needed")).toBeNull();
+    });
+
+    it("says nothing when the template suggests a role", () => {
+      renderCreateForm();
+      choose("resume-screening");
+      expect(screen.getByTestId("high-risk-roles")).toHaveTextContent("Deployer");
+      expect(screen.queryByTestId("use-case-template-role-needed")).toBeNull();
+    });
+
+    it("asks again after switching to a template with no role", () => {
+      renderCreateForm();
+      choose("resume-screening");
+      choose("customer-support-chatbot");
+      expect(screen.getByTestId("use-case-template-role-needed")).toHaveTextContent(ROLE_NEEDED);
+    });
+
+    it("says nothing when the user already chose a role", () => {
+      defaultsResult.data = {
+        organization_id: 1,
+        default_geography: null,
+        default_framework_ids: [1],
+      };
+      renderCreateForm();
+      fireEvent.click(screen.getByRole("button", { name: "Pick Provider" }));
+      choose("customer-support-chatbot");
+      expect(screen.queryByTestId("use-case-template-role-needed")).toBeNull();
+    });
+  });
+
   it("keeps the user's high-risk roles when the template suggests none", () => {
     defaultsResult.data = {
       organization_id: 1,

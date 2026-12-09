@@ -37,16 +37,16 @@ The phase 1 restyle (hand-off of 12 Nov 2026) changed colours, type, corners, ic
 - **Switch.** Settings → Preferences → Interface style. `themes/uiStyle.ts` reads `localStorage["vw-ui-style"]` once when the app loads (`"classic"` or anything else, which means phase 1). Changing it saves and reloads, because tokens are module-level constants used in hundreds of files. Code that must differ between the looks branches on `isClassicUi()`.
 - **Two token sets, one shape.** `shared/design-tokens/` holds the phase 1 values; `shared/design-tokens/classic/` holds the previous values extended to the same exports. The client entry `themes/palette.ts` picks one and widens literal hex types to `string`. Raw scales for the active set come from `themes/index.ts` (`grey`, `green`, ... `signalGreen`, `series`).
 - **Backend.** Emails and PDF reports compile only the top-level files, so they always use the phase 1 values.
-- **New tokens.** `riskMark` (solid marks for dots, bars and slices; risk text colours are for words on a tint), `stage` (step bars), `score` (0–100 spectrum), `part` (Record/Track/Enforce, used for sidebar wayfinding only, see below), `radius` / `radiusPx` (`sm` 2px, `md` / `lg` / `lgPlus` / `xl` / `xxl` 2px (classic 6px / 8px / 10px / 12px / 16px), `search` 8px, `tab` 9px, `pill`; classic `sm` is 4px).
+- **New tokens.** `riskMark` (solid marks for dots, bars and slices; risk text colours are for words on a tint), `stage` (step bars), `score` (0–100 spectrum), `part` (Record/Track/Enforce, used for sidebar wayfinding only, see below), `radius` / `radiusPx` (`sm` 2px, `md` / `lg` / `lgPlus` / `xl` / `xxl` 2px (classic 6px / 8px / 10px / 12px / 16px), `tab` 9px, `pill`; classic `sm` is 4px).
 - **Part colours.** `part.record`, `part.track` and `part.enforce` (each with `solid` and `text`) colour the unified sidebar groups. `navGroupColor` in `themes/palette.ts` maps a group to its `heading` (`part.*.text`, the group heading text) and `icon` (`part.*.solid`, the item icons). The top group and Workspace stay grey: `text.muted` heading, `icon.default` icons. Use them for wayfinding only, never for a status, bar or severity. The classic look keeps its own sidebars and does not use them.
 - **Charts.** Use `chartTheme` (`themes/chartTheme.ts`): `series` in fixed order for categories (fold past nine into Other), `single` for one measure, `risk.*` and `status.*` marks, `riskSummary` / `statusSummary` for count cards.
 - **CSS files.** Use `var(--vw-<token>, <fallback hex>)`; `themes/cssVars.ts` sets the variables and `data-ui-style` on `<html>` so a rule can be scoped to one look.
 - **Icons.** `components/VWIcon` holds the VerifyWise icon set (sidebar, app switcher, settings). Keep Lucide for small UI icons such as chevrons, close and search.
 - **No hex in screens.** Use a token; for a value with no token, use the nearest one. `noHexInScreens.test.ts` scans the string literals (not comments; `rgb()`, `rgba()` and `hsl()` are out of scope) in `src/presentation/pages|components|utils/**/*.ts(x)` and fails on a hex colour. The exceptions live in `themes/hexAllowList.ts`: the StyleGuide folder, the IntakeFormBuilder `DesignPanel`, one exact literal in `WhatsNewSection`, and the LLM provider brand colours in `utils/providers`. Add to the list only for a colour the user picks or that documents a colour, never to skip a token.
 - **Named colour maps.** For a colour that is not a series, use a look-aware map in `chartTheme.ts`: `entity`, `action` (`{ fill, hover, border }`), `entityTypes`, `fileTypes`, `medal`, `bars`, `providers` (with `providerFallback`), `contestants`, `tiles`, `menuIcons`, `confetti`, `avatars`, `lines`, `workStatus` (status dots via `getStatusColor`; phase 1 In progress = `riskMark.medium`), `statusBreakdown` (framework status donut), `tipAccents` (empty-state tips), `progress` (progress bars, read through `scoreColor`), `controls` (input hover border, classic tab count pill, delete button). `chartThemeNamed.test.ts` pins every classic value to the colour it had before the restyle. New code takes a named map and never indexes `chart[n]`.
-- **Radius.** `radiusPx.md`, `radiusPx.lg`, `radiusPx.lgPlus`, `radiusPx.xl` and `radiusPx.xxl` sit beside `sm`, `search`, `tab` and `pill` (classic 6px, 8px, 10px for icon tiles, 12px for modals and menus, 16px for modal bodies; phase 1 2px). Pick the token whose classic value equals the old px, so classic stays the same. Count badges whose radius is half their height use `pill`. The email card is 2px.
+- **Radius.** `radiusPx.md`, `radiusPx.lg`, `radiusPx.lgPlus`, `radiusPx.xl` and `radiusPx.xxl` sit beside `sm`, `tab` and `pill` (classic 6px, 8px, 10px for icon tiles, 12px for modals and menus, 16px for modal bodies; phase 1 2px). Pick the token whose classic value equals the old px, so classic stays the same. Count badges whose radius is half their height use `pill`. The email card is 2px. Search fields use `radiusPx.sm`.
 - **Table sort.** Clicking a heading cycles ascending, descending, original order (`useStandardTable`). Phase 1 shows ↑ or ↓ after the label and sets `aria-sort`. Table body cells use tabular numerals in phase 1.
-- **Search box.** Phase 1 placeholder is "Search this list" and the radius is `radiusPx.search`.
+- **Search box.** Phase 1 placeholder is "Search this list" and the radius is `radiusPx.sm`.
 - **Filters.** Use `components/Table/TableFilter.tsx` for every new table, not `FilterBy`. It renders `FilterBy` in classic and `FilterChips` in phase 1, with the same `FilterColumn[]` and `onFilterChange(conditions, "and")` contract. Pass `data` and `getFieldValue` to show counts on the chips, and `defaultConditions={conditions}` and `defaultLogic={logic}` from `useFilterBy` so the filter still shows its values (and, in classic, its and/or logic) after a tab switch remounts it. Counts are faceted: an option's count is the rows that pass the other set chips and that option. The page's search box and summary cards filter outside the chips, so the counts do not reflect them. For a multi-valued field (a vendor's use cases, a task's assignees) return an array from `getFieldValue`: `is` then means "includes", `is not` means "does not include", and a row counts once under each value it holds. Mark a column `serverFiltered` when the page refetches rows for the picked value; once a value is picked, its menu lists every option without counts. Match rows with `application/utils/filterConditions.ts`. Group and Columns stay in both looks. `FrameworkFilter/TabFilterBar` still uses `FilterBy`.
 - **Stage steps.** `components/StageSteps` draws a lifecycle stage as four bars in phase 1 (order: in review, planned, live, retired). It is used in `LifecycleTabs/LifecyclePanel`.
 - **Tab icons.** In phase 1 `TabBar` adds an icon from `TabBar/tabIcons.ts` (`TAB_ICON_BY_LABEL`, matched on the label, then on the tab value). Add a tab's icon there.
@@ -71,6 +71,15 @@ function App() {
 ```
 
 ## Color Palette
+
+### Four palettes
+
+`shared/design-tokens/primitives.ts` keeps four jobs apart. A screen uses the semantic token, not the scale step.
+
+1. **Brand green** (`green.*`). Brand, primary buttons, and selected states. `green[700]` is `#14715B`.
+2. **Signal** (`red`, `orange`, `amber`, `signalGreen`). Risk tiers and status only, always with a label. `signalGreen` (`#DCF2E4`, `#A6DDB9`, `#22A55A`, `#17703B`) is success and Low. It is not the brand green.
+3. **Chart** (`series.*`). Fixed order in `palette.ts`: indigo `#6076BE`, rose `#AE5B7E`, sand `#90790F`, teal `#008B91`, clay `#B36043`, violet `#8A67B1`, moss `#6B8632`, sky `#2A82B7`, plum `#A0609B`, other `#A0A6A4`. One measure uses `green[700]`. Never index `chart[n]`.
+4. **Part** (`part.record`, `part.track`, `part.enforce`). Sidebar wayfinding only. Record `#208DAA` / `#196F86`, Track `#E09B26` / `#85590F`, Enforce `#1D8A4C` / `#187340` (solid / text). Never a status, bar, or severity.
 
 ### Brand Colors
 
@@ -97,28 +106,29 @@ Disabled values are their own tokens so they can change without touching `border
 
 | Token                                       | Value     | Usage                                  |
 | ------------------------------------------- | --------- | -------------------------------------- |
-| `button.primary.contained.bg.default`       | `#13715B` | Primary filled background              |
-| `button.primary.contained.bg.hover`         | `#10614D` | Primary filled hover                   |
-| `button.primary.contained.bg.disabled`      | `#E5E7EB` | Primary filled disabled background     |
+| `button.primary.contained.bg.default`       | `#14715B` | Primary filled background              |
+| `button.primary.contained.bg.hover`         | `#075443` | Primary filled hover                   |
+| `button.primary.contained.bg.disabled`      | `#E4E6E6` | Primary filled disabled background     |
 | `button.primary.contained.text.default`     | `#FFFFFF` | Label on a filled primary button       |
-| `button.primary.contained.text.disabled`    | `#9CA3AF` | Label on a disabled filled button      |
-| `button.primary.outlined.text.default`      | `#13715B` | Primary outlined label                 |
-| `button.primary.outlined.border.default`    | `#13715B` | Primary outlined border                |
-| `button.primary.text.text.default`          | `#13715B` | Primary text-variant label             |
-| `button.secondary.contained.bg.default`     | `#6B7280` | Secondary filled background            |
-| `button.secondary.contained.bg.hover`       | `#475467` | Secondary filled hover                 |
-| `button.secondary.outlined.text.default`    | `#6B7280` | Secondary outlined / text label        |
+| `button.primary.contained.text.disabled`    | `#A3AFAC` | Label on a disabled filled button      |
+| `button.primary.outlined.text.default`      | `#14715B` | Primary outlined label                 |
+| `button.primary.outlined.border.default`    | `#14715B` | Primary outlined border                |
+| `button.primary.text.text.default`          | `#14715B` | Primary text-variant label             |
+| `button.secondary.contained.bg.default`     | `#5C6D69` | Secondary filled background            |
+| `button.secondary.contained.bg.hover`       | `#495A56` | Secondary filled hover                 |
+| `button.secondary.outlined.text.default`    | `#33453F` | Secondary outlined label               |
+| `button.secondary.text.text.default`        | `#5C6D69` | Secondary text-variant label           |
 
 ### Text Colors
 
 | Token            | Value     | Usage                    |
 | ---------------- | --------- | ------------------------ |
-| `text.primary`   | `#1C2130` | Main body text, headings |
-| `text.secondary` | `#344054` | Secondary text, labels   |
-| `text.tertiary`  | `#475467` | Muted text, placeholders |
-| `text.accent`    | `#838C99` | Hints                    |
-| `text.disabled`  | `#9CA3AF` | Disabled state text      |
-| `text.icon`      | `#667085` | Muted text; same grey as `icon.default` |
+| `text.primary`   | `#1A2E2B` | Main body text, headings |
+| `text.secondary` | `#33453F` | Secondary text, labels   |
+| `text.tertiary`  | `#495A56` | Muted text, placeholders |
+| `text.accent`    | `#8A9894` | Hints                    |
+| `text.disabled`  | `#A3AFAC` | Disabled state text      |
+| `text.icon`      | `#6B7C78` | Muted text; same grey as `icon.default` |
 
 ### Icon Colors
 
@@ -126,19 +136,20 @@ Icon strokes. They read the color scales directly and do not alias text tokens.
 
 | Token          | Value     | Usage                              |
 | -------------- | --------- | ---------------------------------- |
-| `icon.default` | `#667085` | Default icon stroke                |
-| `icon.error`   | `#D32F2F` | Destructive icons, such as delete  |
+| `icon.default` | `#6B7C78` | Default icon stroke                |
+| `icon.brand`   | `#14715B` | Brand icon stroke                  |
+| `icon.error`   | `#DC2626` | Destructive icons, such as delete  |
 
 ### Background Colors
 
 | Token               | Value     | Usage                               |
 | ------------------- | --------- | ----------------------------------- |
 | `background.main`   | `#FFFFFF` | Main content areas                  |
-| `background.alt`    | `#F9FAFB` | Alternate sections                  |
-| `background.modal`  | `#F9FAFB` | Modal background                    |
-| `background.fill`   | `#E6F0EC` | Filled areas, selected tint         |
-| `background.accent` | `#F9FAFB` | Subtle highlights                   |
-| `background.hover`  | `#F3F4F6` | Hover states                        |
+| `background.alt`    | `#FAFAFA` | Alternate sections                  |
+| `background.modal`  | `#FAFAFA` | Modal background                    |
+| `background.fill`   | `#D9F2E9` | Filled areas, selected tint         |
+| `background.accent` | `#FAFAFA` | Subtle highlights                   |
+| `background.hover`  | `#F3F6F5` | Hover states                        |
 | `secondary.main`    | `#F4F4F4` | MUI secondary fill (not CustomizableButton) |
 | `secondary.dark`    | `#e3e3e3` | MUI secondary hover                         |
 
@@ -153,27 +164,27 @@ Icon strokes. They read the color scales directly and do not alias text tokens.
 
 #### Severity Levels
 
-| Level    | Text      | Background | Usage                     |
-| -------- | --------- | ---------- | ------------------------- |
-| Critical | `#D32F2F` | `#FFD6D6`  | Critical risks, errors    |
-| High     | `#E64A19` | `#FFE5D0`  | High priority items       |
-| Medium   | `#795548` | `#FFF8E1`  | Medium priority, warnings |
-| Low      | `#138A5E` | `#E6F4EA`  | Low priority items        |
-| Very low | `#00695C` | `#E0F7FA`  | Minimal concern           |
+| Level    | Text      | Background | Usage                  |
+| -------- | --------- | ---------- | ---------------------- |
+| Critical | `#B91C1C` | `#FDE2E2`  | Critical risks         |
+| High     | `#9A4D05` | `#FDEBD5`  | High priority items    |
+| Medium   | `#725A00` | `#FCF3C4`  | Medium priority items  |
+| Low      | `#17703B` | `#DCF2E4`  | Low priority items     |
+| Very low | `#495A56` | `#EEF1F0`  | Minimal concern        |
 
 #### Implementation Status
 
 | Status  | Text      | Background | Usage                |
 | ------- | --------- | ---------- | -------------------- |
-| Success | `#138A5E` | `#E6F4EA`  | Completed, confirmed |
-| Error   | `#D32F2F` | `#FFD6D6`  | Failed, critical     |
-| Warning | `#795548` | `#FFF8E1`  | Needs attention      |
-| Info    | `#1565C0` | `#E3F2FD`  | Informational        |
-| Default | `#6B7280` | `#F9FAFB`  | Neutral              |
+| Success | `#17703B` | `#DCF2E4`  | Completed, confirmed |
+| Error   | `#B91C1C` | `#FDE2E2`  | Failed, critical     |
+| Warning | `#9A4D05` | `#FDEBD5`  | Needs attention      |
+| Info    | `#2D6F99` | `#E3F2FC`  | Informational        |
+| Default | `#5C6D69` | `#FAFAFA`  | Neutral              |
 
 #### Alert States
 
-Alert styles in `themes/alerts.ts` use the same status hexes: success `#138A5E` / `#E6F4EA`, error `#D32F2F` / `#FFD6D6`, warning `#795548` / `#FFF8E1`, info `#1565C0` / `#E3F2FD`.
+Alert styles in `themes/alerts.ts` use the same status hexes: success `#17703B` / `#DCF2E4`, error `#B91C1C` / `#FDE2E2`, warning `#9A4D05` / `#FDEBD5`, info `#2D6F99` / `#E3F2FC`.
 
 ## Typography
 
@@ -182,7 +193,6 @@ Alert styles in `themes/alerts.ts` use the same status hexes: success `#138A5E` 
 ```typescript
 const fontFamily = [
   "Geist",
-  "Inter",
   "system-ui",
   "-apple-system",
   "BlinkMacSystemFont",
@@ -193,31 +203,33 @@ const fontFamily = [
 
 const monoFontFamily = [
   "Geist Mono",
-  "Fira Code",
+  "ui-monospace",
+  "SF Mono",
+  "Menlo",
   "Consolas",
   "monospace",
 ].join(", ");
 ```
 
+Classic mono stays `'Fira Code', 'Consolas', monospace`.
+
 ### Font Sizes
 
-| Token       | Size | Usage                  |
-| ----------- | ---- | ---------------------- |
-| `xs` / `sm` | 12px | Small labels, captions |
-| `base`      | 13px | Default body text      |
-| `md`        | 14px | Emphasized body text   |
-| `lg`        | 15px | Large body text        |
-| `xl`        | 16px | Small headings         |
-| `2xl`       | 20px | Section headings       |
-| `3xl`       | 22px | Page headings          |
-| `4xl`       | 26px | Large headings         |
-| `5xl`       | 30px | Display headings       |
+| Token     | Size | Usage                                      |
+| --------- | ---- | ------------------------------------------ |
+| `caption` | 11px | Captions, table headers, small labels      |
+| `sm`      | 12px | Secondary body, badges                     |
+| `base`    | 13px | Default body text, buttons, inputs         |
+| `md`      | 14px | Emphasized body, card titles               |
+| `lg`      | 16px | Classic card titles                        |
+| `xl`      | 18px | Section headings                           |
+| `2xl`     | 24px | Page headings                              |
 
 ### Font Weights
 
 | Token      | Weight | Usage                    |
 | ---------- | ------ | ------------------------ |
-| `normal`   | 400    | Body text                |
+| `regular`  | 400    | Body text                |
 | `medium`   | 500    | Emphasized text, buttons |
 | `semibold` | 600    | Headings, labels         |
 | `bold`     | 700    | Strong emphasis          |
@@ -281,7 +293,7 @@ The `theme.spacing(...)` calls in the style patterns below are on the same
     height: 34,
     fontSize: 13,
     fontWeight: 500,
-    borderRadius: "4px",
+    borderRadius: radiusPx.sm, // 2px in phase 1
   }}
 >
   Button Text
@@ -307,8 +319,7 @@ The `theme.spacing(...)` calls in the style patterns below are on the same
 ```typescript
 import { radiusPx } from "../themes/palette";
 
-borderRadius: radiusPx.sm; // 2px (classic 4px): buttons, cards, inputs, menus, modals
-borderRadius: radiusPx.search; // 8px: the search field above a table
+borderRadius: radiusPx.sm; // 2px (classic 4px): buttons, cards, inputs, search fields, menus, modals
 borderRadius: `${radiusPx.tab} ${radiusPx.tab} 0 0`; // 9px top corners of a tab
 borderRadius: radiusPx.pill; // pills, filter chips, link chips
 ```
@@ -318,13 +329,6 @@ In `sx`, a bare number is multiplied by `theme.shape.borderRadius` (2), so `bord
 ### Border Styles
 
 ```typescript
-// Default border
-border: "1px solid #d0d5dd";
-
-// Light border
-border: "1px solid #E5E7EB";
-
-// Using theme
 border: `1px solid ${theme.palette.border.dark}`;
 border: `1px solid ${theme.palette.border.light}`;
 ```
@@ -381,16 +385,16 @@ export const cardStyles = {
 ```typescript
 export const tableStyles = {
   header: {
-    background: "linear-gradient(180deg, #f9fafb 0%, #f3f4f6 100%)",
-    borderBottom: "1px solid #d0d5dd",
+    backgroundColor: theme.palette.background.alt,
+    borderBottom: `1px solid ${theme.palette.border.dark}`,
   },
   cell: {
     padding: "12px 10px",
     fontSize: 13,
-    borderBottom: "1px solid #eaecf0",
+    borderBottom: `1px solid ${theme.palette.border.light}`,
   },
   rowHover: {
-    backgroundColor: "#f5f5f5",
+    backgroundColor: theme.palette.background.hover,
   },
 };
 ```
@@ -402,13 +406,13 @@ export const formStyles = {
   textField: {
     "& .MuiOutlinedInput-root": {
       "& fieldset": {
-        borderColor: "#d0d5dd",
+        borderColor: theme.palette.border.dark,
       },
       "&:hover fieldset": {
-        borderColor: "#d0d5dd",
+        borderColor: theme.palette.border.dark,
       },
       "&.Mui-focused fieldset": {
-        borderColor: "#d0d5dd",
+        borderColor: theme.palette.border.dark,
       },
     },
   },
@@ -495,7 +499,7 @@ MuiButtonBase: {
 MuiTooltip: {
   styleOverrides: {
     tooltip: {
-      backgroundColor: "#1F2937",
+      backgroundColor: theme.palette.text.primary,
       fontSize: 13,
       padding: "8px 12px",
     },
@@ -595,7 +599,7 @@ import { cardMixins, typographyMixins } from "../themes/mixins";
 2. **Prefer sx prop** - Use MUI's sx prop over inline styles or styled-components
 3. **Consistent spacing** - Follow the spacing scale for predictable layouts
 4. **Standard sizes** - Use predefined component sizes (buttons and inputs: 34px)
-5. **Border radius 4px** - Maintain consistent corner radius across components
+5. **Corner radius `radiusPx.sm`** - 2px in phase 1 across buttons, cards, and inputs
 6. **No shadows** - Most components have no shadow; use sparingly for elevation
 7. **Disabled ripple** - Interactive elements don't show ripple effects
 8. **Type safety** - Use SxProps<Theme> for style prop types
@@ -606,13 +610,13 @@ import { cardMixins, typographyMixins } from "../themes/mixins";
 
 | Purpose    | Light     | Dark/Emphasis |
 | ---------- | --------- | ------------- |
-| Brand      | `#13715B` | `#0F5A47`     |
-| Text       | `#1C2130` | `#344054`     |
-| Border     | `#E5E7EB` | `#D0D5DD`     |
-| Background | `#FFFFFF` | `#F9FAFB`     |
-| Success    | `#E6F4EA` | `#138A5E`     |
-| Error      | `#FFD6D6` | `#D32F2F`     |
-| Warning    | `#FFF8E1` | `#795548`     |
+| Brand      | `#14715B` | `#075443`     |
+| Text       | `#1A2E2B` | `#33453F`     |
+| Border     | `#E4E6E6` | `#D1D5D5`     |
+| Background | `#FFFFFF` | `#FAFAFA`     |
+| Success    | `#DCF2E4` | `#17703B`     |
+| Error      | `#FDE2E2` | `#B91C1C`     |
+| Warning    | `#FDEBD5` | `#9A4D05`     |
 
 ## Key Files
 
@@ -626,7 +630,7 @@ import { cardMixins, typographyMixins } from "../themes/mixins";
 | `Clients/src/presentation/themes/mixins.ts`     | Style mixins                            |
 | `Clients/src/presentation/themes/alerts.ts`     | Alert status styles                     |
 | `Clients/src/presentation/themes/theme.d.ts`    | TypeScript definitions                  |
-| `Clients/src/presentation/styles/colors.ts`     | Color palette                           |
+| `Clients/src/presentation/styles/colors.ts`     | Dashboard colours read from `palette` and `chartTheme` |
 
 ## Related Documentation
 

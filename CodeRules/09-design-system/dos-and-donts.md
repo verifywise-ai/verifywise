@@ -51,7 +51,7 @@ Quick reference for design system rules.
 
 | Do | Don't |
 |----|-------|
-| Use 4px border radius | Use border radius > 4px |
+| Use `radiusPx.sm` (2px in phase 1) | Use a corner radius other than `radiusPx.sm` |
 | Use `#d0d5dd` for borders | Use various border colors |
 | Use borders on cards (not shadows) | Use shadows on cards |
 

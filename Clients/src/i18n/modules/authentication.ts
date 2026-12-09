@@ -93,6 +93,8 @@ export const de: Record<string, string> = {
   "Allow an MCP client to use VerifyWise": "Einem MCP-Client die Nutzung von VerifyWise erlauben",
   "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.":
     "Dieser Client läuft auf einer Website, {host}, nicht auf Ihrem Computer. Jeder kann einen Client unter beliebigem Namen registrieren. Erlauben Sie ihn daher nur, wenn Sie {host} vertrauen und diese Verbindung dort gestartet haben.",
+  "This connection is for {assistant} on {host}. {assistant} will use VerifyWise as you, from its own servers. Allow it only if you just added VerifyWise as a connector in {assistant}.":
+    "Diese Verbindung ist für {assistant} auf {host}. {assistant} nutzt VerifyWise dann von seinen eigenen Servern aus in Ihrem Namen. Erlauben Sie sie nur, wenn Sie VerifyWise gerade als Connector in {assistant} hinzugefügt haben.",
   "Super admin, no organization": "Super-Admin, keine Organisation",
   "{client} will be able to": "{client} kann dann",
   "The client will be able to": "Der Client kann dann",
@@ -194,6 +196,8 @@ export const fr: Record<string, string> = {
   "Allow an MCP client to use VerifyWise": "Autoriser un client MCP à utiliser VerifyWise",
   "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.":
     "Ce client s'exécute sur un site web, {host}, et non sur votre ordinateur. N'importe qui peut enregistrer un client sous n'importe quel nom : autorisez-le uniquement si vous faites confiance à {host} et si vous y avez lancé cette connexion.",
+  "This connection is for {assistant} on {host}. {assistant} will use VerifyWise as you, from its own servers. Allow it only if you just added VerifyWise as a connector in {assistant}.":
+    "Cette connexion est destinée à {assistant} sur {host}. {assistant} utilisera VerifyWise en votre nom, depuis ses propres serveurs. Autorisez-la uniquement si vous venez d'ajouter VerifyWise comme connecteur dans {assistant}.",
   "Super admin, no organization": "Super administrateur, aucune organisation",
   "{client} will be able to": "{client} pourra",
   "The client will be able to": "Le client pourra",
@@ -295,6 +299,8 @@ export const es: Record<string, string> = {
   "Allow an MCP client to use VerifyWise": "Permitir que un cliente MCP use VerifyWise",
   "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.":
     "Este cliente se ejecuta en un sitio web, {host}, no en tu ordenador. Cualquiera puede registrar un cliente con cualquier nombre, así que permítelo solo si confías en {host} y empezaste esta conexión allí.",
+  "This connection is for {assistant} on {host}. {assistant} will use VerifyWise as you, from its own servers. Allow it only if you just added VerifyWise as a connector in {assistant}.":
+    "Esta conexión es para {assistant} en {host}. {assistant} usará VerifyWise en tu nombre, desde sus propios servidores. Permítela solo si acabas de añadir VerifyWise como conector en {assistant}.",
   "Super admin, no organization": "Superadministrador, sin organización",
   "{client} will be able to": "{client} podrá",
   "The client will be able to": "El cliente podrá",

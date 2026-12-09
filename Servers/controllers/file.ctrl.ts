@@ -22,7 +22,7 @@ import {
   FrameworkType,
   EntityType,
   LinkType,
-} from "../repositories/file.repository";
+} from "../utils/files/file.utils";
 import { parseBulkIds, assertOrgOwnsIds, withBulkTransaction } from "../utils/bulkAction.utils";
 import { getUserProjects } from "../utils/project.utils";
 import { resolveFileContent } from "../services/storage";

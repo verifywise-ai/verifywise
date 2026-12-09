@@ -21,6 +21,11 @@ interface UseCaseTemplatePickerProps {
   noOrgTemplates: boolean;
   value: string;
   onChange: (templateId: string) => void;
+  /**
+   * EU AI Act is selected and no high-risk role is: the form cannot be saved
+   * yet. Some templates suggest no role, so the preview says so up front.
+   */
+  roleNeeded?: boolean;
 }
 
 const lineSx = { fontSize: "13px", color: text.secondary } as const;
@@ -91,6 +96,7 @@ export default function UseCaseTemplatePicker({
   noOrgTemplates,
   value,
   onChange,
+  roleNeeded = false,
 }: UseCaseTemplatePickerProps) {
   const { t } = useTranslation();
   const hint = <TemplateHint emphasized={noOrgTemplates} />;
@@ -133,6 +139,13 @@ export default function UseCaseTemplatePicker({
     </Typography>
   );
 
+  // Some templates suggest no high-risk role, so the preview says up front that one is needed.
+  const roleNote = roleNeeded && (
+    <Typography data-testid="use-case-template-role-needed" sx={{ ...lineSx, fontWeight: 600 }}>
+      {t("Choose a high-risk role below: EU AI Act needs one before you can save.")}
+    </Typography>
+  );
+
   return (
     <Stack sx={{ gap: "8px" }}>
       <Select
@@ -167,6 +180,7 @@ export default function UseCaseTemplatePicker({
               names: selected.frameworks.map((fw) => fw.name).join(", "),
             })}
           </Typography>
+          {roleNote}
           <Typography sx={lineSx}>
             {fill(t("Likely risks: {titles}"), {
               titles: selected.likely_risks.map((risk) => risk.title).join(", "),
@@ -191,6 +205,7 @@ export default function UseCaseTemplatePicker({
               })}
             </Typography>
           )}
+          {roleNote}
           <Typography sx={lineSx} data-vw-no-translate="true">
             {selectedOrg.risks.length > 0
               ? fill(t("Risks added to the risk register: {names}"), {

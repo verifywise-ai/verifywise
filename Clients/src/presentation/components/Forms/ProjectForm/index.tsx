@@ -907,6 +907,8 @@ export const ProjectForm = ({
                   noOrgTemplates={orgTemplates?.length === 0}
                   value={templateId}
                   onChange={handleTemplateChange}
+                  // The same rule the form validates on save.
+                  roleNeeded={highRiskRolesError(values.high_risk_roles, hasEuAiAct) !== ""}
                 />
               )}
 

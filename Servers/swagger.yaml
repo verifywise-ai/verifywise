@@ -8094,6 +8094,8 @@ tags:
   -
     name: 'v1: V1/Llm Keys'
   -
+    name: 'v1: V1/Mcp Calls'
+  -
     name: 'v1: V1/Model Inventories'
   -
     name: 'v1: V1/Model Risks'
@@ -31295,6 +31297,139 @@ paths:
       tags:
         - Users
       operationId: loginUserWithOidc
+  /v1/oauth/.well-known/oauth-authorization-server:
+    get:
+      summary: 'Get Issuer Relative Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: getIssuerRelativeMetadata
+  /v1/oauth/.well-known/openid-configuration:
+    get:
+      summary: 'Get Issuer Relative Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: v1_oauth_getIssuerRelativeMetadata
+  /.well-known/oauth-protected-resource:
+    get:
+      summary: 'Get Protected Resource Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'MCP sign-in'
+      operationId: __well_known_getProtectedResourceMetadata
+  /.well-known/oauth-authorization-server:
+    get:
+      summary: 'Get Authorization Server Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'MCP sign-in'
+      operationId: __well_known_getAuthorizationServerMetadata
+  /v1/mcp-calls:
+    get:
+      summary: 'List calls to the MCP server'
+      description: 'Calls to /api/mcp, one per JSON-RPC request from an authenticated user, newest first. scope=organization (the default) lists the calls made with tokens for the session''s organization, for its Admins. scope=deployment lists the calls without an organization (a pure super admin''s, and super admins'' calls to the deployment tools), for super admins. Tool arguments are stored with secret-looking values redacted and are capped at 4 KB; tool results are not stored.'
+      parameters:
+        -
+          in: query
+          name: scope
+          required: false
+          schema:
+            type: string
+            enum:
+              - organization
+              - deployment
+            default: organization
+          description: 'Whose calls: the session''s organization (Admins), or the deployment-wide ones (super admins).'
+        -
+          in: query
+          name: outcome
+          required: false
+          schema:
+            type: string
+            enum:
+              - success
+              - tool_error
+              - protocol_error
+              - denied
+              - failed
+          description: 'Only calls that ended this way.'
+        -
+          in: query
+          name: tool
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+          description: 'Only calls to this tool, for example list_risks.'
+        -
+          in: query
+          name: userId
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+          description: 'Only calls by this user.'
+        -
+          in: query
+          name: page
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+          description: 'Page number, 1 to 10000.'
+        -
+          in: query
+          name: pageSize
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+          description: 'Entries per page, 1 to 100.'
+      responses:
+        '200':
+          description: 'One page of calls, newest first, with the total that matches the filters and the tool names that have calls (for the tool filter)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {entries: {type: array, items: {type: object, properties: {id: {type: integer}, createdAt: {type: string, format: date-time}, user: {type: object, properties: {id: {type: integer, nullable: true}, email: {type: string, nullable: true}}}, authMethod: {type: string, enum: [oauth, api_token, session]}, clientName: {type: string, nullable: true}, apiTokenName: {type: string, nullable: true}, method: {type: string, nullable: true, example: tools/call}, toolName: {type: string, nullable: true, example: list_risks}, arguments: {nullable: true}, outcome: {type: string, enum: [success, tool_error, protocol_error, denied, failed]}, errorMessage: {type: string, nullable: true}, httpStatus: {type: integer, nullable: true}, durationMs: {type: integer, nullable: true}, ipAddress: {type: string, nullable: true}, userAgent: {type: string, nullable: true}}}}, total: {type: integer}, page: {type: integer}, pageSize: {type: integer}, tools: {type: array, items: {type: string}}}}
+        '400':
+          description: 'Invalid scope, page, pageSize, userId, outcome or tool'
+        '401':
+          description: 'Not signed in'
+        '403':
+          description: 'Not an Admin of the session''s organization (scope=organization), or not a super admin (scope=deployment)'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Mcp Calls'
+      operationId: listMcpCalls
+      security:
+        -
+          bearerAuth: []
   /v1/policies/clause-counts:
     get:
       summary: 'Get policy clause counts'

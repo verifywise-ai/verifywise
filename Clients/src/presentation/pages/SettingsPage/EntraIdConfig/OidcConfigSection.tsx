@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Box, CircularProgress, Stack, Typography, useTheme } from "@mui/material";
 import { Copy, Trash2 } from "lucide-react";
 import Field from "../../../components/Inputs/Field";
@@ -19,6 +19,8 @@ const MASKED_SECRET = "********";
 const MAX_MAPPINGS = 50;
 const MAX_BUTTON_LABEL = 40;
 const ROUTE = "ssoConfig?provider=OIDC";
+// Shown when the form holds changes that a save did not store.
+const NOT_SAVED_TEXT = "Some changes are not saved yet. Save again to keep them.";
 
 const ROLES = ["Admin", "Reviewer", "Editor", "Auditor"].map((role) => ({
   _id: role,
@@ -80,8 +82,12 @@ const OidcConfigSection: React.FC = () => {
   const theme = useTheme();
 
   const [form, setForm] = useState<OidcForm>(EMPTY_FORM);
-  const [errors, setErrors] = useState<FormErrors>({});
-  const [serverError, setServerError] = useState<string | null>(null);
+  // The fields the last save found invalid.
+  const [flaggedFields, setFlaggedFields] = useState<(keyof FormErrors)[]>([]);
+  // Counts edits, so a save that returns after an edit does not show its error.
+  const editCount = useRef(0);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [toggleError, setToggleError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isEnabling, setIsEnabling] = useState(false);
@@ -117,8 +123,47 @@ const OidcConfigSection: React.FC = () => {
     load();
   }, [organizationId]);
 
+  const validate = (values: OidcForm): FormErrors => {
+    const next: FormErrors = {};
+    // A saved secret is kept when the field is left blank.
+    if (!values.issuerUrl.trim()) next.issuerUrl = t("Issuer URL is required");
+    if (!values.clientId.trim()) next.clientId = t("Client ID is required");
+    if (!values.clientSecret.trim() && !hasSavedConfig) {
+      next.clientSecret = t("Client secret is required");
+    }
+    if (values.displayName.length > MAX_BUTTON_LABEL) {
+      next.displayName = fill(t("Button label must be {max} characters or fewer"), {
+        max: MAX_BUTTON_LABEL,
+      });
+    }
+    if (values.roleMappings.some((m) => !m.group.trim())) {
+      next.mappings = t("Every mapping needs a group name");
+    }
+    return next;
+  };
+
+  // Errors appear for the fields the last save found invalid, and each shows
+  // only while that field is invalid: it goes once fixed and returns if the
+  // field is made invalid again. Other fields get none until the next save.
+  // Worked out on every render, in the current language.
+  const currentErrors = validate(form);
+  const errors: FormErrors = {};
+  for (const field of flaggedFields) {
+    if (currentErrors[field]) errors[field] = currentErrors[field];
+  }
+
+  // A failed save's message stays until the next save, so the user always
+  // knows the form is not saved. After an edit the server's reason may no
+  // longer fit the form, so it gives way to a plain "not saved" notice. The
+  // count lets a save still in flight tell that the form moved on.
+  const edited = () => {
+    editCount.current += 1;
+    setSaveError((prev) => (prev ? t(NOT_SAVED_TEXT) : prev));
+  };
+
   const update = <K extends keyof OidcForm>(field: K, value: OidcForm[K]) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+    edited();
   };
 
   const updateMapping = (index: number, patch: Partial<RoleMapping>) => {
@@ -126,52 +171,82 @@ const OidcConfigSection: React.FC = () => {
       ...prev,
       roleMappings: prev.roleMappings.map((m, i) => (i === index ? { ...m, ...patch } : m)),
     }));
+    edited();
   };
 
-  const validate = (): FormErrors => {
-    const next: FormErrors = {};
-    // A saved secret is kept when the field is left blank.
-    if (!form.issuerUrl.trim()) next.issuerUrl = t("Issuer URL is required");
-    if (!form.clientId.trim()) next.clientId = t("Client ID is required");
-    if (!form.clientSecret.trim() && !hasSavedConfig) {
-      next.clientSecret = t("Client secret is required");
-    }
-    if (form.displayName.length > MAX_BUTTON_LABEL) {
-      next.displayName = fill(t("Button label must be {max} characters or fewer"), {
-        max: MAX_BUTTON_LABEL,
-      });
-    }
-    if (form.roleMappings.some((m) => !m.group.trim())) {
-      next.mappings = t("Every mapping needs a group name");
-    }
-    return next;
+  const addMapping = () => {
+    setForm((prev) => ({
+      ...prev,
+      roleMappings: [...prev.roleMappings, { group: "", role: "Editor" }],
+    }));
+    edited();
+  };
+
+  const removeMapping = (index: number) => {
+    setForm((prev) => ({
+      ...prev,
+      roleMappings: prev.roleMappings.filter((_, i) => i !== index),
+    }));
+    edited();
+  };
+
+  // The inline text for a failed request: what the global toast would have
+  // said, the generic message for server and network failures and the
+  // server's own message for a rejected request.
+  const failureText = (error: unknown, fallback: string): string => {
+    const status = (error as { status?: number })?.status;
+    if (status == null || status >= 500) return t("An error occurred. Please try again later");
+    const message = (error as Error)?.message;
+    // Without a message in the response body the exception carries axios's
+    // own English text, which the toast never showed either.
+    if (!message || message === `Request failed with status code ${status}`) return fallback;
+    return t(message);
   };
 
   const handleSave = async () => {
-    const next = validate();
-    setErrors(next);
-    setServerError(null);
+    const next = validate(form);
+    setFlaggedFields(Object.keys(next) as (keyof FormErrors)[]);
+    // A save blocked here sends nothing, so earlier messages stay: the form is
+    // still not saved. One that goes out retires them.
     if (Object.keys(next).length > 0) return;
+    setSaveError(null);
+    setToggleError(null);
 
+    const sentSecret = form.clientSecret;
+    const editsAtSend = editCount.current;
     setIsSaving(true);
     try {
-      await UpdateSsoConfig({
-        routeUrl: ROUTE,
-        body: {
-          issuer_url: form.issuerUrl.trim(),
-          client_id: form.clientId.trim(),
-          client_secret: form.clientSecret.trim() || MASKED_SECRET,
-          display_name: form.displayName.trim() || undefined,
-          scopes: form.scopes.trim() || undefined,
-          groups_claim: form.groupsClaim.trim() || undefined,
-          role_mappings: form.roleMappings.map((m) => ({ group: m.group.trim(), role: m.role })),
-          default_role: form.defaultRole,
+      await UpdateSsoConfig(
+        {
+          routeUrl: ROUTE,
+          body: {
+            issuer_url: form.issuerUrl.trim(),
+            client_id: form.clientId.trim(),
+            client_secret: sentSecret.trim() || MASKED_SECRET,
+            display_name: form.displayName.trim() || undefined,
+            scopes: form.scopes.trim() || undefined,
+            groups_claim: form.groupsClaim.trim() || undefined,
+            role_mappings: form.roleMappings.map((m) => ({ group: m.group.trim(), role: m.role })),
+            default_role: form.defaultRole,
+          },
         },
-      });
-      update("clientSecret", "");
+        // The error is shown next to the Save button, not as a toast too.
+        { suppressGlobalErrorToast: true },
+      );
+      // Empty the secret field only if it still holds what was sent: a secret
+      // typed while the request was in flight has not been saved yet.
+      setForm((prev) => (prev.clientSecret === sentSecret ? { ...prev, clientSecret: "" } : prev));
       setHasSavedConfig(true);
+      // Edits made while the request was in flight were not part of it.
+      if (editCount.current !== editsAtSend) setSaveError(t(NOT_SAVED_TEXT));
     } catch (error) {
-      setServerError((error as Error)?.message || t("Could not save the configuration"));
+      // After an edit the server's reason may no longer apply to the form, but
+      // the user still needs to know it is not saved.
+      setSaveError(
+        editCount.current === editsAtSend
+          ? failureText(error, t("Could not save the configuration"))
+          : t(NOT_SAVED_TEXT),
+      );
     } finally {
       setIsSaving(false);
     }
@@ -179,15 +254,19 @@ const OidcConfigSection: React.FC = () => {
 
   const handleToggle = async () => {
     setIsEnabling(true);
-    setServerError(null);
+    setToggleError(null);
     try {
-      await ToggleSsoStatus({
-        routeUrl: `ssoConfig/${isEnabled ? "disable" : "enable"}?provider=OIDC`,
-        body: {},
-      });
+      await ToggleSsoStatus(
+        {
+          routeUrl: `ssoConfig/${isEnabled ? "disable" : "enable"}?provider=OIDC`,
+          body: {},
+        },
+        // The error is shown in the enable card, not as a toast too.
+        { suppressGlobalErrorToast: true },
+      );
       setIsEnabled((prev) => !prev);
     } catch (error) {
-      setServerError((error as Error)?.message || t("Could not update the sign-in status"));
+      setToggleError(failureText(error, t("Could not update the sign-in status")));
     } finally {
       setIsEnabling(false);
     }
@@ -241,11 +320,6 @@ const OidcConfigSection: React.FC = () => {
               inline
               isToast={false}
             />
-          </Box>
-        )}
-        {serverError && (
-          <Box sx={{ mb: "16px" }}>
-            <Alert variant="error" body={serverError} inline isToast={false} />
           </Box>
         )}
 
@@ -413,12 +487,7 @@ const OidcConfigSection: React.FC = () => {
                     iconOnly
                     ariaLabel={t("Remove mapping")}
                     icon={<Trash2 size={14} strokeWidth={1.5} />}
-                    onClick={() =>
-                      setForm((prev) => ({
-                        ...prev,
-                        roleMappings: prev.roleMappings.filter((_, i) => i !== index),
-                      }))
-                    }
+                    onClick={() => removeMapping(index)}
                   />
                 </Stack>
               ))}
@@ -437,17 +506,17 @@ const OidcConfigSection: React.FC = () => {
                 variant="outlined"
                 text="Add mapping"
                 disabled={form.roleMappings.length >= MAX_MAPPINGS}
-                onClick={() =>
-                  setForm((prev) => ({
-                    ...prev,
-                    roleMappings: [...prev.roleMappings, { group: "", role: "Editor" }],
-                  }))
-                }
+                onClick={addMapping}
               />
             </Box>
           </Box>
         </Stack>
 
+        {saveError && (
+          <Box sx={{ mt: "16px" }}>
+            <Alert variant="error" body={saveError} inline isToast={false} />
+          </Box>
+        )}
         <Stack direction="row" justifyContent="flex-end" sx={{ mt: "16px" }}>
           <CustomizableButton
             variant="contained"
@@ -478,10 +547,16 @@ const OidcConfigSection: React.FC = () => {
               ariaLabel="Enable OpenID Connect sign-in"
               checked={isEnabled}
               onChange={handleToggle}
-              disabled={!hasSavedConfig}
+              // Not while a save is in flight: it would enable the old config.
+              disabled={!hasSavedConfig || isSaving}
             />
           )}
         </Stack>
+        {toggleError && (
+          <Box sx={{ mt: "16px" }}>
+            <Alert variant="error" body={toggleError} inline isToast={false} />
+          </Box>
+        )}
       </Box>
     </Box>
   );

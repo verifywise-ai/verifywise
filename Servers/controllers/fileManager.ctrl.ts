@@ -33,7 +33,7 @@ import {
   UploadOrganizationFileOptions,
   searchFilesByContent,
   FileContentSearchOptions,
-} from "../repositories/file.repository";
+} from "../utils/files/file.utils";
 import { isRetentionPolicy } from "../utils/retention.utils";
 import { isReportFileSource } from "../utils/reporting.utils";
 import { sequelize } from "../database/db";

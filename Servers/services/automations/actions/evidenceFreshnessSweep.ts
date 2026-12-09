@@ -12,6 +12,7 @@ import {
   recordEntityFieldChangeBulk,
 } from "../../../utils/changeHistory.base.utils";
 import logger from "../../../utils/logger/fileLogger";
+import { inOrganizationScope } from "../../../utils/rlsScope.utils";
 
 /**
  * Evidence freshness — nightly sweep.
@@ -194,16 +195,21 @@ export async function runEvidenceFreshnessSweepAllOrgs(): Promise<void> {
   const now = new Date();
   const organizations = await getAllOrganizationsQuery();
   for (const org of organizations) {
-    if (org.id === undefined || org.id === null) continue;
+    const organizationId = org.id;
+    if (organizationId === undefined || organizationId === null) continue;
     try {
-      const summary = await runEvidenceFreshnessSweep(org.id, now);
+      // RLS: run the org's queries inside a scoped transaction; the catch
+      // stays outside the scope so a failure rolls back and skips only this org.
+      const summary = await inOrganizationScope(organizationId, () =>
+        runEvidenceFreshnessSweep(organizationId, now),
+      );
       if (summary.stale > 0 || summary.cleared > 0) {
         logger.info(
-          `Evidence freshness sweep org ${org.id}: stale=${summary.stale} downgraded=${summary.downgraded} cleared=${summary.cleared} notified=${summary.notified}`,
+          `Evidence freshness sweep org ${organizationId}: stale=${summary.stale} downgraded=${summary.downgraded} cleared=${summary.cleared} notified=${summary.notified}`,
         );
       }
     } catch (error) {
-      logger.error(`❌ Evidence freshness sweep failed for org ${org.id}:`, error);
+      logger.error(`❌ Evidence freshness sweep failed for org ${organizationId}:`, error);
     }
   }
 }

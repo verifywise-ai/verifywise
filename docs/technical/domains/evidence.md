@@ -390,10 +390,15 @@ of another organization answers 404.
 **UI.** Above a use case's EU AI Act or bundled framework, one line says a run is checking files,
 that the last run failed, that an LLM key is missing (the sentence links to Settings, API keys), or
 how many files were not checked because they have no analysis (files the batch would skip are not
-counted). With no LLM key now, the line is only the link, with no button. **Analyze and match**
-shows, outside a running run and with a key, when the last run failed or had no key, none ran yet,
-files are unanalyzed, or analyzed files are not yet matched (`unmatched_files`, button only); with
-nothing to analyze it only matches again. The evidence tab of the subcontrol drawer and of the bundled framework
+counted), or, to users who may start a run, how many analyzed files are not yet matched against
+this framework (`unmatched_files`).
+With no LLM key now, the line is only the link, with no button. **Analyze and match** shows,
+outside a running run and with a key, when the last run failed or there are files to check
+(`unanalyzed_files` or `unmatched_files` above zero); with nothing to analyze it only matches
+again. Every state with the button also has a sentence. Before any run, or after a run that had no
+key, both counts at zero mean the viewer has no file a run could check (before the first run every
+analyzed file the viewer may read is unmatched, as long as the framework has requirements; with
+none, `unmatched_files` is 0 and there is nothing to match against), so no line shows. The evidence tab of the subcontrol drawer and of the bundled framework
 drawer lists each suggestion as "Suggested evidence: <file> (AI match, <score>%)", with **Accept**
 and **Dismiss** for users with `framework.edit`, hidden while the use case has a pending approval
 request (the status's `pending_approval`; the suggestion stays listed).
@@ -757,7 +762,7 @@ validateFileUpload(file) {
 | `controllers/evidenceHub.ctrl.ts`                        | Evidence controller                                           |
 | `controllers/fileManager.ctrl.ts`                        | File manager controller (upload, download, metadata, preview) |
 | `controllers/file.ctrl.ts`                               | File controller                                               |
-| `repositories/file.repository.ts`                        | File database queries                                         |
+| `utils/files/file.utils.ts`                        | File database queries                                         |
 | `routes/evidenceHub.route.ts`                            | Evidence routes                                               |
 | `routes/fileManager.route.ts`                            | File manager routes                                           |
 

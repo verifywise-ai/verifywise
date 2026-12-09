@@ -1,6 +1,6 @@
 # Servers
 
-Node.js API for VerifyWise. This page is a pointer. Patterns, multi-tenancy, and migrations live in [CLAUDE.md](./CLAUDE.md). Architecture and domain docs live under [docs/technical/](../docs/technical/).
+Node.js API for VerifyWise. This page is a pointer. Patterns, multi-tenancy, and migrations live in [CLAUDE.md](./CLAUDE.md). Architecture and domain docs live under [docs/technical/](../docs/technical/), including the layer decisions (utils/ = data access, services/ = business logic; no repository layer — ADR 0002).
 
 ## Quickstart
 

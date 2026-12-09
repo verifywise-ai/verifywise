@@ -549,6 +549,14 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     baseRoute: "/api/v1/organization-use-case-templates",
     testFile: "use-case-templates.isolation.test.ts",
   },
+  {
+    // The MCP call log (mcp/callLog.ts): append-only, written by the /api/mcp
+    // router, read per organization by its Admins. Rows without an
+    // organization are deployment-wide and read only by super admins.
+    name: "mcp-call-logs",
+    tables: ["mcp_call_logs"],
+    baseRoute: "/api/v1/mcp-calls",
+  },
 ];
 
 /** Flat set of all tenant-scoped tables declared in the registry. */

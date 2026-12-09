@@ -41,7 +41,7 @@ jest.mock("../../utils/files/getUserFilesMetaData.utils", () => ({
 jest.mock("../../utils/eu.utils", () => ({
   addFileToAnswerEU: jest.fn(),
 }));
-jest.mock("../../repositories/file.repository", () => ({
+jest.mock("../../utils/files/file.utils", () => ({
   createFileEntityLink: jest.fn(),
   deleteFileEntityLink: jest.fn(),
   getFilesWithMetadataForEntity: jest.fn(),

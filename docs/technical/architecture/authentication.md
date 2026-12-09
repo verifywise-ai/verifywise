@@ -770,32 +770,55 @@ the token's organization.
 
 ## MCP Sign-in (OAuth)
 
-MCP clients such as Claude Code connect to `/api/mcp` by signing in through the
-browser, following the MCP authorization spec
+MCP clients such as Claude Code, and the Claude (claude.ai, desktop) and
+ChatGPT connectors, connect to `/api/mcp` by signing in through the browser, following the MCP authorization spec
 (https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).
 The deployment is both the authorization server and the resource server. An API
 token in an `Authorization` header still works, for clients without browser
 sign-in. Code: `Servers/mcp/oauth.ts` (provider), `Servers/routes/v1/mcpOAuth.route.ts`,
 `Servers/controllers/mcpOAuth.ctrl.ts`, `Servers/routes/mcpOAuthMetadata.route.ts`,
-consent page `Clients/src/presentation/pages/McpAuthorize`.
+`Servers/mcp/oauthClientAuth.ts` (HTTP Basic client auth), `Servers/mcp/oauthRedirect.ts`
+(where a redirect goes), consent page `Clients/src/presentation/pages/McpAuthorize`.
 
 | Step | What happens |
 |------|--------------|
-| Discovery | `/api/mcp` answers a missing or rejected token with 401 and `WWW-Authenticate: Bearer resource_metadata="<FRONTEND_URL>/.well-known/oauth-protected-resource/api/mcp"`. That document names the issuer `<FRONTEND_URL>/api/v1/oauth`, whose metadata is at `/.well-known/oauth-authorization-server/api/v1/oauth`. |
-| Registration | Dynamic client registration at `/api/v1/oauth/register` (`oauth_clients`; a confidential client's secret is stored encrypted). |
+| Discovery | `/api/mcp` answers a missing or rejected token with 401 and `WWW-Authenticate: Bearer resource_metadata="<FRONTEND_URL>/.well-known/oauth-protected-resource/api/mcp"`. That document names the issuer `<FRONTEND_URL>/api/v1/oauth`, whose metadata is at `/.well-known/oauth-authorization-server/api/v1/oauth`. For clients that probe elsewhere, both documents are also served at the bare root (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`), and the authorization server metadata under the issuer (`/api/v1/oauth/.well-known/oauth-authorization-server` and `/openid-configuration`). |
+| Registration | Dynamic client registration at `/api/v1/oauth/register` (`oauth_clients`; a confidential client's secret is stored encrypted). A confidential client authenticates at `/token` and `/revoke` with `client_secret_post` or `client_secret_basic`: the SDK's handlers read only the form body, so `acceptBasicClientAuth` moves Basic credentials into it first, and refuses a request that uses both. |
 | Authorization | `/api/v1/oauth/authorize` (SDK handler: client, redirect URI, PKCE S256) redirects to `/mcp/authorize?request=<token>`, the request signed into a 10-minute JWT with `type: "mcp_authorization_request"`. |
-| Consent | The signed-in user allows or declines (`/api/v1/oauth/authorization-requests`). Only users who could call `/api/mcp` can allow (`canUseMcp`, `middleware/mcpAccess.middleware.ts`). The code is issued for the session's organization (none for a pure super admin): single use, 5 minutes, stored as a SHA-256 hash, bound to the PKCE challenge, redirect URI and resource. |
+| Consent | The signed-in user allows or declines (`/api/v1/oauth/authorization-requests`). The page names the redirect host, and warns when it is a website rather than the user's device (`redirectsToWebsite`). When the redirect URI is exactly the published callback of a hosted assistant (`hostedAssistantFor`: Claude's `https://claude.ai/api/mcp/auth_callback` and the `claude.com` one, ChatGPT's `https://chatgpt.com/connector_platform_oauth_redirect` and the platform review one), it names the assistant instead of the generic warning, since the code can only reach that assistant. Only users who could call `/api/mcp` can allow (`canUseMcp`, `middleware/mcpAccess.middleware.ts`). The code is issued for the session's organization (none for a pure super admin): single use, 5 minutes, stored as a SHA-256 hash, bound to the PKCE challenge, redirect URI and resource. |
 | Tokens | `/api/v1/oauth/token` creates a grant (`oauth_grants`, the connection) and issues a one-hour access token (JWT, `type: "mcp_access"`, `aud` = `<FRONTEND_URL>/api/mcp`, `grantId`) and a 30-day refresh token (random, hashed in `oauth_refresh_tokens`). Refresh rotates it; presenting a rotated refresh token revokes the grant. |
 | Use | `authenticateJWTForMcp`, used only on `/api/mcp`, accepts `mcp_access` tokens while their grant is active, then applies the same membership, role and super-admin checks as `authenticateJWT`. `authenticateJWT` rejects them everywhere else. An expired MCP access token gets 401 (not 406), which makes the client refresh. |
 | Revocation | `/api/v1/oauth/revoke` (RFC 7009), or **Disconnect** in the MCP tab (`/api/v1/oauth/connections`), revokes the grant: its access and refresh tokens stop working at once. |
 
 `FRONTEND_URL` must be the deployment's public address: it builds every URL
-above, and a token is only valid for the resource it names. Without it, sign-in
+above, and a token is only valid for the resource it names. The Claude and
+ChatGPT connectors call the deployment from their own servers, so for them it
+must also be reachable from the internet over https; the MCP tab warns when it
+is opened on an address that is not (`Clients/src/application/utils/publicOrigin.ts`). Without it, sign-in
 is off (no challenge, discovery 404) and API tokens keep working. The two
 `/.well-known/oauth-*` prefixes sit at the site root, outside `/api`, so every
 proxy layer sends them to the backend: `Clients/nginx.conf`, the Ansible host
 template, the Helm and Kubernetes ingresses, and the Vite dev proxy
 (`Clients/scripts/test-nginx-proxy.sh` checks the two nginx configs).
+
+## MCP Call Log
+
+Every JSON-RPC request an authenticated user sends to `/api/mcp` is logged in
+`mcp_call_logs` (columns: `docs/technical/architecture/database-schema.md`, MCP
+call log). Code: `Servers/mcp/callLog.ts` (recorder and middleware),
+`Servers/utils/mcpCallLog.utils.ts`, `Servers/controllers/mcpCallLog.ctrl.ts`,
+UI `Clients/src/presentation/pages/SettingsPage/McpConnect/McpCallLog.tsx`.
+
+| Step | What happens |
+|------|--------------|
+| Request | `recordMcpCalls` runs on the `/api/mcp` router before authentication and reads the requests in the body (messages with a method and an id). Notifications, GET and DELETE are not logged. |
+| Who | `authenticateJWTForMcp` sets `req.mcpGrantId` (an MCP sign-in) or `req.apiTokenId`; the row records the auth method, and the INSERT copies the user's email, the client's name and the token's name. |
+| Outcome | `routes/mcp.route.ts` wraps the transport's `send`, so the recorder sees each response: a result is `success`, a `tools/call` result with `isError` is `tool_error` (with the text the model got), a JSON-RPC error is `protocol_error`. A request the gate refuses (403) is `denied`; one that got no response is `failed`. |
+| Write | After the response finishes (or the client goes away), one row per request. A failed write is logged and never affects the call. A request that failed authentication writes nothing: there is no user to attribute it to, and logging it would let anyone write rows. |
+| Arguments | Only for `tools/call`: values under secret-looking keys (password, secret, token, API key, authorization, cookie, credential, private key) become `[redacted]`, and arguments over 4 KB are replaced by a preview. Results are never stored. |
+| Tenancy | The token's organization; null for a pure super admin and for any super admin's call to a deployment tool, so another organization's Admins never see those arguments. |
+| Read | `GET /api/v1/mcp-calls`: `scope=organization` (default) for the session organization's Admins, `scope=deployment` (rows without an organization) for super admins. Filters `outcome`, `tool`, `userId`; pages of up to 100. Shown under Call log in Settings → MCP and Super Admin → Settings → MCP. |
+| Retention | With the organization's audit records (`docs/technical/domains/data-retention.md`). |
 
 ## Password Reset Flow
 

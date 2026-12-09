@@ -244,6 +244,8 @@ export const de: Record<string, string> = {
     "Die Schaltflächenbeschriftung darf höchstens {max} Zeichen lang sein",
   "Could not save the configuration": "Die Konfiguration konnte nicht gespeichert werden",
   "Could not update the sign-in status": "Der Anmeldestatus konnte nicht aktualisiert werden",
+  "Some changes are not saved yet. Save again to keep them.":
+    "Einige Änderungen sind noch nicht gespeichert. Speichern Sie erneut, um sie zu übernehmen.",
   "Could not load the OpenID Connect settings. Reload the page to try again.":
     "Die OpenID-Connect-Einstellungen konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
   "Saved. Leave blank to keep it.": "Gespeichert. Leer lassen, um es beizubehalten.",
@@ -489,8 +491,8 @@ export const de: Record<string, string> = {
   "Default retention policy": "Standard-Aufbewahrungsrichtlinie",
   "File retention": "Dateiaufbewahrung",
   "Audit records": "Auditdatensätze",
-  "Audit ledger, event log, change history, AI Advisor actions, file access logs":
-    "Audit-Ledger, Ereignisprotokoll, Änderungshistorie, Aktionen des KI-Advisors, Dateizugriffsprotokolle",
+  "Audit ledger, event log, change history, AI Advisor actions, file access logs, MCP calls":
+    "Audit-Ledger, Ereignisprotokoll, Änderungshistorie, Aktionen des KI-Advisors, Dateizugriffsprotokolle, MCP-Aufrufe",
   "AI Gateway guardrail logs": "Guardrail-Protokolle des AI Gateway",
   "AI Gateway spend logs": "Kostenprotokolle des AI Gateway",
   "Agent Control logs": "Agent-Control-Protokolle",
@@ -995,6 +997,7 @@ export const de: Record<string, string> = {
   "{reason}: frameworks not added": "{reason}: Rahmenwerke nicht hinzugefügt",
   "Frameworks not added: {names}": "Rahmenwerke nicht hinzugefügt: {names}",
   "Some frameworks not added: {names}": "Einige Rahmenwerke nicht hinzugefügt: {names}",
+  "Unknown user": "Unbekannter Benutzer",
 };
 
 export const fr: Record<string, string> = {
@@ -1241,6 +1244,8 @@ export const fr: Record<string, string> = {
     "Le libellé du bouton ne doit pas dépasser {max} caractères",
   "Could not save the configuration": "Impossible d'enregistrer la configuration",
   "Could not update the sign-in status": "Impossible de mettre à jour l'état de la connexion",
+  "Some changes are not saved yet. Save again to keep them.":
+    "Certaines modifications ne sont pas encore enregistrées. Enregistrez à nouveau pour les conserver.",
   "Could not load the OpenID Connect settings. Reload the page to try again.":
     "Impossible de charger les paramètres OpenID Connect. Rechargez la page pour réessayer.",
   "Saved. Leave blank to keep it.": "Enregistré. Laissez vide pour le conserver.",
@@ -1485,8 +1490,8 @@ export const fr: Record<string, string> = {
   "Default retention policy": "Politique de rétention par défaut",
   "File retention": "Rétention des fichiers",
   "Audit records": "Enregistrements d'audit",
-  "Audit ledger, event log, change history, AI Advisor actions, file access logs":
-    "Registre d'audit, journal des événements, historique des modifications, actions de l'AI Advisor, journaux d'accès aux fichiers",
+  "Audit ledger, event log, change history, AI Advisor actions, file access logs, MCP calls":
+    "Registre d'audit, journal des événements, historique des modifications, actions de l'AI Advisor, journaux d'accès aux fichiers, appels MCP",
   "AI Gateway guardrail logs": "Journaux des garde-fous de l'AI Gateway",
   "AI Gateway spend logs": "Journaux de dépenses de l'AI Gateway",
   "Agent Control logs": "Journaux d'Agent Control",
@@ -1987,6 +1992,7 @@ export const fr: Record<string, string> = {
   "{reason}: frameworks not added": "{reason} : référentiels non ajoutés",
   "Frameworks not added: {names}": "Référentiels non ajoutés : {names}",
   "Some frameworks not added: {names}": "Certains référentiels non ajoutés : {names}",
+  "Unknown user": "Utilisateur inconnu",
 };
 
 export const es: Record<string, string> = {
@@ -2231,6 +2237,8 @@ export const es: Record<string, string> = {
     "La etiqueta del botón no puede superar los {max} caracteres",
   "Could not save the configuration": "No se pudo guardar la configuración",
   "Could not update the sign-in status": "No se pudo actualizar el estado del inicio de sesión",
+  "Some changes are not saved yet. Save again to keep them.":
+    "Algunos cambios aún no se han guardado. Guarde de nuevo para conservarlos.",
   "Could not load the OpenID Connect settings. Reload the page to try again.":
     "No se pudo cargar la configuración de OpenID Connect. Recargue la página para volver a intentarlo.",
   "Saved. Leave blank to keep it.": "Guardado. Déjelo en blanco para conservarlo.",
@@ -2474,8 +2482,8 @@ export const es: Record<string, string> = {
   "Default retention policy": "Política de retención predeterminada",
   "File retention": "Retención de archivos",
   "Audit records": "Registros de auditoría",
-  "Audit ledger, event log, change history, AI Advisor actions, file access logs":
-    "Libro de auditoría, registro de eventos, historial de cambios, acciones del AI Advisor, registros de acceso a archivos",
+  "Audit ledger, event log, change history, AI Advisor actions, file access logs, MCP calls":
+    "Libro de auditoría, registro de eventos, historial de cambios, acciones del AI Advisor, registros de acceso a archivos, llamadas MCP",
   "AI Gateway guardrail logs": "Registros de guardrails del AI Gateway",
   "AI Gateway spend logs": "Registros de gasto del AI Gateway",
   "Agent Control logs": "Registros de Agent Control",
@@ -2974,4 +2982,5 @@ export const es: Record<string, string> = {
   "{reason}: frameworks not added": "{reason}: marcos no añadidos",
   "Frameworks not added: {names}": "Marcos no añadidos: {names}",
   "Some frameworks not added: {names}": "Algunos marcos no añadidos: {names}",
+  "Unknown user": "Usuario desconocido",
 };

@@ -14,6 +14,7 @@ import {
 } from "../../../domain.layer/interfaces/i.notification";
 import logger from "../../../utils/logger/fileLogger";
 import { frontendBaseUrl } from "../../../utils/frontendUrl.utils";
+import { inOrganizationScope } from "../../../utils/rlsScope.utils";
 
 /**
  * Deadline & SLA escalation — nightly sweep.
@@ -299,16 +300,21 @@ export async function runDeadlineEscalationSweep(
 export async function runDeadlineEscalationSweepAllOrgs(): Promise<void> {
   const organizations = await getAllOrganizationsQuery();
   for (const org of organizations) {
-    if (org.id === undefined || org.id === null) continue;
+    const organizationId = org.id;
+    if (organizationId === undefined || organizationId === null) continue;
     try {
-      const summary = await runDeadlineEscalationSweep(org.id);
+      // RLS: run the org's queries inside a scoped transaction; the catch
+      // stays outside the scope so a failure rolls back and skips only this org.
+      const summary = await inOrganizationScope(organizationId, () =>
+        runDeadlineEscalationSweep(organizationId),
+      );
       if (summary.emailed > 0 || summary.slacked > 0) {
         logger.info(
-          `Deadline escalation sweep org ${org.id}: scanned=${summary.scanned} emailed=${summary.emailed} slacked=${summary.slacked}`,
+          `Deadline escalation sweep org ${organizationId}: scanned=${summary.scanned} emailed=${summary.emailed} slacked=${summary.slacked}`,
         );
       }
     } catch (error) {
-      logger.error(`❌ Deadline escalation sweep failed for org ${org.id}:`, error);
+      logger.error(`❌ Deadline escalation sweep failed for org ${organizationId}:`, error);
     }
   }
 }

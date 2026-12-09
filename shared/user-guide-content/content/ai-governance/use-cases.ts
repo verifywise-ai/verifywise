@@ -114,7 +114,7 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A template fills in the description, goal, target industry and AI risk classification, and adds its recommended frameworks to the ones already selected; it never removes a framework. A template that suggests high-risk roles sets them; otherwise the roles stay as they are. The title, owner, team, start date and region stay as you set them. Nothing is saved until you create the use case, and you can change any field before that.',
+      text: 'A template fills in the description, goal, target industry and AI risk classification, and adds its recommended frameworks to the ones already selected; it never removes a framework. A template that suggests high-risk roles sets them (the three high-risk built-in templates set Deployer); otherwise the roles stay as they are. EU AI Act needs at least one high-risk role, so when it is selected and no role is, the preview asks you to choose one. The title, owner, team, start date and region stay as you set them. Nothing is saved until you create the use case, and you can change any field before that.',
     },
     {
       type: 'paragraph',

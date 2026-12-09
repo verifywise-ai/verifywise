@@ -6,6 +6,10 @@ import {
 } from "../../../../utils/mrmRevalidation.utils";
 import { notifyRevalidationDue } from "../../../../utils/mrmAlerts.utils";
 
+jest.mock("../../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
+
 jest.mock("../../../../utils/mrmRevalidation.utils", () => ({
   getDueRevalidationsQuery: jest.fn(),
   getLapsedScheduledReviewsQuery: jest.fn(),

@@ -28,6 +28,12 @@ jest.mock("../../../utils/organization.utils", () => ({
   getAllOrganizationsQuery: jest.fn(),
 }));
 
+// Passthrough for the per-org RLS scope wrapper used by the scheduled scans
+// in triggers.ts (triggerIncidentResponse itself does not use it).
+jest.mock("../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
+
 import { sequelize } from "../../../database/db";
 import { createRun, persistRun, runWorkflow, startWorkflow } from "../engine";
 import { getWorkflow } from "../registry";

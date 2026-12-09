@@ -58,6 +58,7 @@ import llmKeysRoutes from "./llmKeys.route";
 import tasksRoutes from "./tasks.route";
 import superAdminRoutes from "./super-admin.route";
 import mcpOAuthRoutes from "./mcpOAuth.route";
+import mcpCallsRoutes from "./mcp-calls.route";
 import frameworkEvidenceSuggestionsRoutes from "./frameworkEvidenceSuggestions.route";
 
 const router = express.Router();
@@ -176,5 +177,7 @@ router.use("/super-admin", superAdminRoutes);
 // Sign-in for MCP clients (the issuer of mcp/oauth.ts): OAuth endpoints, the
 // consent page's request and decision, and the user's connections.
 router.use("/oauth", mcpOAuthRoutes);
+// The log of calls to the MCP server: an organization's, or the deployment's.
+router.use("/mcp-calls", mcpCallsRoutes);
 
 export default router;
