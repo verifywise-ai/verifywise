@@ -54,8 +54,9 @@ export interface CreateRisksFromTemplateParams {
  *
  * "Already has" means a risk linked to the use case whose
  * use_case_template_risk_id is that template risk, an archived one included
- * (the owner removed it; a push does not undo that). See templateRiskPresentSql. It is checked here,
- * on the caller's transaction, so a caller that locks the use case row first
+ * (the owner removed it; a push does not undo that). See
+ * templateRiskPresentSql. It is checked here, on the caller's transaction,
+ * so a caller that locks the use case row first
  * cannot create a risk twice. Ids that are not template risks of this
  * organization are skipped.
  *

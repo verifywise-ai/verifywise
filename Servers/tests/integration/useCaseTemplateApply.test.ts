@@ -221,6 +221,21 @@ describe("a template's missing items and pushing them", () => {
     expect(res.body.data).toHaveLength(1);
     expect(res.body.data[0].template_risk_ids).toEqual([bias.use_case_template_risk_id]);
     expect(res.body.data[0].framework_ids).toEqual([]);
+
+    // The push agrees with the list: it creates a new linked risk.
+    const pushed = await apply(admin, template.id, [
+      {
+        project_id: useCase.id,
+        framework_ids: [],
+        template_risk_ids: [bias.use_case_template_risk_id],
+      },
+    ]);
+    expect(pushed.status).toBe(200);
+    const relinked = (await linkedTemplateRisks(useCase.id)).filter(
+      (r) => r.use_case_template_risk_id === bias.use_case_template_risk_id,
+    );
+    expect(relinked).toHaveLength(1);
+    expect(relinked[0].id).not.toBe(bias.id);
   });
 
   it("frameworks parked for approval are not missing", async () => {
