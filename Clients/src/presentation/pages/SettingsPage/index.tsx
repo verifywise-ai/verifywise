@@ -7,6 +7,7 @@ import {
   Building2,
   FileCheck,
   Key,
+  LayoutTemplate,
   ListPlus,
   Lock,
   ShieldCheck,
@@ -30,6 +31,7 @@ import ApiKeys from "./ApiKeys";
 import McpConnect from "./McpConnect";
 import AuditLedger from "./AuditLedger";
 import DataRetention from "./DataRetention";
+import UseCaseTemplates from "./UseCaseTemplates";
 import EntraIdConfig from "./EntraIdConfig";
 import { useSsoFeatureEnabled } from "../../../application/hooks/useSsoFeatureEnabled";
 import CustomFieldsTab from "./CustomFields";
@@ -60,11 +62,15 @@ const BUILT_IN_TABS = [
   "mcp",
   "audit-ledger",
   "data-retention",
+  "use-case-templates",
   "sso",
   "custom-fields",
   "roles",
   ...(SHOW_AI_APPROVAL_RULES ? ["ai-approval-rules"] : []),
 ];
+
+/** Tabs shown only with the organization.admin permission. */
+const ORGANIZATION_ADMIN_TABS = ["data-retention", "use-case-templates"];
 
 const NO_ACCESS_HINT = "You don't have access to this section.";
 
@@ -80,9 +86,10 @@ export default function ProfilePage() {
   const isApiKeysDisabled = !useCan("apiKeys.admin");
   const isFeaturesDisabled = userRoleName !== "Admin";
   const isAuditLedgerDisabled = !useCan("auditLedger.admin");
-  // Data retention follows the organization.admin permission its routes
-  // authorize on, so a custom role granted it gets the tab too.
-  const canManageRetention = useCan("organization.admin");
+  // Data retention and Use case templates follow the organization.admin
+  // permission their routes authorize on, so a custom role granted it gets
+  // the tabs too.
+  const canAdministerOrganization = useCan("organization.admin");
   // Roles admin: the roles.manage permission its routes authorize on (#5253).
   const canManageRoles = useCan("roles.manage");
   // Settled: a built-in role at once, a custom role once its permissions
@@ -120,15 +127,19 @@ export default function ProfilePage() {
     }
   }, [tab, validTabs, navigate]);
 
-  // The Data retention panel only renders when permitted, so a direct link
-  // without the permission would show an empty page. Once permissions are
-  // known, fall back to the default tab instead.
+  // The Data retention and Use case templates panels only render when
+  // permitted, so a direct link without the permission would show an empty
+  // page. Once permissions are known, fall back to the default tab instead.
   useEffect(() => {
-    if (activeTab === "data-retention" && permissionsResolved && !canManageRetention) {
+    if (
+      ORGANIZATION_ADMIN_TABS.includes(activeTab) &&
+      permissionsResolved &&
+      !canAdministerOrganization
+    ) {
       navigate("/settings", { replace: true });
       setActiveTab(defaultTab);
     }
-  }, [activeTab, permissionsResolved, canManageRetention, navigate]);
+  }, [activeTab, permissionsResolved, canAdministerOrganization, navigate]);
 
   // Handle navigation state from command palette
   useEffect(() => {
@@ -220,13 +231,19 @@ export default function ProfilePage() {
           },
         ]
       : []),
-    ...(canManageRetention
+    ...(canAdministerOrganization
       ? [
           {
             id: "data-retention",
             label: "Data retention",
             Icon: Archive,
             tooltip: "How long each kind of record is kept",
+          },
+          {
+            id: "use-case-templates",
+            label: "Use case templates",
+            Icon: LayoutTemplate,
+            tooltip: "Starting points for new use cases, with frameworks and risks",
           },
         ]
       : []),
@@ -343,7 +360,8 @@ export default function ProfilePage() {
           )}
 
           {!isAuditLedgerDisabled && activeTab === "audit-ledger" && <AuditLedger />}
-          {canManageRetention && activeTab === "data-retention" && <DataRetention />}
+          {canAdministerOrganization && activeTab === "data-retention" && <DataRetention />}
+          {canAdministerOrganization && activeTab === "use-case-templates" && <UseCaseTemplates />}
 
           {ssoFeatureEnabled && activeTab === "sso" && <EntraIdConfig />}
           {!isCustomFieldsDisabled && activeTab === "custom-fields" && <CustomFieldsTab />}

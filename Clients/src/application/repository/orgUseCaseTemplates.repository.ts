@@ -31,17 +31,20 @@ export async function getOrgUseCaseTemplate(id: number): Promise<OrgUseCaseTempl
   return unwrap(await apiServices.get(`${ROUTE}/${id}`));
 }
 
+/** The editor shows the reason for a refused save itself, so no global toast. */
+const EDITOR_ERRORS_INLINE = { suppressGlobalErrorToast: true };
+
 export async function createOrgUseCaseTemplate(
   input: OrgUseCaseTemplateInput,
 ): Promise<OrgUseCaseTemplate> {
-  return unwrap(await apiServices.post(ROUTE, input));
+  return unwrap(await apiServices.post(ROUTE, input, EDITOR_ERRORS_INLINE));
 }
 
 export async function updateOrgUseCaseTemplate(
   id: number,
   input: OrgUseCaseTemplateInput,
 ): Promise<OrgUseCaseTemplate> {
-  return unwrap(await apiServices.put(`${ROUTE}/${id}`, input));
+  return unwrap(await apiServices.put(`${ROUTE}/${id}`, input, EDITOR_ERRORS_INLINE));
 }
 
 export async function deleteOrgUseCaseTemplate(id: number): Promise<void> {
