@@ -225,7 +225,9 @@ export async function createUseCaseService(
 
   // The response carries the template name as the list query does, so the
   // client's cached row shows it straight away.
-  (createdProject.dataValues as any).use_case_template_name = template?.name ?? null;
+  if (template) {
+    Object.assign(createdProject.dataValues, { use_case_template_name: template.name });
+  }
 
   // 4b. The template's risks, created even when an approval workflow parks the
   //     frameworks: they help the approver judge the use case.
