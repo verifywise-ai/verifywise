@@ -49,6 +49,9 @@ interface FormErrors {
   mappings?: string;
 }
 
+// Form fields that carry their own validation error.
+const FIELDS_WITH_ERRORS = ["issuerUrl", "clientId", "clientSecret", "displayName"] as const;
+
 const EMPTY_FORM: OidcForm = {
   issuerUrl: "",
   clientId: "",
@@ -117,8 +120,20 @@ const OidcConfigSection: React.FC = () => {
     load();
   }, [organizationId]);
 
+  // Editing a field clears its own error; the rest wait for the next save.
+  const clearError = (field: keyof FormErrors) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const { [field]: _cleared, ...rest } = prev;
+      return rest;
+    });
+  };
+
   const update = <K extends keyof OidcForm>(field: K, value: OidcForm[K]) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+    if ((FIELDS_WITH_ERRORS as readonly string[]).includes(field)) {
+      clearError(field as keyof FormErrors);
+    }
   };
 
   const updateMapping = (index: number, patch: Partial<RoleMapping>) => {
@@ -126,6 +141,15 @@ const OidcConfigSection: React.FC = () => {
       ...prev,
       roleMappings: prev.roleMappings.map((m, i) => (i === index ? { ...m, ...patch } : m)),
     }));
+    clearError("mappings");
+  };
+
+  const removeMapping = (index: number) => {
+    setForm((prev) => ({
+      ...prev,
+      roleMappings: prev.roleMappings.filter((_, i) => i !== index),
+    }));
+    clearError("mappings");
   };
 
   const validate = (): FormErrors => {
@@ -155,19 +179,23 @@ const OidcConfigSection: React.FC = () => {
 
     setIsSaving(true);
     try {
-      await UpdateSsoConfig({
-        routeUrl: ROUTE,
-        body: {
-          issuer_url: form.issuerUrl.trim(),
-          client_id: form.clientId.trim(),
-          client_secret: form.clientSecret.trim() || MASKED_SECRET,
-          display_name: form.displayName.trim() || undefined,
-          scopes: form.scopes.trim() || undefined,
-          groups_claim: form.groupsClaim.trim() || undefined,
-          role_mappings: form.roleMappings.map((m) => ({ group: m.group.trim(), role: m.role })),
-          default_role: form.defaultRole,
+      await UpdateSsoConfig(
+        {
+          routeUrl: ROUTE,
+          body: {
+            issuer_url: form.issuerUrl.trim(),
+            client_id: form.clientId.trim(),
+            client_secret: form.clientSecret.trim() || MASKED_SECRET,
+            display_name: form.displayName.trim() || undefined,
+            scopes: form.scopes.trim() || undefined,
+            groups_claim: form.groupsClaim.trim() || undefined,
+            role_mappings: form.roleMappings.map((m) => ({ group: m.group.trim(), role: m.role })),
+            default_role: form.defaultRole,
+          },
         },
-      });
+        // The error is shown in the form (serverError), not as a toast too.
+        { suppressGlobalErrorToast: true },
+      );
       update("clientSecret", "");
       setHasSavedConfig(true);
     } catch (error) {
@@ -181,10 +209,13 @@ const OidcConfigSection: React.FC = () => {
     setIsEnabling(true);
     setServerError(null);
     try {
-      await ToggleSsoStatus({
-        routeUrl: `ssoConfig/${isEnabled ? "disable" : "enable"}?provider=OIDC`,
-        body: {},
-      });
+      await ToggleSsoStatus(
+        {
+          routeUrl: `ssoConfig/${isEnabled ? "disable" : "enable"}?provider=OIDC`,
+          body: {},
+        },
+        { suppressGlobalErrorToast: true },
+      );
       setIsEnabled((prev) => !prev);
     } catch (error) {
       setServerError((error as Error)?.message || t("Could not update the sign-in status"));
@@ -413,12 +444,7 @@ const OidcConfigSection: React.FC = () => {
                     iconOnly
                     ariaLabel={t("Remove mapping")}
                     icon={<Trash2 size={14} strokeWidth={1.5} />}
-                    onClick={() =>
-                      setForm((prev) => ({
-                        ...prev,
-                        roleMappings: prev.roleMappings.filter((_, i) => i !== index),
-                      }))
-                    }
+                    onClick={() => removeMapping(index)}
                   />
                 </Stack>
               ))}

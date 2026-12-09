@@ -205,11 +205,60 @@ describe("OidcConfigSection", () => {
     expect(toggle).toBeEnabled();
     await user.click(toggle);
     await waitFor(() =>
-      expect(mockToggleSsoStatus).toHaveBeenCalledWith({
-        routeUrl: "ssoConfig/enable?provider=OIDC",
-        body: {},
-      }),
+      expect(mockToggleSsoStatus).toHaveBeenCalledWith(
+        { routeUrl: "ssoConfig/enable?provider=OIDC", body: {} },
+        { suppressGlobalErrorToast: true },
+      ),
     );
+  });
+
+  it("clears a field's required error as soon as it is filled in", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByText("Add mapping");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(await screen.findByText("Issuer URL is required")).toBeInTheDocument();
+    expect(screen.getByText("Client ID is required")).toBeInTheDocument();
+    expect(screen.getByText("Client secret is required")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Issuer URL/), "https://acme.okta.com");
+    expect(screen.queryByText("Issuer URL is required")).not.toBeInTheDocument();
+    // Fields not yet edited keep their errors.
+    expect(screen.getByText("Client ID is required")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Client ID/), "0oa1");
+    await user.type(screen.getByPlaceholderText("Enter the client secret"), "s3cret");
+    expect(screen.queryByText("Client ID is required")).not.toBeInTheDocument();
+    expect(screen.queryByText("Client secret is required")).not.toBeInTheDocument();
+  });
+
+  it("clears the mapping error when the empty mapping is filled in or removed", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByText("Add mapping"));
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(await screen.findByText("Every mapping needs a group name")).toBeInTheDocument();
+
+    await user.type(screen.getAllByLabelText("Group name")[1], "vw-editors");
+    expect(screen.queryByText("Every mapping needs a group name")).not.toBeInTheDocument();
+
+    await user.clear(screen.getAllByLabelText("Group name")[1]);
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(await screen.findByText("Every mapping needs a group name")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Remove mapping" })[1]);
+    expect(screen.queryByText("Every mapping needs a group name")).not.toBeInTheDocument();
+  });
+
+  it("saves without a global toast, since the form shows the error itself", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    await waitFor(() => expect(mockUpdateSsoConfig).toHaveBeenCalled());
+    expect(mockUpdateSsoConfig.mock.calls[0][1]).toEqual({ suppressGlobalErrorToast: true });
   });
 
   it("shows the redirect URI", async () => {
