@@ -65,12 +65,16 @@ describe("EvidenceSuggestionBanner", () => {
     expect(screen.queryByRole("button", { name: "Analyze and match" })).not.toBeInTheDocument();
   });
 
-  it("offers only the button once a key exists after a run that had none", async () => {
-    mockStatus.mockResolvedValue(status({ state: "no_llm_key", no_llm_key: false }));
+  it("offers a run once a key exists after a run that had none", async () => {
+    mockStatus.mockResolvedValue(
+      status({ state: "no_llm_key", no_llm_key: false, unmatched_files: 2 }),
+    );
     renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
     expect(await screen.findByRole("button", { name: "Analyze and match" })).toBeInTheDocument();
     expect(screen.queryByText(NO_KEY)).not.toBeInTheDocument();
-    expect(screen.getByTestId("evidence-suggestion-banner")).not.toHaveTextContent(/\w+ files?/);
+    expect(
+      screen.getByText("2 analyzed files haven't been checked against this framework yet."),
+    ).toBeInTheDocument();
   });
 
   it("says a failed run could not check the files and offers to try again", async () => {
@@ -81,7 +85,8 @@ describe("EvidenceSuggestionBanner", () => {
   });
 
   it("offers a first run for a framework added before suggestions existed", async () => {
-    mockStatus.mockResolvedValue(status({ state: "not_run" }));
+    // Before any run, every analyzed file is still unmatched.
+    mockStatus.mockResolvedValue(status({ state: "not_run", unmatched_files: 5 }));
     mockAnalyze.mockResolvedValue(status({ state: "running" }));
     renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
     fireEvent.click(await screen.findByRole("button", { name: "Analyze and match" }));
@@ -129,6 +134,12 @@ describe("EvidenceSuggestionBanner", () => {
   it.each([
     ["for a framework that gets no suggestions", status({ supported: false, state: "not_run" })],
     ["after a run when there is nothing left to do", status()],
+    // Both counts at zero before any run: no file a run could check.
+    ["before any run when there is no file to check", status({ state: "not_run" })],
+    [
+      "after a keyless run, once a key exists, with no file to check",
+      status({ state: "no_llm_key", no_llm_key: false }),
+    ],
   ])("renders nothing %s", async (_label, value) => {
     mockStatus.mockResolvedValue(value);
     renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
@@ -138,11 +149,43 @@ describe("EvidenceSuggestionBanner", () => {
     expect(screen.queryByTestId("evidence-suggestion-banner")).not.toBeInTheDocument();
   });
 
-  it("offers only the button while analyzed files are not yet matched", async () => {
+  it("counts analyzed files not yet matched, singular and plural, next to the button", async () => {
+    mockStatus.mockResolvedValue(status({ unmatched_files: 1 }));
+    const { unmount } = renderWithProviders(
+      <EvidenceSuggestionBanner projectId={7} frameworkId={1} />,
+    );
+    expect(
+      await screen.findByText("1 analyzed file hasn't been checked against this framework yet."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Analyze and match" })).toBeInTheDocument();
+    unmount();
+
     mockStatus.mockResolvedValue(status({ unmatched_files: 3 }));
     renderWithProviders(<EvidenceSuggestionBanner projectId={7} frameworkId={1} />);
-    expect(await screen.findByRole("button", { name: "Analyze and match" })).toBeInTheDocument();
-    expect(screen.getByTestId("evidence-suggestion-banner")).not.toHaveTextContent(/files?\b/);
+    expect(
+      await screen.findByText("3 analyzed files haven't been checked against this framework yet."),
+    ).toBeInTheDocument();
+  });
+
+  it("never shows the button without a sentence", async () => {
+    const states = [
+      status({ state: "not_run", unanalyzed_files: 2 }),
+      status({ state: "not_run", unmatched_files: 2 }),
+      status({ state: "no_llm_key", no_llm_key: false, unmatched_files: 1 }),
+      status({ state: "failed" }),
+      status({ state: "done", unmatched_files: 4 }),
+    ];
+    for (const value of states) {
+      mockStatus.mockResolvedValue(value);
+      const { unmount } = renderWithProviders(
+        <EvidenceSuggestionBanner projectId={7} frameworkId={1} />,
+      );
+      await screen.findByRole("button", { name: "Analyze and match" });
+      const banner = screen.getByTestId("evidence-suggestion-banner");
+      const text = banner.textContent?.replace("Analyze and match", "").trim();
+      expect(text).not.toBe("");
+      unmount();
+    }
   });
 
   it("shows nothing for unmatched files while a run is going on or with no key", async () => {

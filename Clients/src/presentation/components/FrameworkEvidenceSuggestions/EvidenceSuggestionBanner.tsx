@@ -18,6 +18,8 @@ export const RUNNING_TEXT =
 export const NO_KEY_TEXT = "Add an LLM key in Settings to get evidence suggestions.";
 const UNANALYZED_ONE = "1 file isn't analyzed yet, so it wasn't checked.";
 const UNANALYZED_OTHER = "{n} files aren't analyzed yet, so they weren't checked.";
+const UNMATCHED_ONE = "1 analyzed file hasn't been checked against this framework yet.";
+const UNMATCHED_OTHER = "{n} analyzed files haven't been checked against this framework yet.";
 const ANALYZE_FAILED = "Could not start the analysis. Try again.";
 export const RUN_FAILED_TEXT = "Could not check the files. Try again.";
 
@@ -38,13 +40,13 @@ interface EvidenceSuggestionBannerProps {
 /**
  * One line above a use case's framework about its evidence suggestions: a run
  * in progress, no LLM key (only a link to the LLM key settings, no button),
- * a run that failed, or files the run could not check because they have no
- * analysis. Outside a running run and with a key, "Analyze and match" starts
- * a run (analyzing those files, then matching) whenever one could help: the
- * last run failed or had no key, none ran yet, files are unanalyzed, or
- * analyzed files are not yet matched (status unmatched_files). Says
- * nothing for a framework that gets no suggestions, while loading, and on
- * errors.
+ * a run that failed, files with no analysis, or analyzed files not yet
+ * matched against this framework. Outside a running run and with a key,
+ * "Analyze and match" starts a run (analyzing those files, then matching)
+ * whenever one could help: the last run failed, or there are such files.
+ * Every state with the button also has a sentence, so the box is never a
+ * bare button. Says nothing for a framework that gets no suggestions, when
+ * there is nothing to check, while loading, and on errors.
  */
 const EvidenceSuggestionBanner = ({ projectId, frameworkId }: EvidenceSuggestionBannerProps) => {
   const { t, lang } = useTranslation();
@@ -78,16 +80,17 @@ const EvidenceSuggestionBanner = ({ projectId, frameworkId }: EvidenceSuggestion
   } else if (data.unanalyzed_files > 0) {
     const n = data.unanalyzed_files;
     message = fill(t(pluralKey(lang, n, UNANALYZED_ONE, UNANALYZED_OTHER)), { n });
+  } else if (data.unmatched_files > 0) {
+    const n = data.unmatched_files;
+    message = fill(t(pluralKey(lang, n, UNMATCHED_ONE, UNMATCHED_OTHER)), { n });
   }
-  // A run helps when the last one failed, none ran yet, the last one had no
-  // key and one exists now, files are unanalyzed, or analyzed files are not
-  // yet matched (the last two with the button only, no sentence).
-  const runWouldHelp =
-    data.state === "failed" ||
-    data.state === "not_run" ||
-    data.state === "no_llm_key" ||
-    data.unanalyzed_files > 0 ||
-    data.unmatched_files > 0;
+  // A run helps when the last one failed, or when there are files it could
+  // check: unanalyzed ones, or analyzed ones not yet matched. Before any run,
+  // or after one that had no key, both counts at zero mean the viewer has no
+  // file a run could check, so the banner stays hidden rather than offering a
+  // button that would do nothing.
+  const hasFilesToCheck = data.unanalyzed_files > 0 || data.unmatched_files > 0;
+  const runWouldHelp = data.state === "failed" || hasFilesToCheck;
   const showAnalyze =
     !running && !noKeyNow && runWouldHelp && can("framework.edit") && can("fileManager.contribute");
   if (!message && !showAnalyze) return null;
