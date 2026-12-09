@@ -31,6 +31,8 @@ const mockSetLanguage = vi.fn();
 vi.mock("../../../../../i18n/domTranslator", () => ({
   setLanguage: (...args: any[]) => mockSetLanguage(...args),
   getLanguage: () => mockGetLanguage(),
+  // Alerts translate their text; English is the key.
+  translateKey: (key: string) => key,
 }));
 
 const mockRefreshUserPreferences = vi.fn();
