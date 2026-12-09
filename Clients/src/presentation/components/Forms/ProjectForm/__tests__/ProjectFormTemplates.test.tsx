@@ -348,6 +348,13 @@ describe("ProjectForm use case templates", () => {
       expect(screen.getByTestId("use-case-template-role-needed")).toHaveTextContent(ROLE_NEEDED);
     });
 
+    it("asks for a role when an organization template adds EU AI Act without one", () => {
+      orgTemplatesResult.data = [{ ...REFUND_AGENT, high_risk_roles: [] }];
+      renderCreateForm();
+      choose("org:7");
+      expect(screen.getByTestId("use-case-template-preview")).toHaveTextContent(ROLE_NEEDED);
+    });
+
     it("says nothing when the user already chose a role", () => {
       defaultsResult.data = {
         organization_id: 1,
