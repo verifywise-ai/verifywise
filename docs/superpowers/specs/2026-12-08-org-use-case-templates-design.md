@@ -1,11 +1,11 @@
 # Organization use case templates
 
 Date: 2026-12-08
-Status: design, reviewed; awaiting approval
+Status: approved 2026-12-08
 
 ## Why
 
-v2.8.0 shipped six built-in use case templates (`Servers/structures/use-case-templates/`). They are fixed, ship in code, fill only text, classification, roles and frameworks, and show "likely risks" for reference. A customer who liked the idea asked how to use them and, in the same breath, showed an inventory full of repeated kinds of AI system (two "Invoice payment agent", "Refund agent (SupportFlow)" and its "v2", two facial recognition entries). None of the six fit those.
+v2.8.0 shipped six built-in use case templates (`Servers/structures/use-case-templates/`). They are fixed, ship in code, fill only text, classification, roles and frameworks, and show "likely risks" for reference. Real inventories are full of repeated kinds of AI system (the same agent deployed for several teams, a "v2" of an existing one) that none of the six fit.
 
 What organizations need is their own library: "this is how we govern a refund agent". A template should prefill a new use case with the organization's standard frameworks and risks, the use case should remember which template it came from, and when the standard changes, the Admin should be able to bring existing use cases up to it.
 
@@ -24,7 +24,7 @@ What organizations need is their own library: "this is how we govern a refund ag
 - Switching or detaching a use case's template after creation. The link is set once, at creation, and cleared only when the template is deleted.
 - Retiring a template. Delete only.
 - Picking template risks from the MIT/IBM catalogs. They are typed by hand.
-- A "missing items" note on the use case page, and owner notifications on push.
+- A "missing items" note on the use case page.
 - A new permission key.
 - A template filter on the use cases table (the column only).
 - MCP / AI advisor support for templates.
@@ -58,20 +58,20 @@ New org-scoped tables. Each is added to `tenantIsolation.registry.ts` with an RL
 
 **`use_case_templates`**
 - `id`, `organization_id` (FK, cascade on org delete)
-- `name` (required, max 128 chars, unique per organization, case-insensitive)
+- `name` (required, max 128 chars, unique per organization, case-insensitive: unique index on (`organization_id`, `lower(name)`))
 - `description`, `goal` (max 256 chars, matching the use case `goal` limit), `target_industry`: text, optional
 - `ai_risk_classification`: one of the stored classification names, optional
 - `high_risk_roles`: `TEXT[]`, only `Provider` / `Deployer`, stored normalised with the existing `highRiskRoles.utils.ts`
 - `created_by`, `created_at`, `updated_at`
 
 **`use_case_template_frameworks`**
-- `template_id` (FK, cascade), `framework_id` (FK to `frameworks`), `organization_id`
+- `template_id` (FK, cascade), `framework_id` (FK to `frameworks`), `organization_id` (FK, cascade)
 - Primary key (`template_id`, `framework_id`)
 - Only frameworks a use case can take: EU AI Act (1) or a bundled framework with `is_organizational: false`. Validated on save, as `resolveUseCaseFrameworkIds` / the built-in template tests do.
 
 **`use_case_template_risks`**
-- `id`, `template_id` (FK, cascade), `organization_id`
-- `risk_name` (required), `risk_description`, `risk_category`, `likelihood`, `severity`, `ai_lifecycle_phase`, `impact`: the same columns, types and allowed values as the use case risk form asks for. A risk in the register needs only `risk_name` and `risk_owner`; the rest are copied when present.
+- `id`, `template_id` (FK, cascade), `organization_id` (FK, cascade)
+- `risk_name` (required), `risk_description`, `risk_category` (`TEXT[]`, as on `risks`), `likelihood`, `severity`, `ai_lifecycle_phase`, `impact`: the same columns, types and allowed values as `risks` (`Servers/domain.layer/models/risks/risk.model.ts`). A risk in the register needs only `risk_name` and `risk_owner`; the rest are copied when present.
 - `sort_order`
 
 **Links**
@@ -92,11 +92,13 @@ New org-scoped tables. Each is added to `tenantIsolation.registry.ts` with an RL
 
 The risks are created on save even when the use case goes into an approval request (its frameworks are then parked in `projects.pending_frameworks` as today). Risks help the approver judge the use case, and deferring them would need a new pending column and a change to the approval path.
 
-**Notifications.** Template-created risks do not send the usual per-risk owner notification (`notifyRiskAssignee` in `runRiskCreatedSideEffects`). Instead, each use case owner gets one notification per action, e.g. "8 risks from the Refund agent template were added to Refund agent v3". The other risk side effects (event log, risk link recompute) run as usual. The same rule applies on push.
+**Notifications.** Template-created risks do not send the usual per-risk owner notification (`notifyRiskAssignee` in `runRiskCreatedSideEffects`). Instead, each use case owner gets one notification per action, e.g. "8 risks from the Refund agent template were added to Refund agent v3", through the existing notification service. No notification when the owner is the acting user, or when the use case has no user owner (external owner). The other risk side effects (event log, risk link recompute) run as usual. The same rule applies on push.
 
 The risks come from the template on the server, never from the client. Frameworks come from the form as today: if the user removed a template framework before saving, it stays removed (it will later show as missing, see below).
 
 The create form never offers templates when editing a use case, and organizational projects (`framework_type` organization-wide) never get one.
+
+Template text is shown and copied as the Admin typed it; unlike the built-ins it is not translated.
 
 ## Missing items
 
@@ -104,7 +106,9 @@ For a use case linked to a template:
 - a **missing framework** is a template framework the use case neither has (`projects_frameworks`) nor has parked for approval (`projects.pending_frameworks`). A use case created under an approval workflow therefore shows no false missing frameworks;
 - a **missing risk** is a template risk with no active (not archived) register risk linked to this use case whose `use_case_template_risk_id` points at it.
 
-So a risk the owner archived or unlinked counts as missing again. The push preview lists it per use case and the Admin can untick it. We accept this instead of tracking declined items.
+Use cases whose `lifecycle_stage` is `retired` are left out: nothing is pushed to a retired system.
+
+A risk the owner archived or unlinked counts as missing again. The push preview lists it per use case and the Admin can untick it. We accept this instead of tracking declined items.
 
 Computed by one query per template, returning per use case the missing framework ids and template risk ids.
 
@@ -116,7 +120,7 @@ The review modal (`StandardModal`) lists each use case with missing items: its t
 
 Applying, per use case, in its own transaction (a failure on one does not undo the others):
 - **Risks:** created as on create (owner rule, links, `use_case_template_risk_id`). The missing set is re-checked inside the transaction with the use case row locked, so a double click or two Admins pushing at once cannot create duplicates.
-- **Frameworks:** added through the same service path as adding a framework by hand (`addFrameworkToProject` in `framework.ctrl.ts`, extracted to a service if needed), so structures are built and evidence suggestions run as they do today. When the use case has a pending approval request, that path refuses; the frameworks are skipped for that use case and the reason is shown. Its risks are still added.
+- **Frameworks:** added through the same path as adding a framework by hand (`addFrameworkToProject` in `framework.ctrl.ts`). Its body (pending-approval check, `canAddFrameworkToProjectQuery`, `addFrameworkToProjectQuery`) is extracted into a service that takes the caller's transaction, so a use case's risks and frameworks commit together; the controller calls the same service. Post-commit work (event log, evidence suggestions) runs after the use case's transaction commits, as today. When the use case has a pending approval request, that path refuses; the frameworks are skipped for that use case and the reason is shown. Its risks are still added.
 - **Rejected or withdrawn approval:** a use case whose latest approval request was rejected or withdrawn is skipped entirely ("Skipped: approval rejected" / "withdrawn"), so a push never adds what an approver turned down. The add-framework path only blocks a *pending* request (`framework.ctrl.ts:121-144`), so this check is new.
 - Each addition is written to the use case change history, e.g. "Added from template Refund agent: framework NYC Local Law 144". The manual add-framework path writes no change history today, so this is new code in the push service.
 - Cost to note: when the organization has turned on `suggest_evidence_on_add` (off by default), each framework added starts an evidence suggestion run on its LLM key, as a manual add does. A push multiplies that. Accepted as is.
@@ -136,7 +140,7 @@ Empty state for an organization with no templates: one line saying what a templa
 
 ## Use cases table
 
-A "Template" column showing the template name, or empty. Sorting follows the table's existing column rules. No filter in this version.
+A "Template" column showing the template name, or empty; the use case list query joins the name, so every role that sees the list sees it. Sorting follows the table's existing column rules. No filter in this version.
 
 ## API
 
@@ -158,14 +162,14 @@ The paths are a proposal; the builder may align them with the router's conventio
 - de / fr / es strings for every new UI string (CI gates de and fr; es is expected), in an i18n module the Settings and overview routes load.
 - In-app user guide: extend "Starting from a template" in `ai-governance/use-cases` and add a page or section for managing templates in Settings; mirror to the website copy.
 - Technical doc: rewrite the "Use case templates" section of `docs/technical/domains/use-cases.md` to cover both kinds.
-- Tests: tenant isolation for the new tables; permission tests (Editor can list for the picker, cannot manage; Admin can); create-from-template creates risks and the link; missing-items query (archived risk counts as missing); push idempotency and the pending-approval skip; template delete clears links and keeps risks.
+- Tests: tenant isolation for the new tables; permission tests (Editor can list for the picker, cannot manage; Admin can); create-from-template creates risks and the link; missing-items query (archived risk counts as missing); push idempotency, the pending-approval frameworks skip, the rejected/withdrawn skip and the retired skip; one notification per owner per action (none to the actor); template delete clears links and keeps risks; framework validation refuses organizational frameworks.
 - What's new entry at release time (not in this PR).
 
 ## Decisions log
 
 Decided by the product owner (2026-12-08): a use case remembers its template; no template versions; changes reach use cases by Admin push (additions only); the trimmed scope above; normal tables; rejected/withdrawn use cases are skipped on push; risks are created at once under approval; one notification per owner per action.
 
-Designer's calls (correct if wrong): Settings tab for the library; risk owner = use case owner, else the acting user; template risks matched by link, not by name; a framework removed in the create form shows as missing later; frameworks parked for approval are not missing; push changes are per use case transactions.
+Designer's calls (correct if wrong): Settings tab for the library; risk owner = use case owner, else the acting user; template risks matched by link, not by name; a framework removed in the create form shows as missing later; frameworks parked for approval are not missing; push changes are per use case transactions; retired use cases are left out of pushes; no notification to the acting user; org template text is not translated.
 
 ## Left to the builder
 
