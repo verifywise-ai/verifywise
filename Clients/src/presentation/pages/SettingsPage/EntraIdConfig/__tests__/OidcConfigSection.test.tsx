@@ -332,7 +332,7 @@ describe("OidcConfigSection", () => {
     );
   });
 
-  it("does not show a failure for values edited while the save was in flight", async () => {
+  it("says the save failed, without its stale reason, when the form was edited meanwhile", async () => {
     const user = userEvent.setup();
     mockGetSsoConfig.mockResolvedValue(savedConfig);
     let fail: (error: Error) => void = () => {};
@@ -341,11 +341,48 @@ describe("OidcConfigSection", () => {
     await screen.findByDisplayValue("0oa123");
     await user.click(screen.getByRole("button", { name: "Save configuration" }));
     await waitFor(() => expect(mockUpdateSsoConfig).toHaveBeenCalled());
-    await user.type(screen.getByLabelText(/Issuer URL/), "/v1");
+    // Adding a mapping counts as an edit too.
+    await user.click(screen.getByText("Add mapping"));
     await act(async () => fail(rejected("The issuer URL must be a public HTTPS address")));
     expect(
       screen.queryByText("The issuer URL must be a public HTTPS address"),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Your last save did not go through. Save again to keep your changes."),
+    ).toBeInTheDocument();
+  });
+
+  it("clears a failed save's message when a mapping is added", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    mockUpdateSsoConfig.mockRejectedValue(
+      rejected("The issuer URL must be a public HTTPS address"),
+    );
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(
+      await screen.findByText("The issuer URL must be a public HTTPS address"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByText("Add mapping"));
+    expect(
+      screen.queryByText("The issuer URL must be a public HTTPS address"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps a failed enable's message when the save is blocked by validation", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    mockToggleSsoStatus.mockRejectedValue(rejected("Save the configuration first"));
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("switch", { name: "Enable OpenID Connect sign-in" }));
+    expect(await screen.findByText("Save the configuration first")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText(/Client ID/));
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(await screen.findByText("Client ID is required")).toBeInTheDocument();
+    expect(screen.getByText("Save the configuration first")).toBeInTheDocument();
+    expect(mockUpdateSsoConfig).not.toHaveBeenCalled();
   });
 
   it("keeps a secret typed while the save was in flight", async () => {

@@ -169,6 +169,14 @@ const OidcConfigSection: React.FC = () => {
     edited();
   };
 
+  const addMapping = () => {
+    setForm((prev) => ({
+      ...prev,
+      roleMappings: [...prev.roleMappings, { group: "", role: "Editor" }],
+    }));
+    edited();
+  };
+
   const removeMapping = (index: number) => {
     setForm((prev) => ({
       ...prev,
@@ -191,8 +199,9 @@ const OidcConfigSection: React.FC = () => {
     const next = validate(form);
     setFlaggedFields(Object.keys(next) as (keyof FormErrors)[]);
     setSaveError(null);
-    setToggleError(null);
     if (Object.keys(next).length > 0) return;
+    // A save that goes out retires an earlier enable/disable failure.
+    setToggleError(null);
 
     const sentSecret = form.clientSecret;
     const editsAtSend = editCount.current;
@@ -220,9 +229,13 @@ const OidcConfigSection: React.FC = () => {
       setForm((prev) => (prev.clientSecret === sentSecret ? { ...prev, clientSecret: "" } : prev));
       setHasSavedConfig(true);
     } catch (error) {
-      if (editCount.current === editsAtSend) {
-        setSaveError(failureText(error, t("Could not save the configuration")));
-      }
+      // After an edit the server's reason may no longer apply to the form, but
+      // the user still needs to know nothing was saved.
+      setSaveError(
+        editCount.current === editsAtSend
+          ? failureText(error, t("Could not save the configuration"))
+          : t("Your last save did not go through. Save again to keep your changes."),
+      );
     } finally {
       setIsSaving(false);
     }
@@ -482,12 +495,7 @@ const OidcConfigSection: React.FC = () => {
                 variant="outlined"
                 text="Add mapping"
                 disabled={form.roleMappings.length >= MAX_MAPPINGS}
-                onClick={() =>
-                  setForm((prev) => ({
-                    ...prev,
-                    roleMappings: [...prev.roleMappings, { group: "", role: "Editor" }],
-                  }))
-                }
+                onClick={addMapping}
               />
             </Box>
           </Box>
