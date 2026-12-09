@@ -206,9 +206,10 @@ const OidcConfigSection: React.FC = () => {
   const handleSave = async () => {
     const next = validate(form);
     setFlaggedFields(Object.keys(next) as (keyof FormErrors)[]);
-    setSaveError(null);
+    // A save blocked here sends nothing, so earlier messages stay: the form is
+    // still not saved. One that goes out retires them.
     if (Object.keys(next).length > 0) return;
-    // A save that goes out retires an earlier enable/disable failure.
+    setSaveError(null);
     setToggleError(null);
 
     const sentSecret = form.clientSecret;
@@ -546,7 +547,8 @@ const OidcConfigSection: React.FC = () => {
               ariaLabel="Enable OpenID Connect sign-in"
               checked={isEnabled}
               onChange={handleToggle}
-              disabled={!hasSavedConfig}
+              // Not while a save is in flight: it would enable the old config.
+              disabled={!hasSavedConfig || isSaving}
             />
           )}
         </Stack>

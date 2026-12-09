@@ -422,6 +422,39 @@ describe("OidcConfigSection", () => {
     expect(mockUpdateSsoConfig).not.toHaveBeenCalled();
   });
 
+  it("keeps the not-saved notice when a later save is blocked by validation", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    mockUpdateSsoConfig.mockRejectedValue(
+      rejected("The issuer URL must be a public HTTPS address"),
+    );
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    await screen.findByText("The issuer URL must be a public HTTPS address");
+    await user.click(screen.getByText("Add mapping"));
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    expect(await screen.findByText("Every mapping needs a group name")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Remove mapping" })[1]);
+    expect(screen.queryByText("Every mapping needs a group name")).not.toBeInTheDocument();
+    expect(screen.getByText(NOT_SAVED)).toBeInTheDocument();
+    expect(mockUpdateSsoConfig).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables the enable switch while a save is in flight", async () => {
+    const user = userEvent.setup();
+    mockGetSsoConfig.mockResolvedValue(savedConfig);
+    let succeed: (value: unknown) => void = () => {};
+    mockUpdateSsoConfig.mockImplementation(() => new Promise((resolve) => (succeed = resolve)));
+    renderWithProviders(<OidcConfigSection />);
+    await screen.findByDisplayValue("0oa123");
+    await user.click(screen.getByRole("button", { name: "Save configuration" }));
+    const toggle = screen.getByRole("switch", { name: "Enable OpenID Connect sign-in" });
+    await waitFor(() => expect(toggle).toBeDisabled());
+    await act(async () => succeed({}));
+    expect(toggle).toBeEnabled();
+  });
+
   it("keeps a secret typed while the save was in flight", async () => {
     const user = userEvent.setup();
     mockGetSsoConfig.mockResolvedValue(savedConfig);
