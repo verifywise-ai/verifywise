@@ -64,7 +64,7 @@ describe("inOrganizationScope", () => {
     expect(setCall[1].transaction).toEqual({ tx: 1 });
     // The ALS store must carry the transaction so enableRlsQueryScoping
     // routes unbound queries through it.
-    expect(storeDuringWork).toEqual({ transaction: { tx: 1 } });
+    expect(storeDuringWork).toEqual({ organizationId: 42, transaction: { tx: 1 } });
   });
 });
 
@@ -82,6 +82,46 @@ describe("outsideOrganizationScope", () => {
     });
 
     expect(inner).toEqual({ userId: 5, organizationId: 9, transaction: undefined });
+  });
+});
+
+describe("inOrganizationQueryScope", () => {
+  const original = process.env.RLS_ENFORCEMENT_ENABLED;
+  afterEach(() => {
+    if (original === undefined) delete process.env.RLS_ENFORCEMENT_ENABLED;
+    else process.env.RLS_ENFORCEMENT_ENABLED = original;
+  });
+
+  it("runs work directly while RLS enforcement is off", async () => {
+    delete process.env.RLS_ENFORCEMENT_ENABLED;
+    const { inOrganizationQueryScope } = await import("../rlsScope.utils");
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { asyncLocalStorage } = require("../context/context");
+    let inner: unknown = "unset";
+
+    inOrganizationQueryScope(42, () => {
+      inner = asyncLocalStorage.getStore();
+    });
+
+    expect(inner).toBeUndefined();
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  it("binds the organization for per-query scoping and drops the caller's transaction", async () => {
+    process.env.RLS_ENFORCEMENT_ENABLED = "true";
+    const { inOrganizationQueryScope } = await import("../rlsScope.utils");
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { asyncLocalStorage } = require("../context/context");
+    let inner: unknown = "unset";
+
+    asyncLocalStorage.run({ userId: 5, transaction: { tx: 1 } }, () => {
+      inOrganizationQueryScope(42, () => {
+        inner = asyncLocalStorage.getStore();
+      });
+    });
+
+    expect(inner).toEqual({ userId: 5, transaction: undefined, rlsOrganizationId: 42 });
+    expect(mockTransaction).not.toHaveBeenCalled();
   });
 });
 

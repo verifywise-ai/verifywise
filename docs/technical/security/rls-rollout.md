@@ -104,27 +104,49 @@ until the flag and the app-role credentials are set.
    With enforcement off, `inOrganizationScope` runs `work` directly with no
    transaction: nothing would be routed into one, and holding it would only
    keep a pooled connection idle per running job. Work started inside a scope
-   without being awaited must be started with `outsideOrganizationScope`, or
-   it reaches the scope's transaction after it committed. Code that opens its
-   own transaction calls `setOrganizationScope(transaction, orgId)`.
+   without being awaited must be started with `inOrganizationQueryScope`
+   (or `outsideOrganizationScope` when it must not be bound), or it reaches
+   the scope's transaction after it committed. The stale-scan failure
+   notification of the AI detection scheduler runs this way.
 
-   **Still open:** the AI detection scan itself (`executeScan`, started
-   without being awaited from `startScan`) runs outside any scope, so under
-   enforcement its queries fail closed. It needs per-step scoping rather
-   than one transaction, which would hide scan progress until the scan ends.
+   **Explicit transactions.** A transaction that code opens itself
+   (`sequelize.transaction()`, managed or not) runs on its own connection,
+   so it would carry no `app.current_org` and its writes would fail the
+   policies' `WITH CHECK`. `enableRlsQueryScoping` therefore also wraps
+   `sequelize.transaction`: inside a request, an `inOrganizationScope` or an
+   `inOrganizationQueryScope`, a new transaction runs `SET LOCAL
+   app.current_org` right after `BEGIN`. A savepoint (a transaction opened
+   with `{ transaction: parent }`) shares its parent's connection and is left
+   alone. Outside any scope, and in a super admin's request (which
+   `rlsEnforcement` leaves unscoped), nothing is bound.
+   `setOrganizationScope(transaction, orgId)` is still there for a
+   transaction opened outside any scope, or bound to another organization.
+
+   **AI detection scans** (`executeScan`, started without being awaited
+   from `startScan`) run in `inOrganizationQueryScope(orgId, work)`: each
+   query runs in its own short transaction bound to the organization,
+   instead of one transaction for the whole scan, which would hide scan
+   progress from the UI until the scan ended and hold a connection for
+   minutes.
 
 4. **Verify**: run the tenant-isolation integration matrix with the app
    role, then force-fail one query's WHERE clause and confirm the DB still
-   returns zero cross-tenant rows. **Not yet in CI**: the `rls: on` leg of
-   the `tenant-isolation-tests` job connects as the owner, to which Postgres
-   does not apply RLS, so it proves the middleware machinery but not the
-   policies. Setting `DB_APP_USER` there is not enough: the suite's fixtures
-   and `cleanupDatabase()` use the application's own connection, and as
-   `verifywise_app` the TRUNCATE is denied and fixture inserts without
-   `app.current_org` fail the policies' `WITH CHECK`. The harness needs an
-   owner connection for fixtures and cleanup, with the app connecting as
-   `verifywise_app`, and migrations must keep running as the owner. The
-   per-finding force-fail drill remains a manual pre-production step.
+   returns zero cross-tenant rows. **In CI**: the `rls: on` leg of the
+   `tenant-isolation-tests` job sets `DB_APP_USER=verifywise_app`, so the
+   application connects as the app role and Postgres evaluates the policies
+   on every request query. The harness keeps the rest on the owner:
+   - `tests/integration/globalSetup.js` runs the migrations without
+     `DB_APP_USER` (they create the app role).
+   - `tests/integration/rlsOwnerRouting.ts` (imported by `setup.ts` and
+     `helpers.ts`) sends queries that carry no RLS transaction (fixtures,
+     `cleanupDatabase()`'s TRUNCATE, assertions) to an owner connection, and
+     opens a transaction started with no request context on the owner too
+     (a test calling a query function or migration that opens its own).
+   - The test bypass in `authenticateJWT` ends in `rlsEnforcement`, so a
+     bypass-auth request is scoped like a real sign-in.
+
+   The `rls: off` leg is unchanged. The per-finding force-fail drill
+   remains a manual pre-production step.
 
 ### How to enable (once the checklist below is done)
 

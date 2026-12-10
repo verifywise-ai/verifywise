@@ -129,11 +129,33 @@ export const rlsEnforcement = async (
 };
 
 /**
+ * The organization an RLS-scoped context is bound to, or undefined when the
+ * context is not scoped. A per-query scope names it (`rlsOrganizationId`); a
+ * request or job scope holds a transaction next to its `organizationId`.
+ * `organizationId` alone is not enough: authentication stores 0 for a super
+ * admin, whose requests rlsEnforcement leaves unscoped.
+ */
+const validOrganizationId = (organizationId: unknown): number | undefined =>
+  typeof organizationId === "number" && Number.isInteger(organizationId) && organizationId > 0
+    ? organizationId
+    : undefined;
+
+const scopedOrganizationId = (
+  store: ReturnType<typeof asyncLocalStorage.getStore>,
+): number | undefined =>
+  validOrganizationId(
+    store?.rlsOrganizationId ?? (store?.transaction ? store.organizationId : undefined),
+  );
+
+/**
  * Wraps sequelize.query so that, when enforcement is enabled, every query
  * issued inside a request's AsyncLocalStorage context automatically runs in
  * that request's RLS-scoped transaction (unless an explicit transaction was
- * already provided). No-op when the flag is off. Called once at startup
- * from database/db.ts.
+ * already provided). Also wraps sequelize.transaction so that a transaction
+ * opened inside a scoped context starts with that context's
+ * `app.current_org`: it runs on its own connection and would otherwise carry
+ * no organization, so the policies would refuse its writes. No-op when the
+ * flag is off. Called once at startup from database/db.ts.
  *
  * @param {Sequelize} sequelizeInstance - The shared Sequelize instance
  */
@@ -143,10 +165,59 @@ export const enableRlsQueryScoping = (sequelizeInstance: Sequelize): void => {
   }
 
   const originalQuery = sequelizeInstance.query.bind(sequelizeInstance);
+  const originalTransaction = sequelizeInstance.transaction.bind(sequelizeInstance) as (
+    ...args: any[]
+  ) => Promise<any>;
+
+  const bindOrganization = (transaction: Transaction, organizationId: number) =>
+    (originalQuery as any)("SET LOCAL app.current_org = :orgId", {
+      replacements: { orgId: String(organizationId) },
+      transaction,
+    });
+
+  (sequelizeInstance as any).transaction = (optionsOrCallback?: any, maybeCallback?: any) => {
+    const callback = typeof optionsOrCallback === "function" ? optionsOrCallback : maybeCallback;
+    const options = typeof optionsOrCallback === "function" ? undefined : optionsOrCallback;
+    const organizationId = scopedOrganizationId(asyncLocalStorage.getStore());
+    // A savepoint (options.transaction) shares its parent's connection and
+    // GUC; an unscoped context has no organization to bind.
+    if (organizationId === undefined || options?.transaction) {
+      return originalTransaction(optionsOrCallback, maybeCallback);
+    }
+    if (typeof callback === "function") {
+      return originalTransaction(options ?? {}, async (transaction: Transaction) => {
+        await bindOrganization(transaction, organizationId);
+        return callback(transaction);
+      });
+    }
+    return originalTransaction(options).then(async (transaction: Transaction) => {
+      try {
+        await bindOrganization(transaction, organizationId);
+      } catch (error) {
+        await transaction.rollback().catch(() => undefined);
+        throw error;
+      }
+      return transaction;
+    });
+  };
   (sequelizeInstance as any).query = (sql: any, options?: any) => {
-    const transaction = asyncLocalStorage.getStore()?.transaction;
-    if (transaction && !options?.transaction) {
-      options = { ...(options ?? {}), transaction };
+    if (options?.transaction) {
+      return (originalQuery as any)(sql, options);
+    }
+    const store = asyncLocalStorage.getStore();
+    if (store?.transaction) {
+      return (originalQuery as any)(sql, { ...(options ?? {}), transaction: store.transaction });
+    }
+    // Per-query scope (inOrganizationQueryScope in utils/rlsScope.utils.ts):
+    // long-running work bound to one organization runs each query in its own
+    // short transaction with the GUC set, instead of holding one transaction
+    // (and its connection) for the whole run.
+    const organizationId = validOrganizationId(store?.rlsOrganizationId);
+    if (organizationId !== undefined) {
+      return originalTransaction(async (transaction: Transaction) => {
+        await bindOrganization(transaction, organizationId);
+        return (originalQuery as any)(sql, { ...(options ?? {}), transaction });
+      });
     }
     return (originalQuery as any)(sql, options);
   };

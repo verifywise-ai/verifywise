@@ -97,6 +97,7 @@ import http from "http";
 import { Application, Request, Response, NextFunction } from "express";
 import supertest, { Agent } from "supertest";
 import { createApp } from "../../app";
+import "./rlsOwnerRouting";
 import { getTenantHash } from "../../tools/getTenantHash";
 
 export interface TestAppOptions {
