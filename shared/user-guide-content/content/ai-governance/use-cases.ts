@@ -110,19 +110,27 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'At the top of the creation form, **Start from a template** lists six built-in templates: Resume screening, Credit scoring of individuals, Student assessment and exam proctoring, Customer support chatbot, Payment fraud detection and Internal knowledge assistant. The form starts with **Blank use case**.',
+      text: 'At the top of the creation form, **Start from a template** lists your organization\'s own templates first, under **Your templates**, then six built-in templates under **Built-in**: Resume screening, Credit scoring of individuals, Student assessment and exam proctoring, Customer support chatbot, Payment fraud detection and Internal knowledge assistant. The two group names show only when both kinds exist. The form starts with **Blank use case**. A line under the picker says where templates come from: Admins get a link to **Settings → Use case templates** that opens in a new tab, so the form they started is kept, and everyone else is told their Admin adds them.',
     },
     {
       type: 'paragraph',
-      text: 'A template fills in the description, goal, target industry and AI risk classification, and adds its recommended frameworks to the ones already selected; it never removes a framework. The three high-risk templates also set the high-risk role to Deployer; the others leave the roles as they are. EU AI Act needs at least one high-risk role, so when it is selected and no role is, the preview asks you to choose one. The title, owner, team, start date and region stay as you set them. Nothing is saved until you create the use case, and you can change any field before that.',
+      text: 'A template fills in the description, goal, target industry and AI risk classification, and adds its recommended frameworks to the ones already selected; it never removes a framework. A template that suggests high-risk roles sets them (the three high-risk built-in templates set Deployer); otherwise the roles stay as they are. EU AI Act needs at least one high-risk role, so when it is selected and no role is, the preview asks you to choose one. The title, owner, team, start date and region stay as you set them. Nothing is saved until you create the use case, and you can change any field before that.',
     },
     {
       type: 'paragraph',
-      text: 'When a template is chosen, a preview shows the suggested risk classification, why it is suggested (with the EU AI Act article or Annex III point), the recommended frameworks and likely risks from the built-in MIT and IBM risk catalogs. The likely risks are for reference only: they are not added to the risk register.',
+      text: 'When a template is chosen, a preview shows the suggested risk classification and the recommended frameworks. For a built-in template it also shows the reason for the classification and likely risks from the MIT and IBM risk catalogs; those are for reference only and are not added to the risk register.',
     },
     {
       type: 'paragraph',
-      text: 'Choosing another template replaces what the previous template filled in, except for fields you changed yourself. Choosing **Blank use case** again puts back the values those fields had before you picked a template, including the frameworks, except for fields you changed yourself. Templates are offered only when you create a use case, not when you edit one.',
+      text: 'Your own templates work differently on save. The preview lists **Risks added to the risk register**, and when you create the use case those risks are created in the register, linked to the new use case. Each risk is owned by the use case owner, or by you when the use case has an external owner. Its mitigation fields are empty. If you remove a framework from the form before saving, it stays removed. If the use case goes to an approval request, the risks are still created and the frameworks wait for approval.',
+    },
+    {
+      type: 'paragraph',
+      text: 'A use case made from one of your templates remembers it. The use case table has a **Template** column that shows the template name, and it stays empty for use cases made from a built-in template or from scratch. If the use case has a user owner other than you, they get one notification saying how many risks were added.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Choosing another template replaces what the previous template filled in, except for fields you changed yourself. Choosing **Blank use case** again puts back the values those fields had before you picked a template, including the frameworks, except for fields you changed yourself. Templates are offered only when you create a use case, not when you edit one. Admins build and maintain your templates in **Settings**, under **Use case templates** (see Organization settings in the Settings & configuration guide).',
     },
     {
       type: 'callout',

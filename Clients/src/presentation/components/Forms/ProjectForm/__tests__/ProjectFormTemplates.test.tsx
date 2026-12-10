@@ -41,6 +41,24 @@ vi.mock("../../../../../application/hooks/useUseCaseTemplates", () => ({
     return { data: enabled ? templatesResult.data : undefined, isError: templatesResult.isError };
   },
 }));
+const orgTemplatesResult = vi.hoisted(() => ({
+  data: undefined as unknown,
+  isError: false,
+  enabledCalls: [] as boolean[],
+}));
+vi.mock("../../../../../application/hooks/useOrgUseCaseTemplates", () => ({
+  useOrgTemplatesForPicker: ({ enabled }: { enabled: boolean }) => {
+    orgTemplatesResult.enabledCalls.push(enabled);
+    return {
+      data: enabled ? orgTemplatesResult.data : undefined,
+      isError: enabled && orgTemplatesResult.isError,
+    };
+  },
+}));
+const canResult = vi.hoisted(() => ({ isAdmin: true }));
+vi.mock("../../../../../application/hooks/useCan", () => ({
+  useCan: (key: string) => (key === "organization.admin" ? canResult.isAdmin : true),
+}));
 vi.mock("../../../CustomFieldsSection", () => ({
   default: () => null,
 }));
@@ -73,11 +91,19 @@ vi.mock("../../../../components/Inputs/Select", () => ({
         onChange={(event) => props.onChange({ target: { value: event.target.value } })}
       >
         <option value="" />
-        {props.items.map((item: any) => (
-          <option key={item._id} value={item._id}>
-            {item.name}
-          </option>
-        ))}
+        {props.items.map((item: any, index: number) => {
+          const group = props.dividers?.find((d: any) => d.index === index)?.label;
+          return [
+            group && (
+              <option key={`group-${index}`} disabled>
+                {group}
+              </option>
+            ),
+            <option key={item._id} value={item._id}>
+              {item.name}
+            </option>,
+          ];
+        })}
       </select>
     </label>
   ),
@@ -116,10 +142,12 @@ vi.mock("../../../../../application/repository/project.repository", () => ({
   updateProject: vi.fn().mockResolvedValue({}),
 }));
 
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import { ProjectForm } from "../index";
 import { FrameworkTypeEnum } from "../constants";
+import { createProject } from "../../../../../application/repository/project.repository";
+import { text } from "../../../../themes/palette";
 
 const RESUME = {
   id: "resume-screening",
@@ -157,6 +185,39 @@ const CHATBOT = {
   likely_risks: [{ source: "ibm", id: 69, title: "Lack of user disclosure" }],
 };
 
+const REFUND_AGENT = {
+  id: 7,
+  name: "Refund agent",
+  description: "An agent that approves or refuses customer refunds.",
+  goal: "Settle refunds within a day.",
+  target_industry: "Retail",
+  ai_risk_classification: "High risk",
+  high_risk_roles: ["Provider"],
+  frameworks: [{ id: 1, name: "EU AI Act" }],
+  risks: [
+    { id: 31, risk_name: "Refund granted in error", sort_order: 0 },
+    { id: 32, risk_name: "Refund fraud", sort_order: 1 },
+  ],
+  used_by_count: 0,
+  created_at: "2026-12-01T00:00:00.000Z",
+  updated_at: "2026-12-01T00:00:00.000Z",
+};
+
+const PLAIN = {
+  id: 8,
+  name: "Plain template",
+  description: null,
+  goal: null,
+  target_industry: null,
+  ai_risk_classification: null,
+  high_risk_roles: [],
+  frameworks: [],
+  risks: [],
+  used_by_count: 0,
+  created_at: "2026-12-01T00:00:00.000Z",
+  updated_at: "2026-12-01T00:00:00.000Z",
+};
+
 const renderCreateForm = () =>
   renderWithProviders(
     <ProjectForm onClose={vi.fn()} defaultFrameworkType={FrameworkTypeEnum.ProjectBased} />,
@@ -181,6 +242,10 @@ describe("ProjectForm use case templates", () => {
       default_framework_ids: [],
     };
     defaultsResult.isError = false;
+    orgTemplatesResult.data = [];
+    orgTemplatesResult.isError = false;
+    orgTemplatesResult.enabledCalls = [];
+    canResult.isAdmin = true;
   });
 
   it("starts from a blank use case", () => {
@@ -281,6 +346,13 @@ describe("ProjectForm use case templates", () => {
       choose("resume-screening");
       choose("customer-support-chatbot");
       expect(screen.getByTestId("use-case-template-role-needed")).toHaveTextContent(ROLE_NEEDED);
+    });
+
+    it("asks for a role when an organization template adds EU AI Act without one", () => {
+      orgTemplatesResult.data = [{ ...REFUND_AGENT, high_risk_roles: [] }];
+      renderCreateForm();
+      choose("org:7");
+      expect(screen.getByTestId("use-case-template-preview")).toHaveTextContent(ROLE_NEEDED);
     });
 
     it("says nothing when the user already chose a role", () => {
@@ -384,10 +456,210 @@ describe("ProjectForm use case templates", () => {
   it("says so when the templates cannot be loaded", () => {
     templatesResult.data = undefined;
     templatesResult.isError = true;
+    orgTemplatesResult.data = undefined;
+    orgTemplatesResult.isError = true;
     renderCreateForm();
     expect(screen.queryByTestId("use-case-template-select")).toBeNull();
     expect(screen.getByTestId("use-case-template-error")).toHaveTextContent(
       "Templates could not be loaded.",
     );
+  });
+
+  describe("organization templates", () => {
+    const optionTexts = () =>
+      Array.from(picker().options)
+        .map((option) => option.textContent)
+        .filter(Boolean);
+
+    it('lists the organization\'s templates before the built-ins under "Your templates" and "Built-in"', () => {
+      orgTemplatesResult.data = [REFUND_AGENT, PLAIN];
+      renderCreateForm();
+      expect(optionTexts()).toEqual([
+        "Blank use case",
+        "Your templates",
+        "Refund agent",
+        "Plain template",
+        "Built-in",
+        "Resume screening",
+        "Customer support chatbot",
+      ]);
+      expect(screen.getByRole("option", { name: "Refund agent" })).toHaveValue("org:7");
+    });
+
+    it('choosing an organization template fills the fields and shows "Risks added to the risk register" with its risk names', () => {
+      orgTemplatesResult.data = [REFUND_AGENT];
+      renderCreateForm();
+      choose("org:7");
+
+      expect(fieldValue("description-input")).toBe(REFUND_AGENT.description);
+      expect(fieldValue("goal-input")).toBe(REFUND_AGENT.goal);
+      expect(fieldValue("target-industry-input")).toBe("Retail");
+      expect(classification()).toBe("2"); // High risk
+      expect(screen.getByTestId("high-risk-roles")).toHaveTextContent("Provider");
+      expect(frameworks()).toBe("EU AI Act");
+
+      const preview = screen.getByTestId("use-case-template-preview");
+      expect(preview).toHaveTextContent("Suggested risk classification: High risk");
+      expect(preview).toHaveTextContent("Recommended frameworks: EU AI Act");
+      expect(preview).toHaveTextContent(
+        "Risks added to the risk register: Refund granted in error, Refund fraud",
+      );
+      expect(preview).not.toHaveTextContent("Why:");
+      expect(preview).not.toHaveTextContent("Likely risks");
+    });
+
+    it("a template with no risks says no risks will be added", () => {
+      orgTemplatesResult.data = [PLAIN];
+      renderCreateForm();
+      fireEvent.change(screen.getByTestId("field-description-input"), {
+        target: { value: "Our own description" },
+      });
+      choose("org:8");
+      const preview = screen.getByTestId("use-case-template-preview");
+      expect(preview).toHaveTextContent("No risks will be added");
+      expect(preview).not.toHaveTextContent("Risks added to the risk register");
+      expect(preview).not.toHaveTextContent("Suggested risk classification");
+      // A field the template leaves empty is not written.
+      expect(fieldValue("description-input")).toBe("Our own description");
+    });
+
+    it("the picker shows when only organization templates exist", () => {
+      templatesResult.data = [];
+      orgTemplatesResult.data = [REFUND_AGENT];
+      renderCreateForm();
+      expect(optionTexts()).toEqual(["Blank use case", "Refund agent"]);
+    });
+
+    it("an Editor whose org template request fails still gets the built-ins", () => {
+      orgTemplatesResult.data = undefined;
+      orgTemplatesResult.isError = true;
+      renderCreateForm();
+      expect(optionTexts()).toEqual([
+        "Blank use case",
+        "Resume screening",
+        "Customer support chatbot",
+      ]);
+      expect(screen.queryByTestId("use-case-template-error")).toBeNull();
+    });
+
+    it('shows no "Built-in" label when the organization has no templates', () => {
+      renderCreateForm();
+      expect(optionTexts()).toEqual([
+        "Blank use case",
+        "Resume screening",
+        "Customer support chatbot",
+      ]);
+    });
+
+    it("waits for the organization's templates before offering the picker", () => {
+      orgTemplatesResult.data = undefined;
+      renderCreateForm();
+      expect(screen.queryByTestId("use-case-template-select")).toBeNull();
+    });
+
+    it("creating sends use_case_template_id for an organization template and not for a built-in", async () => {
+      orgTemplatesResult.data = [REFUND_AGENT];
+      vi.mocked(createProject).mockClear();
+      const submitRef = { current: undefined } as React.MutableRefObject<(() => void) | undefined>;
+      renderWithProviders(
+        <ProjectForm
+          onClose={vi.fn()}
+          defaultFrameworkType={FrameworkTypeEnum.ProjectBased}
+          useStandardModal
+          onSubmitRef={submitRef}
+        />,
+      );
+      fireEvent.change(screen.getByTestId("field-project-title-input"), {
+        target: { value: "Refund agent v3" },
+      });
+      fireEvent.change(screen.getByTestId("select-owner-input"), { target: { value: "1" } });
+      const submit = async () => {
+        await act(async () => {
+          await (submitRef.current?.() as unknown as Promise<void>);
+        });
+      };
+
+      choose("org:7");
+      await submit();
+      expect(vi.mocked(createProject)).toHaveBeenCalledTimes(1);
+      expect((vi.mocked(createProject).mock.calls[0][0] as any).body.use_case_template_id).toBe(7);
+
+      choose("resume-screening");
+      await submit();
+      expect(vi.mocked(createProject)).toHaveBeenCalledTimes(2);
+      expect((vi.mocked(createProject).mock.calls[1][0] as any).body).not.toHaveProperty(
+        "use_case_template_id",
+      );
+    });
+
+    it("does not request the organization's templates when editing", () => {
+      renderWithProviders(
+        <ProjectForm
+          onClose={vi.fn()}
+          projectToEdit={{
+            id: 7,
+            project_title: "Hiring tool",
+            owner: 1,
+            start_date: "2026-01-01T00:00:00.000Z",
+            goal: "Screen candidates",
+            geography: 1,
+            status: "In progress",
+            is_organizational: false,
+            members: [],
+            monitored_regulations_and_standards: [],
+          }}
+        />,
+      );
+      expect(orgTemplatesResult.enabledCalls.every((enabled) => !enabled)).toBe(true);
+    });
+  });
+
+  describe("template hint", () => {
+    const hint = () => screen.getByTestId("use-case-template-hint");
+
+    it("points an Admin to Settings with a link that opens in a new tab", () => {
+      orgTemplatesResult.data = [REFUND_AGENT];
+      renderCreateForm();
+      expect(hint()).toHaveTextContent(
+        "Save your own standards as templates in Settings → Use case templates.",
+      );
+      const link = screen.getByRole("link", { name: "Use case templates" });
+      expect(hint()).toContainElement(link);
+      expect(link).toHaveAttribute("href", "/settings/use-case-templates");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(hint()).toHaveStyle({ color: text.tertiary });
+    });
+
+    it("tells anyone else their Admin can add templates, without a link", () => {
+      canResult.isAdmin = false;
+      orgTemplatesResult.data = [REFUND_AGENT];
+      renderCreateForm();
+      expect(hint()).toHaveTextContent(
+        "Your Admin can add your organization's templates in Settings.",
+      );
+      expect(screen.queryByRole("link", { name: "Use case templates" })).toBeNull();
+    });
+
+    it("stands out a little more when the organization has no templates", () => {
+      orgTemplatesResult.data = [];
+      renderCreateForm();
+      expect(hint()).toHaveTextContent(
+        "Save your own standards as templates in Settings → Use case templates.",
+      );
+      expect(hint()).toHaveStyle({ color: text.secondary, fontSize: "13px" });
+    });
+
+    it("is still shown when the templates could not be loaded", () => {
+      templatesResult.data = undefined;
+      templatesResult.isError = true;
+      orgTemplatesResult.data = undefined;
+      orgTemplatesResult.isError = true;
+      renderCreateForm();
+      expect(screen.getByTestId("use-case-template-error")).toBeInTheDocument();
+      expect(hint()).toHaveTextContent(
+        "Save your own standards as templates in Settings → Use case templates.",
+      );
+    });
   });
 });

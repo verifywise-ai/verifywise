@@ -314,6 +314,78 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'use-case-templates',
+      level: 2,
+      text: 'Use case templates',
+    },
+    {
+      type: 'paragraph',
+      text: 'A use case template is a starting point for new use cases: the frameworks and the risks your organization always wants for a kind of AI system, such as a refund agent. Build them in **Settings**, under **Use case templates**. Only Admins, or custom roles with the organization permission, see this section. Everyone who can create a use case can pick a template on the creation form.',
+    },
+    {
+      type: 'heading',
+      id: 'create-edit-template',
+      level: 3,
+      text: 'Creating and editing a template',
+    },
+    {
+      type: 'paragraph',
+      text: 'Select **New template**. The name is required, up to 128 characters, and must be different from your other template names. You can also set a description, a goal (up to 256 characters), a target industry, an AI risk classification, the high-risk roles (Provider, Deployer) and the frameworks. Only frameworks a use case can take are offered.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Add the risks in the risks list. Each risk needs a name; you can add a description, categories, likelihood, severity, AI lifecycle phase and potential impact. You can add, edit, remove and reorder risks, up to 50 per template. These risks are not in your risk register until a use case is created from the template.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The list shows each template with its number of frameworks and risks and how many use cases were made from it. Editing a template changes only future use cases. Existing use cases change only when you add missing items to them, as described below.',
+    },
+    {
+      type: 'heading',
+      id: 'delete-template',
+      level: 3,
+      text: 'Deleting a template',
+    },
+    {
+      type: 'paragraph',
+      text: 'The confirmation tells you how many use cases use the template. They keep their frameworks and their risks. They lose only the link to the template, so the **Template** column becomes empty for them.',
+    },
+    {
+      type: 'heading',
+      id: 'review-missing-items',
+      level: 3,
+      text: 'Reviewing missing items',
+    },
+    {
+      type: 'paragraph',
+      text: 'When you add a framework or a risk to a template, the use cases already made from it do not get it. Select **Review missing items** on the template to see which ones lack something, and add it. Risks an owner deleted from a use case are not added back.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'A missing framework', text: 'is a template framework the use case does not have. A framework waiting for approval does not count as missing.' },
+        { bold: 'A missing risk', text: 'is a template risk with no active risk in the use case made from it. A risk that was archived counts as missing again, so you can untick it.' },
+        { bold: 'Left out', text: 'Retired use cases are not listed.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The review lists each use case with its missing frameworks and risks, all ticked. Untick what you do not want and select **Add selected**. This only adds: nothing on a use case is changed or removed. Each use case is handled on its own, so a problem with one does not stop the rest. Each addition is recorded in the use case change history.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { text: 'If a use case has an approval request pending, its risks are added and its frameworks are not.' },
+        { text: 'If the latest approval request was rejected or withdrawn, nothing is added to that use case.' },
+        { text: 'A use case that was retired, or no longer uses the template, is skipped.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'When it finishes, the result shows how many use cases were updated and lists each skipped use case with the reason. The owner of each updated use case gets one notification, unless they made the change themselves. If your organization has turned on evidence suggestions for added frameworks, adding frameworks here starts them as it does when you add a framework by hand.',
+    },
+    {
+      type: 'heading',
       id: 'faq-who-can-edit',
       level: 3,
       text: 'Who can modify organization settings?',

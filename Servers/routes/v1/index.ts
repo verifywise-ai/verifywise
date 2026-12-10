@@ -28,6 +28,7 @@ import intakeFormReviewTimeRoutes from "./intakeFormReviewTime.route";
 import intakeTierSuggestionRoutes from "./intakeTierSuggestion.route";
 import useCaseOrgSettingsRoutes from "./useCaseOrgSettings.route";
 import useCaseTemplatesRoutes from "./useCaseTemplates.route";
+import orgUseCaseTemplatesRoutes from "./orgUseCaseTemplates.route";
 import useCaseLifecycleRoutes from "./useCaseLifecycle.route";
 import lifecycleSettingsRoutes from "./lifecycleSettings.route";
 import aiAppsRoutes from "./aiApps.route";
@@ -97,6 +98,7 @@ router.use("/use-case-org-settings", useCaseOrgSettingsRoutes);
 
 // Built-in templates that prefill the "Create use case" form (read-only).
 router.use("/use-case-templates", useCaseTemplatesRoutes);
+router.use("/organization-use-case-templates", orgUseCaseTemplatesRoutes);
 
 // Use case lifecycle and the org-wide "still live?" interval (#5187).
 router.use("/use-case-lifecycle", useCaseLifecycleRoutes);

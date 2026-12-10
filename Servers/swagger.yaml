@@ -8102,6 +8102,8 @@ tags:
   -
     name: 'v1: V1/Oauth'
   -
+    name: 'v1: V1/Organization Use Case Templates'
+  -
     name: 'v1: V1/Policy Templates'
   -
     name: 'v1: V1/Projects'
@@ -31638,6 +31640,115 @@ paths:
       tags:
         - 'v1: Policies'
       operationId: deletePolicyClause
+      security:
+        -
+          bearerAuth: []
+  /v1/use-case-templates/organization:
+    get:
+      summary: 'List Org Use Case Templates Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Use Case Templates'
+      operationId: listOrgUseCaseTemplatesHandler
+      security:
+        -
+          bearerAuth: []
+  /v1/organization-use-case-templates:
+    get:
+      summary: 'List Org Use Case Templates Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: v1_organization_use_case_templates_listOrgUseCaseTemplatesHandler
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Create Org Use Case Template Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: createOrgUseCaseTemplateHandler
+      security:
+        -
+          bearerAuth: []
+  '/v1/organization-use-case-templates/{id}':
+    get:
+      summary: 'Get Org Use Case Template Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: getOrgUseCaseTemplateHandler
+      security:
+        -
+          bearerAuth: []
+    put:
+      summary: 'Update Org Use Case Template Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: updateOrgUseCaseTemplateHandler
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Delete Org Use Case Template Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: deleteOrgUseCaseTemplateHandler
+      security:
+        -
+          bearerAuth: []
+  '/v1/organization-use-case-templates/{id}/missing':
+    get:
+      summary: 'Get Org Use Case Template Missing Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: getOrgUseCaseTemplateMissingHandler
+      security:
+        -
+          bearerAuth: []
+  '/v1/organization-use-case-templates/{id}/apply':
+    post:
+      summary: 'Apply Org Use Case Template Missing Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: applyOrgUseCaseTemplateMissingHandler
       security:
         -
           bearerAuth: []

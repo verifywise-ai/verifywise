@@ -12919,6 +12919,17 @@ export const v1UseCaseTemplatesEndpoints: Endpoint[] = [
     ],
     tag: "v1: Use Case Templates",
   },
+  {
+    method: 'GET',
+    path: '/v1/use-case-templates/organization',
+    summary: "List Org Use Case Templates Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Use Case Templates",
+  },
 ];
 
 // v1: V1/Ai App Lifecycle endpoints
@@ -14001,6 +14012,87 @@ export const v1V1oauthEndpoints: Endpoint[] = [
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: V1/Oauth",
+  },
+];
+
+// v1: V1/Organization Use Case Templates endpoints
+export const v1V1organizationUseCaseTemplatesEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/organization-use-case-templates',
+    summary: "List Org Use Case Templates Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'POST',
+    path: '/v1/organization-use-case-templates',
+    summary: "Create Org Use Case Template Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'GET',
+    path: '/v1/organization-use-case-templates/{id}',
+    summary: "Get Org Use Case Template Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'PUT',
+    path: '/v1/organization-use-case-templates/{id}',
+    summary: "Update Org Use Case Template Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/organization-use-case-templates/{id}',
+    summary: "Delete Org Use Case Template Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'GET',
+    path: '/v1/organization-use-case-templates/{id}/missing',
+    summary: "Get Org Use Case Template Missing Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'POST',
+    path: '/v1/organization-use-case-templates/{id}/apply',
+    summary: "Apply Org Use Case Template Missing Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
   },
 ];
 
@@ -15287,6 +15379,7 @@ export const allEndpoints = {
   v1V1modelInventories: v1V1modelInventoriesEndpoints,
   v1V1modelRisks: v1V1modelRisksEndpoints,
   v1V1oauth: v1V1oauthEndpoints,
+  v1V1organizationUseCaseTemplates: v1V1organizationUseCaseTemplatesEndpoints,
   v1V1policyTemplates: v1V1policyTemplatesEndpoints,
   v1V1projects: v1V1projectsEndpoints,
   v1V1readiness: v1V1readinessEndpoints,
