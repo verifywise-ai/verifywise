@@ -288,8 +288,8 @@ export const de: Record<string, string> = {
   "Azure Government": "Azure Government",
   "Tenant id": "Mandanten-ID",
   "Enter your Azure AD Tenant ID": "Geben Sie Ihre Azure AD-Mandanten-ID ein",
-  "Found in Azure Portal &gt; Microsoft Entra ID &gt; Overview &gt; Tenant ID":
-    "Zu finden im Azure-Portal &gt; Microsoft Entra ID &gt; Übersicht &gt; Mandanten-ID",
+  "Found in Azure Portal > Microsoft Entra ID > Overview > Tenant ID":
+    "Zu finden im Azure-Portal > Microsoft Entra ID > Übersicht > Mandanten-ID",
   "Client id": "Client-ID",
   "Enter your Application (client) ID": "Geben Sie Ihre Anwendungs-(Client-)ID ein",
   "Client secret": "Client-Geheimnis",
@@ -998,6 +998,14 @@ export const de: Record<string, string> = {
   "Frameworks not added: {names}": "Rahmenwerke nicht hinzugefügt: {names}",
   "Some frameworks not added: {names}": "Einige Rahmenwerke nicht hinzugefügt: {names}",
   "Unknown user": "Unbekannter Benutzer",
+  "Need help finding these values? Visit Azure Portal → Microsoft Entra ID → App registrations → [Your App]. Under Authentication → Redirect URIs, register exactly this URL: {url}":
+    "Brauchen Sie Hilfe beim Finden dieser Werte? Öffnen Sie Azure Portal → Microsoft Entra ID → App registrations → [Ihre App]. Registrieren Sie unter Authentication → Redirect URIs genau diese URL: {url}",
+  "Found in Azure Portal > App registrations > [Your App] > Application (client) ID":
+    "Zu finden im Azure-Portal > App registrations > [Ihre App] > Application (client) ID",
+  "Enable SSO authentication for this organization. Configuration must be saved before enabling.":
+    "SSO-Authentifizierung für diese Organisation aktivieren. Die Konfiguration muss vor dem Aktivieren gespeichert werden.",
+  "Enable SSO": "SSO aktivieren",
+  "Disable SSO": "SSO deaktivieren",
 };
 
 export const fr: Record<string, string> = {
@@ -1288,8 +1296,8 @@ export const fr: Record<string, string> = {
   "Azure Government": "Azure Government",
   "Tenant id": "ID de tenant",
   "Enter your Azure AD Tenant ID": "Saisissez l'ID de tenant Azure AD",
-  "Found in Azure Portal &gt; Microsoft Entra ID &gt; Overview &gt; Tenant ID":
-    "Disponible dans le portail Azure &gt; Microsoft Entra ID &gt; Vue d'ensemble &gt; ID de tenant",
+  "Found in Azure Portal > Microsoft Entra ID > Overview > Tenant ID":
+    "Disponible dans le portail Azure > Microsoft Entra ID > Vue d'ensemble > ID de tenant",
   "Client id": "ID client",
   "Enter your Application (client) ID": "Saisissez l'ID de votre application (client)",
   "Client secret": "Secret client",
@@ -1993,6 +2001,14 @@ export const fr: Record<string, string> = {
   "Frameworks not added: {names}": "Référentiels non ajoutés : {names}",
   "Some frameworks not added: {names}": "Certains référentiels non ajoutés : {names}",
   "Unknown user": "Utilisateur inconnu",
+  "Need help finding these values? Visit Azure Portal → Microsoft Entra ID → App registrations → [Your App]. Under Authentication → Redirect URIs, register exactly this URL: {url}":
+    "Besoin d'aide pour trouver ces valeurs ? Ouvrez Azure Portal → Microsoft Entra ID → App registrations → [Votre application]. Sous Authentication → Redirect URIs, enregistrez exactement cette URL : {url}",
+  "Found in Azure Portal > App registrations > [Your App] > Application (client) ID":
+    "Disponible dans le portail Azure > App registrations > [Votre application] > Application (client) ID",
+  "Enable SSO authentication for this organization. Configuration must be saved before enabling.":
+    "Activez l'authentification SSO pour cette organisation. La configuration doit être enregistrée avant l'activation.",
+  "Enable SSO": "Activer le SSO",
+  "Disable SSO": "Désactiver le SSO",
 };
 
 export const es: Record<string, string> = {
@@ -2281,8 +2297,8 @@ export const es: Record<string, string> = {
   "Azure Government": "Azure Government",
   "Tenant id": "ID de inquilino",
   "Enter your Azure AD Tenant ID": "Introduzca su ID de inquilino de Azure AD",
-  "Found in Azure Portal &gt; Microsoft Entra ID &gt; Overview &gt; Tenant ID":
-    "Disponible en Azure Portal &gt; Microsoft Entra ID &gt; Overview &gt; Tenant ID",
+  "Found in Azure Portal > Microsoft Entra ID > Overview > Tenant ID":
+    "Disponible en Azure Portal > Microsoft Entra ID > Overview > Tenant ID",
   "Client id": "ID de cliente",
   "Enter your Application (client) ID": "Introduzca su ID de aplicación (cliente)",
   "Client secret": "Secreto de cliente",
@@ -2983,4 +2999,12 @@ export const es: Record<string, string> = {
   "Frameworks not added: {names}": "Marcos no añadidos: {names}",
   "Some frameworks not added: {names}": "Algunos marcos no añadidos: {names}",
   "Unknown user": "Usuario desconocido",
+  "Need help finding these values? Visit Azure Portal → Microsoft Entra ID → App registrations → [Your App]. Under Authentication → Redirect URIs, register exactly this URL: {url}":
+    "¿Necesita ayuda para encontrar estos valores? Vaya a Azure Portal → Microsoft Entra ID → App registrations → [Su aplicación]. En Authentication → Redirect URIs, registre exactamente esta URL: {url}",
+  "Found in Azure Portal > App registrations > [Your App] > Application (client) ID":
+    "Disponible en Azure Portal > App registrations > [Su aplicación] > Application (client) ID",
+  "Enable SSO authentication for this organization. Configuration must be saved before enabling.":
+    "Habilite la autenticación SSO para esta organización. La configuración debe guardarse antes de habilitarla.",
+  "Enable SSO": "Habilitar SSO",
+  "Disable SSO": "Deshabilitar SSO",
 };
