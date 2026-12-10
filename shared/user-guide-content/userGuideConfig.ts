@@ -805,57 +805,6 @@ export const collections: Collection[] = [
     ],
   },
   {
-    id: 'settings',
-    title: 'Settings & configuration',
-    description: 'Configure VerifyWise to match your organization\'s needs.',
-    icon: 'Settings',
-    articleCount: 7,
-    articles: [
-      {
-        id: 'organization-settings',
-        title: 'Organization settings',
-        description: 'Set your organization name and branding, and connect an MCP client.',
-        keywords: ['organization', 'settings', 'name', 'logo', 'branding', 'mcp', 'claude code', 'api token'],
-      },
-      {
-        id: 'user-management',
-        title: 'User management',
-        description: 'Manage profile, password, team, preferences and LLM keys.',
-        keywords: ['user', 'management', 'profile', 'password', 'team', 'invite', 'preferences', 'llm key', 'api key', 'anthropic', 'workspace'],
-      },
-      {
-        id: 'role-configuration',
-        title: 'Roles and permissions',
-        description: 'Understand the built-in roles and create custom roles with their own permissions.',
-        keywords: ['role', 'roles', 'custom role', 'permission', 'permissions', 'allow', 'deny', 'admin', 'reviewer', 'editor', 'auditor', 'access'],
-      },
-      {
-        id: 'user-groups',
-        title: 'Groups',
-        description: 'Create groups of users and give a whole team access to a use case.',
-        keywords: ['group', 'groups', 'team', 'teams', 'members', 'use case access', 'project access', 'permission'],
-      },
-      {
-        id: 'notifications',
-        title: 'Notification settings',
-        description: 'Configure how you receive governance notifications.',
-        keywords: ['notification', 'slack', 'alerts', 'configure', 'settings'],
-      },
-      {
-        id: 'super-admin',
-        title: 'Super admin panel',
-        description: 'Manage all organizations and users across the entire VerifyWise installation (super admin only).',
-        keywords: ['super admin', 'organizations', 'users', 'invite', 'reset password', 'global', 'system admin', 'activity', 'audit'],
-      },
-      {
-        id: 'single-sign-on',
-        title: 'Single sign-on',
-        description: 'Let people sign in with Microsoft Entra ID or any OpenID Connect provider, such as Okta.',
-        keywords: ['sso', 'single sign-on', 'okta', 'openid connect', 'oidc', 'entra id', 'microsoft', 'azure ad', 'login', 'role mapping', 'groups'],
-      },
-    ],
-  },
-  {
     id: 'developers',
     title: 'Developer guide',
     description: 'Build on VerifyWise. The guide covers Agent Control (connect any terminal agent and govern its tool calls) and the platform REST API for reading and writing your governance data. More developer topics are coming.',
@@ -998,7 +947,58 @@ export const collections: Collection[] = [
         keywords: ['settings', 'recipients', 'email', 'digest', 'admin', 'configure', 'notify', 'weekly', 'user', 'external'],
       },
     ],
+  },  {
+    id: 'settings',
+    title: 'Settings & configuration',
+    description: 'Configure VerifyWise to match your organization\'s needs.',
+    icon: 'Settings',
+    articleCount: 7,
+    articles: [
+      {
+        id: 'organization-settings',
+        title: 'Organization settings',
+        description: 'Set your organization name and branding, and connect an MCP client.',
+        keywords: ['organization', 'settings', 'name', 'logo', 'branding', 'mcp', 'claude code', 'api token'],
+      },
+      {
+        id: 'user-management',
+        title: 'User management',
+        description: 'Manage profile, password, team, preferences and LLM keys.',
+        keywords: ['user', 'management', 'profile', 'password', 'team', 'invite', 'preferences', 'llm key', 'api key', 'anthropic', 'workspace'],
+      },
+      {
+        id: 'role-configuration',
+        title: 'Roles and permissions',
+        description: 'Understand the built-in roles and create custom roles with their own permissions.',
+        keywords: ['role', 'roles', 'custom role', 'permission', 'permissions', 'allow', 'deny', 'admin', 'reviewer', 'editor', 'auditor', 'access'],
+      },
+      {
+        id: 'user-groups',
+        title: 'Groups',
+        description: 'Create groups of users and give a whole team access to a use case.',
+        keywords: ['group', 'groups', 'team', 'teams', 'members', 'use case access', 'project access', 'permission'],
+      },
+      {
+        id: 'notifications',
+        title: 'Notification settings',
+        description: 'Configure how you receive governance notifications.',
+        keywords: ['notification', 'slack', 'alerts', 'configure', 'settings'],
+      },
+      {
+        id: 'super-admin',
+        title: 'Super admin panel',
+        description: 'Manage all organizations and users across the entire VerifyWise installation (super admin only).',
+        keywords: ['super admin', 'organizations', 'users', 'invite', 'reset password', 'global', 'system admin', 'activity', 'audit'],
+      },
+      {
+        id: 'single-sign-on',
+        title: 'Single sign-on',
+        description: 'Let people sign in with Microsoft Entra ID or any OpenID Connect provider, such as Okta.',
+        keywords: ['sso', 'single sign-on', 'okta', 'openid connect', 'oidc', 'entra id', 'microsoft', 'azure ad', 'login', 'role mapping', 'groups'],
+      },
+    ],
   },
+
 ];
 
 // Fast Finds - Popular/quick access articles
