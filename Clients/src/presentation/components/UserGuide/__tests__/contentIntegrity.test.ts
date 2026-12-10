@@ -221,3 +221,63 @@ describe("guide paths in app source", () => {
     expect([...new Set(broken(found))]).toEqual([]);
   });
 });
+
+/**
+ * The website's docs sidebar is built from `navGroup`, `navTitle` and `tab`
+ * in userGuideConfig. It renders articles in array order, so a group split
+ * by another article would show up twice.
+ */
+describe("sidebar navigation fields", () => {
+  const label = (a: { title: string; navTitle?: string }) => a.navTitle ?? a.title;
+
+  it("articles sharing a navGroup sit next to each other", () => {
+    const split: string[] = [];
+    for (const c of collections) {
+      const closed = new Set<string>();
+      let open: string | undefined;
+      for (const a of c.articles) {
+        if (a.navGroup !== open) {
+          if (open) closed.add(open);
+          if (a.navGroup && closed.has(a.navGroup))
+            split.push(`${c.id}: "${a.navGroup}" at ${a.id}`);
+          open = a.navGroup;
+        }
+      }
+    }
+    expect(split).toEqual([]);
+  });
+
+  it("every navGroup holds at least two articles", () => {
+    const lonely: string[] = [];
+    for (const c of collections) {
+      const counts = new Map<string, number>();
+      for (const a of c.articles)
+        if (a.navGroup) counts.set(a.navGroup, (counts.get(a.navGroup) ?? 0) + 1);
+      for (const [group, n] of counts) if (n < 2) lonely.push(`${c.id}: "${group}"`);
+    }
+    expect(lonely).toEqual([]);
+  });
+
+  it("every navTitle is non-empty and shorter than its title", () => {
+    const bad = collections.flatMap((c) =>
+      c.articles
+        .filter((a) => a.navTitle !== undefined)
+        .filter((a) => !a.navTitle!.trim() || a.navTitle!.length >= a.title.length)
+        .map((a) => `${c.id}/${a.id}: "${a.navTitle}"`),
+    );
+    expect(bad).toEqual([]);
+  });
+
+  it("sidebar labels are unique within each collection group", () => {
+    const dupes: string[] = [];
+    for (const c of collections) {
+      const seen = new Set<string>();
+      for (const a of c.articles) {
+        const key = `${a.navGroup ?? ""}\u0000${label(a).toLowerCase()}`;
+        if (seen.has(key)) dupes.push(`${c.id}/${a.id}: "${label(a)}"`);
+        seen.add(key);
+      }
+    }
+    expect(dupes).toEqual([]);
+  });
+});

@@ -15,11 +15,29 @@ export type IconName =
   | 'Router'
   | 'Gauge';
 
+/**
+ * Top-level docs area a collection belongs to. The website shows one tab per
+ * area (e.g. "User guide", "Developer guide"); the in-app guide ignores it.
+ */
+export type DocsTab = 'user-guide' | 'developers';
+
 export interface Article {
   id: string;
   title: string;
   description: string;
   keywords: string[];
+  /**
+   * Shorter label for sidebar navigation, when `title` is long or repeats
+   * its collection or group (e.g. "LLM Evals settings" -> "Settings").
+   * Page headings, breadcrumbs and search keep using `title`.
+   */
+  navTitle?: string;
+  /**
+   * Collapsible sub-group within the collection's sidebar section. Articles
+   * sharing a group must sit next to each other in `articles`, because the
+   * sidebar renders them in array order.
+   */
+  navGroup?: string;
 }
 
 export interface Collection {
@@ -27,6 +45,8 @@ export interface Collection {
   title: string;
   description: string;
   icon: IconName;
+  /** Docs area for this collection; defaults to 'user-guide'. */
+  tab?: DocsTab;
   articleCount: number;
   articles: Article[];
 }
@@ -95,30 +115,37 @@ export const collections: Collection[] = [
       {
         id: 'intake-forms',
         title: 'Intake forms',
+        navTitle: 'Overview',
+        navGroup: 'Intake forms',
         description: 'Collect structured AI project requests through branded public forms with built-in risk scoring.',
         keywords: ['intake', 'form', 'submit', 'request', 'use case', 'model', 'public', 'external', 'onboarding', 'risk scoring', 'approval'],
       },
       {
         id: 'intake-form-fields',
         title: 'Intake form fields',
+        navTitle: 'Form fields',
+        navGroup: 'Intake forms',
         description: 'Every intake form field type, its settings and what is checked when a form is submitted.',
         keywords: ['intake', 'field', 'field type', 'short text', 'long text', 'email', 'url', 'number', 'date', 'dropdown', 'multi-select', 'checkbox', 'calculated', 'validation', 'required', 'options', 'placeholder', 'help text', 'guidance', 'risk dimension', 'custom field', 'map to entity field'],
       },
       {
         id: 'intake-calculated-values',
         title: 'Calculated values',
+        navGroup: 'Intake forms',
         description: 'Work out numbers from other answers on an intake form with formulas.',
         keywords: ['intake', 'calculated', 'calculation', 'formula', 'arithmetic', 'decimals', 'rounding', 'prefix', 'suffix', 'total', 'cost'],
       },
       {
         id: 'intake-conditional-fields',
         title: 'Conditional fields',
+        navGroup: 'Intake forms',
         description: 'Show an intake form field only when other answers match, with the conditions each field type supports.',
         keywords: ['intake', 'conditional', 'condition', 'show', 'hide', 'visibility', 'logic', 'rule', 'operator', 'follow-up', 'required when shown'],
       },
       {
         id: 'intake-reviewer-assignment',
         title: 'Reviewer assignment',
+        navGroup: 'Intake forms',
         description: 'Send intake submissions to expert or regular reviewers by risk score, and run second reviews.',
         keywords: ['intake', 'reviewer', 'assignment', 'expert review', 'regular review', 'threshold', 'close call', 'second review', 'escalate', 'request expert review', 'review level', 'risk score'],
       },
@@ -236,6 +263,7 @@ export const collections: Collection[] = [
       {
         id: 'llm-evals-overview',
         title: 'LLM Evals overview',
+        navTitle: 'Overview',
         description: 'Introduction to the LLM evaluation platform and key concepts.',
         keywords: ['llm', 'evals', 'evaluation', 'benchmark', 'overview', 'introduction'],
       },
@@ -308,6 +336,7 @@ export const collections: Collection[] = [
       {
         id: 'settings',
         title: 'LLM Evals settings',
+        navTitle: 'Settings',
         description: 'Configure API keys for LLM providers used across all evaluation projects.',
         keywords: ['settings', 'api key', 'provider', 'openai', 'anthropic', 'gemini', 'organization'],
       },
@@ -347,6 +376,7 @@ export const collections: Collection[] = [
       {
         id: 'settings',
         title: 'AI Detection settings',
+        navTitle: 'Settings',
         description: 'Configure GitHub tokens, LLM analysis, and dimension weights.',
         keywords: ['settings', 'github', 'token', 'integration', 'private', 'repository', 'access', 'llm', 'weights', 'vulnerability', 'types', 'owasp', 'toggle'],
       },
@@ -368,6 +398,7 @@ export const collections: Collection[] = [
       {
         id: 'quantitative-risk-assessment',
         title: 'Quantitative risk assessment (FAIR)',
+        navTitle: 'Quantitative assessment (FAIR)',
         description: 'Use the FAIR model to quantify AI risks in financial terms with ALE calculations, industry benchmarks, and ROI analysis.',
         keywords: ['quantitative', 'FAIR', 'ALE', 'annualized loss', 'benchmark', 'ROI', 'financial', 'monetary', 'PERT', 'frequency', 'magnitude'],
       },
@@ -449,6 +480,7 @@ export const collections: Collection[] = [
       {
         id: 'fria',
         title: 'Fundamental Rights Impact Assessment',
+        navTitle: 'Fundamental rights (FRIA)',
         description: 'Assess the impact of high-risk AI systems on fundamental rights as required by EU AI Act Article 27.',
         keywords: ['fria', 'fundamental rights', 'impact assessment', 'article 27', 'eu ai act', 'charter', 'rights matrix', 'deployer'],
       },
@@ -614,6 +646,7 @@ export const collections: Collection[] = [
       {
         id: 'settings',
         title: 'Shadow AI settings',
+        navTitle: 'Settings',
         description: 'Manage API keys, syslog sources, rate limiting, data retention, and risk score calculation.',
         keywords: ['shadow', 'settings', 'api key', 'syslog', 'retention', 'rate limit', 'risk score'],
       },
@@ -665,6 +698,7 @@ export const collections: Collection[] = [
       {
         id: 'settings',
         title: 'Gateway settings',
+        navTitle: 'Settings',
         description: 'Manage API keys, budget limits, and guardrail configuration.',
         keywords: ['settings', 'api key', 'budget', 'limit', 'encryption', 'retention', 'guardrail config'],
       },
@@ -708,48 +742,63 @@ export const collections: Collection[] = [
       {
         id: 'mcp-overview',
         title: 'Agent Control overview',
+        navTitle: 'Overview',
+        navGroup: 'Agent Control',
         description: 'Understand what Agent Control does, how it works, and why you need it for agent governance.',
         keywords: ['mcp', 'gateway', 'overview', 'agent', 'tool', 'proxy', 'model context protocol', 'json-rpc'],
       },
       {
         id: 'mcp-servers',
         title: 'MCP servers',
+        navTitle: 'Servers',
+        navGroup: 'Agent Control',
         description: 'Register backend MCP servers, configure authentication, and monitor health status.',
         keywords: ['mcp', 'server', 'register', 'url', 'auth', 'bearer', 'api key', 'health', 'slug', 'discovery'],
       },
       {
         id: 'mcp-tools',
         title: 'MCP tool catalog',
+        navTitle: 'Tool catalog',
+        navGroup: 'Agent Control',
         description: 'View discovered tools, assign risk levels, and enable approval requirements.',
         keywords: ['mcp', 'tool', 'catalog', 'risk', 'level', 'approval', 'low', 'medium', 'high', 'discovery'],
       },
       {
         id: 'mcp-agent-keys',
         title: 'MCP agent keys',
+        navTitle: 'Agent keys',
+        navGroup: 'Agent Control',
         description: 'Create scoped API keys for AI agents with tool ACLs, rate limits, and expiration.',
         keywords: ['mcp', 'agent', 'key', 'api key', 'sk-mcp', 'acl', 'rate limit', 'revoke', 'allowed tools', 'blocked tools'],
       },
       {
         id: 'mcp-audit',
         title: 'MCP audit log',
+        navTitle: 'Audit log',
+        navGroup: 'Agent Control',
         description: 'Review tool invocation history with stats, charts, filters and pagination.',
         keywords: ['mcp', 'audit', 'log', 'history', 'tool call', 'latency', 'error rate', 'compliance', 'record-keeping'],
       },
       {
         id: 'mcp-runs',
         title: 'Runs',
+        navGroup: 'Agent Control',
         description: 'Reconstruct a full agent turn — model calls and tool calls correlated into one run.',
         keywords: ['mcp', 'runs', 'run', 'agent run', 'correlation', 'agent_run_id', 'session', 'conversation', 'tool call', 'model call', 'timeline', 'x-vw-agent-run-id'],
       },
       {
         id: 'mcp-approvals',
         title: 'MCP approvals',
+        navTitle: 'Approvals',
+        navGroup: 'Agent Control',
         description: 'Review and decide on pending tool execution requests that need human sign-off.',
         keywords: ['mcp', 'approval', 'approve', 'deny', 'pending', 'human oversight', 'review', 'decision'],
       },
       {
         id: 'mcp-guardrails',
         title: 'MCP guardrails',
+        navTitle: 'Guardrails',
+        navGroup: 'Agent Control',
         description: 'Configure PII detection, content filtering, and prompt injection rules for MCP tool inputs.',
         keywords: ['mcp', 'guardrail', 'pii', 'content filter', 'prompt injection', 'block', 'mask', 'scan', 'tool input'],
       },
@@ -811,89 +860,106 @@ export const collections: Collection[] = [
     title: 'Developer guide',
     description: 'Build on VerifyWise. The guide covers Agent Control (connect any terminal agent and govern its tool calls) and the platform REST API for reading and writing your governance data. More developer topics are coming.',
     icon: 'Plug',
+    tab: 'developers',
     articleCount: 14,
     articles: [
       {
         id: 'overview',
         title: 'Developer guide',
+        navTitle: 'Overview',
         description: 'What the developer guide covers today and what is coming.',
         keywords: ['developer', 'guide', 'overview', 'index', 'agent control', 'api', 'integration', 'getting started'],
       },
       {
         id: 'agent-control-overview',
         title: 'Agent Control: how it works',
+        navTitle: 'How it works',
+        navGroup: 'Agent Control',
         description: 'What Agent Control governs and the two ways to connect an agent.',
         keywords: ['developer', 'agent control', 'overview', 'integration', 'hook', 'mcp', 'tool call', 'agent key'],
       },
       {
         id: 'connect-your-agent',
         title: 'Connect your agent',
+        navGroup: 'Agent Control',
         description: 'Get a tool call governed in about 5 minutes with the bundled hook, for Claude Code or Cursor.',
         keywords: ['developer', 'quickstart', 'connect', 'hook', 'setup', 'agent key', 'claude code', 'cursor', 'integration'],
       },
       {
         id: 'connect-any-agent',
         title: 'Connect any agent',
+        navGroup: 'Agent Control',
         description: 'The generic contract and the MCP proxy path for any terminal agent, plus bring-your-own.',
         keywords: ['developer', 'generic', 'any agent', 'cursor', 'codex', 'aider', 'gemini cli', 'mcp proxy', 'hook contract', 'terminal agent', 'integration'],
       },
       {
         id: 'connect-python-agents',
         title: 'Connect Python agents',
+        navGroup: 'Agent Control',
         description: 'Govern the tool calls of LangChain, CrewAI, Microsoft Agent Framework or plain Python agents with the Python package.',
         keywords: ['developer', 'python', 'sdk', 'package', 'pip', 'langchain', 'crewai', 'agent framework', 'microsoft', 'middleware', 'decorator', 'governed', 'integration'],
       },
       {
         id: 'governing-tool-calls',
         title: 'Governing tool calls',
+        navGroup: 'Agent Control',
         description: 'The four decisions, approval polling, run correlation and fail-modes.',
         keywords: ['developer', 'decision', 'allow', 'deny', 'approval', 'rate limit', 'run correlation', 'x-vw-agent-run-id', 'fail mode'],
       },
       {
         id: 'agent-control-api',
         title: 'API reference',
+        navGroup: 'Agent Control',
         description: 'Endpoints, headers, auth and error codes for the tool-call hook.',
         keywords: ['developer', 'api', 'reference', 'endpoint', 'hook', 'curl', 'json-rpc', 'authentication', 'agent key'],
       },
       {
         id: 'platform-rest-api',
         title: 'Platform REST API',
+        navTitle: 'Overview',
+        navGroup: 'Platform REST API',
         description: 'Authenticate with a token and read or write your governance data over REST.',
         keywords: ['developer', 'api', 'rest', 'platform', 'token', 'bearer', 'authentication', 'endpoint', 'swagger', 'openapi', 'pagination', 'integration', 'curl'],
       },
       {
         id: 'working-with-resources',
         title: 'Working with resources',
+        navGroup: 'Platform REST API',
         description: 'The CRUD pattern for projects, risks, vendors and other resources, with the few places they differ.',
         keywords: ['developer', 'api', 'rest', 'crud', 'create', 'update', 'delete', 'list', 'resources', 'projects', 'risks', 'vendors', 'patch', 'put', 'filter', 'curl', 'integration'],
       },
       {
         id: 'bulk-import-datasets',
         title: 'Bulk importing datasets',
+        navGroup: 'Platform REST API',
         description: 'Upload a CSV or spreadsheet to register a dataset through the API.',
         keywords: ['developer', 'api', 'dataset', 'bulk', 'upload', 'import', 'csv', 'xlsx', 'multipart', 'file', 'extension', 'metadata', 'integration'],
       },
       {
         id: 'automations-api',
         title: 'Automations API',
+        navGroup: 'Platform REST API',
         description: 'Create and manage automations programmatically, with the list of triggers and actions.',
         keywords: ['developer', 'api', 'automation', 'trigger', 'action', 'rule', 'email', 'event', 'crud', 'integration'],
       },
       {
         id: 'compliance-and-reports',
         title: 'Compliance, reports and exports',
+        navGroup: 'Platform REST API',
         description: 'Fetch compliance progress, generate reports and use the document export endpoints.',
         keywords: ['developer', 'api', 'compliance', 'progress', 'report', 'export', 'pdf', 'docx', 'csv', 'grc', 'assessment', 'framework', 'integration'],
       },
       {
         id: 'inbound-integrations',
         title: 'Inbound integrations',
+        navGroup: 'Platform REST API',
         description: 'Create incidents from another system and submit public intake forms.',
         keywords: ['developer', 'api', 'incident', 'intake', 'form', 'public', 'submission', 'webhook', 'integration', 'monitoring'],
       },
       {
         id: 'mrm-metric-ingestion',
         title: 'Model metrics ingestion',
+        navGroup: 'Platform REST API',
         description: 'Push model monitoring metrics with an ingestion token — payloads, dedup, errors and retries.',
         keywords: ['developer', 'api', 'mrm', 'model risk', 'metrics', 'ingestion', 'monitoring', 'push', 'token', 'threshold', 'breach', 'drift', 'psi', 'idempotency', 'batch', 'curl', 'integration'],
       },
@@ -909,6 +975,7 @@ export const collections: Collection[] = [
       {
         id: 'dashboard',
         title: 'AI Trust Index overview',
+        navTitle: 'Overview',
         description: 'How the index works, what scores and grades mean, and how to navigate the module.',
         keywords: ['ai trust index', 'overview', 'score', 'grade', 'privacy', 'transparency', 'feed', 'weekly', 'digest', 'dealbreaker'],
       },
