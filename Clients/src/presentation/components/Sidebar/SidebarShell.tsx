@@ -183,6 +183,8 @@ export interface SidebarItemRowProps {
 
 /** Wait before a hover card opens, so moving down the list doesn't flash cards. */
 export const HOVER_CARD_DELAY_MS = 500;
+/** Collapsed sidebar: the card is the only label of an icon, so it opens sooner. */
+export const HOVER_CARD_COLLAPSED_DELAY_MS = 100;
 
 /**
  * One sidebar row: icon, label and count chip, selected/hover/disabled
@@ -206,6 +208,8 @@ export const SidebarItemRow: FC<SidebarItemRowProps> = ({
 }) => {
   const theme = useTheme();
   const isDisabled = item.disabled;
+  // Controlled so a click closes the card: the page changes under it.
+  const [cardOpen, setCardOpen] = useState(false);
   // WCAG 2.5.3 (label-content-name-mismatch): when the count chip is
   // rendered, its text is visible inside the button, so the accessible name
   // must contain it. Axe 4.14+ enforces this rule.
@@ -230,7 +234,10 @@ export const SidebarItemRow: FC<SidebarItemRowProps> = ({
     <ListItemButton
       disableRipple={theme.components?.MuiListItemButton?.defaultProps?.disableRipple}
       className={isActive ? "selected-path" : "unselected"}
-      onClick={onClick}
+      onClick={() => {
+        setCardOpen(false);
+        onClick();
+      }}
       disabled={isDisabled}
       aria-label={accessibleLabel}
       aria-expanded={ariaExpanded}
@@ -337,7 +344,11 @@ export const SidebarItemRow: FC<SidebarItemRowProps> = ({
   // With a `tooltip` (unified sidebar) the span keeps the row full width;
   // without one (classic sidebars) it stays inline-block as before.
   const menuItemContent = isDisabled ? (
-    <span style={tooltip ? { display: "block", width: "100%" } : { display: "inline-block" }}>
+    <span
+      style={
+        tooltip || hoverCard ? { display: "block", width: "100%" } : { display: "inline-block" }
+      }
+    >
       {button}
     </span>
   ) : (
@@ -345,13 +356,19 @@ export const SidebarItemRow: FC<SidebarItemRowProps> = ({
   );
 
   if (hoverCard && !tooltip) {
+    const delay = collapsed ? HOVER_CARD_COLLAPSED_DELAY_MS : HOVER_CARD_DELAY_MS;
     return (
       <Tooltip
         placement="right"
         title={hoverCard}
+        // The card describes the row; the row keeps its own name (with its count).
+        describeChild
+        open={cardOpen}
+        onOpen={() => setCardOpen(true)}
+        onClose={() => setCardOpen(false)}
         arrow
-        enterDelay={HOVER_CARD_DELAY_MS}
-        enterNextDelay={HOVER_CARD_DELAY_MS}
+        enterDelay={delay}
+        enterNextDelay={delay}
         leaveDelay={100}
         slotProps={{
           tooltip: { sx: { maxWidth: "none", p: "18px" } },

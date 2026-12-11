@@ -67,7 +67,7 @@ vi.mock("../../UserGuide/UserGuideSidebarContext", () => ({
   useUserGuideSidebarContext: () => ({ open: guideOpen, openTab: vi.fn() }),
 }));
 
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useLocation } from "react-router";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 import { navGroupColor, brand } from "../../../themes/palette";
@@ -855,6 +855,17 @@ describe("hover cards", () => {
 
     fireEvent.click(within(card).getByTestId("nav-hover-card-guide"));
     expect(guideOpen).toHaveBeenCalledWith("risk-management/risk-assessment");
+  });
+
+  it("keeps the row's own name while the card is open, and closes it on click", async () => {
+    renderAt("/");
+    fireEvent.mouseOver(item("ai-risks"));
+    await screen.findByTestId("nav-hover-card", {}, { timeout: 2000 });
+    // The card is the row's description, not its name.
+    expect(item("ai-risks")).toHaveAccessibleName("AI risks");
+
+    fireEvent.click(item("ai-risks"));
+    await waitFor(() => expect(screen.queryByTestId("nav-hover-card")).toBeNull());
   });
 
   it("gives sub-items no card", async () => {
