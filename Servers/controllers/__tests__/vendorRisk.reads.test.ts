@@ -55,9 +55,14 @@ import {
   getAllVendorRisks,
   getAllVendorRisksAllProjects,
   getAllVendorRisksByVendorId,
+  getVendorRiskById,
+  getVendorRiskByIdIncludingDeleted,
+  getVendorRisksByFrameworkId,
 } from "../vendorRisk.ctrl";
 import {
   getAllVendorRisksAllProjectsQuery,
+  getVendorRiskByIdQuery,
+  getVendorRisksByFrameworkIdQuery,
   getVendorRisksByProjectIdQuery,
   getVendorRisksByVendorIdQuery,
 } from "../../utils/vendorRisk.utils";
@@ -70,6 +75,10 @@ const mockByProject = getVendorRisksByProjectIdQuery as jest.MockedFunction<
 >;
 const mockByVendor = getVendorRisksByVendorIdQuery as jest.MockedFunction<
   typeof getVendorRisksByVendorIdQuery
+>;
+const mockById = getVendorRiskByIdQuery as jest.MockedFunction<typeof getVendorRiskByIdQuery>;
+const mockByFramework = getVendorRisksByFrameworkIdQuery as jest.MockedFunction<
+  typeof getVendorRisksByFrameworkIdQuery
 >;
 
 const risks = [{ id: 7, risk_name: "Data residency" }];
@@ -235,6 +244,119 @@ describe("vendorRisk.ctrl reads", () => {
       expect(mockByVendor).toHaveBeenCalledWith(6, 1, "active");
       expect(res.status).toHaveBeenCalledWith(204);
       expect(res.json).toHaveBeenCalledWith({ message: "No Content", data: null });
+    });
+  });
+
+  describe.each([
+    ["getVendorRiskById", getVendorRiskById, false],
+    ["getVendorRiskByIdIncludingDeleted", getVendorRiskByIdIncludingDeleted, true],
+  ] as const)("%s", (_name, handler, includeDeleted) => {
+    const risk = { id: 9, risk_name: "Data residency", is_deleted: includeDeleted };
+
+    it("returns 200 and forwards organizationId and whether deleted rows are included", async () => {
+      mockById.mockResolvedValue(risk as any);
+      const req = createReq({ params: { id: "9" } });
+      const res = createRes();
+
+      await handler(req, res);
+
+      expect(mockById).toHaveBeenCalledWith(9, 1, includeDeleted);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: risk });
+    });
+
+    it("returns 400 when the id is not a positive integer", async () => {
+      const req = createReq({ params: { id: "abc" } });
+      const res = createRes();
+
+      await handler(req, res);
+
+      expect(mockById).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid vendor risk ID",
+      });
+    });
+
+    it("returns 404 when the query is falsy", async () => {
+      mockById.mockResolvedValue(null as any);
+      const req = createReq({ params: { id: "9" } });
+      const res = createRes();
+
+      await handler(req, res);
+
+      expect(mockById).toHaveBeenCalledWith(9, 1, includeDeleted);
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({ message: "Not Found", data: null });
+    });
+
+    it("returns 500 when the query throws", async () => {
+      mockById.mockRejectedValue(new Error("DB error"));
+      const req = createReq({ params: { id: "9" } });
+      const res = createRes();
+
+      await handler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "DB error",
+      });
+    });
+  });
+
+  describe("getVendorRisksByFrameworkId", () => {
+    it("returns 200 and forwards the framework id and organizationId", async () => {
+      mockByFramework.mockResolvedValue(risks as any);
+      const req = createReq({ params: { id: "3" }, query: { filter: "deleted" } });
+      const res = createRes();
+
+      await getVendorRisksByFrameworkId(req, res);
+
+      expect(mockByFramework).toHaveBeenCalledWith(3, 1, "deleted");
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: risks });
+    });
+
+    it("returns 400 when the framework id is not a positive integer", async () => {
+      const req = createReq({ params: { id: "0" }, query: { filter: "active" } });
+      const res = createRes();
+
+      await getVendorRisksByFrameworkId(req, res);
+
+      expect(mockByFramework).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid framework id",
+      });
+    });
+
+    it("returns 400 when the filter is not active, deleted, or all", async () => {
+      const req = createReq({ params: { id: "3" }, query: { filter: "archived" } });
+      const res = createRes();
+
+      await getVendorRisksByFrameworkId(req, res);
+
+      expect(mockByFramework).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({ message: "Bad Request", data: INVALID_FILTER });
+    });
+
+    it("returns 500 when the query throws", async () => {
+      mockByFramework.mockRejectedValue(new Error("DB error"));
+      const req = createReq({ params: { id: "3" }, query: { filter: "all" } });
+      const res = createRes();
+
+      await getVendorRisksByFrameworkId(req, res);
+
+      expect(mockByFramework).toHaveBeenCalledWith(3, 1, "all");
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "DB error",
+      });
     });
   });
 });
