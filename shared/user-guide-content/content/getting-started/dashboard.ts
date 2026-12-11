@@ -347,7 +347,7 @@ export const dashboardContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Hover over a top-level item and after a moment a card explains what that area is for, with an example. "Read the guide" opens its topic in this guide, and "On the website" opens the same topic on verifywise.ai in a new tab. When the sidebar is collapsed, the card also tells you which item an icon is.',
+      text: 'Hover over a top-level item and after a moment a card explains what that area is for, with two examples. "Read the guide" opens its topic in this guide, and "On the website" opens the same topic on verifywise.ai in a new tab. When the sidebar is collapsed, the card also tells you which item an icon is.',
     },
     {
       type: 'paragraph',

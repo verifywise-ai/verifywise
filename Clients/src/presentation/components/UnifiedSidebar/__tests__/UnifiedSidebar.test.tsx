@@ -846,6 +846,10 @@ describe("hover cards", () => {
     expect(within(card).getByText("AI risks")).toBeInTheDocument();
     expect(within(card).getByText(/Identify, assess and reduce the risks/)).toBeInTheDocument();
     expect(within(card).getByText("For example")).toBeInTheDocument();
+    expect(within(card).getAllByRole("listitem")).toHaveLength(2);
+    expect(
+      within(card).getByText("Give a privacy risk an owner and a mitigation deadline."),
+    ).toBeInTheDocument();
 
     expect(within(card).getByTestId("nav-hover-card-website")).toHaveAttribute(
       "href",

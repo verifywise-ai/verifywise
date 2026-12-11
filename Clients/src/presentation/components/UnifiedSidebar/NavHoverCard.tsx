@@ -32,7 +32,7 @@ export interface NavHoverCardProps {
 }
 
 /**
- * Content of a sidebar item's hover card: what the area is for, an example,
+ * Content of a sidebar item's hover card: what the area is for, two examples,
  * and links to its guide article, in the app (main) and on the website.
  */
 const NavHoverCard: FC<NavHoverCardProps> = ({ title, card }) => {
@@ -63,9 +63,20 @@ const NavHoverCard: FC<NavHoverCardProps> = ({ title, card }) => {
         <Typography sx={{ fontSize: "12px", fontWeight: 600, color: text.inverse }}>
           {t("For example")}
         </Typography>
-        <Typography sx={{ fontSize: "13px", lineHeight: "20px", color: MUTED }}>
-          {t(card.example)}
-        </Typography>
+        <Box
+          component="ul"
+          sx={{ m: 0, pl: "16px", display: "flex", flexDirection: "column", gap: "4px" }}
+        >
+          {card.examples.map((example) => (
+            <Typography
+              key={example}
+              component="li"
+              sx={{ fontSize: "13px", lineHeight: "20px", color: MUTED }}
+            >
+              {t(example)}
+            </Typography>
+          ))}
+        </Box>
       </Box>
       <Box sx={{ display: "flex", alignItems: "center", gap: "16px" }}>
         <Link

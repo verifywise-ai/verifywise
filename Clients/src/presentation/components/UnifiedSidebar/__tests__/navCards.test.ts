@@ -7,7 +7,7 @@ import * as changeNotice from "../../../../i18n/modules/changeNotice";
 
 const topLevelIds = NAV_GROUPS.flatMap((group) => group.items.map((item) => item.id));
 
-/** Strings the card itself shows, besides each card's description and example. */
+/** Strings the card itself shows, besides each card's description and examples. */
 const CARD_UI_STRINGS = ["For example", "On the website", "On the website, opens in a new tab"];
 
 describe("NAV_CARDS", () => {
@@ -32,7 +32,7 @@ describe("NAV_CARDS", () => {
   // also always loads.
   const strings = [
     ...CARD_UI_STRINGS,
-    ...Object.values(NAV_CARDS).flatMap((card) => [card.description, card.example]),
+    ...Object.values(NAV_CARDS).flatMap((card) => [card.description, ...card.examples]),
   ];
   it.each(["de", "fr", "es"] as const)(
     "every card string has a %s translation in common",
