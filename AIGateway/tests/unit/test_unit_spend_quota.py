@@ -110,21 +110,29 @@ def test_no_tiers_means_quotas_off(no_quotas):
 
 # ─── check_org_budget ────────────────────────────────────────────────────────
 
+CAPPED = {"id": 1, "capped": True}
+UNCAPPED = {"id": 1, "capped": False}
+
+
+def _budget(reserved: bool, has_hard_limit: bool):
+    return FakeResult(row={"reserved": reserved, "has_hard_limit": has_hard_limit})
+
 
 async def test_quotas_off_leave_the_budget_check_as_it_was(monkeypatch, no_quotas):
-    session = _use(monkeypatch, FakeSession([FakeResult(row={"id": 99})]))
+    session = _use(monkeypatch, FakeSession([_budget(reserved=True, has_hard_limit=False)]))
 
     assert await proxy_service.check_org_budget(7, 5.0) is True
 
     assert _touches_quotas(session) == []
     assert len(session.queries) == 1
     assert session.commits == 1
+    assert proxy_service.reserved_against_hard_limit() is False
 
 
 async def test_reserves_the_quota_then_the_budget_and_commits_once(monkeypatch, quotas):
     session = _use(monkeypatch, FakeSession([
-        FakeResult(row={"id": 1}),   # quota reservation
-        FakeResult(row={"id": 99}),  # budget UPDATE ... RETURNING id
+        FakeResult(row=CAPPED),                        # quota reservation
+        _budget(reserved=True, has_hard_limit=False),  # budget
     ]))
 
     assert await proxy_service.check_org_budget(7, 5.0) is True
@@ -144,10 +152,10 @@ async def test_reserves_the_quota_then_the_budget_and_commits_once(monkeypatch, 
 
 async def test_creates_the_row_on_the_first_request(monkeypatch, quotas):
     session = _use(monkeypatch, FakeSession([
-        FakeResult(row=None),        # no row yet
-        FakeResult(),                # INSERT ... ON CONFLICT DO NOTHING
-        FakeResult(row={"id": 1}),   # reservation on the new row
-        FakeResult(row={"id": 99}),  # budget
+        FakeResult(row=None),                          # no row yet
+        FakeResult(),                                  # INSERT ... ON CONFLICT DO NOTHING
+        FakeResult(row=CAPPED),                        # reservation on the new row
+        _budget(reserved=False, has_hard_limit=False),  # no budget row
     ]))
 
     assert await proxy_service.check_org_budget(7, 5.0) is True
@@ -176,28 +184,48 @@ async def test_a_refused_quota_raises_402_and_keeps_nothing(monkeypatch, quotas)
     # The budget is never asked, and nothing is committed.
     assert not [sql for sql, _ in session.queries if "ai_gateway_budgets" in sql]
     assert (session.commits, session.rollbacks) == (0, 1)
+    assert proxy_service.reserved_against_hard_limit() is False
 
 
 async def test_a_refusing_hard_budget_rolls_the_quota_back(monkeypatch, quotas):
     session = _use(monkeypatch, FakeSession([
-        FakeResult(row={"id": 1}),                 # quota allows
-        FakeResult(row=None),                      # budget UPDATE refuses
-        FakeResult(row={"is_hard_limit": True}),   # it is a hard limit
+        FakeResult(row=CAPPED),                        # quota allows
+        _budget(reserved=False, has_hard_limit=True),  # hard budget refuses
     ]))
 
     assert await proxy_service.check_org_budget(7, 5.0) is False
     assert (session.commits, session.rollbacks) == (0, 1)
+    assert proxy_service.reserved_against_hard_limit() is False
 
 
 async def test_a_soft_budget_keeps_the_quota_reservation(monkeypatch, quotas):
     session = _use(monkeypatch, FakeSession([
-        FakeResult(row={"id": 1}),
-        FakeResult(row=None),
-        FakeResult(row={"is_hard_limit": False}),
+        FakeResult(row=CAPPED),
+        _budget(reserved=False, has_hard_limit=False),
     ]))
 
     assert await proxy_service.check_org_budget(7, 5.0) is True
     assert (session.commits, session.rollbacks) == (1, 0)
+
+
+@pytest.mark.parametrize("quota_row, reserved, has_hard_limit, expected", [
+    (CAPPED, False, False, True),    # a ceiling, no budget: the quota alone decides
+    (CAPPED, True, False, True),     # a ceiling and a soft budget
+    (UNCAPPED, True, False, False),  # spend only counted, soft budget: nothing to enforce
+    (UNCAPPED, True, True, True),    # no ceiling, but a hard budget
+])
+async def test_an_estimate_held_on_a_ceiling_is_settled_before_the_response(
+    monkeypatch, quotas, quota_row, reserved, has_hard_limit, expected,
+):
+    # reserved_against_hard_limit() is what makes the router settle a call
+    # inline instead of queueing it: an estimate left on a ceiling would count
+    # against the organization's next request.
+    _use(monkeypatch, FakeSession([
+        FakeResult(row=quota_row), _budget(reserved=reserved, has_hard_limit=has_hard_limit),
+    ]))
+
+    assert await proxy_service.check_org_budget(7, 5.0) is True
+    assert proxy_service.reserved_against_hard_limit() is expected
 
 
 @pytest.mark.parametrize("cost", [0.0, float("nan"), float("inf")])
@@ -216,9 +244,10 @@ async def test_reconcile_adjusts_the_quota_in_the_same_commit(monkeypatch, quota
 
     await proxy_service.reconcile_budget(7, 0.10, 0.04)
 
-    (budget_sql, _), (quota_sql, quota_params) = session.queries
-    assert "UPDATE ai_gateway_budgets" in budget_sql
+    # Quota first, then budget: the order check_org_budget locks the rows in.
+    (quota_sql, quota_params), (budget_sql, _) = session.queries
     assert "UPDATE ai_gateway_org_quotas" in quota_sql
+    assert "UPDATE ai_gateway_budgets" in budget_sql
     # Only this month's spend: last month's estimate was dropped at the rollover.
     assert "period_start >= DATE_TRUNC('month', NOW())" in quota_sql
     assert quota_params["adjustment"] == pytest.approx(-0.06)

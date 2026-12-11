@@ -55,6 +55,16 @@ class Settings(BaseSettings):
     # so the first PII scan does not wait for it (GUARDRAILS_PRELOAD_PII).
     guardrails_preload_pii: bool = True
 
+    # How long a gateway process may reuse a virtual key, endpoint or guardrail
+    # configuration it has read (LOOKUP_CACHE_TTL_SECONDS). A change made
+    # through the gateway takes effect at once whatever this is; the period
+    # only bounds a change the cache was not told about. 0 turns the cache off.
+    lookup_cache_ttl_seconds: float = Field(default=30.0, ge=0)
+
+    # Write spend rows and settle budgets after the response is sent, in
+    # batches (SPEND_LOG_ASYNC). false writes them before the response.
+    spend_log_async: bool = True
+
     # Per-organization monthly AI spend ceilings set by the deployment, which an
     # organization's own budget cannot raise (services/spend_quota.py).
     # AI_GATEWAY_QUOTA_TIERS: JSON of tier name to monthly ceiling in USD, e.g.

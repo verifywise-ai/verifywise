@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: eval-server
-        image: ghcr.io/verifywise-ai/verifywise-eval-server:v2.5
+        image: ghcr.io/verifywise-ai/verifywise-eval-server:v2.8.0
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8000

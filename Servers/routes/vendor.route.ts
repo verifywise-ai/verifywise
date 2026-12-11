@@ -13,10 +13,12 @@ import {
 
 import authenticateJWT from "../middleware/auth.middleware";
 import authorize from "../middleware/accessControl.middleware";
+import { requireProjectAccess } from "../middleware/projectAccess.middleware";
 
 // GET requests
 router.get("/", authenticateJWT, getAllVendors);
-router.get("/project-id/:id", authenticateJWT, getVendorByProjectId);
+// The vendors of a use case: for a user who may read that use case.
+router.get("/project-id/:id", authenticateJWT, requireProjectAccess("id"), getVendorByProjectId);
 router.get("/:id", authenticateJWT, getVendorById);
 // No ordering hazard: /:id matches one segment and cannot swallow this path.
 // Read-only report, so authenticateJWT only — same as /dismissals and /duplicates.

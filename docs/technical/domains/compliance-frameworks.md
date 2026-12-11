@@ -526,6 +526,10 @@ DELETE /frameworks/fromProject?frameworkId=2&projectId=5
 
 Calls `frameworkDeletionMap[frameworkId]` and deletes all of that project's implementation data for the framework (status, assignments, risk links, evidence links). The UI asks for confirmation ("Confirm framework removal") first.
 
+### Evidence suggestions after adding
+
+After the add commits, `framework.ctrl.ts` calls `startEvidenceSuggestionsOnAdd`. It does nothing unless the organization turned on **Suggest evidence when a framework is added** (`use_case_org_settings.suggest_evidence_on_add`, off by default, Admins change it in Settings, Organization, under the use case defaults), because a run spends the organization's LLM key: up to 300 model calls (`MAX_MODEL_CALLS_PER_RUN` = 50 files x 6 calls, `services/frameworkEvidenceSuggestions/limits.ts`). When on, for EU AI Act and the bundled use case frameworks, it marks a run as running before the response and queues a background job that matches the use case's already analyzed files against the new framework's requirements and stores suggestions for a person to accept or dismiss. When off, no run row, job or model call is made; the banner shows **Analyze and match**, which works on demand either way. Accepting links the file as evidence and never changes a status. A failure to read the setting, start the run or queue the job is logged and does not fail the add. Tables, job, endpoints (`/api/v1/framework-evidence-suggestions`) and UI: [evidence.md, Framework evidence suggestions](./evidence.md#framework-evidence-suggestions).
+
 ## Bundled frameworks (ids 5–28 and 30)
 
 These frameworks shipped as plugins until PR #4443 (August 2026). They are now core and are declared in TypeScript:

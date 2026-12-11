@@ -52,6 +52,10 @@ export const AUDIT_RECORD_TABLES: ReadonlyArray<{ table: string; timestampColumn
   { table: "ai_action_audit_log", timestampColumn: "created_at" },
   { table: "file_access_logs", timestampColumn: "access_date" },
   { table: "jira_incident_sync_events", timestampColumn: "created_at" },
+  // Calls to the MCP server (mcp/callLog.ts). Only rows with an organization:
+  // a pure super admin's calls (organization_id null) are deployment-wide,
+  // like super_admin_activity, and kept.
+  { table: "mcp_call_logs", timestampColumn: "created_at" },
 ];
 
 type AuditTable = (typeof AUDIT_RECORD_TABLES)[number];

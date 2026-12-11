@@ -93,7 +93,7 @@ _RESERVE = text("""
     ) AS s
     WHERE q.organization_id = s.organization_id
       AND (s.ceiling IS NULL OR s.spend + :cost <= s.ceiling)
-    RETURNING q.id
+    RETURNING q.id, (s.ceiling IS NOT NULL) AS capped
 """)
 
 _ENSURE_ROW = text("""
@@ -113,10 +113,20 @@ _RECONCILE = text("""
 """)
 
 
-async def reserve_org_quota(db, organization_id: int, cost: float, tiers: QuotaTiers) -> bool:
+@dataclass(frozen=True)
+class QuotaReservation:
+    """An estimate added to an organization's spend this month. `capped` says
+    whether a ceiling applies to that spend, or it is only counted."""
+
+    capped: bool
+
+
+async def reserve_org_quota(
+    db, organization_id: int, cost: float, tiers: QuotaTiers,
+) -> Optional[QuotaReservation]:
     """Add `cost` to the organization's spend this month if its ceiling allows.
 
-    Runs in the caller's transaction and does not commit. False means the
+    Runs in the caller's transaction and does not commit. None means the
     ceiling refused it, and nothing was added.
     """
     params = {
@@ -125,15 +135,21 @@ async def reserve_org_quota(db, organization_id: int, cost: float, tiers: QuotaT
         "tiers": json.dumps(tiers.ceilings),
         "default_tier": tiers.default_tier,
     }
-    if (await db.execute(_RESERVE, params)).mappings().fetchone() is not None:
-        return True
-    # No row matched: either the ceiling refused it, or the organization has no
-    # row yet. Create one if missing (a concurrent first request may be creating
-    # it too; DO NOTHING waits for that one) and try once more.
-    await db.execute(_ENSURE_ROW, {"org_id": organization_id})
-    return (await db.execute(_RESERVE, params)).mappings().fetchone() is not None
+    row = (await db.execute(_RESERVE, params)).mappings().fetchone()
+    if row is None:
+        # No row matched: either the ceiling refused it, or the organization has
+        # no row yet. Create one if missing (a concurrent first request may be
+        # creating it too; DO NOTHING waits for that one) and try once more.
+        await db.execute(_ENSURE_ROW, {"org_id": organization_id})
+        row = (await db.execute(_RESERVE, params)).mappings().fetchone()
+    return QuotaReservation(capped=bool(row["capped"])) if row is not None else None
 
 
 async def reconcile_org_quota(db, organization_id: int, adjustment: float) -> None:
-    """Swap a reserved estimate for the actual cost. Does not commit."""
+    """Swap a reserved estimate for the actual cost. Does not commit.
+
+    Callers that also adjust the organization's budget in the same transaction
+    do this first: check_org_budget locks the quota row and then the budget
+    row, and every other path must take them in that order.
+    """
     await db.execute(_RECONCILE, {"org_id": organization_id, "adjustment": adjustment})

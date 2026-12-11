@@ -1,5 +1,11 @@
 jest.mock("../../../database/db", () => ({ sequelize: {} }));
 jest.mock("../../../utils/organization.utils", () => ({ getAllOrganizationsQuery: jest.fn() }));
+
+// Passthrough for the per-org RLS scope wrapper used by processPMMHourlyCheck
+// (the db mock above has no sequelize.transaction, so the real helper cannot run).
+jest.mock("../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
 jest.mock("../../../utils/postMarketMonitoring.utils", () => ({}));
 jest.mock("../../automations/automationProducer", () => ({ enqueueAutomationAction: jest.fn() }));
 jest.mock("../../../utils/logger/fileLogger", () => ({

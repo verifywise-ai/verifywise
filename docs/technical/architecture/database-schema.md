@@ -169,6 +169,32 @@ CREATE TABLE organizations (
 
 ---
 
+### MCP call log
+
+**Table:** `mcp_call_logs`. Migration `20261208093434`. One row per JSON-RPC request an authenticated user sends to `/api/mcp`, written by `recordMcpCalls` (`Servers/mcp/callLog.ts`) after the response goes out, read by `GET /api/v1/mcp-calls`. Tenancy is `organization_id`, the organization of the token that made the call; it is null for a pure super admin, and for any super admin's call to a deployment tool (`DEPLOYMENT_TOOL_NAMES` in `Servers/mcp/server.ts`), so an organization's Admins never read another organization's details in those arguments. Pruned with the organization's audit records (`AUDIT_RECORD_TABLES`); rows without an organization are kept. Carries the `tenant_isolation` RLS policy (migration `20261208093500`); rows without an organization match no organization under enforcement (see `docs/technical/security/rls-rollout.md`).
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | BIGSERIAL PK | |
+| `created_at` | TIMESTAMPTZ NOT NULL | default `now()` |
+| `organization_id` | INTEGER NULL | FK `organizations`, `ON DELETE CASCADE`; null = deployment-wide |
+| `user_id` | INTEGER NULL | no FK, so the row outlives the account |
+| `user_email` | VARCHAR(255) NULL | snapshot copied from `users` at insert |
+| `auth_method` | VARCHAR(16) NOT NULL | `oauth`, `api_token` or `session` |
+| `oauth_grant_id`, `client_name` | INTEGER / VARCHAR(255) NULL | the connection, and its client's name as it was (grants are deleted 30 days after revocation) |
+| `api_token_id`, `api_token_name` | INTEGER / VARCHAR(255) NULL | the API token, and its name as it was |
+| `method` | VARCHAR(128) NULL | JSON-RPC method, e.g. `tools/call`; null when the body was not JSON-RPC |
+| `tool_name` | VARCHAR(128) NULL | for `tools/call` |
+| `arguments` | JSONB NULL | for `tools/call`: secret-looking keys redacted, capped at 4 KB (a `{truncated, bytes, preview}` object beyond) |
+| `outcome` | VARCHAR(16) NOT NULL | `success`, `tool_error` (the tool returned `isError`), `protocol_error` (JSON-RPC error), `denied` (the access gate refused, 403), `failed` |
+| `error_message` | VARCHAR(1000) NULL | the tool's message to the model, or the JSON-RPC error |
+| `http_status`, `duration_ms` | SMALLINT / INTEGER NULL | |
+| `ip_address`, `user_agent` | VARCHAR(64) / VARCHAR(512) NULL | |
+
+Indexes: `(organization_id, created_at DESC, id DESC)` and `(organization_id, tool_name, created_at DESC, id DESC)`.
+
+---
+
 ### Super admin activity
 
 **Table:** `super_admin_activity` (deployment-wide, no `organization_id`). Migration `20261129023533`. Written by `recordSuperAdminActivity` (`Servers/services/superAdminActivity.service.ts`), read by `GET /api/v1/super-admin/activity` (super admins only).

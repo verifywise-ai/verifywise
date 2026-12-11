@@ -500,6 +500,7 @@ export const de: Record<string, string> = {
     "Dieses kurze Screening (7 Fragen) hilft zu bestimmen, ob Ihr System gemäß EU-KI-Verordnung, NIST AI RMF und ISO/IEC 42001 als KI-System gilt.",
   "If classified as AI, it should enter your AI inventory and follow your AI governance lifecycle.":
     "Wenn als KI eingestuft, sollte es in Ihr KI-Inventar aufgenommen werden und Ihrem KI-Governance-Lebenszyklus folgen.",
+  "Next, you can start from a template.": "Als Nächstes können Sie mit einer Vorlage beginnen.",
   "Step": "Schritt",
   "of": "von",
   "Page": "Seite",
@@ -3143,6 +3144,7 @@ export const de: Record<string, string> = {
   "Less than 100": "Weniger als 100",
   "Limited risk": "Begrenztes Risiko",
   "Link copied to clipboard": "Link in die Zwischenablage kopiert",
+  "Copy link to clipboard": "Link in die Zwischenablage kopieren",
   "Link policies to risks and evidence for full traceability and compliance mapping.":
     "Verknüpfen Sie Richtlinien mit Risiken und Nachweisen für vollständige Nachverfolgbarkeit und Compliance-Zuordnung.",
   "Link vendor risks to project risks for end-to-end supply chain visibility.":
@@ -3614,6 +3616,7 @@ export const de: Record<string, string> = {
   "Technological risk": "Technologisches Risiko",
   "Technology details": "Technologiedetails",
   "Templates": "Vorlagen",
+  "Template": "Vorlage",
   "These measures ensure systems operate within their intended scope and comply with provided instructions.":
     "Diese Maßnahmen stellen sicher, dass Systeme innerhalb ihres vorgesehenen Geltungsbereichs arbeiten und den bereitgestellten Anweisungen entsprechen.",
   "Third-Party Audit Report": "Drittparteien-Auditbericht",
@@ -4592,6 +4595,8 @@ export const de: Record<string, string> = {
     "Lieferantenrecherche, Framework-Anforderungen in Berichten und Freigaben für Anwendungsfälle",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "Die EU-KI-Verordnung für die Organisation, Saudi NAII und MCP-Anmeldung",
+  "OpenID Connect sign-in, use case templates and evidence suggestions":
+    "OpenID-Connect-Anmeldung, Vorlagen für Anwendungsfälle und Nachweisvorschläge",
   // Unified sidebar (phase 2)
   "Record": "Erfassen",
   "Workspace": "Arbeitsbereich",
@@ -5214,6 +5219,7 @@ export const fr: Record<string, string> = {
     "Ce filtrage rapide (7 questions) permet de déterminer si votre système est qualifié de système d'IA selon le RIA, le NIST AI RMF et l'ISO/IEC 42001.",
   "If classified as AI, it should enter your AI inventory and follow your AI governance lifecycle.":
     "S'il est classé comme IA, il doit être ajouté à votre inventaire IA et suivre votre cycle de vie de gouvernance IA.",
+  "Next, you can start from a template.": "Vous pourrez ensuite partir d'un modèle.",
   "Step": "Étape",
   "of": "sur",
   "Page": "Page",
@@ -7868,6 +7874,7 @@ export const fr: Record<string, string> = {
   "Less than 100": "Moins de 100",
   "Limited risk": "Risque limité",
   "Link copied to clipboard": "Lien copié dans le presse-papiers",
+  "Copy link to clipboard": "Copier le lien dans le presse-papiers",
   "Link policies to risks and evidence for full traceability and compliance mapping.":
     "Liez les politiques aux risques et preuves pour une traçabilité complète et un mappage de conformité.",
   "Link vendor risks to project risks for end-to-end supply chain visibility.":
@@ -8341,6 +8348,7 @@ export const fr: Record<string, string> = {
   "Technological risk": "Risque technologique",
   "Technology details": "Détails technologiques",
   "Templates": "Modèles",
+  "Template": "Modèle",
   "These measures ensure systems operate within their intended scope and comply with provided instructions.":
     "Ces mesures garantissent que les systèmes fonctionnent dans leur portée prévue et respectent les instructions fournies.",
   "Third-Party Audit Report": "Rapport d'audit tiers",
@@ -9308,6 +9316,8 @@ export const fr: Record<string, string> = {
     "Recherche sur les fournisseurs, exigences des référentiels dans les rapports et approbation des cas d'usage",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "L'AI Act de l'UE pour l'organisation, le NAII saoudien et la connexion MCP",
+  "OpenID Connect sign-in, use case templates and evidence suggestions":
+    "Connexion OpenID Connect, modèles de cas d'usage et suggestions de preuves",
 
   "Request": "Requête",
   // Unified sidebar (phase 2)
@@ -9936,6 +9946,7 @@ export const es: Record<string, string> = {
     "Esta breve evaluación (7 preguntas) ayuda a determinar si su sistema se considera un sistema de IA según el EU AI Act, el NIST AI RMF y la ISO/IEC 42001.",
   "If classified as AI, it should enter your AI inventory and follow your AI governance lifecycle.":
     "Si se clasifica como IA, debe incorporarse a su inventario de IA y seguir su ciclo de vida de gobernanza de IA.",
+  "Next, you can start from a template.": "A continuación, puede partir de una plantilla.",
   "Step": "Paso",
   "of": "de",
   "Page": "Página",
@@ -12577,6 +12588,7 @@ export const es: Record<string, string> = {
   "Less than 100": "Menos de 100",
   "Limited risk": "Riesgo limitado",
   "Link copied to clipboard": "Enlace copiado al portapapeles",
+  "Copy link to clipboard": "Copiar el enlace al portapapeles",
   "Link policies to risks and evidence for full traceability and compliance mapping.":
     "Vincule las políticas a los riesgos y la evidencia para lograr una trazabilidad completa y un mapeo del cumplimiento.",
   "Link vendor risks to project risks for end-to-end supply chain visibility.":
@@ -13054,6 +13066,7 @@ export const es: Record<string, string> = {
   "Technological risk": "Riesgo tecnológico",
   "Technology details": "Detalles de la tecnología",
   "Templates": "Plantillas",
+  "Template": "Plantilla",
   "These measures ensure systems operate within their intended scope and comply with provided instructions.":
     "Estas medidas garantizan que los sistemas operen dentro de su ámbito previsto y cumplan las instrucciones proporcionadas.",
   "Third-Party Audit Report": "Informe de auditoría de terceros",
@@ -14026,6 +14039,8 @@ export const es: Record<string, string> = {
     "Investigación de proveedores, requisitos de marcos en los informes y aprobación de casos de uso",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "La Ley de IA de la UE para la organización, el NAII saudí y el inicio de sesión de MCP",
+  "OpenID Connect sign-in, use case templates and evidence suggestions":
+    "Inicio de sesión con OpenID Connect, plantillas de casos de uso y sugerencias de evidencias",
   // Unified sidebar (phase 2)
   "Record": "Registrar",
   "Workspace": "Espacio de trabajo",

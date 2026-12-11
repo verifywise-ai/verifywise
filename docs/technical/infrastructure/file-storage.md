@@ -216,7 +216,7 @@ const ALLOWED_MIME_TYPES = [
 ### File Repository
 
 ```typescript
-// File: Servers/repositories/file.repository.ts
+// File: Servers/utils/files/file.utils.ts
 
 import { sanitize } from "sanitize-filename";
 
@@ -612,7 +612,7 @@ export const fileRepository = {
 ### Log File Access
 
 ```typescript
-// File: Servers/repositories/file.repository.ts
+// File: Servers/utils/files/file.utils.ts
 
 export async function logFileAccess(
   fileId: number,
@@ -782,7 +782,7 @@ The 25 bundled frameworks (ids 5–28 and 30) store all their evidence this way.
 | File | Purpose |
 |------|---------|
 | `Servers/domain.layer/models/file/file.model.ts` | File model |
-| `Servers/repositories/file.repository.ts` | Database operations |
+| `Servers/utils/files/file.utils.ts` | Database operations |
 | `Servers/controllers/fileManager.ctrl.ts` | Upload/download handlers |
 | `Servers/routes/fileManager.route.ts` | API routes |
 | `Servers/utils/validations/fileManagerValidation.utils.ts` | Validation |

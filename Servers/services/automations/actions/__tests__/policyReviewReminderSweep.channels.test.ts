@@ -8,6 +8,10 @@ const mockMark = jest.fn();
 const mockCreate = jest.fn();
 const mockSendTemplate = jest.fn();
 
+jest.mock("../../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
+
 jest.mock("../../../../database/db", () => ({
   sequelize: {
     query: jest.fn().mockResolvedValue([{ name: "Ada", surname: "L", email: "ada@example.com" }]),

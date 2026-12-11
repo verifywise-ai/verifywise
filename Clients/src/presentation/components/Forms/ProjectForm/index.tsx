@@ -28,6 +28,20 @@ import UseCaseWorkflowSelect from "../../UseCaseWorkflowSelect";
 import useUsers from "../../../../application/hooks/useUsers";
 import useFrameworks from "../../../../application/hooks/useFrameworks";
 import { useUseCaseOrgSettings } from "../../../../application/hooks/useUseCaseOrgSettings";
+import { useUseCaseTemplates } from "../../../../application/hooks/useUseCaseTemplates";
+import { useOrgTemplatesForPicker } from "../../../../application/hooks/useOrgUseCaseTemplates";
+import useTranslation from "../../../../application/hooks/useTranslation";
+import UseCaseTemplatePicker from "./UseCaseTemplatePicker";
+import {
+  BLANK_TEMPLATE_ID,
+  TEMPLATE_FIELDS,
+  type TemplateFields,
+  applyTemplateFields,
+  clearTemplateFields,
+  orgTemplateIdFromPickerId,
+  pickTemplateFields,
+  templateFieldValues,
+} from "./useCaseTemplateFill";
 import { useProjectsCache } from "../../../../application/hooks/useProjectsCache";
 import { GEOGRAPHY_ITEMS } from "../../../../application/constants/geography";
 import DatePicker from "../../../components/Inputs/Datepicker";
@@ -100,6 +114,9 @@ const RISK_CLASSIFICATION_ITEMS = [
   { _id: 4, name: AiRiskClassification.MINIMAL_RISK },
   { _id: 5, name: AiRiskClassification.OUT_OF_SCOPE },
 ];
+
+/** An organization template's text is filled in as its Admin typed it. */
+const asTyped = (value: string) => value;
 
 /** The form's item id for a stored classification, which is saved by name. */
 const riskClassificationIdFromName = (stored: unknown): number | null => {
@@ -332,7 +349,9 @@ export const ProjectForm = ({
   // Organization), once they and the framework list have loaded. Only fields
   // the user hasn't touched are filled, and only frameworks this form offers.
   // Editing never reads them.
-  const { data: useCaseDefaults } = useUseCaseOrgSettings({ enabled: !projectToEdit });
+  const { data: useCaseDefaults, isError: useCaseDefaultsFailed } = useUseCaseOrgSettings({
+    enabled: !projectToEdit,
+  });
   const defaultsApplied = useRef(false);
   useEffect(() => {
     // useFrameworks hands out [] while loading: wait for the real list, or
@@ -370,6 +389,80 @@ export const ProjectForm = ({
     projectToEdit,
     values.framework_type,
   ]);
+
+  // Templates prefill a new use case; editing never offers them. Nothing is
+  // saved until the user submits the form.
+  const isCreatingUseCase =
+    !projectToEdit && values.framework_type === FrameworkTypeEnum.ProjectBased;
+  const { t } = useTranslation();
+  const { data: useCaseTemplates, isError: templatesFailed } = useUseCaseTemplates({
+    enabled: isCreatingUseCase,
+  });
+  // The organization's own templates. A failed request (a role without
+  // useCase.edit) leaves the built-ins on offer, without a message.
+  const { data: orgTemplates, isError: orgTemplatesFailed } = useOrgTemplatesForPicker({
+    enabled: isCreatingUseCase,
+  });
+  const [templateId, setTemplateId] = useState<string>(BLANK_TEMPLATE_ID);
+  // The template fields as they were before any template, and as the last
+  // template wrote them, so "Blank use case" can undo only what is untouched.
+  const fieldsBeforeTemplate = useRef<TemplateFields | null>(null);
+  const fieldsFromTemplate = useRef<Partial<TemplateFields> | null>(null);
+
+  const handleTemplateChange = useCallback(
+    (nextId: string) => {
+      const current = valuesRef.current;
+      let next: FormValues;
+      if (nextId === BLANK_TEMPLATE_ID) {
+        setTemplateId(nextId);
+        if (!fieldsFromTemplate.current || !fieldsBeforeTemplate.current) return;
+        next = clearTemplateFields(
+          current,
+          fieldsFromTemplate.current,
+          fieldsBeforeTemplate.current,
+        );
+        fieldsFromTemplate.current = null;
+        fieldsBeforeTemplate.current = null;
+      } else {
+        // Built-in text is translated; an organization template's is used as typed.
+        const orgId = orgTemplateIdFromPickerId(nextId);
+        const template =
+          orgId !== null
+            ? orgTemplates?.find((item) => item.id === orgId)
+            : useCaseTemplates?.find((item) => item.id === nextId);
+        if (!template) return;
+        setTemplateId(nextId);
+        const proposal = templateFieldValues(
+          template,
+          filteredFrameworks,
+          riskClassificationIdFromName,
+          orgId !== null ? asTyped : t,
+        );
+        fieldsBeforeTemplate.current ??= pickTemplateFields(current);
+        const applied = applyTemplateFields(
+          current,
+          proposal,
+          fieldsFromTemplate.current,
+          fieldsBeforeTemplate.current,
+        );
+        fieldsFromTemplate.current = applied.written;
+        next = applied.values;
+      }
+      setValues(next);
+      // Only fields the template changed lose their error; the rest keep theirs.
+      TEMPLATE_FIELDS.filter((field) => next[field] !== current[field]).forEach((field) =>
+        clearFieldError(field),
+      );
+    },
+    [useCaseTemplates, orgTemplates, filteredFrameworks, t, clearFieldError],
+  );
+  // The picker waits for both lists (loaded or failed). Only when neither has
+  // anything to offer because a request failed does it show a note instead.
+  const templatesSettled =
+    (!!useCaseTemplates || templatesFailed) && (!!orgTemplates || orgTemplatesFailed);
+  const hasTemplates = !!useCaseTemplates?.length || !!orgTemplates?.length;
+  const templatesLoadFailed =
+    templatesSettled && !hasTemplates && (templatesFailed || orgTemplatesFailed);
 
   const riskClassificationItems = RISK_CLASSIFICATION_ITEMS;
 
@@ -546,6 +639,13 @@ export const ProjectForm = ({
           body.framework = values.monitored_regulations_and_standards.map((fw) => fw._id);
         }
 
+        // An organization template links the new use case and adds its risks on
+        // the server; a built-in only filled the form.
+        const orgTemplateId = isCreatingUseCase ? orgTemplateIdFromPickerId(templateId) : null;
+        if (orgTemplateId !== null) {
+          body.use_case_template_id = orgTemplateId;
+        }
+
         // Include regulation-agnostic classification fields (map _id to name)
         body.use_case_category =
           useCaseCategoryItems.find((item) => item._id === values.use_case_category)?.name || null;
@@ -666,6 +766,8 @@ export const ProjectForm = ({
     setProjectsCache,
     onClose,
     onOrganizationFrameworkAdded,
+    isCreatingUseCase,
+    templateId,
   ]);
 
   // Expose handleSubmit through ref when useStandardModal is true
@@ -787,6 +889,29 @@ export const ProjectForm = ({
 
         <Box sx={{ display: activeTab === "details" ? "block" : "none" }}>
           <Stack className="vwproject-form-body" sx={{ gap: 6, mt: 2 }}>
+            {/* Template picker: create only. It waits for the framework list,
+                which the template's frameworks are matched against, and for
+                the organization's defaults (loaded or failed), so the values
+                kept for "Blank use case" include them. */}
+            {isCreatingUseCase &&
+              templatesSettled &&
+              (templatesLoadFailed ||
+                (hasTemplates &&
+                  !frameworksLoading &&
+                  allFrameworks.length > 0 &&
+                  (!!useCaseDefaults || useCaseDefaultsFailed))) && (
+                <UseCaseTemplatePicker
+                  templates={useCaseTemplates ?? []}
+                  orgTemplates={orgTemplates ?? []}
+                  loadFailed={templatesLoadFailed}
+                  noOrgTemplates={orgTemplates?.length === 0}
+                  value={templateId}
+                  onChange={handleTemplateChange}
+                  // The same rule the form validates on save.
+                  roleNeeded={highRiskRolesError(values.high_risk_roles, hasEuAiAct) !== ""}
+                />
+              )}
+
             {/* Row 1: Title | Team members */}
             <Stack
               className="vwproject-form-row"

@@ -7613,6 +7613,28 @@ export const mcpSigninEndpoints: Endpoint[] = [
     ],
     tag: "MCP sign-in",
   },
+  {
+    method: 'GET',
+    path: '/.well-known/oauth-protected-resource',
+    summary: "Get Protected Resource Metadata",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "MCP sign-in",
+  },
+  {
+    method: 'GET',
+    path: '/.well-known/oauth-authorization-server',
+    summary: "Get Authorization Server Metadata",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "MCP sign-in",
+  },
 ];
 
 // Model Inventory endpoints
@@ -12421,6 +12443,17 @@ export const userEndpoints: Endpoint[] = [
     ],
     tag: "Users",
   },
+  {
+    method: 'POST',
+    path: '/users/login-oidc',
+    summary: "Login User With Oidc",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Users",
+  },
 ];
 
 // v1: Change History endpoints
@@ -12708,6 +12741,123 @@ export const v1PoliciesEndpoints: Endpoint[] = [
     ],
     tag: "v1: Policies",
   },
+  {
+    method: 'GET',
+    path: '/v1/policies/clause-counts',
+    summary: "Get policy clause counts",
+    description: "Clause counts per policy for the policy list, as { [policyId]: { total, linked } }. linked counts the clauses whose linked item still exists in the organization. A policy with no clauses is absent. Open to any member of the organization.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 401, description: "Unauthorized" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Policies",
+  },
+  {
+    method: 'GET',
+    path: '/v1/policies/clause-link-options',
+    summary: "Get policy clause link options",
+    description: "What a clause can be linked to, as [{ type, available, options: [{ id, name }] }] in this order: ai_gateway_guardrail, agent_control_key, shadow_ai_rule, approval_workflow, training. Each group lists the organization's items by name, at most 500. available is false when the type's table cannot be read in this deployment (the AI Gateway tables are created by the gateway service). Needs policy.edit.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing policy.edit" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Policies",
+  },
+  {
+    method: 'GET',
+    path: '/v1/policies/{id}/clauses',
+    summary: "Get policy clauses",
+    description: "The policy's clauses in order, each with its live status read from the linked item, as { clauses, total, linked }. status is { state, linked, reason, target: { type, id, name, action?, guardrail_type? } | null, last_30_days: { masked, blocked } | null }. state is one of guardrail_blocks, guardrail_masks, guardrail_on, guardrail_off, agent_key_enforce, agent_key_monitor, agent_key_off, shadow_rule_on, shadow_rule_off, approval_workflow, training or written_only (no link, or the linked item was not found). reason is null for a linked clause; for a written-only one it is not_linked, missing (the item is gone) or unavailable (its table could not be read; the link is kept). link_type and link_id are always the stored link. last_30_days is set for a guardrail only: its masked and blocked log rows in the last 30 days. Open to any member of the organization.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The policy id" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "Invalid policy ID" },
+      { status: 401, description: "Unauthorized" },
+      { status: 404, description: "Policy not found in the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Policies",
+  },
+  {
+    method: 'POST',
+    path: '/v1/policies/{id}/clauses',
+    summary: "Add a policy clause",
+    description: "Adds a clause at the end of the list. Body { text, link_type?, link_id? }: text is trimmed, 1 to 1000 characters; link_type is one of ai_gateway_guardrail, agent_control_key, shadow_ai_rule, approval_workflow, training, and link_id the id of an item of that type in the organization; both or neither. At most 200 clauses per policy. Recorded in the policy change history. Refused with 409 while the policy has a pending approval request. Needs policy.edit. Returns the clause with its status.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The policy id" },
+    ],
+    requestBody: {
+      "text": "string (required)",
+      "link_type": "ai_gateway_guardrail | agent_control_key | shadow_ai_rule | approval_workflow | training (optional, nullable)",
+      "link_id": "integer (optional, nullable)",
+    },
+    responses: [
+      { status: 201, description: "Created" },
+      { status: 400, description: "Invalid policy ID, or a field error on text, link_type or link_id ({ message, errors: [{ field, message }] })" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing policy.edit" },
+      { status: 404, description: "Policy not found in the organization" },
+      { status: 409, description: "The policy has a pending approval request" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Policies",
+  },
+  {
+    method: 'PUT',
+    path: '/v1/policies/{id}/clauses/{clauseId}',
+    summary: "Update a policy clause",
+    description: "Replaces the clause's text and link. Same body and rules as adding a clause; send link_type and link_id as null to remove the link. Text and link changes are recorded in the policy change history. Refused with 409 while the policy has a pending approval request. Needs policy.edit.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The policy id" },
+      { name: 'clauseId', in: 'path', type: 'integer', required: true, description: "The clause id" },
+    ],
+    requestBody: {
+      "text": "string (required)",
+      "link_type": "string (optional, nullable)",
+      "link_id": "integer (optional, nullable)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "Invalid policy or clause ID, or a field error on text, link_type or link_id" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing policy.edit" },
+      { status: 404, description: "Policy or clause not found in the organization" },
+      { status: 409, description: "The policy has a pending approval request" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Policies",
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/policies/{id}/clauses/{clauseId}',
+    summary: "Delete a policy clause",
+    description: "Deletes the clause and records it in the policy change history. Refused with 409 while the policy has a pending approval request. Needs policy.edit.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The policy id" },
+      { name: 'clauseId', in: 'path', type: 'integer', required: true, description: "The clause id" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "Invalid policy or clause ID" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing policy.edit" },
+      { status: 404, description: "Policy or clause not found in the organization" },
+      { status: 409, description: "The policy has a pending approval request" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Policies",
+  },
 ];
 
 // v1: Risk import endpoints
@@ -12731,6 +12881,7 @@ export const v1UseCaseSettingsEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/v1/use-case-org-settings',
     summary: "Get Use Case Org Settings Handler",
+    description: "The organization's use case settings: default_geography and default_framework_ids for a new use case, suggest_evidence_on_add (adding a framework to a use case starts an evidence suggestions run, which uses the organization's LLM key; false by default), and evidence_match_max_model_calls (read only: the most model calls one run makes, 300). A missing row reads as no defaults and false. Every member may read them.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -12742,13 +12893,42 @@ export const v1UseCaseSettingsEndpoints: Endpoint[] = [
     method: 'PUT',
     path: '/v1/use-case-org-settings',
     summary: "Update Use Case Org Settings Handler",
-    description: "Requires role: Admin",
+    description: "Requires role: Admin (organization.admin). Partial update: only fields present change. default_geography (1 to 6, or null), default_framework_ids (use case-level framework ids), suggest_evidence_on_add (boolean). Answers 400 for an empty body or an invalid value. The response has the same shape as GET.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: Use Case Settings",
+  },
+];
+
+// v1: Use Case Templates endpoints
+export const v1UseCaseTemplatesEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/use-case-templates',
+    summary: "List the built-in use case templates",
+    description: "Read-only library of templates that prefill the \"Create use case\" form. A template suggests a description, goal, target industry, EU AI Act risk classification with its reason, high-risk roles, recommended frameworks (only frameworks a use case can take) and likely risks from the built-in MIT and IBM risk catalogs. Nothing is created: the client fills the form and the user saves the use case. The list is the same for every organization. Text is English; the client translates it. Requires the useCase.edit permission, as creating a use case does.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "The templates, with framework names and risk titles resolved" },
+      { status: 401, description: "Missing or invalid token" },
+      { status: 403, description: "The role lacks the useCase.edit permission" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Use Case Templates",
+  },
+  {
+    method: 'GET',
+    path: '/v1/use-case-templates/organization',
+    summary: "List Org Use Case Templates Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Use Case Templates",
   },
 ];
 
@@ -13185,6 +13365,113 @@ export const v1V1dashboardEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Framework Evidence Suggestions endpoints
+export const v1V1frameworkEvidenceSuggestionsEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/status',
+    summary: "Get the evidence suggestion status of a framework on a use case",
+    description: "The state of the last suggestion run for the use case and framework, the counts of suggestions the caller sees by status, the number of the use case's files without any AI analysis, and whether the organization has an LLM key. A run is queued when the framework is added to the use case and by POST .../analyze-and-match. Needs read access to the use case.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'projectId', in: 'path', type: 'integer', required: true, description: "The use case id" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "The framework id: 1 (EU AI Act) or a bundled use case framework" },
+    ],
+    responses: [
+      { status: 200, description: "The status" },
+      { status: 400, description: "An id is not a positive integer" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "No read access to the use case" },
+      { status: 404, description: "Use case not found in the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'GET',
+    path: '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/suggestions',
+    summary: "List evidence suggestions for a framework on a use case",
+    description: "Suggestions pairing one of the use case's files with one of the framework's requirements, best match first. Only suggestions whose file the caller may read, whose requirement is still on the use case, and that are not private to another user (a match from a private analysis is shown to its author only). A suggestion awaiting a decision whose file has since been linked to the requirement is left out. Needs read access to the use case.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'projectId', in: 'path', type: 'integer', required: true, description: "The use case id" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "The framework id: 1 (EU AI Act) or a bundled use case framework" },
+      { name: 'status', in: 'query', type: 'string', required: false, description: "Defaults to suggested" },
+      { name: 'entity_type', in: 'query', type: 'string', required: false, description: "With impl_id: only this requirement" },
+      { name: 'impl_id', in: 'query', type: 'integer', required: false, description: "With entity_type: only this requirement (the use case's row id)" },
+    ],
+    responses: [
+      { status: 200, description: "The suggestions; empty for a framework that gets none" },
+      { status: 400, description: "Invalid status, or only one of entity_type and impl_id" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "No read access to the use case" },
+      { status: 404, description: "Use case not found in the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'POST',
+    path: '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/analyze-and-match',
+    summary: "Analyze the use case's unanalyzed files, then match them to the framework",
+    description: "Queues a run that analyzes, as the caller and with public visibility, the use case's files that have no AI analysis at all (at most 25 per run, through the same analysis as POST /api/evidence-ai/analyze/{fileId}; a file with no extractable text is skipped from then on, and one whose analysis failed is retried after 24 hours, with no fallback analysis stored), then matches the files with an analysis the caller can see against the framework's requirements (at most 50 files per run, newest analyses first, skipping a file whose analysis and requirements have not changed since it was last matched; the next run takes the rest). The analysis never links a file to a control. With no unanalyzed files it only matches again. When a run of this use case and framework is already running, nothing new is queued and the status shows that run; if that run only matches, this request is recorded and its run starts, as the caller, when that run finishes. Needs write access to the use case, framework.edit and fileManager.contribute, and an LLM key.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'projectId', in: 'path', type: 'integer', required: true, description: "The use case id" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "The framework id: 1 (EU AI Act) or a bundled use case framework" },
+    ],
+    responses: [
+      { status: 202, description: "Queued; the status after queueing" },
+      { status: 400, description: "An id is not a positive integer, the framework gets no suggestions, or the organization has no LLM key" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing framework.edit or fileManager.contribute, or no write access to the use case" },
+      { status: 404, description: "Use case not found in the organization, or the framework is not on it" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'POST',
+    path: '/v1/framework-evidence-suggestions/{id}/accept',
+    summary: "Accept an evidence suggestion",
+    description: "Links the suggested file to the requirement as evidence (file_entity_links, link_type evidence), the link attaching the file in the requirement's drawer writes, and records who decided and when. The requirement's status is not changed. Needs write access to the use case, framework.edit, and read access to the file. Refused while the use case has a pending approval request.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The suggestion id" },
+    ],
+    responses: [
+      { status: 200, description: "Accepted" },
+      { status: 400, description: "The id is not a positive integer" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing framework.edit, no write access to the use case or the file, or the use case has a pending approval request" },
+      { status: 404, description: "Suggestion not found in the organization" },
+      { status: 409, description: "Already accepted or dismissed, or the requirement is no longer on the use case" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+  {
+    method: 'POST',
+    path: '/v1/framework-evidence-suggestions/{id}/dismiss',
+    summary: "Dismiss an evidence suggestion",
+    description: "Records the dismissal and who decided. A dismissed suggestion is not suggested again for the same file and requirement. Needs write access to the use case, framework.edit, and read access to the file.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The suggestion id" },
+    ],
+    responses: [
+      { status: 200, description: "Dismissed" },
+      { status: 400, description: "The id is not a positive integer" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Missing framework.edit, or no write access to the use case or the file" },
+      { status: 404, description: "Suggestion not found in the organization" },
+      { status: 409, description: "Already accepted or dismissed" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Framework Evidence Suggestions",
+  },
+];
+
 // v1: V1/Groups endpoints
 export const v1V1groupsEndpoints: Endpoint[] = [
   {
@@ -13579,6 +13866,33 @@ export const v1V1llmKeysEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Mcp Calls endpoints
+export const v1V1mcpCallsEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/mcp-calls',
+    summary: "List calls to the MCP server",
+    description: "Calls to /api/mcp, one per JSON-RPC request from an authenticated user, newest first. scope=organization (the default) lists the calls made with tokens for the session's organization, for its Admins. scope=deployment lists the calls without an organization (a pure super admin's, and super admins' calls to the deployment tools), for super admins. Tool arguments are stored with secret-looking values redacted and are capped at 4 KB; tool results are not stored.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'scope', in: 'query', type: 'string', required: false, description: "Whose calls: the session's organization (Admins), or the deployment-wide ones (super admins)." },
+      { name: 'outcome', in: 'query', type: 'string', required: false, description: "Only calls that ended this way." },
+      { name: 'tool', in: 'query', type: 'string', required: false, description: "Only calls to this tool, for example list_risks." },
+      { name: 'userId', in: 'query', type: 'integer', required: false, description: "Only calls by this user." },
+      { name: 'page', in: 'query', type: 'integer', required: false, description: "Page number, 1 to 10000." },
+      { name: 'pageSize', in: 'query', type: 'integer', required: false, description: "Entries per page, 1 to 100." },
+    ],
+    responses: [
+      { status: 200, description: "One page of calls, newest first, with the total that matches the filters and the tool names that have calls (for the tool filter)" },
+      { status: 400, description: "Invalid scope, page, pageSize, userId, outcome or tool" },
+      { status: 401, description: "Not signed in" },
+      { status: 403, description: "Not an Admin of the session's organization (scope=organization), or not a super admin (scope=deployment)" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Mcp Calls",
+  },
+];
+
 // v1: V1/Model Inventories endpoints
 export const v1V1modelInventoriesEndpoints: Endpoint[] = [
   {
@@ -13676,6 +13990,109 @@ export const v1V1oauthEndpoints: Endpoint[] = [
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: V1/Oauth",
+  },
+  {
+    method: 'GET',
+    path: '/v1/oauth/.well-known/oauth-authorization-server',
+    summary: "Get Issuer Relative Metadata",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Oauth",
+  },
+  {
+    method: 'GET',
+    path: '/v1/oauth/.well-known/openid-configuration',
+    summary: "Get Issuer Relative Metadata",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Oauth",
+  },
+];
+
+// v1: V1/Organization Use Case Templates endpoints
+export const v1V1organizationUseCaseTemplatesEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/organization-use-case-templates',
+    summary: "List Org Use Case Templates Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'POST',
+    path: '/v1/organization-use-case-templates',
+    summary: "Create Org Use Case Template Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'GET',
+    path: '/v1/organization-use-case-templates/{id}',
+    summary: "Get Org Use Case Template Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'PUT',
+    path: '/v1/organization-use-case-templates/{id}',
+    summary: "Update Org Use Case Template Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/organization-use-case-templates/{id}',
+    summary: "Delete Org Use Case Template Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'GET',
+    path: '/v1/organization-use-case-templates/{id}/missing',
+    summary: "Get Org Use Case Template Missing Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
+  },
+  {
+    method: 'POST',
+    path: '/v1/organization-use-case-templates/{id}/apply',
+    summary: "Apply Org Use Case Template Missing Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Organization Use Case Templates",
   },
 ];
 
@@ -13914,6 +14331,23 @@ export const v1V1projectsEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 400, description: "The id is not a positive integer" },
+      { status: 403, description: "No read access to the use case" },
+      { status: 404, description: "Use case not found in the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Projects",
+  },
+  {
+    method: 'GET',
+    path: '/v1/projects/{id}/linked-entity-risks',
+    summary: "Get Use Case Linked Entity Risks",
+    description: "The active (not archived) risks of the models and vendors linked to this use case, as { count, risks: [{ origin_type, origin_id, origin_name, risk_id, risk_name, risk_level, owner_id, linked_risks }] }. origin_type is model or vendor, and origin_id the model inventory or vendor id. A model counts through its direct use case link (a framework link does not), a vendor through its use case link. risk_level is on the origin's own scale. linked_risks names the risks of this use case that have the row as their confirmed parent, narrowed to the ones the caller can see. Rows are ordered by origin type, origin name and risk name. Open to a user who may read the use case.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The use case id" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
       { status: 403, description: "No read access to the use case" },
       { status: 404, description: "Use case not found in the organization" },
       { status: 500, description: "Internal server error" },
@@ -14376,7 +14810,7 @@ export const vendorEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/vendors/project-id/{id}',
     summary: "Get vendors by project ID",
-    description: "Retrieves all vendors associated with a specific project. Returns 404 if the project does not exist.",
+    description: "Retrieves all vendors associated with a specific project. Open to a user who may read the use case. Returns 404 if the project does not exist.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Project ID" },
@@ -14384,6 +14818,7 @@ export const vendorEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Vendors retrieved successfully" },
       { status: 401, description: "Unauthorized - missing or invalid JWT" },
+      { status: 403, description: "The caller may not read this use case" },
       { status: 404, description: "Project not found" },
       { status: 500, description: "Internal server error" },
     ],
@@ -14645,6 +15080,7 @@ export const vendorRiskEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/vendorRisks/by-projid/{id}',
     summary: "Get All Vendor Risks",
+    description: "The vendor risks of the vendors linked to a use case. Open to a user who may read the use case.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'string', required: true, description: "The id" },
@@ -14653,6 +15089,7 @@ export const vendorRiskEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "The caller may not read this use case" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Vendor Risks",
@@ -14924,21 +15361,25 @@ export const allEndpoints = {
   v1Policies: v1PoliciesEndpoints,
   v1RiskImport: v1RiskImportEndpoints,
   v1UseCaseSettings: v1UseCaseSettingsEndpoints,
+  v1UseCaseTemplates: v1UseCaseTemplatesEndpoints,
   v1V1aiAppLifecycle: v1V1aiAppLifecycleEndpoints,
   v1V1aiApps: v1V1aiAppsEndpoints,
   v1V1aiDetection: v1V1aiDetectionEndpoints,
   v1V1aiDetectionRepositories: v1V1aiDetectionRepositoriesEndpoints,
   v1V1changeNotices: v1V1changeNoticesEndpoints,
   v1V1dashboard: v1V1dashboardEndpoints,
+  v1V1frameworkEvidenceSuggestions: v1V1frameworkEvidenceSuggestionsEndpoints,
   v1V1groups: v1V1groupsEndpoints,
   v1V1home: v1V1homeEndpoints,
   v1V1importedFrameworkAssessments: v1V1importedFrameworkAssessmentsEndpoints,
   v1V1intakeFormReviewTime: v1V1intakeFormReviewTimeEndpoints,
   v1V1lifecycleSettings: v1V1lifecycleSettingsEndpoints,
   v1V1llmKeys: v1V1llmKeysEndpoints,
+  v1V1mcpCalls: v1V1mcpCallsEndpoints,
   v1V1modelInventories: v1V1modelInventoriesEndpoints,
   v1V1modelRisks: v1V1modelRisksEndpoints,
   v1V1oauth: v1V1oauthEndpoints,
+  v1V1organizationUseCaseTemplates: v1V1organizationUseCaseTemplatesEndpoints,
   v1V1policyTemplates: v1V1policyTemplatesEndpoints,
   v1V1projects: v1V1projectsEndpoints,
   v1V1readiness: v1V1readinessEndpoints,

@@ -104,6 +104,41 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'use-case-templates',
+      level: 3,
+      text: 'Starting from a template',
+    },
+    {
+      type: 'paragraph',
+      text: 'At the top of the creation form, **Start from a template** lists your organization\'s own templates first, under **Your templates**, then six built-in templates under **Built-in**: Resume screening, Credit scoring of individuals, Student assessment and exam proctoring, Customer support chatbot, Payment fraud detection and Internal knowledge assistant. The two group names show only when both kinds exist. The form starts with **Blank use case**. A line under the picker says where templates come from: Admins get a link to **Settings → Use case templates** that opens in a new tab, so the form they started is kept, and everyone else is told their Admin adds them.',
+    },
+    {
+      type: 'paragraph',
+      text: 'A template fills in the description, goal, target industry and AI risk classification, and adds its recommended frameworks to the ones already selected; it never removes a framework. A template that suggests high-risk roles sets them (the three high-risk built-in templates set Deployer); otherwise the roles stay as they are. EU AI Act needs at least one high-risk role, so when it is selected and no role is, the preview asks you to choose one. The title, owner, team, start date and region stay as you set them. Nothing is saved until you create the use case, and you can change any field before that.',
+    },
+    {
+      type: 'paragraph',
+      text: 'When a template is chosen, a preview shows the suggested risk classification and the recommended frameworks. For a built-in template it also shows the reason for the classification and likely risks from the MIT and IBM risk catalogs; those are for reference only and are not added to the risk register.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Your own templates work differently on save. The preview lists **Risks added to the risk register**, and when you create the use case those risks are created in the register, linked to the new use case. Each risk is owned by the use case owner, or by you when the use case has an external owner. Its mitigation fields are empty. If you remove a framework from the form before saving, it stays removed. If the use case goes to an approval request, the risks are still created and the frameworks wait for approval.',
+    },
+    {
+      type: 'paragraph',
+      text: 'A use case made from one of your templates remembers it. The use case table has a **Template** column that shows the template name, and it stays empty for use cases made from a built-in template or from scratch. If the use case has a user owner other than you, they get one notification saying how many risks were added.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Choosing another template replaces what the previous template filled in, except for fields you changed yourself. Choosing **Blank use case** again puts back the values those fields had before you picked a template, including the frameworks, except for fields you changed yourself. Templates are offered only when you create a use case, not when you edit one. Admins build and maintain your templates in **Settings**, under **Use case templates** (see Organization settings in the Settings & configuration guide).',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      text: 'The suggested risk classification is a starting point. Once the use case is created, confirm it with **Calculate your AI risk classification** on its **Settings** tab (the EU AI Act risk classification wizard described below).',
+    },
+    {
+      type: 'heading',
       id: 'use-case-view',
       level: 2,
       text: 'Inside a use case',
@@ -130,11 +165,15 @@ export const useCasesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A risk register scoped to this use case. Create, edit, and delete risks here. Each risk can be tied to specific framework controls and assessments. A badge on the tab shows the count.',
+      text: 'A risk register scoped to this use case. Add a risk with Suggest risks with AI: review a suggestion, then add it to the register. To edit or delete a risk, open the Risk management page. Each risk can be tied to specific framework controls and assessments. A badge on the tab shows the count.',
     },
     {
       type: 'paragraph',
-      text: 'Anything you create here also shows up on the global Risk management page alongside risks from other use cases.',
+      text: 'A risk you add here is also listed on the Risk management page with the risks of other use cases.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Under the use case risks, a second table lists the risks from linked models and vendors. A risk appears there when its model or vendor is linked to this use case, and each row says where it comes from: "From model" or "From vendor", with a link to that record. You edit these risks on the Model inventory and Vendors pages. When one of them is already the parent of a risk of this use case, the row names that risk after "Linked to". The count on the tab and the summary tiles cover the use case risks only.',
     },
     {
       type: 'heading',

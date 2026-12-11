@@ -10,7 +10,7 @@
  * at file INSERT time: uploads without an explicit expiry/retention inherit
  * the org default; explicit values on subsequent metadata updates override
  * (see files.expiry_date + files.retention_policy precedence in
- * repositories/file.repository.ts:updateFileMetadata).
+ * utils/files/file.utils.ts:updateFileMetadata).
  */
 module.exports = {
   async up(queryInterface) {

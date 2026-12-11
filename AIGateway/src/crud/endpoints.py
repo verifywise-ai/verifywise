@@ -6,6 +6,7 @@ def _text(sql: str):
     return text(sql)
 
 from database.db import get_db
+from services import lookup_cache
 
 
 def role_visibility(role_id: Optional[int]) -> tuple[str, dict[str, Any]]:
@@ -127,6 +128,7 @@ async def get_endpoint_by_id(
     return None
 
 
+@lookup_cache.invalidates
 async def create_endpoint(org_id: int, data: dict) -> Optional[dict]:
     async with get_db() as db:
         result = await db.execute(
@@ -193,6 +195,7 @@ async def create_endpoint(org_id: int, data: dict) -> Optional[dict]:
     return None
 
 
+@lookup_cache.invalidates
 async def update_endpoint(org_id: int, id: int, data: dict) -> Optional[dict]:
     allowed_fields = {
         "slug",
@@ -272,6 +275,7 @@ async def update_endpoint(org_id: int, id: int, data: dict) -> Optional[dict]:
     return None
 
 
+@lookup_cache.invalidates
 async def delete_endpoint(org_id: int, id: int) -> bool:
     async with get_db() as db:
         # Log any endpoints that reference this one as a fallback

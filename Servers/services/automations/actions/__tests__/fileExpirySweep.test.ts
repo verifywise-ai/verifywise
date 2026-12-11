@@ -3,6 +3,10 @@ import { sequelize } from "../../../../database/db";
 import { getAllOrganizationsQuery } from "../../../../utils/organization.utils";
 import { notifyFileExpiring } from "../../../inAppNotification.service";
 
+jest.mock("../../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
+
 jest.mock("../../../../database/db", () => ({
   sequelize: { query: jest.fn() },
 }));

@@ -220,6 +220,7 @@ const query = `
 | `approval_requests` | Approval instances |
 | `tasks` | Task management |
 | `policy_manager` | Policies |
+| `policy_clauses` | Policy clauses and what carries each out |
 | `automations` | Automation rules |
 | `datasets` | Dataset registry |
 | ...and 30+ more |

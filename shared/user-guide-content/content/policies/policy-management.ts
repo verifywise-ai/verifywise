@@ -185,6 +185,50 @@ export const policyManagementContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'clauses',
+      level: 2,
+      text: 'Clauses',
+    },
+    {
+      type: 'paragraph',
+      text: 'A policy\'s detail view has a Clauses card under the policy details. Use it to list the rules the policy states, one clause per rule, and to link each clause to the one item in VerifyWise that carries it out. Clauses are kept apart from the policy text: adding, editing or deleting a clause never changes the document.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Click Add clause, type or paste the rule (up to 1,000 characters), and optionally pick what it is linked to. The picker groups the items of your organization by kind: AI Gateway guardrails, Agent Control keys, Shadow AI rules, Approval workflows and Training. A kind that has no items, or that is not set up in your deployment, is not offered. Each clause row has edit and delete actions; deleting asks for confirmation.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The Carried out by column is read from the linked item each time you open the policy, so it shows the item as it is now:',
+    },
+    {
+      type: 'table',
+      columns: [
+        { key: 'item', label: 'Linked item', width: '30%' },
+        { key: 'shows', label: 'Carried out by shows', width: '70%' },
+      ],
+      rows: [
+        { item: 'AI Gateway guardrail, on', shows: 'Enforced by guardrail, with "blocks" or "masks" for the guardrail\'s action' },
+        { item: 'AI Gateway guardrail, off', shows: 'Linked to guardrail (off)' },
+        { item: 'Agent Control key in enforce mode', shows: 'Enforced by Agent Control key (enforce mode)' },
+        { item: 'Agent Control key in monitor mode', shows: 'Linked to Agent Control key (monitor mode, does not block)' },
+        { item: 'Agent Control key that is inactive, revoked or expired', shows: 'Linked to Agent Control key (off)' },
+        { item: 'Shadow AI rule', shows: 'Monitored by Shadow AI rule, with (on) or (off). Shadow AI rules alert, notify and create tasks; they never block.' },
+        { item: 'Approval workflow', shows: 'Supported by approval workflow' },
+        { item: 'Training', shows: 'Supported by training' },
+        { item: 'Nothing, or an item that was deleted', shows: 'Written only' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The item\'s name links to the page where that kind of item is managed. For a guardrail, the Last 30 days column counts the guardrail\'s masked and blocked detections in the AI Gateway logs over the last 30 days; other rows show a dash. The card header shows how many clauses are linked, and the policy list has a Clauses column with the same count.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Anyone who can edit policies can add, edit and delete clauses; everyone else can read them. While the policy is waiting for approval its clauses are locked, like its title and content. Withdraw the request to change them. Each change is recorded in the policy\'s activity history, and deleting a policy deletes its clauses.',
+    },
+    {
+      type: 'heading',
       id: 'editing-deleting',
       level: 2,
       text: 'Editing and deleting policies',
@@ -195,7 +239,7 @@ export const policyManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To delete a policy, use the delete action in the policy table. Deleting a policy also removes its folder placement, its share links and its links to tasks. Deleted policies can\'t be recovered, so consider archiving instead if you might need to reference them later.',
+      text: 'To delete a policy, use the delete action in the policy table. Deleting a policy also removes its clauses, its folder placement, its share links and its links to tasks. Deleted policies can\'t be recovered, so consider archiving instead if you might need to reference them later.',
     },
     {
       type: 'callout',

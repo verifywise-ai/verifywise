@@ -12,6 +12,10 @@ import {
 import { safeRecordRetentionRun } from "../../../../utils/dataRetention.utils";
 import { getAllOrganizationsQuery } from "../../../../utils/organization.utils";
 
+jest.mock("../../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
+
 jest.mock("../../../../utils/mrmSettings.utils", () => ({
   getMrmOrgSettings: jest.fn(),
 }));

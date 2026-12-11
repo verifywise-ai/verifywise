@@ -97,6 +97,10 @@ vi.mock("../DataRetention", () => ({
   default: () => <div data-testid="data-retention-tab" />,
 }));
 
+vi.mock("../UseCaseTemplates", () => ({
+  default: () => <div data-testid="use-case-templates-tab" />,
+}));
+
 vi.mock("../Groups", () => ({
   default: () => <div data-testid="groups-tab" />,
 }));
@@ -180,6 +184,29 @@ describe("SettingsPage", () => {
     mockHasOrganizationAdmin = false;
     renderWithProviders(<ProfilePage />, { route: "/settings" });
     expect(screen.queryByText("Data retention")).not.toBeInTheDocument();
+  });
+
+  it("opens the Use case templates tab from a direct link with organization.admin", () => {
+    mockRole = "Compliance lead";
+    renderAt("/settings/use-case-templates");
+    expect(screen.getByRole("button", { name: "Use case templates" })).toBeInTheDocument();
+    expect(screen.getByTestId("path")).toHaveTextContent("/settings/use-case-templates");
+    expect(screen.getByTestId("use-case-templates-tab")).toBeInTheDocument();
+  });
+
+  it("the tab is hidden without organization.admin", () => {
+    mockRole = "Editor";
+    mockHasOrganizationAdmin = false;
+    renderWithProviders(<ProfilePage />, { route: "/settings" });
+    expect(screen.queryByText("Use case templates")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the default tab on a direct Use case templates link without organization.admin", () => {
+    mockRole = "Editor";
+    mockHasOrganizationAdmin = false;
+    renderAt("/settings/use-case-templates");
+    expect(screen.getByTestId("path")).toHaveTextContent(/^\/settings$/);
+    expect(screen.queryByTestId("use-case-templates-tab")).not.toBeInTheDocument();
   });
 
   it("switches section from the sidebar and updates the URL", () => {

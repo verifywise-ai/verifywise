@@ -42,6 +42,8 @@ import {
 } from "../utils/approvalRequest.utils";
 import { deleteProjectWithSideEffects } from "../utils/projectDeletion.utils";
 import { getRisksLinkedOnlyToProjectQuery } from "../utils/risk.utils";
+import { riskViewer } from "../utils/riskVisibility.utils";
+import { getUseCaseLinkedEntityRisksQuery } from "../utils/useCaseLinkedEntityRisks.utils";
 import {
   createUseCaseApprovalRequest,
   getUsableUseCaseWorkflow,
@@ -55,6 +57,10 @@ import {
   notifyUseCaseUpdated,
 } from "../services/useCaseNotifications.service";
 import { stripExternalOwnerFields } from "../utils/externalOwner.utils";
+import { RiskModel } from "../domain.layer/models/risks/risk.model";
+import { runTemplateRisksCreatedSideEffects } from "../services/useCaseTemplateApply.service";
+import { notifyTemplateItemsAdded } from "../services/useCaseTemplateNotifications.service";
+import logger from "../utils/logger/fileLogger";
 
 import { translateError } from "../utils/i18n.utils";
 
@@ -234,6 +240,42 @@ export async function getProjectById(req: Request, res: Response): Promise<any> 
   }
 }
 
+/**
+ * After a use case created from an organization template commits: the risk
+ * side effects (event log, link recompute) and the owner's one notification.
+ * Best effort: the use case is saved, so a failure here is logged, not sent.
+ */
+async function runUseCaseTemplateSideEffects(
+  useCase: ProjectModel,
+  templateName: string,
+  templateRisks: RiskModel[],
+  userId: number,
+  organizationId: number,
+): Promise<void> {
+  try {
+    await runTemplateRisksCreatedSideEffects(templateRisks, organizationId, userId);
+  } catch (error) {
+    logger.error("Failed to run use case template risk side effects:", error);
+  }
+  try {
+    await notifyTemplateItemsAdded({
+      organizationId,
+      actorUserId: userId,
+      useCase: {
+        id: useCase.id!,
+        project_title: useCase.project_title,
+        owner: useCase.owner ?? null,
+      },
+      templateName,
+      riskCount: templateRisks.length,
+      // The create form chose the frameworks, so only the risks count.
+      frameworkCount: 0,
+    });
+  } catch (error) {
+    logger.error("Failed to send use case template notification:", error);
+  }
+}
+
 export async function createProject(req: Request, res: Response): Promise<any> {
   const transaction = await sequelize.transaction();
   const projectData = {
@@ -250,14 +292,20 @@ export async function createProject(req: Request, res: Response): Promise<any> {
   });
 
   try {
-    // Only /api/v1/projects accepts external owners; the legacy body is frozen.
+    // Only /api/v1/projects accepts external owners and use case templates; the
+    // legacy body is frozen.
     const acceptsExternalOwner = res.locals?.acceptsExternalOwner === true;
-    if (!acceptsExternalOwner) stripExternalOwnerFields(projectData);
+    if (!acceptsExternalOwner) {
+      stripExternalOwnerFields(projectData);
+      delete projectData.use_case_template_id;
+    }
 
     const {
       useCase: createdProject,
       frameworks,
       approvalResult,
+      templateRisks,
+      templateName,
     } = await createUseCaseService(
       projectData,
       {
@@ -290,6 +338,16 @@ export async function createProject(req: Request, res: Response): Promise<any> {
         req.organizationId!,
         CREATE_LOG,
       );
+
+      if (templateName !== null) {
+        await runUseCaseTemplateSideEffects(
+          createdProject,
+          templateName,
+          templateRisks,
+          req.userId!,
+          req.organizationId!,
+        );
+      }
 
       return res.status(201).json(
         STATUS_CODE[201]({
@@ -824,6 +882,56 @@ export async function getRisksLinkedOnlyToProject(req: Request, res: Response): 
       error: error as Error,
       userId: req.userId!,
       organizationId: req.organizationId!,
+    });
+
+    return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
+  }
+}
+
+/**
+ * GET /api/v1/projects/:id/linked-entity-risks: the active risks of the
+ * models and vendors linked to this use case, each with its origin and the
+ * use case risks that have it as their confirmed parent. For anyone who may
+ * read the use case; the child risks are narrowed to the ones the caller can
+ * see.
+ */
+export async function getUseCaseLinkedEntityRisks(req: Request, res: Response): Promise<any> {
+  const projectId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
+  const log = {
+    functionName: "getUseCaseLinkedEntityRisks",
+    fileName: "project.ctrl.ts",
+    userId: req.userId!,
+    organizationId: req.organizationId!,
+  };
+
+  logProcessing({
+    description: `starting getUseCaseLinkedEntityRisks for project ID ${projectId}`,
+    ...log,
+  });
+
+  try {
+    const risks = await getUseCaseLinkedEntityRisksQuery(
+      projectId,
+      req.organizationId!,
+      riskViewer(req),
+    );
+    if (!risks) {
+      return res.status(404).json(STATUS_CODE[404]({}));
+    }
+
+    await logSuccess({
+      eventType: "Read",
+      description: `Retrieved ${risks.length} model and vendor risks for project ID ${projectId}`,
+      ...log,
+    });
+
+    return res.status(200).json(STATUS_CODE[200]({ count: risks.length, risks }));
+  } catch (error) {
+    await logFailure({
+      eventType: "Read",
+      description: `Failed to read the model and vendor risks of project ID ${projectId}`,
+      error: error as Error,
+      ...log,
     });
 
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));

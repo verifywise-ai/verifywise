@@ -19,6 +19,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Stack } from "@mui/material";
+import SuggestedEvidence from "../../FrameworkEvidenceSuggestions/SuggestedEvidence";
+import { toEvidenceFileData } from "../../FrameworkEvidenceSuggestions/toEvidenceFileData";
 import { TabPanel } from "@mui/lab";
 import dayjs, { Dayjs } from "dayjs";
 
@@ -404,6 +406,21 @@ const GenericFrameworkDrawer: React.FC<GenericFrameworkDrawerProps> = ({
         </TabPanel>
 
         <TabPanel value="evidence" sx={{ padding: "15px 20px" }}>
+          {/* Imported frameworks pass frameworkId 0, so they never ask. */}
+          {!isOrganizational && !implBaseUrl && (
+            <SuggestedEvidence
+              projectId={project_id}
+              frameworkId={frameworkId}
+              entityType={entityType}
+              implId={entityId}
+              onAccepted={(file) => {
+                const accepted = toEvidenceFileData(file);
+                evidence.setEvidenceFiles((prev) =>
+                  prev.some((f) => String(f.id) === accepted.id) ? prev : [...prev, accepted],
+                );
+              }}
+            />
+          )}
           <EvidenceTab evidence={evidence} isEditingDisabled={isEditingDisabled} />
         </TabPanel>
 

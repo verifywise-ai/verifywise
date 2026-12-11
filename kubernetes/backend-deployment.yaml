@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: backend
-        image: ghcr.io/verifywise-ai/verifywise-backend:v2.5
+        image: ghcr.io/verifywise-ai/verifywise-backend:v2.8.0
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 3000
@@ -84,6 +84,28 @@ spec:
             secretKeyRef:
               name: verifywise-secrets
               key: DB_NAME
+        # RLS Phase 2 (verifywise#4618): non-owner runtime role + enforcement
+        # flag, optional so clusters not yet provisioned keep deploying. Set
+        # these keys in verifywise-secrets to enable - see
+        # docs/technical/security/rls-rollout.md. Off/absent by default.
+        - name: RLS_ENFORCEMENT_ENABLED
+          valueFrom:
+            secretKeyRef:
+              name: verifywise-secrets
+              key: RLS_ENFORCEMENT_ENABLED
+              optional: true
+        - name: DB_APP_USER
+          valueFrom:
+            secretKeyRef:
+              name: verifywise-secrets
+              key: DB_APP_USER
+              optional: true
+        - name: DB_APP_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: verifywise-secrets
+              key: DB_APP_PASSWORD
+              optional: true
 
         # JWT Secrets
         - name: JWT_SECRET

@@ -333,7 +333,28 @@ export const getAllProjectsQuery = async (
   );
   const importedByProject = await getImportedFrameworksForProjectsQuery(projectIds, organizationId);
 
+  // One query for every template name on the page, org-scoped.
+  const templateIds = [
+    ...new Set(
+      projects
+        .map((p) => p.use_case_template_id)
+        .filter((id): id is number => typeof id === "number"),
+    ),
+  ];
+  const templateNames = new Map<number, string>();
+  if (templateIds.length > 0) {
+    const templateRows = await sequelize.query<{ id: number; name: string }>(
+      `SELECT id, name FROM use_case_templates
+        WHERE organization_id = :organizationId AND id IN (:templateIds)`,
+      { replacements: { organizationId, templateIds }, type: QueryTypes.SELECT },
+    );
+    for (const row of templateRows) templateNames.set(row.id, row.name);
+  }
+
   for (let project of projects) {
+    (project.dataValues as any)["use_case_template_name"] =
+      (project.use_case_template_id != null && templateNames.get(project.use_case_template_id)) ||
+      null;
     const projectFramework = (await sequelize.query(
       `
         SELECT
@@ -479,6 +500,13 @@ export interface NewProjectServerFields {
   requireOwner?: boolean;
 }
 
+/**
+ * Whether a project being created is organization-wide. The v1 create body is
+ * converted to a boolean by its validator, so only true counts.
+ */
+export const isOrganizationWideProject = (project: { is_organizational?: unknown }): boolean =>
+  project.is_organizational === true;
+
 export const createNewProjectQuery = async (
   project: Partial<ProjectModel> & { enable_ai_data_insertion?: boolean },
   members: number[],
@@ -504,7 +532,7 @@ export const createNewProjectQuery = async (
   // Frameworks are optional for use cases; default to empty array
   const projectFrameworks = frameworks || [];
   const allowedFrameworks: number[] = [];
-  if (project.is_organizational === true) {
+  if (isOrganizationWideProject(project)) {
     const result = (await sequelize.query(
       `SELECT id FROM frameworks WHERE is_organizational = true;`,
       { transaction },
@@ -557,12 +585,12 @@ export const createNewProjectQuery = async (
       organization_id, uc_id, project_title, owner, external_owner_name, external_owner_email, start_date, geography, target_industry, description, ai_risk_classification,
       high_risk_roles, goal, status, last_updated, last_updated_by, is_demo, is_organizational, approval_workflow_id,
       pending_frameworks, enable_ai_data_insertion, use_case_category, use_case_purpose, use_case_audience, deployment_context,
-      lifecycle_stage, department
+      lifecycle_stage, department, use_case_template_id
     ) VALUES (
       :organization_id, :uc_id, :project_title, :owner, :external_owner_name, :external_owner_email, :start_date, :geography, :target_industry, :description, :ai_risk_classification,
       ${roles.sql}, :goal, :status, :last_updated, :last_updated_by, :is_demo, :is_organizational, :approval_workflow_id,
       :pending_frameworks, :enable_ai_data_insertion, :use_case_category, :use_case_purpose, :use_case_audience, :deployment_context,
-      :lifecycle_stage, :department
+      :lifecycle_stage, :department, :use_case_template_id
     ) RETURNING *`,
     {
       replacements: {
@@ -592,6 +620,11 @@ export const createNewProjectQuery = async (
         deployment_context: project.deployment_context || null,
         lifecycle_stage: LifecycleStage.PLANNED,
         department: department.department,
+        // Checked against the organization by createUseCaseService. An
+        // organization-wide project never takes a use case template.
+        use_case_template_id: isOrganizationWideProject(project)
+          ? null
+          : (project.use_case_template_id ?? null),
         ...roles.replacements,
       },
       mapToModel: true,

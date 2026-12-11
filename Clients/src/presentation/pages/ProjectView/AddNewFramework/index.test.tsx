@@ -21,6 +21,22 @@ vi.mock("../../../../domain/constants/pluginSlots", () => ({
   PLUGIN_SLOTS: { FRAMEWORK_SELECTION: "framework-selection" },
 }));
 
+let mockOrgSettings:
+  { suggest_evidence_on_add: boolean; evidence_match_max_model_calls: number } | undefined;
+let mockKeyStatus = { loading: false, data: { hasKeys: true } as { hasKeys: boolean } | null };
+const mockNavigate = vi.fn();
+
+vi.mock("../../../../application/hooks/useUseCaseOrgSettings", () => ({
+  useUseCaseOrgSettings: () => ({ data: mockOrgSettings }),
+}));
+vi.mock("../../../../application/hooks/useLLMKeyStatus", () => ({
+  useLLMKeyStatus: () => mockKeyStatus,
+}));
+vi.mock("react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router")>()),
+  useNavigate: () => mockNavigate,
+}));
+
 import AddFrameworkModal from "./index";
 import CustomException from "../../../../infrastructure/exceptions/customException";
 import type { Project } from "../../../../domain/types/Project";
@@ -36,9 +52,57 @@ const project = {
   framework: [{ project_framework_id: 1, framework_id: 1, name: "EU AI Act" }],
 } as unknown as Project;
 
+const EVIDENCE_NOTE =
+  "Adding a framework checks this use case's analyzed files for matching evidence. This uses your organization's LLM key, up to 300 model calls.";
+
 describe("AddFrameworkModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockOrgSettings = { suggest_evidence_on_add: false, evidence_match_max_model_calls: 300 };
+    mockKeyStatus = { loading: false, data: { hasKeys: true } };
+  });
+
+  const renderModal = (target: Project = project) =>
+    renderWithProviders(
+      <AddFrameworkModal open={true} onClose={vi.fn()} frameworks={frameworks} project={target} />,
+    );
+
+  it("says adding a framework matches evidence when the setting is on and a key exists", () => {
+    mockOrgSettings = { suggest_evidence_on_add: true, evidence_match_max_model_calls: 300 };
+    renderModal();
+    const note = screen.getByTestId("add-framework-evidence-note");
+    expect(note).toHaveTextContent(`${EVIDENCE_NOTE} You can turn this off in Settings.`);
+    fireEvent.click(screen.getByTestId("link-add-framework-evidence-setting"));
+    expect(mockNavigate).toHaveBeenCalledWith("/settings/organization");
+  });
+
+  it("states the bound the server sends, not a number of its own", () => {
+    mockOrgSettings = { suggest_evidence_on_add: true, evidence_match_max_model_calls: 120 };
+    renderModal();
+    expect(screen.getByTestId("add-framework-evidence-note")).toHaveTextContent(
+      "up to 120 model calls.",
+    );
+  });
+
+  it.each([
+    ["the setting is off", () => (mockOrgSettings!.suggest_evidence_on_add = false)],
+    [
+      "the organization has no LLM key",
+      () => (mockKeyStatus = { loading: false, data: { hasKeys: false } }),
+    ],
+    ["the key status is still loading", () => (mockKeyStatus = { loading: true, data: null })],
+    ["the settings are not loaded", () => (mockOrgSettings = undefined)],
+  ])("says nothing about evidence when %s", (_case, arrange) => {
+    mockOrgSettings = { suggest_evidence_on_add: true, evidence_match_max_model_calls: 300 };
+    arrange();
+    renderModal();
+    expect(screen.queryByTestId("add-framework-evidence-note")).not.toBeInTheDocument();
+  });
+
+  it("says nothing about evidence on the organizational project", () => {
+    mockOrgSettings = { suggest_evidence_on_add: true, evidence_match_max_model_calls: 300 };
+    renderModal({ ...project, is_organizational: true } as Project);
+    expect(screen.queryByTestId("add-framework-evidence-note")).not.toBeInTheDocument();
   });
 
   it("shows an 'Added' badge and Remove button for frameworks already on the project", () => {

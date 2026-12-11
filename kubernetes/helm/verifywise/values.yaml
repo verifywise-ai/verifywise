@@ -48,6 +48,15 @@ aiGateway:
   workers: 1
   dbPoolSize: 5
   dbMaxOverflow: 10
+  # Seconds a gateway process may reuse a virtual key, endpoint or guardrail
+  # configuration it has read. A change made in VerifyWise takes effect on
+  # the next request whatever this is; the period bounds a change made
+  # directly in the database, or saved while that gateway pod could not
+  # reach Redis. 0 reads the database on every request.
+  lookupCacheTtlSeconds: 30
+  # Write spend rows after the response is sent, in batches. false writes
+  # them before the response: slower, but a pod killed mid-flight loses none.
+  spendLogAsync: true
   # When Redis cannot answer: "closed" refuses rate-limited requests with a
   # 503, "open" lets them through uncounted. The Agent Control hook denies
   # either way.

@@ -15,6 +15,7 @@ from crud.purge import (
 )
 from config import settings
 from database.db import get_db
+from services import lookup_cache
 from fastapi import HTTPException
 from sqlalchemy import text
 
@@ -63,6 +64,7 @@ async def get_active_guardrails(org_id: int) -> list[dict]:
     return []
 
 
+@lookup_cache.invalidates
 async def create_guardrail(org_id: int, data: dict) -> dict:
     """INSERT a new guardrail rule."""
     async with get_db() as db:
@@ -115,6 +117,7 @@ async def create_guardrail(org_id: int, data: dict) -> dict:
     return {}
 
 
+@lookup_cache.invalidates
 async def update_guardrail(org_id: int, rule_id: int, data: dict) -> Optional[dict]:
     """Dynamic SET for name, config, scope, action, is_active. Returns updated row or None."""
     async with get_db() as db:
@@ -178,6 +181,7 @@ async def update_guardrail(org_id: int, rule_id: int, data: dict) -> Optional[di
     return None
 
 
+@lookup_cache.invalidates
 async def delete_guardrail(org_id: int, rule_id: int) -> Optional[dict]:
     """Delete a guardrail rule. Returns the deleted row's id and name, or None."""
     async with get_db() as db:
@@ -334,6 +338,7 @@ _PREVIOUS_RETENTION_KEYS = (
 )
 
 
+@lookup_cache.invalidates
 async def upsert_guardrail_settings_with_previous(
     org_id: int, data: dict
 ) -> tuple[dict, Optional[dict]]:

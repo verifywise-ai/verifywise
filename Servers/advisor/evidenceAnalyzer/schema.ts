@@ -136,52 +136,75 @@ export type LLMAnalysisOutput = z.infer<typeof llmAnalysisSchema>;
 
 /**
  * Per-control match with rationale (used by controlMatcher).
+ *
+ * `frameworkTypes` are the values a match may name in framework_type: the
+ * framework keys shown in square brackets in the candidate list.
  */
-const controlMatchSchema = z
-  .object({
-    control_id: z.number().int().describe("Exact control id provided in the candidate list."),
-    /**
-     * Required, because control_id alone does not identify a control. The
-     * candidate list mixes two catalogues whose id spaces are independent and
-     * overlapping — controls_struct_eu runs 1-103, annexcategories_struct_iso
-     * 1-46 — so id 5 names one control in each. Without this the matcher
-     * resolved every collision to whichever candidate happened to be stored
-     * last, and applySuggestionsQuery wrote that into file_entity_links as
-     * evidence for a control the document had nothing to do with.
-     */
-    framework_type: z
-      .enum(["eu_ai_act", "iso_42001"])
-      .describe(
-        "The framework shown in square brackets beside this control's id in the candidate list. Must match it exactly.",
-      ),
-    match_score: z
-      .number()
-      .min(0)
-      .max(100)
-      .describe(
-        "Semantic match strength 0-100. 90+=direct evidence; 70-89=strong support; 50-69=partial; <50=skip.",
-      ),
-    matched_areas: z
-      .array(z.string().min(2).max(50))
-      .max(6)
-      .describe("Compliance areas linking the evidence to this control."),
-    rationale: z
-      .string()
-      .min(15)
-      .max(220)
-      .describe("One-sentence reason this control matches (or doesn't)."),
-  })
-  .strict();
+const buildControlMatchSchema = (frameworkTypes: readonly [string, ...string[]]) =>
+  z
+    .object({
+      control_id: z.number().int().describe("Exact control id provided in the candidate list."),
+      /**
+       * Required, because control_id alone does not identify a control. The
+       * candidate list mixes two catalogues whose id spaces are independent and
+       * overlapping — controls_struct_eu runs 1-103, annexcategories_struct_iso
+       * 1-46 — so id 5 names one control in each. Without this the matcher
+       * resolved every collision to whichever candidate happened to be stored
+       * last, and applySuggestionsQuery wrote that into file_entity_links as
+       * evidence for a control the document had nothing to do with.
+       */
+      framework_type: z
+        .enum(frameworkTypes as [string, ...string[]])
+        .describe(
+          "The framework shown in square brackets beside this control's id in the candidate list. Must match it exactly.",
+        ),
+      match_score: z
+        .number()
+        .min(0)
+        .max(100)
+        .describe(
+          "Semantic match strength 0-100. 90+=direct evidence; 70-89=strong support; 50-69=partial; <50=skip.",
+        ),
+      matched_areas: z
+        .array(z.string().min(2).max(50))
+        .max(6)
+        .describe("Compliance areas linking the evidence to this control."),
+      rationale: z
+        .string()
+        .min(15)
+        .max(220)
+        .describe("One-sentence reason this control matches (or doesn't)."),
+    })
+    .strict();
 
-export const controlMatchListSchema = z
-  .object({
-    matches: z
-      .array(controlMatchSchema)
-      .max(15)
-      .describe(
-        "Subset of candidate controls that genuinely match. Skip controls scoring <50 — do NOT pad.",
-      ),
-  })
-  .strict();
+/**
+ * The matcher's output schema for a candidate list whose framework keys are
+ * `frameworkTypes`. A caller that passes its own candidates (see
+ * matchControlsSemantic) gets a schema naming exactly its keys.
+ */
+export const buildControlMatchListSchema = (frameworkTypes: readonly [string, ...string[]]) =>
+  z
+    .object({
+      matches: z
+        .array(buildControlMatchSchema(frameworkTypes))
+        .max(15)
+        .describe(
+          "Subset of candidate controls that genuinely match. Skip controls scoring <50 — do NOT pad.",
+        ),
+    })
+    .strict();
 
-export type ControlMatchOutput = z.infer<typeof controlMatchListSchema>;
+/** The default candidate list's schema: EU AI Act controls and ISO 42001 annex categories. */
+export const controlMatchListSchema = buildControlMatchListSchema(["eu_ai_act", "iso_42001"]);
+
+/**
+ * framework_type is typed as a string so the output of a schema built for
+ * other framework keys has the same shape.
+ */
+export type ControlMatchOutput = {
+  matches: Array<
+    Omit<z.infer<typeof controlMatchListSchema>["matches"][number], "framework_type"> & {
+      framework_type: string;
+    }
+  >;
+};

@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { Response } from "express";
+import { Transaction } from "sequelize";
 import { generateToken, generateRefreshToken, THIRTY_DAYS_MS } from "./jwt.utils";
 import { storeRefreshToken } from "./refreshToken.utils";
 import { generateCsrfToken } from "../middleware/csrf.middleware";
@@ -33,12 +34,15 @@ export interface AuthTokenResult {
  * @param userData - User data for token generation
  * @param res - Express response object for setting cookies
  * @param familyId - Optional existing rotation family id
+ * @param transaction - Optional open transaction to store the refresh token in,
+ *   needed when the user row was created in it and is not committed yet
  * @returns Object containing both tokens and the family id
  */
 export async function generateUserTokens(
   userData: UserTokenData,
   res: Response,
   familyId?: string,
+  transaction?: Transaction,
 ): Promise<AuthTokenResult> {
   const tokenPayload = {
     id: userData.id,
@@ -59,6 +63,7 @@ export async function generateUserTokens(
     token: refreshToken,
     familyId: family,
     expiresAt: refreshExpiresAt,
+    transaction,
   });
 
   // Set refresh token as httpOnly cookie

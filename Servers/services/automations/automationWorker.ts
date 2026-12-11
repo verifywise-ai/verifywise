@@ -5,6 +5,7 @@ import sendEmail from "./actions/sendEmail";
 import { resolveProjectOwnerName } from "../../utils/project.utils";
 import logger from "../../utils/logger/fileLogger";
 import { getAllOrganizationsQuery } from "../../utils/organization.utils";
+import { inOrganizationScope } from "../../utils/rlsScope.utils";
 import { sequelize } from "../../database/db";
 import { TenantAutomationActionModel } from "../../domain.layer/models/tenantAutomationAction/tenantAutomationAction.model";
 import { replaceTemplateVariables } from "../../utils/automation/automation.utils";
@@ -43,6 +44,10 @@ import {
   recomputeVendorRiskLinksBatch,
 } from "../riskLinks/vendorRelated";
 import { suggestDirectionForComponent } from "../riskLinks/direction/direction.service";
+import {
+  runFrameworkEvidenceSuggestions,
+  type FrameworkEvidenceJobData,
+} from "../frameworkEvidenceSuggestions/runner";
 import { runFileExpirySweepAllOrgs } from "./actions/fileExpirySweep";
 import { runLifecycleConfirmationSweepAllOrgs } from "./actions/lifecycleConfirmationSweep";
 import { runTrainingAssignmentReminderSweepAllOrgs } from "./actions/trainingAssignmentReminderSweep";
@@ -188,124 +193,130 @@ async function sendReportNotification() {
   const organizations = await getAllOrganizationsQuery();
   for (let org of organizations) {
     const organizationId = org.id!;
-    const automations = (await sequelize.query(
-      `SELECT
-        pat.key AS trigger_key,
-        paa.key AS action_key,
-        a.id AS automation_id,
-        a.params AS automation_params,
-        a.created_by AS user_id,
-        aa.*
-      FROM automation_triggers pat
-      JOIN automations a ON a.trigger_id = pat.id AND a.organization_id = :organizationId
-      JOIN automation_actions_data aa ON a.id = aa.automation_id AND aa.organization_id = :organizationId
-      JOIN automation_actions paa ON aa.action_type_id = paa.id
-      WHERE pat.key = 'scheduled_report' AND a.is_active
-      ORDER BY aa."order" ASC;`,
-      { replacements: { organizationId } },
-    )) as [
-      (TenantAutomationActionModel & {
-        trigger_key: string;
-        action_key: string;
-        automation_id: number;
-        automation_params: {
-          projectId: string;
-          reportType: string[];
-          frequency: string;
-          hour?: number;
-          minute?: number;
-          dayOfWeek?: number;
-          dayOfMonth?: number;
-        };
-        user_id: number;
-      })[],
-      number,
-    ];
-    if (automations[0].length === 0) {
-      continue;
-    }
-    for (let automation of automations[0]) {
-      const params = automation.automation_params || {};
-      const today = new Date();
-      const frequency = params.frequency || "daily";
-
-      const projectDetails = (await sequelize.query(
+    // RLS (verifywise#4618): the automation/project/framework lookups below
+    // hit RLS-scoped tables; inOrganizationScope opens the per-org
+    // transaction they route through. `return` inside the callback only ends
+    // this org's scope, the sweep continues with the next organization.
+    await inOrganizationScope(organizationId, async () => {
+      const automations = (await sequelize.query(
         `SELECT
-          p.project_title AS project_title,
-          p.owner AS owner,
-          p.external_owner_name AS external_owner_name,
-          pf.framework_id AS framework_id,
-          pf.id AS project_framework_id
-        FROM projects AS p
-        INNER JOIN projects_frameworks AS pf ON p.id = pf.project_id AND pf.organization_id = :organizationId
-        WHERE p.organization_id = :organizationId AND p.id = :projectId;`,
-        {
-          replacements: { organizationId, projectId: parseInt(params.projectId) },
-        },
+          pat.key AS trigger_key,
+          paa.key AS action_key,
+          a.id AS automation_id,
+          a.params AS automation_params,
+          a.created_by AS user_id,
+          aa.*
+        FROM automation_triggers pat
+        JOIN automations a ON a.trigger_id = pat.id AND a.organization_id = :organizationId
+        JOIN automation_actions_data aa ON a.id = aa.automation_id AND aa.organization_id = :organizationId
+        JOIN automation_actions paa ON aa.action_type_id = paa.id
+        WHERE pat.key = 'scheduled_report' AND a.is_active
+        ORDER BY aa."order" ASC;`,
+        { replacements: { organizationId } },
       )) as [
-        {
-          project_title: string;
-          owner: number | null;
-          external_owner_name: string | null;
-          framework_id: number;
-          project_framework_id: number;
-        }[],
+        (TenantAutomationActionModel & {
+          trigger_key: string;
+          action_key: string;
+          automation_id: number;
+          automation_params: {
+            projectId: string;
+            reportType: string[];
+            frequency: string;
+            hour?: number;
+            minute?: number;
+            dayOfWeek?: number;
+            dayOfMonth?: number;
+          };
+          user_id: number;
+        })[],
         number,
       ];
-      const full_name = await resolveProjectOwnerName(projectDetails[0][0], "Unknown");
-      const [[{ organization_name }]] = (await sequelize.query(
-        `SELECT name FROM organizations WHERE id = :orgId;`,
-        {
-          replacements: { orgId: org.id },
-        },
-      )) as [{ organization_name: string }[], number];
-
-      if (frequency === "daily") {
-        await enqueueAutomationAction(
-          "send_report_notification_daily",
-          {
-            automation,
-            organizationId,
-            projectDetails: projectDetails[0][0],
-            full_name,
-            organization_name,
-          },
-          {
-            runAt: new Date(
-              today.getFullYear(),
-              today.getMonth(),
-              today.getDate(),
-              params.hour || 0,
-              params.minute || 0,
-              0,
-              0,
-            ),
-            removeOnComplete: true,
-            // No fixed jobId, so the failed copy (owner name, project details)
-            // gets the queue's failed-job cap instead of staying for good.
-            removeOnFail: FAILED_JOB_RETENTION,
-          },
-        );
-        continue;
-      } else if (frequency === "monthly") {
-        // if (today.getMonth() === 1 && params.dayOfMonth! > 28 && today.getDate() === 28) {
-        // }
-        if (today.getMonth() !== params.dayOfMonth! - 1) {
-          continue;
-        }
-      } else if (frequency === "weekly") {
-        if (today.getDay() !== params.dayOfWeek) {
-          continue;
-        }
+      if (automations[0].length === 0) {
+        return;
       }
-      await sendReportNotificationEmail({
-        automation,
-        organizationId,
-        projectDetails: projectDetails[0][0],
-        full_name,
-        organization_name,
-      });
-    }
+      for (let automation of automations[0]) {
+        const params = automation.automation_params || {};
+        const today = new Date();
+        const frequency = params.frequency || "daily";
+
+        const projectDetails = (await sequelize.query(
+          `SELECT
+            p.project_title AS project_title,
+            p.owner AS owner,
+            p.external_owner_name AS external_owner_name,
+            pf.framework_id AS framework_id,
+            pf.id AS project_framework_id
+          FROM projects AS p
+          INNER JOIN projects_frameworks AS pf ON p.id = pf.project_id AND pf.organization_id = :organizationId
+          WHERE p.organization_id = :organizationId AND p.id = :projectId;`,
+          {
+            replacements: { organizationId, projectId: parseInt(params.projectId) },
+          },
+        )) as [
+          {
+            project_title: string;
+            owner: number | null;
+            external_owner_name: string | null;
+            framework_id: number;
+            project_framework_id: number;
+          }[],
+          number,
+        ];
+        const full_name = await resolveProjectOwnerName(projectDetails[0][0], "Unknown");
+        const [[{ organization_name }]] = (await sequelize.query(
+          `SELECT name FROM organizations WHERE id = :orgId;`,
+          {
+            replacements: { orgId: org.id },
+          },
+        )) as [{ organization_name: string }[], number];
+
+        if (frequency === "daily") {
+          await enqueueAutomationAction(
+            "send_report_notification_daily",
+            {
+              automation,
+              organizationId,
+              projectDetails: projectDetails[0][0],
+              full_name,
+              organization_name,
+            },
+            {
+              runAt: new Date(
+                today.getFullYear(),
+                today.getMonth(),
+                today.getDate(),
+                params.hour || 0,
+                params.minute || 0,
+                0,
+                0,
+              ),
+              removeOnComplete: true,
+              // No fixed jobId, so the failed copy (owner name, project details)
+              // gets the queue's failed-job cap instead of staying for good.
+              removeOnFail: FAILED_JOB_RETENTION,
+            },
+          );
+          continue;
+        } else if (frequency === "monthly") {
+          // if (today.getMonth() === 1 && params.dayOfMonth! > 28 && today.getDate() === 28) {
+          // }
+          if (today.getMonth() !== params.dayOfMonth! - 1) {
+            continue;
+          }
+        } else if (frequency === "weekly") {
+          if (today.getDay() !== params.dayOfWeek) {
+            continue;
+          }
+        }
+        await sendReportNotificationEmail({
+          automation,
+          organizationId,
+          projectDetails: projectDetails[0][0],
+          full_name,
+          organization_name,
+        });
+      }
+    });
   }
 }
 
@@ -391,22 +402,26 @@ export async function handleRiskAnomalyJob() {
   for (const org of organizations) {
     const organizationId = org.id!;
     try {
-      const result = await detectRiskAnomaly(organizationId);
-      if (result.isAnomaly) {
-        await notifyProactive(organizationId, {
-          title: "Risk anomaly detected",
-          body: `${result.count24h} high/critical risks created in the last 24h (≈${result.avg30d.toFixed(2)}/day over the prior 30 days).`,
-          notification: {
-            user_id: 0,
-            type: NotificationType.SYSTEM,
+      // RLS (verifywise#4618): scoped-table queries inside the per-org body
+      // route through the transaction inOrganizationScope opens.
+      await inOrganizationScope(organizationId, async () => {
+        const result = await detectRiskAnomaly(organizationId);
+        if (result.isAnomaly) {
+          await notifyProactive(organizationId, {
             title: "Risk anomaly detected",
-            message: `${result.count24h} high/critical risks created in the last 24h.`,
-            entity_type: NotificationEntityType.RISK,
-          },
-          channels: { inApp: true, teams: { webhookUrl: null } },
-          meta: { ...result },
-        });
-      }
+            body: `${result.count24h} high/critical risks created in the last 24h (≈${result.avg30d.toFixed(2)}/day over the prior 30 days).`,
+            notification: {
+              user_id: 0,
+              type: NotificationType.SYSTEM,
+              title: "Risk anomaly detected",
+              message: `${result.count24h} high/critical risks created in the last 24h.`,
+              entity_type: NotificationEntityType.RISK,
+            },
+            channels: { inApp: true, teams: { webhookUrl: null } },
+            meta: { ...result },
+          });
+        }
+      });
     } catch (error) {
       console.error(`Risk anomaly detection failed for org ${organizationId}:`, error);
     }
@@ -418,30 +433,33 @@ export async function handleComplianceScoreJob() {
   for (const org of organizations) {
     const organizationId = org.id!;
     try {
-      const drops = await detectComplianceDrop(organizationId);
-      if (drops.length > 0) {
-        const summary = drops
-          .map(
-            (d) => `${d.framework_type}: -${d.drop} pts (${d.previous_score} → ${d.latest_score})`,
-          )
-          .join("; ");
-        await notifyProactive(organizationId, {
-          title: "Compliance score drop detected",
-          body: `Framework readiness dropped: ${summary}.`,
-          notification: {
-            user_id: 0,
-            type: NotificationType.SYSTEM,
+      await inOrganizationScope(organizationId, async () => {
+        const drops = await detectComplianceDrop(organizationId);
+        if (drops.length > 0) {
+          const summary = drops
+            .map(
+              (d) =>
+                `${d.framework_type}: -${d.drop} pts (${d.previous_score} → ${d.latest_score})`,
+            )
+            .join("; ");
+          await notifyProactive(organizationId, {
             title: "Compliance score drop detected",
-            message: `Framework readiness dropped: ${summary}.`,
-            entity_type: NotificationEntityType.ASSESSMENT,
-          },
-          channels: {
-            slack: { userId: 0, routingType: "compliance" },
-            teams: { webhookUrl: null },
-          },
-          meta: { drops },
-        });
-      }
+            body: `Framework readiness dropped: ${summary}.`,
+            notification: {
+              user_id: 0,
+              type: NotificationType.SYSTEM,
+              title: "Compliance score drop detected",
+              message: `Framework readiness dropped: ${summary}.`,
+              entity_type: NotificationEntityType.ASSESSMENT,
+            },
+            channels: {
+              slack: { userId: 0, routingType: "compliance" },
+              teams: { webhookUrl: null },
+            },
+            meta: { drops },
+          });
+        }
+      });
     } catch (error) {
       console.error(`Compliance score check failed for org ${organizationId}:`, error);
     }
@@ -453,25 +471,27 @@ export async function handleTaskOverdueJob() {
   for (const org of organizations) {
     const organizationId = org.id!;
     try {
-      const overdueTasks = await findOverdueTasks(organizationId);
-      if (overdueTasks.length > 0) {
-        await notifyProactive(organizationId, {
-          title: "Overdue tasks escalation",
-          body: `${overdueTasks.length} task(s) are past their due date and not yet completed.`,
-          notification: {
-            user_id: 0,
-            type: NotificationType.SYSTEM,
+      await inOrganizationScope(organizationId, async () => {
+        const overdueTasks = await findOverdueTasks(organizationId);
+        if (overdueTasks.length > 0) {
+          await notifyProactive(organizationId, {
             title: "Overdue tasks escalation",
-            message: `${overdueTasks.length} task(s) are overdue.`,
-            entity_type: NotificationEntityType.TASK,
-          },
-          channels: {
-            slack: { userId: 0, routingType: "escalation" },
-            teams: { webhookUrl: null },
-          },
-          meta: { overdueCount: overdueTasks.length },
-        });
-      }
+            body: `${overdueTasks.length} task(s) are past their due date and not yet completed.`,
+            notification: {
+              user_id: 0,
+              type: NotificationType.SYSTEM,
+              title: "Overdue tasks escalation",
+              message: `${overdueTasks.length} task(s) are overdue.`,
+              entity_type: NotificationEntityType.TASK,
+            },
+            channels: {
+              slack: { userId: 0, routingType: "escalation" },
+              teams: { webhookUrl: null },
+            },
+            meta: { overdueCount: overdueTasks.length },
+          });
+        }
+      });
     } catch (error) {
       console.error(`Task overdue check failed for org ${organizationId}:`, error);
     }
@@ -483,32 +503,34 @@ export async function handleWeeklyDigestJob() {
   for (const org of organizations) {
     const organizationId = org.id!;
     try {
-      const digest = await buildWeeklyDigest(organizationId);
-      const body = `Open risks: ${digest.openRisks}. Overdue tasks: ${digest.overdueTasks.length}. Frameworks tracked: ${digest.frameworkScores.length}.`;
-      await notifyProactive(organizationId, {
-        title: "Weekly governance digest",
-        body,
-        notification: {
-          user_id: 0,
-          type: NotificationType.SYSTEM,
+      await inOrganizationScope(organizationId, async () => {
+        const digest = await buildWeeklyDigest(organizationId);
+        const body = `Open risks: ${digest.openRisks}. Overdue tasks: ${digest.overdueTasks.length}. Frameworks tracked: ${digest.frameworkScores.length}.`;
+        await notifyProactive(organizationId, {
           title: "Weekly governance digest",
-          message: body,
-        },
-        channels: {
-          inApp: true,
-          email: {
-            template: "weekly-digest",
-            subject: "Weekly governance digest",
-            variables: {
-              openRisks: String(digest.openRisks),
-              overdueTasks: String(digest.overdueTasks.length),
-              frameworksTracked: String(digest.frameworkScores.length),
-            },
+          body,
+          notification: {
+            user_id: 0,
+            type: NotificationType.SYSTEM,
+            title: "Weekly governance digest",
+            message: body,
           },
-          slack: { userId: 0, routingType: "digest" },
-          teams: { webhookUrl: null },
-        },
-        meta: { digest },
+          channels: {
+            inApp: true,
+            email: {
+              template: "weekly-digest",
+              subject: "Weekly governance digest",
+              variables: {
+                openRisks: String(digest.openRisks),
+                overdueTasks: String(digest.overdueTasks.length),
+                frameworksTracked: String(digest.frameworkScores.length),
+              },
+            },
+            slack: { userId: 0, routingType: "digest" },
+            teams: { webhookUrl: null },
+          },
+          meta: { digest },
+        });
       });
     } catch (error) {
       console.error(`Weekly digest failed for org ${organizationId}:`, error);
@@ -617,6 +639,8 @@ export const createAutomationWorker = () => {
             riskIds: number[];
           };
           await suggestDirectionForComponent(organizationId, riskIds);
+        } else if (name === "framework_evidence_suggestions") {
+          await runFrameworkEvidenceSuggestions(job.data as FrameworkEvidenceJobData);
         } else if (name === "intake_assessment") {
           await runIntakeAssessment(job.data as IntakeAssessmentJobData);
         } else if (name === "intake_notify_cap") {
@@ -794,6 +818,14 @@ export const createAutomationWorker = () => {
   // lost while pending (Redis flushed, worker down).
   void (async () => {
     try {
+      // Intentional owner-level cross-org listing, NOT wrapped in
+      // inOrganizationScope (docs/technical/security/tenant-isolation.md
+      // §4.3): backfillIntakeAssessments runs
+      // getSubmissionsNeedingAssessmentQuery, a single cross-org SELECT over
+      // the RLS-scoped intake_submissions table — the same class as
+      // listScanOrganizationsQuery. Under RLS enforcement it requires the
+      // owner role; the per-submission work it queues runs later, in
+      // request/job scope.
       const queued = await backfillIntakeAssessments();
       logger.info(`Intake assessment backfill: ${queued} submission(s) queued`);
     } catch (error) {

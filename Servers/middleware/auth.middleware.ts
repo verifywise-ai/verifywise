@@ -106,6 +106,8 @@ async function authenticate(
 ): Promise<void | Response> {
   // Test bypass: integration tests may inject mock auth context via
   // createTestApp({ bypassAuth: true }). Only active in test environment.
+  // It ends in rlsEnforcement like a real sign-in, so the RLS-enforced test
+  // run scopes these requests too (a pass-through while the flag is off).
   if (process.env.NODE_ENV === "test" && req.testBypassAuth === true) {
     return asyncLocalStorage.run(
       {
@@ -114,7 +116,7 @@ async function authenticate(
         clientDate: readClientDateHeader(req.headers),
       },
       () => {
-        next();
+        rlsEnforcement(req, res, next);
       },
     );
   }
@@ -256,6 +258,9 @@ async function authenticate(
       req.isSuperAdmin = await isUserSuperAdmin(decoded.id);
     }
     req.authMethod = apiTokenRowId !== null ? "api_token" : "session";
+    // For the MCP call log (mcp/callLog.ts): which connection or token it was.
+    if (mcpGrantId !== null) req.mcpGrantId = mcpGrantId;
+    if (apiTokenRowId !== null) req.apiTokenId = apiTokenRowId;
 
     // Record API token usage on the fully-authenticated path. Best-effort:
     // a failure to update last_used_at must not block an otherwise valid
