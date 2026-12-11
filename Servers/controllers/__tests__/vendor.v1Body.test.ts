@@ -437,3 +437,34 @@ describe.each([
     expect(model.updateVendor).not.toHaveBeenCalled();
   });
 });
+
+describe("PATCH /vendors/:id without a signed-in user", () => {
+  it("answers 401 when both userId and role are absent, and writes nothing", async () => {
+    const req = makeReq({ vendor_provides: "Changed" }, { id: String(VENDOR_ID) });
+    delete (req as { userId?: number }).userId;
+    delete (req as { role?: string }).role;
+    const res = makeRes();
+
+    await updateVendorById(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.json).toHaveBeenCalledWith({ message: "Unauthorized", data: "Unauthorized" });
+    expect(updateVendorByIdQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /v1/vendors with a JSON object the field check refuses", () => {
+  it("answers 400 for an empty vendor name, before a vendor is created", async () => {
+    const res = makeRes();
+
+    await createVendorV1(makeReq({ ...CREATE_BODY, vendor_name: "" }), res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "Bad Request",
+      data: "vendor_name is required",
+    });
+    expect(sequelize.transaction).not.toHaveBeenCalled();
+    expect((VendorModel as any).createNewVendor).not.toHaveBeenCalled();
+  });
+});
