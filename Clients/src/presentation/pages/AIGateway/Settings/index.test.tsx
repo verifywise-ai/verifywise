@@ -223,6 +223,241 @@ describe("AIGateway - Settings", () => {
     expect(mockPost).not.toHaveBeenCalledWith("/ai-gateway/keys", expect.anything());
   });
 
+  it("shows base URL field and optional key for custom provider", async () => {
+    mockPost.mockImplementation((url: string) => {
+      if (url.includes("/keys/verify")) {
+        return Promise.resolve({ data: { data: { valid: true } } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add key" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    fireEvent.change(screen.getByLabelText(/^Key name/), { target: { value: "Lab vLLM" } });
+    const combos = screen.getAllByRole("combobox");
+    fireEvent.mouseDown(combos[0]);
+    fireEvent.click(screen.getByRole("option", { name: "Custom (OpenAI-compatible)" }));
+
+    const baseUrl = screen.getByLabelText(/^Base URL/);
+    expect(baseUrl).toHaveAttribute("placeholder", "http://10.0.0.5:8000/v1");
+    expect(
+      screen.getByText("Address of an OpenAI-compatible server, usually ending in /v1"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("API key (optional)")).toBeInTheDocument();
+
+    fireEvent.change(baseUrl, { target: { value: " http://10.0.0.5:8000/v1 " } });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys/verify", {
+        provider: "custom_openai",
+        api_base: "http://10.0.0.5:8000/v1",
+      });
+    });
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys", {
+        key_name: "Lab vLLM",
+        provider: "custom_openai",
+        api_base: "http://10.0.0.5:8000/v1",
+      });
+    });
+  });
+
+  it("shows unreachable notice after saving a custom key", async () => {
+    const unreachable = "Could not reach the server at this address. The key was not checked.";
+    mockPost.mockImplementation((url: string) => {
+      if (url.includes("/keys/verify")) {
+        return Promise.resolve({ data: { data: { valid: true, message: unreachable } } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add key" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    fireEvent.change(screen.getByLabelText(/^Key name/), { target: { value: "Lab vLLM" } });
+    const combos = screen.getAllByRole("combobox");
+    fireEvent.mouseDown(combos[0]);
+    fireEvent.click(screen.getByRole("option", { name: "Custom (OpenAI-compatible)" }));
+    fireEvent.change(screen.getByLabelText(/^Base URL/), {
+      target: { value: "http://10.0.0.5:8000/v1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys",
+        expect.objectContaining({ provider: "custom_openai" }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByText(unreachable)).toBeInTheDocument();
+    });
+    expect(screen.queryByLabelText(/^Base URL/)).not.toBeInTheDocument();
+  });
+
+  it("shows no notice after saving a valid hosted key", async () => {
+    mockPost.mockImplementation((url: string) => {
+      if (url.includes("/keys/verify")) {
+        return Promise.resolve({ data: { data: { valid: true, message: "Key is valid" } } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add key" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    fireEvent.change(screen.getByLabelText(/^Key name/), { target: { value: "Test key" } });
+    const combos = screen.getAllByRole("combobox");
+    fireEvent.mouseDown(combos[0]);
+    fireEvent.click(screen.getByRole("option", { name: "OpenAI" }));
+    fireEvent.change(screen.getByLabelText(/^API key/), {
+      target: { value: "sk-abcdefghijklmnopqrstuvwxyz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys",
+        expect.objectContaining({ provider: "openai" }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByLabelText(/^API key/)).not.toBeInTheDocument();
+    });
+    expect(screen.queryByText("Key is valid")).not.toBeInTheDocument();
+  });
+
+  async function saveCustomKeyWithVerifyMessage(message: string) {
+    mockPost.mockImplementation((url: string) => {
+      if (url.includes("/keys/verify")) {
+        return Promise.resolve({ data: { data: { valid: true, message } } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add key" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    fireEvent.change(screen.getByLabelText(/^Key name/), { target: { value: "Lab vLLM" } });
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+    fireEvent.click(screen.getByRole("option", { name: "Custom (OpenAI-compatible)" }));
+    fireEvent.change(screen.getByLabelText(/^Base URL/), {
+      target: { value: "http://10.0.0.5:8000" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys",
+        expect.objectContaining({ provider: "custom_openai" }),
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByLabelText(/^Base URL/)).not.toBeInTheDocument();
+    });
+  }
+
+  it("shows the not-compatible notice after saving a custom key", async () => {
+    const notCompatible =
+      "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.";
+    await saveCustomKeyWithVerifyMessage(notCompatible);
+    expect(screen.getByText(notCompatible)).toBeInTheDocument();
+  });
+
+  it.each(["Key is valid (rate limited)", "Key is valid", "Some other gateway message"])(
+    "shows no notice for a custom key verified with %s",
+    async (message) => {
+      await saveCustomKeyWithVerifyMessage(message);
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+    },
+  );
+
+  it("requires a base URL for the custom provider", async () => {
+    renderWithProviders(<AIGatewaySettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add key" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    fireEvent.change(screen.getByLabelText(/^Key name/), { target: { value: "Lab vLLM" } });
+    const combos = screen.getAllByRole("combobox");
+    fireEvent.mouseDown(combos[0]);
+    fireEvent.click(screen.getByRole("option", { name: "Custom (OpenAI-compatible)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("All fields are required")).toBeInTheDocument();
+    });
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it("hides base URL for hosted providers", async () => {
+    mockPost.mockImplementation((url: string) => {
+      if (url.includes("/keys/verify")) {
+        return Promise.resolve({ data: { data: { valid: true } } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Add key" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    expect(screen.queryByLabelText(/^Base URL/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^Key name/), { target: { value: "Test key" } });
+    const combos = screen.getAllByRole("combobox");
+    fireEvent.mouseDown(combos[0]);
+    fireEvent.click(screen.getByRole("option", { name: "OpenAI" }));
+    expect(screen.queryByLabelText(/^Base URL/)).not.toBeInTheDocument();
+    expect(screen.queryByText("API key (optional)")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^API key/), {
+      target: { value: "sk-abcdefghijklmnopqrstuvwxyz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys", {
+        key_name: "Test key",
+        provider: "openai",
+        api_key: "sk-abcdefghijklmnopqrstuvwxyz",
+      });
+    });
+  });
+
+  it("renders the base URL and no key for a keyless custom row", async () => {
+    mockLoad({
+      keys: [
+        makeApiKey({
+          id: 3,
+          key_name: "Lab vLLM",
+          provider: "custom_openai",
+          api_base: "http://10.0.0.5:8000/v1",
+          masked_key: "",
+        }),
+      ],
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Lab vLLM")).toBeInTheDocument();
+    });
+    expect(screen.getByText(/http:\/\/10\.0\.0\.5:8000\/v1/)).toBeInTheDocument();
+    expect(screen.getByText(/No key/)).toBeInTheDocument();
+  });
+
   it("deletes an API key after confirming", async () => {
     mockLoad({ keys: [makeApiKey()] });
     renderWithProviders(<AIGatewaySettingsPage />);

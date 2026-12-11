@@ -718,6 +718,25 @@ export async function scheduleDataRetentionPrune() {
   );
 }
 
+export async function scheduleMcpOAuthCleanup() {
+  logger.info("Adding MCP sign-in cleanup job to the queue...");
+  // Daily at 3:45 AM, after the 3:30 AM audit record prune. Deletes expired
+  // MCP sign-in codes and tokens, dead connections and unused clients
+  // (actions/mcpOAuthCleanup.ts). Idempotent by scheduler id; no obliterate.
+  await automationQueue.upsertJobScheduler(
+    "mcp_oauth_cleanup",
+    { pattern: "45 3 * * *" },
+    {
+      name: "mcp_oauth_cleanup",
+      data: { type: "mcp_oauth" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
 export async function scheduleFileExpirySweep() {
   logger.info("Adding file expiry sweep job to the queue...");
   // Daily at 4:30 AM (2/3/4 AM slots are taken by other jobs — kept distinct).
@@ -921,4 +940,44 @@ export async function scheduleAiTrustIndexSync() {
       },
     },
   );
+}
+
+/**
+ * The job id of one run of a use case's framework evidence suggestions. It
+ * carries the run row's token, so every started run gets its own job: BullMQ
+ * ignores add() for an id it still holds (a completed, failed or stalled
+ * job), which with a fixed id left a new run "running" with no job. One run
+ * at a time is enforced by the run row (startRunQuery), not by the id.
+ * BullMQ refuses a custom id containing ":" (unless it has exactly three
+ * parts), hence "-".
+ */
+export const frameworkEvidenceJobId = (data: {
+  organizationId: number;
+  projectId: number;
+  frameworkId: number;
+  runToken: string;
+}) =>
+  `framework-evidence-${data.organizationId}-${data.projectId}-${data.frameworkId}-${data.runToken}`;
+
+/**
+ * Queue one run (services/frameworkEvidenceSuggestions/runner.ts). The job
+ * is removed when it settles. No retry: the runner records a failure on its
+ * run row and the user can start another run from the banner. A job whose
+ * run was replaced (its token is no longer the row's) stops at its next file.
+ */
+export async function enqueueFrameworkEvidenceSuggestions(data: {
+  organizationId: number;
+  projectId: number;
+  frameworkId: number;
+  userId: number;
+  role: string;
+  mode: "match" | "analyze_and_match";
+  /** The run row's token: only the job holding it can finish the run. */
+  runToken: string;
+}) {
+  return automationQueue.add("framework_evidence_suggestions", data, {
+    jobId: frameworkEvidenceJobId(data),
+    removeOnComplete: true,
+    removeOnFail: true,
+  });
 }

@@ -38,7 +38,8 @@ for (const lang of SUPPORTED_LANGS) {
   }
 }
 
-const interpolate = (s: string, vars?: Record<string, string | number>): string => {
+/** Fills `{name}` placeholders; also gives an exception the English text of its i18nKey. */
+export const interpolate = (s: string, vars?: Record<string, string | number>): string => {
   if (!vars) return s;
   return s.replace(/\{(\w+)\}/g, (_, k) => (k in vars ? String(vars[k]) : `{${k}}`));
 };

@@ -252,6 +252,157 @@ gap it did not have. `getEvidenceGapsQuery` logs the organization's links by ent
 counting, marking the ones it cannot attribute `NOT COUNTED` — that line explains a report that
 reads 0% while files exist.
 
+### Framework evidence suggestions
+
+VerifyWise suggests evidence for a use case framework's requirements from the use case's files that
+already have an AI analysis. A person accepts or dismisses each suggestion. Accepting links the file
+as evidence and nothing else: the requirement's status is never changed. A file is only analyzed
+when someone clicks **Analyze and match**.
+
+Matching uses the organization's LLM key, at most 300 model calls per run (`MAX_MODEL_CALLS_PER_RUN`
+in `services/frameworkEvidenceSuggestions/limits.ts`: 50 files x 6 calls). It runs when someone
+clicks **Analyze and match**, and on adding a framework only when the organization turned on
+**Suggest evidence when a framework is added** (`use_case_org_settings.suggest_evidence_on_add`,
+migration `20261208090000-add-suggest-evidence-on-add`). The setting is off by default, existing
+organizations included; an Admin (`organization.admin`) turns it on in Settings, Organization,
+under the use case defaults (`/api/v1/use-case-org-settings`, which also returns the bound as
+`evidence_match_max_model_calls`). The "Add framework" dialog says so under the framework list
+when the setting is on and the organization has an LLM key.
+
+Undoing results: a suggestion links nothing until Accept. **Dismiss** removes a suggestion for good
+(it is not suggested again for that file and requirement). An accepted file is removed like any
+other evidence: in the requirement's drawer, Evidence tab, the trash icon next to the file
+(tooltip "Delete" on EU AI Act subcontrols, "Delete file" in the other frameworks), then **Save**.
+That removes the link only; the file stays in the file manager.
+
+Code: `Servers/services/frameworkEvidenceSuggestions/` (job and decisions),
+`Servers/utils/frameworkEvidenceSuggestions.utils.ts` (queries),
+`Servers/routes/v1/frameworkEvidenceSuggestions.route.ts`,
+`Clients/src/presentation/components/FrameworkEvidenceSuggestions/`.
+
+**Tables** (migration `20261207083301-create-framework-evidence-suggestions.js`, both with the
+`tenant_isolation` RLS policy and in `tenantIsolation.registry.ts`):
+
+- `framework_evidence_suggestions`: one row per file and requirement, unique on
+  `(organization_id, file_id, framework_type, entity_type, impl_id)`, the tuple an accept writes to
+  `file_entity_links`. Also `struct_id` (template id), `match_score` (0 to 100), `rationale`,
+  `matched_areas`, `status` (`suggested`, `accepted`, `dismissed`), `decided_by_user_id`,
+  `decided_at`, and `private_to_user_id` for a match that came from a private analysis.
+- `framework_evidence_suggestion_runs`: the last run per use case and framework, with `status`
+  (`running`, `done`, `failed`, `no_llm_key`), `mode` (`match`, `analyze_and_match`) and counts. A
+  run whose heartbeat (`updated_at`, refreshed per file) is older than 30 minutes reads as `failed`
+  (`STALE_RUN_MINUTES`). `run_token` names the job that owns a running row.
+- `framework_evidence_analysis_attempts`: one row per file the batch analysis could not analyze,
+  `outcome` `no_text` or `failed`, with `analyzer_version` and `attempted_at`. A `no_text` file is
+  skipped for good while `analyzer_version` equals `BATCH_ANALYZER_VERSION` (bump it when the
+  parsers learn new formats) and is left out of `unanalyzed_files`. A `failed` file (the model call
+  failed or the analysis threw) is retried after 24 hours (`FAILED_ANALYSIS_RETRY_HOURS`) and is
+  not counted as unanalyzed meanwhile: `unanalyzed_files` counts exactly what the batch would try.
+  A successful analysis deletes the row.
+- `framework_evidence_matched_files`: per use case, framework and file, the analysis matched
+  (`analysis_id`, `analysis_at`, the analysis's `analyzed_at`) and `requirements_hash` (a hash of
+  the use case's requirement rows). A run skips a file whose row still matches both, so it is
+  matched again only after a re-analysis or a change in the requirements. A file whose match
+  failed gets a row with `failed_at`: it is neither offered nor matched for 24 hours
+  (`FAILED_MATCH_RETRY_HOURS`), unless its analysis or the requirements change. The status's
+  `unmatched_files` counts the viewer's analyzed files without such a row for their current
+  analysis and requirements (cap leftovers, new analyses, failed matches past the window).
+
+**Requirements.** Suggestions target the id space each drawer writes:
+
+| Framework                  | `entity_type`                       | `impl_id` is                |
+| -------------------------- | ----------------------------------- | --------------------------- |
+| EU AI Act (1)              | `subcontrol`                        | `subcontrols_eu.id`         |
+| Bundled use case framework | the structure's `l2_impl`/`l3_impl` | the framework's impl row id |
+
+EU AI Act uses subcontrols, not controls, because the control drawer attaches evidence per
+subcontrol. Organizational frameworks, ISO 42001, ISO 27001, NIST AI RMF and imported frameworks
+get no suggestions (`supported: false`).
+
+**The job** (`framework_evidence_suggestions` on the automation queue, jobId
+`framework-evidence-<org>-<project>-<framework>-<run_token>`, one per started run: BullMQ ignores
+`add()` for an id it still holds, so a fixed id would leave a new run with no job. BullMQ refuses a
+custom id with ":" unless it has exactly three parts, hence "-". The job is removed when it settles
+and is not retried):
+
+- A run starts with `startRunQuery`, one statement that gives the row a new `run_token` unless a run
+  is active (running with a fresh heartbeat). A request during an active run changes nothing (not
+  the token, not the requester) and queues nothing, except an `analyze_and_match` during a `match`
+  run: it is recorded on the row (`pending_mode`, `pending_user_id`, `pending_role`), and the job
+  takes it when it finishes and starts that run for its requester. Only the job holding the current token can
+  refresh the heartbeat or finish the row; a job whose run went stale and was replaced stops at its
+  next file.
+- The worker uses the shared connection: the non-owner `verifywise_app` role when
+  `RLS_ENFORCEMENT_ENABLED=true` and `DB_APP_USER` is set, the owner role otherwise. It has no
+  request scope, so every tenant read and write of the job (requirements, links, LLM keys, files,
+  analyses, suggestions, runs) runs in an organization-scoped transaction (`inOrganizationScope` in
+  `runner.ts`: `withOrganizationScope` plus the asyncLocalStorage transaction, which
+  `enableRlsQueryScoping` uses for `analyzeFileForUser`'s queries). Each file's analysis holds its
+  transaction across its model call. Decisions run in one such transaction too.
+- Adding a framework (`POST /frameworks/toProject`) marks the run as running before it responds,
+  so the status reads `running` at once; queueing the job is not awaited. Neither fails the add.
+
+- It acts as the user who added the framework. It reads the use case's files that have an analysis
+  that user can see (public, or their own private one) and that they may open, and matches each
+  against the requirements with `matchControlsSemantic`, at most 50 files per run
+  (`MAX_FILES_MATCHED_PER_RUN`), newest analyses first, leaving out files already matched with the
+  same analysis and requirements (`framework_evidence_matched_files`); the rest are matched by the
+  next run. A run makes at most 50 x 6 = 300 match calls, plus up to 25 analyses for
+  `analyze_and_match`. Each file is matched passing the requirements as `candidates`
+  in chunks of 40 (`REQUIREMENTS_PER_MATCH_CALL`, seen whole by the pre-filter) and at most 6 calls
+  per file (`MAX_MATCH_CALLS_PER_FILE`; above 240 requirements chunks grow and the pre-filter picks
+  40 per key). At most 10 suggestions are kept per file. With candidates, a failed model call
+  throws; a file whose match failed is counted, and the run ends `failed` when every file's did.
+  `suggestions_created` counts inserted rows only, not refreshed ones.
+- A pair already in `file_entity_links` is skipped. A dismissed pair is never suggested again, and
+  a re-run only refreshes rows still `suggested`.
+- With no LLM key nothing is stored and the run ends as `no_llm_key`.
+- `analyze_and_match` first analyzes, as the requesting user and with public visibility, the use
+  case's files with no analysis at all, leaving out recorded `no_text` files and files that failed
+  in the last 24 hours (at most 25 per run, `MAX_FILES_ANALYZED_PER_RUN`), through
+  `analyzeFileForUser` in `Servers/services/evidenceAnalysis.service.ts`, the service behind
+  `POST /evidence-ai/analyze/:fileId`, with `applyControlLinks: false`: unlike the analyze button,
+  the batch never turns the analysis's suggested controls into links, and `storeFallback: false`:
+  when the model call fails nothing is stored (no `heuristic-v1` analysis), the attempt is recorded
+  as `failed` and is not counted in `files_analyzed`. It never replaces another member's analysis.
+
+**Accept** runs in a transaction: it locks the row, refuses a decided row (409), a file the caller
+cannot open (403), a use case with a pending approval request (403) and a requirement no longer on
+the use case (409), then writes the link with `createFileEntityLink` (`link_type` `evidence`,
+`project_id`, `created_by`), the writer the drawers' attach uses. The response carries the file so
+the drawer can show it at once.
+
+**Endpoints** (`/api/v1/framework-evidence-suggestions`):
+
+| Method | Endpoint                                                         | Access                                                   |
+| ------ | ---------------------------------------------------------------- | -------------------------------------------------------- |
+| GET    | `/projects/:projectId/frameworks/:frameworkId/status`            | read access to the use case                              |
+| GET    | `/projects/:projectId/frameworks/:frameworkId/suggestions`       | read access to the use case                              |
+| POST   | `/projects/:projectId/frameworks/:frameworkId/analyze-and-match` | write access, `framework.edit`, `fileManager.contribute` |
+| POST   | `/:id/accept`                                                    | write access, `framework.edit`                           |
+| POST   | `/:id/dismiss`                                                   | write access, `framework.edit`                           |
+
+`suggestions` takes `status` (default `suggested`) and, together, `entity_type` and `impl_id` for
+one requirement. It only lists files the caller may open, never another user's private match, and
+leaves out a pending suggestion whose file has since been linked by hand. A use case or suggestion
+of another organization answers 404.
+
+**UI.** Above a use case's EU AI Act or bundled framework, one line says a run is checking files,
+that the last run failed, that an LLM key is missing (the sentence links to Settings, API keys), or
+how many files were not checked because they have no analysis (files the batch would skip are not
+counted), or, to users who may start a run, how many analyzed files are not yet matched against
+this framework (`unmatched_files`).
+With no LLM key now, the line is only the link, with no button. **Analyze and match** shows,
+outside a running run and with a key, when the last run failed or there are files to check
+(`unanalyzed_files` or `unmatched_files` above zero); with nothing to analyze it only matches
+again. Every state with the button also has a sentence. Before any run, or after a run that had no
+key, both counts at zero mean the viewer has no file a run could check (before the first run every
+analyzed file the viewer may read is unmatched, as long as the framework has requirements; with
+none, `unmatched_files` is 0 and there is nothing to match against), so no line shows. The evidence tab of the subcontrol drawer and of the bundled framework
+drawer lists each suggestion as "Suggested evidence: <file> (AI match, <score>%)", with **Accept**
+and **Dismiss** for users with `framework.edit`, hidden while the use case has a pending approval
+request (the status's `pending_approval`; the suggestion stays listed).
+
 ## Evidence File Structure
 
 ```typescript
@@ -611,7 +762,7 @@ validateFileUpload(file) {
 | `controllers/evidenceHub.ctrl.ts`                        | Evidence controller                                           |
 | `controllers/fileManager.ctrl.ts`                        | File manager controller (upload, download, metadata, preview) |
 | `controllers/file.ctrl.ts`                               | File controller                                               |
-| `repositories/file.repository.ts`                        | File database queries                                         |
+| `utils/files/file.utils.ts`                        | File database queries                                         |
 | `routes/evidenceHub.route.ts`                            | Evidence routes                                               |
 | `routes/fileManager.route.ts`                            | File manager routes                                           |
 

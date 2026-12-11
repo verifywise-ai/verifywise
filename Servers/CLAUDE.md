@@ -1,6 +1,6 @@
 # Servers — Backend Development Guide
 
-> **Last Updated:** 2026-11-26
+> **Last Updated:** 2026-12-08
 
 ---
 
@@ -141,9 +141,17 @@ and the reference-data seeds that run with migrations.
 ### Layer Flow
 
 1. **Route** (`routes/{entity}.route.ts`) — Define endpoints, apply `authenticateJWT`
-2. **Controller** (`controllers/{entity}.ctrl.ts`) — Handle request, validate, call utils, use `logProcessing`/`logSuccess`/`logFailure`, return `STATUS_CODE[xxx](...)`
-3. **Utils** (`utils/{entity}.utils.ts`) — Raw SQL via `sequelize.query()` with unqualified table names and `:replacements` (including `organization_id` for tenant isolation)
-4. **Model** (`domain.layer/models/{entity}/`) — Sequelize-typescript decorators
+2. **Controller** (`controllers/{entity}.ctrl.ts`) — Handle request, validate, call utils/services, use `logProcessing`/`logSuccess`/`logFailure`, return `STATUS_CODE[xxx](...)`
+3. **Utils** (`utils/{entity}.utils.ts`) — Raw SQL via `sequelize.query()` with unqualified table names and `:replacements` (including `organization_id` for tenant isolation). This is the only data-access layer: **the repository pattern is retired** (ADR 0002, `docs/technical/adr/0002-retire-repository-pattern.md`). There is no `repositories/`; new data access goes in `utils/` (subfolders like `utils/files/` for large domains), never in controllers or services.
+4. **Services** (`services/{domain}.service.ts`) — Business logic that composes data access (`utils/`), external APIs, and domain rules. Controllers stay thin: request parse → service/util call → `STATUS_CODE[...]` response.
+5. **Model** (`domain.layer/models/{entity}/`) — Sequelize-typescript decorators
+
+**Data access vs business logic:** `utils/` owns SQL and only SQL (no HTTP
+request/response types); `services/` own orchestration and rules. New SQL
+belongs in `utils/` — legacy services with inline `sequelize.query()` calls
+(91 service files today) are grandfathered until individually touched.
+Legacy `*Service.ts` filenames (e.g. `emailService.ts`) are likewise
+grandfathered; new services use `*.service.ts`.
 
 **Don't forget:** Register new routes. New endpoints and changed API contracts belong
 under `/api/v1` (see **API Versioning** below):

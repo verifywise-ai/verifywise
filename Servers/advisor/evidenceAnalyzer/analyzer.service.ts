@@ -17,6 +17,7 @@ import type { QualityGrade } from "../../domain.layer/interfaces/i.evidenceAi";
 import logger from "../../utils/logger/fileLogger";
 import { generateObjectWithSelfCorrection } from "../llmSelfCorrect";
 import { createModelFromKey } from "../llmModelFactory";
+import { embeddingKeyFor, type LLMProvider } from "../llmProviders";
 import { llmAnalysisSchema, type LLMAnalysisOutput } from "./schema";
 import { buildAnalyzerSystemPrompt, buildAnalyzerUserPrompt, ANALYZER_VERSION } from "./prompts";
 import { matchControlsSemantic, type MatchedControl } from "./controlMatcher";
@@ -33,7 +34,7 @@ export interface AnalyzerInput {
     apiKey: string;
     baseURL: string;
     model: string;
-    provider: "Anthropic" | "OpenAI" | "OpenRouter" | "Custom";
+    provider: LLMProvider;
     headers?: Record<string, string>;
   };
 }
@@ -131,9 +132,7 @@ function normalizeDocument(raw: string): {
 
 function createModel(key: AnalyzerInput["llmKey"]) {
   return createModelFromKey({
-    // The analyzer's own input type carries an explicit provider; map it back
-    // onto the name-detection contract the shared factory uses.
-    name: key.provider === "Anthropic" ? "anthropic" : "openai",
+    name: key.provider,
     key: key.apiKey,
     url: key.baseURL,
     model: key.model,
@@ -244,19 +243,10 @@ export async function analyzeEvidence(input: AnalyzerInput): Promise<AnalyzerRes
 
   // ---- LLM 2: control matching -------------------------------------
   // Embedding pre-filter requires an OpenAI-compatible key (the embedding
-  // endpoint is OpenAI's). Only enable it when the primary provider is
-  // OpenAI/OpenRouter/Custom — Anthropic doesn't expose embeddings via
-  // @ai-sdk/openai. Failure to embed transparently falls back to keyword.
-  const embeddingKey =
-    input.llmKey.provider === "OpenAI" ||
-    input.llmKey.provider === "OpenRouter" ||
-    input.llmKey.provider === "Custom"
-      ? {
-          apiKey: input.llmKey.apiKey,
-          baseURL: input.llmKey.baseURL,
-          headers: input.llmKey.headers,
-        }
-      : undefined;
+  // endpoint is OpenAI's). Only enable it when the provider's registry entry
+  // has OpenAI-style embeddings (OpenAI/OpenRouter/Custom). Failure to embed
+  // transparently falls back to keyword.
+  const embeddingKey = embeddingKeyFor(input.llmKey);
 
   let controlMatches: MatchedControl[] = [];
   try {

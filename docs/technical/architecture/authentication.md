@@ -500,17 +500,154 @@ Superadmin is the `super_admins` row, never "has no organization". An elected
 super admin has memberships and logs in like anyone else; `req.isSuperAdmin`
 is read per request.
 
-Microsoft SSO already knows the organization (from its SSO configuration), so
-it never shows the picker. An unknown email gets an account and a membership;
+Single sign-on (Microsoft or OpenID Connect, see
+[Single sign-on](#single-sign-on-sso)) already knows the organization (the login
+page sends the organization whose configuration started the sign-in), so it never
+shows the picker. For Microsoft: An unknown email gets an account and a membership;
 an existing account that is not a member of that organization gets 403,
 with one exception: an SSO-only account (no password) joins with a pending,
 unexpired invitation, accepted in the same transaction, with the invited role.
 Only the Microsoft identity the account was created with (`sso_user_id` equals
 the Graph `id`) can do that. The address alone proves nothing, since the
 organization's admins configure its tenant. A pure super admin never joins.
-On later sign-ins the IdP role claim is synced onto the membership.
+A member who is a super admin signs in only when the stored `sso_provider` is
+`AzureAD` and `sso_user_id` equals the Graph `id`; any other match by email is
+refused (`super_admin_identity_mismatch`), since super admin rights follow the
+account into every request. On later sign-ins the IdP role claim is synced
+onto the membership. OpenID Connect has its own account rules, described below.
 
-## Microsoft sign-in (Entra ID)
+## Single sign-on (SSO)
+
+Two providers, configured per organization in Settings → SSO (permission
+`ssoConfig.admin`, held by Admin):
+
+| Provider value | What | Code redemption | Callback page |
+|----------------|------|-----------------|---------------|
+| `AzureAD` | Microsoft Entra ID | `@azure/msal-node`, profile from Microsoft Graph | `/auth/microsoft/callback` (`MicrosoftCallback`) |
+| `OIDC` | Any OpenID Connect provider (Okta, Google Workspace, Auth0, Keycloak, ...) | `openid-client` v6 (`services/oidc.service.ts`) | `/auth/oidc/callback` (`OidcCallback`) |
+
+An organization can have both enabled at once; each row in
+`sso_configurations` (unique on `organization_id, provider`) has its own
+`is_enabled`. The whole feature is behind `SSO_ENABLED=true`: otherwise
+`/api/ssoConfig/*` (except `/feature`) and both login routes answer 404 and the
+Settings tab and login buttons are hidden. `SSO_SECRET` (32+ random characters,
+`openssl rand -hex 32`) is the AES-256-GCM key `encryptSecret` /
+`decryptSecret` (`utils/secretEncryption.utils.ts`) use for the stored client
+secrets.
+
+### Settings storage
+
+`sso_configurations.config_data` holds the provider's JSON. For `OIDC`
+(`OidcConfigData`, `domain.layer/interfaces/i.ssoConfig.ts`): `issuer_url`,
+`client_id`, `client_secret` (encrypted), `display_name` (button label, max 40,
+default "SSO"), `scopes` (extra scopes beyond `openid email profile`),
+`groups_claim` (default `groups`), `role_mappings` (`{ group, role }`, max 50)
+and `default_role` (default `Editor`). Validation is
+`validateOidcConfigInput` (`services/oidcConfig.service.ts`).
+
+No API returns a client secret: reads mask it as `********`. A save that sends
+the mask (or nothing) keeps the stored secret, but only when `issuer_url` and
+`client_id` are unchanged; changing either requires the secret again, so a
+stored secret is never sent to another issuer or client. Every save runs
+discovery against the issuer and is refused when discovery fails or the
+discovery document's `issuer` differs from the entered URL (one trailing slash
+ignored).
+
+The issuer URL must be `https:`; loopback `http:` is accepted only with
+`OUTBOUND_ALLOW_LOOPBACK=true` (tests and local development). Discovery, token,
+JWKS and user-info calls all go through `safeFetch`
+(`utils/safeOutboundUrl.ts`), so the server needs outbound HTTPS to the issuer.
+Discovery results are cached in memory per issuer for one hour.
+
+### Endpoints
+
+| Method and path | Auth | Purpose |
+|-----------------|------|---------|
+| `GET /api/ssoConfig/feature` | none | `{ enabled }`, whether `SSO_ENABLED` is on |
+| `GET /api/ssoConfig/orgs` | none | Organizations with `providers: { AzureAD, OIDC }` flags for the login picker; with `?provider=` the older single-provider shape |
+| `GET /api/ssoConfig/check-status?provider=OIDC&organizationId=` | none | `authorizationEndpoint` (from discovery), `clientId`, `scopes`, `displayName`; never the secret |
+| `GET /api/ssoConfig?provider=` | `ssoConfig.admin` | Stored configuration, secret masked |
+| `PUT /api/ssoConfig?provider=` | `ssoConfig.admin` | Save (OIDC: validate + discovery) |
+| `PUT /api/ssoConfig/enable`, `/disable` `?provider=` | `ssoConfig.admin` | Turn one provider on or off |
+| `POST /api/users/login-microsoft` | none, `loginLimiter` | Microsoft code redemption (below) |
+| `POST /api/users/login-oidc` | none, `loginLimiter` | OpenID Connect code redemption (below) |
+
+### OpenID Connect sign-in
+
+Same popup pattern as Microsoft; the attempt helpers are shared
+(`Clients/src/application/utils/ssoAttempt.ts`, used by `SsoSignIn` and
+`MicrosoftSignIn`).
+
+```
+SsoSignIn (click, "Sign in with {displayName}")
+  state, nonce, code_verifier → sessionStorage with provider and organization
+  → popup to authorizationEndpoint?response_type=code&scope&state&nonce
+      &code_challenge&code_challenge_method=S256
+OidcCallback (popup, /auth/oidc/callback?code&state[&iss])
+  returned state ≠ stored state → refused, nothing sent
+POST /api/users/login-oidc { code, state, organizationId, redirectUri, codeVerifier, nonce, iss? }
+  loginWithOidc (services/userAuth.service.ts)
+    redeemOidcCode: authorizationCodeGrant with PKCE verifier, expected state and nonce;
+      ID token signature (provider JWKS), issuer, audience, expiry and nonce checked
+      unknown signing key → discovery refreshed once and validated again
+    email + email_verified (from one source: ID token, else user-info) required,
+      email_verified must be true
+    groups from groups_claim (string or array), ID token then user-info
+    account rules (below) → issueTokens, same session as password login
+```
+
+Both SSO paths share the last step (`completeSsoSignIn`): `issueTokens(session,
+transaction)` runs inside the sign-in transaction, before the commit, and the
+controller passes that transaction to `generateUserTokens`, so the
+`refresh_tokens` row is written in it. A first sign-in creates the user in the
+same transaction, and the row's foreign key needs that uncommitted user.
+
+Failures return a status, never a 500 for a provider problem:
+`token_acquisition_failed` (discovery, issuer mismatch, the token request,
+including a code used twice), `token_validation_failed`, `no_email`,
+`email_not_verified`, `account_not_linked`, `membership_refused`. Tokens, codes,
+secrets and PKCE verifiers are never logged.
+
+### OpenID Connect account rules
+
+Identity is the pair (issuer, `sub`): `users.sso_provider = 'OIDC'`,
+`users.sso_user_id = sub`, `users.sso_issuer = issuer`, with a unique partial
+index `users_sso_identity_uidx (sso_issuer, sso_user_id)`. Email never reaches
+an existing account through OIDC.
+
+- (issuer, sub) matches an account → that account signs in. If the provider
+  sends another email, the stored one is kept and a warning logged.
+- No match, new email → a new SSO-only account (no password,
+  `users_auth_exclusive_check`) and a membership in this organization, with the
+  pending invitation's role when one exists (the invitation is accepted), else
+  the mapped role, else `default_role`.
+- No match, email already has an account (password, Microsoft, or another
+  issuer or sub) → `account_not_linked`. Those accounts keep signing in the way
+  they did.
+- Matched account that is not a member of this organization → joins only
+  through a pending, unexpired invitation (with its role), else
+  `membership_refused`.
+- Super admins sign in only through the exact (issuer, sub) identity, which the
+  rules above already guarantee: email matching never reaches a `super_admins`
+  account.
+- Two concurrent first sign-ins: the account insert runs in a savepoint; the
+  loser of the unique-index race re-reads by (issuer, sub) or gets
+  `account_not_linked`. No duplicate rows.
+
+### OpenID Connect roles
+
+`resolveMappedRole` matches the user's groups against `role_mappings` exactly
+(case-sensitive) and picks the highest matching role (Admin > Reviewer > Editor
+> Auditor). For a member:
+
+- a mapped role is applied at every sign-in, so group changes at the provider
+  take effect at the next sign-in;
+- no mapped group keeps the member's current role (in-app edits stick);
+- **last Admin guard:** a mapped role never demotes the organization's last
+  Admin (`isLastAdminQuery`): the role is kept, the sign-in succeeds and a
+  warning is logged.
+
+### Microsoft sign-in (Entra ID)
 
 The browser runs the authorization code flow in a popup and the backend
 redeems the code as a confidential client (msal-node, with the organization's
@@ -630,6 +767,58 @@ last organization. `DELETE /api/super-admin/users/:id` deletes the account
 from every organization; the access token stops working
 on the next request, because `authenticateJWT` loads the user as a member of
 the token's organization.
+
+## MCP Sign-in (OAuth)
+
+MCP clients such as Claude Code, and the Claude (claude.ai, desktop) and
+ChatGPT connectors, connect to `/api/mcp` by signing in through the browser, following the MCP authorization spec
+(https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).
+The deployment is both the authorization server and the resource server. An API
+token in an `Authorization` header still works, for clients without browser
+sign-in. Code: `Servers/mcp/oauth.ts` (provider), `Servers/routes/v1/mcpOAuth.route.ts`,
+`Servers/controllers/mcpOAuth.ctrl.ts`, `Servers/routes/mcpOAuthMetadata.route.ts`,
+`Servers/mcp/oauthClientAuth.ts` (HTTP Basic client auth), `Servers/mcp/oauthRedirect.ts`
+(where a redirect goes), consent page `Clients/src/presentation/pages/McpAuthorize`.
+
+| Step | What happens |
+|------|--------------|
+| Discovery | `/api/mcp` answers a missing or rejected token with 401 and `WWW-Authenticate: Bearer resource_metadata="<FRONTEND_URL>/.well-known/oauth-protected-resource/api/mcp"`. That document names the issuer `<FRONTEND_URL>/api/v1/oauth`, whose metadata is at `/.well-known/oauth-authorization-server/api/v1/oauth`. For clients that probe elsewhere, both documents are also served at the bare root (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`), and the authorization server metadata under the issuer (`/api/v1/oauth/.well-known/oauth-authorization-server` and `/openid-configuration`). |
+| Registration | Dynamic client registration at `/api/v1/oauth/register` (`oauth_clients`; a confidential client's secret is stored encrypted). A confidential client authenticates at `/token` and `/revoke` with `client_secret_post` or `client_secret_basic`: the SDK's handlers read only the form body, so `acceptBasicClientAuth` moves Basic credentials into it first, and refuses a request that uses both. |
+| Authorization | `/api/v1/oauth/authorize` (SDK handler: client, redirect URI, PKCE S256) redirects to `/mcp/authorize?request=<token>`, the request signed into a 10-minute JWT with `type: "mcp_authorization_request"`. |
+| Consent | The signed-in user allows or declines (`/api/v1/oauth/authorization-requests`). The page names the redirect host, and warns when it is a website rather than the user's device (`redirectsToWebsite`). When the redirect URI is exactly the published callback of a hosted assistant (`hostedAssistantFor`: Claude's `https://claude.ai/api/mcp/auth_callback` and the `claude.com` one, ChatGPT's `https://chatgpt.com/connector_platform_oauth_redirect` and the platform review one), it names the assistant instead of the generic warning, since the code can only reach that assistant. Only users who could call `/api/mcp` can allow (`canUseMcp`, `middleware/mcpAccess.middleware.ts`). The code is issued for the session's organization (none for a pure super admin): single use, 5 minutes, stored as a SHA-256 hash, bound to the PKCE challenge, redirect URI and resource. |
+| Tokens | `/api/v1/oauth/token` creates a grant (`oauth_grants`, the connection) and issues a one-hour access token (JWT, `type: "mcp_access"`, `aud` = `<FRONTEND_URL>/api/mcp`, `grantId`) and a 30-day refresh token (random, hashed in `oauth_refresh_tokens`). Refresh rotates it; presenting a rotated refresh token revokes the grant. |
+| Use | `authenticateJWTForMcp`, used only on `/api/mcp`, accepts `mcp_access` tokens while their grant is active, then applies the same membership, role and super-admin checks as `authenticateJWT`. `authenticateJWT` rejects them everywhere else. An expired MCP access token gets 401 (not 406), which makes the client refresh. |
+| Revocation | `/api/v1/oauth/revoke` (RFC 7009), or **Disconnect** in the MCP tab (`/api/v1/oauth/connections`), revokes the grant: its access and refresh tokens stop working at once. |
+
+`FRONTEND_URL` must be the deployment's public address: it builds every URL
+above, and a token is only valid for the resource it names. The Claude and
+ChatGPT connectors call the deployment from their own servers, so for them it
+must also be reachable from the internet over https; the MCP tab warns when it
+is opened on an address that is not (`Clients/src/application/utils/publicOrigin.ts`). Without it, sign-in
+is off (no challenge, discovery 404) and API tokens keep working. The two
+`/.well-known/oauth-*` prefixes sit at the site root, outside `/api`, so every
+proxy layer sends them to the backend: `Clients/nginx.conf`, the Ansible host
+template, the Helm and Kubernetes ingresses, and the Vite dev proxy
+(`Clients/scripts/test-nginx-proxy.sh` checks the two nginx configs).
+
+## MCP Call Log
+
+Every JSON-RPC request an authenticated user sends to `/api/mcp` is logged in
+`mcp_call_logs` (columns: `docs/technical/architecture/database-schema.md`, MCP
+call log). Code: `Servers/mcp/callLog.ts` (recorder and middleware),
+`Servers/utils/mcpCallLog.utils.ts`, `Servers/controllers/mcpCallLog.ctrl.ts`,
+UI `Clients/src/presentation/pages/SettingsPage/McpConnect/McpCallLog.tsx`.
+
+| Step | What happens |
+|------|--------------|
+| Request | `recordMcpCalls` runs on the `/api/mcp` router before authentication and reads the requests in the body (messages with a method and an id). Notifications, GET and DELETE are not logged. |
+| Who | `authenticateJWTForMcp` sets `req.mcpGrantId` (an MCP sign-in) or `req.apiTokenId`; the row records the auth method, and the INSERT copies the user's email, the client's name and the token's name. |
+| Outcome | `routes/mcp.route.ts` wraps the transport's `send`, so the recorder sees each response: a result is `success`, a `tools/call` result with `isError` is `tool_error` (with the text the model got), a JSON-RPC error is `protocol_error`. A request the gate refuses (403) is `denied`; one that got no response is `failed`. |
+| Write | After the response finishes (or the client goes away), one row per request. A failed write is logged and never affects the call. A request that failed authentication writes nothing: there is no user to attribute it to, and logging it would let anyone write rows. |
+| Arguments | Only for `tools/call`: values under secret-looking keys (password, secret, token, API key, authorization, cookie, credential, private key) become `[redacted]`, and arguments over 4 KB are replaced by a preview. Results are never stored. |
+| Tenancy | The token's organization; null for a pure super admin and for any super admin's call to a deployment tool, so another organization's Admins never see those arguments. |
+| Read | `GET /api/v1/mcp-calls`: `scope=organization` (default) for the session organization's Admins, `scope=deployment` (rows without an organization) for super admins. Filters `outcome`, `tool`, `userId`; pages of up to 100. Shown under Call log in Settings → MCP and Super Admin → Settings → MCP. |
+| Retention | With the organization's audit records (`docs/technical/domains/data-retention.md`). |
 
 ## Password Reset Flow
 
@@ -948,7 +1137,7 @@ Every sign-in path stores its token through `startSession(dispatch, token)`
 `setAuthToken`. A tab whose earlier session was never logged out (an expired
 session, or another user signing in) shows nothing cached from it. Callers:
 password login (`Login`), Microsoft sign-in (`MicrosoftSignIn`,
-`MicrosoftCallback`) and the sign-in after creating an organization
+`MicrosoftCallback`), OpenID Connect sign-in (`SsoSignIn`, `OidcCallback`) and the sign-in after creating an organization
 (`RegisterMultiTenant`). A token refresh keeps the same user and calls
 `setAuthToken` directly.
 
@@ -966,6 +1155,8 @@ password login (`Login`), Microsoft sign-in (`MicrosoftSignIn`,
 | **CSRF Protection** | SameSite cookie attribute |
 | **Rate Limiting** | 5 login attempts/minute |
 | **Microsoft sign-in binding** | `state` (callback), `nonce` (id token) and PKCE S256 (code redemption) |
+| **OpenID Connect sign-in binding** | `state` (callback and code grant), `nonce` (ID token) and PKCE S256; ID token validated by `openid-client` |
+| **SSO client secrets** | AES-256-GCM with `SSO_SECRET`, masked on every read |
 | **Multi-tenant Isolation** | organization_id in queries |
 | **Role Verification** | Real-time DB check |
 
@@ -983,6 +1174,10 @@ password login (`Login`), Microsoft sign-in (`MicrosoftSignIn`,
 | `Servers/domain.layer/validations/password.valid.ts` | Password validation rules |
 | `Clients/src/application/redux/auth/authSlice.ts` | Frontend auth state |
 | `Clients/src/application/utils/microsoftSso.ts` | Microsoft sign-in state, nonce and PKCE values |
+| `Clients/src/application/utils/ssoAttempt.ts` | Shared SSO attempt values (state, nonce, PKCE) and popup handling |
+| `Servers/services/oidc.service.ts` | OpenID Connect discovery cache and code redemption |
+| `Servers/services/oidcConfig.service.ts` | OpenID Connect settings validation and role mapping |
+| `Servers/controllers/ssoConfig.ctrl.ts` | SSO settings, status and organization list endpoints |
 | `Clients/src/infrastructure/api/customAxios.ts` | Axios interceptors |
 
 ## Related Documentation

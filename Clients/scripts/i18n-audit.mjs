@@ -203,6 +203,24 @@ function extractStrings(content) {
     }
   }
 
+  // 3. Explicit lookups: t("...") and the English templates handed to
+  //    pluralKey(lang, n, "one", "other"). Sentences built from values go
+  //    through t() + fill(), so the regexes above never see them whole.
+  const literal = `"((?:[^"\\\\\\n]|\\\\.)+)"`;
+  const unescape = (s) => s.replace(/\\(["\\])/g, "$1").trim();
+  const tRe = new RegExp(`(?<![\\w.$])t\\(\\s*${literal}\\s*[,)]`, "g");
+  for (const m of content.matchAll(tRe)) {
+    found.add(unescape(m[1]));
+  }
+  const pluralRe = new RegExp(
+    `\\bpluralKey\\([^"]*?,\\s*${literal}\\s*,\\s*${literal}\\s*,?\\s*\\)`,
+    "g",
+  );
+  for (const m of content.matchAll(pluralRe)) {
+    found.add(unescape(m[1]));
+    found.add(unescape(m[2]));
+  }
+
   return found;
 }
 
@@ -242,6 +260,8 @@ const KNOWN_DEMO_STRINGS = new Set([
   "Usage example",
   "With retrieval context",
   "VerifyWise", // brand name, doesn't translate
+  "Claude", // product names on the MCP connect tab, don't translate
+  "ChatGPT",
   // AI Trust Index — English content mirrored verbatim from the public website
   // feed/rubric (verifywise.ai/ai-trust-index.json). This surface displays the
   // upstream assessment in English by design; these labels are not translated.

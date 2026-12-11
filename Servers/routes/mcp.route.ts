@@ -1,31 +1,40 @@
 import express, { NextFunction, Request, Response } from "express";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import authenticateJWT from "../middleware/auth.middleware";
+import { authenticateJWTForMcp } from "../middleware/auth.middleware";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { buildMcpServer } from "../mcp/server";
+import { requireMcpAccess } from "../middleware/mcpAccess.middleware";
+import { mcpOAuthUrls } from "../mcp/oauth";
+import { mcpCallRecorderOf, recordMcpCalls } from "../mcp/callLog";
 import logger from "../utils/logger/fileLogger";
 
 const router = express.Router();
 
 /**
- * Super admins, and Admins of the organization their token names.
- *
- * authenticateJWT has already resolved the bearer token to a user, re-checked
- * super_admins membership and confirmed the token's role is still the user's
- * role in that organization, so both checks hold per request: a revoked super
- * admin or a demoted Admin loses access without the token being revoked.
- * Which tools each gets is decided in mcp/server.ts.
+ * How an MCP client learns to sign in (RFC 9728 §5.1, required by the MCP
+ * authorization spec): every 401 names the protected resource metadata, which
+ * names this deployment's authorization server. A request without a token is
+ * answered here with that 401; authenticateJWT would answer 400.
  */
-function adminOrSuperAdmin(req: Request, res: Response, next: NextFunction) {
-  if (req.isSuperAdmin || (req.role === "Admin" && req.organizationId)) {
-    return next();
+function oauthChallenge(req: Request, res: Response, next: NextFunction) {
+  const urls = mcpOAuthUrls();
+  if (urls) {
+    const challenge = `Bearer resource_metadata="${urls.resourceMetadata}"`;
+    const status = res.status.bind(res);
+    res.status = (code: number) => {
+      if (code === 401) res.set("WWW-Authenticate", challenge);
+      return status(code);
+    };
   }
-  return res
-    .status(403)
-    .json(STATUS_CODE[403](req.t!("Access restricted to Admins and super admins")));
+  if (!req.headers.authorization) {
+    return res.status(401).json(STATUS_CODE[401]({ message: req.t!("Token not found") }));
+  }
+  return next();
 }
 
-router.use(authenticateJWT, adminOrSuperAdmin);
+// recordMcpCalls comes before authentication so that a call the gate refuses
+// is logged too; it writes nothing for a request that never authenticated.
+router.use(oauthChallenge, recordMcpCalls, authenticateJWTForMcp, requireMcpAccess);
 
 /**
  * One MCP request.
@@ -46,6 +55,17 @@ async function handleMcpRequest(req: Request, res: Response) {
     role: req.role!,
     isSuperAdmin: req.isSuperAdmin === true,
   });
+
+  // Every response passes through send, so the call log sees how each
+  // request ended (mcp/callLog.ts).
+  const recorder = mcpCallRecorderOf(res);
+  if (recorder) {
+    const send = transport.send.bind(transport);
+    transport.send = (message, options) => {
+      recorder.observe(message);
+      return send(message, options);
+    };
+  }
 
   res.on("close", () => {
     void transport.close();

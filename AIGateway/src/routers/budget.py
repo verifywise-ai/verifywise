@@ -72,6 +72,9 @@ async def upsert_org_budget(request: Request):
 async def reset_all_budgets(request: Request):
     """Reset current_spend_usd to 0 for all budgets. Called by BullMQ monthly job."""
     async with get_db() as db:
+        # Rows locked in organization order first, the order a spend batch
+        # updates them in, so the two cannot deadlock.
+        await db.execute(text("SELECT id FROM ai_gateway_budgets ORDER BY organization_id FOR UPDATE"))
         await db.execute(
             text("UPDATE ai_gateway_budgets SET current_spend_usd = 0, updated_at = NOW()")
         )

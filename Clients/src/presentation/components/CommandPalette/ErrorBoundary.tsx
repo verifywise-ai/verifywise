@@ -39,11 +39,7 @@ class CommandPaletteErrorBoundary extends Component<
       errorInfo,
     });
 
-    // Log error to monitoring service
     console.error("Command Palette Error:", error, errorInfo);
-
-    // You could integrate with error reporting service here
-    // Example: Sentry.captureException(error, { contexts: { react: errorInfo } })
   }
 
   private handleRetry = () => {

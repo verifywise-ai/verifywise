@@ -26,7 +26,13 @@ import { PageHeaderExtended } from "../../../components/Layout/PageHeaderExtende
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import palette from "../../../themes/palette";
 import { palette as vwPalette, radiusPx } from "../../../themes/palette";
-import { useCardSx, ProviderIcon, useGatewayModels, slugify } from "../shared";
+import {
+  useCardSx,
+  ProviderIcon,
+  useGatewayModels,
+  slugify,
+  CUSTOM_OPENAI_PROVIDER,
+} from "../shared";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import { SHOW_AI_GATEWAY_PROMPTS } from "../../../../application/config/featureFlags";
@@ -174,7 +180,7 @@ export default function EndpointsPage() {
   };
 
   const handleSubmit = async () => {
-    if (!form.display_name || !form.provider || !form.model || !form.api_key_id) {
+    if (!form.display_name || !form.provider || !form.model.trim() || !form.api_key_id) {
       setFormError("Name, provider, model, and API key are required");
       return;
     }
@@ -188,7 +194,7 @@ export default function EndpointsPage() {
     const payload: Record<string, any> = {
       display_name: form.display_name,
       provider: form.provider,
-      model: form.model,
+      model: form.model.trim(),
       api_key_id: Number(form.api_key_id),
       max_tokens: form.max_tokens ? Number(form.max_tokens) : null,
       temperature: form.temperature ? Number(form.temperature) : null,
@@ -489,16 +495,28 @@ export default function EndpointsPage() {
               />
             </Box>
             <Box flex={2}>
-              <Select
-                id="model"
-                label="Model"
-                placeholder={form.provider ? "Select a model" : "Select a provider first"}
-                value={form.model}
-                items={form.provider ? getModelsForProvider(form.provider) : []}
-                onChange={(e) => handleModelSelect(e.target.value as string)}
-                getOptionValue={(item) => item._id}
-                isRequired
-              />
+              {form.provider === CUSTOM_OPENAI_PROVIDER ? (
+                <Field
+                  label="Model name"
+                  placeholder="meta-llama/Llama-3.1-8B-Instruct"
+                  helperText="The model id your server expects, for example meta-llama/Llama-3.1-8B-Instruct"
+                  value={form.model}
+                  onChange={(e) => handleModelSelect(e.target.value)}
+                  autoComplete="off"
+                  isRequired
+                />
+              ) : (
+                <Select
+                  id="model"
+                  label="Model"
+                  placeholder={form.provider ? "Select a model" : "Select a provider first"}
+                  value={form.model}
+                  items={form.provider ? getModelsForProvider(form.provider) : []}
+                  onChange={(e) => handleModelSelect(e.target.value as string)}
+                  getOptionValue={(item) => item._id}
+                  isRequired
+                />
+              )}
             </Box>
           </Stack>
 

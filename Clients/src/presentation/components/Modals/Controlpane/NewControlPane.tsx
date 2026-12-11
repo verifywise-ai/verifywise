@@ -26,6 +26,7 @@ import DatePicker from "../../Inputs/Datepicker";
 import { Control } from "../../../../domain/types/Control";
 import { Subcontrol } from "../../../../domain/types/Subcontrol";
 import { FileData } from "../../../../domain/types/File";
+import type { LinkedEvidenceFile } from "../../../../application/repository/frameworkEvidenceSuggestions.repository";
 import Alert from "../../Alert";
 import CustomizableToast from "../../Toast";
 import TabBar from "../../TabBar";
@@ -55,7 +56,9 @@ import { getFileById } from "../../../../application/repository/file.repository"
 import { getEntityById } from "../../../../application/repository/entity.repository";
 import { textStyles } from "../../../themes/typography";
 import { EuAiActCopiedNote } from "../../EuAiActCopiedNote";
-import { isCopiedForReview } from "../../../../application/constants/frameworks";
+import { FRAMEWORK_IDS, isCopiedForReview } from "../../../../application/constants/frameworks";
+import SuggestedEvidence from "../../FrameworkEvidenceSuggestions/SuggestedEvidence";
+import { toEvidenceFileData } from "../../FrameworkEvidenceSuggestions/toEvidenceFileData";
 
 // Input styles matching other drawers
 export const inputStyles = {
@@ -943,6 +946,38 @@ const NewControlPane = ({
   // HELPER - GET CURRENT SUBCONTROL
   // ========================================================================
 
+  // An accepted evidence suggestion is already linked on the server: show it
+  // in the subcontrol's evidence list without waiting for a save.
+  const handleSuggestionAccepted = (subcontrolId: number, file: LinkedEvidenceFile) => {
+    const accepted = toEvidenceFileData(file);
+    const withFile = (files: FileData[]) =>
+      files.some((f) => String(f.id) === accepted.id) ? files : [...files, accepted];
+    setSubcontrolFormData((prev) =>
+      prev[subcontrolId]
+        ? {
+            ...prev,
+            [subcontrolId]: {
+              ...prev[subcontrolId],
+              evidence_files: withFile(prev[subcontrolId].evidence_files),
+            },
+          }
+        : prev,
+    );
+    setControlData((prev) => ({
+      ...prev,
+      subControls: prev.subControls?.map((sc) =>
+        sc.id === subcontrolId
+          ? {
+              ...sc,
+              evidence_files: withFile(
+                Array.isArray(sc.evidence_files) ? normalizeFiles(sc.evidence_files) : [],
+              ),
+            }
+          : sc,
+      ),
+    }));
+  };
+
   const currentSubcontrol = controlData.subControls?.[selectedSubcontrolIndex];
   const currentFormData = currentSubcontrol?.id ? subcontrolFormData[currentSubcontrol.id] : null;
   // The drawer header already says when the whole control was copied; a
@@ -1359,6 +1394,15 @@ const NewControlPane = ({
 
                 {/* TAB 2: EVIDENCES */}
                 <TabPanel value="evidences" sx={{ padding: "15px 0" }}>
+                  {currentSubcontrol.id && (
+                    <SuggestedEvidence
+                      projectId={projectId}
+                      frameworkId={FRAMEWORK_IDS.EU_AI_ACT}
+                      entityType="subcontrol"
+                      implId={currentSubcontrol.id}
+                      onAccepted={(file) => handleSuggestionAccepted(currentSubcontrol.id!, file)}
+                    />
+                  )}
                   <Stack spacing={3}>
                     {/* Evidence Files Section */}
                     {/* SECTION 1: EVIDENCE FILES */}

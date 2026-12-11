@@ -8,6 +8,8 @@ interface ValidationResult {
   error?: string;
 }
 
+const CUSTOM_OPENAI_PROVIDER = "custom_openai";
+
 const PROVIDER_PATTERNS: Record<string, { pattern: RegExp; hint: string }> = {
   openai: {
     pattern: /^sk-(proj-)?[a-zA-Z0-9_-]{20,}$/,
@@ -37,10 +39,16 @@ const PROVIDER_PATTERNS: Record<string, { pattern: RegExp; hint: string }> = {
 
 /**
  * Validate an API key's format for a given provider.
- * Returns { valid: true } if format is correct or provider is unknown.
+ * Returns { valid: true } if format is correct, the provider is unknown, or the
+ * provider is a custom OpenAI-compatible server (key optional, any format).
  * Returns { valid: false, error: "..." } if format is wrong.
  */
 export function validateApiKeyFormat(provider: string, apiKey: string): ValidationResult {
+  // A custom OpenAI-compatible server may need no key, and its key has no fixed format.
+  if (provider.toLowerCase() === CUSTOM_OPENAI_PROVIDER) {
+    return { valid: true };
+  }
+
   const trimmed = apiKey.trim();
   if (!trimmed) {
     return { valid: false, error: "API key is required" };

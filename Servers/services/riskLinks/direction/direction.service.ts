@@ -1,6 +1,6 @@
-import { createAnthropic } from "@ai-sdk/anthropic";
-import { createOpenAI } from "@ai-sdk/openai";
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
+import { createModelFromKey, detectProvider } from "../../../advisor/llmModelFactory";
+import { getProviderSpec } from "../../../advisor/llmProviders";
 import { generateObjectWithSelfCorrection } from "../../../advisor/llmSelfCorrect";
 import { getLLMKeysWithKeyQuery } from "../../../utils/llmKey.utils";
 import logger from "../../../utils/logger/fileLogger";
@@ -91,38 +91,29 @@ export const jsonObjectFallback: LanguageModelMiddleware = {
  * the controller's `getLLMKeysQuery` presence check sees — the check and the
  * call agree by construction, not by coincidence.
  *
- * A third local copy of the three-line model factory that
- * `advisor/evidenceAnalyzer/analyzer.service.ts:133` and
- * `services/intakeLLM.service.ts:24` already carry. §5.3 of the design explains
- * why C2 duplicates rather than extracts: the three call sites disagree about
- * where the key comes from, and unifying them is a refactor that should not
- * ride along on a feature.
+ * The model comes from the shared factory. Whether it is wrapped in
+ * `jsonObjectFallback` is the provider's registry flag: OpenAI-compatible
+ * endpoints behind a URL (OpenRouter, vLLM, Groq, DeepSeek, ...) mostly cannot
+ * take a json_schema response format. A free-form legacy name resolves the way
+ * the factory resolves it (Anthropic-like names never wrap, anything else wraps
+ * when a URL is set). Exported for tests.
  */
-async function getOrgModel(organizationId: number) {
+export async function getOrgModel(organizationId: number) {
   const keys = await getLLMKeysWithKeyQuery(organizationId);
   const llmKey = keys[0] as any;
   if (!llmKey) return null;
 
-  const keyName = (llmKey.name || "").toLowerCase();
-  if (keyName.includes("anthropic") || keyName.includes("claude")) {
-    return createAnthropic({
-      apiKey: llmKey.key,
-      baseURL: llmKey.url || undefined,
-    })(llmKey.model || "claude-sonnet-4-20250514");
-  }
-
-  const baseURL = llmKey.url || undefined;
-  const openai = createOpenAI({ apiKey: llmKey.key, baseURL });
-  const modelId = llmKey.model || "gpt-4o-mini";
-  // Only native OpenAI implements the Responses API. Any custom baseURL
-  // (OpenRouter, vLLM, Together) must use Chat Completions, and mostly cannot
-  // take a json_schema response format either — hence the fallback.
-  return baseURL
-    ? wrapLanguageModel({
-        model: openai.chat(modelId),
-        middleware: jsonObjectFallback,
-      })
-    : openai(modelId);
+  const model = createModelFromKey({
+    name: llmKey.name,
+    key: llmKey.key,
+    url: llmKey.url,
+    model: llmKey.model,
+    custom_headers: llmKey.custom_headers,
+  });
+  const spec = getProviderSpec(llmKey.name) ?? getProviderSpec(detectProvider(llmKey.name));
+  return spec?.jsonFallback(!!llmKey.url)
+    ? wrapLanguageModel({ model, middleware: jsonObjectFallback })
+    : model;
 }
 
 /**

@@ -7968,6 +7968,8 @@ tags:
   -
     name: 'LLM Keys'
   -
+    name: 'MCP sign-in'
+  -
     name: Mail
   -
     name: Mcp
@@ -8064,6 +8066,8 @@ tags:
   -
     name: 'v1: Use Case Settings'
   -
+    name: 'v1: Use Case Templates'
+  -
     name: 'v1: V1/Ai App Lifecycle'
   -
     name: 'v1: V1/Ai Apps'
@@ -8075,6 +8079,8 @@ tags:
     name: 'v1: V1/Change Notices'
   -
     name: 'v1: V1/Dashboard'
+  -
+    name: 'v1: V1/Framework Evidence Suggestions'
   -
     name: 'v1: V1/Groups'
   -
@@ -8088,9 +8094,15 @@ tags:
   -
     name: 'v1: V1/Llm Keys'
   -
+    name: 'v1: V1/Mcp Calls'
+  -
     name: 'v1: V1/Model Inventories'
   -
     name: 'v1: V1/Model Risks'
+  -
+    name: 'v1: V1/Oauth'
+  -
+    name: 'v1: V1/Organization Use Case Templates'
   -
     name: 'v1: V1/Policy Templates'
   -
@@ -9015,6 +9027,7 @@ paths:
         - 'Vendor Risks'
       summary: 'Get All Vendor Risks'
       operationId: getAllVendorRisks
+      description: 'The vendor risks of the vendors linked to a use case. Open to a user who may read the use case.'
       security:
         -
           bearerAuth: []
@@ -9048,6 +9061,8 @@ paths:
                   data: {type: array, items: {$ref: '#/components/schemas/VendorRiskResponse'}}
         '401':
           description: Unauthorized
+        '403':
+          description: 'The caller may not read this use case'
         '500':
           description: 'Internal server error'
   '/vendorRisks/by-vendorid/{id}':
@@ -9420,7 +9435,7 @@ paths:
       tags:
         - Vendors
       summary: 'Get vendors by project ID'
-      description: 'Retrieves all vendors associated with a specific project. Returns 404 if the project does not exist.'
+      description: 'Retrieves all vendors associated with a specific project. Open to a user who may read the use case. Returns 404 if the project does not exist.'
       security:
         -
           bearerAuth: []
@@ -9444,6 +9459,8 @@ paths:
                   data: {type: array, items: {$ref: '#/components/schemas/Vendor'}}
         '401':
           description: 'Unauthorized - missing or invalid JWT'
+        '403':
+          description: 'The caller may not read this use case'
         '404':
           description: 'Project not found'
           content:
@@ -28141,6 +28158,7 @@ paths:
       security:
         -
           bearerAuth: []
+      description: 'The organization''s use case settings: default_geography and default_framework_ids for a new use case, suggest_evidence_on_add (adding a framework to a use case starts an evidence suggestions run, which uses the organization''s LLM key; false by default), and evidence_match_max_model_calls (read only: the most model calls one run makes, 300). A missing row reads as no defaults and false. Every member may read them.'
     put:
       summary: 'Update Use Case Org Settings Handler'
       responses:
@@ -28154,7 +28172,7 @@ paths:
       security:
         -
           bearerAuth: []
-      description: 'Requires role: Admin'
+      description: 'Requires role: Admin (organization.admin). Partial update: only fields present change. default_geography (1 to 6, or null), default_framework_ids (use case-level framework ids), suggest_evidence_on_add (boolean). Answers 400 for an empty body or an invalid value. The response has the same shape as GET.'
   '/v1/intake-tier-suggestion/public/by-id/{publicId}':
     post:
       summary: 'Post Public Tier Suggestion'
@@ -30297,7 +30315,7 @@ paths:
   /v1/llm-keys:
     post:
       summary: 'Create an LLM key, checked with its provider first'
-      description: 'Checks the key with its provider before saving: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint whose /models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.'
+      description: 'Checks the key with its provider before saving: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint or one of the other providers whose models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.'
       requestBody:
         required: true
         content:
@@ -30311,7 +30329,7 @@ paths:
               properties:
                 name:
                   type: string
-                  enum: [Anthropic, OpenAI, OpenRouter, Custom]
+                  enum: [Anthropic, OpenAI, OpenRouter, Custom, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks]
                 key:
                   type: string
                 model:
@@ -30357,7 +30375,7 @@ paths:
   '/v1/llm-keys/{id}':
     patch:
       summary: 'Update an LLM key, checked with its provider first'
-      description: 'Checks the key with its provider before saving when the body changes the provider, key, URL, model or headers (unsent fields keep their stored values). A change of provider or endpoint must send the key again (otherwise 400, before any provider call), and drops the stored custom headers unless the body sends custom_headers. A url without a name applies only to a Custom key: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint whose /models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.'
+      description: 'Checks the key with its provider before saving when the body changes the provider, key, URL, model or headers (unsent fields keep their stored values). A change of provider or endpoint must send the key again (otherwise 400, before any provider call), and drops the stored custom headers unless the body sends custom_headers. A url without a name applies only to a Custom key: one free request (Anthropic GET /v1/models/{model}, OpenAI GET /v1/models, OpenRouter GET /api/v1/key, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout. A refusal is a 400 with data.code workspace_required, invalid_key or model_unavailable. When the provider cannot be reached (network error, timeout, 5xx, 429, or a Custom URL the outbound policy refuses) the answer is a 409 with data.code unreachable, unless the body sets skip_verification: true, which saves the key unchecked. A rejected key is never saved, even with skip_verification. data.reason, when present, names a more specific cause: bad_characters (400, the key has characters no key can have), cannot_list_models (409, a 401/403 saying the key lacks the permission to list models) or model_not_listed (409, a Custom endpoint or one of the other providers whose models list lacks the model; ids equal to model:latest or ending in /model count as listed). With no model the check uses the default model the Advisor uses. Anthropic keys not tied to a workspace need the anthropic-workspace-id custom header.'
       parameters:
         -
           name: id
@@ -30373,7 +30391,7 @@ paths:
               properties:
                 name:
                   type: string
-                  enum: [Anthropic, OpenAI, OpenRouter, Custom]
+                  enum: [Anthropic, OpenAI, OpenRouter, Custom, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks]
                 key:
                   type: string
                 model:
@@ -30779,3 +30797,958 @@ paths:
         -
           bearerAuth: []
       description: 'Creates a single-use password reset link valid for seven days and emails it to the user when mail is set up. Refused for the caller''s own account and for other super admins. Requires role: Super Admin'
+  /v1/oauth/authorization-requests:
+    get:
+      summary: 'Get Authorization Request Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: getAuthorizationRequestHandler
+      security:
+        -
+          bearerAuth: []
+  /v1/oauth/authorization-requests/decision:
+    post:
+      summary: 'Decide Authorization Request Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: decideAuthorizationRequestHandler
+      security:
+        -
+          bearerAuth: []
+  /v1/oauth/connections:
+    get:
+      summary: 'List Connections Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: listConnectionsHandler
+      security:
+        -
+          bearerAuth: []
+  '/v1/oauth/connections/{id}':
+    delete:
+      summary: 'Revoke Connection Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: revokeConnectionHandler
+      security:
+        -
+          bearerAuth: []
+  /.well-known/oauth-protected-resource/api/mcp:
+    get:
+      summary: 'Get Protected Resource Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'MCP sign-in'
+      operationId: getProtectedResourceMetadata
+  /.well-known/oauth-authorization-server/api/v1/oauth:
+    get:
+      summary: 'Get Authorization Server Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'MCP sign-in'
+      operationId: getAuthorizationServerMetadata
+  /v1/llm-keys/models:
+    post:
+      summary: 'List the chat models a key can use, before it is saved'
+      description: 'One request to the provider''s own models list (Anthropic GET /v1/models, Gemini GET {url}/models, Cohere GET /v1/models?endpoint=chat, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout per page, at most 8 MiB read per page, paged lists followed for at most 5 pages and 15 seconds in all. Only chat models are returned: the provider''s own capability fields where it has them, and ids naming embeddings, speech, audio, images, moderation, reranking, guard, realtime, video or OCR models, and legacy completion-only base models (babbage, davinci), are left out. Models are sorted with defaultModel first when listed, then by name. defaultModel is the model the form picks first: claude-haiku-4-5-20251001 for Anthropic, gpt-4.1-mini for OpenAI, openai/gpt-4o-mini for OpenRouter, otherwise the provider default the server uses (null for Custom); a key saved without a model still runs on the server default. complete is false when pages were left unread or the 15 seconds ran out. A refused key is a 400 with data.code invalid_key (data.reason bad_characters when the key has characters no key can have); a list that could not be read (network error, timeout, 5xx, 429, a 401/403 for a key that may not list models, a Custom URL the outbound policy refuses, or a body that is not a models list) is a 409 with data.code unreachable. The key is never returned. The body is checked as for POST /v1/llm-keys: a known provider, a url for Custom (ignored for the other providers, which use their fixed URL), custom_headers as string pairs.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - key
+              properties:
+                name:
+                  type: string
+                  enum: [Anthropic, OpenAI, OpenRouter, Custom, Gemini, Mistral, xAI, Cohere, Groq, DeepSeek, Together, Fireworks]
+                key:
+                  type: string
+                url:
+                  type: string
+                  description: 'Required for Custom; ignored for the other providers.'
+                custom_headers:
+                  type: object
+                  nullable: true
+                  additionalProperties: {type: string}
+                  description: 'Sent with the request, for every provider (e.g. anthropic-workspace-id).'
+      responses:
+        '200':
+          description: 'The chat models the key can use'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {models: {type: array, items: {type: object, properties: {id: {type: string, description: 'The model id to save'}, name: {type: string, description: 'The display name, the id when the provider has none'}}}}, defaultModel: {type: string, nullable: true}, complete: {type: boolean}}}
+        '400':
+          description: 'Invalid body, or the provider rejected the key: data is { message, code: invalid_key, reason? }'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the llmKeys.admin permission (Admin by default)'
+        '409':
+          description: 'The models list could not be read: data is { message, code: unreachable }. The form falls back to typing the model.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Llm Keys'
+      operationId: listLLMKeyModels
+      security:
+        -
+          bearerAuth: []
+  '/v1/llm-keys/{id}/models':
+    get:
+      summary: 'List the chat models a saved key can use'
+      description: 'One request to the provider''s own models list (Anthropic GET /v1/models, Gemini GET {url}/models, Cohere GET /v1/models?endpoint=chat, Custom GET {url}/models; the other providers GET their models list) sent with the key and its custom headers, 8 second timeout per page, at most 8 MiB read per page, paged lists followed for at most 5 pages and 15 seconds in all. Only chat models are returned: the provider''s own capability fields where it has them, and ids naming embeddings, speech, audio, images, moderation, reranking, guard, realtime, video or OCR models, and legacy completion-only base models (babbage, davinci), are left out. Models are sorted with defaultModel first when listed, then by name. defaultModel is the model the form picks first: claude-haiku-4-5-20251001 for Anthropic, gpt-4.1-mini for OpenAI, openai/gpt-4o-mini for OpenRouter, otherwise the provider default the server uses (null for Custom); a key saved without a model still runs on the server default. complete is false when pages were left unread or the 15 seconds ran out. A refused key is a 400 with data.code invalid_key (data.reason bad_characters when the key has characters no key can have); a list that could not be read (network error, timeout, 5xx, 429, a 401/403 for a key that may not list models, a Custom URL the outbound policy refuses, or a body that is not a models list) is a 409 with data.code unreachable. The key is never returned. Uses the stored key, URL and custom headers of the LLM key with this id in the caller''s organization.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: 'The chat models the key can use'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {models: {type: array, items: {type: object, properties: {id: {type: string, description: 'The model id to save'}, name: {type: string, description: 'The display name, the id when the provider has none'}}}}, defaultModel: {type: string, nullable: true}, complete: {type: boolean}}}
+        '400':
+          description: 'The provider rejected the stored key: data is { message, code: invalid_key, reason? }'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the llmKeys.admin permission (Admin by default)'
+        '404':
+          description: 'No LLM key with this id in the organization'
+        '409':
+          description: 'The models list could not be read: data is { message, code: unreachable }. The form falls back to typing the model.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LLMKeyVerificationError'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Llm Keys'
+      operationId: listStoredLLMKeyModels
+      security:
+        -
+          bearerAuth: []
+  /v1/use-case-templates:
+    get:
+      summary: 'List the built-in use case templates'
+      description: 'Read-only library of templates that prefill the "Create use case" form. A template suggests a description, goal, target industry, EU AI Act risk classification with its reason, high-risk roles, recommended frameworks (only frameworks a use case can take) and likely risks from the built-in MIT and IBM risk catalogs. Nothing is created: the client fills the form and the user saves the use case. The list is the same for every organization. Text is English; the client translates it. Requires the useCase.edit permission, as creating a use case does.'
+      responses:
+        '200':
+          description: 'The templates, with framework names and risk titles resolved'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: array, items: {type: object, properties: {id: {type: string, example: resume-screening}, name: {type: string}, description: {type: string}, goal: {type: string}, target_industry: {type: string}, ai_risk_classification: {type: string, enum: ['High risk', 'Limited risk', 'Minimal risk']}, risk_classification_reason: {type: string}, high_risk_roles: {type: array, items: {type: string, enum: [Provider, Deployer]}}, frameworks: {type: array, items: {type: object, properties: {id: {type: integer}, name: {type: string}}}}, likely_risks: {type: array, items: {type: object, properties: {source: {type: string, enum: [mit, ibm]}, id: {type: integer}, title: {type: string}}}}}}}
+        '401':
+          description: 'Missing or invalid token'
+        '403':
+          description: 'The role lacks the useCase.edit permission'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Use Case Templates'
+      operationId: listUseCaseTemplates
+      security:
+        -
+          bearerAuth: []
+  '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/status':
+    get:
+      summary: 'Get the evidence suggestion status of a framework on a use case'
+      description: 'The state of the last suggestion run for the use case and framework, the counts of suggestions the caller sees by status, the number of the use case''s files without any AI analysis, and whether the organization has an LLM key. A run is queued when the framework is added to the use case and by POST .../analyze-and-match. Needs read access to the use case.'
+      parameters:
+        -
+          name: projectId
+          in: path
+          required: true
+          description: 'The use case id'
+          schema:
+            type: integer
+            minimum: 1
+        -
+          name: frameworkId
+          in: path
+          required: true
+          description: 'The framework id: 1 (EU AI Act) or a bundled use case framework'
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: 'The status'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {supported: {type: boolean, description: 'False for a framework that gets no suggestions (organizational, ISO 42001, ISO 27001, NIST AI RMF); the other fields are then empty'}, state: {type: string, enum: [not_run, running, done, failed, no_llm_key], description: 'The last run. A running run whose heartbeat is older than 30 minutes reads as failed'}, no_llm_key: {type: boolean, description: 'The organization has no LLM key now'}, counts: {type: object, properties: {suggested: {type: integer}, accepted: {type: integer}, dismissed: {type: integer}}}, unanalyzed_files: {type: integer, description: 'Files of the use case the caller may read that have no AI analysis and that analyze-and-match would try: files with no extractable text and files whose analysis failed in the last 24 hours are left out'}, unmatched_files: {type: integer, description: 'Files with an analysis the caller can see that were not yet matched, in their current analysis, against the current requirements (left over by the per-run cap, analyzed since, or whose match failed more than 24 hours ago)'}, pending_approval: {type: boolean, description: 'The use case has a pending approval request; suggestions cannot be accepted meanwhile'}, last_run: {type: object, nullable: true, properties: {mode: {type: string, enum: [match, analyze_and_match]}, files_analyzed: {type: integer}, files_checked: {type: integer}, suggestions_created: {type: integer}, started_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time, nullable: true}}}}}
+        '400':
+          description: 'An id is not a positive integer'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'No read access to the use case'
+        '404':
+          description: 'Use case not found in the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Framework Evidence Suggestions'
+      operationId: getStatus
+      security:
+        -
+          bearerAuth: []
+  '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/suggestions':
+    get:
+      summary: 'List evidence suggestions for a framework on a use case'
+      description: 'Suggestions pairing one of the use case''s files with one of the framework''s requirements, best match first. Only suggestions whose file the caller may read, whose requirement is still on the use case, and that are not private to another user (a match from a private analysis is shown to its author only). A suggestion awaiting a decision whose file has since been linked to the requirement is left out. Needs read access to the use case.'
+      parameters:
+        -
+          name: projectId
+          in: path
+          required: true
+          description: 'The use case id'
+          schema:
+            type: integer
+            minimum: 1
+        -
+          name: frameworkId
+          in: path
+          required: true
+          description: 'The framework id: 1 (EU AI Act) or a bundled use case framework'
+          schema:
+            type: integer
+            minimum: 1
+        -
+          name: status
+          in: query
+          required: false
+          description: 'Defaults to suggested'
+          schema:
+            type: string
+            enum:
+              - suggested
+              - accepted
+              - dismissed
+        -
+          name: entity_type
+          in: query
+          required: false
+          description: 'With impl_id: only this requirement'
+          schema:
+            type: string
+        -
+          name: impl_id
+          in: query
+          required: false
+          description: 'With entity_type: only this requirement (the use case''s row id)'
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: 'The suggestions; empty for a framework that gets none'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: array, items: {type: object, properties: {id: {type: integer}, project_id: {type: integer}, framework_id: {type: integer}, framework_type: {type: string}, entity_type: {type: string, description: 'file_entity_links.entity_type of the requirement: subcontrol for EU AI Act, the structure''s entity type for a bundled framework'}, impl_id: {type: integer, description: 'The use case''s requirement row (subcontrols_eu or the framework''s impl table)'}, struct_id: {type: integer}, file_id: {type: integer}, file_name: {type: string}, requirement_title: {type: string}, match_score: {type: integer, minimum: 50, maximum: 100}, rationale: {type: string, nullable: true}, matched_areas: {type: array, items: {type: string}}, status: {type: string, enum: [suggested, accepted, dismissed]}, decided_by_user_id: {type: integer, nullable: true}, decided_at: {type: string, format: date-time, nullable: true}, created_at: {type: string, format: date-time}}}}
+        '400':
+          description: 'Invalid status, or only one of entity_type and impl_id'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'No read access to the use case'
+        '404':
+          description: 'Use case not found in the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Framework Evidence Suggestions'
+      operationId: listSuggestions
+      security:
+        -
+          bearerAuth: []
+  '/v1/framework-evidence-suggestions/projects/{projectId}/frameworks/{frameworkId}/analyze-and-match':
+    post:
+      summary: 'Analyze the use case''s unanalyzed files, then match them to the framework'
+      description: 'Queues a run that analyzes, as the caller and with public visibility, the use case''s files that have no AI analysis at all (at most 25 per run, through the same analysis as POST /api/evidence-ai/analyze/{fileId}; a file with no extractable text is skipped from then on, and one whose analysis failed is retried after 24 hours, with no fallback analysis stored), then matches the files with an analysis the caller can see against the framework''s requirements (at most 50 files per run, newest analyses first, skipping a file whose analysis and requirements have not changed since it was last matched; the next run takes the rest). The analysis never links a file to a control. With no unanalyzed files it only matches again. When a run of this use case and framework is already running, nothing new is queued and the status shows that run; if that run only matches, this request is recorded and its run starts, as the caller, when that run finishes. Needs write access to the use case, framework.edit and fileManager.contribute, and an LLM key.'
+      parameters:
+        -
+          name: projectId
+          in: path
+          required: true
+          description: 'The use case id'
+          schema:
+            type: integer
+            minimum: 1
+        -
+          name: frameworkId
+          in: path
+          required: true
+          description: 'The framework id: 1 (EU AI Act) or a bundled use case framework'
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '202':
+          description: 'Queued; the status after queueing'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {supported: {type: boolean, description: 'False for a framework that gets no suggestions (organizational, ISO 42001, ISO 27001, NIST AI RMF); the other fields are then empty'}, state: {type: string, enum: [not_run, running, done, failed, no_llm_key], description: 'The last run. A running run whose heartbeat is older than 30 minutes reads as failed'}, no_llm_key: {type: boolean, description: 'The organization has no LLM key now'}, counts: {type: object, properties: {suggested: {type: integer}, accepted: {type: integer}, dismissed: {type: integer}}}, unanalyzed_files: {type: integer, description: 'Files of the use case the caller may read that have no AI analysis and that analyze-and-match would try: files with no extractable text and files whose analysis failed in the last 24 hours are left out'}, unmatched_files: {type: integer, description: 'Files with an analysis the caller can see that were not yet matched, in their current analysis, against the current requirements (left over by the per-run cap, analyzed since, or whose match failed more than 24 hours ago)'}, pending_approval: {type: boolean, description: 'The use case has a pending approval request; suggestions cannot be accepted meanwhile'}, last_run: {type: object, nullable: true, properties: {mode: {type: string, enum: [match, analyze_and_match]}, files_analyzed: {type: integer}, files_checked: {type: integer}, suggestions_created: {type: integer}, started_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time, nullable: true}}}}}
+        '400':
+          description: 'An id is not a positive integer, the framework gets no suggestions, or the organization has no LLM key'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Missing framework.edit or fileManager.contribute, or no write access to the use case'
+        '404':
+          description: 'Use case not found in the organization, or the framework is not on it'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Framework Evidence Suggestions'
+      operationId: analyzeAndMatch
+      security:
+        -
+          bearerAuth: []
+  '/v1/framework-evidence-suggestions/{id}/accept':
+    post:
+      summary: 'Accept an evidence suggestion'
+      description: 'Links the suggested file to the requirement as evidence (file_entity_links, link_type evidence), the link attaching the file in the requirement''s drawer writes, and records who decided and when. The requirement''s status is not changed. Needs write access to the use case, framework.edit, and read access to the file. Refused while the use case has a pending approval request.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The suggestion id'
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {suggestion: {type: object, properties: {id: {type: integer}, status: {type: string, enum: [accepted, dismissed]}, file_id: {type: integer}, impl_id: {type: integer}}}, file: {type: object, nullable: true, description: 'The linked file, on accept', properties: {id: {type: integer}, filename: {type: string}, size: {type: integer, nullable: true}, type: {type: string, nullable: true}, upload_date: {type: string, format: date-time, nullable: true}, uploaded_by: {type: integer, nullable: true}, uploader_name: {type: string, nullable: true}, uploader_surname: {type: string, nullable: true}}}, link_created: {type: boolean, description: 'False when the file was already linked to the requirement'}}}
+        '400':
+          description: 'The id is not a positive integer'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Missing framework.edit, no write access to the use case or the file, or the use case has a pending approval request'
+        '404':
+          description: 'Suggestion not found in the organization'
+        '409':
+          description: 'Already accepted or dismissed, or the requirement is no longer on the use case'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Framework Evidence Suggestions'
+      operationId: acceptSuggestion
+      security:
+        -
+          bearerAuth: []
+  '/v1/framework-evidence-suggestions/{id}/dismiss':
+    post:
+      summary: 'Dismiss an evidence suggestion'
+      description: 'Records the dismissal and who decided. A dismissed suggestion is not suggested again for the same file and requirement. Needs write access to the use case, framework.edit, and read access to the file.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The suggestion id'
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Dismissed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {suggestion: {type: object, properties: {id: {type: integer}, status: {type: string, enum: [accepted, dismissed]}, file_id: {type: integer}, impl_id: {type: integer}}}, file: {type: object, nullable: true, description: 'The linked file, on accept', properties: {id: {type: integer}, filename: {type: string}, size: {type: integer, nullable: true}, type: {type: string, nullable: true}, upload_date: {type: string, format: date-time, nullable: true}, uploaded_by: {type: integer, nullable: true}, uploader_name: {type: string, nullable: true}, uploader_surname: {type: string, nullable: true}}}, link_created: {type: boolean, description: 'False when the file was already linked to the requirement'}}}
+        '400':
+          description: 'The id is not a positive integer'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Missing framework.edit, or no write access to the use case or the file'
+        '404':
+          description: 'Suggestion not found in the organization'
+        '409':
+          description: 'Already accepted or dismissed'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Framework Evidence Suggestions'
+      operationId: dismissSuggestion
+      security:
+        -
+          bearerAuth: []
+  '/v1/projects/{id}/linked-entity-risks':
+    get:
+      summary: 'Get Use Case Linked Entity Risks'
+      description: 'The active (not archived) risks of the models and vendors linked to this use case, as { count, risks: [{ origin_type, origin_id, origin_name, risk_id, risk_name, risk_level, owner_id, linked_risks }] }. origin_type is model or vendor, and origin_id the model inventory or vendor id. A model counts through its direct use case link (a framework link does not), a vendor through its use case link. risk_level is on the origin''s own scale. linked_risks names the risks of this use case that have the row as their confirmed parent, narrowed to the ones the caller can see. Rows are ordered by origin type, origin name and risk name. Open to a user who may read the use case.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The use case id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '403':
+          description: 'No read access to the use case'
+        '404':
+          description: 'Use case not found in the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Projects'
+      operationId: getUseCaseLinkedEntityRisks
+      security:
+        -
+          bearerAuth: []
+  /users/login-oidc:
+    post:
+      summary: 'Login User With Oidc'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: loginUserWithOidc
+  /v1/oauth/.well-known/oauth-authorization-server:
+    get:
+      summary: 'Get Issuer Relative Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: getIssuerRelativeMetadata
+  /v1/oauth/.well-known/openid-configuration:
+    get:
+      summary: 'Get Issuer Relative Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Oauth'
+      operationId: v1_oauth_getIssuerRelativeMetadata
+  /.well-known/oauth-protected-resource:
+    get:
+      summary: 'Get Protected Resource Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'MCP sign-in'
+      operationId: __well_known_getProtectedResourceMetadata
+  /.well-known/oauth-authorization-server:
+    get:
+      summary: 'Get Authorization Server Metadata'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'MCP sign-in'
+      operationId: __well_known_getAuthorizationServerMetadata
+  /v1/mcp-calls:
+    get:
+      summary: 'List calls to the MCP server'
+      description: 'Calls to /api/mcp, one per JSON-RPC request from an authenticated user, newest first. scope=organization (the default) lists the calls made with tokens for the session''s organization, for its Admins. scope=deployment lists the calls without an organization (a pure super admin''s, and super admins'' calls to the deployment tools), for super admins. Tool arguments are stored with secret-looking values redacted and are capped at 4 KB; tool results are not stored.'
+      parameters:
+        -
+          in: query
+          name: scope
+          required: false
+          schema:
+            type: string
+            enum:
+              - organization
+              - deployment
+            default: organization
+          description: 'Whose calls: the session''s organization (Admins), or the deployment-wide ones (super admins).'
+        -
+          in: query
+          name: outcome
+          required: false
+          schema:
+            type: string
+            enum:
+              - success
+              - tool_error
+              - protocol_error
+              - denied
+              - failed
+          description: 'Only calls that ended this way.'
+        -
+          in: query
+          name: tool
+          required: false
+          schema:
+            type: string
+            maxLength: 128
+          description: 'Only calls to this tool, for example list_risks.'
+        -
+          in: query
+          name: userId
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+          description: 'Only calls by this user.'
+        -
+          in: query
+          name: page
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+          description: 'Page number, 1 to 10000.'
+        -
+          in: query
+          name: pageSize
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+          description: 'Entries per page, 1 to 100.'
+      responses:
+        '200':
+          description: 'One page of calls, newest first, with the total that matches the filters and the tool names that have calls (for the tool filter)'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {entries: {type: array, items: {type: object, properties: {id: {type: integer}, createdAt: {type: string, format: date-time}, user: {type: object, properties: {id: {type: integer, nullable: true}, email: {type: string, nullable: true}}}, authMethod: {type: string, enum: [oauth, api_token, session]}, clientName: {type: string, nullable: true}, apiTokenName: {type: string, nullable: true}, method: {type: string, nullable: true, example: tools/call}, toolName: {type: string, nullable: true, example: list_risks}, arguments: {nullable: true}, outcome: {type: string, enum: [success, tool_error, protocol_error, denied, failed]}, errorMessage: {type: string, nullable: true}, httpStatus: {type: integer, nullable: true}, durationMs: {type: integer, nullable: true}, ipAddress: {type: string, nullable: true}, userAgent: {type: string, nullable: true}}}}, total: {type: integer}, page: {type: integer}, pageSize: {type: integer}, tools: {type: array, items: {type: string}}}}
+        '400':
+          description: 'Invalid scope, page, pageSize, userId, outcome or tool'
+        '401':
+          description: 'Not signed in'
+        '403':
+          description: 'Not an Admin of the session''s organization (scope=organization), or not a super admin (scope=deployment)'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Mcp Calls'
+      operationId: listMcpCalls
+      security:
+        -
+          bearerAuth: []
+  /v1/policies/clause-counts:
+    get:
+      summary: 'Get policy clause counts'
+      description: 'Clause counts per policy for the policy list, as { [policyId]: { total, linked } }. linked counts the clauses whose linked item still exists in the organization. A policy with no clauses is absent. Open to any member of the organization.'
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: getPolicyClauseCounts
+      security:
+        -
+          bearerAuth: []
+  /v1/policies/clause-link-options:
+    get:
+      summary: 'Get policy clause link options'
+      description: 'What a clause can be linked to, as [{ type, available, options: [{ id, name }] }] in this order: ai_gateway_guardrail, agent_control_key, shadow_ai_rule, approval_workflow, training. Each group lists the organization''s items by name, at most 500. available is false when the type''s table cannot be read in this deployment (the AI Gateway tables are created by the gateway service). Needs policy.edit.'
+      responses:
+        '200':
+          description: Success
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Missing policy.edit'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: getPolicyClauseLinkOptions
+      security:
+        -
+          bearerAuth: []
+  '/v1/policies/{id}/clauses':
+    get:
+      summary: 'Get policy clauses'
+      description: 'The policy''s clauses in order, each with its live status read from the linked item, as { clauses, total, linked }. status is { state, linked, reason, target: { type, id, name, action?, guardrail_type? } | null, last_30_days: { masked, blocked } | null }. state is one of guardrail_blocks, guardrail_masks, guardrail_on, guardrail_off, agent_key_enforce, agent_key_monitor, agent_key_off, shadow_rule_on, shadow_rule_off, approval_workflow, training or written_only (no link, or the linked item was not found). reason is null for a linked clause; for a written-only one it is not_linked, missing (the item is gone) or unavailable (its table could not be read; the link is kept). link_type and link_id are always the stored link. last_30_days is set for a guardrail only: its masked and blocked log rows in the last 30 days. Open to any member of the organization.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The policy id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid policy ID'
+        '401':
+          description: Unauthorized
+        '404':
+          description: 'Policy not found in the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: getPolicyClauses
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Add a policy clause'
+      description: 'Adds a clause at the end of the list. Body { text, link_type?, link_id? }: text is trimmed, 1 to 1000 characters; link_type is one of ai_gateway_guardrail, agent_control_key, shadow_ai_rule, approval_workflow, training, and link_id the id of an item of that type in the organization; both or neither. At most 200 clauses per policy. Recorded in the policy change history. Refused with 409 while the policy has a pending approval request. Needs policy.edit. Returns the clause with its status.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The policy id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - text
+              properties:
+                text:
+                  type: string
+                  maxLength: 1000
+                link_type:
+                  type: string
+                  nullable: true
+                  enum: [ai_gateway_guardrail, agent_control_key, shadow_ai_rule, approval_workflow, training]
+                link_id:
+                  type: integer
+                  nullable: true
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: 'Invalid policy ID, or a field error on text, link_type or link_id ({ message, errors: [{ field, message }] })'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Missing policy.edit'
+        '404':
+          description: 'Policy not found in the organization'
+        '409':
+          description: 'The policy has a pending approval request'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: createPolicyClause
+      security:
+        -
+          bearerAuth: []
+  '/v1/policies/{id}/clauses/{clauseId}':
+    put:
+      summary: 'Update a policy clause'
+      description: 'Replaces the clause''s text and link. Same body and rules as adding a clause; send link_type and link_id as null to remove the link. Text and link changes are recorded in the policy change history. Refused with 409 while the policy has a pending approval request. Needs policy.edit.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The policy id'
+          schema:
+            type: integer
+        -
+          name: clauseId
+          in: path
+          required: true
+          description: 'The clause id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - text
+              properties:
+                text:
+                  type: string
+                  maxLength: 1000
+                link_type:
+                  type: string
+                  nullable: true
+                link_id:
+                  type: integer
+                  nullable: true
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid policy or clause ID, or a field error on text, link_type or link_id'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Missing policy.edit'
+        '404':
+          description: 'Policy or clause not found in the organization'
+        '409':
+          description: 'The policy has a pending approval request'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: updatePolicyClause
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Delete a policy clause'
+      description: 'Deletes the clause and records it in the policy change history. Refused with 409 while the policy has a pending approval request. Needs policy.edit.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The policy id'
+          schema:
+            type: integer
+        -
+          name: clauseId
+          in: path
+          required: true
+          description: 'The clause id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid policy or clause ID'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Missing policy.edit'
+        '404':
+          description: 'Policy or clause not found in the organization'
+        '409':
+          description: 'The policy has a pending approval request'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Policies'
+      operationId: deletePolicyClause
+      security:
+        -
+          bearerAuth: []
+  /v1/use-case-templates/organization:
+    get:
+      summary: 'List Org Use Case Templates Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Use Case Templates'
+      operationId: listOrgUseCaseTemplatesHandler
+      security:
+        -
+          bearerAuth: []
+  /v1/organization-use-case-templates:
+    get:
+      summary: 'List Org Use Case Templates Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: v1_organization_use_case_templates_listOrgUseCaseTemplatesHandler
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Create Org Use Case Template Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: createOrgUseCaseTemplateHandler
+      security:
+        -
+          bearerAuth: []
+  '/v1/organization-use-case-templates/{id}':
+    get:
+      summary: 'Get Org Use Case Template Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: getOrgUseCaseTemplateHandler
+      security:
+        -
+          bearerAuth: []
+    put:
+      summary: 'Update Org Use Case Template Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: updateOrgUseCaseTemplateHandler
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Delete Org Use Case Template Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: deleteOrgUseCaseTemplateHandler
+      security:
+        -
+          bearerAuth: []
+  '/v1/organization-use-case-templates/{id}/missing':
+    get:
+      summary: 'Get Org Use Case Template Missing Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: getOrgUseCaseTemplateMissingHandler
+      security:
+        -
+          bearerAuth: []
+  '/v1/organization-use-case-templates/{id}/apply':
+    post:
+      summary: 'Apply Org Use Case Template Missing Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Organization Use Case Templates'
+      operationId: applyOrgUseCaseTemplateMissingHandler
+      security:
+        -
+          bearerAuth: []

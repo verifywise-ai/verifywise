@@ -566,6 +566,7 @@ export function deriveTag(basePath: string): string {
     "/api/v1/intake-tier-suggestion": "Intake Forms",
     "/api/v1/intake-submissions": "Intake submissions",
     "/api/v1/use-case-org-settings": "Use Case Settings",
+    "/api/v1/use-case-templates": "Use Case Templates",
     "/api/v1/framework-import": "Extensions",
     "/api/v1/risk-import": "Risk import",
     "/api/v1/policies": "Policies",
@@ -628,6 +629,7 @@ export function deriveTag(basePath: string): string {
     "/api/custom-fields": "Custom Fields",
     "/api/evidence-ai": "Evidence AI",
     "/api/governance-os": "Governance OS",
+    "/.well-known": "MCP sign-in",
   };
 
   if (basePath.includes("change-history")) {

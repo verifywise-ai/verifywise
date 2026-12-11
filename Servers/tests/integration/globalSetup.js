@@ -52,9 +52,13 @@ module.exports = async function globalSetup() {
     env: { ...process.env, NODE_ENV: "test" },
   });
 
+  // Migrations run as the owner: with RLS_ENFORCEMENT_ENABLED and DB_APP_USER
+  // set, database/config/config.js would connect as verifywise_app, the role
+  // these migrations create (docs/technical/security/rls-rollout.md).
+  const { DB_APP_USER: _appUser, ...ownerEnv } = process.env;
   execSync("npx sequelize db:migrate", {
     cwd: process.cwd(),
     stdio: "inherit",
-    env: { ...process.env, NODE_ENV: "test" },
+    env: { ...ownerEnv, NODE_ENV: "test" },
   });
 };

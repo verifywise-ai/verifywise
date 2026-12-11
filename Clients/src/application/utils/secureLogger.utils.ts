@@ -67,14 +67,8 @@ export const secureLog = ({
     return;
   }
 
-  // Production mode: Silent or minimal logging
-  // In production, you might want to send errors to a monitoring service
-  // without exposing them in browser console
+  // Production mode: show only a generic message, never the details
   if (level === "error") {
-    // TODO: Send to monitoring service (Sentry, DataDog, etc.)
-    // Example: Sentry.captureMessage(formattedMessage, 'error');
-
-    // For now, silent in production (or show generic message)
     console.error("[Error] An error occurred. Please contact support if the issue persists.");
   }
 };

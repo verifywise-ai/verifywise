@@ -73,7 +73,7 @@ export default logger;
 let logId = 1;
 
 export function logStructured(
-  state: "processing" | "successful" | "error",
+  state: "processing" | "successful" | "warn" | "error",
   description: string,
   functionName: string,
   fileName: string,
@@ -91,7 +91,7 @@ export function logStructured(
 
   // Ship the same line to the central stack (deployment name is added by
   // emitOtlpLog). No-op when observability is disabled. File format unchanged.
-  emitOtlpLog(state === "error" ? "error" : "info", line, {
+  emitOtlpLog(state === "error" || state === "warn" ? state : "info", line, {
     "tenant.hash": tenant,
     "log.state": state,
     "log.function": functionName,

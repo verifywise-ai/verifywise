@@ -17,7 +17,7 @@ import { spawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
-import logger from "../utils/logger/fileLogger";
+import logger, { logStructuredError } from "../utils/logger/fileLogger";
 import {
   IScan,
   IServiceContext,
@@ -67,6 +67,7 @@ import {
   getBaselineFindingsQuery,
 } from "../utils/aiDetection.utils";
 import { getActiveSuppressionsQuery } from "../utils/aiDetectionSuppression.utils";
+import { inOrganizationQueryScope, setOrganizationScope } from "../utils/rlsScope.utils";
 import {
   applyGovernanceDecisionsToScanQuery,
   beginOrganizationTransaction,
@@ -1151,6 +1152,7 @@ export async function startScan(
 
     let scan: IScan;
     try {
+      await setOrganizationScope(transaction, ctx.organizationId);
       scan = await createScanQuery(scanInput, ctx.organizationId, transaction);
       await transaction.commit();
     } catch (dbError: unknown) {
@@ -1188,10 +1190,15 @@ export async function startScan(
     });
 
     // Start async scanning process (non-blocking)
-    // Errors are handled internally by executeScan via updateScanProgressQuery
-    executeScan(scan.id!, owner, repo, ctx).catch(() => {
-      // Error already handled and logged in executeScan
-    });
+    // Errors are handled internally by executeScan via updateScanProgressQuery.
+    // It outlives the caller's transaction (request or job scope), so it runs
+    // in a per-query RLS scope of its own: each query is bound to the
+    // organization in a short transaction, and progress stays visible.
+    inOrganizationQueryScope(ctx.organizationId, () =>
+      executeScan(scan.id!, owner, repo, ctx).catch(() => {
+        // Error already handled and logged in executeScan
+      }),
+    );
 
     return scan;
   } catch (error) {
@@ -2103,8 +2110,6 @@ async function executeScan(
 
       // Add license information to findings
       if (findingInputs.length > 0) {
-        console.log(`[LICENSE] Processing ${findingInputs.length} findings for license info`);
-        let licensesFound = 0;
         // Batch license lookups (limit concurrent requests)
         const licensePromises = findingInputs.map(async (finding) => {
           try {
@@ -2118,19 +2123,17 @@ async function executeScan(
               finding.license_name = license.licenseName;
               finding.license_risk = license.licenseRisk;
               finding.license_source = license.licenseSource;
-              licensesFound++;
-              console.log(
-                `[LICENSE] Found license for ${finding.name} (${finding.provider}): ${license.licenseId}`,
-              );
-            } else {
-              console.log(`[LICENSE] No license found for ${finding.name} (${finding.provider})`);
             }
           } catch (err) {
-            console.log(`[LICENSE] Error looking up license for ${finding.name}: ${err}`);
+            logStructuredError(
+              `License lookup failed for ${finding.name}`,
+              err,
+              "executeScan",
+              "aiDetection.service.ts",
+            );
           }
         });
         await Promise.all(licensePromises);
-        console.log(`[LICENSE] Total licenses found: ${licensesFound}/${findingInputs.length}`);
 
         applySuppressions(findingInputs, suppressionRules);
         storedFindingsCount += await createFindingsBatchQuery(

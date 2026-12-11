@@ -24,7 +24,6 @@ import {
   Sparkles,
   Key,
 } from "lucide-react";
-import confetti from "canvas-confetti";
 import { useAuth } from "../../../application/hooks/useAuth";
 import { useLLMKeyStatus } from "../../../application/hooks/useLLMKeyStatus";
 import LLMKeyRequiredNotice from "../../components/LLMKeyRequiredNotice";
@@ -285,6 +284,16 @@ const RESOURCES = [
 
 const WHATS_NEW = [
   {
+    label: "VerifyWise 2.8: Okta sign-in and use case templates",
+    sub: "December 8, 2026",
+    url: "https://verifywise.ai/blog/verifywise-2-8-announcement",
+  },
+  {
+    label: "VerifyWise November 2026: vendor research and approvals",
+    sub: "November 25, 2026",
+    url: "https://verifywise.ai/blog/verifywise-november-2026-updates",
+  },
+  {
     label: "AI contracts: what companies lose in the fine print",
     sub: "November 14, 2026",
     url: "https://verifywise.ai/blog/ai-contracts-what-companies-risk-losing",
@@ -293,16 +302,6 @@ const WHATS_NEW = [
     label: "EN 18286 explained: EU AI Act vs. ISO 42001",
     sub: "November 6, 2026",
     url: "https://verifywise.ai/blog/en-18286-eu-ai-act-iso-42001",
-  },
-  {
-    label: "A lifecycle for every AI system you run",
-    sub: "October 31, 2026",
-    url: "https://verifywise.ai/blog/ai-inventory-lifecycle-and-intake",
-  },
-  {
-    label: "New Jersey tenant screening AI: the rules already in force",
-    sub: "October 17, 2026",
-    url: "https://verifywise.ai/blog/ai-tenant-screening-new-jersey-a5495",
   },
 ] as const;
 
@@ -343,6 +342,15 @@ interface StartHereContentProps {
  * explore videos, shortcuts and the onboarding progress card. Rendered by the
  * Start here page and by Home's Get started tab.
  */
+// Loaded on demand: the dynamic import only fires once the celebration runs,
+// so canvas-confetti stays out of the StartHere chunk's static graph.
+type ConfettiFn = (options: Record<string, unknown>) => void;
+let confettiPromise: Promise<ConfettiFn> | null = null;
+const loadConfetti = (): Promise<ConfettiFn> => {
+  confettiPromise ??= import("canvas-confetti").then((m) => m.default as ConfettiFn);
+  return confettiPromise;
+};
+
 const StartHereContent = ({ embedded = false }: StartHereContentProps) => {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -451,30 +459,37 @@ const StartHereContent = ({ embedded = false }: StartHereContentProps) => {
         return;
       }
       const particleCount = 50 * (timeLeft / duration);
-      confetti({
-        ...defaults,
-        particleCount,
-        origin: { x: rand(0.1, 0.3), y: Math.random() - 0.2 },
-        colors: [
-          brand.primary,
-          primitives.green[500],
-          primitives.green[100],
-          primitives.green[400],
-          primitives.green[300],
-        ],
-      });
-      confetti({
-        ...defaults,
-        particleCount,
-        origin: { x: rand(0.7, 0.9), y: Math.random() - 0.2 },
-        colors: [
-          brand.primary,
-          primitives.green[500],
-          primitives.green[100],
-          primitives.green[400],
-          primitives.green[300],
-        ],
-      });
+      // Fire-and-forget: a failed download just skips the celebration.
+      void loadConfetti()
+        .then((confetti) => {
+          confetti({
+            ...defaults,
+            particleCount,
+            origin: { x: rand(0.1, 0.3), y: Math.random() - 0.2 },
+            colors: [
+              brand.primary,
+              primitives.green[500],
+              primitives.green[100],
+              primitives.green[400],
+              primitives.green[300],
+            ],
+          });
+          confetti({
+            ...defaults,
+            particleCount,
+            origin: { x: rand(0.7, 0.9), y: Math.random() - 0.2 },
+            colors: [
+              brand.primary,
+              primitives.green[500],
+              primitives.green[100],
+              primitives.green[400],
+              primitives.green[300],
+            ],
+          });
+        })
+        .catch(() => {
+          // Celebration-only: stay silent on a failed chunk download.
+        });
     }, 250);
 
     // Auto-dismiss card after confetti + a short pause

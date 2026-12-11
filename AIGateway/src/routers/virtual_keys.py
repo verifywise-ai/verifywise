@@ -316,6 +316,10 @@ async def reset_all_virtual_key_budgets(request: Request):
     from database.db import get_db
 
     async with get_db() as db:
+        # Lock the rows in id order first, the order the spend writer updates
+        # them in: a bare UPDATE takes them in table order and can deadlock
+        # with a batch that holds one key and waits for another.
+        await db.execute(text("SELECT id FROM ai_gateway_virtual_keys ORDER BY id FOR UPDATE"))
         await db.execute(
             text("UPDATE ai_gateway_virtual_keys SET current_spend_usd = 0, updated_at = NOW()")
         )

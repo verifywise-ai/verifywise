@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { useDispatch } from "react-redux";
 import { setExpiration } from "../../../../application/redux/auth/authSlice";
 import { startSession } from "../../../../application/utils/clearSession";
+import { takeMcpAuthorizationReturn } from "../../../../application/utils/mcpAuthorizeReturn";
 import { loginUserWithMicrosoft } from "../../../../application/repository/user.repository";
 import { getApiErrorReason, isClientError } from "../../../../application/utils/apiErrorReason";
 import {
@@ -76,7 +77,7 @@ const MicrosoftCallback: React.FC = () => {
           startSession(dispatch, token);
           dispatch(setExpiration(expirationDate));
           localStorage.setItem("root_version", __APP_VERSION__);
-          navigate("/");
+          navigate(takeMcpAuthorizationReturn() ?? "/");
         }
       } catch (error) {
         // A 4xx carries the server's message, already in the user's language;

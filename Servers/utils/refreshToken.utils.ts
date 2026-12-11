@@ -38,11 +38,14 @@ export async function storeRefreshToken(params: {
   token: string;
   familyId: string;
   expiresAt: Date;
+  /** The caller's open transaction, e.g. an SSO sign-in that has just created the user. */
+  transaction?: Transaction;
 }): Promise<void> {
   await sequelize.query(
     `INSERT INTO refresh_tokens (user_id, organization_id, token_hash, family_id, expires_at)
      VALUES (:userId, :organizationId, :tokenHash, :familyId, :expiresAt)`,
     {
+      ...(params.transaction ? { transaction: params.transaction } : {}),
       replacements: {
         userId: params.userId,
         organizationId: params.organizationId,
@@ -84,7 +87,11 @@ export async function revokeTokenFamily(familyId: string): Promise<void> {
   );
 }
 
-/** Revokes all of a user's refresh tokens (password change/reset). */
+/**
+ * Revokes all of a user's refresh tokens (password change/reset), and the MCP
+ * client connections they allowed (oauth_grants, mcp/oauth.ts), whose refresh
+ * tokens would otherwise keep renewing access after the reset.
+ */
 export async function revokeAllUserTokens(
   userId: number,
   transaction?: Transaction,
@@ -94,9 +101,18 @@ export async function revokeAllUserTokens(
      WHERE user_id = :userId AND revoked_at IS NULL`,
     { replacements: { userId }, transaction },
   );
+  await sequelize.query(
+    `UPDATE oauth_grants SET revoked_at = now()
+     WHERE user_id = :userId AND revoked_at IS NULL`,
+    { replacements: { userId }, transaction },
+  );
 }
 
-/** Revokes a user's refresh tokens for one organization (removal from that organization). */
+/**
+ * Revokes a user's refresh tokens and MCP client connections for one
+ * organization (removal from that organization), so a later re-invitation
+ * does not bring an old connection back.
+ */
 export async function revokeUserOrganizationTokens(
   userId: number,
   organizationId: number,
@@ -104,6 +120,11 @@ export async function revokeUserOrganizationTokens(
 ): Promise<void> {
   await sequelize.query(
     `UPDATE refresh_tokens SET revoked_at = now()
+     WHERE user_id = :userId AND organization_id = :organizationId AND revoked_at IS NULL`,
+    { replacements: { userId, organizationId }, transaction },
+  );
+  await sequelize.query(
+    `UPDATE oauth_grants SET revoked_at = now()
      WHERE user_id = :userId AND organization_id = :organizationId AND revoked_at IS NULL`,
     { replacements: { userId, organizationId }, transaction },
   );

@@ -90,4 +90,10 @@ describe("validateApiKeyFormat", () => {
     const result = validateApiKeyFormat("OpenAI", "sk-abcdef1234567890abcdef1234");
     expect(result.valid).toBe(true);
   });
+
+  it("accepts an empty key for the custom provider", () => {
+    expect(validateApiKeyFormat("custom_openai", "")).toEqual({ valid: true });
+    expect(validateApiKeyFormat("custom_openai", "   ")).toEqual({ valid: true });
+    expect(validateApiKeyFormat("custom_openai", "any-token")).toEqual({ valid: true });
+  });
 });

@@ -199,6 +199,10 @@ const AddNewVendor: React.FC<AddNewVendorProps> = ({
         return r.accepted ? "" : r.message;
       },
       projectIds: (v: unknown) => {
+        // A vendor that arrived with no use case listed may be linked only to
+        // use cases this user can't see: it is saved as it is, and the server
+        // keeps those links.
+        if (existingVendor && (existingVendor.projects ?? []).length === 0) return "";
         if (!v || !Array.isArray(v) || v.length === 0) {
           return "Please select a use case from the dropdown";
         }

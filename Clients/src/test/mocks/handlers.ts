@@ -75,6 +75,11 @@ export const handlers = [
     }),
   ),
 
+  // Use case templates (create use case form): none, so the form starts blank.
+  http.get("/api/v1/use-case-templates", () => HttpResponse.json({ data: [] })),
+  // The organization's own use case templates (create use case form): none.
+  http.get("/api/v1/use-case-templates/organization", () => HttpResponse.json({ data: [] })),
+
   // Per-user dashboard layout: none saved, so the default layout applies.
   http.get("/api/v1/dashboard/preferences", () =>
     HttpResponse.json({ data: { layout: null, updated_at: null } }),

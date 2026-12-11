@@ -1,8 +1,13 @@
+import asyncio
 import json
 from typing import AsyncIterator
 
+import httpx
 import litellm
+from litellm.llms.custom_httpx.http_handler import get_ssl_configuration
+from openai import AsyncOpenAI
 
+from config import settings
 from services.cost_service import _safe_cost, calculate_stream_cost, tool_definitions, whole_tokens
 
 
@@ -14,16 +19,81 @@ class ProviderCallError(Exception):
         self.cause = cause
 
 
+# Only what a provider call raises. The builtin TimeoutError is left out on
+# purpose: a database or cache timeout after a successful call must not read
+# as the provider timing out (_within_deadline raises litellm.Timeout).
+_TIMEOUT_ERRORS = (litellm.Timeout, httpx.TimeoutException)
+
+
+def is_provider_timeout(error: Exception) -> bool:
+    """True when a provider call failed because the provider took too long."""
+    cause = error.cause if isinstance(error, ProviderCallError) else error
+    return isinstance(cause, _TIMEOUT_ERRORS)
+
+
+async def _within_deadline(call, model: str):
+    """Await a non-streamed provider call, but no longer than the timeout.
+
+    LiteLLM gets the same timeout, but the HTTP client applies it to each
+    read, so a server that sends a byte now and then would never trip it.
+    """
+    seconds = settings.llm_request_timeout_seconds
+    try:
+        return await asyncio.wait_for(call, timeout=seconds)
+    except asyncio.TimeoutError as exc:
+        raise litellm.Timeout(
+            message=f"The provider did not answer within {seconds:g} seconds",
+            model=model,
+            llm_provider=model.split("/", 1)[0] if "/" in model else "",
+        ) from exc
+
+
+def _custom_client(api_key: str, api_base: str) -> AsyncOpenAI:
+    """A per-call OpenAI client for a custom server that never follows redirects.
+
+    LiteLLM's own client follows them, so a server answering 3xx could send the
+    request, key included, to another host. LiteLLM uses a passed client as is
+    (setting only max_retries on it); one per call keeps keys from mixing.
+    SSL follows LiteLLM's own settings (SSL_VERIFY, SSL_CERT_FILE), so an
+    internal CA works the same as for hosted calls.
+    """
+    return AsyncOpenAI(
+        api_key=api_key or "none",
+        base_url=api_base,
+        http_client=httpx.AsyncClient(follow_redirects=False, verify=get_ssl_configuration()),
+    )
+
+
+def _custom_server(model: str, api_key: str, api_base: str, client: AsyncOpenAI) -> dict:
+    """Routing kwargs for a custom OpenAI-compatible server.
+
+    The stored model is sent as "openai/<model>" (so "openai/gpt-oss-20b"
+    becomes "openai/openai/gpt-oss-20b"): LiteLLM strips the first segment as
+    the provider and passes the rest to the server unchanged. A keyless
+    server still needs a non-empty key for the OpenAI client.
+    """
+    return {
+        "model": f"openai/{model}",
+        "api_key": api_key or "none",
+        "api_base": api_base,
+        "client": client,
+    }
+
+
 async def chat_completion(
     model: str,
     messages: list[dict],
     api_key: str,
     num_retries: int = 0,
     fallback_models: list[str] | None = None,
+    api_base: str | None = None,
     **kwargs,
 ) -> dict:
     """
     Call any LLM provider via LiteLLM SDK.
+
+    With api_base (a custom OpenAI-compatible server) the call goes to that
+    base URL and costs $0; without it the LiteLLM kwargs carry no api_base.
 
     Returns:
         {
@@ -39,29 +109,42 @@ async def chat_completion(
         "messages": messages,
         "api_key": api_key,
         "num_retries": num_retries,
+        "timeout": settings.llm_request_timeout_seconds,
         # Silently drop any parameters the target model does not support
         # (e.g. temperature for o1/o3 reasoning models, max_tokens for some providers).
         "drop_params": True,
         **kwargs,
     }
+    client = _custom_client(api_key, api_base) if api_base else None
+    if client is not None:
+        call_kwargs.update(_custom_server(model, api_key, api_base, client))
 
     if fallback_models:
         call_kwargs["fallbacks"] = [
-            {"model": m, "api_key": api_key} for m in fallback_models
+            _custom_server(m, api_key, api_base, client) if client is not None else {"model": m, "api_key": api_key}
+            for m in fallback_models
         ]
 
     # Only the provider call counts as a provider failure; a bug in the bookkeeping below
     # must surface as the gateway's own error
     try:
-        response = await litellm.acompletion(**call_kwargs)
+        response = await _within_deadline(litellm.acompletion(**call_kwargs), model)
     except Exception as exc:
         raise ProviderCallError(exc) from exc
+    finally:
+        if client is not None:
+            await client.close()
 
-    try:
-        cost = litellm.completion_cost(completion_response=response)
-    except Exception:
-        # Model not in LiteLLM cost DB (e.g., OpenRouter models) — use upstream cost if available
-        cost = getattr(response, "_hidden_params", {}).get("response_cost") or 0.0
+    if api_base:
+        # A self-hosted server has no LiteLLM price, and a served name that
+        # matches a hosted one (gpt-4o-mini) must not borrow its price.
+        cost = 0.0
+    else:
+        try:
+            cost = litellm.completion_cost(completion_response=response)
+        except Exception:
+            # Model not in LiteLLM cost DB (e.g., OpenRouter models) — use upstream cost if available
+            cost = getattr(response, "_hidden_params", {}).get("response_cost") or 0.0
 
     # completion_cost can return NaN (not raise) for models it can't price.
     cost = _safe_cost(cost)
@@ -79,16 +162,26 @@ async def embedding(
     model: str,
     input_text: list[str],
     api_key: str,
+    api_base: str | None = None,
 ) -> dict:
-    response = await litellm.aembedding(
-        model=model,
-        input=input_text,
-        api_key=api_key,
-    )
+    call_kwargs = {
+        "model": model, "input": input_text, "api_key": api_key,
+        "timeout": settings.llm_request_timeout_seconds,
+    }
+    client = _custom_client(api_key, api_base) if api_base else None
+    if client is not None:
+        call_kwargs.update(_custom_server(model, api_key, api_base, client))
     try:
-        cost = litellm.completion_cost(completion_response=response)
-    except Exception:
-        cost = 0.0
+        response = await _within_deadline(litellm.aembedding(**call_kwargs), model)
+    finally:
+        if client is not None:
+            await client.close()
+    cost = 0.0
+    if not api_base:
+        try:
+            cost = litellm.completion_cost(completion_response=response)
+        except Exception:
+            cost = 0.0
     return {
         "response": response.model_dump(),
         "cost_usd": _safe_cost(cost),
@@ -111,6 +204,7 @@ async def stream_chat_completion(
     model: str,
     messages: list[dict],
     api_key: str,
+    api_base: str | None = None,
     **kwargs,
 ) -> AsyncIterator[str]:
     """
@@ -119,16 +213,42 @@ async def stream_chat_completion(
     Handles two cases:
     1. Provider includes usage in stream (OpenAI with stream_options) -> use directly
     2. Provider doesn't (Anthropic, Gemini, etc.) -> count tokens on accumulated text
+
+    With api_base (a custom OpenAI-compatible server) usage is still counted
+    but the cost is always $0. stream_options is not sent there (some servers
+    reject it), so usage comes from the server's own chunk or the estimate.
     """
-    response = await litellm.acompletion(
+    call_kwargs = dict(
         model=model,
         messages=messages,
         api_key=api_key,
         stream=True,
         stream_options={"include_usage": True},
         drop_params=True,
+        # Per read for a stream: the wait for the first and for each next chunk.
+        timeout=settings.llm_request_timeout_seconds,
         **kwargs,
     )
+    client = _custom_client(api_key, api_base) if api_base else None
+    if client is not None:
+        call_kwargs.update(_custom_server(model, api_key, api_base, client))
+        del call_kwargs["stream_options"]
+    try:
+        async for chunk in _stream_and_bill(model, messages, call_kwargs, api_base, kwargs):
+            yield chunk
+    finally:
+        if client is not None:
+            await client.close()
+
+
+async def _stream_and_bill(
+    model: str,
+    messages: list[dict],
+    call_kwargs: dict,
+    api_base: str | None,
+    kwargs: dict,
+) -> AsyncIterator[str]:
+    response = await litellm.acompletion(**call_kwargs)
 
     last_chunk = None
     accumulated_text = ""
@@ -161,12 +281,13 @@ async def stream_chat_completion(
             "completion_tokens": completion_tokens,
             "total_tokens": prompt_tokens + completion_tokens,
         }
-        try:
-            # completion_cost can return NaN (not raise); _safe_cost coerces it.
-            cost = _safe_cost(litellm.completion_cost(completion_response=last_chunk))
-        except Exception:
-            pass
-        if cost == 0.0:
+        if not api_base:
+            try:
+                # completion_cost can return NaN (not raise); _safe_cost coerces it.
+                cost = _safe_cost(litellm.completion_cost(completion_response=last_chunk))
+            except Exception:
+                pass
+        if cost == 0.0 and not api_base:
             try:
                 prompt_cost, completion_cost = litellm.cost_per_token(
                     model=model, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
@@ -180,6 +301,8 @@ async def stream_chat_completion(
             model, messages, accumulated_text,
             tools=tool_definitions(kwargs),
         )
+        if api_base:
+            cost = 0.0  # the estimated counts stay; a custom server is never priced
 
     yield f"data: {json.dumps({'cost_usd': cost, 'usage': usage})}\n\n"
     yield "data: [DONE]\n\n"

@@ -4,6 +4,7 @@ import { deleteVendorRisksForVendorQuery } from "./vendorRisk.utils";
 import { VendorsProjectsModel } from "../domain.layer/models/vendorsProjects/vendorsProjects.model";
 import { QueryTypes, Transaction } from "sequelize";
 import { getUserProjects, updateProjectUpdatedByIdQuery } from "./project.utils";
+import { projectVisibilitySql, type ProjectViewer } from "./projectVisibility.utils";
 import { IVendor } from "../domain.layer/interfaces/i.vendor";
 import {
   buildVendorReplacements,
@@ -18,7 +19,79 @@ import { findUserFieldOutsideOrganization } from "./user.utils";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 import { calculateVendorRiskScore } from "./vendorScorecard.utils";
 
-export const getAllVendorsQuery = async (organizationId: number): Promise<IVendor[]> => {
+/**
+ * The ids of the use cases a vendor is linked to (:vendor_id, in
+ * :organizationId). With a viewer, only the use cases that viewer can see
+ * (projectVisibilitySql: every one for an Admin), so a vendor names no use
+ * case hidden from the reader. Without one, every link: for internal callers
+ * (jobs, automations, the write paths' own checks).
+ *
+ * Only the response is narrowed. An update leaves the links to hidden use
+ * cases as they are (setVisibleVendorProjects), so sending the narrowed list
+ * back loses nothing.
+ */
+const vendorProjectIdsQuery = async (
+  vendorId: number,
+  organizationId: number,
+  viewer?: ProjectViewer,
+  transaction?: Transaction,
+): Promise<number[]> => {
+  const visibility = viewer ? projectVisibilitySql("p", viewer) : { sql: "", replacements: {} };
+  const rows = await sequelize.query<{ project_id: number }>(
+    `SELECT vp.project_id
+       FROM vendors_projects vp
+       JOIN projects p ON p.id = vp.project_id AND p.organization_id = :organizationId
+      WHERE vp.organization_id = :organizationId AND vp.vendor_id = :vendor_id${visibility.sql}
+      ORDER BY vp.project_id`,
+    {
+      replacements: { organizationId, vendor_id: vendorId, ...visibility.replacements },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  );
+  return rows.map((row) => Number(row.project_id));
+};
+
+/**
+ * vendorProjectIdsQuery for many vendors in one query: the same join, viewer
+ * narrowing and project_id order, grouped by vendor. A vendor with no (visible)
+ * use case has no entry.
+ */
+const vendorProjectIdsByVendorQuery = async (
+  vendorIds: number[],
+  organizationId: number,
+  viewer?: ProjectViewer,
+): Promise<Map<number, number[]>> => {
+  const byVendor = new Map<number, number[]>();
+  if (vendorIds.length === 0) return byVendor;
+  const visibility = viewer ? projectVisibilitySql("p", viewer) : { sql: "", replacements: {} };
+  const rows = await sequelize.query<{ vendor_id: number; project_id: number }>(
+    `SELECT vp.vendor_id, vp.project_id
+       FROM vendors_projects vp
+       JOIN projects p ON p.id = vp.project_id AND p.organization_id = :organizationId
+      WHERE vp.organization_id = :organizationId AND vp.vendor_id IN (:vendorIds)${visibility.sql}
+      ORDER BY vp.vendor_id, vp.project_id`,
+    {
+      replacements: { organizationId, vendorIds, ...visibility.replacements },
+      type: QueryTypes.SELECT,
+    },
+  );
+  for (const row of rows) {
+    const bucket = byVendor.get(Number(row.vendor_id));
+    if (bucket) bucket.push(Number(row.project_id));
+    else byVendor.set(Number(row.vendor_id), [Number(row.project_id)]);
+  }
+  return byVendor;
+};
+
+/**
+ * @param viewer the reader, to narrow each vendor's `projects` to the use
+ *   cases they can see. Omit for a caller that reads for the system.
+ */
+export const getAllVendorsQuery = async (
+  organizationId: number,
+  viewer?: ProjectViewer,
+): Promise<IVendor[]> => {
   const vendors = await sequelize.query(
     `SELECT * FROM vendors WHERE organization_id = :organizationId ORDER BY created_at DESC, id ASC`,
     {
@@ -37,27 +110,9 @@ export const getAllVendorsQuery = async (organizationId: number): Promise<IVendo
     organizationId,
   );
 
-  // Batched reads: one projects query and one reviewer-names query for all vendors
-  const projectRows = (
-    vendorIds.length > 0
-      ? await sequelize.query(
-          `SELECT vendor_id, project_id FROM vendors_projects WHERE organization_id = :organizationId AND vendor_id IN (:vendorIds)`,
-          {
-            replacements: { organizationId, vendorIds },
-            type: QueryTypes.SELECT,
-          },
-        )
-      : []
-  ) as { vendor_id: number; project_id: number }[];
-  const projectsByVendor = new Map<number, number[]>();
-  for (const row of projectRows) {
-    const bucket = projectsByVendor.get(row.vendor_id);
-    if (bucket) {
-      bucket.push(row.project_id);
-    } else {
-      projectsByVendor.set(row.vendor_id, [row.project_id]);
-    }
-  }
+  // Batched reads: one projects query (narrowed to the viewer) and one
+  // reviewer-names query for all vendors
+  const projectsByVendor = await vendorProjectIdsByVendorQuery(vendorIds, organizationId, viewer);
 
   // Reviewer names for all vendors in one read
   const reviewerIds = [
@@ -101,11 +156,13 @@ export const getAllVendorsQuery = async (organizationId: number): Promise<IVendo
  *   it: the query then runs on its connection instead of taking a second one from the pool.
  * @param options.forUpdate lock the vendor row (SELECT ... FOR UPDATE) until
  *   the transaction ends; requires options.transaction.
+ * @param options.viewer the reader, to narrow `projects` to the use cases
+ *   they can see. Omit for a caller that reads for the system.
  */
 export const getVendorByIdQuery = async (
   id: number,
   organizationId: number,
-  options: { transaction?: Transaction; forUpdate?: boolean } = {},
+  options: { transaction?: Transaction; forUpdate?: boolean; viewer?: ProjectViewer } = {},
 ): Promise<IVendor | null> => {
   const { transaction } = options;
   const lock = options.forUpdate && transaction ? " FOR UPDATE" : "";
@@ -119,21 +176,13 @@ export const getVendorByIdQuery = async (
     },
   );
   if (!result.length) return null;
-  const projects = await sequelize.query(
-    `SELECT project_id FROM vendors_projects WHERE organization_id = :organizationId AND vendor_id = :vendor_id`,
-    {
-      replacements: { organizationId, vendor_id: id },
-      mapToModel: true,
-      model: VendorsProjectsModel,
-      ...(transaction ? { transaction } : {}),
-    },
-  );
+  const projects = await vendorProjectIdsQuery(id, organizationId, options.viewer, transaction);
   const vendor = result[0] as VendorModel;
   return {
     ...vendor.dataValues,
     created_at: (vendor.createdAt ?? vendor.created_at)?.toISOString(),
     updated_at: (vendor.updatedAt ?? vendor.updated_at)?.toISOString(),
-    projects: (projects || []).map((p) => p.project_id),
+    projects,
   };
 };
 
@@ -559,16 +608,8 @@ export const updateVendorByIdQuery = async (
       organizationId,
     );
   }
-  const projects = await sequelize.query(
-    "SELECT project_id FROM vendors_projects WHERE organization_id = :organizationId AND vendor_id = :vendor_id",
-    {
-      replacements: { organizationId, vendor_id: id },
-      mapToModel: true,
-      model: VendorsProjectsModel,
-      transaction,
-    },
-  );
-  result[0]["projects"] = projects.map((p) => p.project_id);
+  // Every stored link: the caller diffs them against the links before.
+  result[0]["projects"] = await vendorProjectIdsQuery(id, organizationId, undefined, transaction);
   await updateProjectUpdatedByIdQuery(id, "vendors", organizationId, transaction);
   const updatedVendor = result[0];
   // Every action of every active automation; one flagged legacy keeps only the

@@ -12,9 +12,12 @@ on:
     # when the draft is marked ready. edited: a stacked PR is retargeted to
     # develop when its base merges; the job's `if` ignores title/body edits.
     types: [opened, synchronize, reopened, ready_for_review, edited]
+    # AIGateway is started by this workflow too, so a gateway-only change
+    # must run it; otherwise a gateway that fails to boot merges green.
     paths:
       - "Clients/**"
       - "Servers/**"
+      - "AIGateway/**"
       - ".github/workflows/e2e-tests.yml"
   workflow_dispatch:
     inputs:

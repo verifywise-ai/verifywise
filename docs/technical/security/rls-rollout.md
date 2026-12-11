@@ -1,6 +1,6 @@
 # PostgreSQL Row-Level Security Rollout
 
-Status: **Phase 2 implemented behind a flag (2026-07-21)** — policies installed (Phase 1); runtime role + `SET LOCAL` enforcement shipped but OFF by default (`RLS_ENFORCEMENT_ENABLED=false`).
+Status: **Phase 2 implemented behind a flag (2026-07-21); background-job scoping landed (2026-12-08, verifywise#4618 item 6)** — policies installed (Phase 1); runtime role + `SET LOCAL` enforcement shipped but OFF by default (`RLS_ENFORCEMENT_ENABLED=false`). Remaining before flipping the flag in an environment: provision `DB_APP_PASSWORD` + re-run the app-role migration, decide the SuperAdmin/no-org bypass design, make the CI matrix evaluate the policies (item 4), scope AI detection scan execution, then follow "How to enable".
 
 Companion runbook: `docs/technical/security/tenant-isolation.md` (application-level isolation).
 
@@ -84,13 +84,69 @@ until the flag and the app-role credentials are set.
    before enabling.
 
 3. **Background jobs**: the automation worker already iterates orgs — set
-   `app.current_org` per org iteration. **Not yet wired** — required before
-   enabling (jobs run outside a request context, so the fail-closed GUC
-   would return zero rows under the app role).
+   `app.current_org` per org iteration. **Done (2026-12-08,
+   verifywise#4618 item 6)**: `Servers/utils/rlsScope.utils.ts` provides
+   `inOrganizationScope(orgId, work)` — a managed transaction with
+   transaction-local `SET LOCAL app.current_org` whose transaction is stored
+   in the AsyncLocalStorage context, so every unbound `sequelize.query`
+   inside `work` routes through it (the same mechanism the request
+   middleware uses, without threading a transaction parameter through every
+   callee). Wired into the per-org loops of the automation worker (report
+   notifications, risk anomaly, compliance score, overdue tasks, weekly
+   digest), the ten per-org automation sweeps, AI-detection scheduled
+   scans, vendor-research scans and vrdb relabel, vendor review reminders,
+   agent discovery sync, the PMM hourly check, and the three workflow
+   scans. Intentional owner-level cross-org listings (`getAllOrganizationsQuery`
+   loops themselves, `listScanOrganizationsQuery`, the intake worker-start
+   backfill) stay outside the scope — they run as the owner role per §4.3 of
+   the runbook.
+
+   With enforcement off, `inOrganizationScope` runs `work` directly with no
+   transaction: nothing would be routed into one, and holding it would only
+   keep a pooled connection idle per running job. Work started inside a scope
+   without being awaited must be started with `inOrganizationQueryScope`
+   (or `outsideOrganizationScope` when it must not be bound), or it reaches
+   the scope's transaction after it committed. The stale-scan failure
+   notification of the AI detection scheduler runs this way.
+
+   **Explicit transactions.** A transaction that code opens itself
+   (`sequelize.transaction()`, managed or not) runs on its own connection,
+   so it would carry no `app.current_org` and its writes would fail the
+   policies' `WITH CHECK`. `enableRlsQueryScoping` therefore also wraps
+   `sequelize.transaction`: inside a request, an `inOrganizationScope` or an
+   `inOrganizationQueryScope`, a new transaction runs `SET LOCAL
+   app.current_org` right after `BEGIN`. A savepoint (a transaction opened
+   with `{ transaction: parent }`) shares its parent's connection and is left
+   alone. Outside any scope, and in a super admin's request (which
+   `rlsEnforcement` leaves unscoped), nothing is bound.
+   `setOrganizationScope(transaction, orgId)` is still there for a
+   transaction opened outside any scope, or bound to another organization.
+
+   **AI detection scans** (`executeScan`, started without being awaited
+   from `startScan`) run in `inOrganizationQueryScope(orgId, work)`: each
+   query runs in its own short transaction bound to the organization,
+   instead of one transaction for the whole scan, which would hide scan
+   progress from the UI until the scan ended and hold a connection for
+   minutes.
 
 4. **Verify**: run the tenant-isolation integration matrix with the app
    role, then force-fail one query's WHERE clause and confirm the DB still
-   returns zero cross-tenant rows.
+   returns zero cross-tenant rows. **In CI**: the `rls: on` leg of the
+   `tenant-isolation-tests` job sets `DB_APP_USER=verifywise_app`, so the
+   application connects as the app role and Postgres evaluates the policies
+   on every request query. The harness keeps the rest on the owner:
+   - `tests/integration/globalSetup.js` runs the migrations without
+     `DB_APP_USER` (they create the app role).
+   - `tests/integration/rlsOwnerRouting.ts` (imported by `setup.ts` and
+     `helpers.ts`) sends queries that carry no RLS transaction (fixtures,
+     `cleanupDatabase()`'s TRUNCATE, assertions) to an owner connection, and
+     opens a transaction started with no request context on the owner too
+     (a test calling a query function or migration that opens its own).
+   - The test bypass in `authenticateJWT` ends in `rlsEnforcement`, so a
+     bypass-auth request is scoped like a real sign-in.
+
+   The `rls: off` leg is unchanged. The per-finding force-fail drill
+   remains a manual pre-production step.
 
 ### How to enable (once the checklist below is done)
 
@@ -117,7 +173,7 @@ until the flag and the app-role credentials are set.
   exempted by the middleware; they need the owner/bypass role or
   `SECURITY DEFINER` functions per the note above.
 - **Background jobs** (Phase 2 item 3) must set `app.current_org` per org
-  iteration.
+  iteration. — **Done**, see Phase 2 item 3 above.
 
 ## Phase 3 — Deferred tables
 
@@ -135,6 +191,17 @@ to the RLS policy migration pattern above.
   policy, only when the owner belongs to exactly one organization. It stays
   nullable: rows whose owner is gone, has no membership or belongs to several
   organizations keep NULL, never send, and are invisible under enforcement.
+- `mcp_call_logs` carries the policy (`20261208093500-rls-policy-mcp-call-logs.js`).
+  `recordMcpCalls` writes after the response, so `writeMcpCallRows`
+  (`Servers/mcp/callLog.ts`) leaves the request's RLS transaction and writes each
+  organization's rows in `inOrganizationScope`. Rows without an organization (a
+  pure super admin's calls, and super admins' calls to the deployment tools) are
+  super-admin traffic: under enforcement the app role cannot write or read them,
+  so they need the owner/bypass role like the other super-admin flows. Until
+  that role is wired, with enforcement on those calls are not logged and Super
+  Admin → Settings → MCP shows none. The policy reads the setting through
+  `NULLIF(..., '')`, so a reused connection whose setting is `''` matches no
+  row instead of failing the cast.
 - Super-admin cross-org reads must go through the owner/bypass role, not the
   app role.
 - Do not use plain `SET` on pooled connections: the org id would leak into

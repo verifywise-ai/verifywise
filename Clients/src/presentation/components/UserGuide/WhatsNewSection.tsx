@@ -11,6 +11,39 @@ interface ChangelogEntry {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v2.8.0",
+    date: "December 8, 2026",
+    title: "OpenID Connect sign-in, use case templates and evidence suggestions",
+    summary:
+      "Admins can set up single sign-on through Okta or any other OpenID Connect provider. A new use case can start from a built-in template. A use case now shows the risks of the models and vendors linked to it. When a framework is added, VerifyWise can suggest evidence you already have. Home says why each item needs you.",
+    items: [
+      "OpenID Connect SSO: set up sign-in through Okta or another OpenID Connect provider in Settings → SSO, next to Microsoft Entra ID. A person's first sign-in creates their account, and provider groups can map to VerifyWise roles",
+      "Use case templates: start a new use case from one of 6 templates, such as resume screening or a customer support chatbot. A template fills in the description, goal, industry and risk classification. It shows the EU AI Act article behind the classification and adds recommended frameworks",
+      "Risks from linked models and vendors: the risks tab of a use case also lists the active risks of the models and vendors linked to it, each with a link to its source",
+      "Evidence suggestions: when a framework is added to a use case, VerifyWise can suggest files the use case already has as evidence for its requirements. You accept or dismiss each one. It is off by default. An Admin turns it on in Settings → Organization, and it uses your organization's LLM key",
+      "Home: each item under Needs your attention says why it is on your list, and its button names the next step, such as Plan mitigation or Review request",
+      "LLM keys: 8 more providers, including Gemini, Mistral, xAI and Groq. After you paste a key, its model list is loaded from the provider",
+      "AI Gateway: send requests to a model you host yourself, such as one served by vLLM or Ollama, through a custom OpenAI-compatible provider",
+    ],
+  },
+  {
+    version: "v2.7.1",
+    date: "December 1, 2026",
+    title: "EU AI Act for the organization, Saudi NAII and MCP sign-in",
+    summary:
+      "The EU AI Act obligations that apply to your whole organization now sit in one framework on the organization instead of on every use case. The Saudi National AI Index is a new built-in framework. MCP clients such as Claude Code can sign in through the browser. Super admins can manage organizations, invitations and locked-out users from their pages.",
+    items: [
+      "EU AI Act (organization): prohibited practices, AI literacy, the quality management system and other organization-wide obligations form one framework on the organizational project. It is added when a use case takes the EU AI Act. Its items no longer repeat on each use case",
+      "Saudi National AI Index (NAII): SDAIA's index is a new built-in framework with 7 sub-pillars covering 23 domains, with SDAIA's questions and evidence examples. You record a self-assessed adoption level from 0 to 5 for each domain. Each sub-pillar's heading and its report section show how many domains are assessed, with their range of levels",
+      "MCP sign-in: connect an MCP client such as Claude Code with one command, then sign in through the browser in place of pasting an API token. Admins and super admins see their connected clients in Settings → MCP, where they can disconnect them",
+      "Super admin: rename or delete organizations and see each organization's admins. Resend or revoke invitations, or create a password reset link for a locked-out user. When email isn't set up, the link shows on screen",
+      "Super admin activity: an Activity page records what super admins change across the deployment, such as organizations, users, invitations and monitoring settings",
+      "First-run setup: on a new deployment, the super admin gets a checklist to create the first organization and add its first admin",
+      "Intake forms: a form with no LLM key gets a basic keyword score, so its submissions are scored and routed",
+      "FRIA and CE marking: these tabs show only on use cases with the EU AI Act, unless they already hold saved work",
+    ],
+  },
+  {
     version: "v2.7.0",
     date: "November 25, 2026",
     title: "Vendor research, framework requirements in reports and use case approvals",

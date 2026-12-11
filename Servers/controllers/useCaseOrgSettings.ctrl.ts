@@ -9,10 +9,20 @@ import {
   USE_CASE_GEOGRAPHY_IDS,
   type UseCaseOrgSettingsUpdate,
 } from "../utils/useCaseOrgSettings.utils";
+import { MAX_MODEL_CALLS_PER_RUN } from "../services/frameworkEvidenceSuggestions/limits";
 
 const FILE = "useCaseOrgSettings.ctrl.ts";
 // More than every project-level framework there is; keeps the IN list bounded.
 const MAX_DEFAULT_FRAMEWORKS = 50;
+
+/**
+ * The settings, with the most model calls one evidence suggestions run makes
+ * (read only), so the UI states the bound the code enforces.
+ */
+const withLimits = (settings: object) => ({
+  ...settings,
+  evidence_match_max_model_calls: MAX_MODEL_CALLS_PER_RUN,
+});
 
 export async function getUseCaseOrgSettingsHandler(req: Request, res: Response) {
   const fn = "getUseCaseOrgSettingsHandler";
@@ -20,7 +30,7 @@ export async function getUseCaseOrgSettingsHandler(req: Request, res: Response) 
   try {
     const settings = await getUseCaseOrgSettings(req.organizationId!);
     logStructured("successful", "use case org settings retrieved", fn, FILE);
-    return res.status(200).json(STATUS_CODE[200](settings));
+    return res.status(200).json(STATUS_CODE[200](withLimits(settings)));
   } catch (error) {
     logStructured("error", "failed to retrieve use case org settings", fn, FILE);
     logger.error(`❌ Error in ${fn}:`, error);
@@ -36,7 +46,11 @@ export async function updateUseCaseOrgSettingsHandler(req: Request, res: Respons
     const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
 
     // PARTIAL semantics: only fields present in the body change.
-    if (!has("default_geography") && !has("default_framework_ids")) {
+    if (
+      !has("default_geography") &&
+      !has("default_framework_ids") &&
+      !has("suggest_evidence_on_add")
+    ) {
       return res.status(400).json(STATUS_CODE[400](req.t!("No settings provided")));
     }
 
@@ -79,9 +93,18 @@ export async function updateUseCaseOrgSettingsHandler(req: Request, res: Respons
       update.default_framework_ids = unique;
     }
 
+    if (has("suggest_evidence_on_add")) {
+      if (typeof body.suggest_evidence_on_add !== "boolean") {
+        return res
+          .status(400)
+          .json(STATUS_CODE[400](req.t!("The evidence suggestion setting must be true or false")));
+      }
+      update.suggest_evidence_on_add = body.suggest_evidence_on_add;
+    }
+
     const settings = await upsertUseCaseOrgSettings(req.organizationId!, update);
     logStructured("successful", "use case org settings updated", fn, FILE);
-    return res.status(200).json(STATUS_CODE[200](settings));
+    return res.status(200).json(STATUS_CODE[200](withLimits(settings)));
   } catch (error) {
     logStructured("error", "failed to update use case org settings", fn, FILE);
     logger.error(`❌ Error in ${fn}:`, error);

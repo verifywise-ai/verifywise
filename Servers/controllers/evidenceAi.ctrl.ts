@@ -1,36 +1,23 @@
 import { Request, Response } from "express";
-import { sequelize } from "../database/db";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import {
-  upsertAnalysisQuery,
   getAnalysisByFileIdQuery,
   getQualityScoresQuery,
   getEvidenceGapsQuery,
   getAdoptedEvidenceFrameworksQuery,
-  getAnalysisAuthorQuery,
-  isAnalysisReplaceBlocked,
   getSuggestionsQuery,
   applySuggestionsQuery,
 } from "../utils/evidenceAi.utils";
-import { parseDocument, isSupportedMimeType } from "../advisor/parsers";
-import { trackAIContent } from "../middleware/aiContentTracker.middleware";
-import { analyzeEvidence, type AnalyzerResult } from "../advisor/evidenceAnalyzer/analyzer.service";
-import { resolveFileContent } from "../services/storage";
-import { getLLMKeysWithKeyQuery, getLLMProviderUrl } from "../utils/llmKey.utils";
 import { requestHasPermission } from "../utils/rolePermissions.utils";
-import type { LLMProvider } from "../domain.layer/interfaces/i.llmKey";
-import type {
-  QualityGrade,
-  IQualityScore,
-  IQualityRationale,
-} from "../domain.layer/interfaces/i.evidenceAi";
+import {
+  analyzeFileForUser,
+  ANALYSIS_VISIBILITIES,
+  type AnalysisVisibility,
+} from "../services/evidenceAnalysis.service";
+import type { QualityGrade } from "../domain.layer/interfaces/i.evidenceAi";
 
 const fileName = "evidenceAi.ctrl.ts";
-
-/** The values evidence_ai_analysis.visibility holds (add-ai-visibility-columns). */
-const ANALYSIS_VISIBILITIES = ["public", "private"] as const;
-type AnalysisVisibility = (typeof ANALYSIS_VISIBILITIES)[number];
 
 /** Why another user's analysis may not be replaced (isAnalysisReplaceBlocked). */
 const replaceBlockedMessage = (existingVisibility: string | undefined) =>
@@ -39,115 +26,12 @@ const replaceBlockedMessage = (existingVisibility: string | undefined) =>
     : "A private analysis would replace another user's analysis of this file";
 
 /**
- * Why no grade was produced.
- *
- * analyzeFile turns an organization with no key away with a 400 long before
- * the heuristic path, so "no LLM key" is never the reason there — the key
- * exists and the call failed. Saying otherwise sent a user who had just
- * configured a key back to configure it again (reported 2026-07-29, where the
- * real cause was a provider returning the object wrapped in prose).
- *
- * getAnalysis serves stored rows, including ones written before this endpoint
- * required a key, so the keyless wording still has a caller.
- */
-const NO_KEY_MESSAGE = "AI grading unavailable — no LLM key";
-const gradingFailedMessage = (reason: string) =>
-  `AI grading unavailable — ${reason || "the LLM call failed"}`;
-
-/**
- * No-LLM-key / LLM-failure fallback. Extracts a deterministic summary and
- * candidate findings (no LLM required) but does NOT fabricate a quality grade —
- * all quality judgement comes from the LLM only. quality_score dims and the
- * overall grade are null, with an explanatory message.
- */
-function buildHeuristicResult(documentText: string): {
-  summary: string;
-  keyFindings: string[];
-  complianceAreas: string[];
-  qualityScore: null;
-  overallGrade: null;
-  message: string;
-  suggestions: Array<{
-    control_id: number;
-    control_title: string;
-    framework_type: string;
-    match_score: number;
-    matched_areas: string[];
-  }>;
-} {
-  const complianceKeywords = [
-    "risk",
-    "audit",
-    "compliance",
-    "control",
-    "policy",
-    "regulation",
-    "GDPR",
-    "ISO",
-    "NIST",
-    "EU AI Act",
-    "security",
-    "privacy",
-    "assessment",
-    "monitoring",
-    "incident",
-    "training",
-    "transparency",
-    "accountability",
-    "fairness",
-    "robustness",
-    "data protection",
-  ];
-  const foundAreas = complianceKeywords.filter((kw) =>
-    documentText.toLowerCase().includes(kw.toLowerCase()),
-  );
-  const sentences = documentText.split(/[.!?]+/).filter((s) => s.trim().length > 20);
-  const findingPatterns =
-    /\b(must|shall|should|require|recommend|ensure|implement|maintain|document|verify)\b/i;
-  const keyFindings = sentences
-    .filter((s) => findingPatterns.test(s))
-    .slice(0, 10)
-    .map((s) => s.trim());
-  const summary =
-    documentText.length > 500 ? documentText.substring(0, 500).trim() + "..." : documentText.trim();
-
-  return {
-    summary,
-    keyFindings,
-    complianceAreas: foundAreas,
-    qualityScore: null,
-    overallGrade: null,
-    // Overwritten by the caller with the real failure reason; this stands only
-    // if buildHeuristicResult ever runs somewhere a key genuinely is absent.
-    message: NO_KEY_MESSAGE,
-    suggestions: [],
-  };
-}
-
-/**
- * Map mime type → parse fidelity hint for reliability scoring.
- */
-function inferParseFidelity(fileType: string): "high" | "medium" | "low" | undefined {
-  const t = fileType.toLowerCase();
-  if (
-    t.includes("officedocument.wordprocessing") ||
-    t.includes("text/plain") ||
-    t.includes("text/markdown") ||
-    t.includes("text/html")
-  ) {
-    return "high";
-  }
-  if (t.includes("pdf")) return "medium";
-  if (t.includes("image")) return "low";
-  return undefined;
-}
-
-/**
  * POST /api/evidence-ai/analyze/:fileId
  * Trigger AI analysis for a file. Requires an LLM key — returns 400 if
  * none is configured for the organization. Uses the v2 evidence-analyzer
  * (LLM-rubric + deterministic recency/reliability); falls back to
  * heuristic-v1 only if the LLM call itself fails after a key was found.
+ * The analysis itself is services/evidenceAnalysis.service.ts.
  */
 export async function analyzeFile(req: Request, res: Response) {
   const functionName = "analyzeFile";
@@ -167,224 +51,41 @@ export async function analyzeFile(req: Request, res: Response) {
   logStructured("processing", `analyzing file ${fileId}`, functionName, fileName);
 
   try {
-    const organizationId = req.organizationId!;
-    const userId = req.userId ? Number(req.userId) : null;
-
-    // ---- LLM key required ------------------------------------------
-    // NOTE: a DB error here now surfaces as a 500 (previously it was
-    // swallowed into a heuristic-v1 200 fallback) — documented tradeoff.
-    const clients = await getLLMKeysWithKeyQuery(organizationId);
-    if (clients.length === 0) {
-      return res
-        .status(400)
-        .json(STATUS_CODE[400](req.t!("No LLM keys configured for this organization.")));
-    }
-
-    // ---- File metadata + content ---------------------------------
-    const [fileRows] = await sequelize.query(
-      `SELECT id, filename, type FROM files
-       WHERE id = :fileId AND organization_id = :organizationId`,
-      { replacements: { fileId, organizationId } },
-    );
-    const file = (fileRows as any[])[0];
-    if (!file) {
-      return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
-    }
-
-    // Another member's analysis is not replaced when either side is private
-    // (isAnalysisReplaceBlocked); file.admin may override. Checked before the
-    // LLM call so a refused request spends no AI credits, and again in the
-    // write in case the row changed meanwhile.
-    const replaceGuard = {
-      userId,
+    const outcome = await analyzeFileForUser({
+      fileId,
+      organizationId: req.organizationId!,
+      userId: req.userId ? Number(req.userId) : null,
       visibility,
       canOverride: await requestHasPermission(req, "file.admin"),
-    };
-    const existing = await getAnalysisAuthorQuery(fileId, organizationId);
-    if (isAnalysisReplaceBlocked(existing, replaceGuard)) {
-      return res
-        .status(409)
-        .json(STATUS_CODE[409](req.t!(replaceBlockedMessage(existing?.visibility))));
+    });
+
+    switch (outcome.kind) {
+      case "no_llm_key":
+        return res
+          .status(400)
+          .json(STATUS_CODE[400](req.t!("No LLM keys configured for this organization.")));
+      case "not_found":
+        return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
+      case "replace_blocked":
+        return res
+          .status(409)
+          .json(STATUS_CODE[409](req.t!(replaceBlockedMessage(outcome.visibility))));
+      case "no_text":
+        return res
+          .status(422)
+          .json(STATUS_CODE[422](req.t!("File has no extractable text content")));
+      case "analysis_failed":
+        // Not returned here: this route keeps the stored fallback (storeFallback unset).
+        throw new Error(outcome.reason);
     }
 
-    const [contentRows] = await sequelize.query(
-      `SELECT content, storage_provider, storage_key, octet_length(content) AS size_bytes,
-              uploaded_time AS upload_date
-       FROM files WHERE id = :fileId AND organization_id = :organizationId`,
-      { replacements: { fileId, organizationId } },
+    const { analysis, qualityRationale, message } = outcome;
+    logStructured(
+      "successful",
+      `file ${fileId} analyzed (${String(analysis.analysis_model)})`,
+      functionName,
+      fileName,
     );
-    const contentRow = (contentRows as any[])[0];
-
-    // Bytes may live in the content column (default) or external storage.
-    const storedContent = await resolveFileContent(contentRow ?? {});
-    const sizeBytes = contentRow?.size_bytes ?? storedContent?.length ?? null;
-
-    // Optional expiry from evidence row, if linked.
-    let expiryDate: string | null = null;
-    try {
-      const [eviRows] = await sequelize.query(
-        `SELECT e.expiry_date
-         FROM evidence e
-         JOIN evidence_files ef ON ef.evidence_id = e.id
-         WHERE ef.file_id = :fileId AND e.organization_id = :organizationId
-         LIMIT 1`,
-        { replacements: { fileId, organizationId } },
-      );
-      if ((eviRows as any[]).length > 0) {
-        expiryDate = (eviRows as any[])[0].expiry_date ?? null;
-      }
-    } catch {
-      // evidence_files table may not exist in all installs — non-critical
-    }
-
-    let documentText = "";
-    if (storedContent) {
-      const buffer = Buffer.isBuffer(storedContent) ? storedContent : Buffer.from(storedContent);
-      if (isSupportedMimeType(file.type)) {
-        const parsed = await parseDocument(buffer, file.type);
-        documentText = parsed.text;
-      } else {
-        documentText = buffer.toString("utf-8");
-      }
-    }
-    if (!documentText || documentText.trim().length === 0) {
-      return res.status(422).json(STATUS_CODE[422](req.t!("File has no extractable text content")));
-    }
-
-    // ---- Run the analyzer ------------------------------------------
-    let analyzerResult: AnalyzerResult | null = null;
-    let usedFallback = false;
-    let fallbackReason = "";
-
-    try {
-      const llmKey = clients[0];
-      const baseURL = llmKey.url || getLLMProviderUrl(llmKey.name as LLMProvider);
-      analyzerResult = await analyzeEvidence({
-        documentText,
-        filename: file.filename,
-        fileType: file.type,
-        fileSizeBytes: sizeBytes,
-        uploadDate: contentRow?.upload_date ?? null,
-        expiryDate,
-        parseFidelity: inferParseFidelity(file.type),
-        llmKey: {
-          apiKey: llmKey.key || "",
-          baseURL,
-          model: llmKey.model,
-          provider: llmKey.name as "Anthropic" | "OpenAI" | "OpenRouter" | "Custom",
-          headers: llmKey.custom_headers || undefined,
-        },
-      });
-    } catch (llmErr) {
-      logger.warn("[evidenceAnalyzer] LLM analysis failed, falling back to heuristic-v1", llmErr);
-      usedFallback = true;
-      fallbackReason = (llmErr as Error).message || "LLM error";
-    }
-
-    // ---- Fallback path -------------------------------------------
-    let summary: string;
-    let keyFindings: any;
-    let complianceAreas: any;
-    let qualityScore: IQualityScore | null;
-    let overallGrade: QualityGrade | null;
-    let qualityRationale: IQualityRationale | null = null;
-    let message: string | null = null;
-    let suggestions: any[];
-    let modelLabel: string;
-    let auditMetadata: any | null = null;
-
-    if (analyzerResult && !usedFallback) {
-      summary = analyzerResult.summary;
-      // Frontend expects key_findings as string[]. Quote-grounded findings
-      // are kept in the audit metadata (analyzerResult.audit.findings_with_quotes).
-      keyFindings = analyzerResult.key_findings;
-      complianceAreas = analyzerResult.compliance_areas;
-      qualityScore = analyzerResult.quality_score;
-      overallGrade = analyzerResult.overall_quality_grade;
-      qualityRationale = analyzerResult.quality_rationale;
-      suggestions = analyzerResult.suggested_control_links;
-      modelLabel = analyzerResult.analysis_model;
-      auditMetadata = analyzerResult.audit;
-    } else {
-      const h = buildHeuristicResult(documentText);
-      summary = h.summary;
-      keyFindings = h.keyFindings;
-      complianceAreas = h.complianceAreas;
-      // No LLM => no grade is computed. dims + overall are null with a message.
-      qualityScore = h.qualityScore;
-      overallGrade = h.overallGrade;
-      // The key is present — analyzeFile 400s without one — so report what
-      // actually went wrong rather than sending the user to re-enter a key
-      // they already configured.
-      message = gradingFailedMessage(fallbackReason);
-      suggestions = h.suggestions;
-      modelLabel = `heuristic-v1${fallbackReason ? ` (fallback: ${fallbackReason})` : ""}`;
-      // Heuristic path leaves audit_metadata null — no rationales available.
-    }
-
-    // ---- Persist -------------------------------------------------
-    const analysis = await upsertAnalysisQuery(
-      fileId,
-      organizationId,
-      {
-        summary,
-        key_findings: keyFindings,
-        compliance_areas: complianceAreas,
-        quality_score: qualityScore,
-        overall_quality_grade: overallGrade,
-        suggested_control_links: suggestions,
-        analysis_model: modelLabel,
-        analyzed_by: userId,
-        visibility,
-        audit_metadata: auditMetadata,
-      },
-      replaceGuard,
-    );
-    if (!analysis) {
-      // Another user's analysis landed while this one ran.
-      const current = await getAnalysisAuthorQuery(fileId, organizationId);
-      return res
-        .status(409)
-        .json(STATUS_CODE[409](req.t!(replaceBlockedMessage(current?.visibility))));
-    }
-
-    // ---- Auto-apply control links --------------------------------
-    // A private analysis is its author's alone, so its suggestions are not
-    // turned into organization-wide links.
-    if (visibility !== "private" && suggestions.length > 0) {
-      try {
-        await applySuggestionsQuery(
-          fileId,
-          organizationId,
-          suggestions.map((s: any) => ({
-            control_id: s.control_id,
-            framework_type: s.framework_type,
-          })),
-          userId ?? undefined,
-        );
-      } catch (linkErr) {
-        logger.warn("Auto-apply suggestions failed (non-critical):", linkErr);
-      }
-    }
-
-    // ---- AI content tracking -------------------------------------
-    trackAIContent(
-      organizationId,
-      "evidence",
-      fileId,
-      {
-        badgeType: "generated",
-        modelUsed: modelLabel,
-        modelProvider: usedFallback ? "verifywise" : "llm",
-        toolName: "evidence-analysis",
-        promptSummary: `Analyzed file ${file.filename}: ${complianceAreas.length} compliance areas, ${
-          Array.isArray(keyFindings) ? keyFindings.length : 0
-        } findings`,
-      },
-      userId,
-    ).catch(() => {});
-
-    logStructured("successful", `file ${fileId} analyzed (${modelLabel})`, functionName, fileName);
     // quality_rationale isn't persisted; return it transiently on the analyze
     // response. message is set only on the no-grade fallback path.
     return res.status(200).json(

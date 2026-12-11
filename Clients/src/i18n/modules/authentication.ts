@@ -74,6 +74,34 @@ export const de: Record<string, string> = {
   "Account changed": "Konto gewechselt",
   "You signed in as another user in another tab. Reloading.":
     "Sie haben sich in einem anderen Tab als anderer Benutzer angemeldet. Die Seite wird neu geladen.",
+  // MCP sign-in consent page (/mcp/authorize)
+  "Could not send your answer.": "Ihre Antwort konnte nicht gesendet werden.",
+  "This page needs a sign-in request. Start again from your MCP client.":
+    "Diese Seite benötigt eine Anmeldeanfrage. Starten Sie erneut in Ihrem MCP-Client.",
+  "Use the {count} VerifyWise tool your account has":
+    "{count} VerifyWise-Tool Ihres Kontos verwenden",
+  "Use the {count} VerifyWise tools your account has":
+    "Die {count} VerifyWise-Tools Ihres Kontos verwenden",
+  "Use the VerifyWise tools your account has": "Die VerifyWise-Tools Ihres Kontos verwenden",
+  "Act as you in {organization}": "In {organization} in Ihrem Namen handeln",
+  "Stay connected until you disconnect it in Settings → MCP":
+    "Verbunden bleiben, bis Sie die Verbindung unter Einstellungen → MCP trennen",
+  "Allow only if you started this in your MCP client. Your browser then goes back to {host}.":
+    "Erlauben Sie dies nur, wenn Sie den Vorgang in Ihrem MCP-Client gestartet haben. Ihr Browser kehrt danach zu {host} zurück.",
+  "Loading the sign-in request…": "Anmeldeanfrage wird geladen…",
+  "Allow {client} to use VerifyWise": "{client} die Nutzung von VerifyWise erlauben",
+  "Allow an MCP client to use VerifyWise": "Einem MCP-Client die Nutzung von VerifyWise erlauben",
+  "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.":
+    "Dieser Client läuft auf einer Website, {host}, nicht auf Ihrem Computer. Jeder kann einen Client unter beliebigem Namen registrieren. Erlauben Sie ihn daher nur, wenn Sie {host} vertrauen und diese Verbindung dort gestartet haben.",
+  "This connection is for {assistant} on {host}. {assistant} will use VerifyWise as you, from its own servers. Allow it only if you just added VerifyWise as a connector in {assistant}.":
+    "Diese Verbindung ist für {assistant} auf {host}. {assistant} nutzt VerifyWise dann von seinen eigenen Servern aus in Ihrem Namen. Erlauben Sie sie nur, wenn Sie VerifyWise gerade als Connector in {assistant} hinzugefügt haben.",
+  "Super admin, no organization": "Super-Admin, keine Organisation",
+  "{client} will be able to": "{client} kann dann",
+  "The client will be able to": "Der Client kann dann",
+  "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
+    "Nur Admins und Super-Admins können einen MCP-Client verbinden. Melden Sie sich mit einem solchen Konto an oder brechen Sie ab.",
+  "Allowing...": "Wird erlaubt...",
+  "Allow": "Erlauben",
 };
 
 export const fr: Record<string, string> = {
@@ -149,6 +177,34 @@ export const fr: Record<string, string> = {
   "Account changed": "Compte modifié",
   "You signed in as another user in another tab. Reloading.":
     "Vous vous êtes connecté avec un autre utilisateur dans un autre onglet. Rechargement.",
+  // MCP sign-in consent page (/mcp/authorize)
+  "Could not send your answer.": "Impossible d'envoyer votre réponse.",
+  "This page needs a sign-in request. Start again from your MCP client.":
+    "Cette page nécessite une demande de connexion. Recommencez depuis votre client MCP.",
+  "Use the {count} VerifyWise tool your account has":
+    "Utiliser {count} outil VerifyWise de votre compte",
+  "Use the {count} VerifyWise tools your account has":
+    "Utiliser les {count} outils VerifyWise de votre compte",
+  "Use the VerifyWise tools your account has": "Utiliser les outils VerifyWise de votre compte",
+  "Act as you in {organization}": "Agir en votre nom dans {organization}",
+  "Stay connected until you disconnect it in Settings → MCP":
+    "Rester connecté jusqu'à ce que vous le déconnectiez dans Paramètres → MCP",
+  "Allow only if you started this in your MCP client. Your browser then goes back to {host}.":
+    "N'autorisez que si vous avez lancé cette demande dans votre client MCP. Votre navigateur retournera ensuite vers {host}.",
+  "Loading the sign-in request…": "Chargement de la demande de connexion…",
+  "Allow {client} to use VerifyWise": "Autoriser {client} à utiliser VerifyWise",
+  "Allow an MCP client to use VerifyWise": "Autoriser un client MCP à utiliser VerifyWise",
+  "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.":
+    "Ce client s'exécute sur un site web, {host}, et non sur votre ordinateur. N'importe qui peut enregistrer un client sous n'importe quel nom : autorisez-le uniquement si vous faites confiance à {host} et si vous y avez lancé cette connexion.",
+  "This connection is for {assistant} on {host}. {assistant} will use VerifyWise as you, from its own servers. Allow it only if you just added VerifyWise as a connector in {assistant}.":
+    "Cette connexion est destinée à {assistant} sur {host}. {assistant} utilisera VerifyWise en votre nom, depuis ses propres serveurs. Autorisez-la uniquement si vous venez d'ajouter VerifyWise comme connecteur dans {assistant}.",
+  "Super admin, no organization": "Super administrateur, aucune organisation",
+  "{client} will be able to": "{client} pourra",
+  "The client will be able to": "Le client pourra",
+  "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
+    "Seuls les administrateurs et les super administrateurs peuvent connecter un client MCP. Connectez-vous avec un tel compte ou annulez.",
+  "Allowing...": "Autorisation...",
+  "Allow": "Autoriser",
 };
 
 export const es: Record<string, string> = {
@@ -224,4 +280,32 @@ export const es: Record<string, string> = {
   "Account changed": "Cuenta cambiada",
   "You signed in as another user in another tab. Reloading.":
     "Iniciaste sesión con otro usuario en otra pestaña. Recargando.",
+  // MCP sign-in consent page (/mcp/authorize)
+  "Could not send your answer.": "No se pudo enviar tu respuesta.",
+  "This page needs a sign-in request. Start again from your MCP client.":
+    "Esta página necesita una solicitud de inicio de sesión. Vuelve a empezar desde tu cliente MCP.",
+  "Use the {count} VerifyWise tool your account has":
+    "Usar {count} herramienta de VerifyWise de tu cuenta",
+  "Use the {count} VerifyWise tools your account has":
+    "Usar las {count} herramientas de VerifyWise de tu cuenta",
+  "Use the VerifyWise tools your account has": "Usar las herramientas de VerifyWise de tu cuenta",
+  "Act as you in {organization}": "Actuar en tu nombre en {organization}",
+  "Stay connected until you disconnect it in Settings → MCP":
+    "Seguir conectado hasta que lo desconectes en Configuración → MCP",
+  "Allow only if you started this in your MCP client. Your browser then goes back to {host}.":
+    "Permítelo solo si iniciaste esto en tu cliente MCP. Después, tu navegador volverá a {host}.",
+  "Loading the sign-in request…": "Cargando la solicitud de inicio de sesión…",
+  "Allow {client} to use VerifyWise": "Permitir que {client} use VerifyWise",
+  "Allow an MCP client to use VerifyWise": "Permitir que un cliente MCP use VerifyWise",
+  "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.":
+    "Este cliente se ejecuta en un sitio web, {host}, no en tu ordenador. Cualquiera puede registrar un cliente con cualquier nombre, así que permítelo solo si confías en {host} y empezaste esta conexión allí.",
+  "This connection is for {assistant} on {host}. {assistant} will use VerifyWise as you, from its own servers. Allow it only if you just added VerifyWise as a connector in {assistant}.":
+    "Esta conexión es para {assistant} en {host}. {assistant} usará VerifyWise en tu nombre, desde sus propios servidores. Permítela solo si acabas de añadir VerifyWise como conector en {assistant}.",
+  "Super admin, no organization": "Superadministrador, sin organización",
+  "{client} will be able to": "{client} podrá",
+  "The client will be able to": "El cliente podrá",
+  "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
+    "Solo los administradores y superadministradores pueden conectar un cliente MCP. Inicia sesión con una cuenta así o cancela.",
+  "Allowing...": "Permitiendo...",
+  "Allow": "Permitir",
 };

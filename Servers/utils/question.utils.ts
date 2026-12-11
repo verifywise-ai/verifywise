@@ -342,17 +342,30 @@ export const deleteQuestionByIdQuery = async (
 export const getQuestionBySubTopicIdQuery = async (
   subTopicId: number,
   organizationId: number,
+): Promise<IQuestion[]> => getQuestionsBySubTopicIdsQuery([subTopicId], organizationId);
+
+/**
+ * Questions (with their evidence_files) for many subtopics: one questions
+ * query plus one evidence-files query instead of two queries per subtopic
+ * (avoids N+1 in getAnswers). Rows arrive in the same
+ * `created_at DESC, id ASC` order the per-subtopic query produced, so
+ * grouping them by subtopic_id preserves each subtopic's question order.
+ */
+export const getQuestionsBySubTopicIdsQuery = async (
+  subTopicIds: number[],
+  organizationId: number,
 ): Promise<IQuestion[]> => {
+  if (subTopicIds.length === 0) return [];
   const result = await sequelize.query(
-    `SELECT * FROM questions WHERE organization_id = :organizationId AND subtopic_id = :subtopic_id ORDER BY created_at DESC, id ASC`,
+    `SELECT * FROM questions WHERE organization_id = :organizationId AND subtopic_id IN (:subTopicIds) ORDER BY created_at DESC, id ASC`,
     {
-      replacements: { organizationId, subtopic_id: subTopicId },
+      replacements: { organizationId, subTopicIds },
       mapToModel: true,
       model: QuestionModel,
     },
   );
 
-  // Batch fetch evidence files
+  // Batch fetch evidence files for all questions at once
   const questionIds = result.map((q) => q.id!);
   let filesMap = new Map<number, any[]>();
 

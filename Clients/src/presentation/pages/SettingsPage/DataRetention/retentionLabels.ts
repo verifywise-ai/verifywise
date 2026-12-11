@@ -17,7 +17,8 @@ export const AUDIT_PERIOD_MONTHS = [12, 24, 36, 60, 84, 120] as const;
 export const ROW_TITLES: Record<RetentionRecordKey, { title: string; description?: string }> = {
   audit_records: {
     title: "Audit records",
-    description: "Audit ledger, event log, change history, AI Advisor actions, file access logs",
+    description:
+      "Audit ledger, event log, change history, AI Advisor actions, file access logs, MCP calls",
   },
   ai_gateway_guardrail_logs: { title: "AI Gateway guardrail logs" },
   ai_gateway_spend_logs: { title: "AI Gateway spend logs" },

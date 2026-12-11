@@ -62,6 +62,7 @@ import { apiAccessContent } from './integrations/api-access';
 import { automationsContent } from './integrations/automations';
 import { extensionsContent } from './integrations/extensions';
 import { superAdminContent } from './settings/super-admin';
+import { singleSignOnContent } from './settings/single-sign-on';
 import { llmEvalsOverviewContent } from './llm-evals/llm-evals-overview';
 import { runningExperimentsContent } from './llm-evals/running-experiments';
 import { managingDatasetsContent } from './llm-evals/managing-datasets';
@@ -194,6 +195,7 @@ export const articleContentMap: Record<string, ArticleContent> = {
   'settings/user-groups': userGroupsContent,
   'settings/notifications': notificationsContent,
   'settings/super-admin': superAdminContent,
+  'settings/single-sign-on': singleSignOnContent,
   // Integrations
   'integrations/integration-overview': integrationOverviewContent,
   'integrations/slack-integration': slackIntegrationContent,

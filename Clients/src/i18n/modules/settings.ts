@@ -141,8 +141,17 @@ export const de: Record<string, string> = {
   "OpenAI-compatible endpoint (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)":
     "OpenAI-kompatibler Endpunkt (LiteLLM, vLLM, Ollama, Azure OpenAI usw.)",
   "Quantitative Risk Assessment": "Quantitative Risikobewertung",
-  "Select a provider first to see available models":
-    "Wählen Sie zuerst einen Anbieter aus, um verfügbare Modelle zu sehen",
+  "Loading models…": "Modelle werden geladen…",
+  "Enter the API key to load the models it can use.":
+    "Geben Sie den API-Schlüssel ein, um die Modelle zu laden, die er nutzen kann.",
+  "Enter the endpoint URL and API key to load the models they offer.":
+    "Geben Sie die Endpunkt-URL und den API-Schlüssel ein, um die verfügbaren Modelle zu laden.",
+  "Showing the first models only. Use Other to enter a different one.":
+    "Es werden nur die ersten Modelle angezeigt. Wählen Sie Andere, um ein anderes einzugeben.",
+  "Couldn't load models. Enter the model name instead.":
+    "Die Modelle konnten nicht geladen werden. Geben Sie stattdessen den Modellnamen ein.",
+  "No chat models found for this key. Enter the model name.":
+    "Für diesen Schlüssel wurden keine Chat-Modelle gefunden. Geben Sie den Modellnamen ein.",
   "Skip this file": "Diese Datei überspringen",
   "Waiting...": "Wartet...",
   "Add your first LLM API key to enable access to your VerifyWise Advisor.":
@@ -223,16 +232,64 @@ export const de: Record<string, string> = {
   "Field key": "Feldschlüssel",
   "Field type": "Feldtyp",
   "Options (one per line)": "Optionen (eine pro Zeile)",
-  "Configure Microsoft Entra ID single sign-on": "Microsoft Entra ID Single Sign-on konfigurieren",
+  "Configure single sign-on with Microsoft Entra ID or OpenID Connect":
+    "Single Sign-on mit Microsoft Entra ID oder OpenID Connect konfigurieren",
   "Entra ID SSO configuration": "Entra ID SSO-Konfiguration",
   "Enable Entra ID SSO": "Entra ID SSO aktivieren",
+  "Issuer URL is required": "Die Issuer-URL ist erforderlich",
+  "Client ID is required": "Die Client-ID ist erforderlich",
+  "Client secret is required": "Das Client-Secret ist erforderlich",
+  "Every mapping needs a group name": "Jede Zuordnung braucht einen Gruppennamen",
+  "Button label must be {max} characters or fewer":
+    "Die Schaltflächenbeschriftung darf höchstens {max} Zeichen lang sein",
+  "Could not save the configuration": "Die Konfiguration konnte nicht gespeichert werden",
+  "Could not update the sign-in status": "Der Anmeldestatus konnte nicht aktualisiert werden",
+  "Some changes are not saved yet. Save again to keep them.":
+    "Einige Änderungen sind noch nicht gespeichert. Speichern Sie erneut, um sie zu übernehmen.",
+  "Could not load the OpenID Connect settings. Reload the page to try again.":
+    "Die OpenID-Connect-Einstellungen konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
+  "Saved. Leave blank to keep it.": "Gespeichert. Leer lassen, um es beizubehalten.",
+  "Remove mapping": "Zuordnung entfernen",
+  "Copy redirect URI": "Redirect-URI kopieren",
+  "Role for mapping {number}": "Rolle für Zuordnung {number}",
+  "Client ID": "Client-ID",
+  "Works with any OpenID Connect provider, such as Okta. Register this redirect URI in your provider, then enter the issuer URL and the client credentials it gives you.":
+    "Funktioniert mit jedem OpenID-Connect-Anbieter, zum Beispiel Okta. Registrieren Sie diese Redirect-URI bei Ihrem Anbieter und geben Sie dann die Issuer-URL und die Client-Zugangsdaten ein, die Sie erhalten.",
+  "Group names must match your provider exactly, including case. If a person is in several groups, the highest role wins.":
+    "Gruppennamen müssen genau mit denen Ihres Anbieters übereinstimmen, auch in der Groß- und Kleinschreibung. Gehört eine Person zu mehreren Gruppen, gilt die höchste Rolle.",
+  "Lets people in this organization sign in with your OpenID Connect provider. Configuration must be saved before enabling.":
+    "Ermöglicht den Personen in dieser Organisation, sich mit Ihrem OpenID-Connect-Anbieter anzumelden. Die Konfiguration muss vor der Aktivierung gespeichert sein.",
+  "Add mapping": "Zuordnung hinzufügen",
+  "Button label": "Schaltflächenbeschriftung",
+  "Default role": "Standardrolle",
+  "Enable OpenID Connect sign-in": "OpenID-Connect-Anmeldung aktivieren",
+  "Enter it again if you change the issuer URL or client ID.":
+    "Geben Sie es erneut ein, wenn Sie die Issuer-URL oder die Client-ID ändern.",
+  "Enter the client ID": "Client-ID eingeben",
+  "Enter the client secret": "Client-Secret eingeben",
+  "Extra scopes": "Zusätzliche Scopes",
+  "Group name": "Gruppenname",
+  "Group name from your provider": "Gruppenname Ihres Anbieters",
+  "Groups claim": "Gruppen-Claim",
+  "Issuer URL": "Issuer-URL",
+  "OpenID Connect SSO configuration": "OpenID-Connect-SSO-Konfiguration",
+  "Redirect URI": "Redirect-URI",
+  "Role mapping": "Rollenzuordnung",
+  "Separated by spaces. openid, email and profile are always requested.":
+    "Durch Leerzeichen getrennt. openid, email und profile werden immer angefordert.",
+  'Shown on the login page as "Sign in with ...".':
+    "Wird auf der Anmeldeseite als „Anmelden mit ...“ angezeigt.",
+  "The address that serves your provider's discovery document.":
+    "Die Adresse, unter der das Discovery-Dokument Ihres Anbieters bereitgestellt wird.",
+  "Used when none of the mappings below match.":
+    "Wird verwendet, wenn keine der folgenden Zuordnungen passt.",
   "Cloud environment": "Cloud-Umgebung",
   "Azure Public Cloud": "Azure Public Cloud",
   "Azure Government": "Azure Government",
   "Tenant id": "Mandanten-ID",
   "Enter your Azure AD Tenant ID": "Geben Sie Ihre Azure AD-Mandanten-ID ein",
-  "Found in Azure Portal &gt; Microsoft Entra ID &gt; Overview &gt; Tenant ID":
-    "Zu finden im Azure-Portal &gt; Microsoft Entra ID &gt; Übersicht &gt; Mandanten-ID",
+  "Found in Azure Portal > Microsoft Entra ID > Overview > Tenant ID":
+    "Zu finden im Azure-Portal > Microsoft Entra ID > Übersicht > Mandanten-ID",
   "Client id": "Client-ID",
   "Enter your Application (client) ID": "Geben Sie Ihre Anwendungs-(Client-)ID ein",
   "Client secret": "Client-Geheimnis",
@@ -434,8 +491,8 @@ export const de: Record<string, string> = {
   "Default retention policy": "Standard-Aufbewahrungsrichtlinie",
   "File retention": "Dateiaufbewahrung",
   "Audit records": "Auditdatensätze",
-  "Audit ledger, event log, change history, AI Advisor actions, file access logs":
-    "Audit-Ledger, Ereignisprotokoll, Änderungshistorie, Aktionen des KI-Advisors, Dateizugriffsprotokolle",
+  "Audit ledger, event log, change history, AI Advisor actions, file access logs, MCP calls":
+    "Audit-Ledger, Ereignisprotokoll, Änderungshistorie, Aktionen des KI-Advisors, Dateizugriffsprotokolle, MCP-Aufrufe",
   "AI Gateway guardrail logs": "Guardrail-Protokolle des AI Gateway",
   "AI Gateway spend logs": "Kostenprotokolle des AI Gateway",
   "Agent Control logs": "Agent-Control-Protokolle",
@@ -817,8 +874,138 @@ export const de: Record<string, string> = {
     "OpenRouter war nicht erreichbar, um diesen Schlüssel zu prüfen.",
   "Could not reach the endpoint to check this key.":
     "Der Endpunkt war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Gemini to check this key.":
+    "Gemini war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Mistral to check this key.":
+    "Mistral war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach xAI to check this key.":
+    "xAI war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Cohere to check this key.":
+    "Cohere war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Groq to check this key.":
+    "Groq war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach DeepSeek to check this key.":
+    "DeepSeek war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Together to check this key.":
+    "Together war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Could not reach Fireworks to check this key.":
+    "Fireworks war nicht erreichbar, um diesen Schlüssel zu prüfen.",
+  "Paste your Gemini API key": "Fügen Sie Ihren Gemini-API-Schlüssel ein",
+  "Paste your Mistral API key": "Fügen Sie Ihren Mistral-API-Schlüssel ein",
+  "Paste your xAI API key": "Fügen Sie Ihren xAI-API-Schlüssel ein",
+  "Paste your Cohere API key": "Fügen Sie Ihren Cohere-API-Schlüssel ein",
+  "Paste your Groq API key": "Fügen Sie Ihren Groq-API-Schlüssel ein",
+  "Paste your DeepSeek API key": "Fügen Sie Ihren DeepSeek-API-Schlüssel ein",
+  "Paste your Together API key": "Fügen Sie Ihren Together-API-Schlüssel ein",
+  "Paste your Fireworks API key": "Fügen Sie Ihren Fireworks-API-Schlüssel ein",
+  // LLM key form: model and provider names stay as they are.
+  "Command A": "Command A",
+  "Command A Reasoning": "Command A Reasoning",
+  "DeepSeek Flash": "DeepSeek Flash",
+  "DeepSeek V4 Pro": "DeepSeek V4 Pro",
+  "DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash",
+  "GLM 5.3 Flash": "GLM 5.3 Flash",
+  "GPT-OSS 20B": "GPT-OSS 20B",
+  "Kimi K3": "Kimi K3",
+  "Kimi K3.1 Pro": "Kimi K3.1 Pro",
+  "Qwen3.6 Plus": "Qwen3.6 Plus",
+  "Command R": "Command R",
+  "Command R+": "Command R+",
+  "Command R7B": "Command R7B",
+  "Fireworks": "Fireworks",
+  "GPT-OSS 120B": "GPT-OSS 120B",
+  "Together": "Together",
+  "Mistral Large (latest)": "Mistral Large (neueste)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Sie haben den Anbieter oder den Endpunkt geändert. Geben Sie den API-Schlüssel daher erneut ein.",
+  "Suggest evidence when a framework is added":
+    "Nachweise vorschlagen, wenn ein Framework hinzugefügt wird",
+  "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
+    "Prüft die analysierten Dateien des Anwendungsfalls anhand der Anforderungen des neuen Frameworks und verwendet dazu den LLM-Schlüssel Ihrer Organisation. Ist die Option aus, läuft nichts, bis jemand auf „Analysieren und abgleichen“ klickt.",
+  // Use case templates (Settings → Use case templates).
+  "Potential impact can't be longer than 255 characters.":
+    "Die potenzielle Auswirkung darf nicht länger als 255 Zeichen sein.",
+  "Use case templates": "Anwendungsfallvorlagen",
+  "Starting points for new use cases, with frameworks and risks":
+    "Ausgangspunkte für neue Anwendungsfälle, mit Rahmenwerken und Risiken",
+  "Your organization's starting points for new use cases. Changes reach existing use cases only when you add missing items to them.":
+    "Die Ausgangspunkte Ihrer Organisation für neue Anwendungsfälle. Änderungen erreichen bestehende Anwendungsfälle erst, wenn Sie ihnen fehlende Elemente hinzufügen.",
+  "Templates prefill a new use case with your frameworks and risks.":
+    "Vorlagen füllen einen neuen Anwendungsfall mit Ihren Rahmenwerken und Risiken vor.",
+  "The templates could not be loaded.": "Die Vorlagen konnten nicht geladen werden.",
+  "Search templates": "Vorlagen durchsuchen",
+  "No templates match your search.": "Keine Vorlagen entsprechen Ihrer Suche.",
+  "Used by": "Verwendet von",
+  "{n} use case": "{n} Anwendungsfall",
+  "{n} use cases": "{n} Anwendungsfälle",
+  "Review missing items": "Fehlende Elemente prüfen",
+  "Review missing items: {name}": "Fehlende Elemente prüfen: {name}",
+  "Edit template": "Vorlage bearbeiten",
+  "Edit template: {name}": "Vorlage bearbeiten: {name}",
+  "Delete template": "Vorlage löschen",
+  "Delete template: {name}": "Vorlage löschen: {name}",
+  "No use case uses this template.": "Kein Anwendungsfall verwendet diese Vorlage.",
+  "{n} use case uses this template. It keeps its frameworks and risks and loses only the link.":
+    "{n} Anwendungsfall verwendet diese Vorlage. Er behält seine Rahmenwerke und Risiken und verliert nur die Verknüpfung.",
+  "{n} use cases use this template. They keep their frameworks and risks and lose only the link.":
+    "{n} Anwendungsfälle verwenden diese Vorlage. Sie behalten ihre Rahmenwerke und Risiken und verlieren nur die Verknüpfung.",
+  "A new use case made from this template starts with these values.":
+    "Ein neuer Anwendungsfall aus dieser Vorlage beginnt mit diesen Werten.",
+  "Enter a template name": "Geben Sie einen Vorlagennamen ein",
+  "Use at most {max} characters": "Verwenden Sie höchstens {max} Zeichen",
+  "Enter a risk name": "Geben Sie einen Risikonamen ein",
+  "The template could not be saved.": "Die Vorlage konnte nicht gespeichert werden.",
+  "Select frameworks": "Rahmenwerke auswählen",
+  "No risks yet. Each risk is added to the risk register of a new use case.":
+    "Noch keine Risiken. Jedes Risiko wird dem Risikoregister eines neuen Anwendungsfalls hinzugefügt.",
+  "risk {n}": "Risiko {n}",
+  "Hide details of {name}": "Details von {name} ausblenden",
+  "Show details of {name}": "Details von {name} anzeigen",
+  "Move {name} up": "{name} nach oben verschieben",
+  "Move {name} down": "{name} nach unten verschieben",
+  "Remove {name}": "{name} entfernen",
+  "Select categories": "Kategorien auswählen",
+  "Add risk": "Risiko hinzufügen",
+  "A template holds at most {max} risks.": "Eine Vorlage enthält höchstens {max} Risiken.",
+  "Potential impact": "Potenzielle Auswirkung",
+  "Rare": "Selten",
+  "Unlikely": "Unwahrscheinlich",
+  "Possible": "Möglich",
+  "Likely": "Wahrscheinlich",
+  "Almost Certain": "Nahezu sicher",
+  "Missing items: {name}": "Fehlende Elemente: {name}",
+  "Use cases made from this template that lack some of its frameworks or risks. Ticked items are added.":
+    "Anwendungsfälle aus dieser Vorlage, denen einige ihrer Rahmenwerke oder Risiken fehlen. Markierte Elemente werden hinzugefügt.",
+  "Framework {id}": "Rahmenwerk {id}",
+  "Risk {id}": "Risiko {id}",
+  "Use case {id}": "Anwendungsfall {id}",
+  "The items could not be added.": "Die Elemente konnten nicht hinzugefügt werden.",
+  "The missing items could not be loaded.": "Die fehlenden Elemente konnten nicht geladen werden.",
+  "Every use case from this template has all its items.":
+    "Jeder Anwendungsfall aus dieser Vorlage hat alle ihre Elemente.",
+  "{n} use case is missing items": "{n} Anwendungsfall fehlen Elemente",
+  "{n} use cases are missing items": "{n} Anwendungsfällen fehlen Elemente",
+  "Add selected": "Ausgewählte hinzufügen",
+  "{n} use case updated": "{n} Anwendungsfall aktualisiert",
+  "{n} use cases updated": "{n} Anwendungsfälle aktualisiert",
+  "Approval pending: frameworks not added": "Genehmigung ausstehend: Rahmenwerke nicht hinzugefügt",
+  "Approval rejected": "Genehmigung abgelehnt",
+  "Approval withdrawn": "Genehmigung zurückgezogen",
+  "Retired": "Außer Betrieb",
+  "No longer uses this template": "Verwendet diese Vorlage nicht mehr",
+  "Could not be updated": "Konnte nicht aktualisiert werden",
+  "{reason}: frameworks not added": "{reason}: Rahmenwerke nicht hinzugefügt",
+  "Frameworks not added: {names}": "Rahmenwerke nicht hinzugefügt: {names}",
+  "Some frameworks not added: {names}": "Einige Rahmenwerke nicht hinzugefügt: {names}",
+  "Unknown user": "Unbekannter Benutzer",
+  "Need help finding these values? Visit Azure Portal → Microsoft Entra ID → App registrations → [Your App]. Under Authentication → Redirect URIs, register exactly this URL: {url}":
+    "Brauchen Sie Hilfe beim Finden dieser Werte? Öffnen Sie Azure Portal → Microsoft Entra ID → App registrations → [Ihre App]. Registrieren Sie unter Authentication → Redirect URIs genau diese URL: {url}",
+  "Found in Azure Portal > App registrations > [Your App] > Application (client) ID":
+    "Zu finden im Azure-Portal > App registrations > [Ihre App] > Application (client) ID",
+  "Enable SSO authentication for this organization. Configuration must be saved before enabling.":
+    "SSO-Authentifizierung für diese Organisation aktivieren. Die Konfiguration muss vor dem Aktivieren gespeichert werden.",
+  "Enable SSO": "SSO aktivieren",
+  "Disable SSO": "SSO deaktivieren",
 };
 
 export const fr: Record<string, string> = {
@@ -964,8 +1151,17 @@ export const fr: Record<string, string> = {
   "OpenAI-compatible endpoint (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)":
     "Point de terminaison compatible OpenAI (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)",
   "Quantitative Risk Assessment": "Évaluation quantitative des risques",
-  "Select a provider first to see available models":
-    "Sélectionnez d'abord un fournisseur pour voir les modèles disponibles",
+  "Loading models…": "Chargement des modèles…",
+  "Enter the API key to load the models it can use.":
+    "Saisissez la clé API pour charger les modèles qu'elle peut utiliser.",
+  "Enter the endpoint URL and API key to load the models they offer.":
+    "Saisissez l'URL du point de terminaison et la clé API pour charger les modèles disponibles.",
+  "Showing the first models only. Use Other to enter a different one.":
+    "Seuls les premiers modèles sont affichés. Choisissez Autre pour en saisir un différent.",
+  "Couldn't load models. Enter the model name instead.":
+    "Impossible de charger les modèles. Saisissez plutôt le nom du modèle.",
+  "No chat models found for this key. Enter the model name.":
+    "Aucun modèle de chat trouvé pour cette clé. Saisissez le nom du modèle.",
   "Skip this file": "Ignorer ce fichier",
   "Waiting...": "En attente...",
   "Add your first LLM API key to enable access to your VerifyWise Advisor.":
@@ -1044,17 +1240,64 @@ export const fr: Record<string, string> = {
   "Field key": "Clé du champ",
   "Field type": "Type de champ",
   "Options (one per line)": "Options (une par ligne)",
-  "Configure Microsoft Entra ID single sign-on":
-    "Configurer l'authentification unique Microsoft Entra ID",
+  "Configure single sign-on with Microsoft Entra ID or OpenID Connect":
+    "Configurer l'authentification unique avec Microsoft Entra ID ou OpenID Connect",
   "Entra ID SSO configuration": "Configuration SSO Entra ID",
   "Enable Entra ID SSO": "Activer la connexion unique Entra ID",
+  "Issuer URL is required": "L'URL de l'émetteur est obligatoire",
+  "Client ID is required": "L'ID client est obligatoire",
+  "Client secret is required": "Le secret client est obligatoire",
+  "Every mapping needs a group name": "Chaque correspondance nécessite un nom de groupe",
+  "Button label must be {max} characters or fewer":
+    "Le libellé du bouton ne doit pas dépasser {max} caractères",
+  "Could not save the configuration": "Impossible d'enregistrer la configuration",
+  "Could not update the sign-in status": "Impossible de mettre à jour l'état de la connexion",
+  "Some changes are not saved yet. Save again to keep them.":
+    "Certaines modifications ne sont pas encore enregistrées. Enregistrez à nouveau pour les conserver.",
+  "Could not load the OpenID Connect settings. Reload the page to try again.":
+    "Impossible de charger les paramètres OpenID Connect. Rechargez la page pour réessayer.",
+  "Saved. Leave blank to keep it.": "Enregistré. Laissez vide pour le conserver.",
+  "Remove mapping": "Supprimer la correspondance",
+  "Copy redirect URI": "Copier l'URI de redirection",
+  "Role for mapping {number}": "Rôle pour la correspondance {number}",
+  "Client ID": "ID client",
+  "Works with any OpenID Connect provider, such as Okta. Register this redirect URI in your provider, then enter the issuer URL and the client credentials it gives you.":
+    "Fonctionne avec tout fournisseur OpenID Connect, par exemple Okta. Enregistrez cet URI de redirection chez votre fournisseur, puis saisissez l'URL de l'émetteur et les identifiants client qu'il vous donne.",
+  "Group names must match your provider exactly, including case. If a person is in several groups, the highest role wins.":
+    "Les noms de groupe doivent correspondre exactement à ceux de votre fournisseur, majuscules et minuscules comprises. Si une personne appartient à plusieurs groupes, le rôle le plus élevé s'applique.",
+  "Lets people in this organization sign in with your OpenID Connect provider. Configuration must be saved before enabling.":
+    "Permet aux membres de cette organisation de se connecter avec votre fournisseur OpenID Connect. La configuration doit être enregistrée avant l'activation.",
+  "Add mapping": "Ajouter une correspondance",
+  "Button label": "Libellé du bouton",
+  "Default role": "Rôle par défaut",
+  "Enable OpenID Connect sign-in": "Activer la connexion OpenID Connect",
+  "Enter it again if you change the issuer URL or client ID.":
+    "Saisissez-le à nouveau si vous modifiez l'URL de l'émetteur ou l'ID client.",
+  "Enter the client ID": "Saisissez l'ID client",
+  "Enter the client secret": "Saisissez le secret client",
+  "Extra scopes": "Scopes supplémentaires",
+  "Group name": "Nom du groupe",
+  "Group name from your provider": "Nom du groupe chez votre fournisseur",
+  "Groups claim": "Claim de groupes",
+  "Issuer URL": "URL de l'émetteur",
+  "OpenID Connect SSO configuration": "Configuration SSO OpenID Connect",
+  "Redirect URI": "URI de redirection",
+  "Role mapping": "Correspondance des rôles",
+  "Separated by spaces. openid, email and profile are always requested.":
+    "Séparés par des espaces. openid, email et profile sont toujours demandés.",
+  'Shown on the login page as "Sign in with ...".':
+    "Affiché sur la page de connexion sous la forme « Se connecter avec ... ».",
+  "The address that serves your provider's discovery document.":
+    "L'adresse qui sert le document de découverte de votre fournisseur.",
+  "Used when none of the mappings below match.":
+    "Utilisé lorsqu'aucune des correspondances ci-dessous ne s'applique.",
   "Cloud environment": "Environnement cloud",
   "Azure Public Cloud": "Azure Public Cloud",
   "Azure Government": "Azure Government",
   "Tenant id": "ID de tenant",
   "Enter your Azure AD Tenant ID": "Saisissez l'ID de tenant Azure AD",
-  "Found in Azure Portal &gt; Microsoft Entra ID &gt; Overview &gt; Tenant ID":
-    "Disponible dans le portail Azure &gt; Microsoft Entra ID &gt; Vue d'ensemble &gt; ID de tenant",
+  "Found in Azure Portal > Microsoft Entra ID > Overview > Tenant ID":
+    "Disponible dans le portail Azure > Microsoft Entra ID > Vue d'ensemble > ID de tenant",
   "Client id": "ID client",
   "Enter your Application (client) ID": "Saisissez l'ID de votre application (client)",
   "Client secret": "Secret client",
@@ -1255,8 +1498,8 @@ export const fr: Record<string, string> = {
   "Default retention policy": "Politique de rétention par défaut",
   "File retention": "Rétention des fichiers",
   "Audit records": "Enregistrements d'audit",
-  "Audit ledger, event log, change history, AI Advisor actions, file access logs":
-    "Registre d'audit, journal des événements, historique des modifications, actions de l'AI Advisor, journaux d'accès aux fichiers",
+  "Audit ledger, event log, change history, AI Advisor actions, file access logs, MCP calls":
+    "Registre d'audit, journal des événements, historique des modifications, actions de l'AI Advisor, journaux d'accès aux fichiers, appels MCP",
   "AI Gateway guardrail logs": "Journaux des garde-fous de l'AI Gateway",
   "AI Gateway spend logs": "Journaux de dépenses de l'AI Gateway",
   "Agent Control logs": "Journaux d'Agent Control",
@@ -1637,8 +1880,135 @@ export const fr: Record<string, string> = {
     "Impossible de joindre OpenRouter pour vérifier cette clé.",
   "Could not reach the endpoint to check this key.":
     "Impossible de joindre le point de terminaison pour vérifier cette clé.",
+  "Could not reach Gemini to check this key.":
+    "Impossible de joindre Gemini pour vérifier cette clé.",
+  "Could not reach Mistral to check this key.":
+    "Impossible de joindre Mistral pour vérifier cette clé.",
+  "Could not reach xAI to check this key.": "Impossible de joindre xAI pour vérifier cette clé.",
+  "Could not reach Cohere to check this key.":
+    "Impossible de joindre Cohere pour vérifier cette clé.",
+  "Could not reach Groq to check this key.": "Impossible de joindre Groq pour vérifier cette clé.",
+  "Could not reach DeepSeek to check this key.":
+    "Impossible de joindre DeepSeek pour vérifier cette clé.",
+  "Could not reach Together to check this key.":
+    "Impossible de joindre Together pour vérifier cette clé.",
+  "Could not reach Fireworks to check this key.":
+    "Impossible de joindre Fireworks pour vérifier cette clé.",
+  "Paste your Gemini API key": "Collez votre clé API Gemini",
+  "Paste your Mistral API key": "Collez votre clé API Mistral",
+  "Paste your xAI API key": "Collez votre clé API xAI",
+  "Paste your Cohere API key": "Collez votre clé API Cohere",
+  "Paste your Groq API key": "Collez votre clé API Groq",
+  "Paste your DeepSeek API key": "Collez votre clé API DeepSeek",
+  "Paste your Together API key": "Collez votre clé API Together",
+  "Paste your Fireworks API key": "Collez votre clé API Fireworks",
+  // LLM key form: model and provider names stay as they are.
+  "Command A": "Command A",
+  "Command A Reasoning": "Command A Reasoning",
+  "DeepSeek Flash": "DeepSeek Flash",
+  "DeepSeek V4 Pro": "DeepSeek V4 Pro",
+  "DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash",
+  "GLM 5.3 Flash": "GLM 5.3 Flash",
+  "GPT-OSS 20B": "GPT-OSS 20B",
+  "Kimi K3": "Kimi K3",
+  "Kimi K3.1 Pro": "Kimi K3.1 Pro",
+  "Qwen3.6 Plus": "Qwen3.6 Plus",
+  "Command R": "Command R",
+  "Command R+": "Command R+",
+  "Command R7B": "Command R7B",
+  "Fireworks": "Fireworks",
+  "GPT-OSS 120B": "GPT-OSS 120B",
+  "Together": "Together",
+  "Mistral Large (latest)": "Mistral Large (dernière version)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Vous avez changé de fournisseur ou de point de terminaison : saisissez à nouveau la clé API.",
+  "Suggest evidence when a framework is added": "Suggérer des preuves lors de l'ajout d'un cadre",
+  "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
+    "Compare les fichiers analysés du cas d'usage aux exigences du nouveau cadre, avec la clé LLM de votre organisation. Si l'option est désactivée, rien ne s'exécute tant que personne ne clique sur Analyser et associer.",
+  // Use case templates (Settings → Use case templates).
+  "Potential impact can't be longer than 255 characters.":
+    "L'impact potentiel ne peut pas dépasser 255 caractères.",
+  "Use case templates": "Modèles de cas d'usage",
+  "Starting points for new use cases, with frameworks and risks":
+    "Points de départ pour de nouveaux cas d'usage, avec référentiels et risques",
+  "Your organization's starting points for new use cases. Changes reach existing use cases only when you add missing items to them.":
+    "Les points de départ de votre organisation pour les nouveaux cas d'usage. Les modifications n'atteignent les cas d'usage existants que lorsque vous leur ajoutez les éléments manquants.",
+  "Templates prefill a new use case with your frameworks and risks.":
+    "Les modèles préremplissent un nouveau cas d'usage avec vos référentiels et vos risques.",
+  "The templates could not be loaded.": "Les modèles n'ont pas pu être chargés.",
+  "Search templates": "Rechercher des modèles",
+  "No templates match your search.": "Aucun modèle ne correspond à votre recherche.",
+  "Used by": "Utilisé par",
+  "{n} use case": "{n} cas d'usage",
+  "{n} use cases": "{n} cas d'usage",
+  "Review missing items": "Examiner les éléments manquants",
+  "Review missing items: {name}": "Examiner les éléments manquants : {name}",
+  "Edit template": "Modifier le modèle",
+  "Edit template: {name}": "Modifier le modèle : {name}",
+  "Delete template": "Supprimer le modèle",
+  "Delete template: {name}": "Supprimer le modèle : {name}",
+  "No use case uses this template.": "Aucun cas d'usage n'utilise ce modèle.",
+  "{n} use case uses this template. It keeps its frameworks and risks and loses only the link.":
+    "{n} cas d'usage utilise ce modèle. Il conserve ses référentiels et ses risques et ne perd que le lien.",
+  "{n} use cases use this template. They keep their frameworks and risks and lose only the link.":
+    "{n} cas d'usage utilisent ce modèle. Ils conservent leurs référentiels et leurs risques et ne perdent que le lien.",
+  "A new use case made from this template starts with these values.":
+    "Un nouveau cas d'usage créé à partir de ce modèle démarre avec ces valeurs.",
+  "Enter a template name": "Saisissez un nom de modèle",
+  "Use at most {max} characters": "Utilisez au plus {max} caractères",
+  "Enter a risk name": "Saisissez un nom de risque",
+  "The template could not be saved.": "Le modèle n'a pas pu être enregistré.",
+  "Select frameworks": "Sélectionner des référentiels",
+  "No risks yet. Each risk is added to the risk register of a new use case.":
+    "Aucun risque pour l'instant. Chaque risque est ajouté au registre des risques d'un nouveau cas d'usage.",
+  "risk {n}": "risque {n}",
+  "Hide details of {name}": "Masquer les détails de {name}",
+  "Show details of {name}": "Afficher les détails de {name}",
+  "Move {name} up": "Déplacer {name} vers le haut",
+  "Move {name} down": "Déplacer {name} vers le bas",
+  "Remove {name}": "Retirer {name}",
+  "Select categories": "Sélectionner des catégories",
+  "Add risk": "Ajouter un risque",
+  "A template holds at most {max} risks.": "Un modèle contient au plus {max} risques.",
+  "Potential impact": "Impact potentiel",
+  "Rare": "Rare",
+  "Unlikely": "Peu probable",
+  "Possible": "Possible",
+  "Likely": "Probable",
+  "Almost Certain": "Presque certain",
+  "Missing items: {name}": "Éléments manquants : {name}",
+  "Use cases made from this template that lack some of its frameworks or risks. Ticked items are added.":
+    "Cas d'usage créés à partir de ce modèle auxquels il manque certains de ses référentiels ou risques. Les éléments cochés sont ajoutés.",
+  "Framework {id}": "Référentiel {id}",
+  "Risk {id}": "Risque {id}",
+  "Use case {id}": "Cas d'usage {id}",
+  "The items could not be added.": "Les éléments n'ont pas pu être ajoutés.",
+  "The missing items could not be loaded.": "Les éléments manquants n'ont pas pu être chargés.",
+  "Every use case from this template has all its items.":
+    "Chaque cas d'usage issu de ce modèle possède tous ses éléments.",
+  "{n} use case is missing items": "{n} cas d'usage a des éléments manquants",
+  "{n} use cases are missing items": "{n} cas d'usage ont des éléments manquants",
+  "Add selected": "Ajouter la sélection",
+  "{n} use case updated": "{n} cas d'usage mis à jour",
+  "{n} use cases updated": "{n} cas d'usage mis à jour",
+  "Approval pending: frameworks not added": "Approbation en attente : référentiels non ajoutés",
+  "Approval rejected": "Approbation refusée",
+  "Approval withdrawn": "Approbation retirée",
+  "Retired": "Retiré",
+  "No longer uses this template": "N'utilise plus ce modèle",
+  "Could not be updated": "N'a pas pu être mis à jour",
+  "{reason}: frameworks not added": "{reason} : référentiels non ajoutés",
+  "Frameworks not added: {names}": "Référentiels non ajoutés : {names}",
+  "Some frameworks not added: {names}": "Certains référentiels non ajoutés : {names}",
+  "Unknown user": "Utilisateur inconnu",
+  "Need help finding these values? Visit Azure Portal → Microsoft Entra ID → App registrations → [Your App]. Under Authentication → Redirect URIs, register exactly this URL: {url}":
+    "Besoin d'aide pour trouver ces valeurs ? Ouvrez Azure Portal → Microsoft Entra ID → App registrations → [Votre application]. Sous Authentication → Redirect URIs, enregistrez exactement cette URL : {url}",
+  "Found in Azure Portal > App registrations > [Your App] > Application (client) ID":
+    "Disponible dans le portail Azure > App registrations > [Votre application] > Application (client) ID",
+  "Enable SSO authentication for this organization. Configuration must be saved before enabling.":
+    "Activez l'authentification SSO pour cette organisation. La configuration doit être enregistrée avant l'activation.",
+  "Enable SSO": "Activer le SSO",
+  "Disable SSO": "Désactiver le SSO",
 };
 
 export const es: Record<string, string> = {
@@ -1783,8 +2153,17 @@ export const es: Record<string, string> = {
   "OpenAI-compatible endpoint (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)":
     "Endpoint compatible con OpenAI (LiteLLM, vLLM, Ollama, Azure OpenAI, etc.)",
   "Quantitative Risk Assessment": "Evaluación cuantitativa de riesgos",
-  "Select a provider first to see available models":
-    "Seleccione primero un proveedor para ver los modelos disponibles",
+  "Loading models…": "Cargando modelos…",
+  "Enter the API key to load the models it can use.":
+    "Introduzca la clave de API para cargar los modelos que puede usar.",
+  "Enter the endpoint URL and API key to load the models they offer.":
+    "Introduzca la URL del endpoint y la clave de API para cargar los modelos disponibles.",
+  "Showing the first models only. Use Other to enter a different one.":
+    "Solo se muestran los primeros modelos. Elija Otro para introducir uno distinto.",
+  "Couldn't load models. Enter the model name instead.":
+    "No se pudieron cargar los modelos. Introduzca el nombre del modelo.",
+  "No chat models found for this key. Enter the model name.":
+    "No se encontraron modelos de chat para esta clave. Introduzca el nombre del modelo.",
   "Skip this file": "Omitir este archivo",
   "Waiting...": "Esperando...",
   "Add your first LLM API key to enable access to your VerifyWise Advisor.":
@@ -1862,17 +2241,64 @@ export const es: Record<string, string> = {
   "Field key": "Clave del campo",
   "Field type": "Tipo de campo",
   "Options (one per line)": "Opciones (una por línea)",
-  "Configure Microsoft Entra ID single sign-on":
-    "Configura el inicio de sesión único de Microsoft Entra ID",
+  "Configure single sign-on with Microsoft Entra ID or OpenID Connect":
+    "Configura el inicio de sesión único con Microsoft Entra ID o OpenID Connect",
   "Entra ID SSO configuration": "Configuración de SSO de Entra ID",
   "Enable Entra ID SSO": "Habilitar SSO de Entra ID",
+  "Issuer URL is required": "La URL del emisor es obligatoria",
+  "Client ID is required": "El ID de cliente es obligatorio",
+  "Client secret is required": "El secreto de cliente es obligatorio",
+  "Every mapping needs a group name": "Cada asignación necesita un nombre de grupo",
+  "Button label must be {max} characters or fewer":
+    "La etiqueta del botón no puede superar los {max} caracteres",
+  "Could not save the configuration": "No se pudo guardar la configuración",
+  "Could not update the sign-in status": "No se pudo actualizar el estado del inicio de sesión",
+  "Some changes are not saved yet. Save again to keep them.":
+    "Algunos cambios aún no se han guardado. Guarde de nuevo para conservarlos.",
+  "Could not load the OpenID Connect settings. Reload the page to try again.":
+    "No se pudo cargar la configuración de OpenID Connect. Recargue la página para volver a intentarlo.",
+  "Saved. Leave blank to keep it.": "Guardado. Déjelo en blanco para conservarlo.",
+  "Remove mapping": "Quitar asignación",
+  "Copy redirect URI": "Copiar URI de redirección",
+  "Role for mapping {number}": "Rol para la asignación {number}",
+  "Client ID": "ID de cliente",
+  "Works with any OpenID Connect provider, such as Okta. Register this redirect URI in your provider, then enter the issuer URL and the client credentials it gives you.":
+    "Funciona con cualquier proveedor de OpenID Connect, por ejemplo Okta. Registre esta URI de redirección en su proveedor y luego introduzca la URL del emisor y las credenciales de cliente que le proporcione.",
+  "Group names must match your provider exactly, including case. If a person is in several groups, the highest role wins.":
+    "Los nombres de grupo deben coincidir exactamente con los de su proveedor, incluidas las mayúsculas y minúsculas. Si una persona está en varios grupos, prevalece el rol más alto.",
+  "Lets people in this organization sign in with your OpenID Connect provider. Configuration must be saved before enabling.":
+    "Permite que las personas de esta organización inicien sesión con su proveedor de OpenID Connect. La configuración debe guardarse antes de habilitarlo.",
+  "Add mapping": "Añadir asignación",
+  "Button label": "Etiqueta del botón",
+  "Default role": "Rol predeterminado",
+  "Enable OpenID Connect sign-in": "Habilitar el inicio de sesión con OpenID Connect",
+  "Enter it again if you change the issuer URL or client ID.":
+    "Introdúzcalo de nuevo si cambia la URL del emisor o el ID de cliente.",
+  "Enter the client ID": "Introduzca el ID de cliente",
+  "Enter the client secret": "Introduzca el secreto de cliente",
+  "Extra scopes": "Ámbitos adicionales",
+  "Group name": "Nombre del grupo",
+  "Group name from your provider": "Nombre del grupo en su proveedor",
+  "Groups claim": "Claim de grupos",
+  "Issuer URL": "URL del emisor",
+  "OpenID Connect SSO configuration": "Configuración de SSO de OpenID Connect",
+  "Redirect URI": "URI de redirección",
+  "Role mapping": "Asignación de roles",
+  "Separated by spaces. openid, email and profile are always requested.":
+    "Separados por espacios. openid, email y profile siempre se solicitan.",
+  'Shown on the login page as "Sign in with ...".':
+    "Se muestra en la página de inicio de sesión como «Iniciar sesión con ...».",
+  "The address that serves your provider's discovery document.":
+    "La dirección que sirve el documento de detección de su proveedor.",
+  "Used when none of the mappings below match.":
+    "Se usa cuando ninguna de las asignaciones siguientes coincide.",
   "Cloud environment": "Entorno de nube",
   "Azure Public Cloud": "Azure Public Cloud",
   "Azure Government": "Azure Government",
   "Tenant id": "ID de inquilino",
   "Enter your Azure AD Tenant ID": "Introduzca su ID de inquilino de Azure AD",
-  "Found in Azure Portal &gt; Microsoft Entra ID &gt; Overview &gt; Tenant ID":
-    "Disponible en Azure Portal &gt; Microsoft Entra ID &gt; Overview &gt; Tenant ID",
+  "Found in Azure Portal > Microsoft Entra ID > Overview > Tenant ID":
+    "Disponible en Azure Portal > Microsoft Entra ID > Overview > Tenant ID",
   "Client id": "ID de cliente",
   "Enter your Application (client) ID": "Introduzca su ID de aplicación (cliente)",
   "Client secret": "Secreto de cliente",
@@ -2072,8 +2498,8 @@ export const es: Record<string, string> = {
   "Default retention policy": "Política de retención predeterminada",
   "File retention": "Retención de archivos",
   "Audit records": "Registros de auditoría",
-  "Audit ledger, event log, change history, AI Advisor actions, file access logs":
-    "Libro de auditoría, registro de eventos, historial de cambios, acciones del AI Advisor, registros de acceso a archivos",
+  "Audit ledger, event log, change history, AI Advisor actions, file access logs, MCP calls":
+    "Libro de auditoría, registro de eventos, historial de cambios, acciones del AI Advisor, registros de acceso a archivos, llamadas MCP",
   "AI Gateway guardrail logs": "Registros de guardrails del AI Gateway",
   "AI Gateway spend logs": "Registros de gasto del AI Gateway",
   "Agent Control logs": "Registros de Agent Control",
@@ -2450,6 +2876,135 @@ export const es: Record<string, string> = {
     "No se pudo contactar con OpenRouter para comprobar esta clave.",
   "Could not reach the endpoint to check this key.":
     "No se pudo contactar con el endpoint para comprobar esta clave.",
+  "Could not reach Gemini to check this key.":
+    "No se pudo contactar con Gemini para comprobar esta clave.",
+  "Could not reach Mistral to check this key.":
+    "No se pudo contactar con Mistral para comprobar esta clave.",
+  "Could not reach xAI to check this key.":
+    "No se pudo contactar con xAI para comprobar esta clave.",
+  "Could not reach Cohere to check this key.":
+    "No se pudo contactar con Cohere para comprobar esta clave.",
+  "Could not reach Groq to check this key.":
+    "No se pudo contactar con Groq para comprobar esta clave.",
+  "Could not reach DeepSeek to check this key.":
+    "No se pudo contactar con DeepSeek para comprobar esta clave.",
+  "Could not reach Together to check this key.":
+    "No se pudo contactar con Together para comprobar esta clave.",
+  "Could not reach Fireworks to check this key.":
+    "No se pudo contactar con Fireworks para comprobar esta clave.",
+  "Paste your Gemini API key": "Pega tu clave de API de Gemini",
+  "Paste your Mistral API key": "Pega tu clave de API de Mistral",
+  "Paste your xAI API key": "Pega tu clave de API de xAI",
+  "Paste your Cohere API key": "Pega tu clave de API de Cohere",
+  "Paste your Groq API key": "Pega tu clave de API de Groq",
+  "Paste your DeepSeek API key": "Pega tu clave de API de DeepSeek",
+  "Paste your Together API key": "Pega tu clave de API de Together",
+  "Paste your Fireworks API key": "Pega tu clave de API de Fireworks",
+  // LLM key form: model and provider names stay as they are.
+  "Command A": "Command A",
+  "Command A Reasoning": "Command A Reasoning",
+  "DeepSeek Flash": "DeepSeek Flash",
+  "DeepSeek V4 Pro": "DeepSeek V4 Pro",
+  "DeepSeek V4.1 Flash": "DeepSeek V4.1 Flash",
+  "GLM 5.3 Flash": "GLM 5.3 Flash",
+  "GPT-OSS 20B": "GPT-OSS 20B",
+  "Kimi K3": "Kimi K3",
+  "Kimi K3.1 Pro": "Kimi K3.1 Pro",
+  "Qwen3.6 Plus": "Qwen3.6 Plus",
+  "Command R": "Command R",
+  "Command R+": "Command R+",
+  "Command R7B": "Command R7B",
+  "Fireworks": "Fireworks",
+  "GPT-OSS 120B": "GPT-OSS 120B",
+  "Together": "Together",
+  "Mistral Large (latest)": "Mistral Large (más reciente)",
   "You changed the provider or endpoint, so enter the API key again.":
     "Cambiaste el proveedor o el endpoint, así que vuelve a introducir la clave de API.",
+  "Suggest evidence when a framework is added": "Sugerir evidencias al añadir un marco",
+  "Checks the use case's analyzed files against the new framework's requirements, using your organization's LLM key. When off, nothing runs until someone clicks Analyze and match.":
+    "Compara los archivos analizados del caso de uso con los requisitos del nuevo marco, usando la clave LLM de su organización. Si está desactivado, no se ejecuta nada hasta que alguien haga clic en Analizar y asociar.",
+  // Use case templates (Settings → Use case templates).
+  "Potential impact can't be longer than 255 characters.":
+    "El impacto potencial no puede superar los 255 caracteres.",
+  "Use case templates": "Plantillas de casos de uso",
+  "Starting points for new use cases, with frameworks and risks":
+    "Puntos de partida para nuevos casos de uso, con marcos y riesgos",
+  "Your organization's starting points for new use cases. Changes reach existing use cases only when you add missing items to them.":
+    "Los puntos de partida de su organización para nuevos casos de uso. Los cambios llegan a los casos de uso existentes solo cuando les añade los elementos que faltan.",
+  "Templates prefill a new use case with your frameworks and risks.":
+    "Las plantillas rellenan un nuevo caso de uso con sus marcos y riesgos.",
+  "The templates could not be loaded.": "No se pudieron cargar las plantillas.",
+  "Search templates": "Buscar plantillas",
+  "No templates match your search.": "Ninguna plantilla coincide con su búsqueda.",
+  "Used by": "Usada por",
+  "{n} use case": "{n} caso de uso",
+  "{n} use cases": "{n} casos de uso",
+  "Review missing items": "Revisar elementos que faltan",
+  "Review missing items: {name}": "Revisar elementos que faltan: {name}",
+  "Edit template": "Editar plantilla",
+  "Edit template: {name}": "Editar plantilla: {name}",
+  "Delete template": "Eliminar plantilla",
+  "Delete template: {name}": "Eliminar plantilla: {name}",
+  "No use case uses this template.": "Ningún caso de uso usa esta plantilla.",
+  "{n} use case uses this template. It keeps its frameworks and risks and loses only the link.":
+    "{n} caso de uso usa esta plantilla. Conserva sus marcos y riesgos y solo pierde el vínculo.",
+  "{n} use cases use this template. They keep their frameworks and risks and lose only the link.":
+    "{n} casos de uso usan esta plantilla. Conservan sus marcos y riesgos y solo pierden el vínculo.",
+  "A new use case made from this template starts with these values.":
+    "Un nuevo caso de uso creado a partir de esta plantilla empieza con estos valores.",
+  "Enter a template name": "Introduzca un nombre de plantilla",
+  "Use at most {max} characters": "Use como máximo {max} caracteres",
+  "Enter a risk name": "Introduzca un nombre de riesgo",
+  "The template could not be saved.": "No se pudo guardar la plantilla.",
+  "Select frameworks": "Seleccionar marcos",
+  "No risks yet. Each risk is added to the risk register of a new use case.":
+    "Aún no hay riesgos. Cada riesgo se añade al registro de riesgos de un nuevo caso de uso.",
+  "risk {n}": "riesgo {n}",
+  "Hide details of {name}": "Ocultar los detalles de {name}",
+  "Show details of {name}": "Mostrar los detalles de {name}",
+  "Move {name} up": "Mover {name} hacia arriba",
+  "Move {name} down": "Mover {name} hacia abajo",
+  "Remove {name}": "Eliminar {name}",
+  "Select categories": "Seleccionar categorías",
+  "Add risk": "Añadir riesgo",
+  "A template holds at most {max} risks.": "Una plantilla contiene como máximo {max} riesgos.",
+  "Potential impact": "Impacto potencial",
+  "Rare": "Raro",
+  "Unlikely": "Improbable",
+  "Possible": "Posible",
+  "Likely": "Probable",
+  "Almost Certain": "Casi seguro",
+  "Missing items: {name}": "Elementos que faltan: {name}",
+  "Use cases made from this template that lack some of its frameworks or risks. Ticked items are added.":
+    "Casos de uso creados a partir de esta plantilla a los que les faltan algunos de sus marcos o riesgos. Se añaden los elementos marcados.",
+  "Framework {id}": "Marco {id}",
+  "Risk {id}": "Riesgo {id}",
+  "Use case {id}": "Caso de uso {id}",
+  "The items could not be added.": "No se pudieron añadir los elementos.",
+  "The missing items could not be loaded.": "No se pudieron cargar los elementos que faltan.",
+  "Every use case from this template has all its items.":
+    "Todos los casos de uso de esta plantilla tienen todos sus elementos.",
+  "{n} use case is missing items": "A {n} caso de uso le faltan elementos",
+  "{n} use cases are missing items": "A {n} casos de uso les faltan elementos",
+  "Add selected": "Añadir seleccionados",
+  "{n} use case updated": "{n} caso de uso actualizado",
+  "{n} use cases updated": "{n} casos de uso actualizados",
+  "Approval pending: frameworks not added": "Aprobación pendiente: marcos no añadidos",
+  "Approval rejected": "Aprobación rechazada",
+  "Approval withdrawn": "Aprobación retirada",
+  "Retired": "Retirado",
+  "No longer uses this template": "Ya no usa esta plantilla",
+  "Could not be updated": "No se pudo actualizar",
+  "{reason}: frameworks not added": "{reason}: marcos no añadidos",
+  "Frameworks not added: {names}": "Marcos no añadidos: {names}",
+  "Some frameworks not added: {names}": "Algunos marcos no añadidos: {names}",
+  "Unknown user": "Usuario desconocido",
+  "Need help finding these values? Visit Azure Portal → Microsoft Entra ID → App registrations → [Your App]. Under Authentication → Redirect URIs, register exactly this URL: {url}":
+    "¿Necesita ayuda para encontrar estos valores? Vaya a Azure Portal → Microsoft Entra ID → App registrations → [Su aplicación]. En Authentication → Redirect URIs, registre exactamente esta URL: {url}",
+  "Found in Azure Portal > App registrations > [Your App] > Application (client) ID":
+    "Disponible en Azure Portal > App registrations > [Su aplicación] > Application (client) ID",
+  "Enable SSO authentication for this organization. Configuration must be saved before enabling.":
+    "Habilite la autenticación SSO para esta organización. La configuración debe guardarse antes de habilitarla.",
+  "Enable SSO": "Habilitar SSO",
+  "Disable SSO": "Deshabilitar SSO",
 };

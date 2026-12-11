@@ -181,24 +181,58 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Use the **MCP** section under **Settings** to connect Claude Code or another MCP client to VerifyWise. Only Admins see this section. The server runs in your VerifyWise deployment, so there is nothing to install. The connection is limited to your own organization.',
+      text: 'Use the **MCP** section under **Settings** to connect Claude Code, Claude, ChatGPT or another MCP client to VerifyWise. Only Admins see this section. The server runs in your VerifyWise deployment, so there is nothing to install. The connection is limited to your own organization.',
     },
     {
       type: 'ordered-list',
       items: [
-        { text: 'Choose when the token expires, then select **Download config file**.' },
-        { text: 'In the folder holding the file, run the command shown in the MCP section to add it to Claude Code. Then delete the file.' },
-        { text: 'Restart Claude Code and run `/mcp`. You should see `verifywise` with the tools listed in the MCP section.' },
+        { text: 'Copy the command shown in the MCP section and run it in a terminal. It adds VerifyWise to Claude Code.' },
+        { text: 'In Claude Code, run `/mcp`, choose `verifywise` and authenticate. Your browser opens VerifyWise: check the organization and select **Allow**.' },
+        { text: 'Run `/mcp` again. You should see `verifywise` connected, with the tools listed in the MCP section.' },
       ],
     },
     {
-      type: 'callout',
-      variant: 'warning',
-      text: 'The file contains an API token. A person who has the file can use those tools as you. Downloading a new file revokes the token you got from this section last time, so anything set up with the old file stops working.',
+      type: 'paragraph',
+      text: 'The connection acts as you, in the organization you were logged in to when you allowed it. It stays signed in until you select **Disconnect** under **Connected clients** in the MCP section. Losing your Admin role, or leaving the organization, also ends its access.',
     },
     {
       type: 'paragraph',
-      text: 'For other MCP clients, create a token on the **API keys** section and use the connect command on the **MCP** section. If you are also a super admin, set up the connection from **Super Admin**, **Settings**, **MCP** instead.',
+      text: 'For an MCP client without browser sign-in, use **Connect with a token instead** in the MCP section. It creates an API token and shows a command that contains it. Anyone who has the command can use those tools as you, and creating a new command revokes the token you got from this section last time. If you are also a super admin, set up the connection from **Super Admin**, **Settings**, **MCP** instead.',
+    },
+    {
+      type: 'heading',
+      id: 'connect-claude-chatgpt',
+      level: 2,
+      text: 'Connecting Claude or ChatGPT',
+    },
+    {
+      type: 'paragraph',
+      text: 'Claude and ChatGPT can use VerifyWise as a connector. They connect from their own servers, so your deployment needs a public https address. Copy the server URL under **Connect from Claude or ChatGPT** in the MCP section. You sign in through the browser, so there is no token to paste.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { text: 'In Claude (claude.ai or the desktop app), open **Settings**, **Connectors** and choose **Add custom connector**. Name it VerifyWise, paste the URL, add it and select **Connect**. On Team and Enterprise plans an owner may need to add it for the organization first.' },
+        { text: 'In ChatGPT, open **Settings**, **Apps & Connectors**, turn on **Developer mode** under **Advanced settings** and choose **Create**. Name it VerifyWise, paste the URL, choose OAuth for authentication and create it.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Your browser then opens VerifyWise, and the page names the assistant asking for access. Check the organization and select **Allow**. The connector then appears under **Connected clients**, where you can disconnect it.',
+    },
+    {
+      type: 'heading',
+      id: 'mcp-call-log',
+      level: 2,
+      text: 'MCP call log',
+    },
+    {
+      type: 'paragraph',
+      text: 'The **Call log** at the bottom of the MCP section lists every call MCP clients made in your organization, newest first, including calls that were refused. Each row shows who made the call, the tool, the client, the outcome and how long it took. Select a row to see the arguments, any error, the IP address and the user agent. You can filter the list by outcome or by tool.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Values that look like secrets, such as passwords and tokens, are removed from the arguments before they are stored, and tool results are not stored at all. Calls are deleted with your other audit records once they pass the audit retention period set under **Data retention**.',
     },
     {
       type: 'heading',
@@ -277,6 +311,78 @@ export const organizationSettingsContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       text: 'Before you shorten the audit records period, VerifyWise shows how many records the next cleanup will delete. Deleted records can\'t be recovered, so export the audit ledger first if you need a copy. The audit ledger still verifies after cleanup, and its page notes the date before which records were removed.',
+    },
+    {
+      type: 'heading',
+      id: 'use-case-templates',
+      level: 2,
+      text: 'Use case templates',
+    },
+    {
+      type: 'paragraph',
+      text: 'A use case template is a starting point for new use cases: the frameworks and the risks your organization always wants for a kind of AI system, such as a refund agent. Build them in **Settings**, under **Use case templates**. Only Admins, or custom roles with the organization permission, see this section. Everyone who can create a use case can pick a template on the creation form.',
+    },
+    {
+      type: 'heading',
+      id: 'create-edit-template',
+      level: 3,
+      text: 'Creating and editing a template',
+    },
+    {
+      type: 'paragraph',
+      text: 'Select **New template**. The name is required, up to 128 characters, and must be different from your other template names. You can also set a description, a goal (up to 256 characters), a target industry, an AI risk classification, the high-risk roles (Provider, Deployer) and the frameworks. Only frameworks a use case can take are offered.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Add the risks in the risks list. Each risk needs a name; you can add a description, categories, likelihood, severity, AI lifecycle phase and potential impact. You can add, edit, remove and reorder risks, up to 50 per template. These risks are not in your risk register until a use case is created from the template.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The list shows each template with its number of frameworks and risks and how many use cases were made from it. Editing a template changes only future use cases. Existing use cases change only when you add missing items to them, as described below.',
+    },
+    {
+      type: 'heading',
+      id: 'delete-template',
+      level: 3,
+      text: 'Deleting a template',
+    },
+    {
+      type: 'paragraph',
+      text: 'The confirmation tells you how many use cases use the template. They keep their frameworks and their risks. They lose only the link to the template, so the **Template** column becomes empty for them.',
+    },
+    {
+      type: 'heading',
+      id: 'review-missing-items',
+      level: 3,
+      text: 'Reviewing missing items',
+    },
+    {
+      type: 'paragraph',
+      text: 'When you add a framework or a risk to a template, the use cases already made from it do not get it. Select **Review missing items** on the template to see which ones lack something, and add it. Risks an owner deleted from a use case are not added back.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'A missing framework', text: 'is a template framework the use case does not have. A framework waiting for approval does not count as missing.' },
+        { bold: 'A missing risk', text: 'is a template risk with no active risk in the use case made from it. A risk that was archived counts as missing again, so you can untick it.' },
+        { bold: 'Left out', text: 'Retired use cases are not listed.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The review lists each use case with its missing frameworks and risks, all ticked. Untick what you do not want and select **Add selected**. This only adds: nothing on a use case is changed or removed. Each use case is handled on its own, so a problem with one does not stop the rest. Each addition is recorded in the use case change history.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { text: 'If a use case has an approval request pending, its risks are added and its frameworks are not.' },
+        { text: 'If the latest approval request was rejected or withdrawn, nothing is added to that use case.' },
+        { text: 'A use case that was retired, or no longer uses the template, is skipped.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'When it finishes, the result shows how many use cases were updated and lists each skipped use case with the reason. The owner of each updated use case gets one notification, unless they made the change themselves. If your organization has turned on evidence suggestions for added frameworks, adding frameworks here starts them as it does when you add a framework by hand.',
     },
     {
       type: 'heading',

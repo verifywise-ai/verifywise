@@ -9,6 +9,7 @@ jest.setTimeout(120000);
  * the organization's own mappings.
  */
 
+import { randomBytes } from "node:crypto";
 import Jwt from "jsonwebtoken";
 import { sequelize } from "../../database/db";
 import { createTestApp, testRequest } from "./setup";
@@ -141,15 +142,14 @@ describe("public AI Trust Centre visibility", () => {
       roleName: "Editor",
     };
     const valid = await sessionToken(userA, orgA, { roleName: "Editor" });
+    const sessionSecret = String(process.env.JWT_SECRET);
+    // Any secret but the server's: random, so no credential is written here.
+    const otherSecret = randomBytes(32).toString("hex");
     const tokens = {
-      expired: Jwt.sign(
-        { ...claims, expire: Date.now() - 1000 },
-        process.env.JWT_SECRET as string,
-        {
-          algorithm: "HS256",
-        },
-      ),
-      forged: Jwt.sign({ ...claims, expire: Date.now() + 60_000 }, "not-the-secret", {
+      expired: Jwt.sign({ ...claims, expire: Date.now() - 1000 }, sessionSecret, {
+        algorithm: "HS256",
+      }),
+      forged: Jwt.sign({ ...claims, expire: Date.now() + 60_000 }, otherSecret, {
         algorithm: "HS256",
       }),
       apiToken: generateApiToken(claims) as string,

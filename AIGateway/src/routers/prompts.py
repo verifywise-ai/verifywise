@@ -401,6 +401,7 @@ async def test_prompt(request: Request, body: TestPromptRequest):
                 model=endpoint["model"],
                 messages=resolved_content,
                 api_key=endpoint["decrypted_key"],
+                api_base=endpoint.get("api_base"),
             ):
                 yield chunk_str
         except Exception as e:

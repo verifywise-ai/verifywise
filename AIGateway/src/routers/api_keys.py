@@ -4,7 +4,9 @@ API Keys router — CRUD for provider API keys + key verification.
 Mounted at /internal/keys (behind internal key + tenant middleware).
 """
 
+import asyncio
 import logging
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -24,6 +26,7 @@ from utils.auth import (
 )
 from utils.encryption import decrypt
 from utils.notifications import config_event, notify_config_change
+from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
 
 logger = logging.getLogger("uvicorn")
 
@@ -35,7 +38,48 @@ router = APIRouter(prefix="/keys", tags=["API Keys"])
 # Azure OpenAI and AWS Bedrock also need a base URL / API version or cloud
 # credentials, which ai_gateway_api_keys has no columns for, so they are not
 # accepted here.
-VALID_PROVIDERS = {"openai", "anthropic", "gemini", "xai", "mistral", "openrouter", "together_ai", "cohere"}
+# custom_openai is the exception: any OpenAI-compatible server (vLLM, Ollama, LM Studio),
+# stored with a base URL in api_base and an optional key.
+CUSTOM_PROVIDER = "custom_openai"
+VALID_PROVIDERS = {
+    "openai", "anthropic", "gemini", "xai", "mistral", "openrouter", "together_ai", "cohere",
+    CUSTOM_PROVIDER,
+}
+
+BASE_URL_ERROR = (
+    "This base URL is not allowed. Use an http or https address without credentials, "
+    "query string or fragment."
+)
+# Total time for the custom server probe (httpx's timeout is per operation, so a slow-drip
+# server could hold a request far longer).
+CUSTOM_VERIFY_TIMEOUT_SECONDS = 10.0
+UNREACHABLE_MESSAGE = "Could not reach the server at this address. The key was not checked."
+# Any status other than 2xx, 401/403 or 429: something answered, but not an OpenAI-style models list
+# (a wrong path, an error page, a redirect).
+NOT_COMPATIBLE_MESSAGE = (
+    "The server answered, but not as an OpenAI-compatible API. "
+    "Check the base URL, which usually ends in /v1."
+)
+
+
+def _require_string_key(body: dict) -> None:
+    """A present api_key must be a string (null counts as absent)."""
+    if body.get("api_key") is not None and not isinstance(body["api_key"], str):
+        raise HTTPException(status_code=400, detail="api_key must be a string")
+
+
+def _safe_api_base(raw: str) -> str:
+    """Validate a custom server's base URL and return it without a trailing slash.
+
+    The helper's own message names the host, so a fixed message is returned instead."""
+    try:
+        url = assert_safe_outbound_url(raw)
+        parts = urlsplit(url)
+    except (UnsafeOutboundUrlError, ValueError):
+        raise HTTPException(status_code=400, detail=BASE_URL_ERROR)
+    if parts.query or parts.fragment:
+        raise HTTPException(status_code=400, detail=BASE_URL_ERROR)
+    return url.rstrip("/")
 
 # Provider verification endpoints. Each must reject a bad key (401/403); a public
 # endpoint that answers any key would report every key as valid.
@@ -111,16 +155,50 @@ def _rejects_key(provider: str, resp: httpx.Response, forbidden_rejects: bool) -
     )
 
 
-async def _check_provider_key(provider: str, api_key: str, forbidden_rejects: bool = True) -> dict:
+async def _probe_custom_status(url: str, headers: dict) -> int:
+    """Status code of a GET to the custom server. The body is never read."""
+    async with httpx.AsyncClient(
+        timeout=CUSTOM_VERIFY_TIMEOUT_SECONDS, follow_redirects=False
+    ) as client:
+        async with client.stream("GET", url, headers=headers) as resp:
+            return resp.status_code
+
+
+async def _check_provider_key(
+    provider: str,
+    api_key: str,
+    forbidden_rejects: bool = True,
+    api_base: str | None = None,
+) -> dict:
     """Ask the provider's models endpoint whether it accepts the key."""
-    trimmed = api_key.strip()
+    trimmed = (api_key or "").strip()
+    if provider == CUSTOM_PROVIDER:
+        try:
+            status = await asyncio.wait_for(
+                _probe_custom_status(
+                    f"{(api_base or '').rstrip('/')}/models",
+                    {"Authorization": f"Bearer {trimmed}"} if trimmed else {},
+                ),
+                CUSTOM_VERIFY_TIMEOUT_SECONDS,
+            )
+        except Exception:
+            # asyncio.TimeoutError included: an unreachable or slow server is not a bad key
+            return {"valid": True, "message": UNREACHABLE_MESSAGE}
+        if status in (401, 403):
+            return {"valid": False, "message": "Invalid API key — authentication failed"}
+        if status == 429:
+            return {"valid": True, "message": "Key is valid (rate limited)"}
+        if 200 <= status < 300:
+            return {"valid": True, "message": "Key is valid"}
+        return {"valid": True, "message": NOT_COMPATIBLE_MESSAGE}
+
     config = PROVIDER_VERIFY_ENDPOINTS.get(provider)
 
     if not config:
         return {"valid": True, "message": "Provider does not support live verification"}
 
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
             resp = await client.get(
                 config["url"](trimmed),
                 headers=config["headers"](trimmed),
@@ -144,8 +222,13 @@ async def verify_api_key(request: Request):
     require_llm_keys_admin(request)
 
     body = await request.json()
+    _require_string_key(body)
     provider = body.get("provider", "").lower()
-    api_key = body.get("api_key", "")
+    api_key = body.get("api_key") or ""
+
+    if provider == CUSTOM_PROVIDER:
+        api_base = _safe_api_base(body.get("api_base") or "")
+        return {"data": await _check_provider_key(provider, api_key, api_base=api_base)}
 
     if not provider or not api_key:
         raise HTTPException(status_code=400, detail="provider and api_key are required")
@@ -162,16 +245,26 @@ async def verify_saved_api_key(key_id: int, request: Request):
     key = await get_api_key_by_id(org_id, key_id)
     if not key:
         raise HTTPException(status_code=404, detail="API key not found")
-    if not key.get("encrypted_key"):
+    provider = str(key.get("provider") or "").strip().lower()
+    if provider == CUSTOM_PROVIDER:
+        # The probe goes to an address the row names: like the unsaved check, Admins only.
+        require_llm_keys_admin(request)
+    elif not key.get("encrypted_key"):
         return {"data": {"valid": False, "message": "No key is stored"}}
 
-    try:
-        api_key = decrypt(key["encrypted_key"])
-    except Exception:
-        logger.warning("Saved provider entry %s could not be decrypted", key_id)
-        return {"data": {"valid": False, "message": "Stored key cannot be read"}}
+    api_key = ""
+    if key.get("encrypted_key"):
+        try:
+            api_key = decrypt(key["encrypted_key"])
+        except Exception:
+            logger.warning("Saved provider entry %s could not be decrypted", key_id)
+            return {"data": {"valid": False, "message": "Stored key cannot be read"}}
 
-    provider = str(key.get("provider") or "").strip().lower()
+    if provider == CUSTOM_PROVIDER:
+        # A keyless server is probed without credentials; the key leniency below is for hosted providers.
+        return {"data": await _check_provider_key(
+            provider, api_key, api_base=_safe_api_base(key.get("api_base") or "")
+        )}
     if provider == "google":
         provider = "gemini"
     # The wizard runs this check on every open: a 403 for missing permissions must not
@@ -203,8 +296,14 @@ async def create_key(request: Request):
     provider = body.get("provider", "").lower()
     key_name = body.get("key_name")
     api_key = body.get("api_key")
+    api_base = body.get("api_base")
+    is_custom = provider == CUSTOM_PROVIDER
+    if is_custom:
+        # A base URL lets the gateway call any reachable host, so Admins only (as on update).
+        require_llm_keys_admin(request)
+    _require_string_key(body)
 
-    if not provider or not key_name or not api_key:
+    if not provider or not key_name or (not api_key and not is_custom):
         raise HTTPException(
             status_code=400, detail="provider, key_name, and api_key are required"
         )
@@ -215,7 +314,15 @@ async def create_key(request: Request):
             detail=f"Invalid provider '{provider}'. Must be one of: {', '.join(sorted(VALID_PROVIDERS))}",
         )
 
-    key = await create_api_key(org_id, provider, key_name, api_key)
+    if is_custom:
+        if not api_base:
+            raise HTTPException(status_code=400, detail="api_base is required for a custom server")
+        api_base = _safe_api_base(api_base)
+        api_key = api_key or None
+    elif api_base:
+        raise HTTPException(status_code=400, detail="api_base is only for custom servers")
+
+    key = await create_api_key(org_id, provider, key_name, api_key, api_base)
 
     # Fire-and-forget notification
     await notify_config_change(
@@ -234,6 +341,11 @@ async def update_key(key_id: int, request: Request):
     org_id = get_org_id(request)
 
     body = await request.json()
+    existing = await get_api_key_by_id(org_id, key_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="API key not found")
+    row_is_custom = str(existing.get("provider") or "").strip().lower() == CUSTOM_PROVIDER
+
     if "provider" in body:
         provider = str(body.get("provider") or "").strip().lower()
         if provider not in VALID_PROVIDERS:
@@ -241,7 +353,32 @@ async def update_key(key_id: int, request: Request):
                 status_code=400,
                 detail=f"Invalid provider '{provider}'. Must be one of: {', '.join(sorted(VALID_PROVIDERS))}",
             )
+        if (provider == CUSTOM_PROVIDER) != row_is_custom:
+            raise HTTPException(
+                status_code=400, detail="The provider cannot be switched to or from a custom server"
+            )
         body["provider"] = provider
+
+    if "api_key" in body and body["api_key"] is not None and not isinstance(body["api_key"], str):
+        raise HTTPException(status_code=400, detail="api_key must be a string")
+
+    if row_is_custom:
+        # Only a custom server may clear its key (api_key "" or null stores NULL)
+        if "api_base" in body:
+            body["api_base"] = _safe_api_base(body["api_base"] or "")
+            if body["api_base"] != (existing.get("api_base") or "").rstrip("/") and not isinstance(
+                body.get("api_key"), str
+            ):
+                # A re-pointed URL must not inherit the stored key: it would be sent to the new host
+                raise HTTPException(
+                    status_code=400, detail="Enter the API key again when you change the base URL."
+                )
+    else:
+        if body.get("api_base"):
+            raise HTTPException(status_code=400, detail="api_base is only for custom servers")
+        body.pop("api_base", None)
+        if "api_key" in body and not (body["api_key"] or "").strip():
+            raise HTTPException(status_code=400, detail="api_key cannot be empty")
     updated = await update_api_key(org_id, key_id, body)
 
     if not updated:

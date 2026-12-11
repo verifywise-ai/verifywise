@@ -22,6 +22,9 @@ import { formatCustomFieldValue } from "../CustomFieldsSection/formatCustomField
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
 import { useCanCheck } from "../../../application/hooks/useCan";
 import { toDateOnlyString } from "../../tools/isoDateToString";
+import { usePolicyClauseCounts } from "../../../application/hooks/usePolicyClauses";
+import { useTranslation } from "../../../application/hooks/useTranslation";
+import { fill } from "../../../i18n/fill";
 import {
   filenameFromContentDisposition,
   policyDownloadFallbackName,
@@ -36,6 +39,7 @@ const tableHeaders = [
   // { id: "reviewers", name: "Reviewers" },
   { id: "last_updated", name: "Last updated" },
   { id: "updated_by", name: "Updated by" },
+  { id: "clauses", name: "Clauses" },
   { id: "actions", name: "Actions" },
 ];
 
@@ -66,6 +70,15 @@ const PolicyTable: React.FC<PolicyTableProps> = ({
   );
 
   const { data: customFieldDefs = [] } = useCustomFieldDefinitions("policy");
+  const { data: clauseCounts } = usePolicyClauseCounts();
+  const { t } = useTranslation();
+
+  /** "{linked} of {total} linked", or an em dash for a policy with no clauses. */
+  const clauseCountText = (policyId: number) => {
+    const counts = clauseCounts?.[policyId];
+    if (!counts || counts.total === 0) return "\u2014";
+    return fill(t("{linked} of {total} linked"), counts);
+  };
 
   const visibleTableHeaders = useMemo(() => {
     const builtIns = tableHeaders.filter(
@@ -433,6 +446,11 @@ const PolicyTable: React.FC<PolicyTableProps> = ({
                 }}
               >
                 {getUserNameById(policy.last_updated_by)}
+              </TableCell>
+            )}
+            {isVisible("clauses") && (
+              <TableCell sx={cellStyle} data-testid={`policy-clauses-cell-${policy.id}`}>
+                {clauseCountText(Number(policy.id))}
               </TableCell>
             )}
             {customFieldDefs.map((def) => {

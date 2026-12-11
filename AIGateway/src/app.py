@@ -15,7 +15,7 @@ from middlewares.tenant import TenantMiddleware
 from routers.completions import router as completions_router
 from routers.models import router as models_router
 from routers.guardrails import router as guardrails_router
-from routers.proxy import router as proxy_router
+from routers.proxy import router as proxy_router, wait_for_stream_accounting
 from routers.api_keys import router as api_keys_router
 from routers.budget import router as budget_router
 from routers.endpoints import router as endpoints_router
@@ -37,6 +37,7 @@ from routers.mcp_proxy import router as mcp_proxy_router
 from routers.mcp_hook import router as mcp_hook_router
 from routers.tenant_chat import router as tenant_chat_router
 from middlewares.auth import include_internal_router
+from services import spend_writer
 from services.guardrail_service import preload_pii_engine, shutdown_scan_executor
 from database.db import get_db
 from sqlalchemy import text
@@ -96,8 +97,22 @@ async def lifespan(_app: FastAPI):
             logger.error(f"Could not start PII engine preload: {e}")
     # One warning when PII rules exist but the scanner is not installed.
     pii_check = asyncio.create_task(_warn_if_pii_rules_without_engine())
+    spend_writer.start()
     yield
     pii_check.cancel()
+    # Spend rows and budget releases of streams whose client disconnected run
+    # in tasks of their own; give them a moment before the loop closes.
+    if not await wait_for_stream_accounting(timeout=5):
+        logger.warning(
+            "Stream accounting was still running at shutdown: some spend rows "
+            "or budget releases of disconnected streams may be missing"
+        )
+    # After the streams: their accounting queues here too.
+    if not await spend_writer.stop(timeout=10):
+        logger.warning(
+            "The spend writer was still writing at shutdown: some spend rows "
+            "or budget releases of the last calls may be missing"
+        )
     shutdown_scan_executor()
 
 

@@ -1069,10 +1069,13 @@ export const saveSnapshotsQuery = async (
  * them first, and it reads two numbers.
  *
  * It works because the app connects as the owner of the tables, which their tenant policies do not
- * bind. RLS Phase 2 scopes queries only inside a request (database/db.ts); a job runs outside one.
- * If the app moves to a role the policies bind, this read must move to one per organization with
- * `app.current_org` set (as utils/dataRetention.utils.ts does), and so must the scan's other
- * queries (services/vendorResearch/scan.ts), or the scan finds no organization and runs nothing.
+ * bind. This remains the one intentional owner-level (cross-organization) read of the scan: the
+ * scan must find the organizations before it can scope itself to one. Each per-organization
+ * iteration of `runVendorResearchScan` (services/vendorResearch/scan.ts) runs inside
+ * `inOrganizationScope` (utils/rlsScope.utils), which opens a managed transaction with
+ * `app.current_org` set and routes the scan's scoped queries (this file's
+ * `countRunsSinceQuery`, `listDueVendorsQuery`, and the writes a run starts) through it, so the
+ * app connecting as a role the policies bind (verifywise_app) no longer breaks the scan.
  */
 export const listScanOrganizationsQuery = async (): Promise<
   Array<{ organizationId: number; intervalDays: number }>

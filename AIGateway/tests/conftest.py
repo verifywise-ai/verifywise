@@ -5,6 +5,8 @@ Uses synchronous httpx to avoid async event loop issues across tests.
 """
 
 import os
+import sys
+
 import httpx
 import pytest
 
@@ -13,8 +15,29 @@ GATEWAY_URL = os.getenv("GATEWAY_URL", "http://localhost:8100")
 VW_EMAIL = os.getenv("VW_EMAIL", "gorkem.cetin@verifywise.ai")
 VW_PASSWORD = os.getenv("VW_PASSWORD", "")
 
+_SRC = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
+
 # Shared state across tests
 _state = {}
+
+
+@pytest.fixture(autouse=True)
+def _lookup_cache_off(monkeypatch):
+    """The gateway's lookup cache is off unless a test turns it on.
+
+    It keeps rows between calls and reads its version from Redis, so with it
+    on a test would see a row an earlier test loaded, or depend on whether a
+    Redis happens to be running. Tests of the cache enable it with a fake.
+    """
+    if _SRC not in sys.path:
+        sys.path.insert(0, _SRC)
+    from config import settings
+    from services import lookup_cache
+
+    monkeypatch.setattr(settings, "lookup_cache_ttl_seconds", 0)
+    lookup_cache.clear()
+    yield
+    lookup_cache.clear()
 
 
 def get_state(key, default=None):

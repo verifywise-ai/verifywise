@@ -25,13 +25,25 @@ export async function GetSsoConfig({
   return response;
 }
 
-export async function UpdateSsoConfig({ routeUrl, body }: RequestParams): Promise<any> {
-  const response = await apiServices.put(routeUrl, body);
+// A caller that shows the error itself passes suppressGlobalErrorToast, so the
+// same message is not also raised as a toast.
+type SsoWriteOptions = {
+  suppressGlobalErrorToast?: boolean;
+};
+
+export async function UpdateSsoConfig(
+  { routeUrl, body }: RequestParams,
+  options: SsoWriteOptions = {},
+): Promise<any> {
+  const response = await apiServices.put(routeUrl, body, options);
   return response.data;
 }
 
-export async function ToggleSsoStatus({ routeUrl, body }: RequestParams): Promise<any> {
-  const response = await apiServices.put(routeUrl, body);
+export async function ToggleSsoStatus(
+  { routeUrl, body }: RequestParams,
+  options: SsoWriteOptions = {},
+): Promise<any> {
+  const response = await apiServices.put(routeUrl, body, options);
   return response.data;
 }
 
@@ -44,6 +56,11 @@ export async function CheckSsoStatus(
   organizationId?: number;
   tenantId?: string;
   clientId?: string;
+  /** OIDC only. */
+  authorizationEndpoint?: string;
+  scopes?: string;
+  displayName?: string;
+  error?: string;
 }> {
   const params = new URLSearchParams({ provider });
   if (organizationId) params.set("organizationId", organizationId.toString());
@@ -55,5 +72,17 @@ export async function GetSsoOrgs(
   provider: string = "AzureAD",
 ): Promise<Array<{ id: number; name: string; ssoEnabled: boolean }>> {
   const response = await apiServices.get(`ssoConfig/orgs?provider=${provider}`);
+  return (response.data as any)?.data ?? response.data;
+}
+
+export interface SsoOrgProviders {
+  id: number;
+  name: string;
+  providers: { AzureAD: boolean; OIDC: boolean };
+}
+
+/** Every organization with the sign-in methods it has enabled (login page). */
+export async function GetSsoOrgProviders(): Promise<SsoOrgProviders[]> {
+  const response = await apiServices.get("ssoConfig/orgs");
   return (response.data as any)?.data ?? response.data;
 }

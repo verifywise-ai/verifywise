@@ -178,6 +178,13 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     baseRoute: "/api/v1/projects",
   },
   {
+    // Clauses are sub-resources of a policy (no read-by-id route), so a
+    // hand-written file covers them.
+    name: "policy_clauses",
+    tables: ["policy_clauses"],
+    baseRoute: "/api/v1/policies/:id/clauses",
+  },
+  {
     name: "training_assignments",
     tables: ["training_assignments"],
     baseRoute: "/api/v1/training/assignments",
@@ -394,6 +401,19 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     testFile: "riskLinks.isolation.test.ts",
   },
   {
+    // Evidence suggested for a use case's framework requirements. Rows are
+    // written by a background job and only decided over REST (no CRUD), so
+    // a hand-written file covers both tables.
+    name: "framework_evidence_suggestions",
+    tables: [
+      "framework_evidence_suggestions",
+      "framework_evidence_suggestion_runs",
+      "framework_evidence_analysis_attempts",
+      "framework_evidence_matched_files",
+    ],
+    baseRoute: "/api/v1/framework-evidence-suggestions",
+  },
+  {
     // Framework import extension (#5254). The list is keyed by the caller's
     // organization and topics/subtopics are only reachable through their
     // framework, so a hand-written file covers all three tables.
@@ -511,6 +531,31 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     name: "extension-enablements",
     tables: ["extension_enablements"],
     baseRoute: "/api/extensions/:key",
+  },
+  {
+    // MCP sign-in (mcp/oauth.ts). A connection and the code that creates it
+    // belong to one user in the organization of the session that allowed it;
+    // connections are listed and revoked per user, and an access token is
+    // accepted only for its grant's user and organization.
+    name: "mcp-oauth-connections",
+    tables: ["oauth_grants", "oauth_authorization_codes"],
+    baseRoute: "/api/v1/oauth/connections",
+  },
+  {
+    // Organization use case templates: Admin-managed library of use case
+    // starting points (frameworks and risks), pushed to linked use cases.
+    name: "use_case_templates",
+    tables: ["use_case_templates", "use_case_template_frameworks", "use_case_template_risks"],
+    baseRoute: "/api/v1/organization-use-case-templates",
+    testFile: "use-case-templates.isolation.test.ts",
+  },
+  {
+    // The MCP call log (mcp/callLog.ts): append-only, written by the /api/mcp
+    // router, read per organization by its Admins. Rows without an
+    // organization are deployment-wide and read only by super admins.
+    name: "mcp-call-logs",
+    tables: ["mcp_call_logs"],
+    baseRoute: "/api/v1/mcp-calls",
   },
 ];
 
