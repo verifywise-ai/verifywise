@@ -172,8 +172,17 @@ export interface SidebarItemRowProps {
   paddingLeft?: string;
   /** Tooltip shown on hover in any sidebar state, e.g. why the row is disabled. */
   tooltip?: string;
+  /**
+   * Rich card shown on hover or keyboard focus after a short delay, in any
+   * sidebar state (unified sidebar). It names the item, so it also stands in
+   * for the collapsed label tooltip. `tooltip` wins when both are set.
+   */
+  hoverCard?: ReactNode;
   testId?: string;
 }
+
+/** Wait before a hover card opens, so moving down the list doesn't flash cards. */
+export const HOVER_CARD_DELAY_MS = 500;
 
 /**
  * One sidebar row: icon, label and count chip, selected/hover/disabled
@@ -192,6 +201,7 @@ export const SidebarItemRow: FC<SidebarItemRowProps> = ({
   ariaControls,
   paddingLeft,
   tooltip,
+  hoverCard,
   testId,
 }) => {
   const theme = useTheme();
@@ -333,6 +343,25 @@ export const SidebarItemRow: FC<SidebarItemRowProps> = ({
   ) : (
     button
   );
+
+  if (hoverCard && !tooltip) {
+    return (
+      <Tooltip
+        placement="right"
+        title={hoverCard}
+        arrow
+        enterDelay={HOVER_CARD_DELAY_MS}
+        enterNextDelay={HOVER_CARD_DELAY_MS}
+        leaveDelay={100}
+        slotProps={{
+          tooltip: { sx: { maxWidth: "none", p: "18px" } },
+          popper: { modifiers: [{ name: "offset", options: { offset: [0, 4] } }] },
+        }}
+      >
+        {menuItemContent}
+      </Tooltip>
+    );
+  }
 
   if (tooltip || (collapsed && showTooltip)) {
     return (

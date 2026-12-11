@@ -4719,6 +4719,82 @@ export const de: Record<string, string> = {
   "EU AI Act (organization) was added for the organization's own obligations. Admins fill it in on the Frameworks page.":
     "EU AI Act (Organisation) wurde für die eigenen Pflichten der Organisation hinzugefügt. Admins füllen es auf der Seite Frameworks aus.",
   "Copied, needs review": "Kopiert, Prüfung nötig",
+  // Sidebar hover cards (UnifiedSidebar/navCards.ts)
+  "For example": "Zum Beispiel",
+  "On the website": "Auf der Website",
+  "On the website, opens in a new tab": "Auf der Website, öffnet sich in einem neuen Tab",
+  "Start here each day. Today lists what is waiting on you across approvals, tasks, intake, risks, policies, vendors and incidents.":
+    "Ihr Einstieg in jeden Tag. „Heute“ zeigt, was bei Genehmigungen, Aufgaben, Eingang, Risiken, Richtlinien, Anbietern und Vorfällen auf Sie wartet.",
+  "See which approvals are due before your next review meeting.":
+    "Sehen Sie, welche Genehmigungen vor Ihrem nächsten Prüftermin fällig sind.",
+  "A snapshot of your AI governance program: the models you track, risks that need attention, compliance progress and overdue tasks.":
+    "Ein Überblick über Ihr KI-Governance-Programm: erfasste Modelle, Risiken mit Handlungsbedarf, Compliance-Fortschritt und überfällige Aufgaben.",
+  "Check where compliance stands before a board update.":
+    "Prüfen Sie den Compliance-Stand vor einem Bericht an den Vorstand.",
+  "Automate repeated governance work with rules, and require sign-off before changes take effect.":
+    "Automatisieren Sie wiederkehrende Governance-Arbeit mit Regeln und verlangen Sie eine Freigabe, bevor Änderungen wirksam werden.",
+  "Require approval from legal before a use case is approved.":
+    "Verlangen Sie die Freigabe der Rechtsabteilung, bevor ein Anwendungsfall genehmigt wird.",
+  "Record AI incidents, follow their investigation and keep a history of how each one was resolved.":
+    "Erfassen Sie KI-Vorfälle, verfolgen Sie ihre Untersuchung und dokumentieren Sie, wie jeder gelöst wurde.",
+  "Log a chatbot that gave a customer the wrong refund terms.":
+    "Erfassen Sie einen Chatbot, der einem Kunden falsche Erstattungsbedingungen genannt hat.",
+  "Assign governance work to people with due dates and follow it through to done.":
+    "Weisen Sie Governance-Arbeit mit Fälligkeitsdaten zu und verfolgen Sie sie bis zum Abschluss.",
+  "Ask a model owner to upload test results by Friday.":
+    "Bitten Sie einen Modellverantwortlichen, Testergebnisse bis Freitag hochzuladen.",
+  "The register of what you govern: use cases, models, AI apps, agents and datasets, each with an owner.":
+    "Das Verzeichnis dessen, was Sie steuern: Anwendungsfälle, Modelle, KI-Apps, Agenten und Datensätze, jeweils mit einem Verantwortlichen.",
+  "Find every model a use case depends on.":
+    "Finden Sie alle Modelle, von denen ein Anwendungsfall abhängt.",
+  "Independent privacy and transparency scores for AI apps. Track the tools your organization uses and get a weekly digest when scores change.":
+    "Unabhängige Datenschutz- und Transparenzbewertungen für KI-Apps. Verfolgen Sie die Tools Ihrer Organisation und erhalten Sie wöchentlich eine Zusammenfassung, wenn sich Bewertungen ändern.",
+  "Compare two meeting note takers before one is approved.":
+    "Vergleichen Sie zwei Tools für Meeting-Notizen, bevor eines genehmigt wird.",
+  "Find AI you did not know about: AI tools in your network traffic, and AI libraries in your code repositories.":
+    "Finden Sie KI, von der Sie nichts wussten: KI-Tools in Ihrem Netzwerkverkehr und KI-Bibliotheken in Ihren Code-Repositorys.",
+  "See which teams use a chatbot that hasn't been approved.":
+    "Sehen Sie, welche Teams einen nicht genehmigten Chatbot nutzen.",
+  "Keep the files that prove your governance works, create reports for audits and publish your AI trust center.":
+    "Bewahren Sie die Dateien auf, die Ihre Governance belegen, erstellen Sie Berichte für Audits und veröffentlichen Sie Ihr KI-Vertrauenszentrum.",
+  "Create a report on a use case for an auditor.":
+    "Erstellen Sie für einen Prüfer einen Bericht zu einem Anwendungsfall.",
+  "Publish forms that let anyone request a new AI use case or register a model. Submissions are scored and wait for your review.":
+    "Veröffentlichen Sie Formulare, mit denen jeder einen neuen KI-Anwendungsfall beantragen oder ein Modell registrieren kann. Einreichungen werden bewertet und warten auf Ihre Prüfung.",
+  "Share a form so business teams can propose AI projects.":
+    "Teilen Sie ein Formular, damit Fachbereiche KI-Projekte vorschlagen können.",
+  "Identify, assess and reduce the risks your AI systems create. Each risk has an owner and a mitigation plan you can track to closure.":
+    "Erkennen, bewerten und verringern Sie die Risiken Ihrer KI-Systeme. Jedes Risiko hat einen Verantwortlichen und einen Minderungsplan, den Sie bis zum Abschluss verfolgen.",
+  "Record a bias risk on a credit scoring model and follow its mitigation.":
+    "Erfassen Sie ein Bias-Risiko bei einem Kreditscoring-Modell und verfolgen Sie dessen Minderung.",
+  "Review the third-party AI vendors you rely on and track the risks they bring.":
+    "Prüfen Sie die KI-Anbieter, auf die Sie sich verlassen, und verfolgen Sie die Risiken, die sie mitbringen.",
+  "Review a chatbot provider before procurement signs the contract.":
+    "Prüfen Sie einen Chatbot-Anbieter, bevor der Einkauf den Vertrag unterschreibt.",
+  "Work through the requirements of the EU AI Act, ISO 42001, NIST AI RMF and other frameworks, and see how far along you are.":
+    "Arbeiten Sie die Anforderungen des EU AI Act, ISO 42001, NIST AI RMF und weiterer Rahmenwerke ab und sehen Sie Ihren Fortschritt.",
+  "Find the EU AI Act requirements that still need evidence.":
+    "Finden Sie die Anforderungen des EU AI Act, für die noch Nachweise fehlen.",
+  "Write, approve and review the AI policies your organization follows, and track the training people need.":
+    "Verfassen, genehmigen und überprüfen Sie die KI-Richtlinien Ihrer Organisation und verfolgen Sie die nötigen Schulungen.",
+  "Send the acceptable use policy for approval.":
+    "Senden Sie die Richtlinie zur zulässigen Nutzung zur Genehmigung.",
+  "Test your LLM applications for quality, safety and bias with experiments, scorers and side-by-side comparisons.":
+    "Testen Sie Ihre LLM-Anwendungen auf Qualität, Sicherheit und Bias mit Experimenten, Bewertern und direkten Vergleichen.",
+  "Check that a new model version answers as well as the old one.":
+    "Prüfen Sie, ob eine neue Modellversion so gut antwortet wie die alte.",
+  "Route LLM requests through one gateway with cost tracking, guardrails and logs.":
+    "Leiten Sie LLM-Anfragen über ein Gateway mit Kostenverfolgung, Guardrails und Protokollen.",
+  "Set a monthly spending limit across all your LLM endpoints.":
+    "Legen Sie ein monatliches Ausgabenlimit für alle Ihre LLM-Endpunkte fest.",
+  "Govern what your AI agents can do. Each tool call is checked against keys, guardrails and approval rules, and logged.":
+    "Steuern Sie, was Ihre KI-Agenten dürfen. Jeder Tool-Aufruf wird gegen Schlüssel, Guardrails und Genehmigungsregeln geprüft und protokolliert.",
+  "Require approval before an agent runs a command that deletes files.":
+    "Verlangen Sie eine Genehmigung, bevor ein Agent einen Befehl ausführt, der Dateien löscht.",
+  "Set up your organization: users and roles, branding, notifications, single sign-on and extensions.":
+    "Richten Sie Ihre Organisation ein: Benutzer und Rollen, Branding, Benachrichtigungen, Single Sign-on und Erweiterungen.",
+  "Invite a colleague and give them the Reviewer role.":
+    "Laden Sie eine Kollegin oder einen Kollegen ein und vergeben Sie die Rolle Prüfer.",
 };
 
 export const fr: Record<string, string> = {
@@ -9444,6 +9520,82 @@ export const fr: Record<string, string> = {
   "EU AI Act (organization) was added for the organization's own obligations. Admins fill it in on the Frameworks page.":
     "EU AI Act (organisation) a été ajouté pour les obligations propres de l'organisation. Les administrateurs le remplissent sur la page Frameworks.",
   "Copied, needs review": "Copié, à vérifier",
+  // Sidebar hover cards (UnifiedSidebar/navCards.ts)
+  "For example": "Par exemple",
+  "On the website": "Sur le site web",
+  "On the website, opens in a new tab": "Sur le site web, s'ouvre dans un nouvel onglet",
+  "Start here each day. Today lists what is waiting on you across approvals, tasks, intake, risks, policies, vendors and incidents.":
+    "Votre point de départ chaque jour. « Aujourd'hui » liste ce qui vous attend dans les approbations, tâches, entrées, risques, politiques, fournisseurs et incidents.",
+  "See which approvals are due before your next review meeting.":
+    "Voyez quelles approbations sont à rendre avant votre prochaine réunion de revue.",
+  "A snapshot of your AI governance program: the models you track, risks that need attention, compliance progress and overdue tasks.":
+    "Un aperçu de votre programme de gouvernance de l'IA : les modèles suivis, les risques à traiter, l'avancement de la conformité et les tâches en retard.",
+  "Check where compliance stands before a board update.":
+    "Vérifiez où en est la conformité avant un point avec le conseil d'administration.",
+  "Automate repeated governance work with rules, and require sign-off before changes take effect.":
+    "Automatisez les tâches de gouvernance répétitives avec des règles et exigez une validation avant que les changements ne prennent effet.",
+  "Require approval from legal before a use case is approved.":
+    "Exigez l'accord du service juridique avant qu'un cas d'usage soit approuvé.",
+  "Record AI incidents, follow their investigation and keep a history of how each one was resolved.":
+    "Enregistrez les incidents liés à l'IA, suivez leur investigation et gardez l'historique de leur résolution.",
+  "Log a chatbot that gave a customer the wrong refund terms.":
+    "Signalez un chatbot qui a donné à un client de mauvaises conditions de remboursement.",
+  "Assign governance work to people with due dates and follow it through to done.":
+    "Attribuez le travail de gouvernance avec des échéances et suivez-le jusqu'à son achèvement.",
+  "Ask a model owner to upload test results by Friday.":
+    "Demandez au responsable d'un modèle d'ajouter les résultats de tests d'ici vendredi.",
+  "The register of what you govern: use cases, models, AI apps, agents and datasets, each with an owner.":
+    "Le registre de ce que vous gouvernez : cas d'usage, modèles, applications IA, agents et jeux de données, chacun avec un responsable.",
+  "Find every model a use case depends on.":
+    "Retrouvez tous les modèles dont dépend un cas d'usage.",
+  "Independent privacy and transparency scores for AI apps. Track the tools your organization uses and get a weekly digest when scores change.":
+    "Des scores indépendants de confidentialité et de transparence pour les applications IA. Suivez les outils de votre organisation et recevez un résumé hebdomadaire quand les scores changent.",
+  "Compare two meeting note takers before one is approved.":
+    "Comparez deux outils de prise de notes de réunion avant d'en approuver un.",
+  "Find AI you did not know about: AI tools in your network traffic, and AI libraries in your code repositories.":
+    "Découvrez l'IA que vous ne connaissiez pas : les outils d'IA dans votre trafic réseau et les bibliothèques d'IA dans vos dépôts de code.",
+  "See which teams use a chatbot that hasn't been approved.":
+    "Voyez quelles équipes utilisent un chatbot non approuvé.",
+  "Keep the files that prove your governance works, create reports for audits and publish your AI trust center.":
+    "Conservez les fichiers qui prouvent votre gouvernance, créez des rapports pour les audits et publiez votre centre de confiance IA.",
+  "Create a report on a use case for an auditor.":
+    "Créez un rapport sur un cas d'usage pour un auditeur.",
+  "Publish forms that let anyone request a new AI use case or register a model. Submissions are scored and wait for your review.":
+    "Publiez des formulaires permettant à chacun de demander un nouveau cas d'usage IA ou d'enregistrer un modèle. Les soumissions sont notées et attendent votre revue.",
+  "Share a form so business teams can propose AI projects.":
+    "Partagez un formulaire pour que les équipes métier proposent des projets d'IA.",
+  "Identify, assess and reduce the risks your AI systems create. Each risk has an owner and a mitigation plan you can track to closure.":
+    "Identifiez, évaluez et réduisez les risques créés par vos systèmes d'IA. Chaque risque a un responsable et un plan d'atténuation suivi jusqu'à sa clôture.",
+  "Record a bias risk on a credit scoring model and follow its mitigation.":
+    "Enregistrez un risque de biais sur un modèle de notation de crédit et suivez son atténuation.",
+  "Review the third-party AI vendors you rely on and track the risks they bring.":
+    "Évaluez les fournisseurs d'IA tiers dont vous dépendez et suivez les risques qu'ils apportent.",
+  "Review a chatbot provider before procurement signs the contract.":
+    "Évaluez un fournisseur de chatbot avant que les achats ne signent le contrat.",
+  "Work through the requirements of the EU AI Act, ISO 42001, NIST AI RMF and other frameworks, and see how far along you are.":
+    "Traitez les exigences de l'EU AI Act, d'ISO 42001, du NIST AI RMF et d'autres référentiels, et voyez où vous en êtes.",
+  "Find the EU AI Act requirements that still need evidence.":
+    "Trouvez les exigences de l'EU AI Act qui manquent encore de preuves.",
+  "Write, approve and review the AI policies your organization follows, and track the training people need.":
+    "Rédigez, approuvez et révisez les politiques d'IA de votre organisation, et suivez les formations nécessaires.",
+  "Send the acceptable use policy for approval.":
+    "Soumettez la politique d'utilisation acceptable pour approbation.",
+  "Test your LLM applications for quality, safety and bias with experiments, scorers and side-by-side comparisons.":
+    "Testez la qualité, la sécurité et les biais de vos applications LLM avec des expériences, des évaluateurs et des comparaisons côte à côte.",
+  "Check that a new model version answers as well as the old one.":
+    "Vérifiez qu'une nouvelle version de modèle répond aussi bien que l'ancienne.",
+  "Route LLM requests through one gateway with cost tracking, guardrails and logs.":
+    "Faites passer les requêtes LLM par une seule passerelle avec suivi des coûts, garde-fous et journaux.",
+  "Set a monthly spending limit across all your LLM endpoints.":
+    "Fixez une limite de dépenses mensuelle pour tous vos points de terminaison LLM.",
+  "Govern what your AI agents can do. Each tool call is checked against keys, guardrails and approval rules, and logged.":
+    "Encadrez ce que vos agents IA peuvent faire. Chaque appel d'outil est vérifié selon les clés, les garde-fous et les règles d'approbation, puis journalisé.",
+  "Require approval before an agent runs a command that deletes files.":
+    "Exigez une approbation avant qu'un agent exécute une commande qui supprime des fichiers.",
+  "Set up your organization: users and roles, branding, notifications, single sign-on and extensions.":
+    "Configurez votre organisation : utilisateurs et rôles, image de marque, notifications, authentification unique et extensions.",
+  "Invite a colleague and give them the Reviewer role.":
+    "Invitez un collègue et attribuez-lui le rôle Relecteur.",
 };
 
 export const es: Record<string, string> = {
@@ -14164,4 +14316,80 @@ export const es: Record<string, string> = {
   "EU AI Act (organization) was added for the organization's own obligations. Admins fill it in on the Frameworks page.":
     "EU AI Act (organización) se añadió para las obligaciones propias de la organización. Los administradores lo completan en la página Frameworks.",
   "Copied, needs review": "Copiado, pendiente de revisión",
+  // Sidebar hover cards (UnifiedSidebar/navCards.ts)
+  "For example": "Por ejemplo",
+  "On the website": "En el sitio web",
+  "On the website, opens in a new tab": "En el sitio web, se abre en una pestaña nueva",
+  "Start here each day. Today lists what is waiting on you across approvals, tasks, intake, risks, policies, vendors and incidents.":
+    "Su punto de partida cada día. «Hoy» muestra lo que le espera en aprobaciones, tareas, admisión, riesgos, políticas, proveedores e incidentes.",
+  "See which approvals are due before your next review meeting.":
+    "Vea qué aprobaciones vencen antes de su próxima reunión de revisión.",
+  "A snapshot of your AI governance program: the models you track, risks that need attention, compliance progress and overdue tasks.":
+    "Una vista general de su programa de gobernanza de IA: los modelos que sigue, los riesgos que requieren atención, el avance del cumplimiento y las tareas vencidas.",
+  "Check where compliance stands before a board update.":
+    "Compruebe el estado del cumplimiento antes de informar al consejo.",
+  "Automate repeated governance work with rules, and require sign-off before changes take effect.":
+    "Automatice el trabajo de gobernanza repetitivo con reglas y exija una aprobación antes de que los cambios surtan efecto.",
+  "Require approval from legal before a use case is approved.":
+    "Exija la aprobación del área legal antes de aprobar un caso de uso.",
+  "Record AI incidents, follow their investigation and keep a history of how each one was resolved.":
+    "Registre incidentes de IA, siga su investigación y conserve el historial de cómo se resolvió cada uno.",
+  "Log a chatbot that gave a customer the wrong refund terms.":
+    "Registre un chatbot que dio a un cliente condiciones de reembolso incorrectas.",
+  "Assign governance work to people with due dates and follow it through to done.":
+    "Asigne trabajo de gobernanza con fechas de vencimiento y sígalo hasta completarlo.",
+  "Ask a model owner to upload test results by Friday.":
+    "Pida al responsable de un modelo que suba los resultados de las pruebas antes del viernes.",
+  "The register of what you govern: use cases, models, AI apps, agents and datasets, each with an owner.":
+    "El registro de lo que gobierna: casos de uso, modelos, aplicaciones de IA, agentes y conjuntos de datos, cada uno con un responsable.",
+  "Find every model a use case depends on.":
+    "Encuentre todos los modelos de los que depende un caso de uso.",
+  "Independent privacy and transparency scores for AI apps. Track the tools your organization uses and get a weekly digest when scores change.":
+    "Puntuaciones independientes de privacidad y transparencia para aplicaciones de IA. Siga las herramientas que usa su organización y reciba un resumen semanal cuando cambien.",
+  "Compare two meeting note takers before one is approved.":
+    "Compare dos herramientas de notas de reuniones antes de aprobar una.",
+  "Find AI you did not know about: AI tools in your network traffic, and AI libraries in your code repositories.":
+    "Descubra la IA que no conocía: herramientas de IA en su tráfico de red y bibliotecas de IA en sus repositorios de código.",
+  "See which teams use a chatbot that hasn't been approved.":
+    "Vea qué equipos usan un chatbot que no ha sido aprobado.",
+  "Keep the files that prove your governance works, create reports for audits and publish your AI trust center.":
+    "Guarde los archivos que demuestran su gobernanza, cree informes para auditorías y publique su centro de confianza de IA.",
+  "Create a report on a use case for an auditor.":
+    "Cree un informe sobre un caso de uso para un auditor.",
+  "Publish forms that let anyone request a new AI use case or register a model. Submissions are scored and wait for your review.":
+    "Publique formularios para que cualquiera solicite un nuevo caso de uso de IA o registre un modelo. Las solicitudes se puntúan y esperan su revisión.",
+  "Share a form so business teams can propose AI projects.":
+    "Comparta un formulario para que los equipos de negocio propongan proyectos de IA.",
+  "Identify, assess and reduce the risks your AI systems create. Each risk has an owner and a mitigation plan you can track to closure.":
+    "Identifique, evalúe y reduzca los riesgos que crean sus sistemas de IA. Cada riesgo tiene un responsable y un plan de mitigación que puede seguir hasta su cierre.",
+  "Record a bias risk on a credit scoring model and follow its mitigation.":
+    "Registre un riesgo de sesgo en un modelo de calificación crediticia y siga su mitigación.",
+  "Review the third-party AI vendors you rely on and track the risks they bring.":
+    "Revise los proveedores de IA externos de los que depende y siga los riesgos que aportan.",
+  "Review a chatbot provider before procurement signs the contract.":
+    "Revise un proveedor de chatbot antes de que compras firme el contrato.",
+  "Work through the requirements of the EU AI Act, ISO 42001, NIST AI RMF and other frameworks, and see how far along you are.":
+    "Trabaje los requisitos de la EU AI Act, ISO 42001, NIST AI RMF y otros marcos, y vea cuánto ha avanzado.",
+  "Find the EU AI Act requirements that still need evidence.":
+    "Encuentre los requisitos de la EU AI Act que aún necesitan evidencia.",
+  "Write, approve and review the AI policies your organization follows, and track the training people need.":
+    "Redacte, apruebe y revise las políticas de IA de su organización, y siga la formación que necesita cada persona.",
+  "Send the acceptable use policy for approval.":
+    "Envíe la política de uso aceptable para su aprobación.",
+  "Test your LLM applications for quality, safety and bias with experiments, scorers and side-by-side comparisons.":
+    "Pruebe la calidad, la seguridad y el sesgo de sus aplicaciones LLM con experimentos, evaluadores y comparaciones lado a lado.",
+  "Check that a new model version answers as well as the old one.":
+    "Compruebe que una nueva versión del modelo responde tan bien como la anterior.",
+  "Route LLM requests through one gateway with cost tracking, guardrails and logs.":
+    "Dirija las solicitudes a LLM por una sola pasarela con seguimiento de costes, barreras de protección y registros.",
+  "Set a monthly spending limit across all your LLM endpoints.":
+    "Fije un límite de gasto mensual para todos sus endpoints de LLM.",
+  "Govern what your AI agents can do. Each tool call is checked against keys, guardrails and approval rules, and logged.":
+    "Controle lo que pueden hacer sus agentes de IA. Cada llamada a una herramienta se comprueba con claves, barreras de protección y reglas de aprobación, y se registra.",
+  "Require approval before an agent runs a command that deletes files.":
+    "Exija una aprobación antes de que un agente ejecute un comando que borre archivos.",
+  "Set up your organization: users and roles, branding, notifications, single sign-on and extensions.":
+    "Configure su organización: usuarios y roles, marca, notificaciones, inicio de sesión único y extensiones.",
+  "Invite a colleague and give them the Reviewer role.":
+    "Invite a un colega y asígnele el rol Revisor.",
 };

@@ -20,7 +20,7 @@ import {
   getDomainByPath,
 } from "../AdvisorChat/advisorConfig";
 import AdvisorHeader from "./AdvisorHeader";
-import { getGuideTargetForLocation, parseGuidePath } from "./guideRouteMap";
+import { getGuideTargetForLocation, parseGuidePath, userGuideWebUrl } from "./guideRouteMap";
 import { useLocation } from "react-router";
 import { useOverlayAccessibility } from "../../../application/hooks/useOverlayAccessibility";
 import "./SidebarWrapper.css";
@@ -299,13 +299,7 @@ const SidebarWrapper: React.FC<SidebarWrapperProps> = ({
 
   // Handle "Open in new tab"
   const handleOpenInNewTab = () => {
-    let path = "https://verifywise.ai/user-guide";
-    if (collectionId) {
-      path += `/${collectionId}`;
-      if (articleId) {
-        path += `/${articleId}`;
-      }
-    }
+    const path = userGuideWebUrl(collectionId, articleId);
     if (onOpenInNewTab) {
       onOpenInNewTab();
     } else {

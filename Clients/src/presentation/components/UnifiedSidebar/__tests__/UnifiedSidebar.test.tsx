@@ -60,9 +60,11 @@ vi.mock("../../../../application/contexts/AITrustIndexSidebar.context", () => ({
   useAITrustIndexSidebarContextSafe: () => trustCtx,
 }));
 
-// The sidebar footer opens the right-hand helper panel; App.tsx provides it.
+// The sidebar footer and the hover cards open the right-hand helper panel;
+// App.tsx provides it.
+const guideOpen = vi.fn();
 vi.mock("../../UserGuide/UserGuideSidebarContext", () => ({
-  useUserGuideSidebarContext: () => ({ open: vi.fn(), openTab: vi.fn() }),
+  useUserGuideSidebarContext: () => ({ open: guideOpen, openTab: vi.fn() }),
 }));
 
 import { fireEvent, screen, within } from "@testing-library/react";
@@ -828,5 +830,37 @@ describe("UnifiedSidebar: footer", () => {
   it("renders today's sidebar footer", () => {
     renderAt("/");
     expect(screen.getByRole("button", { name: "Open user options" })).toBeInTheDocument();
+  });
+});
+
+describe("hover cards", () => {
+  it("shows a top-level item's card after the delay, with its guide links", async () => {
+    guideOpen.mockClear();
+    renderAt("/");
+
+    fireEvent.mouseOver(item("ai-risks"));
+    // Not at once: moving down the list must not flash cards.
+    expect(screen.queryByTestId("nav-hover-card")).toBeNull();
+
+    const card = await screen.findByTestId("nav-hover-card", {}, { timeout: 2000 });
+    expect(within(card).getByText("AI risks")).toBeInTheDocument();
+    expect(within(card).getByText(/Identify, assess and reduce the risks/)).toBeInTheDocument();
+    expect(within(card).getByText("For example")).toBeInTheDocument();
+
+    expect(within(card).getByTestId("nav-hover-card-website")).toHaveAttribute(
+      "href",
+      "https://verifywise.ai/user-guide/risk-management/risk-assessment",
+    );
+    expect(within(card).getByTestId("nav-hover-card-website")).toHaveAttribute("target", "_blank");
+
+    fireEvent.click(within(card).getByTestId("nav-hover-card-guide"));
+    expect(guideOpen).toHaveBeenCalledWith("risk-management/risk-assessment");
+  });
+
+  it("gives sub-items no card", async () => {
+    renderAt("/overview");
+    fireEvent.mouseOver(sub("inventory", "use-cases"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(screen.queryByTestId("nav-hover-card")).toBeNull();
   });
 });
