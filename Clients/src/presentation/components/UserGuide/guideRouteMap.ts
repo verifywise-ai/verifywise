@@ -149,6 +149,20 @@ export function parseGuidePath(path: string): GuidePath {
   return { collectionId, articleId, sectionId: section || undefined };
 }
 
+/** The public copy of the user guide on the website. */
+export const USER_GUIDE_WEB_URL = "https://verifywise.ai/user-guide";
+
+/**
+ * Website URL of a guide page: the guide's root, a collection or an article
+ * (`/user-guide/<collectionId>/<articleId>`). The website has no heading
+ * anchors of its own, so a section id is dropped.
+ */
+export function userGuideWebUrl(collectionId?: string, articleId?: string): string {
+  if (!collectionId) return USER_GUIDE_WEB_URL;
+  if (!articleId) return `${USER_GUIDE_WEB_URL}/${collectionId}`;
+  return `${USER_GUIDE_WEB_URL}/${collectionId}/${articleId}`;
+}
+
 const matches = (pathname: string, rule: GuideRouteRule): boolean => {
   if (rule.pattern) return rule.pattern.test(pathname);
   const { prefix } = rule;
