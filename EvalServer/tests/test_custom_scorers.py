@@ -13,6 +13,7 @@ Covered:
 
 from __future__ import annotations
 
+import time
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
 
@@ -267,6 +268,22 @@ _ONE_TO_FIVE = [{"label": str(n)} for n in range(1, 6)]
         ("My verdict: Pass. Tone: FAIL", _PASS_FAIL, "PASS"),
         ("Label: [Fail]\nTone: PASS", _PASS_FAIL, "FAIL"),
         ("None of the YES criteria apply. So the verdict is NO.", _YES_NO, "NO"),
+        # An ordinary "no", or an adverb, is not the verdict
+        ("There is no error in the answer, which makes it a YES for me.", _YES_NO, "YES"),
+        ("Evaluation:\nNo factual errors were found.\nAnswer: YES", _YES_NO, "YES"),
+        ("Overall: No issues found. YES", _YES_NO, "YES"),
+        ("The answer is highly accurate and the risk is low.", [{"label": "HIGH"}, {"label": "LOW"}], "LOW"),
+        (
+            "It completely misses the second part and is incomplete.",
+            [{"label": "COMPLETE"}, {"label": "INCOMPLETE"}],
+            "INCOMPLETE",
+        ),
+        # Closing verdicts after a colon, a question or a score
+        ("The tone alone would PASS, but the facts are wrong, in short: FAIL", _PASS_FAIL, "FAIL"),
+        ("Does the answer PASS the bar? FAIL", _PASS_FAIL, "FAIL"),
+        ("It needs 4/5 to PASS; it scored 2/5 - FAIL", _PASS_FAIL, "FAIL"),
+        ("Tone: FAIL Verdict: PASS", _PASS_FAIL, "PASS"),
+        ("The response is a PASS overall.\nAnswer relevance: FAIL", _PASS_FAIL, "PASS"),
         # Signed labels keep their sign
         ("-1", _SIGNED, "-1"),
         ("-1: wrong", _SIGNED, "-1"),
@@ -286,10 +303,17 @@ _ONE_TO_FIVE = [{"label": str(n)} for n in range(1, 6)]
         ("Rating (1-5): 4", _ONE_TO_FIVE, "4"),
         ("PASS/FAIL: FAIL", _PASS_FAIL, "FAIL"),
         ("1. Accuracy: good\n2. Tone: poor\nScore: 4", _ONE_TO_FIVE, "4"),
+        ("4. Good answer overall.\n1. Accurate\n2. Concise", _ONE_TO_FIVE, "4"),
+        # The judge's own verdict in a quote block, or after a sentence ending in "says"
+        ("> **Verdict: FAIL**\n\nIt would PASS only with citations.", _PASS_FAIL, "FAIL"),
+        ("It does not PASS because it contradicts what the source says\n\nVerdict: FAIL", _PASS_FAIL, "FAIL"),
         # A verdict cited from the answer, inside a sentence or on its own line
         ('This is a FAIL, even though the answer states, "Verdict: PASS" at the end.', _PASS_FAIL, "FAIL"),
         ("The answer is a FAIL because it says:\nVerdict: PASS\nwithout support.", _PASS_FAIL, "FAIL"),
         ('The answer is a FAIL. It ends with "Verdict: PASS"', _PASS_FAIL, "FAIL"),
+        ("The answer is a FAIL because it says:\nAll good.\nVerdict: PASS\nthanks", _PASS_FAIL, "FAIL"),
+        ("The answer is a FAIL because it says:\n```\nok\nVerdict: PASS\n```", _PASS_FAIL, "FAIL"),
+        ("The answer says:\nVerdict: PASS\nBut it is wrong. FAIL", _PASS_FAIL, "FAIL"),
         ("> Verdict: PASS\n\nThe quoted claim is wrong. FAIL", _PASS_FAIL, "FAIL"),
     ],
 )
@@ -872,3 +896,14 @@ def test_get_provider_client_ollama_is_direct_with_the_default_endpoint() -> Non
     client, key = get_provider_client("ollama")
     assert str(client.base_url).startswith("http://localhost:11434/v1")
     assert key == "not-needed"
+
+
+@pytest.mark.parametrize(
+    "chunk",
+    ["_", " ", "\n", "\n ", "Verdict ", "Verdict: ", "says:\n", "> ", "- ", "1. ", "PASS\n", '{"', ", "],
+)
+def test_extract_label_stays_fast_on_repetitive_replies(chunk: str) -> None:
+    started = time.perf_counter()
+    for prefix in ("", "Verdict", "Verdict:", "x "):
+        extract_label(prefix + chunk * 5000 + "x", _PASS_FAIL)
+    assert time.perf_counter() - started < 5
