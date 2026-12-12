@@ -1,6 +1,5 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import React from "react";
-import { Dayjs } from "dayjs";
+import type { Dayjs } from "dayjs";
 import { RiskModel } from "../models/Common/risks/risk.model";
 
 /**
@@ -55,10 +54,21 @@ export interface DatePickerCoreProps {
   isClearable?: boolean;
 }
 
+export interface DropDownState {
+  status?: string;
+  approver?: string | number;
+  risk_review?: string;
+  owner?: string | number;
+  reviewer?: string | number;
+  due_date?: Dayjs | string | null;
+  implementation_details?: string;
+  [key: string]: unknown;
+}
+
 export interface DropDownsProps {
   elementId?: string;
-  state?: any;
-  setState?: (newState: any) => void;
+  state?: DropDownState;
+  setState?: (newState: DropDownState) => void;
   isControl?: boolean;
   projectId?: number;
   readOnly?: boolean;
@@ -95,10 +105,13 @@ export interface SelectCorProps {
   isOptional?: boolean;
   optionalLabel?: string;
   error?: string;
-  getOptionValue?: (item: any) => any;
+  getOptionValue?: (item: NonNullable<SelectCorProps["items"]>[number]) => string | number;
   disabled?: boolean;
   onBlur?: () => void;
-  customRenderValue?: (value: any, selectedItem: any) => React.ReactNode;
+  customRenderValue?: (
+    value: unknown,
+    selectedItem: NonNullable<SelectCorProps["items"]>[number],
+  ) => React.ReactNode;
   isFilterApplied?: boolean;
   dataTestId?: string;
   /** Insert a visual divider after this many items (e.g., 10 = divider after first 10 items) */
@@ -177,7 +190,7 @@ export interface IHeaderProps {
 export interface CustomSelectOptionWithIcon {
   value: string;
   label: string;
-  icon?: React.ComponentType<any>; // Use 'any' to accept Lucide icons
+  icon?: React.ComponentType<{ color?: string; size?: number }>;
   color?: string;
 }
 

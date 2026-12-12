@@ -1,9 +1,9 @@
 export interface RequestParams {
   routeUrl: string;
-  body?: any;
+  body?: unknown;
   signal?: AbortSignal;
   authToken?: string;
-  headers?: any;
+  headers?: Record<string, string | undefined>;
   /** Skip the global error toast; the caller shows its own message. */
   suppressGlobalErrorToast?: boolean;
 }

@@ -18,5 +18,5 @@ export interface IUser {
   is_demo?: boolean;
   organization_id?: number;
   pwd_set?: boolean;
-  data?: any;
+  data?: unknown;
 }

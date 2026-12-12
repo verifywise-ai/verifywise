@@ -16,7 +16,7 @@ export interface Trigger {
   type: TriggerType;
   name: string;
   description: string;
-  configuration: Record<string, any>;
+  configuration: Record<string, unknown> & { changeType?: string };
   conditions?: TriggerCondition[];
 }
 
@@ -25,14 +25,14 @@ export interface Action {
   type: ActionType;
   name: string;
   description: string;
-  configuration: Record<string, any>;
+  configuration: Record<string, unknown>;
   order: number;
 }
 
 export interface TriggerCondition {
   field: string;
   operator: "equals" | "not_equals" | "contains" | "greater_than" | "less_than" | "in" | "not_in";
-  value: any;
+  value: unknown;
 }
 
 export type TriggerType =
@@ -76,7 +76,7 @@ export interface TriggerTemplate {
     | "aiDetection"
     | "reporting";
   icon: string;
-  defaultConfiguration: Record<string, any>;
+  defaultConfiguration: Record<string, unknown>;
   configurationSchema: ConfigurationField[];
 }
 
@@ -86,7 +86,7 @@ export interface ActionTemplate {
   description: string;
   category: "notification" | "record" | "workflow";
   icon: string;
-  defaultConfiguration: Record<string, any>;
+  defaultConfiguration: Record<string, unknown>;
   configurationSchema: ConfigurationField[];
   compatibleTriggers?: TriggerType[];
 }
@@ -96,7 +96,7 @@ export interface ConfigurationField {
   label: string;
   type: "text" | "select" | "multiselect" | "number" | "date" | "boolean" | "textarea";
   required: boolean;
-  options?: Array<{ value: any; label: string }>;
+  options?: Array<{ value: string | number; label: string }>;
   placeholder?: string;
   helpText?: string;
   validation?: {
@@ -110,7 +110,7 @@ export interface AutomationExecutionLog {
   id: string;
   automationId: string;
   triggered_at: Date;
-  trigger_data: Record<string, any>;
+  trigger_data: Record<string, unknown>;
   actions: ActionExecutionResult[];
   execution_time_ms?: number;
   status: "success" | "partial_success" | "failure";
@@ -122,6 +122,6 @@ export interface ActionExecutionResult {
   action_type: string;
   status: "success" | "failure";
   executed_at?: Date;
-  result_data?: any;
+  result_data?: unknown;
   error_message?: string;
 }

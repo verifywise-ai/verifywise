@@ -13,7 +13,7 @@ export interface IProjectListProps {
   projects: Project[];
   newProjectButton?: unknown;
   isLoading?: boolean;
-  onFilterChange?: (filteredProjects: Project[], filters: any) => void;
+  onFilterChange?: (filteredProjects: Project[], filters: unknown) => void;
   onProjectDeleted?: () => void;
   /** Live use cases nobody confirmed within the "still live?" interval (#5187). */
   staleIds?: Set<number>;

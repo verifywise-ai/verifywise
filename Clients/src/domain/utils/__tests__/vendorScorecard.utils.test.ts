@@ -13,15 +13,25 @@ import {
 
 describe("calculateVendorRiskScore", () => {
   it("returns 0 for null input", () => {
-    expect(calculateVendorRiskScore(null as any)).toBe(0);
+    expect(
+      calculateVendorRiskScore(null as unknown as Parameters<typeof calculateVendorRiskScore>[0]),
+    ).toBe(0);
   });
 
   it("returns 0 for undefined input", () => {
-    expect(calculateVendorRiskScore(undefined as any)).toBe(0);
+    expect(
+      calculateVendorRiskScore(
+        undefined as unknown as Parameters<typeof calculateVendorRiskScore>[0],
+      ),
+    ).toBe(0);
   });
 
   it("returns 0 for non-object input", () => {
-    expect(calculateVendorRiskScore("string" as any)).toBe(0);
+    expect(
+      calculateVendorRiskScore(
+        "string" as unknown as Parameters<typeof calculateVendorRiskScore>[0],
+      ),
+    ).toBe(0);
   });
 
   it("returns 0 for empty object", () => {

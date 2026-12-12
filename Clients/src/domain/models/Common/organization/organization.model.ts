@@ -15,7 +15,9 @@ export class OrganizationModel {
     return new OrganizationModel(data);
   }
 
-  static fromApiData(apiData: any): OrganizationModel {
+  static fromApiData(
+    apiData: Omit<Partial<OrganizationModel>, "created_at"> & { created_at?: string | Date },
+  ): OrganizationModel {
     return new OrganizationModel({
       id: apiData.id,
       name: apiData.name,

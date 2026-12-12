@@ -3,7 +3,11 @@ import { FileModel } from "../file/file.model";
 import { ApiTokenModel } from "../apiToken/apiToken.model";
 import { LLMKeysModel } from "../llmKeys/llmKeys.model";
 import { PolicyManagerModel } from "../policy/policyManager.model";
-import { TrainingRegistarModel } from "../trainingRegistar/trainingRegistar.model";
+import {
+  TrainingRegistarModel,
+  type TrainingRegistarDTO,
+} from "../trainingRegistar/trainingRegistar.model";
+import { TrainingStatus } from "../../../enums/status.enum";
 import { TaskModel } from "../task/task.model";
 import { AITrustCenterInfoModel } from "../aiTrustCenter/AITrustCenterInfoModel.model";
 import { AITrustCenterComplianceBadgesModel } from "../aiTrustCenter/AITrustCenterComplianceBadges.model";
@@ -210,7 +214,11 @@ describe("LLMKeysModel", () => {
   });
 
   it("getProviderConfig returns undefined for unknown", () => {
-    expect(LLMKeysModel.getProviderConfig("Unknown" as any)).toBeUndefined();
+    expect(
+      LLMKeysModel.getProviderConfig(
+        "Unknown" as unknown as Parameters<typeof LLMKeysModel.getProviderConfig>[0],
+      ),
+    ).toBeUndefined();
   });
 
   it("getProviderIdByName returns correct id", () => {
@@ -218,7 +226,11 @@ describe("LLMKeysModel", () => {
   });
 
   it("getProviderIdByName returns undefined for unknown", () => {
-    expect(LLMKeysModel.getProviderIdByName("Unknown" as any)).toBeUndefined();
+    expect(
+      LLMKeysModel.getProviderIdByName(
+        "Unknown" as unknown as Parameters<typeof LLMKeysModel.getProviderIdByName>[0],
+      ),
+    ).toBeUndefined();
   });
 });
 
@@ -249,15 +261,15 @@ describe("PolicyManagerModel", () => {
 
 // --- TrainingRegistarModel ---
 describe("TrainingRegistarModel", () => {
-  const data = {
+  const data: TrainingRegistarDTO = {
     training_name: "AI Safety Training",
     duration: "2 hours",
     provider: "Internal",
     department: "Engineering",
-    status: "planned",
+    status: TrainingStatus.Planned,
     numberOfPeople: 50,
     description: "Training on AI safety",
-  } as any;
+  };
 
   it("create factory returns instance", () => {
     const model = TrainingRegistarModel.create(data);

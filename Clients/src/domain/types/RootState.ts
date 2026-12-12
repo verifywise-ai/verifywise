@@ -9,6 +9,6 @@ export type RootState = {
     message: string | null;
     expirationDate: number | null;
   };
-  ui: any; // You should replace 'any' with the actual UI state type
-  files: any; // You should replace 'any' with the actual files state type
+  ui: unknown;
+  files: unknown;
 };

@@ -8,7 +8,7 @@ export class QuestionModel {
   input_type!: string;
   evidence_required!: boolean;
   is_required!: boolean;
-  dropdown_options?: any[];
+  dropdown_options?: string[];
   evidence_files?: {
     id: string;
     fileName: string;

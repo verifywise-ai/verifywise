@@ -24,11 +24,13 @@ export interface ICustomStepWrapperCoreProps {
  * Custom modal props for control pane and other modals
  * Pure domain type with no framework dependencies
  */
+import type { ReactNode } from "react";
+
 export interface ICustomModalProps {
   isOpen: boolean;
   setIsOpen: (isOpen: boolean) => void;
-  title: any;
-  content: any;
+  title: ReactNode;
+  content: ReactNode;
   subControlTlts: string[];
   onConfirm: () => void;
 }

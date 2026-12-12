@@ -6,7 +6,7 @@ import Field from "../Field";
 import { formatDate } from "../../../tools/isoDateToString";
 import useProjectData from "../../../../application/hooks/useProjectData";
 import { User } from "../../../../domain/types/User";
-import { Dayjs } from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
 import { DropDownsProps } from "../../../../domain/interfaces/i.widget";
 import { inputStyles } from "./style";
 import useUsers from "../../../../application/hooks/useUsers";
@@ -50,11 +50,13 @@ function DropDowns({
       setStatus(state?.status || "");
 
       // Only set user-related states if the value exists in projectMembers
+      const approver = state.approver;
       if (
-        state?.approver &&
-        projectMembers.some((user) => user.id?.toString() === state.approver.toString())
+        approver != null &&
+        approver !== "" &&
+        projectMembers.some((user) => user.id?.toString() === approver.toString())
       ) {
-        setApprover(state.approver.toString());
+        setApprover(approver.toString());
       } else {
         setApprover("");
       }
@@ -70,25 +72,29 @@ function DropDowns({
         setRiskReview("");
       }
 
+      const owner = state.owner;
       if (
-        state?.owner &&
-        projectMembers.some((user) => user.id?.toString() === state.owner.toString())
+        owner != null &&
+        owner !== "" &&
+        projectMembers.some((user) => user.id?.toString() === owner.toString())
       ) {
-        setOwner(state.owner.toString());
+        setOwner(owner.toString());
       } else {
         setOwner("");
       }
 
+      const reviewer = state.reviewer;
       if (
-        state?.reviewer &&
-        projectMembers.some((user) => user.id?.toString() === state.reviewer.toString())
+        reviewer != null &&
+        reviewer !== "" &&
+        projectMembers.some((user) => user.id?.toString() === reviewer.toString())
       ) {
-        setReviewer(state.reviewer.toString());
+        setReviewer(reviewer.toString());
       } else {
         setReviewer("");
       }
 
-      setDate(state?.due_date || null);
+      setDate(state?.due_date ? dayjs(state.due_date) : null);
       setImplementationDetails(state?.implementation_details || "");
     }
   }, [state, projectMembers]);

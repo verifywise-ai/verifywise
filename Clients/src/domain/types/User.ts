@@ -11,7 +11,7 @@ export type User = {
   is_demo?: boolean; //flag for demo users
   organization_id?: number; //organization association
   pwd_set?: boolean; //password set flag (compatibility)
-  data?: any; //compatibility property for API responses
+  data?: unknown; //compatibility property for API responses
 };
 
 export interface ApiResponse<T> {

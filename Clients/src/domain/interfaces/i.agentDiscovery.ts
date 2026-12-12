@@ -5,10 +5,10 @@ export interface AgentPrimitiveRow {
   external_id: string;
   display_name: string;
   owner_id: string | null;
-  permissions: any[];
+  permissions: Array<string | Record<string, unknown>>;
   permission_categories: string[];
   last_activity: string | null;
-  metadata: Record<string, any>;
+  metadata: Record<string, unknown> & { notes?: string };
   review_status: string;
   reviewed_by: number | null;
   reviewed_at: string | null;

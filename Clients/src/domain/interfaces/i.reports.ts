@@ -15,5 +15,5 @@ export interface GeneratedReports {
 export interface UseGeneratedReportsParams {
   projectId: string;
   projects: Project[];
-  refreshKey?: any;
+  refreshKey?: unknown;
 }

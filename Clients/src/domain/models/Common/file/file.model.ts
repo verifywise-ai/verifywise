@@ -79,7 +79,9 @@ export class FileModel {
     } as FileModel);
   }
 
-  static fromApiData(apiData: any): FileModel {
+  static fromApiData(
+    apiData: Omit<Partial<FileModel>, "uploadDate"> & { uploadDate?: string | Date },
+  ): FileModel {
     return new FileModel({
       id: apiData.id,
       fileName: apiData.fileName,

@@ -1,5 +1,22 @@
 import { ApprovalStatus } from "../../../enums/aiApprovalWorkflow.enum";
-import { ApprovalWorkflowStepModel } from "./approvalWorkflowStepModel";
+import {
+  ApprovalWorkflowStepModel,
+  type ApprovalWorkflowStepInput,
+} from "./approvalWorkflowStepModel";
+
+export interface ApprovalWorkflowInput {
+  id: number;
+  type: string;
+  workflow_title?: string;
+  entity?: number;
+  entity_type?: string;
+  steps?: ApprovalWorkflowStepInput[];
+  approval_status: ApprovalStatus;
+  auto_approve_max_risk?: string | null;
+  date_updated?: Date;
+  updated_at?: Date;
+  updatedAt?: Date;
+}
 
 export class ApprovalWorkflowModel {
   id!: number;
@@ -13,7 +30,7 @@ export class ApprovalWorkflowModel {
   date_updated?: Date;
   updated_at?: Date;
 
-  constructor(data: any) {
+  constructor(data: ApprovalWorkflowInput) {
     this.id = data.id;
     this.type = data.type;
     this.workflow_title = data.workflow_title;
@@ -35,7 +52,7 @@ export class ApprovalWorkflowModel {
     }
     // Process steps through the model constructor to map approvers properly
     if (data.steps && Array.isArray(data.steps)) {
-      this.steps = data.steps.map((step: any) => new ApprovalWorkflowStepModel(step));
+      this.steps = data.steps.map((step) => new ApprovalWorkflowStepModel(step));
     } else {
       this.steps = [];
     }
