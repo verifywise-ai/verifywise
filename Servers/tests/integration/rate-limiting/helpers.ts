@@ -2,16 +2,103 @@
  * Shared scaffolding for the rate-limiter verification suite.
  *
  * These tests drive REAL HTTP requests through the REAL limiter middleware and its
- * store. No database, no Redis, no `createApp()` — the seam under test is
+ * store. No database and no `createApp()` — the seam under test is
  * middleware + HTTP + store, which is exactly the seam the middleware unit tests
- * mock away.
+ * mock away. The Redis-backed tests need the Redis at REDIS_URL (CI runs a
+ * redis:7 service); they call requireRedis() first so a missing one fails with
+ * directions instead of a wall of 503s.
  */
 
 import express, { Express, NextFunction, Request, Response } from "express";
 import http from "http";
+import IORedis from "ioredis";
 import { AddressInfo } from "net";
 import supertest from "supertest";
 import type { RateLimitRequestHandler } from "express-rate-limit";
+
+type RateLimitModule = typeof import("../../../middleware/rateLimit.middleware");
+type RedisModule = typeof import("../../../database/redis");
+
+/** The Redis the Redis-backed tests use: the same REDIS_URL the backend reads. */
+export const TEST_REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379/0";
+
+/** Throws, with directions, when no Redis answers at TEST_REDIS_URL. */
+export async function requireRedis(): Promise<void> {
+  const probe = new IORedis(TEST_REDIS_URL, {
+    lazyConnect: true,
+    connectTimeout: 1000,
+    maxRetriesPerRequest: 0,
+    enableOfflineQueue: false,
+    retryStrategy: () => null,
+  });
+  probe.on("error", () => {}); // reported by the throw below
+  try {
+    await probe.connect();
+    await probe.ping();
+  } catch (error) {
+    throw new Error(
+      `The Redis-backed rate limit tests need Redis at ${TEST_REDIS_URL} ` +
+        `(set REDIS_URL, or run: docker run -d --rm -p 6379:6379 redis:7). ${String(error)}`,
+    );
+  } finally {
+    probe.disconnect();
+  }
+}
+
+/** Deletes every Redis key matching `pattern`, so a test leaves nothing behind. */
+export async function deleteRedisKeys(pattern: string): Promise<void> {
+  const client = new IORedis(TEST_REDIS_URL, { maxRetriesPerRequest: 1 });
+  try {
+    let cursor = "0";
+    do {
+      const [next, keys] = await client.scan(cursor, "MATCH", pattern, "COUNT", 500);
+      if (keys.length > 0) await client.del(...keys);
+      cursor = next;
+    } while (cursor !== "0");
+  } finally {
+    await client.quit();
+  }
+}
+
+/** A name segment no other test run uses, for limiter names and key prefixes. */
+export const uniqueRunId = (): string =>
+  `test-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+/**
+ * One backend process, as far as rate limiting goes: a fresh copy of the rate
+ * limit middleware and of database/redis (so its own Redis connection and its
+ * own in-memory stores), loaded with RATE_LIMIT_STORE set to `store`. Two of them
+ * share nothing but Redis, exactly like two replicas, or one process before and
+ * after a restart.
+ */
+export interface BackendProcess {
+  limiters: RateLimitModule;
+  redis: RedisModule;
+  /** Closes this process's Redis connections, as shutdown does. */
+  stop: () => Promise<void>;
+}
+
+export function startBackendProcess(store: "redis" | "memory"): BackendProcess {
+  const previous = process.env.RATE_LIMIT_STORE;
+  process.env.RATE_LIMIT_STORE = store;
+  try {
+    let limiters!: RateLimitModule;
+    let redis!: RedisModule;
+    jest.isolateModules(() => {
+      limiters = require("../../../middleware/rateLimit.middleware");
+      redis = require("../../../database/redis");
+    });
+    const stop = async () => {
+      await redis.closeRateLimitRedis();
+      // Importing database/redis also opened the shared client; nothing here uses it.
+      redis.default.disconnect();
+    };
+    return { limiters, redis, stop };
+  } finally {
+    if (previous === undefined) delete process.env.RATE_LIMIT_STORE;
+    else process.env.RATE_LIMIT_STORE = previous;
+  }
+}
 
 /** A listening test app, plus the keep-alive agent its bulk requests reuse. */
 export interface LimitedApp {

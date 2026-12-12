@@ -64,32 +64,34 @@ docker compose -f docker-compose.multireplica.yml --env-file .env down
    see the two upstream addresses roughly alternating.
 
 2. **Cross-replica rate limiting** — `Servers/middleware/rateLimit.middleware.ts`
-   uses express-rate-limit's default in-process `MemoryStore` (no store is
-   configured). Limits are therefore **per replica**:
+   keeps every limiter's counts in Redis (`rate-limit-redis`, one key prefix
+   per limiter), so limits are **shared by all replicas** and survive restarts:
 
    | Store | 1000 rapid requests, 2 replicas, 600/min generalApi limit |
    |-------|----------------------------------------------------------|
-   | In-memory (current) | **0 × 429 expected** — each replica counts ~500 requests, under its own 600/min budget. Effective client budget ≈ N_replicas × 600. |
-   | Redis-backed (hypothetical) | **429s expected** — the 600/min budget is shared, so the client trips the limit partway through. |
+   | Redis (production default) | **559 × 200, 441 × 429** — the login and the 40 distribution requests spend 41 of the one shared 600/min budget; the rest is refused on either replica. |
+   | In-memory (dev/test only) | **0 × 429** — each replica counts ~500 requests under its own 600/min, so the client gets N_replicas × 600. |
 
-   The script asserts the in-memory expectation (no 429s). **If those
-   assertions ever fail because a Redis store was wired into the limiters,
-   that is the test catching an intended change** — update both the script
-   comments and this table.
+   The script asserts the Redis row. Run the replicas without
+   `NODE_ENV=development|test|local` (which relaxes the limits and selects
+   the in-memory store) and without `RATE_LIMIT_STORE=memory` (refused
+   outside dev/test anyway). If the script ever sees no 429, the limiters
+   stopped sharing their counts. The harness pulls
+   `verifywise-backend:latest`, so an image built before the Redis store
+   shows the in-memory row; build the image from your branch to test a change.
 
 3. **No local state assumptions** — the script never sets cookies/affinity
    and reuses one JWT across replicas (JWT auth is stateless, verified by
    the login-through-LB step).
 
-## Known limitation and follow-up
+## Rate limiting with several replicas
 
-Per-replica in-memory rate limiting means **horizontal scaling multiplies
-the effective abuse budget**: N replicas ⇒ N × per-replica limit for a
-given client IP. For brute-force controls (loginLimiter is 5/min) that is
-material. The follow-up is to back the limiters with a shared
-`express-rate-limit` Redis store (Redis is already part of the stack) and
-then flip the k6 expectations to the "Redis-backed" row above. Tracked
-under #4677.
+Before the Redis store, each replica counted on its own, so N
+replicas gave a client N × each limit, and every deploy reset the counts.
+They now share one count per client in Redis. When Redis cannot answer, the
+brute-force, email and paid-AI limiters answer 503 and the high-volume ones
+(the global ceiling, health, webhooks, `/v1`, MRM ingestion, files) let
+requests through; see "Rate Limiting" in `docs/claude/middleware.md`.
 
 ## Not covered by this scenario
 

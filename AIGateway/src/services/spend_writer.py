@@ -4,8 +4,9 @@ Writes spend rows and settles budgets after the response is sent.
 A finished /v1 call is handed to submit() and the response returns. One task
 per process takes whatever has queued up since its last write and stores it
 in a single transaction: the spend rows, one spend update per virtual key and
-one adjustment per organization budget. Under load that is one database round
-trip for many calls instead of two transactions for each.
+one adjustment per organization budget (and spend quota, when quotas are
+on). Under load that is one database round trip for many calls instead of two
+transactions for each.
 
 What this trades: a process killed between the response and the write loses
 the calls still queued (their spend rows, virtual-key spend and budget
@@ -37,6 +38,7 @@ from services.proxy_service import (
     reconcile_budget,
     spend_params,
 )
+from services.spend_quota import active_quota_tiers, reconcile_org_quota
 
 logger = logging.getLogger("uvicorn")
 
@@ -198,9 +200,13 @@ async def _write_together(batch: list[Settlement]) -> None:
         # Sorted, so two writers updating the same rows take the locks in one order.
         for vk_id in sorted(key_spend):
             await db.execute(VIRTUAL_KEY_SPEND_UPDATE, {"cost": key_spend[vk_id], "vk_id": vk_id})
-        for org_id in sorted(budget_change):
-            if abs(budget_change[org_id]) >= 0.000001:
-                await db.execute(BUDGET_ADJUST, {"org_id": org_id, "adjustment": budget_change[org_id]})
+        changed = [org_id for org_id in sorted(budget_change) if abs(budget_change[org_id]) >= 0.000001]
+        # Quota rows before budget rows, the order check_org_budget locks them in.
+        if active_quota_tiers() is not None:
+            for org_id in changed:
+                await reconcile_org_quota(db, org_id, budget_change[org_id])
+        for org_id in changed:
+            await db.execute(BUDGET_ADJUST, {"org_id": org_id, "adjustment": budget_change[org_id]})
         try:
             await db.commit()
         except Exception as e:
