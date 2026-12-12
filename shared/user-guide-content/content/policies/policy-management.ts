@@ -213,7 +213,7 @@ export const policyManagementContent: ArticleContent = {
         { item: 'Agent Control key in enforce mode', shows: 'Enforced by Agent Control key (enforce mode)' },
         { item: 'Agent Control key in monitor mode', shows: 'Linked to Agent Control key (monitor mode, does not block)' },
         { item: 'Agent Control key that is inactive, revoked or expired', shows: 'Linked to Agent Control key (off)' },
-        { item: 'Shadow AI rule', shows: 'Monitored by Shadow AI rule, with (on) or (off). Shadow AI rules alert, notify and create tasks; they never block.' },
+        { item: 'Shadow AI rule', shows: 'Monitored by Shadow AI rule, with (on) or (off). Shadow AI rules record an alert and notify the people you choose; they never block.' },
         { item: 'Approval workflow', shows: 'Supported by approval workflow' },
         { item: 'Training', shows: 'Supported by training' },
         { item: 'Nothing, or an item that was deleted', shows: 'Written only' },

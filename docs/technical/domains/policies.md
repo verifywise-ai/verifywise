@@ -363,7 +363,7 @@ A policy has a short list of clauses, kept apart from its HTML document (`conten
 |-------------|---------------------|------------|-------|
 | `ai_gateway_guardrail` | `ai_gateway_guardrails` (`name`; `is_active`, `action`) | `/ai-gateway/guardrails` | Created by the AI Gateway's alembic migrations (a0001). The gateway accepts `action` `block` or `mask` only. |
 | `agent_control_key` | `ai_gateway_mcp_agent_keys` (`name`; `enforcement_mode`, `is_active`, `revoked_at`, `expires_at`) | `/ai-gateway/mcp/agent-keys` | Created by the AI Gateway (a0004; `enforcement_mode` 'enforce' or 'monitor' from a0014). On only while active, not revoked and not expired. |
-| `shadow_ai_rule` | `shadow_ai_rules` (`name`; `is_active`) | `/shadow-ai/rules` | Rules alert, notify and create tasks; they never block. |
+| `shadow_ai_rule` | `shadow_ai_rules` (`name`; `is_active`) | `/shadow-ai/rules` | Rules record an alert and notify the chosen users; they never block or create tasks. |
 | `approval_workflow` | `approval_workflows` (`workflow_title`) | `/approval-workflows` | |
 | `training` | `trainingregistar` (`training_name`) | `/training` | |
 
