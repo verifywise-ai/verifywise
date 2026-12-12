@@ -66,7 +66,8 @@ until the flag and the app-role credentials are set.
      Queries still running when the handler answers finish first. Queries it
      issues after answering (an audit entry, a notification) each run in
      their own short transaction bound to the same organization, so a
-     rollback of the request does not undo them.
+     rollback of the request does not undo them. After a failed commit they
+     are refused.
    - `enableRlsQueryScoping` (wired once in `Servers/database/db.ts`) routes
      every `sequelize.query` issued inside the request's AsyncLocalStorage
      context through that transaction.

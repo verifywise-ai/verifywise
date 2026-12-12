@@ -280,7 +280,11 @@ export const enableRlsQueryScoping = (sequelizeInstance: Sequelize): void => {
       // Work a handler does after answering (an audit entry, a notification):
       // the request's transaction is closing, so it gets its own.
       if (scope?.responded && scope.settled) {
-        return scope.settled.then(() => queryInOwnTransaction(scope.organizationId, sql, options));
+        return scope.settled.then((saved) => {
+          // Nothing may be recorded about a write that was never saved.
+          if (!saved) throw new Error("The request's RLS transaction failed to commit");
+          return queryInOwnTransaction(scope.organizationId, sql, options);
+        });
       }
       const result = (originalQuery as any)(sql, {
         ...(options ?? {}),

@@ -291,6 +291,29 @@ describe("rls.middleware", () => {
       ]);
     });
 
+    it("refuses later queries when the commit failed", async () => {
+      mockTransaction.commit.mockRejectedValueOnce(new Error("boom"));
+      const original = jest.fn(async (..._args: unknown[]) => undefined);
+      const openTransaction = jest.fn();
+      const instance: any = { query: original, transaction: openTransaction };
+      enableRlsQueryScoping(instance);
+      let late!: Promise<unknown>;
+      const r = await request(
+        appWith((_req, res) => {
+          res.status(201).json({ id: 1 });
+          late = instance.query("AUDIT").then(
+            () => "ran",
+            () => "refused",
+          );
+        }),
+      ).get("/");
+
+      expect(r.status).toBe(500);
+      expect(await late).toBe("refused");
+      expect(openTransaction).not.toHaveBeenCalled();
+      expect(original).not.toHaveBeenCalled();
+    });
+
     it("does not give queries their own transaction after the client went away", async () => {
       const original = jest.fn(async (..._args: unknown[]) => undefined);
       const openTransaction = jest.fn();
