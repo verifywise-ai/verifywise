@@ -1,5 +1,6 @@
 import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
-import { Request, Response } from "express";
+import express, { Request, Response } from "express";
+import request from "supertest";
 import { getTranslator } from "../../utils/i18n.utils";
 
 jest.mock("../../utils/logger/fileLogger", () => ({
@@ -31,6 +32,8 @@ const buildRes = () => {
   const handlers: Record<string, () => void> = {};
   const res = {
     statusCode: 200,
+    getHeaders: () => ({}),
+    end: jest.fn(),
     on: jest.fn((event: string, handler: () => void) => {
       handlers[event] = handler;
       return res;
@@ -40,6 +43,14 @@ const buildRes = () => {
     json: jest.fn().mockReturnThis(),
   } as unknown as Response & { emit: (event: string) => void };
   return res;
+};
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+const waitUntil = async (condition: () => boolean) => {
+  for (let i = 0; i < 200 && !condition(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
 };
 
 describe("rls.middleware", () => {
@@ -132,56 +143,177 @@ describe("rls.middleware", () => {
       expect(next).toHaveBeenCalledTimes(1);
     });
 
-    it("commits the transaction when the response finishes successfully", async () => {
-      process.env.RLS_ENFORCEMENT_ENABLED = "true";
-      const req = { organizationId: 7 } as unknown as Request;
-      const res = buildRes();
-
-      await rlsEnforcement(req, res, next as any);
-      res.emit("finish");
-
-      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
-      expect(mockTransaction.rollback).not.toHaveBeenCalled();
-    });
-
-    it("rolls back when the response finishes with an error status", async () => {
-      process.env.RLS_ENFORCEMENT_ENABLED = "true";
-      const req = { organizationId: 7 } as unknown as Request;
-      const res = buildRes();
-      res.statusCode = 500;
-
-      await rlsEnforcement(req, res, next as any);
-      res.emit("finish");
-
-      expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
-      expect(mockTransaction.commit).not.toHaveBeenCalled();
-    });
-
-    it("rolls back when the connection closes before finishing", async () => {
+    it("rolls back when the connection closes before a response", async () => {
       process.env.RLS_ENFORCEMENT_ENABLED = "true";
       const req = { organizationId: 7 } as unknown as Request;
       const res = buildRes();
 
       await rlsEnforcement(req, res, next as any);
       res.emit("close");
+      await flush();
 
       expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
       expect(mockTransaction.commit).not.toHaveBeenCalled();
-    });
-
-    it("settles the transaction only once (finish then close)", async () => {
-      process.env.RLS_ENFORCEMENT_ENABLED = "true";
-      const req = { organizationId: 7 } as unknown as Request;
-      const res = buildRes();
-
-      await rlsEnforcement(req, res, next as any);
-      res.emit("finish");
-      res.emit("close");
-
-      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
-      expect(mockTransaction.rollback).not.toHaveBeenCalled();
     });
   });
+
+  // Over a real HTTP response: what matters is what the client has received
+  // when the transaction settles.
+  describe("settling before the response is sent", () => {
+    const gate = () => {
+      let open!: () => void;
+      const opened = new Promise<void>((resolve) => (open = resolve));
+      return { open, opened };
+    };
+
+    const appWith = (handler: (req: Request, res: Response) => unknown) => {
+      const app = express();
+      app.use((req, res, nextFn) => {
+        res.setHeader("X-Before", "kept");
+        (req as any).organizationId = 7;
+        req.t = getTranslator("en");
+        asyncLocalStorage.run({ organizationId: 7 }, () => {
+          void rlsEnforcement(req, res, nextFn);
+        });
+      });
+      app.get("/", handler as any);
+      return app;
+    };
+
+    beforeEach(() => {
+      process.env.RLS_ENFORCEMENT_ENABLED = "true";
+    });
+
+    it("sends nothing until the commit has finished", async () => {
+      const commit = gate();
+      mockTransaction.commit.mockImplementationOnce(() => commit.opened);
+      let received = false;
+      const response = request(appWith((_req, res) => res.status(201).json({ id: 1 })))
+        .get("/")
+        .then((r) => {
+          received = true;
+          return r;
+        });
+
+      await waitUntil(() => mockTransaction.commit.mock.calls.length > 0);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(received).toBe(false);
+
+      commit.open();
+      const r = await response;
+      expect(r.status).toBe(201);
+      expect(r.body).toEqual({ id: 1 });
+      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+      expect(mockTransaction.rollback).not.toHaveBeenCalled();
+    });
+
+    it("rolls back before sending an error response", async () => {
+      const r = await request(appWith((_req, res) => res.status(422).json({ bad: true }))).get("/");
+      expect(r.status).toBe(422);
+      expect(r.body).toEqual({ bad: true });
+      expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
+      expect(mockTransaction.commit).not.toHaveBeenCalled();
+    });
+
+    it("answers 500 when the commit fails, without the handler's headers", async () => {
+      mockTransaction.commit.mockRejectedValueOnce(new Error("deferred constraint"));
+      const r = await request(
+        appWith((_req, res) => {
+          res.setHeader("Content-Disposition", "attachment");
+          res.status(201).json({ id: 1 });
+        }),
+      ).get("/");
+      expect(r.status).toBe(500);
+      expect(JSON.stringify(r.body)).not.toContain("deferred constraint");
+      expect(r.headers["content-disposition"]).toBeUndefined();
+      expect(r.headers["x-before"]).toBe("kept");
+    });
+
+    it("cuts a started stream off when the commit fails", async () => {
+      mockTransaction.commit.mockRejectedValueOnce(new Error("boom"));
+      await expect(
+        request(
+          appWith((_req, res) => {
+            res.write("part");
+            res.end("rest");
+          }),
+        ).get("/"),
+      ).rejects.toThrow();
+    });
+
+    it("keeps the first response when the handler answers again after it", async () => {
+      const commit = gate();
+      mockTransaction.commit.mockImplementationOnce(() => commit.opened);
+      const r = await request(
+        appWith((_req, res) => {
+          res.status(200).json({ first: true });
+          res.status(500).json({ second: "a longer body" });
+          commit.open();
+        }),
+      ).get("/");
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({ first: true });
+    });
+
+    it("lets a running query finish first and runs later ones in their own bound transaction", async () => {
+      const running = gate();
+      const order: string[] = [];
+      const own = { tx: "own" };
+      const original = jest.fn(async (sql: string, options?: any) => {
+        if (sql === "RUNNING") await running.opened;
+        order.push(`${sql}:${options.transaction === mockTransaction ? "request" : "own"}`);
+      });
+      const instance: any = {
+        query: original,
+        transaction: jest.fn(async (work: any) => work(own)),
+      };
+      enableRlsQueryScoping(instance);
+      mockTransaction.commit.mockImplementationOnce(async () => {
+        order.push("COMMIT");
+      });
+      let late!: Promise<unknown>;
+      const r = await request(
+        appWith((_req, res) => {
+          void instance.query("RUNNING");
+          res.json({ ok: true });
+          late = instance.query("LATE");
+          setTimeout(running.open, 20);
+        }),
+      ).get("/");
+      await late;
+
+      expect(r.status).toBe(200);
+      expect(order).toEqual([
+        "RUNNING:request",
+        "COMMIT",
+        "SET LOCAL app.current_org = :orgId:own",
+        "LATE:own",
+      ]);
+    });
+
+    it("does not give queries their own transaction after the client went away", async () => {
+      const original = jest.fn(async (..._args: unknown[]) => undefined);
+      const openTransaction = jest.fn();
+      const instance: any = { query: original, transaction: openTransaction };
+      enableRlsQueryScoping(instance);
+      const req = { organizationId: 7 } as unknown as Request;
+      const res = buildRes();
+
+      await asyncLocalStorage.run({ organizationId: 7 }, async () => {
+        await rlsEnforcement(req, res, next as any);
+        res.emit("close");
+        await flush();
+        await asyncLocalStorage.run(
+          { organizationId: 7, transaction: mockTransaction as any },
+          () => instance.query("WRITE"),
+        );
+      });
+
+      expect(openTransaction).not.toHaveBeenCalled();
+      expect(original).toHaveBeenCalledWith("WRITE", { transaction: mockTransaction });
+    });
+  });
+
   describe("enableRlsQueryScoping", () => {
     const build = () => {
       const original = jest.fn<(sql: unknown, options?: any) => Promise<unknown>>();
