@@ -38,7 +38,9 @@ def upgrade() -> None:
             -- This organization's own ceiling, in place of its tier's.
             monthly_ceiling_usd DECIMAL(12,2) NULL
                 CHECK (monthly_ceiling_usd IS NULL OR monthly_ceiling_usd > 0),
-            current_spend_usd DECIMAL(12,8) NOT NULL DEFAULT 0,
+            -- 12 digits before the point: a ceiling may be far above $9,999.99, and an
+            -- organization without one is counted with no limit.
+            current_spend_usd DECIMAL(20,8) NOT NULL DEFAULT 0,
             period_start TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT DATE_TRUNC('month', NOW()),
             created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()

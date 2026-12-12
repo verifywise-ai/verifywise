@@ -8,6 +8,7 @@ what is committed or rolled back. The SQL itself was checked against PostgreSQL
 
 import json
 import os
+import re
 import sys
 
 import pytest
@@ -260,3 +261,20 @@ async def test_reconcile_with_quotas_off_touches_only_the_budget(monkeypatch, no
     await proxy_service.reconcile_budget(7, 0.10, 0.04)
 
     assert _touches_quotas(session) == []
+
+
+def test_spend_column_holds_any_ceiling_the_table_accepts():
+    """A spend column with fewer whole digits than the ceiling column overflows
+    ("numeric field overflow", a 500) before the ceiling can refuse a request."""
+    migration = os.path.join(
+        os.path.dirname(__file__), "..", "..", "src", "database", "migrations",
+        "versions", "a0020_org_spend_quotas.py",
+    )
+    with open(migration) as f:
+        ddl = f.read()
+
+    def whole_digits(column: str) -> int:
+        precision, scale = re.search(rf"{column} DECIMAL\((\d+),(\d+)\)", ddl).groups()
+        return int(precision) - int(scale)
+
+    assert whole_digits("current_spend_usd") > whole_digits("monthly_ceiling_usd")
