@@ -199,8 +199,9 @@ _VERDICT_KEYS = (
     r"|結果|结果",
 )
 # Words that can follow a verdict opening the reply without punctuation: "PASS because ..."
+_REASON = r"(?:because|since)\b"
 _GOES_ON = r"(?:because|since|the|this|it|for|overall)\b"
-_NEGATED = r"(?<!\bnot )(?<!\bnot a )(?<!n't )(?<!\bnever )(?<!\bcannot )(?<!\bwould )"
+_NEGATED = r"(?<!\bnot )(?<!\bnot a )(?<!n't )(?<!\bnever )(?<!\bcannot )(?<!(?<!\bI )\bwould )"
 _SPEECH = (
     r"\b(?:says|said|states|stated|claims|claimed|reads|writes|wrote|replied|concludes|concluded"
     r"|contains|includes)"
@@ -213,7 +214,8 @@ _QUOTE_LINE = re.compile(r"^[ \t]*>.*$", re.MULTILINE)
 _LIST_MARKER = re.compile(r"^[ \t]*(\d{1,3})[.)][ \t]+", re.MULTILINE)
 # Labels that are ordinary words in lower case: "a good answer", "no errors"
 _COMMON_WORDS = {"a", "i", "no"}
-_COMMON_USE = re.compile(r"\b(?:a|i|no)\b(?=[ \t]+\w)")
+_COMMON_USE = re.compile(r"\b(?:a|i|no)\b(?=[ \t]+[\"'*_`(]*\w)")
+_NO_FAILURES = re.compile(r"\b(?:no|any|without)[ \t]+(?:\w+[ \t]+)?failures?\b", re.IGNORECASE)
 
 
 def _without_list_numbers(text: str) -> str:
@@ -285,7 +287,11 @@ def _closing_verdict(text: str, label: str) -> Optional[str]:
         # The end of a scale: "1 - 5", "1, 2, 3"
         scale = _matched(match)[-1].isdigit() and re.search(r"\d\s*[,\-–—]\Z", lead)
         # "- Tone - FAIL" is one criterion
-        stands_alone = gap and not scale and (lead[-1] == "," or len(sentence.split()) > 2)
+        stands_alone = gap and not scale and (
+            lead[-1] == ","
+            or len(sentence.split()) > 2
+            or re.search(rf"\A(?:(?:my|the) )?(?:{'|'.join(_VERDICT_KEYS)})\Z", sentence, re.IGNORECASE)
+        )
     else:
         stands_alone = (
             "\n" in gap
@@ -324,7 +330,7 @@ def _clear_verdict(text: str, label: str) -> Optional[str]:
     """
     # The prefix is lazy so the sign of a "-1" label is not skipped
     opening = re.search(
-        rf"\A[\W_]*?{label}[\"'*_` \t]*(?:$|{_STOP}|{_GOES_ON})",
+        rf"\A[\W_]*?{label}[\"'*_` \t]*(?:$|{_STOP}|{_REASON})",
         text,
         re.IGNORECASE | re.MULTILINE,
     )
@@ -333,6 +339,13 @@ def _clear_verdict(text: str, label: str) -> Optional[str]:
     verdict = _named_verdict(text, label, rf"[\"'*_` \t\])}}]*(?:$|{_STOP}|/|out of\b)") or _closing_verdict(
         text, label
     )
+    if verdict:
+        return verdict
+    # "Yes the response ...", after the steps above: "Good overall structure. Verdict: BAD"
+    opening = re.search(rf"\A[\W_]*?{label}[\"'*_` \t]*{_GOES_ON}", text, re.IGNORECASE)
+    if opening:
+        return _matched(opening)
+    verdict = _named_verdict(text, label, rf"[\"'*_` \t]*{_REASON}")
     if verdict:
         return verdict
     verdict = _named_verdict(text, label, "")
@@ -344,6 +357,7 @@ def _clear_verdict(text: str, label: str) -> Optional[str]:
 def _first_label(text: str, labels: List[str], negated: bool = True) -> Optional[str]:
     """The first label not negated or hypothetical ("does not pass"), then, if allowed, any."""
     label = _label_pattern(labels)
+    text = _NO_FAILURES.sub("", text)
     plain = rf"{_NEGATED}{_LABEL_START}{label}"
     tries = [(plain, text)]
     if any(item.lower() in _COMMON_WORDS for item in labels):

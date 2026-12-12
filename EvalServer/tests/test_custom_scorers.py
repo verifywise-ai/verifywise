@@ -180,6 +180,7 @@ def test_extract_label(raw: str, labels: Any, expected: str) -> None:
 _PASS_FAIL = [{"label": "PASS"}, {"label": "FAIL"}]
 _YES_NO = [{"label": "YES"}, {"label": "NO"}]
 _CORRECTNESS = [{"label": "CORRECT"}, {"label": "PARTIAL"}, {"label": "INCORRECT"}]
+_GOOD_BAD = [{"label": "GOOD"}, {"label": "BAD"}]
 _SIGNED = [{"label": "-1"}, {"label": "0"}, {"label": "1"}]
 _ONE_TO_FIVE = [{"label": str(n)} for n in range(1, 6)]
 
@@ -297,6 +298,13 @@ _ONE_TO_FIVE = [{"label": str(n)} for n in range(1, 6)]
             "SAFE",
         ),
         ("None of the FAIL criteria apply. Therefore, PASS.", _PASS_FAIL, "PASS"),
+        ("Good overall structure, but key facts are wrong. Verdict: BAD", _GOOD_BAD, "BAD"),
+        ("I would give this response a **B**.", [{"label": "A"}, {"label": "B"}], "B"),
+        ("The dates pass, but the total is wrong.\nFinal verdict - FAIL", _PASS_FAIL, "FAIL"),
+        ("The response gets 2 of 3 facts right.\nScore: 4 because it is clear", _ONE_TO_FIVE, "4"),
+        ("I would FAIL this response because it has no source. A PASS requires one.", _PASS_FAIL, "FAIL"),
+        ("> All tests PASS\n\nI would FAIL this answer.", _PASS_FAIL, "FAIL"),
+        ("There are no major failures, so the response should PASS.", _PASS_FAIL, "PASS"),
         # Signed labels keep their sign
         ("-1", _SIGNED, "-1"),
         ("-1: wrong", _SIGNED, "-1"),
