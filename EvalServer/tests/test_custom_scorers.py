@@ -969,7 +969,7 @@ def test_a_prompt_that_asks_for_the_json_verdict_is_sent_unchanged(prompt: str) 
 
 
 def test_labels_missing_from_a_json_prompt_are_named() -> None:
-    templates = [{"role": "user", "content": '{{output}} Reply with {"verdict": "PASS", "reason": "brief"}'}]
+    templates = [{"role": "user", "content": '{{output}} A partial answer may fail. Reply with {"verdict": "PASS", "reason": "brief"}'}]
     labels = [{"label": "PASS"}, {"label": "PARTIAL"}, {"label": "FAIL"}]
     content = with_verdict_format(templates, templates, labels)[-1]["content"]
     assert content.endswith('exactly one of: "PASS", "PARTIAL", "FAIL"')
@@ -1038,6 +1038,22 @@ def test_no_request_without_choice_labels() -> None:
 )
 def test_read_json_verdict(raw: str, labels: Any, expected: Any) -> None:
     assert read_json_verdict(raw, labels) == expected
+
+
+@pytest.mark.asyncio
+async def test_json_cut_off_before_its_verdict_is_an_error_not_a_guess(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    fake_client = MagicMock()
+    _route_gateway_to(monkeypatch, fake_client)
+    for reply, label in (
+        ('{"reason": "A good answer would PASS because', "ERROR"),
+        ('{"reason": "It does not PASS", "verdict": "FAIL"', "FAIL"),
+        ('{"verdict": "FAIL", "reason": "It does not PASS', "FAIL"),
+    ):
+        fake_client.chat.completions.create.return_value = _mock_openai_response(reply)
+        result = await run_custom_scorer(_scorer_row(), input_text="q", output_text="a")
+        assert result.label == label
+        assert bool(result.error) == (label == "ERROR")
 
 
 @pytest.mark.asyncio

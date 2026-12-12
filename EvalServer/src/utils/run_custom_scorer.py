@@ -188,7 +188,7 @@ def with_verdict_format(
     Ask the judge for {"verdict": ..., "reason": ...}, after everything else it is sent.
 
     A verdict in free text can only be guessed at. A prompt that shows this JSON with one of
-    the scorer's labels is left alone, apart from naming the labels it leaves out: the
+    the scorer's labels is left alone, apart from naming the labels the JSON leaves out: the
     default prompt shows only PASS, whatever the choices are. This is read from the
     templates, as the rendered text also holds the evaluated answer.
 
@@ -208,9 +208,11 @@ def with_verdict_format(
 
     prompt = "\n".join(msg.get("content") or msg.get("template") or "" for msg in templates)
     choices = f"The verdict must be exactly one of: {', '.join(json.dumps(x, ensure_ascii=False) for x in labels)}"
-    if any(named_in(value) for value in _VERDICT_IN_PROMPT.findall(prompt)):
+    # Only labels in the JSON count: elsewhere "fair" or "good" may be ordinary words
+    shown = named_in("\n".join(_VERDICT_IN_PROMPT.findall(prompt)))
+    if shown:
         # A judge shown PASS knows FAIL, so the default scorer's prompt does not change
-        if len(named_in(prompt)) == len(labels) or {label.upper() for label in labels} == {"PASS", "FAIL"}:
+        if len(shown) == len(labels) or {label.upper() for label in labels} == {"PASS", "FAIL"}:
             return messages
         request = choices
     else:
@@ -226,14 +228,26 @@ def with_verdict_format(
     return [*messages, {"role": "user", "content": request}]
 
 
-def read_json_verdict(raw_text: str, choice_scores: List[Dict[str, Any]]) -> Tuple[Optional[str], Optional[str]]:
-    """The configured label and the reason in a JSON reply, each None when it has none."""
+def _json_text(raw_text: str) -> str:
+    """The reply without a <think> block and code fences."""
     text = re.sub(r"<think>[\s\S]*?</think>", "", raw_text).strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"```\s*$", "", text).strip()
+    return re.sub(r"```\s*$", "", text).strip()
+
+
+def read_json_verdict(raw_text: str, choice_scores: List[Dict[str, Any]]) -> Tuple[Optional[str], Optional[str]]:
+    """
+    The configured label and the reason in a JSON reply, each None when it has none.
+
+    Raises ValueError for JSON cut off inside its reason, before any verdict: a label
+    mentioned in the reasoning must not be stored as the score.
+    """
+    text = _json_text(raw_text)
     try:
         parsed = json.loads(text)
     except ValueError:
+        if re.match(r"\{\s*\"reason\"", text) and not re.search(r"\"(?:verdict|label)\"\s*:", text):
+            raise ValueError("the judge's reply ended before its verdict (token limit too low?)") from None
         return None, None
     if not isinstance(parsed, dict):
         return None, None
