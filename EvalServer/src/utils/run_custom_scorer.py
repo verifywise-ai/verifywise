@@ -175,6 +175,93 @@ def render_messages(
     return rendered
 
 
+# The "verdict" or "label" in JSON a prompt shows the judge, with its value
+_VERDICT_IN_PROMPT = re.compile(r"[\"'](?:verdict|label)[\"']\s*:\s*([^\n,}]*)", re.IGNORECASE)
+
+
+def with_verdict_format(
+    messages: List[Dict[str, str]],
+    templates: List[Dict[str, str]],
+    choice_scores: List[Dict[str, Any]],
+) -> List[Dict[str, str]]:
+    """
+    Ask the judge for {"verdict": ..., "reason": ...}, after everything else it is sent.
+
+    A verdict in free text can only be guessed at. A prompt that shows this JSON with one of
+    the scorer's labels is left alone, apart from naming the labels the JSON leaves out: the
+    default prompt shows only PASS, whatever the choices are. This is read from the
+    templates, as the rendered text also holds the evaluated answer.
+
+    The verdict comes first, so a reply cut off by the token limit still has it, unless the
+    prompt wants reasoning before the verdict.
+    """
+    labels = [cs["label"].strip() for cs in choice_scores if (cs.get("label") or "").strip()]
+    if not labels:
+        return messages
+
+    def named_in(text: str) -> List[str]:
+        return [
+            label
+            for label in labels
+            if re.search(rf"{_LABEL_START}{re.escape(label)}{_LABEL_END}", text, re.IGNORECASE)
+        ]
+
+    prompt = "\n".join(msg.get("content") or msg.get("template") or "" for msg in templates)
+    choices = f"The verdict must be exactly one of: {', '.join(json.dumps(x, ensure_ascii=False) for x in labels)}"
+    # Only labels in the JSON count: elsewhere "fair" or "good" may be ordinary words
+    shown = named_in("\n".join(_VERDICT_IN_PROMPT.findall(prompt)))
+    if shown:
+        # A judge shown PASS knows FAIL, so the default scorer's prompt does not change
+        if len(shown) == len(labels) or {label.upper() for label in labels} == {"PASS", "FAIL"}:
+            return messages
+        request = choices
+    else:
+        request = (
+            "Reply with JSON only, in this exact format, whatever format was asked for above: "
+            '{"verdict": "<your verdict>", "reason": "<brief explanation>"}\n'
+            'If you were asked to reason before deciding, do so in "reason" and put it before "verdict".\n'
+            f"{choices}"
+        )
+    if messages and messages[-1]["role"] == "user":
+        last = messages[-1]
+        return [*messages[:-1], {**last, "content": f"{last['content']}\n\n{request}"}]
+    return [*messages, {"role": "user", "content": request}]
+
+
+def _json_text(raw_text: str) -> str:
+    """The reply without a <think> block and code fences."""
+    text = re.sub(r"<think>[\s\S]*?</think>", "", raw_text).strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+    return re.sub(r"```\s*$", "", text).strip()
+
+
+def read_json_verdict(raw_text: str, choice_scores: List[Dict[str, Any]]) -> Tuple[Optional[str], Optional[str]]:
+    """
+    The configured label and the reason in a JSON reply, each None when it has none.
+
+    Raises ValueError for JSON cut off inside its reason, before any verdict: a label
+    mentioned in the reasoning must not be stored as the score.
+    """
+    text = _json_text(raw_text)
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        if re.match(r"\{\s*\"reason\"", text) and not re.search(r"\"(?:verdict|label)\"\s*:", text):
+            raise ValueError("the judge's reply ended before its verdict (token limit too low?)") from None
+        return None, None
+    if not isinstance(parsed, dict):
+        return None, None
+    # Not `or`: a verdict of 0 is a verdict
+    value = parsed.get("verdict") if parsed.get("verdict") is not None else parsed.get("label")
+    verdict = str(value).strip().upper() if value is not None else ""
+    known_labels = {(cs.get("label") or "").strip().upper() for cs in choice_scores} - {""}
+    reason = parsed.get("reason")
+    return (
+        verdict if verdict in known_labels else None,
+        (str(reason).strip() or None) if reason is not None else None,
+    )
+
+
 # A letter or digit that makes a neighbouring label part of a longer word. Thai, Chinese,
 # Japanese and Korean are left out: their words are not reliably separated by spaces.
 _WORD_CHAR = r"[^\W_\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
@@ -637,6 +724,9 @@ async def run_custom_scorer(
     try:
         from utils.gateway_litellm_client import gateway_completion_sync, to_litellm_model, top_p_to_send
 
+        # Inside the try: malformed choice scores give an error result
+        rendered_messages = with_verdict_format(rendered_messages, messages_templates, choice_scores)
+
         if provider not in SELF_HOSTED_PROVIDERS:
             litellm_model = to_litellm_model(provider, model_name)
             completion = gateway_completion_sync(
@@ -662,20 +752,7 @@ async def run_custom_scorer(
             raw_response = response.choices[0].message.content.strip()
             usage = response.usage
 
-        # Try to parse a JSON response of the form {"verdict": "PASS", "reason": "..."}
-        extracted_reason: Optional[str] = None
-        json_label: Optional[str] = None
-        try:
-            json_text = re.sub(r"^```(?:json)?\s*", "", raw_response, flags=re.IGNORECASE)
-            json_text = re.sub(r"```\s*$", "", json_text).strip()
-            parsed = json.loads(json_text)
-            verdict = str(parsed.get("verdict") or parsed.get("label") or "").strip().upper()
-            known_labels = {c.get("label", "").upper() for c in choice_scores}
-            if verdict in known_labels:
-                json_label = verdict
-            extracted_reason = str(parsed.get("reason", "")).strip() or None
-        except (json.JSONDecodeError, AttributeError, ValueError, TypeError):
-            pass
+        json_label, extracted_reason = read_json_verdict(raw_response, choice_scores)
 
         # Extract label and map to score
         label = json_label if json_label else extract_label(raw_response, choice_scores)

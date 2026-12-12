@@ -506,7 +506,7 @@ export default function CreateScorerModal({
         <Box mb={3}>
           <SectionHeading
             label="Prompt"
-            tooltip="The messages sent to the judge LLM. Use {{input}}, {{output}}, and {{expected}} to inject test-case values. The judge should return one of your choice labels."
+            tooltip="The messages sent to the judge LLM. Use {{input}}, {{output}}, and {{expected}} to inject test-case values. If your prompt does not ask for a JSON verdict with your choice labels, that request is added at the end."
           />
           <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mb: 1.5 }}>
             Variables:{" "}
@@ -619,7 +619,7 @@ export default function CreateScorerModal({
         <Box mb={3}>
           <SectionHeading
             label="Choice scores"
-            tooltip="The verdicts the judge can return, each mapped to a numeric score (0–1). The LLM is forced to pick exactly one choice via a tool schema — all labels and scores must be unique."
+            tooltip="The verdicts the judge can return, each mapped to a numeric score (0–1). The judge is asked to pick exactly one, so give each choice its own label."
           />
           <Stack spacing={1.5}>
             <Stack direction="row" spacing={2}>

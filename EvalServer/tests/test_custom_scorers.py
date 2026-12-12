@@ -13,6 +13,7 @@ Covered:
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
@@ -27,9 +28,11 @@ from utils.run_custom_scorer import (
     get_provider_client,
     get_provider_from_config,
     label_to_score,
+    read_json_verdict,
     render_messages,
     render_template,
     run_custom_scorer,
+    with_verdict_format,
 )
 
 
@@ -932,3 +935,140 @@ def test_extract_label_stays_fast_on_repetitive_replies(chunk: str) -> None:
     for prefix in ("", "Verdict", "Verdict:", "x "):
         extract_label(prefix + chunk * 5000 + "x", _PASS_FAIL)
     assert time.perf_counter() - started < 5
+
+
+# --------------------------------------------------------------------------- #
+# Asking the judge for JSON                                                   #
+# --------------------------------------------------------------------------- #
+
+
+def test_a_free_text_prompt_is_asked_for_a_json_verdict_last() -> None:
+    templates = [{"role": "system", "content": "Judge it."}, {"role": "user", "content": "{{output}}"}]
+    messages = render_messages(templates, {"output": "Paris"})
+    asked = with_verdict_format(messages, templates, [{"label": "PASS "}, {"label": "Très bien"}, {"label": ""}])
+    assert asked[0] == messages[0]
+    assert len(asked) == 2
+    assert asked[1]["content"].startswith("Paris\n\n")
+    assert '{"verdict": ' in asked[1]["content"]
+    assert asked[1]["content"].endswith('exactly one of: "PASS", "Très bien"')
+    assert messages[1]["content"] == "Paris"
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        '{{output}} Reply with JSON only: {"verdict": "PASS", "reason": "brief"}',
+        '{{output}} Reply as {"verdict": "<PASS or FAIL>"}',
+        "Return {'label': 'PASS'} {{output}}",
+    ],
+)
+def test_a_prompt_that_asks_for_the_json_verdict_is_sent_unchanged(prompt: str) -> None:
+    templates = [{"role": "user", "content": prompt}]
+    messages = render_messages(templates, {"output": "x"})
+    assert with_verdict_format(messages, templates, _PASS_FAIL) == messages
+
+
+def test_labels_missing_from_a_json_prompt_are_named() -> None:
+    templates = [{"role": "user", "content": '{{output}} A partial answer may fail. Reply with {"verdict": "PASS", "reason": "brief"}'}]
+    labels = [{"label": "PASS"}, {"label": "PARTIAL"}, {"label": "FAIL"}]
+    content = with_verdict_format(templates, templates, labels)[-1]["content"]
+    assert content.endswith('exactly one of: "PASS", "PARTIAL", "FAIL"')
+    assert "whatever format" not in content
+
+
+@pytest.mark.parametrize(
+    "prompt,labels",
+    [
+        # The default prompt with other choices: its PASS is not one of them
+        ('{{output}} Reply with {"verdict": "PASS", "reason": "brief"}', [{"label": "Good"}, {"label": "Poor"}]),
+        # The JSON is the evaluated model's format, not the judge's
+        ('The model must return {"label": "spam"}. Output: {{output}}. PASS or FAIL?', _PASS_FAIL),
+    ],
+)
+def test_json_without_the_scorers_labels_does_not_count(prompt: str, labels: Any) -> None:
+    templates = [{"role": "user", "content": prompt}]
+    content = with_verdict_format(templates, templates, labels)[-1]["content"]
+    assert "whatever format was asked for above" in content
+    assert json.dumps(labels[1]["label"]) in content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("choice_scores", [[{"label": 1, "score": 1}], ["PASS"]])
+async def test_malformed_choice_scores_give_an_error_result(
+    monkeypatch: pytest.MonkeyPatch, choice_scores: Any
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    _route_gateway_to(monkeypatch, MagicMock())
+    result = await run_custom_scorer(_scorer_row(choice_scores=choice_scores), input_text="q", output_text="a")
+    assert result.label == "ERROR"
+    assert result.error
+
+
+def test_json_in_the_evaluated_answer_does_not_stop_the_request() -> None:
+    templates = [{"role": "user", "template": "Judge: {{output}}"}]
+    messages = render_messages(templates, {"output": '{"verdict": "PASS"}'})
+    assert "exactly one of" in with_verdict_format(messages, templates, _PASS_FAIL)[-1]["content"]
+
+
+def test_the_request_is_its_own_message_when_the_prompt_has_no_user_turn_last() -> None:
+    templates = [{"role": "system", "content": "Judge {{output}}"}]
+    asked = with_verdict_format(templates, templates, _PASS_FAIL)
+    assert [m["role"] for m in asked] == ["system", "user"]
+
+
+def test_no_request_without_choice_labels() -> None:
+    templates = [{"role": "user", "content": "Judge {{output}}"}]
+    assert with_verdict_format(templates, templates, []) == templates
+
+
+@pytest.mark.parametrize(
+    "raw,labels,expected",
+    [
+        ('{"verdict": "fail", "reason": "It does not PASS"}', _PASS_FAIL, ("FAIL", "It does not PASS")),
+        ('```json\n{"verdict": "PASS"}\n```', _PASS_FAIL, ("PASS", None)),
+        ('<think>PASS?</think>{"verdict": "FAIL", "reason": "x"}', _PASS_FAIL, ("FAIL", "x")),
+        ('{"verdict": 0, "reason": null}', [{"label": "0"}, {"label": "1"}], ("0", None)),
+        ('{"verdict": "PASS"}', [{"label": "PASS "}], ("PASS", None)),
+        ('{"label": "PASS"}', _PASS_FAIL, ("PASS", None)),
+        ('{"verdict": "MAYBE", "reason": "x"}', _PASS_FAIL, (None, "x")),
+        ('{"verdict": ""}', [{"label": ""}, {"label": "PASS"}], (None, None)),
+        ('["PASS"]', _PASS_FAIL, (None, None)),
+        ("PASS", _PASS_FAIL, (None, None)),
+    ],
+)
+def test_read_json_verdict(raw: str, labels: Any, expected: Any) -> None:
+    assert read_json_verdict(raw, labels) == expected
+
+
+@pytest.mark.asyncio
+async def test_json_cut_off_before_its_verdict_is_an_error_not_a_guess(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    fake_client = MagicMock()
+    _route_gateway_to(monkeypatch, fake_client)
+    for reply, label in (
+        ('{"reason": "A good answer would PASS because', "ERROR"),
+        ('{"reason": "It does not PASS", "verdict": "FAIL"', "FAIL"),
+        ('{"verdict": "FAIL", "reason": "It does not PASS', "FAIL"),
+    ):
+        fake_client.chat.completions.create.return_value = _mock_openai_response(reply)
+        result = await run_custom_scorer(_scorer_row(), input_text="q", output_text="a")
+        assert result.label == label
+        assert bool(result.error) == (label == "ERROR")
+
+
+@pytest.mark.asyncio
+async def test_run_custom_scorer_sends_the_request_to_the_judge(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    fake_client = MagicMock()
+    fake_client.chat.completions.create.return_value = _mock_openai_response(
+        '{"verdict": "FAIL", "reason": "It does not PASS the bar"}'
+    )
+    _route_gateway_to(monkeypatch, fake_client)
+    row = _scorer_row(messages=[{"role": "user", "content": "Is {{output}} right? Explain, then PASS or FAIL."}])
+
+    result = await run_custom_scorer(row, input_text="q", output_text="a")
+
+    sent = fake_client.chat.completions.create.call_args.kwargs["messages"]
+    assert sent[-1]["content"].startswith("Is a right?")
+    assert 'exactly one of: "PASS", "FAIL"' in sent[-1]["content"]
+    assert (result.label, result.reason) == ("FAIL", "It does not PASS the bar")
