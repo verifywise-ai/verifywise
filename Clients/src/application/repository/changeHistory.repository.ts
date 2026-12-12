@@ -20,8 +20,22 @@ const V1_HISTORY_ENTITY_TYPES = new Set<EntityType>([
   "annex_category",
 ]);
 
+export interface ChangeHistoryEntry {
+  id: number;
+  action: "created" | "updated" | "deleted";
+  field_name?: string;
+  old_value?: string;
+  new_value?: string;
+  changed_by_user_id: number | null;
+  changed_by_system?: boolean;
+  changed_at: string;
+  user_name?: string;
+  user_surname?: string;
+  user_email?: string;
+}
+
 export interface ChangeHistoryResponse {
-  data: any[];
+  data: ChangeHistoryEntry[];
   hasMore: boolean;
   total: number;
 }
@@ -44,9 +58,9 @@ export const getEntityChangeHistory = async (
   // Convert entity_type to route format (e.g., "model_inventory" -> "model-inventory")
   const routeType = entityType.replace(/_/g, "-");
   const prefix = V1_HISTORY_ENTITY_TYPES.has(entityType) ? "/v1" : "";
-  const response = await apiServices.get(
+  const response = await apiServices.get<{ data: ChangeHistoryResponse }>(
     `${prefix}/${routeType}-change-history/${entityId}?limit=${limit}&offset=${offset}`,
   );
   // API returns { message: "OK", data: { data: [...], hasMore: boolean, total: number } }
-  return (response.data as any).data;
+  return response.data.data;
 };

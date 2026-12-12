@@ -467,8 +467,9 @@ const RequestorApprovalModal: FC<IRequestorApprovalProps> = ({
         approvals.map((req: any) => ({
           id: req.id,
           name: req.request_name,
+          icon: null,
           path: `/approval-requests/${req.id}`,
-          status: req.status?.toLowerCase() || "pending",
+          status: (req.status?.toLowerCase() || "pending") as IMenuItemExtended["status"],
         })),
       );
 
@@ -479,8 +480,9 @@ const RequestorApprovalModal: FC<IRequestorApprovalProps> = ({
         myRequests.map((req: any) => ({
           id: req.id,
           name: req.request_name,
+          icon: null,
           path: `/approval-requests/${req.id}`,
-          status: req.status?.toLowerCase() || "pending",
+          status: (req.status?.toLowerCase() || "pending") as IMenuItemExtended["status"],
         })),
       );
       // Only a load that finished can say a linked request is gone: after a
@@ -512,6 +514,7 @@ const RequestorApprovalModal: FC<IRequestorApprovalProps> = ({
           )?.id;
           const timeline: ITimelineStep[] = requestData.steps.map((step: any, index: number) => ({
             id: step.id,
+            stepNumber: index + 1,
             title: step.step_name || `Step ${index + 1}`,
             date: step.date_completed || step.date_assigned,
             status:

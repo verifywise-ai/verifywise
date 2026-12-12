@@ -59,7 +59,7 @@ describe("useAITrustCentreSubprocessorsQuery", () => {
   });
 
   it("returns empty array when no subprocessors", async () => {
-    mockGetSubprocessors.mockResolvedValue({});
+    mockGetSubprocessors.mockResolvedValue({ data: {} });
 
     const { result } = renderHook(() => useAITrustCentreSubprocessorsQuery(), {
       wrapper: createWrapper(),

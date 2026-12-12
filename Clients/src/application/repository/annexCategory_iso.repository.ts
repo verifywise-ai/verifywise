@@ -31,7 +31,7 @@ export async function UpdateAnnexCategoryById({
       },
     });
     return response;
-  } catch (error: any) {
+  } catch (error) {
     if (error instanceof Error && "response" in error && error.response) {
       // Handle specific HTTP error responses
       throw error;

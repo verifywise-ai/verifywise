@@ -14,31 +14,55 @@ export interface ApprovalRule {
 }
 
 export async function listApprovalRules(): Promise<ApprovalRule[]> {
-  const response = await apiServices.get<any>("/ai-approval-rules");
-  return response.data?.data || response.data || [];
+  const response = await apiServices.get<ApprovalRule[] | { data: ApprovalRule[] }>(
+    "/ai-approval-rules",
+  );
+  return (
+    (response.data as { data?: ApprovalRule[] })?.data || (response.data as ApprovalRule[]) || []
+  );
 }
 
 export async function createApprovalRule(rule: Partial<ApprovalRule>): Promise<ApprovalRule> {
-  const response = await apiServices.post<any>("/ai-approval-rules", rule);
-  return response.data?.data || response.data;
+  const response = await apiServices.post<ApprovalRule | { data: ApprovalRule }>(
+    "/ai-approval-rules",
+    rule,
+  );
+  return (response.data as { data?: ApprovalRule })?.data || (response.data as ApprovalRule);
 }
 
 export async function updateApprovalRule(
   id: number,
   rule: Partial<ApprovalRule>,
 ): Promise<ApprovalRule> {
-  const response = await apiServices.put<any>(`/ai-approval-rules/${id}`, rule);
-  return response.data?.data || response.data;
+  const response = await apiServices.put<ApprovalRule | { data: ApprovalRule }>(
+    `/ai-approval-rules/${id}`,
+    rule,
+  );
+  return (response.data as { data?: ApprovalRule })?.data || (response.data as ApprovalRule);
 }
 
 export async function deleteApprovalRule(id: number): Promise<void> {
-  await apiServices.delete<any>(`/ai-approval-rules/${id}`);
+  await apiServices.delete<unknown>(`/ai-approval-rules/${id}`);
 }
 
 export async function testApprovalRule(
   rule: Partial<ApprovalRule>,
   facts: Record<string, unknown>,
 ): Promise<{ matched: boolean; decision?: string; evaluatedFacts: Record<string, unknown> }> {
-  const response = await apiServices.post<any>("/ai-approval-rules/test", { rule, facts });
-  return response.data?.data || response.data;
+  const response = await apiServices.post<
+    | { matched: boolean; decision?: string; evaluatedFacts: Record<string, unknown> }
+    | { data: { matched: boolean; decision?: string; evaluatedFacts: Record<string, unknown> } }
+  >("/ai-approval-rules/test", { rule, facts });
+  return (
+    (
+      response.data as {
+        data?: { matched: boolean; decision?: string; evaluatedFacts: Record<string, unknown> };
+      }
+    )?.data ||
+    (response.data as {
+      matched: boolean;
+      decision?: string;
+      evaluatedFacts: Record<string, unknown>;
+    })
+  );
 }

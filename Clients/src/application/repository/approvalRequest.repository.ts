@@ -1,7 +1,34 @@
 import { apiServices } from "../../infrastructure/api/networkServices";
+import type { ApiResponse } from "../../infrastructure/api/api.types";
 
-export async function createApprovalRequest({ body }: { body: any }): Promise<any> {
-  const response = await apiServices.post("/approval-requests", body);
+export interface ApprovalRequestStep {
+  id: number;
+  step_name?: string;
+  status?: string;
+  date_assigned?: string;
+  date_completed?: string;
+  approver_ids?: number[];
+  [key: string]: unknown;
+}
+
+export interface ApprovalRequest {
+  id: number;
+  workflow_id?: number;
+  entity_type?: string;
+  entity_id?: number;
+  status?: string;
+  requested_by?: number;
+  created_at?: string;
+  steps?: ApprovalRequestStep[];
+  [key: string]: unknown;
+}
+
+export async function createApprovalRequest({
+  body,
+}: {
+  body: Record<string, unknown>;
+}): Promise<ApiResponse<unknown>> {
+  const response = await apiServices.post<unknown>("/approval-requests", body);
   return response;
 }
 
@@ -9,10 +36,13 @@ export async function getMyApprovalRequests({
   signal,
 }: {
   signal?: AbortSignal;
-} = {}): Promise<any> {
-  const response = await apiServices.get("/approval-requests/my-requests", {
-    signal,
-  });
+} = {}): Promise<{ data: ApprovalRequest[] }> {
+  const response = await apiServices.get<{ data: ApprovalRequest[] }>(
+    "/approval-requests/my-requests",
+    {
+      signal,
+    },
+  );
   return response.data;
 }
 
@@ -20,10 +50,13 @@ export async function getPendingApprovals({
   signal,
 }: {
   signal?: AbortSignal;
-} = {}): Promise<any> {
-  const response = await apiServices.get("/approval-requests/pending-approvals", {
-    signal,
-  });
+} = {}): Promise<{ data: ApprovalRequest[] }> {
+  const response = await apiServices.get<{ data: ApprovalRequest[] }>(
+    "/approval-requests/pending-approvals",
+    {
+      signal,
+    },
+  );
   return response.data;
 }
 
@@ -31,8 +64,8 @@ export async function getAllApprovalRequests({
   signal,
 }: {
   signal?: AbortSignal;
-} = {}): Promise<any> {
-  const response = await apiServices.get("/approval-requests/all", {
+} = {}): Promise<{ data: ApprovalRequest[] }> {
+  const response = await apiServices.get<{ data: ApprovalRequest[] }>("/approval-requests/all", {
     signal,
   });
   return response.data;
@@ -44,8 +77,8 @@ export async function getApprovalRequestById({
 }: {
   id: number;
   signal?: AbortSignal;
-}): Promise<any> {
-  const response = await apiServices.get(`/approval-requests/${id}`, {
+}): Promise<{ data: ApprovalRequest }> {
+  const response = await apiServices.get<{ data: ApprovalRequest }>(`/approval-requests/${id}`, {
     signal,
   });
   return response.data;
@@ -62,8 +95,8 @@ export async function approveRequest({
 }: {
   id: number;
   body: { comments?: string };
-}): Promise<any> {
-  const response = await apiServices.post(`/approval-requests/${id}/approve`, body);
+}): Promise<ApiResponse<unknown>> {
+  const response = await apiServices.post<unknown>(`/approval-requests/${id}/approve`, body);
   return response;
 }
 
@@ -73,8 +106,8 @@ export async function rejectRequest({
 }: {
   id: number;
   body: { comments?: string };
-}): Promise<any> {
-  const response = await apiServices.post(`/approval-requests/${id}/reject`, body);
+}): Promise<ApiResponse<unknown>> {
+  const response = await apiServices.post<unknown>(`/approval-requests/${id}/reject`, body);
   return response;
 }
 
@@ -85,10 +118,10 @@ export async function withdrawRequest({
   id: number;
   /** Skip the global error toast; the caller shows its own message. */
   suppressGlobalErrorToast?: boolean;
-}): Promise<any> {
+}): Promise<ApiResponse<unknown>> {
   const url = `/approval-requests/${id}/withdraw`;
   const response = suppressGlobalErrorToast
-    ? await apiServices.post(url, {}, { suppressGlobalErrorToast })
-    : await apiServices.post(url, {});
+    ? await apiServices.post<unknown>(url, {}, { suppressGlobalErrorToast })
+    : await apiServices.post<unknown>(url, {});
   return response;
 }

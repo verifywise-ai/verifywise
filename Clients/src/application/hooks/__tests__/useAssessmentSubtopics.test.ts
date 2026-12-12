@@ -21,7 +21,7 @@ describe("useAssessmentSubtopics", () => {
           { id: 2, name: "Subtopic B" },
         ],
       },
-    });
+    } as unknown as Awaited<ReturnType<typeof getAssessmentTopicById>>);
 
     const { result } = renderHook(() => useAssessmentSubtopics({ activeAssessmentTopicId: 5 }));
 

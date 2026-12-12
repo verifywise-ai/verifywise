@@ -25,21 +25,23 @@ describe("useAuditLog", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("returns audit log data on success", async () => {
-    mockGetAuditLog.mockResolvedValue([{ id: 1, action: "test" }]);
+    mockGetAuditLog.mockResolvedValue([{ id: 1, action: "test" }] as unknown as Awaited<
+      ReturnType<typeof getAuditLog>
+    >);
     const { result } = renderHook(() => useAuditLog(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual([{ id: 1, action: "test" }]);
   });
 
   it("returns empty array when API returns no data", async () => {
-    mockGetAuditLog.mockResolvedValue([]);
+    mockGetAuditLog.mockResolvedValue([] as unknown as Awaited<ReturnType<typeof getAuditLog>>);
     const { result } = renderHook(() => useAuditLog(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual([]);
   });
 
   it("passes filters to repository", async () => {
-    mockGetAuditLog.mockResolvedValue([]);
+    mockGetAuditLog.mockResolvedValue([] as unknown as Awaited<ReturnType<typeof getAuditLog>>);
     const filters = { state: "completed", tool: "chat" };
     renderHook(() => useAuditLog(filters), { wrapper: createWrapper() });
     await waitFor(() => expect(mockGetAuditLog).toHaveBeenCalledWith(filters));
@@ -50,7 +52,9 @@ describe("useAuditAnalytics", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("returns analytics data on success", async () => {
-    mockGetAuditAnalytics.mockResolvedValue({ total: 10, by_tool: {} });
+    mockGetAuditAnalytics.mockResolvedValue({ total: 10, by_tool: {} } as unknown as Awaited<
+      ReturnType<typeof getAuditAnalytics>
+    >);
     const { result } = renderHook(() => useAuditAnalytics("2025-01-01", "2025-12-31"), {
       wrapper: createWrapper(),
     });

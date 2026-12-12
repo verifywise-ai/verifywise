@@ -1,12 +1,97 @@
 import { apiServices } from "../../infrastructure/api/networkServices";
+import CustomException from "../../infrastructure/exceptions/customException";
+
+export interface AITrustCentreOverview {
+  info?: {
+    company_description_visible: boolean;
+    compliance_badges_visible: boolean;
+    header_color: string;
+    id: number;
+    intro_visible: boolean;
+    resources_visible: boolean;
+    subprocessor_visible: boolean;
+    terms_and_contact_visible: boolean;
+    title: string;
+    visible: boolean;
+    logo_url?: string;
+  };
+  intro?: {
+    our_mission_text: string;
+    our_mission_visible: boolean;
+    our_statement_text: string;
+    our_statement_visible: boolean;
+    purpose_text: string;
+    purpose_visible: boolean;
+  };
+  compliance_badges?: {
+    ccpa: boolean;
+    eu_ai_act: boolean;
+    gdpr: boolean;
+    hipaa: boolean;
+    iso_27001: boolean;
+    iso_42001: boolean;
+    soc2_type_i: boolean;
+    soc2_type_ii: boolean;
+  };
+  company_description?: {
+    background_text: string;
+    background_visible: boolean;
+    compliance_doc_text: string;
+    compliance_doc_visible: boolean;
+    core_benefits_text: string;
+    core_benefits_visible: boolean;
+  };
+  terms_and_contact?: {
+    email_text: string;
+    email_visible: boolean;
+    privacy_text: string;
+    privacy_visible: boolean;
+    terms_text: string;
+    terms_visible: boolean;
+  };
+  [key: string]: unknown;
+}
+
+export interface AITrustCentreResource {
+  id: number;
+  name: string;
+  description: string;
+  visible: boolean;
+  file_id: number;
+  file_url?: string;
+  updated_at: string;
+  [key: string]: unknown;
+}
+
+export interface AITrustCentreSubprocessor {
+  id: number;
+  name: string;
+  purpose: string;
+  location: string;
+  url: string;
+}
+
+export interface AITrustCentreMutationResponse {
+  message?: string;
+  data?: { logo?: string; message?: string } & Record<string, unknown>;
+  [key: string]: unknown;
+}
 
 /**
  * Fetches the AI Trust Center overview data.
- *
- * @returns {Promise<any>} The AI Trust Center overview data.
  */
-export async function getAITrustCentreOverview(): Promise<any> {
-  const response = await apiServices.get("/aiTrustCentre/overview");
+export async function getAITrustCentreOverview(): Promise<
+  AITrustCentreOverview & {
+    data?: { overview: AITrustCentreOverview };
+    overview?: AITrustCentreOverview;
+  }
+> {
+  const response = await apiServices.get<
+    AITrustCentreOverview & {
+      data?: { overview: AITrustCentreOverview };
+      overview?: AITrustCentreOverview;
+    }
+  >("/aiTrustCentre/overview");
   return response.data;
 }
 
@@ -16,8 +101,13 @@ export async function getAITrustCentreOverview(): Promise<any> {
  * @param {any} data - The AI Trust Center overview data to be updated.
  * @returns {Promise<any>} The response from the API.
  */
-export async function updateAITrustCentreOverview(data: any): Promise<any> {
-  const response = await apiServices.put("/aiTrustCentre/overview", data);
+export async function updateAITrustCentreOverview(
+  data: Partial<AITrustCentreOverview>,
+): Promise<AITrustCentreMutationResponse> {
+  const response = await apiServices.put<AITrustCentreMutationResponse>(
+    "/aiTrustCentre/overview",
+    data,
+  );
   return response.data;
 }
 
@@ -27,15 +117,21 @@ export async function updateAITrustCentreOverview(data: any): Promise<any> {
  * @param {File} logoFile - The logo file to upload.
  * @returns {Promise<any>} The response from the API.
  */
-export async function uploadAITrustCentreLogo(logoFile: File): Promise<any> {
+export async function uploadAITrustCentreLogo(
+  logoFile: File,
+): Promise<AITrustCentreMutationResponse> {
   const formData = new FormData();
   formData.append("logo", logoFile);
 
-  const response = await apiServices.post("/aiTrustCentre/logo", formData, {
-    headers: {
-      "Content-Type": "multipart/form-data",
+  const response = await apiServices.post<AITrustCentreMutationResponse>(
+    "/aiTrustCentre/logo",
+    formData,
+    {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
     },
-  });
+  );
   return response.data;
 }
 
@@ -44,8 +140,8 @@ export async function uploadAITrustCentreLogo(logoFile: File): Promise<any> {
  *
  * @returns {Promise<any>} The response from the API.
  */
-export async function deleteAITrustCentreLogo(): Promise<any> {
-  const response = await apiServices.delete("/aiTrustCentre/logo");
+export async function deleteAITrustCentreLogo(): Promise<AITrustCentreMutationResponse> {
+  const response = await apiServices.delete<AITrustCentreMutationResponse>("/aiTrustCentre/logo");
   return response.data;
 }
 
@@ -63,18 +159,22 @@ export async function createAITrustCentreResource(
   name: string,
   description: string,
   visible: boolean = true,
-): Promise<any> {
+): Promise<AITrustCentreMutationResponse> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("name", name);
   formData.append("description", description);
   formData.append("visible", visible.toString());
 
-  const response = await apiServices.post("/aiTrustCentre/resources", formData, {
-    headers: {
-      "Content-Type": "multipart/form-data",
+  const response = await apiServices.post<AITrustCentreMutationResponse>(
+    "/aiTrustCentre/resources",
+    formData,
+    {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
     },
-  });
+  );
   return response.data;
 }
 
@@ -83,8 +183,20 @@ export async function createAITrustCentreResource(
  *
  * @returns {Promise<any>} The AI Trust Center resources.
  */
-export async function getAITrustCentreResources(): Promise<any> {
-  const response = await apiServices.get("/aiTrustCentre/resources");
+export async function getAITrustCentreResources(): Promise<{
+  data: {
+    data?: { resources: AITrustCentreResource[] };
+    resources?: AITrustCentreResource[];
+  };
+  resources?: AITrustCentreResource[];
+}> {
+  const response = await apiServices.get<{
+    data: {
+      data?: { resources: AITrustCentreResource[] };
+      resources?: AITrustCentreResource[];
+    };
+    resources?: AITrustCentreResource[];
+  }>("/aiTrustCentre/resources");
   return response.data;
 }
 
@@ -94,8 +206,12 @@ export async function getAITrustCentreResources(): Promise<any> {
  * @param {number} resourceId - The ID of the resource to delete.
  * @returns {Promise<any>} The response from the API.
  */
-export async function deleteAITrustCentreResource(resourceId: number): Promise<any> {
-  const response = await apiServices.delete(`/aiTrustCentre/resources/${resourceId}`);
+export async function deleteAITrustCentreResource(
+  resourceId: number,
+): Promise<AITrustCentreMutationResponse> {
+  const response = await apiServices.delete<AITrustCentreMutationResponse>(
+    `/aiTrustCentre/resources/${resourceId}`,
+  );
   return response.data;
 }
 
@@ -117,7 +233,7 @@ export async function updateAITrustCentreResource(
   visible: boolean,
   file?: File,
   oldFileId?: number,
-): Promise<any> {
+): Promise<AITrustCentreMutationResponse> {
   const formData = new FormData();
   formData.append("name", name);
   formData.append("description", description);
@@ -133,11 +249,15 @@ export async function updateAITrustCentreResource(
     formData.append("delete", oldFileId.toString());
   }
 
-  const response = await apiServices.put(`/aiTrustCentre/resources/${resourceId}`, formData, {
-    headers: {
-      "Content-Type": "multipart/form-data",
+  const response = await apiServices.put<AITrustCentreMutationResponse>(
+    `/aiTrustCentre/resources/${resourceId}`,
+    formData,
+    {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
     },
-  });
+  );
   return response.data;
 }
 
@@ -146,8 +266,20 @@ export async function updateAITrustCentreResource(
  *
  * @returns {Promise<any>} The AI Trust Center subprocessors.
  */
-export async function getAITrustCentreSubprocessors(): Promise<any> {
-  const response = await apiServices.get("/aiTrustCentre/subprocessors");
+export async function getAITrustCentreSubprocessors(): Promise<{
+  data: {
+    data?: { subprocessors: AITrustCentreSubprocessor[] };
+    subprocessors?: AITrustCentreSubprocessor[];
+  };
+  subprocessors?: AITrustCentreSubprocessor[];
+}> {
+  const response = await apiServices.get<{
+    data: {
+      data?: { subprocessors: AITrustCentreSubprocessor[] };
+      subprocessors?: AITrustCentreSubprocessor[];
+    };
+    subprocessors?: AITrustCentreSubprocessor[];
+  }>("/aiTrustCentre/subprocessors");
   return response.data;
 }
 
@@ -165,8 +297,8 @@ export async function createAITrustCentreSubprocessor(
   purpose: string,
   location: string,
   url: string,
-): Promise<any> {
-  const response = await apiServices.post(
+): Promise<AITrustCentreMutationResponse> {
+  const response = await apiServices.post<AITrustCentreMutationResponse>(
     "/aiTrustCentre/subprocessors",
     {
       name,
@@ -199,8 +331,8 @@ export async function updateAITrustCentreSubprocessor(
   purpose: string,
   location: string,
   url: string,
-): Promise<any> {
-  const response = await apiServices.put(
+): Promise<AITrustCentreMutationResponse> {
+  const response = await apiServices.put<AITrustCentreMutationResponse>(
     `/aiTrustCentre/subprocessors/${subprocessorId}`,
     {
       name,
@@ -223,8 +355,12 @@ export async function updateAITrustCentreSubprocessor(
  * @param {number} subprocessorId - The ID of the subprocessor to delete.
  * @returns {Promise<any>} The response from the API.
  */
-export async function deleteAITrustCentreSubprocessor(subprocessorId: number): Promise<any> {
-  const response = await apiServices.delete(`/aiTrustCentre/subprocessors/${subprocessorId}`);
+export async function deleteAITrustCentreSubprocessor(
+  subprocessorId: number,
+): Promise<AITrustCentreMutationResponse> {
+  const response = await apiServices.delete<AITrustCentreMutationResponse>(
+    `/aiTrustCentre/subprocessors/${subprocessorId}`,
+  );
   return response.data;
 }
 
@@ -234,15 +370,39 @@ export async function deleteAITrustCentreSubprocessor(subprocessorId: number): P
  * @param {string} tenantId - The tenant ID to fetch the logo for.
  * @returns {Promise<any>} The logo data from the API.
  */
-export async function getAITrustCentreLogo(tenantId: string): Promise<any> {
+export interface AITrustCentreLogoResponse {
+  data: {
+    logo?: {
+      content: ArrayBuffer | number[] | { data: number[] } | null;
+      type?: string;
+      mimeType?: string;
+      contentType?: string;
+    };
+  };
+}
+
+export async function getAITrustCentreLogo(
+  tenantId: string,
+): Promise<AITrustCentreLogoResponse | null> {
   try {
-    const response = await apiServices.get(`/aiTrustCentre/${tenantId}/logo`, {
-      responseType: "json",
-    });
+    const response = await apiServices.get<AITrustCentreLogoResponse>(
+      `/aiTrustCentre/${tenantId}/logo`,
+      {
+        responseType: "json",
+      },
+    );
     return response.data;
-  } catch (error: any) {
+  } catch (error) {
     // 404 is expected when no logo has been uploaded - don't log as error
-    if (error?.response?.status === 404 || error?.status === 404) {
+    if (
+      (error instanceof CustomException &&
+        ((error.response as { status?: number } | undefined)?.status === 404 ||
+          error.status === 404)) ||
+      (typeof error === "object" &&
+        error !== null &&
+        "status" in error &&
+        (error as { status?: unknown }).status === 404)
+    ) {
       return null;
     }
     throw error;

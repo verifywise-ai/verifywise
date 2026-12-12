@@ -11,8 +11,8 @@ export const useLogoFetch = () => {
   const fetchLogoAsBlobUrl = useCallback(async (tenantId: string): Promise<string | null> => {
     try {
       const responseData = await getAITrustCentreLogo(tenantId);
-      if (responseData?.data?.logo?.content) {
-        const logoData = responseData.data.logo;
+      const logoData = responseData?.data?.logo;
+      if (logoData?.content) {
         let bufferData: Uint8Array;
         let mimeType: string;
 
@@ -23,7 +23,11 @@ export const useLogoFetch = () => {
         ) {
           bufferData = new Uint8Array(logoData.content);
           mimeType = logoData.type || "image/png";
-        } else if (logoData.content.data) {
+        } else if (
+          typeof logoData.content === "object" &&
+          "data" in logoData.content &&
+          logoData.content.data
+        ) {
           bufferData = new Uint8Array(logoData.content.data);
           mimeType = logoData.mimeType || logoData.contentType || "image/png";
         } else {

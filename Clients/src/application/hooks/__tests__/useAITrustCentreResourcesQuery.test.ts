@@ -60,7 +60,7 @@ describe("useAITrustCentreResourcesQuery", () => {
   });
 
   it("returns empty array when no resources", async () => {
-    mockGetResources.mockResolvedValue({});
+    mockGetResources.mockResolvedValue({ data: {} });
 
     const { result } = renderHook(() => useAITrustCentreResourcesQuery(), {
       wrapper: createWrapper(),

@@ -1,4 +1,42 @@
+import { AxiosProgressEvent } from "axios";
 import { apiServices } from "../../infrastructure/api/networkServices";
+
+export interface CommentItem {
+  id: number;
+  table_id?: string;
+  row_id?: string | number;
+  message: string;
+  user_id?: number;
+  user_name?: string;
+  user_surname?: string;
+  created_at?: string;
+  updated_at?: string;
+  [key: string]: unknown;
+}
+
+export interface CommentsPage {
+  comments: CommentItem[];
+  total?: number;
+  page?: number;
+  limit?: number;
+  [key: string]: unknown;
+}
+
+export interface CommentFile {
+  id: number;
+  filename: string;
+  size?: number;
+  mimetype?: string;
+  comment_id?: number | null;
+  [key: string]: unknown;
+}
+
+export interface CommentReaction {
+  emoji: string;
+  count?: number;
+  user_ids?: number[];
+  [key: string]: unknown;
+}
 
 /**
  * Get all comments for a specific table row
@@ -15,8 +53,8 @@ export async function getCommentsByTableRow({
   page?: number;
   limit?: number;
   signal?: AbortSignal;
-}): Promise<any> {
-  const response = await apiServices.get(
+}): Promise<CommentsPage | CommentItem[]> {
+  const response = await apiServices.get<CommentsPage | CommentItem[]>(
     `/comments/${tableId}/${rowId}?page=${page}&limit=${limit}`,
     { signal },
   );
@@ -34,8 +72,8 @@ export async function createComment({
   tableId: string;
   rowId: string | number;
   message: string;
-}): Promise<any> {
-  const response = await apiServices.post("/comments", {
+}): Promise<CommentItem> {
+  const response = await apiServices.post<CommentItem>("/comments", {
     tableId,
     rowId,
     message,
@@ -52,8 +90,8 @@ export async function updateComment({
 }: {
   commentId: number;
   message: string;
-}): Promise<any> {
-  const response = await apiServices.put(`/comments/${commentId}`, {
+}): Promise<CommentItem> {
+  const response = await apiServices.put<CommentItem>(`/comments/${commentId}`, {
     message,
   });
   return response.data;
@@ -62,8 +100,12 @@ export async function updateComment({
 /**
  * Delete a comment
  */
-export async function deleteComment({ commentId }: { commentId: number }): Promise<any> {
-  const response = await apiServices.delete(`/comments/${commentId}`);
+export async function deleteComment({
+  commentId,
+}: {
+  commentId: number;
+}): Promise<{ message?: string }> {
+  const response = await apiServices.delete<{ message?: string }>(`/comments/${commentId}`);
   return response.data;
 }
 
@@ -78,8 +120,8 @@ export async function getFilesByTableRow({
   tableId: string;
   rowId: string | number;
   signal?: AbortSignal;
-}): Promise<any> {
-  const response = await apiServices.get(`/comments/${tableId}/${rowId}/files`, {
+}): Promise<CommentFile[]> {
+  const response = await apiServices.get<CommentFile[]>(`/comments/${tableId}/${rowId}/files`, {
     signal,
   });
   return response.data;
@@ -100,7 +142,7 @@ export async function uploadFile({
   file: File;
   commentId?: number;
   onProgress?: (progress: number) => void;
-}): Promise<any> {
+}): Promise<CommentFile> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("tableId", tableId);
@@ -109,11 +151,11 @@ export async function uploadFile({
     formData.append("commentId", commentId.toString());
   }
 
-  const response = await apiServices.post("/comments/files", formData, {
+  const response = await apiServices.post<CommentFile>("/comments/files", formData, {
     headers: {
       "Content-Type": "multipart/form-data",
     },
-    onUploadProgress: (progressEvent: any) => {
+    onUploadProgress: (progressEvent: AxiosProgressEvent) => {
       if (onProgress && progressEvent.total) {
         const percentCompleted = Math.round((progressEvent.loaded * 100) / progressEvent.total);
         onProgress(percentCompleted);
@@ -136,8 +178,8 @@ export async function downloadFile({ fileId }: { fileId: string }): Promise<Blob
 /**
  * Delete a file
  */
-export async function deleteFile({ fileId }: { fileId: string }): Promise<any> {
-  const response = await apiServices.delete(`/comments/files/${fileId}`);
+export async function deleteFile({ fileId }: { fileId: string }): Promise<{ message?: string }> {
+  const response = await apiServices.delete<{ message?: string }>(`/comments/files/${fileId}`);
   return response.data;
 }
 
@@ -150,8 +192,8 @@ export async function addReaction({
 }: {
   commentId: string;
   emoji: string;
-}): Promise<any> {
-  const response = await apiServices.post(`/comments/${commentId}/reactions`, {
+}): Promise<CommentReaction> {
+  const response = await apiServices.post<CommentReaction>(`/comments/${commentId}/reactions`, {
     emoji,
   });
   return response.data;
@@ -166,8 +208,8 @@ export async function removeReaction({
 }: {
   commentId: string;
   emoji: string;
-}): Promise<any> {
-  const response = await apiServices.delete(
+}): Promise<CommentReaction> {
+  const response = await apiServices.delete<CommentReaction>(
     `/comments/${commentId}/reactions/${encodeURIComponent(emoji)}`,
   );
   return response.data;
@@ -204,8 +246,8 @@ export async function markAsRead({
 }: {
   tableId: string;
   rowId: string | number;
-}): Promise<any> {
-  const response = await apiServices.post("/comments/mark-read", {
+}): Promise<{ message?: string }> {
+  const response = await apiServices.post<{ message?: string }>("/comments/mark-read", {
     tableId,
     rowId: rowId.toString(),
   });

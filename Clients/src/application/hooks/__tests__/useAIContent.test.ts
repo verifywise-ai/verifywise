@@ -7,6 +7,7 @@ import {
   useAIContentStats,
   useReviewContent,
 } from "../useAIContent";
+import type { AIContentBadge, AIContentStats } from "../../repository/aiContent.repository";
 
 vi.mock("../../repository/aiContent.repository", () => ({
   getBadges: vi.fn(),
@@ -39,7 +40,9 @@ describe("useAIContentBadges", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("returns badges data", async () => {
-    mockGetBadges.mockResolvedValue({ data: [{ badge: "approved" }] });
+    mockGetBadges.mockResolvedValue({
+      data: [{ badge: "approved" } as unknown as AIContentBadge],
+    });
     const { result } = renderHook(() => useAIContentBadges("project", 1), {
       wrapper: createWrapper(),
     });
@@ -48,7 +51,11 @@ describe("useAIContentBadges", () => {
   });
 
   it("returns empty array when no data", async () => {
-    mockGetBadges.mockResolvedValue({ data: undefined });
+    mockGetBadges.mockResolvedValue({
+      data: undefined,
+    } as unknown as Awaited<
+      ReturnType<typeof import("../../repository/aiContent.repository").getBadges>
+    >);
     const { result } = renderHook(() => useAIContentBadges("project", 1), {
       wrapper: createWrapper(),
     });
@@ -79,14 +86,20 @@ describe("useAIContentStats", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("returns stats", async () => {
-    mockGetStats.mockResolvedValue({ data: { total: 5, approved: 3 } });
+    mockGetStats.mockResolvedValue({
+      data: { total: 5, approved: 3 } as unknown as AIContentStats,
+    });
     const { result } = renderHook(() => useAIContentStats(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual({ total: 5, approved: 3 });
   });
 
   it("returns null when no data", async () => {
-    mockGetStats.mockResolvedValue({ data: undefined });
+    mockGetStats.mockResolvedValue({
+      data: undefined,
+    } as unknown as Awaited<
+      ReturnType<typeof import("../../repository/aiContent.repository").getStats>
+    >);
     const { result } = renderHook(() => useAIContentStats(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toBeNull();

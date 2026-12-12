@@ -3,13 +3,15 @@ import {
   buildApprovalWorkflowBody,
   type ApprovalWorkflowFormData,
 } from "../utils/approvalWorkflowBody";
+import type { ApiResponse } from "../../infrastructure/api/api.types";
+import type { ApprovalWorkflowInput } from "../../domain/models/Common/approvalWorkflow/approvalWorkflow.model";
 
 export async function getAllApprovalWorkflows({
   signal,
 }: {
   signal?: AbortSignal;
-} = {}): Promise<any> {
-  const response = await apiServices.get("/approval-workflows", {
+} = {}): Promise<{ data: ApprovalWorkflowInput[] }> {
+  const response = await apiServices.get<{ data: ApprovalWorkflowInput[] }>("/approval-workflows", {
     signal,
   });
   return response.data;
@@ -21,10 +23,13 @@ export async function getApprovalWorkflowById({
 }: {
   id: number;
   signal?: AbortSignal;
-}): Promise<any> {
-  const response = await apiServices.get(`/approval-workflows/${id}`, {
-    signal,
-  });
+}): Promise<{ data: ApprovalWorkflowInput }> {
+  const response = await apiServices.get<{ data: ApprovalWorkflowInput }>(
+    `/approval-workflows/${id}`,
+    {
+      signal,
+    },
+  );
   return response.data;
 }
 
@@ -34,10 +39,10 @@ type ErrorToastOption = { suppressGlobalErrorToast?: boolean };
 export async function createApprovalWorkflow({
   body,
   suppressGlobalErrorToast,
-}: { body: any } & ErrorToastOption): Promise<any> {
+}: { body: object } & ErrorToastOption): Promise<ApiResponse<unknown>> {
   const response = suppressGlobalErrorToast
-    ? await apiServices.post("/approval-workflows", body, { suppressGlobalErrorToast })
-    : await apiServices.post("/approval-workflows", body);
+    ? await apiServices.post<unknown>("/approval-workflows", body, { suppressGlobalErrorToast })
+    : await apiServices.post<unknown>("/approval-workflows", body);
   return response;
 }
 
@@ -47,11 +52,13 @@ export async function updateApprovalWorkflow({
   suppressGlobalErrorToast,
 }: {
   id: number;
-  body: any;
-} & ErrorToastOption): Promise<any> {
+  body: object;
+} & ErrorToastOption): Promise<ApiResponse<unknown>> {
   const response = suppressGlobalErrorToast
-    ? await apiServices.put(`/approval-workflows/${id}`, body, { suppressGlobalErrorToast })
-    : await apiServices.put(`/approval-workflows/${id}`, body);
+    ? await apiServices.put<unknown>(`/approval-workflows/${id}`, body, {
+        suppressGlobalErrorToast,
+      })
+    : await apiServices.put<unknown>(`/approval-workflows/${id}`, body);
   return response;
 }
 
@@ -61,6 +68,9 @@ export interface SavedApprovalWorkflow {
   workflow_title: string;
   entity_type: string;
 }
+
+type EntityApprovalWorkflow = Omit<ApprovalWorkflowInput, "workflow_title" | "entity_type"> &
+  SavedApprovalWorkflow;
 
 /**
  * Create (no `id`) or update an approval workflow from the workflow modal's
@@ -84,8 +94,12 @@ export async function saveApprovalWorkflow({
   return (response?.data as { data?: SavedApprovalWorkflow } | undefined)?.data;
 }
 
-export async function deleteApprovalWorkflow({ id }: { id: number }): Promise<any> {
-  const response = await apiServices.delete(`/approval-workflows/${id}`);
+export async function deleteApprovalWorkflow({
+  id,
+}: {
+  id: number;
+}): Promise<ApiResponse<unknown>> {
+  const response = await apiServices.delete<unknown>(`/approval-workflows/${id}`);
   return response;
 }
 
@@ -102,15 +116,17 @@ export async function getApprovalWorkflowsByEntityType({
 }: {
   entityType: "use_case" | "file";
   signal?: AbortSignal;
-}): Promise<any[]> {
-  const response = (await apiServices.get(`/approval-workflows?entity_type=${entityType}`, {
+}): Promise<EntityApprovalWorkflow[]> {
+  const response = await apiServices.get<
+    EntityApprovalWorkflow[] | { data: EntityApprovalWorkflow[] }
+  >(`/approval-workflows?entity_type=${entityType}`, {
     signal,
-  })) as { data?: { data?: unknown[] } | unknown[] };
+  });
   // Filter by entity type if the backend doesn't support query param
-  const responseData = response.data as { data?: unknown[] } | unknown[] | undefined;
-  const workflows =
+  const responseData = response.data;
+  const workflows: EntityApprovalWorkflow[] =
     (responseData && typeof responseData === "object" && "data" in responseData
       ? responseData.data
       : responseData) || [];
-  return Array.isArray(workflows) ? workflows.filter((w: any) => w.entity_type === entityType) : [];
+  return Array.isArray(workflows) ? workflows.filter((w) => w.entity_type === entityType) : [];
 }

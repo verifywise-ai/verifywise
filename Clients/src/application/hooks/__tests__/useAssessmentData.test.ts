@@ -7,6 +7,7 @@ vi.mock("../../repository/assessment.repository", () => ({
 
 import useAssessmentData from "../useAssessmentData";
 import { getAssessmentById } from "../../repository/assessment.repository";
+import type { Framework } from "../../../domain/types/Framework";
 
 const mockGetById = vi.mocked(getAssessmentById);
 
@@ -14,7 +15,10 @@ describe("useAssessmentData", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("fetches assessment data", async () => {
-    mockGetById.mockResolvedValue({ ok: true, data: [{ id: 1, name: "Framework A" }] });
+    mockGetById.mockResolvedValue({
+      ok: true,
+      data: [{ id: 1, name: "Framework A" } as unknown as Framework],
+    });
 
     const { result } = renderHook(() => useAssessmentData({ selectedProjectId: "1" }));
 

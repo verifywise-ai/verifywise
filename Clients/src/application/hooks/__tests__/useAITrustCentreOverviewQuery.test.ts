@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
+import type { AITrustCentreOverview } from "../../repository/aiTrustCentre.repository";
 
 vi.mock("../../repository/aiTrustCentre.repository", () => ({
   getAITrustCentreOverview: vi.fn(),
@@ -37,7 +38,9 @@ describe("useAITrustCentreOverviewQuery", () => {
     const overviewData = {
       info: { title: "Test", visible: true, header_color: "#000", id: 1 },
     };
-    mockGetOverview.mockResolvedValue({ data: { overview: overviewData } });
+    mockGetOverview.mockResolvedValue({
+      data: { overview: overviewData as AITrustCentreOverview },
+    });
 
     const { result } = renderHook(() => useAITrustCentreOverviewQuery(), {
       wrapper: createWrapper(),
@@ -49,7 +52,9 @@ describe("useAITrustCentreOverviewQuery", () => {
 
   it("handles nested response structure", async () => {
     const overviewData = { info: { title: "Direct", visible: false } };
-    mockGetOverview.mockResolvedValue({ overview: overviewData });
+    mockGetOverview.mockResolvedValue({
+      overview: overviewData as unknown as AITrustCentreOverview,
+    } as unknown as AITrustCentreOverview);
 
     const { result } = renderHook(() => useAITrustCentreOverviewQuery(), {
       wrapper: createWrapper(),

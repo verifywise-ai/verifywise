@@ -58,7 +58,7 @@ const ISO42001Annex = ({
         const response = await GetAnnexesByProjectFrameworkId({
           routeUrl: `/iso-42001/annexes/struct/byProjectId/${projectFrameworkId}`,
         });
-        setAnnexes(response.data);
+        setAnnexes(response.data as unknown as Parameters<typeof setAnnexes>[0]);
       } catch (error) {
         console.error("Error fetching annexes:", error);
       }

@@ -20,8 +20,8 @@ describe("useAssessmentTopics", () => {
 
   it("fetches all assessment topics", async () => {
     mockGetAll.mockResolvedValue([
-      { id: 1, title: "Topic A" },
-      { id: 2, title: "Topic B" },
+      { id: 1, title: "Topic A", assessment_id: 1 },
+      { id: 2, title: "Topic B", assessment_id: 1 },
     ]);
 
     const { result } = renderHook(() => useAssessmentTopics());
@@ -58,7 +58,9 @@ describe("useAssessmentTopics", () => {
   });
 
   it("sets empty array when response is null", async () => {
-    mockGetAll.mockResolvedValue(null);
+    mockGetAll.mockResolvedValue(
+      null as unknown as Awaited<ReturnType<typeof getAllAssessmentTopics>>,
+    );
 
     const { result } = renderHook(() => useAssessmentTopics());
 
@@ -67,7 +69,9 @@ describe("useAssessmentTopics", () => {
   });
 
   it("sets empty array when response is undefined", async () => {
-    mockGetAll.mockResolvedValue(undefined);
+    mockGetAll.mockResolvedValue(
+      undefined as unknown as Awaited<ReturnType<typeof getAllAssessmentTopics>>,
+    );
 
     const { result } = renderHook(() => useAssessmentTopics());
 
@@ -79,8 +83,18 @@ describe("useAssessmentTopics", () => {
     mockGetTree.mockResolvedValue({
       message: "OK",
       data: [
-        { id: 6, title: "Transparency & user information", subTopics: [{ questions: [{}] }] },
-        { id: 9, title: "Conformity assessment", subTopics: [{ questions: [{}, {}, {}] }] },
+        {
+          id: 6,
+          assessment_id: 1,
+          title: "Transparency & user information",
+          subTopics: [{ questions: [{}] }],
+        },
+        {
+          id: 9,
+          assessment_id: 1,
+          title: "Conformity assessment",
+          subTopics: [{ questions: [{}, {}, {}] }],
+        },
       ],
     });
 

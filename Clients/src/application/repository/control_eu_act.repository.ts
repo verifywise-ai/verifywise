@@ -1,4 +1,9 @@
 import { apiServices } from "../../infrastructure/api/networkServices";
+import type { ApiResponse } from "../../infrastructure/api/api.types";
+import type { Control } from "../../domain/types/Control";
+import type { ControlCategory } from "../../domain/types/ControlCategory";
+import type { ComplianceData } from "../../domain/interfaces/i.compliance";
+import type { Subcontrol } from "../../domain/types/Subcontrol";
 
 export async function getControlById({
   id,
@@ -8,21 +13,25 @@ export async function getControlById({
   id: number;
   signal?: AbortSignal;
   responseType?: string;
-}): Promise<any> {
-  const response = await apiServices.get(`/controls/${id}`, {
+}): Promise<Control> {
+  const response = await apiServices.get<Control>(`/controls/${id}`, {
     signal,
     responseType,
   });
   return response.data;
 }
 
-export async function createControl({ body }: { body: any }): Promise<any> {
-  const response = await apiServices.post("/controls", body);
+export async function createControl({
+  body,
+}: {
+  body: Partial<Control> & Record<string, unknown>;
+}): Promise<ApiResponse<Control>> {
+  const response = await apiServices.post<Control>("/controls", body);
   return response;
 }
 
-export async function deleteControl({ id }: { id: number }): Promise<any> {
-  const response = await apiServices.delete(`/controls/${id}`);
+export async function deleteControl({ id }: { id: number }): Promise<ApiResponse<unknown>> {
+  const response = await apiServices.delete<unknown>(`/controls/${id}`);
   return response;
 }
 
@@ -40,7 +49,7 @@ export async function getControlByIdAndProject({
   approver?: string;
   dueDateFilter?: string;
   signal?: AbortSignal;
-}): Promise<any> {
+}): Promise<{ data: Control }> {
   const params = new URLSearchParams({
     controlId: controlId.toString(),
     projectFrameworkId: projectFrameworkId.toString(),
@@ -50,9 +59,12 @@ export async function getControlByIdAndProject({
   if (approver && approver !== "") params.append("approver", approver);
   if (dueDateFilter && dueDateFilter !== "") params.append("dueDateFilter", dueDateFilter);
 
-  const response = await apiServices.get(`/eu-ai-act/controlById?${params.toString()}`, {
-    signal,
-  });
+  const response = await apiServices.get<{ data: Control }>(
+    `/eu-ai-act/controlById?${params.toString()}`,
+    {
+      signal,
+    },
+  );
   return response.data;
 }
 
@@ -62,8 +74,8 @@ export async function getControlCategoriesByProject({
 }: {
   projectFrameworkId: number;
   signal?: AbortSignal;
-}): Promise<any> {
-  const response = await apiServices.get(
+}): Promise<ControlCategory[]> {
+  const response = await apiServices.get<ControlCategory[]>(
     `/eu-ai-act/controlCategories?projectFrameworkId=${projectFrameworkId}`,
     {
       signal,
@@ -78,10 +90,13 @@ export async function getComplianceProgress({
 }: {
   projectFrameworkId: number;
   signal?: AbortSignal;
-}): Promise<any> {
-  const response = await apiServices.get(`/eu-ai-act/compliances/progress/${projectFrameworkId}`, {
-    signal,
-  });
+}): Promise<{ data: ComplianceData }> {
+  const response = await apiServices.get<{ data: ComplianceData }>(
+    `/eu-ai-act/compliances/progress/${projectFrameworkId}`,
+    {
+      signal,
+    },
+  );
   return response.data;
 }
 
@@ -91,10 +106,20 @@ export async function updateControl({
   headers,
 }: {
   controlId: number | undefined;
-  body: any;
+  body: FormData | Record<string, unknown>;
   headers?: Record<string, string>;
-}): Promise<any> {
-  const response = await apiServices.patch(`/eu-ai-act/saveControls/${controlId}`, body, {
+}): Promise<
+  ApiResponse<{
+    data?: { response?: { subControls?: Subcontrol[] } };
+    response?: { subControls?: Subcontrol[] };
+    subControls?: Subcontrol[];
+  }>
+> {
+  const response = await apiServices.patch<{
+    data?: { response?: { subControls?: Subcontrol[] } };
+    response?: { subControls?: Subcontrol[] };
+    subControls?: Subcontrol[];
+  }>(`/eu-ai-act/saveControls/${controlId}`, body, {
     headers: { ...headers },
   });
   return response;
@@ -114,7 +139,7 @@ export async function getControlsByControlCategoryId({
   approver?: string;
   dueDateFilter?: string;
   signal?: AbortSignal;
-}): Promise<any> {
+}): Promise<Control[]> {
   const params = new URLSearchParams({
     projectFrameworkId: projectFrameworkId.toString(),
   });
@@ -123,7 +148,7 @@ export async function getControlsByControlCategoryId({
   if (approver && approver !== "") params.append("approver", approver);
   if (dueDateFilter && dueDateFilter !== "") params.append("dueDateFilter", dueDateFilter);
 
-  const response = await apiServices.get(
+  const response = await apiServices.get<Control[]>(
     `/eu-ai-act/controls/byControlCategoryId/${controlCategoryId}?${params.toString()}`,
     {
       signal,
