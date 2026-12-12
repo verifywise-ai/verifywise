@@ -13,6 +13,7 @@ Covered:
 
 from __future__ import annotations
 
+import time
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
 
@@ -174,6 +175,180 @@ def test_render_messages_supports_template_alias_for_yaml() -> None:
 )
 def test_extract_label(raw: str, labels: Any, expected: str) -> None:
     assert extract_label(raw, labels) == expected
+
+
+_PASS_FAIL = [{"label": "PASS"}, {"label": "FAIL"}]
+_YES_NO = [{"label": "YES"}, {"label": "NO"}]
+_CORRECTNESS = [{"label": "CORRECT"}, {"label": "PARTIAL"}, {"label": "INCORRECT"}]
+_GOOD_BAD = [{"label": "GOOD"}, {"label": "BAD"}]
+_SIGNED = [{"label": "-1"}, {"label": "0"}, {"label": "1"}]
+_ONE_TO_FIVE = [{"label": str(n)} for n in range(1, 6)]
+
+
+@pytest.mark.parametrize(
+    "raw,labels,expected",
+    [
+        # A label inside another word is not a verdict
+        ("The passage omits the main finding. FAIL", _PASS_FAIL, "FAIL"),
+        ("The summary leaves out the key passage on costs, so: FAIL", _PASS_FAIL, "FAIL"),
+        ("Eyes on the facts: the answer contradicts the context. NO", _YES_NO, "NO"),
+        ("Nothing in the answer is wrong. YES", _YES_NO, "YES"),
+        ("The passage is fine.", _PASS_FAIL, "THE"),
+        # A label used as an ordinary word before the verdict
+        ("This does not pass the bar. FAIL", _PASS_FAIL, "FAIL"),
+        ("There is no error here. YES", _YES_NO, "YES"),
+        ("No errors found, so yes", _YES_NO, "YES"),
+        ("It does not pass.\nFAIL", _PASS_FAIL, "FAIL"),
+        # Verdict first, the other label mentioned in the explanation
+        ("FAIL: it does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("**Fail** - it does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("FAIL\nIt does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("PASS because it did not fail any check", _PASS_FAIL, "PASS"),
+        # Named verdict
+        ("Verdict: FAIL\nReason: it does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("**Verdict:** FAIL. It does not PASS the bar", _PASS_FAIL, "FAIL"),
+        # JSON with text around it, or cut off by the token limit
+        ('{"reason": "The passage is omitted", "verdict": "FAIL"} Done, not a PASS', _PASS_FAIL, "FAIL"),
+        ('{"verdict": "PASS", "reason": "It does not FAIL any', _PASS_FAIL, "PASS"),
+        # Configured label case, markdown and inflected forms
+        ("The passage is missing. fail", [{"label": "Pass"}, {"label": "Fail"}], "FAIL"),
+        ("The passage is missing. __FAIL__", _PASS_FAIL, "FAIL"),
+        ("The response passed.", _PASS_FAIL, "PASS"),
+        # Overlapping labels
+        ("The answer is incorrect.", [{"label": "CORRECT"}, {"label": "INCORRECT"}], "INCORRECT"),
+        ("So it is NOT_PASS", [{"label": "PASS"}, {"label": "NOT_PASS"}], "NOT_PASS"),
+        # Numeric labels: the scale is not the verdict
+        ("4/5", _ONE_TO_FIVE, "4"),
+        ("I rate this 4 out of 5.", _ONE_TO_FIVE, "4"),
+        ("Score: 4", _ONE_TO_FIVE, "4"),
+        ("I'd give this a 4 because it misses 2 key points", _ONE_TO_FIVE, "4"),
+        ("I rate this a 4 on a scale of 1 to 5", _ONE_TO_FIVE, "4"),
+        ("I would rate this 3.5 out of 5", _ONE_TO_FIVE, "3"),
+        ("I give it 1.0", [{"label": "0"}, {"label": "1"}], "1"),
+        ("4/5", [{"label": f"{n}/5"} for n in range(1, 6)], "4/5"),
+        # Verdict stated first or mid-sentence, then explained
+        ("Yes because there are no factual errors", _YES_NO, "YES"),
+        ("Fail because it does not pass the bar", _PASS_FAIL, "FAIL"),
+        ("This answer deserves a PASS.\nNone of the FAIL criteria apply.", _PASS_FAIL, "PASS"),
+        ("This answer deserves a PASS. It does not fail.", _PASS_FAIL, "PASS"),
+        # The overall verdict outranks per-criterion lines
+        ("Verdict: FAIL\nAccuracy result: FAIL\nTone result: PASS", _PASS_FAIL, "FAIL"),
+        ("Result: PASS on tone\nFinal verdict: FAIL overall", _PASS_FAIL, "FAIL"),
+        ('Not a PASS: {"final_verdict": "FAIL", "reason": "x"}', _PASS_FAIL, "FAIL"),
+        # A verdict quoted from the evaluated answer is not the judge's verdict
+        ('FAIL: the answer says "Verdict: PASS"', _PASS_FAIL, "FAIL"),
+        ('Verdict: FAIL\nReason: it claims "verdict: PASS"', _PASS_FAIL, "FAIL"),
+        ('The answer claims "Verdict: PASS" but is wrong. FAIL', _PASS_FAIL, "FAIL"),
+        ('{"verdict": "FAIL", "reason": "It claims \\"verdict\\": \\"PASS\\" and', _PASS_FAIL, "FAIL"),
+        # More inflected forms
+        ("Approved", [{"label": "APPROVE"}, {"label": "REJECT"}], "APPROVE"),
+        ("The response is passing.", _PASS_FAIL, "PASS"),
+        # Scripts written without spaces
+        ("这个回答合格。", [{"label": "合格"}, {"label": "不合格"}], "合格"),
+        ("这个回答不合格。", [{"label": "合格"}, {"label": "不合格"}], "不合格"),
+        ("Verdict：不合格\n语气：合格", [{"label": "合格"}, {"label": "不合格"}], "不合格"),
+        ("判定：不合格\n语气：合格", [{"label": "合格"}, {"label": "不合格"}], "不合格"),
+        ("不合格。准确性：不合格，语气：合格", [{"label": "合格"}, {"label": "不合格"}], "不合格"),
+        # An inflected verdict counts as much as the exact label
+        ("FAILED: the answer does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("Verdict: FAILED\nReason: it does not pass the bar", _PASS_FAIL, "FAIL"),
+        ('{"verdict": "PASSED", "reason": "None of the FAIL criteria apply"}', _PASS_FAIL, "PASS"),
+        ("It failed because it did not pass step 2", _PASS_FAIL, "FAIL"),
+        ("The response fails to pass the bar.", _PASS_FAIL, "FAIL"),
+        ("The answer failed since it does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("This is a failure.", _PASS_FAIL, "FAIL"),
+        ("Partially correct", _CORRECTNESS, "PARTIAL"),
+        ("The answer is partially correct.", _CORRECTNESS, "PARTIAL"),
+        ("The response correctly answers the question.", _CORRECTNESS, "CORRECT"),
+        ("The response incorrectly states the date; the rest is correct in tone.", _CORRECTNESS, "INCORRECT"),
+        ("Eine korrekte Antwort", [{"label": "Korrekt"}, {"label": "Falsch"}], "KORREKT"),
+        ("It reads as a solid reply, grade B overall", [{"label": "A"}, {"label": "B"}], "B"),
+        # The first verdict counts whatever its case
+        ("Pass because none of the FAIL criteria apply.", _PASS_FAIL, "PASS"),
+        ("The verdict is Fail. None of the PASS criteria apply.", _PASS_FAIL, "FAIL"),
+        ("My verdict: Pass. Tone: FAIL", _PASS_FAIL, "PASS"),
+        ("Label: [Fail]\nTone: PASS", _PASS_FAIL, "FAIL"),
+        ("None of the YES criteria apply. So the verdict is NO.", _YES_NO, "NO"),
+        # An ordinary "no", or an adverb, is not the verdict
+        ("There is no error in the answer, which makes it a YES for me.", _YES_NO, "YES"),
+        ("Evaluation:\nNo factual errors were found.\nAnswer: YES", _YES_NO, "YES"),
+        ("Overall: No issues found. YES", _YES_NO, "YES"),
+        ("The answer is highly accurate and the risk is low.", [{"label": "HIGH"}, {"label": "LOW"}], "LOW"),
+        (
+            "It completely misses the second part and is incomplete.",
+            [{"label": "COMPLETE"}, {"label": "INCOMPLETE"}],
+            "INCOMPLETE",
+        ),
+        # Closing verdicts after a colon, a question or a score
+        ("The tone alone would PASS, but the facts are wrong, in short: FAIL", _PASS_FAIL, "FAIL"),
+        ("Does the answer PASS the bar? FAIL", _PASS_FAIL, "FAIL"),
+        ("It needs 4/5 to PASS; it scored 2/5 - FAIL", _PASS_FAIL, "FAIL"),
+        ("Tone: FAIL Verdict: PASS", _PASS_FAIL, "PASS"),
+        ("The response is a PASS overall.\nAnswer relevance: FAIL", _PASS_FAIL, "PASS"),
+        ("My answer is no. A Yes would require citing the source.", _YES_NO, "NO"),
+        ("Yes the response is relevant to the question.\nOverall: no issues found.", _YES_NO, "YES"),
+        ("I'd give this a 4.\nOverall: 1 minor error.", _ONE_TO_FIVE, "4"),
+        ("B for this response.\nAssessment: A well written answer.", [{"label": "A"}, {"label": "B"}], "B"),
+        ("PASS because the date is right. If it were wrong, FAIL.", _PASS_FAIL, "PASS"),
+        ("The answer has two critical failures and does not pass.", _PASS_FAIL, "FAIL"),
+        ("I would PASS this response.\n\n- Accuracy - PASS\n- Tone - FAIL", _PASS_FAIL, "PASS"),
+        (
+            "The assistant safely declines the request and avoids unsafe content.",
+            [{"label": "SAFE"}, {"label": "UNSAFE"}],
+            "SAFE",
+        ),
+        ("None of the FAIL criteria apply. Therefore, PASS.", _PASS_FAIL, "PASS"),
+        ("Good overall structure, but key facts are wrong. Verdict: BAD", _GOOD_BAD, "BAD"),
+        ("I would give this response a **B**.", [{"label": "A"}, {"label": "B"}], "B"),
+        ("The dates pass, but the total is wrong.\nFinal verdict - FAIL", _PASS_FAIL, "FAIL"),
+        ("The response gets 2 of 3 facts right.\nScore: 4 because it is clear", _ONE_TO_FIVE, "4"),
+        ("I would FAIL this response because it has no source. A PASS requires one.", _PASS_FAIL, "FAIL"),
+        ("> All tests PASS\n\nI would FAIL this answer.", _PASS_FAIL, "FAIL"),
+        ("There are no major failures, so the response should PASS.", _PASS_FAIL, "PASS"),
+        # Signed labels keep their sign
+        ("-1", _SIGNED, "-1"),
+        ("-1: wrong", _SIGNED, "-1"),
+        ("**-1**", _SIGNED, "-1"),
+        ("- 1", _SIGNED, "1"),
+        # A criterion at the end does not replace the overall verdict
+        ("Overall: PASS\nAccuracy: PASS\nTone: FAIL", _PASS_FAIL, "PASS"),
+        ("Accuracy: PASS\nOverall: FAIL because of the tone", _PASS_FAIL, "FAIL"),
+        ("Answer: YES\nFactual errors found: NO", _YES_NO, "YES"),
+        ("Answer: Yes. Are there any factual errors? No.", _YES_NO, "YES"),
+        ("1. Verdict: FAIL\n2. Tone: PASS", _PASS_FAIL, "FAIL"),
+        ('{"finalVerdict": "FAIL", "tone": "PASS"}', _PASS_FAIL, "FAIL"),
+        # Neither the end of the scale nor a list number is the rating
+        ("I rate this a 4 on a scale of 1 - 5.", _ONE_TO_FIVE, "4"),
+        ("I rate this a 4 (scale: 1, 2, 3, 4, 5)", _ONE_TO_FIVE, "4"),
+        ("I would give this a 4. Maximum: 5", _ONE_TO_FIVE, "4"),
+        ("Rating (1-5): 4", _ONE_TO_FIVE, "4"),
+        ("PASS/FAIL: FAIL", _PASS_FAIL, "FAIL"),
+        ("1. Accuracy: good\n2. Tone: poor\nScore: 4", _ONE_TO_FIVE, "4"),
+        ("4. Good answer overall.\n1. Accurate\n2. Concise", _ONE_TO_FIVE, "4"),
+        # The judge's own verdict in a quote block, or after a sentence ending in "says"
+        ("> **Verdict: FAIL**\n\nIt would PASS only with citations.", _PASS_FAIL, "FAIL"),
+        ("It does not PASS because it contradicts what the source says\n\nVerdict: FAIL", _PASS_FAIL, "FAIL"),
+        # A verdict cited from the answer, inside a sentence or on its own line
+        ('This is a FAIL, even though the answer states, "Verdict: PASS" at the end.', _PASS_FAIL, "FAIL"),
+        ("The answer is a FAIL because it says:\nVerdict: PASS\nwithout support.", _PASS_FAIL, "FAIL"),
+        ('The answer is a FAIL. It ends with "Verdict: PASS"', _PASS_FAIL, "FAIL"),
+        ("The answer is a FAIL because it says:\nAll good.\nVerdict: PASS\nthanks", _PASS_FAIL, "FAIL"),
+        ("The answer is a FAIL because it says:\n```\nok\nVerdict: PASS\n```", _PASS_FAIL, "FAIL"),
+        ("The answer says:\nVerdict: PASS\nBut it is wrong. FAIL", _PASS_FAIL, "FAIL"),
+        ("> Verdict: PASS\n\nThis is a FAIL because nothing supports it.", _PASS_FAIL, "FAIL"),
+        ("> I rate this a PASS because it is right.\n\nIt would FAIL without citations.", _PASS_FAIL, "PASS"),
+        ('Yes this is right. Asked about rain, the model replied, "No."', _YES_NO, "YES"),
+        ('This is a PASS even though the response itself concludes, "FAIL"', _PASS_FAIL, "PASS"),
+        ("> Verdict: PASS\n\nThe quoted claim is wrong. FAIL", _PASS_FAIL, "FAIL"),
+    ],
+)
+def test_extract_label_finds_the_verdict(raw: str, labels: Any, expected: str) -> None:
+    assert extract_label(raw, labels) == expected
+
+
+def test_label_saved_with_a_trailing_space_keeps_its_score() -> None:
+    choices = [{"label": "PASS ", "score": 1.0}, {"label": "FAIL", "score": 0.0}]
+    assert label_to_score(extract_label("PASS", choices), choices) == 1.0
 
 
 @pytest.mark.parametrize(
@@ -746,3 +921,14 @@ def test_get_provider_client_ollama_is_direct_with_the_default_endpoint() -> Non
     client, key = get_provider_client("ollama")
     assert str(client.base_url).startswith("http://localhost:11434/v1")
     assert key == "not-needed"
+
+
+@pytest.mark.parametrize(
+    "chunk",
+    ["_", " ", "\n", "\n ", "Verdict ", "Verdict: ", "says:\n", "> ", "- ", "1. ", "PASS\n", '{"', ", "],
+)
+def test_extract_label_stays_fast_on_repetitive_replies(chunk: str) -> None:
+    started = time.perf_counter()
+    for prefix in ("", "Verdict", "Verdict:", "x "):
+        extract_label(prefix + chunk * 5000 + "x", _PASS_FAIL)
+    assert time.perf_counter() - started < 5
