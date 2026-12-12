@@ -315,6 +315,37 @@ describe("GET /api/vendors", () => {
     expect(byName.get("Cross-org reviewer").reviewer_name).toBe(outsiderRow.full_name);
   });
 
+  it("shows a non-admin only the use cases they can see on each vendor", async () => {
+    const org = await createTestOrganization();
+    const admin = await createTestUser(org, 1, `vva-${Date.now()}@test.com`, "Password123!");
+    const editor = await createTestUser(org, 3, `vve-${Date.now()}@test.com`, "Password123!");
+    const owned = await createTestProject(org, editor);
+    const memberOf = await createTestProject(org, admin);
+    await insertMembers(org, memberOf, [editor]);
+    const restricted = await createTestProject(org, admin);
+
+    const mixed = await createTestVendor(org, { vendor_name: "Mixed" });
+    for (const project of [owned, memberOf, restricted]) {
+      await linkVendorToProject(org, mixed, project);
+    }
+    const hidden = await createTestVendor(org, { vendor_name: "Restricted only" });
+    await linkVendorToProject(org, hidden, restricted);
+
+    const projectsSeenBy = async (userId: number, role: string) => {
+      const vendors = (await getAllVendorsQuery(org, { userId, role })) as any[];
+      return Object.fromEntries(vendors.map((v) => [v.vendor_name, v.projects]));
+    };
+
+    expect(await projectsSeenBy(editor, "Editor")).toEqual({
+      Mixed: [owned, memberOf],
+      "Restricted only": [],
+    });
+    expect(await projectsSeenBy(admin, "Admin")).toEqual({
+      Mixed: [owned, memberOf, restricted],
+      "Restricted only": [restricted],
+    });
+  });
+
   it("getVendorByProjectIdQuery returns vendors in one read", async () => {
     const org = await createTestOrganization();
     const user = await createTestUser(org, 1, `vp-${Date.now()}@test.com`, "Password123!");

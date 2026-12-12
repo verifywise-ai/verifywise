@@ -1,9 +1,7 @@
 import React from "react";
 import { Box, Stack, Typography, CircularProgress } from "@mui/material";
 import { VWLink } from "../../../../components/Link";
-import axios from "axios";
-import { ENV_VARs } from "../../../../../../env.vars";
-import { trustCentreAuthHeaders } from "../../../../../application/tools/trustCentreAuthHeaders";
+import { getAITrustCentreLogo } from "../../../../../application/repository/aiTrustCentre.repository";
 import { palette } from "../../../../themes/palette";
 
 interface AITrustCentreHeaderProps {
@@ -17,11 +15,11 @@ const AITrustCentreHeader: React.FC<AITrustCentreHeaderProps> = ({ data, hash })
   React.useEffect(() => {
     if (!hash) return;
     setLoading(true);
-    axios
-      .get(`${ENV_VARs.URL}/api/aiTrustCentre/${hash}/logo`, { headers: trustCentreAuthHeaders() })
-      .then((response) => {
+    // Resolves to null when no logo has been uploaded
+    getAITrustCentreLogo(hash, { suppressGlobalErrorToast: true })
+      .then((body) => {
         // Extract the buffer and type
-        const logoData = response?.data?.data?.logo;
+        const logoData = body?.data?.logo;
         if (logoData?.content?.type === "Buffer" && Array.isArray(logoData?.content?.data)) {
           // Convert buffer to base64
           const byteArray = new Uint8Array(logoData.content.data);
@@ -32,10 +30,7 @@ const AITrustCentreHeader: React.FC<AITrustCentreHeaderProps> = ({ data, hash })
         }
       })
       .catch((err) => {
-        // 404 is expected when no logo has been uploaded - handle silently
-        if (err?.response?.status !== 404) {
-          console.error(err?.response?.data?.error || err.message || "Failed to fetch logo");
-        }
+        console.error(err?.message || "Failed to fetch logo");
       })
       .finally(() => {
         setLoading(false);

@@ -132,7 +132,7 @@ describe("public AI Trust Centre visibility", () => {
     expect(res.status).toBe(404);
   });
 
-  it("does not accept expired, forged or API tokens as a preview", async () => {
+  it("does not accept forged or API tokens as a preview", async () => {
     const { orgA, userA, hash, app } = await setup(false);
     const claims = {
       id: userA,
@@ -142,13 +142,9 @@ describe("public AI Trust Centre visibility", () => {
       roleName: "Editor",
     };
     const valid = await sessionToken(userA, orgA, { roleName: "Editor" });
-    const sessionSecret = String(process.env.JWT_SECRET);
     // Any secret but the server's: random, so no credential is written here.
     const otherSecret = randomBytes(32).toString("hex");
     const tokens = {
-      expired: Jwt.sign({ ...claims, expire: Date.now() - 1000 }, sessionSecret, {
-        algorithm: "HS256",
-      }),
       forged: Jwt.sign({ ...claims, expire: Date.now() + 60_000 }, otherSecret, {
         algorithm: "HS256",
       }),
@@ -166,6 +162,34 @@ describe("public AI Trust Centre visibility", () => {
       .get(`/api/aiTrustCentre/${hash}`)
       .set("Authorization", `Bearer ${valid}`);
     expect(ok.status).toBe(200);
+  });
+
+  it("answers a member's expired session with 406, and a non-member's with 404", async () => {
+    const { orgA, userA, userB, hash, app } = await setup(false);
+    const expired = (id: number) =>
+      Jwt.sign(
+        {
+          id,
+          email: "a@test.com",
+          organizationId: orgA,
+          tenantId: hash,
+          roleName: "Editor",
+          expire: Date.now() - 1000,
+        },
+        String(process.env.JWT_SECRET),
+        { algorithm: "HS256" },
+      );
+
+    for (const path of paths(hash)) {
+      const member = await testRequest(app)
+        .get(path)
+        .set("Authorization", `Bearer ${expired(userA)}`);
+      const outsider = await testRequest(app)
+        .get(path)
+        .set("Authorization", `Bearer ${expired(userB)}`);
+      expect(member.status).toBe(406);
+      expect(outsider.status).toBe(404);
+    }
   });
 
   it("returns 404, not 500, for an organization that never set up a trust centre", async () => {

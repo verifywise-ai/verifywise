@@ -14,6 +14,10 @@ jest.mock("../../utils/jwt.utils", () => ({
 jest.mock("../../utils/user.utils", () => ({
   getUserByIdQuery: jest.fn(),
 }));
+jest.mock("../../utils/logger/fileLogger", () => ({
+  __esModule: true,
+  default: { error: jest.fn(), info: jest.fn(), warn: jest.fn(), debug: jest.fn() },
+}));
 
 import { getIsVisibleQuery } from "../../utils/aiTrustCentre.utils";
 import { getOrganizationIdFromTenantHash } from "../../tools/getTenantHash";
@@ -174,9 +178,39 @@ describe("validateAITrustCentreVisibility middleware", () => {
       expectNotFound(res);
     });
 
+    it("returns 406 for a member's expired session, so the client refreshes it", async () => {
+      mockGetTokenPayload.mockReturnValue(session({ expire: Date.now() - 1 }));
+      mockGetUserByIdQuery.mockResolvedValue({ id: 7 });
+      const res = createMockRes();
+
+      await validateVisibility(
+        createMockReq("abc123def4", "tok") as Request,
+        res as Response,
+        next,
+      );
+
+      expect(res.status).toHaveBeenCalledWith(406);
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it("returns 404 for the expired session of a former member", async () => {
+      mockGetTokenPayload.mockReturnValue(session({ expire: Date.now() - 1 }));
+      mockGetUserByIdQuery.mockResolvedValue(null);
+      const res = createMockRes();
+
+      await validateVisibility(
+        createMockReq("abc123def4", "tok") as Request,
+        res as Response,
+        next,
+      );
+
+      expectNotFound(res);
+    });
+
     it.each([
       ["an invalid signature", null],
-      ["an expired session", session({ expire: Date.now() - 1 })],
+      ["an expired session of another organization", session({ organizationId: 2, expire: 1 })],
+      ["an expired API token", session({ type: "api_token", expire: 1 })],
       ["an API token", session({ type: "api_token" })],
       ["an organization-selection token", session({ type: "org_selection" })],
     ])("returns 404 for %s", async (_label, payload) => {
@@ -193,6 +227,17 @@ describe("validateAITrustCentreVisibility middleware", () => {
       expectNotFound(res);
       expect(mockGetUserByIdQuery).not.toHaveBeenCalled();
     });
+  });
+
+  it("returns 500, not 404, when the visibility cannot be read", async () => {
+    mockGetOrganizationIdFromTenantHash.mockResolvedValue(1);
+    mockGetIsVisibleQuery.mockRejectedValue(new Error("connection lost"));
+    const res = createMockRes();
+
+    await validateVisibility(createMockReq("abc123def4") as Request, res as Response, next);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(next).not.toHaveBeenCalled();
   });
 
   it("should call next() when organization is found and visibility is true", async () => {

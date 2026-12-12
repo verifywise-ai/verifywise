@@ -13,10 +13,8 @@ import {
   aiTrustCenterTabListStyle,
 } from "./style";
 import AITrustCentreHeader from "./Components/Header/AITrustCentreHeader";
-import axios from "axios";
 import { useParams } from "react-router";
-import { ENV_VARs } from "../../../../env.vars";
-import { trustCentreAuthHeaders } from "../../../application/tools/trustCentreAuthHeaders";
+import { getAITrustCentrePublicPage } from "../../../application/repository/aiTrustCentre.repository";
 import { palette } from "../../themes/palette";
 
 const AITrustCentrePublic: React.FC = () => {
@@ -38,17 +36,14 @@ const AITrustCentrePublic: React.FC = () => {
     if (!hash) return;
     setLoading(true);
     setError(null);
-    axios
-      .get(`${ENV_VARs.URL}/api/aiTrustCentre/${hash}`, { headers: trustCentreAuthHeaders() })
-      .then((response) => {
-        if (response?.data) {
-          setData(response?.data?.data?.trustCentre);
+    getAITrustCentrePublicPage(hash)
+      .then((body) => {
+        if (body) {
+          setData(body.data?.trustCentre);
         }
       })
       .catch((err) => {
-        setError(
-          err?.response?.data?.error || err.message || "Failed to fetch ai trust center data",
-        );
+        setError(err?.message || "Failed to fetch ai trust center data");
       })
       .finally(() => {
         setLoading(false);

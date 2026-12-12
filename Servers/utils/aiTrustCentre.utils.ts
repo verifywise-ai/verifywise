@@ -10,16 +10,13 @@ import { ValidationException } from "../domain.layer/exceptions/custom.exception
 import { deleteFileById, getFileById } from "./fileUpload.utils";
 import { resolveFileContent } from "../services/storage";
 
+/** Throws when the database cannot answer: "hidden" and "unknown" are different. */
 export const getIsVisibleQuery = async (organizationId: number) => {
-  try {
-    const result = (await sequelize.query(
-      `SELECT visible FROM ai_trust_center WHERE organization_id = :organizationId LIMIT 1;`,
-      { replacements: { organizationId } },
-    )) as [{ visible: boolean }[], number];
-    return result[0][0]?.visible || false;
-  } catch (error) {
-    return false;
-  }
+  const result = (await sequelize.query(
+    `SELECT visible FROM ai_trust_center WHERE organization_id = :organizationId LIMIT 1;`,
+    { replacements: { organizationId } },
+  )) as [{ visible: boolean }[], number];
+  return result[0][0]?.visible || false;
 };
 
 export const getCompanyLogoQuery = async (organizationId: number) => {
