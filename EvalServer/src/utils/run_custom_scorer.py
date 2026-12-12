@@ -175,13 +175,240 @@ def render_messages(
     return rendered
 
 
+# A letter or digit that makes a neighbouring label part of a longer word. Thai, Chinese,
+# Japanese and Korean are left out: their words are not reliably separated by spaces.
+_WORD_CHAR = r"[^\W_\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+# These also hold for _FAIL_ (markdown) but not for NOT_PASS
+_LABEL_START = rf"(?<!{_WORD_CHAR})(?<!{_WORD_CHAR}_)"
+_LABEL_END = rf"(?!{_WORD_CHAR}|_{_WORD_CHAR})"
+# Endings that keep a label's meaning: passed, failing, failure, korrekte. Most "-ly" words
+# do not (highly, completely), so only these stems take it.
+_INFLECTION = (
+    r"(?:e?[ds]|ing|ures?|e"
+    r"|(?:(?<=safe)|(?<=partial)|(?<=correct)|(?<=accurate)|(?<=appropriate))ly)"
+)
+# Quotes, markdown and blanks around a verdict
+_WRAP = r"[\"'*_`\s]*"
+# Punctuation after a verdict that opens the reply, with the full-width forms
+_STOP = r"[:.,;!()\-–—。，：；！]"
+# What a judge calls its verdict, the overall one first
+_VERDICT_KEYS = (
+    r"(?:final|overall)(?:[ _]?(?:verdict|label|score|rating|grade|result|decision|judge?ment|answer"
+    r"|evaluation|assessment))?|verdict|判定|結論|结论",
+    r"label|score|rating|grade|result|decision|judge?ment|answer|evaluation|assessment|conclusion"
+    r"|結果|结果",
+)
+# Words that can follow a verdict opening the reply without punctuation: "PASS because ..."
+_REASON = r"(?:because|since)\b"
+_GOES_ON = r"(?:because|since|the|this|it|for|overall)\b"
+_NEGATED = r"(?<!\bnot )(?<!\bnot a )(?<!n't )(?<!\bnever )(?<!\bcannot )(?<!(?<!\bI )\bwould )"
+_SPEECH = (
+    r"\b(?:says|said|states|stated|claims|claimed|reads|writes|wrote|replied|concludes|concluded"
+    r"|contains|includes)"
+)
+_CITING = rf"{_SPEECH}[ \t]{{0,3}}:[ \t]{{0,3}}\n\s*"
+# What "the answer says:" introduces, up to a blank line, or only its first line
+_CITED_BLOCK = re.compile(rf"{_CITING}\S.*(?:\n[ \t]*\S.*)*", re.IGNORECASE)
+_CITED_LINE = re.compile(rf"{_CITING}\S.*", re.IGNORECASE)
+_QUOTE_LINE = re.compile(r"^[ \t]*>.*$", re.MULTILINE)
+_LIST_MARKER = re.compile(r"^[ \t]*(\d{1,3})[.)][ \t]+", re.MULTILINE)
+# Labels that are ordinary words in lower case: "a good answer", "no errors"
+_COMMON_WORDS = {"a", "i", "no"}
+_COMMON_USE = re.compile(r"\b(?:a|i|no)\b(?=[ \t]+[\"'*_`(]*\w)")
+_NO_FAILURES = re.compile(r"\b(?:no|any|without)[ \t]+(?:\w+[ \t]+)?failures?\b", re.IGNORECASE)
+
+
+def _without_list_numbers(text: str) -> str:
+    """Drop the numbers of a 1., 2., ... list, which are not ratings. A lone "4. Good" stays."""
+    markers = list(_LIST_MARKER.finditer(text))
+    drop = []
+    run: List[re.Match] = []
+    for marker in markers + [None]:
+        if marker and run and int(marker.group(1)) == len(run) + 1:
+            run.append(marker)
+            continue
+        if len(run) > 1:
+            drop.extend(run)
+        run = [marker] if marker and int(marker.group(1)) == 1 else []
+    for marker in reversed(drop):
+        text = text[: marker.start()] + text[marker.end():]
+    return text
+
+
+def _label_pattern(labels: List[str]) -> str:
+    """
+    Matches any of the labels, with the label itself in the first group. Longer words may
+    be inflected; short ones may not, or "as" would be an A.
+    """
+    # Longest first, so a label wins over a shorter one it starts with
+    ordered = sorted(labels, key=len, reverse=True)
+    inflected = [re.escape(item) for item in ordered if re.search(r"[^\W\d_]{4}\Z", item)]
+    exact = "|".join(re.escape(item) for item in ordered)
+    pattern = rf"(?:({exact}){_LABEL_END}"
+    if inflected:
+        pattern += rf"|({'|'.join(inflected)}){_INFLECTION}{_LABEL_END}"
+    return pattern + ")"
+
+
+def _matched(match: re.Match) -> str:
+    return next(group for group in match.groups() if group).upper()
+
+
+def _closing_verdict(text: str, label: str) -> Optional[str]:
+    """The label that ends the reply as a statement of its own: "... is missing. FAIL"."""
+    match = re.search(rf"{_LABEL_START}{label}[\W_]*\Z", text, re.IGNORECASE)
+    if not match:
+        return None
+    before = text[: match.start()]
+    lead = before.rstrip("\"'*_`([ \t\r\n")
+    # The gap keeps "3.5" from reading as a closing 5
+    gap = before[len(lead):]
+    if not lead:
+        return _matched(match)
+    if re.search(r"[\"”]", text[match.end(match.lastindex):]) and (
+        not re.search(r"[\"“]", gap) or re.search(rf"{_SPEECH}[ \t]*[:,]?\Z", lead, re.IGNORECASE)
+    ):
+        return None  # The end of a quotation: it says "Verdict: PASS", it replied, "No."
+
+    sentence = re.split(r"[\n.;!?。；]", lead[:-1])[-1].strip("\"'*_`#>- \t")
+    if lead[-1] in ":：":
+        # "Tone: FAIL" is one criterion; "Rating (1-5): 4" and "PASS/FAIL: FAIL" are the verdict
+        stands_alone = len(sentence.split()) > 4 or re.search(
+            rf"\A(?:my|so|in|thus|hence|therefore)\b|,\s*\w+ [\w ]+\Z|\bverdict\Z"
+            rf"|\A(?:the )?(?:{'|'.join(_VERDICT_KEYS)})\s*(?:\([^()]*\))?\Z"
+            rf"|\A{label}\s*(?:/|\bor\b)\s*{label}\Z",
+            sentence,
+            re.IGNORECASE,
+        )
+    elif lead[-1] == "?":
+        # "Does it PASS? FAIL" answers the question asked; "Any errors? No." does not
+        stands_alone = re.search(rf"{_LABEL_START}{label}", sentence, re.IGNORECASE)
+    elif lead[-1] in ",-–—":
+        # The end of a scale: "1 - 5", "1, 2, 3"
+        scale = _matched(match)[-1].isdigit() and re.search(r"\d\s*[,\-–—]\Z", lead)
+        # "- Tone - FAIL" is one criterion
+        stands_alone = gap and not scale and (
+            lead[-1] == ","
+            or len(sentence.split()) > 2
+            or re.search(rf"\A(?:(?:my|the) )?(?:{'|'.join(_VERDICT_KEYS)})\Z", sentence, re.IGNORECASE)
+        )
+    else:
+        stands_alone = (
+            "\n" in gap
+            or (gap and lead[-1] in ".;!)")
+            or lead[-1] in "。，！"
+            or re.search(rf"\b(?:so|(?:{_VERDICT_KEYS[0]}) is)\Z", lead, re.IGNORECASE)
+        )
+    return _matched(match) if stands_alone else None
+
+
+def _named_verdict(text: str, label: str, end: str) -> Optional[str]:
+    """The first label named as the verdict, at the start of a line or as a JSON key."""
+    for keys in _VERDICT_KEYS:
+        match = re.search(
+            rf"(?:^[ \t>#*_`\-]*(?:\d{{1,3}}[.)][ \t]+[*_`]*)?(?:(?:my|the)[ ])?(?:{keys}){_WRAP}"
+            rf"|[{{,]\s*([\"'])(?:{keys})\1\s*)[:=：]{_WRAP}(?:[\[(]{_WRAP})?(?P<label>{label}){end}",
+            text,
+            re.IGNORECASE | re.MULTILINE,
+        )
+        if match:
+            # The label inside its inflected form, as in the other steps
+            return _matched(re.match(label, match.group("label"), re.IGNORECASE))
+    return None
+
+
+def _clear_verdict(text: str, label: str) -> Optional[str]:
+    """
+    The label the reply states as its verdict, or None. In order:
+    1. The reply opens with it: "FAIL: the answer ...".
+    2. It is named at the start of a line or as a JSON key: "Verdict: FAIL". The first one
+       counts, and never one inside a sentence: the judge may be quoting the answer.
+    3. The reply closes with it: "The main finding is missing. FAIL".
+    4. It is named, with more words after it: "Verdict: FAIL on tone". This comes last
+       because "Overall: no errors found. YES" looks the same, and not for numbers or
+       ordinary words: "Overall: 1 minor error".
+    """
+    # The prefix is lazy so the sign of a "-1" label is not skipped
+    opening = re.search(
+        rf"\A[\W_]*?{label}[\"'*_` \t]*(?:$|{_STOP}|{_REASON})",
+        text,
+        re.IGNORECASE | re.MULTILINE,
+    )
+    if opening:
+        return _matched(opening)
+    verdict = _named_verdict(text, label, rf"[\"'*_` \t\])}}]*(?:$|{_STOP}|/|out of\b)") or _closing_verdict(
+        text, label
+    )
+    if verdict:
+        return verdict
+    # "Yes the response ...", after the steps above: "Good overall structure. Verdict: BAD"
+    opening = re.search(rf"\A[\W_]*?{label}[\"'*_` \t]*{_GOES_ON}", text, re.IGNORECASE)
+    if opening:
+        return _matched(opening)
+    verdict = _named_verdict(text, label, rf"[\"'*_` \t]*{_REASON}")
+    if verdict:
+        return verdict
+    verdict = _named_verdict(text, label, "")
+    if verdict and (verdict[-1].isdigit() or verdict.lower() in _COMMON_WORDS):
+        return None
+    return verdict
+
+
+def _first_label(text: str, labels: List[str], negated: bool = True) -> Optional[str]:
+    """The first label not negated or hypothetical ("does not pass"), then, if allowed, any."""
+    label = _label_pattern(labels)
+    text = _NO_FAILURES.sub("", text)
+    plain = rf"{_NEGATED}{_LABEL_START}{label}"
+    tries = [(plain, text)]
+    if any(item.lower() in _COMMON_WORDS for item in labels):
+        tries.insert(0, (plain, _COMMON_USE.sub("", text)))
+    if negated:
+        tries.append((rf"{_LABEL_START}{label}", text))
+    for pattern, where in tries:
+        match = re.search(pattern, where, re.IGNORECASE)
+        if match:
+            return _matched(match)
+    return None
+
+
+def _find_verdict(text: str, labels: List[str]) -> Optional[str]:
+    """
+    The configured label a judge's reply settles on, uppercased, or None.
+
+    Labels are matched as whole words, inflected or not, so "failed" is FAIL but "passage"
+    is not PASS. A verdict the reply states wins over a label it only mentions, and text
+    cited from the evaluated answer counts only when the judge's own words name no label.
+    """
+    label = _label_pattern(labels)
+    text = _without_list_numbers(text)
+    own_words = _QUOTE_LINE.sub("", _CITED_BLOCK.sub("", text)).strip()
+    verdict = _clear_verdict(own_words, label)
+    if not verdict and text.startswith(">"):
+        # A quote block at the top may hold the judge's own verdict or cite the answer's, so
+        # a label the judge names outside it comes first
+        top = re.match(r"(?:[ \t]*>.*\n?)+", text)
+        quoted = re.sub(r"^[ \t]*>[ \t]?", "", top.group(0), flags=re.MULTILINE) if top else ""
+        verdict = (
+            _first_label(own_words, labels, negated=False)
+            or _clear_verdict(quoted, label)
+            or _first_label(quoted, labels)
+        )
+    if verdict:
+        return verdict
+    for part in (own_words, _CITED_LINE.sub("", text), text):
+        verdict = (part is not own_words and _clear_verdict(part, label)) or _first_label(part, labels)
+        if verdict:
+            return verdict
+    return None
+
+
 def extract_label(raw_text: str, choice_scores: Optional[List[Dict[str, Any]]] = None) -> str:
     """
     Extract the label from the judge model's response using the configured choice labels.
 
     Strategy:
-    1. If choice labels are provided, search for them in the response
-       (first line first, then full text).
+    1. If choice labels are provided, find the one the response settles on
+       (see _find_verdict).
     2. Fall back to extracting the first alphabetic word.
 
     Handles responses like:
@@ -204,22 +431,10 @@ def extract_label(raw_text: str, choice_scores: Optional[List[Dict[str, Any]]] =
 
     # If we know the valid choice labels, search for them explicitly
     if choice_scores:
-        known_labels = [cs.get("label", "").upper() for cs in choice_scores if cs.get("label", "").strip()]
-        if known_labels:
-            # Sort longest-first to match "NOT_PASS" before "PASS"
-            known_labels.sort(key=len, reverse=True)
-            pattern = "|".join(re.escape(lbl) for lbl in known_labels)
-
-            # Search the first non-empty line first
-            first_line = cleaned.splitlines()[0].strip() if cleaned.splitlines() else ""
-            m = re.search(pattern, first_line.upper())
-            if m:
-                return m.group(0)
-
-            # Search the entire (cleaned) response
-            m = re.search(pattern, cleaned.upper())
-            if m:
-                return m.group(0)
+        known_labels = [cs["label"].strip() for cs in choice_scores if (cs.get("label") or "").strip()]
+        verdict = _find_verdict(cleaned, known_labels) if known_labels else None
+        if verdict:
+            return verdict
 
     # Fallback: first alphabetic word from the (cleaned) first line
     first_line = cleaned.splitlines()[0] if cleaned.splitlines() else ""
@@ -234,7 +449,7 @@ def label_to_score(label: str, choice_scores: List[Dict[str, Any]]) -> float:
     If label not found, default to 0.0.
     """
     for choice in choice_scores:
-        if choice.get("label", "").upper() == label.upper():
+        if (choice.get("label") or "").strip().upper() == label.strip().upper():
             return float(choice.get("score", 0.0))
     return 0.0
 
