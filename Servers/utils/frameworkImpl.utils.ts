@@ -1,7 +1,9 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { FrameworkConfig, getConfigById } from "./frameworkRegistry.utils";
+import { deleteFileEntityLinksBatch, linkFilesToEntityBatch } from "./files/evidenceFiles.utils";
 import logger from "./logger/fileLogger";
+import { organizationRiskIdsQuery } from "./risk.utils";
 
 /**
  * Generic read/write helpers for the impl tables of the 25 bundled
@@ -462,45 +464,24 @@ export async function updateImplQuery(
     logger.debug(`[fw] updateImplQuery no impl fields changed`);
   }
 
-  for (const fileId of uploadedFileIds) {
-    await sequelize.query(
-      `INSERT INTO file_entity_links
-         (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-       VALUES (:organizationId, :fileId, :frameworkType, :entityType, :entityId, 'evidence', NOW())
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING;`,
-      {
-        replacements: {
-          organizationId,
-          fileId,
-          frameworkType: cfg.framework_type,
-          entityType: tables.entityType,
-          entityId: implId,
-        },
-        transaction,
-      },
-    );
-  }
+  await linkFilesToEntityBatch(
+    organizationId,
+    cfg.framework_type,
+    tables.entityType,
+    implId,
+    "evidence",
+    uploadedFileIds,
+    transaction,
+  );
 
-  for (const fileId of deletedFileIds) {
-    await sequelize.query(
-      `DELETE FROM file_entity_links
-        WHERE organization_id = :organizationId
-          AND file_id = :fileId
-          AND framework_type = :frameworkType
-          AND entity_type = :entityType
-          AND entity_id = :entityId;`,
-      {
-        replacements: {
-          organizationId,
-          fileId,
-          frameworkType: cfg.framework_type,
-          entityType: tables.entityType,
-          entityId: implId,
-        },
-        transaction,
-      },
-    );
-  }
+  await deleteFileEntityLinksBatch(
+    organizationId,
+    cfg.framework_type,
+    tables.entityType,
+    implId,
+    deletedFileIds,
+    transaction,
+  );
 
   const risksDeleted = validateIntArray(JSON.parse(input.risksDelete || "[]"), "risksDelete");
   const risksMitigated = validateIntArray(
@@ -521,6 +502,10 @@ export async function updateImplQuery(
   let nextRiskIds = existing.map((r) => r.projects_risks_id);
   nextRiskIds = nextRiskIds.filter((r) => !risksDeleted.includes(r));
   nextRiskIds = Array.from(new Set(nextRiskIds.concat(risksMitigated)));
+  // Keep only the organization's risks (another organization's id is never
+  // linked; one stored before this check is dropped on the next save).
+  const ownRisks = await organizationRiskIdsQuery(nextRiskIds, organizationId, transaction);
+  nextRiskIds = nextRiskIds.filter((riskId) => ownRisks.has(riskId));
   logger.debug(
     `[fw] updateImplQuery risks: existing=${existing.length} deleted=${risksDeleted.length} mitigated=${risksMitigated.length} next=${nextRiskIds.length}`,
   );

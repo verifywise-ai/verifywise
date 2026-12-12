@@ -1,4 +1,4 @@
-import { ENV_VARs } from "../../../env.vars";
+import { getAITrustCentrePublicResource } from "../repository/aiTrustCentre.repository";
 
 export const downloadResource = async (resourceId: string, tenantHash: string): Promise<void> => {
   try {
@@ -7,20 +7,7 @@ export const downloadResource = async (resourceId: string, tenantHash: string): 
       return;
     }
 
-    const url = `${ENV_VARs.URL}/api/aiTrustCentre/${tenantHash}/resources/${resourceId}`;
-    const response = await fetch(url, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/pdf",
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
-    }
-
-    // Get the blob from the response
-    const blob = await response.blob();
+    const blob = await getAITrustCentrePublicResource(tenantHash, resourceId);
 
     // Create a download link
     const downloadUrl = window.URL.createObjectURL(blob);

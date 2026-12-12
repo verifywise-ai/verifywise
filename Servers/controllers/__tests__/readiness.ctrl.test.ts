@@ -14,7 +14,8 @@ jest.mock("../../advisor/scoring/readinessCalculator", () => ({
 }));
 
 jest.mock("../../utils/readiness.utils", () => ({
-  upsertControlScoreQuery: jest.fn(),
+  getControlEvidenceMetricsQuery: jest.fn(),
+  upsertControlScoresBulkQuery: jest.fn(),
   upsertFrameworkScoreQuery: jest.fn(),
   insertReadinessHistoryQuery: jest.fn(),
   getFrameworkScoresQuery: jest.fn(),

@@ -8,9 +8,18 @@
  */
 
 import { Transaction } from "sequelize";
-import { createRiskQuery, lockRiskApprovalQuery, updateRiskByIdQuery } from "../utils/risk.utils";
+import {
+  createRiskQuery,
+  lockRiskApprovalQuery,
+  setRisksFieldInBulkQuery,
+  updateRiskByIdQuery,
+} from "../utils/risk.utils";
 import type { RiskViewer } from "../utils/riskVisibility.utils";
-import { writtenValues } from "../utils/changeHistory.base.utils";
+import {
+  recordFieldChangesBulk,
+  trackEntityChanges,
+  writtenValues,
+} from "../utils/changeHistory.base.utils";
 import { RiskModel } from "../domain.layer/models/risks/risk.model";
 import { IRisk } from "../domain.layer/interfaces/I.risk";
 import {
@@ -385,4 +394,61 @@ export async function updateRiskService(
   }
 
   return updatedRisk;
+}
+
+/**
+ * The bulk owner or category edit (PATCH /projectRisks/bulk): what
+ * updateRiskService does for each risk when the input is only risk_owner or
+ * only risk_category, done for all of them at once. One UPDATE writes the
+ * value, the change history is diffed as updateRiskService diffs it (each
+ * distinct value formatted once) and written in one INSERT.
+ *
+ * The caller has checked, in this transaction, that the user may edit every
+ * risk and that the new owner belongs to the organization, and passes only
+ * the risks whose value actually changes, as read in this transaction. The
+ * caller records the snapshots and runs the automation once for the batch.
+ *
+ * Returns each updated risk with the row before the edit, in the order of
+ * `risks`.
+ */
+export async function setRisksFieldInBulkService(
+  risks: IRisk[],
+  change: { risk_owner: number } | { risk_category: string[] },
+  ctx: { userId: number; organizationId: number },
+  transaction: Transaction,
+): Promise<Array<{ before: IRisk; after: RiskModel }>> {
+  if (risks.length === 0) return [];
+  const updatedRows = await setRisksFieldInBulkQuery(
+    risks.map((risk) => Number(risk.id)),
+    change,
+    ctx.organizationId,
+    transaction,
+  );
+  const updatedById = new Map(updatedRows.map((row) => [Number(row.id), row]));
+
+  const results: Array<{ before: IRisk; after: RiskModel }> = [];
+  const history: Array<{
+    entityId: number;
+    fieldName: string;
+    oldValue: string;
+    newValue: string;
+  }> = [];
+  const formatCache = new Map<string, Promise<string>>();
+  for (const before of risks) {
+    const after = updatedById.get(Number(before.id));
+    if (!after) continue;
+    results.push({ before, after });
+    const fieldChanges = await trackEntityChanges(
+      "risk",
+      before,
+      writtenValues(after, change as Record<string, unknown>),
+      undefined,
+      formatCache,
+    );
+    for (const fieldChange of fieldChanges) {
+      history.push({ entityId: Number(before.id), ...fieldChange });
+    }
+  }
+  await recordFieldChangesBulk("risk", history, ctx.userId, ctx.organizationId, transaction);
+  return results;
 }

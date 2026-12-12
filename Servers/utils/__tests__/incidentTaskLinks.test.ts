@@ -74,7 +74,7 @@ describe("incidentLinkName", () => {
 
 describe("taskLinkRefusalQuery for incidents", () => {
   it("allows an incident of the organization that is not archived, in one query", async () => {
-    mockQuery.mockResolvedValueOnce([{ archived: false }]);
+    mockQuery.mockResolvedValueOnce([{ id: 12, archived: false }]);
 
     await expect(taskLinkRefusalQuery(12, "incident", viewer, 3, tx)).resolves.toBeNull();
 
@@ -82,12 +82,12 @@ describe("taskLinkRefusalQuery for incidents", () => {
     const [sql, opts] = mockQuery.mock.calls[0];
     expect(sql).toContain("FROM ai_incident_managements");
     expect(sql).toContain("organization_id = :organizationId");
-    expect(opts.replacements).toEqual({ organizationId: 3, entityId: 12 });
+    expect(opts.replacements).toEqual({ organizationId: 3, entityIds: [12] });
     expect(opts.transaction).toBe(tx);
   });
 
   it("says archived_incident for an archived incident", async () => {
-    mockQuery.mockResolvedValueOnce([{ archived: true }]);
+    mockQuery.mockResolvedValueOnce([{ id: 12, archived: true }]);
 
     await expect(taskLinkRefusalQuery(12, "incident", viewer, 3)).resolves.toBe(
       "archived_incident",
@@ -101,7 +101,7 @@ describe("taskLinkRefusalQuery for incidents", () => {
   });
 
   it("does not depend on the viewer's role or use case access", async () => {
-    mockQuery.mockResolvedValue([{ archived: null }]);
+    mockQuery.mockResolvedValue([{ id: 12, archived: null }]);
 
     await expect(
       taskLinkRefusalQuery(12, "incident", { userId: 8, role: "Auditor" }, 3),
@@ -118,16 +118,13 @@ describe("taskLinkRefusalQuery for incidents", () => {
 describe("persistTaskEntityLinks with incidents", () => {
   const routeLinkQueries = (state: { archived: boolean; alreadyLinked: boolean }) => {
     mockQuery.mockImplementation(async (sql: string) => {
-      if (sql.includes("SELECT EXISTS(SELECT 1 FROM ai_incident_managements")) {
-        return [{ exists: true }];
+      if (sql.includes("SELECT entity_type, entity_id FROM task_entity_links")) {
+        return state.alreadyLinked ? [{ entity_type: "incident", entity_id: 12 }] : [];
       }
-      if (sql.includes("FROM task_entity_links") && sql.includes("EXISTS")) {
-        return [{ exists: state.alreadyLinked }];
+      if (sql.includes("SELECT id, archived FROM ai_incident_managements")) {
+        return [{ id: 12, archived: state.archived }];
       }
-      if (sql.includes("SELECT archived FROM ai_incident_managements")) {
-        return [{ archived: state.archived }];
-      }
-      if (sql.includes("INSERT INTO task_entity_links")) return [{ id: 1 }];
+      if (sql.includes("INSERT INTO task_entity_links")) return [[{ id: 1 }], 1];
       throw new Error(`unexpected query: ${sql}`);
     });
   };
@@ -156,6 +153,89 @@ describe("persistTaskEntityLinks with incidents", () => {
       persistTaskEntityLinks(5, [{ entity_id: 12, entity_type: "incident" }], viewer, 3, tx),
     ).resolves.toBe(0);
     expect(mockQuery.mock.calls.some(([sql]) => String(sql).includes("archived"))).toBe(false);
+  });
+});
+
+describe("persistTaskEntityLinks batching", () => {
+  it("checks each entity type once and inserts every link in one statement", async () => {
+    mockQuery.mockImplementation(async (sql: string, opts: any) => {
+      if (sql.includes("FROM task_entity_links")) return [{ entity_type: "vendor", entity_id: 2 }];
+      if (sql.includes("FROM vendors")) return [{ id: 1 }, { id: 3 }];
+      if (sql.includes("FROM ai_incident_managements")) {
+        return [
+          { id: 12, archived: false },
+          { id: 13, archived: null },
+        ];
+      }
+      if (sql.includes("INSERT INTO task_entity_links")) {
+        const rows = Object.keys(opts.replacements).filter((k) => k.startsWith("task_id_"));
+        return [rows.map((_, i) => ({ id: i + 1 })), rows.length];
+      }
+      throw new Error(`unexpected query: ${sql}`);
+    });
+
+    const persisted = await persistTaskEntityLinks(
+      5,
+      [
+        { entity_id: 1, entity_type: "vendor", entity_name: "First" },
+        { entity_id: 1, entity_type: "vendor", entity_name: "Again" }, // duplicate
+        { entity_id: 2, entity_type: "vendor" }, // already linked
+        { entity_id: 3, entity_type: "vendor" },
+        { entity_id: 4, entity_type: "vendor" }, // not in the organization
+        { entity_id: 12, entity_type: "incident" },
+        { entity_id: 13, entity_type: "incident" },
+        { entity_id: 14, entity_type: "incident" }, // not in the organization
+        { entity_id: 9, entity_type: "not_a_type" },
+        { entity_id: 0, entity_type: "vendor" },
+      ],
+      viewer,
+      3,
+      tx,
+    );
+
+    expect(persisted).toBe(4);
+    expect(mockQuery).toHaveBeenCalledTimes(4);
+    for (const [sql, opts] of mockQuery.mock.calls) {
+      expect(String(sql)).toContain("organization_id");
+      expect(opts.transaction).toBe(tx);
+    }
+    const [existingSql, existingOpts] = mockQuery.mock.calls[0];
+    expect(existingSql).toContain("task_id = :taskId");
+    expect(existingOpts.replacements).toEqual({
+      organizationId: 3,
+      taskId: 5,
+      entityTypes: ["vendor", "incident"],
+    });
+    const vendorCall = mockQuery.mock.calls.find(([sql]) => String(sql).includes("FROM vendors"))!;
+    expect(vendorCall[1].replacements).toEqual({ organizationId: 3, entityIds: [1, 3, 4] });
+    const insert = mockQuery.mock.calls[3];
+    expect(insert[0]).toContain("INSERT INTO task_entity_links");
+    expect(insert[1].replacements).toMatchObject({
+      organization_id_0: 3,
+      task_id_0: 5,
+      entity_id_0: 1,
+      entity_type_0: "vendor",
+      entity_name_0: "First",
+      entity_id_1: 3,
+      entity_id_2: 12,
+      entity_id_3: 13,
+    });
+    expect(insert[1].replacements).not.toHaveProperty("entity_id_4");
+  });
+
+  it("runs no query when no link is valid", async () => {
+    await expect(
+      persistTaskEntityLinks(5, [{ entity_id: 1, entity_type: "nope" }], viewer, 3, tx),
+    ).resolves.toBe(0);
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it("lets a database error fail the save", async () => {
+    mockQuery.mockRejectedValueOnce(new Error("connection lost"));
+
+    await expect(
+      persistTaskEntityLinks(5, [{ entity_id: 1, entity_type: "vendor" }], viewer, 3, tx),
+    ).rejects.toThrow("connection lost");
   });
 });
 

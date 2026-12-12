@@ -156,8 +156,11 @@ Links are written by `POST /tasks/:id/entities` and, inside the task's own
 transaction, by `entity_links` on task create and update
 (`persistTaskEntityLinks`: additive, skips anything invalid or not allowed
 instead of failing the save, except an archived incident, and never re-checks
-a link the task already has). `taskLinkRefusalQuery` is the one access check:
-it answers null (allowed), `"archived_incident"` or `"forbidden"`.
+a link the task already has; a database error fails the save). It runs one
+query for the task's existing links, one per entity type asked for and one
+insert, whatever the number of links. `taskLinkRefusalQuery` is the one
+access check (`taskLinkRefusalsQuery` for several ids of one type): it
+answers null (allowed), `"archived_incident"` or `"forbidden"`.
 
 **Incidents.** Every member reads incidents, so linking one needs no use case
 access. An archived incident cannot be linked: `POST /tasks/:id/entities`
@@ -409,6 +412,15 @@ get_task_executive_summary()
 8. Transaction committed
 9. Response with full task data + assignees
 ```
+
+Many tasks at once (activating a governance scenario) go through
+`createNewTasksQuery` (`utils/task.utils.ts`): the same rows, assignees and
+`task_added` automations as `createNewTaskQuery` per task, in a fixed number of
+statements. Ids are taken from the sequence first so each assignee and
+automation event matches its task. Only members of the organization are assigned: the
+activation answers 400 "Assigned owners must be members of this organization."
+for an `ownerAssignments` user who is not one, and a use case owner who has
+left gets no assignment.
 
 ### Update Task Flow
 

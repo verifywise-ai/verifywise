@@ -92,7 +92,10 @@ Rules: `name` required, at most 255 characters, and unique within the file.
 `owner_email` must belong to a user of this organization; blank leaves the app
 unowned. `vendor` matches an existing vendor ignoring case, otherwise a new
 vendor is created. `departments` is comma-separated. Apps are created with
-`createAiAppQuery` and `discovered_source: manual`.
+`insertAiAppQuery` (the writes of `createAiAppQuery` without reading each app
+back, which the import does not use) and `discovered_source: manual`. A bulk
+assessment's score is written with `applyAiAppUpdateQuery`, likewise without
+the read back.
 
 A new vendor gets its name only. Its required text columns are stored empty
 rather than filled with invented values, and the preview lists every vendor the

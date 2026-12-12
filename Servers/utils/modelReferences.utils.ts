@@ -13,7 +13,7 @@ import {
   ForbiddenException,
   ValidationException,
 } from "../domain.layer/exceptions/custom.exception";
-import { getProjectAccessQuery } from "./project.utils";
+import { projectVisibilitySql } from "./projectVisibility.utils";
 
 /** A positive integer, or a string of digits. Anything else is null. */
 export function toPositiveId(value: unknown): number | null {
@@ -156,12 +156,22 @@ export async function useCasesWithoutAccess(
   organizationId: number,
   transaction: Transaction,
 ): Promise<number[]> {
-  const denied: number[] = [];
-  for (const projectId of projectIds) {
-    const access = await getProjectAccessQuery(projectId, viewer, organizationId, transaction);
-    if (access !== "allowed") denied.push(projectId);
-  }
-  return denied;
+  if (projectIds.length === 0) return [];
+  // The rule of getProjectAccessQuery, for all ids in one query; an id that is
+  // not a use case of the organization is denied, as it was there.
+  const visibility = projectVisibilitySql("p", viewer);
+  const rows = await sequelize.query<{ id: number }>(
+    `SELECT p.id FROM projects p
+      WHERE p.organization_id = :organizationId AND p.id IN (:projectIds)
+        AND (TRUE${visibility.sql}) IS TRUE`,
+    {
+      replacements: { organizationId, projectIds, ...visibility.replacements },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  );
+  const allowed = new Set(rows.map((r) => r.id));
+  return projectIds.filter((id) => !allowed.has(id));
 }
 
 /**

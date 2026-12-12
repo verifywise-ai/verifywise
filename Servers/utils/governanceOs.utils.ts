@@ -10,7 +10,7 @@ import {
   IGovernanceScenarioAttributes,
   IGovernanceOrgPreferencesAttributes,
 } from "../domain.layer/interfaces/i.governanceOs";
-import { createNewTaskQuery } from "./task.utils";
+import { createNewTasksQuery } from "./task.utils";
 import { ITask } from "../domain.layer/interfaces/i.task";
 import { TaskPriority } from "../domain.layer/enums/task-priority.enum";
 import { TaskStatus } from "../domain.layer/enums/task-status.enum";
@@ -418,9 +418,9 @@ export const createScenarioActivationQuery = async ({
       );
     }
 
-    let tasksCreated = 0;
+    const tasks: Array<{ task: ITask; assigneeIds: number[] }> = [];
 
-    const createTaskForFramework = async (
+    const createTaskForFramework = (
       _projectId: number,
       projectTitle: string,
       frameworkId: number,
@@ -459,13 +459,7 @@ export const createScenarioActivationQuery = async ({
         categories: ["governance", frameworkName.toLowerCase().replace(/\s+/g, "-")],
       };
 
-      await createNewTaskQuery(
-        taskData,
-        organizationId,
-        transaction,
-        assigneeUserId > 0 ? [{ user_id: assigneeUserId }] : undefined,
-      );
-      tasksCreated++;
+      tasks.push({ task: taskData, assigneeIds: assigneeUserId > 0 ? [assigneeUserId] : [] });
     };
 
     for (const project of projects as any[]) {
@@ -474,7 +468,7 @@ export const createScenarioActivationQuery = async ({
       const defaultOwnerId = (project.owner as number) || 0;
 
       if (priorityOrder.primary) {
-        await createTaskForFramework(
+        createTaskForFramework(
           projectId,
           projectTitle,
           priorityOrder.primary,
@@ -484,26 +478,16 @@ export const createScenarioActivationQuery = async ({
         );
       }
       for (const fwId of priorityOrder.secondary || []) {
-        await createTaskForFramework(
-          projectId,
-          projectTitle,
-          fwId,
-          "secondary",
-          30,
-          defaultOwnerId,
-        );
+        createTaskForFramework(projectId, projectTitle, fwId, "secondary", 30, defaultOwnerId);
       }
       for (const fwId of priorityOrder.supplementary || []) {
-        await createTaskForFramework(
-          projectId,
-          projectTitle,
-          fwId,
-          "supplementary",
-          60,
-          defaultOwnerId,
-        );
+        createTaskForFramework(projectId, projectTitle, fwId, "supplementary", 60, defaultOwnerId);
       }
     }
+
+    // All tasks in a fixed number of statements, in the order built above.
+    await createNewTasksQuery(tasks, organizationId, transaction);
+    const tasksCreated = tasks.length;
 
     const [activationResult] = await sequelize.query(
       `INSERT INTO governance_scenario_activations

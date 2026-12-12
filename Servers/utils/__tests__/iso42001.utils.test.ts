@@ -21,19 +21,35 @@ import { STATUSES } from "../../types/status.type";
 const transaction = {} as any;
 const DEMO_OWNER = 42;
 
-const mockInserts = (count: number) => {
-  for (let i = 1; i <= count; i++) {
-    mockQuery.mockResolvedValueOnce([[{ id: i }]]);
-  }
+/**
+ * The rows are written by one multi-row INSERT; it returns meta ids 1..count
+ * (in reverse, since RETURNING order is not promised).
+ */
+const mockInserts = (count: number, metaColumn: string) => {
+  const returned = Array.from({ length: count }, (_, i) => ({
+    id: 100 + i + 1,
+    [metaColumn]: i + 1,
+  }));
+  mockQuery.mockResolvedValueOnce([returned.reverse()]);
 };
 
-const replacementsOf = (callIndex: number) => mockQuery.mock.calls[callIndex][1].replacements;
+/** The replacements of row `rowIndex` of the single INSERT, without the row suffix. */
+const replacementsOf = (rowIndex: number) => {
+  expect(mockQuery).toHaveBeenCalledTimes(1);
+  const all = mockQuery.mock.calls[0][1].replacements as Record<string, unknown>;
+  const suffix = `_${rowIndex}`;
+  return Object.fromEntries(
+    Object.entries(all)
+      .filter(([key]) => key.endsWith(suffix))
+      .map(([key, value]) => [key.slice(0, -suffix.length), value]),
+  );
+};
 
 describe("createNewSubClausesQuery", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it("assigns the demo owner and walks statuses in order for demo data", async () => {
-    mockInserts(3);
+    mockInserts(3, "subclause_meta_id");
 
     await createNewSubClausesQuery([1, 2, 3], 7, false, [], 1, transaction, true, DEMO_OWNER);
 
@@ -43,7 +59,7 @@ describe("createNewSubClausesQuery", () => {
   });
 
   it("leaves owner unset and starts at 'Not started' for a real project", async () => {
-    mockInserts(2);
+    mockInserts(2, "subclause_meta_id");
 
     await createNewSubClausesQuery([1, 2], 7, false, [], 1, transaction, false, DEMO_OWNER);
 
@@ -56,7 +72,7 @@ describe("createNewAnnexeCategoriesQuery", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it("assigns the demo owner and walks statuses in order for demo data", async () => {
-    mockInserts(3);
+    mockInserts(3, "annexcategory_meta_id");
 
     await createNewAnnexeCategoriesQuery([1, 2, 3], 7, [], false, 1, transaction, true, DEMO_OWNER);
 
@@ -66,7 +82,7 @@ describe("createNewAnnexeCategoriesQuery", () => {
   });
 
   it("leaves owner unset and starts at 'Not started' for a real project", async () => {
-    mockInserts(2);
+    mockInserts(2, "annexcategory_meta_id");
 
     await createNewAnnexeCategoriesQuery([1, 2], 7, [], false, 1, transaction, false, DEMO_OWNER);
 

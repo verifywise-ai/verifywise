@@ -596,23 +596,39 @@ export const getApprovalRequestByIdQuery = async (
     },
   );
 
-  // Load approvals for each step
+  // Load approvals for all steps in one query
+  const stepIds = steps
+    .map((step) => (step as any).id as number | undefined)
+    .filter((id): id is number => typeof id === "number");
+  const approvalRows = (
+    stepIds.length > 0
+      ? await sequelize.query(
+          `SELECT arsa.*, u.name, u.surname, u.email
+           FROM approval_request_step_approvals arsa
+           JOIN users u ON arsa.approver_id = u.id
+           WHERE arsa.organization_id = :organizationId
+             AND arsa.request_step_id IN (:stepIds)`,
+          {
+            replacements: { organizationId, stepIds },
+            type: "SELECT",
+            ...(transaction && { transaction }),
+          },
+        )
+      : []
+  ) as { request_step_id: number }[];
+  const approvalsByStep = new Map<number, { request_step_id: number }[]>();
+  for (const row of approvalRows) {
+    const bucket = approvalsByStep.get(row.request_step_id);
+    if (bucket) {
+      bucket.push(row);
+    } else {
+      approvalsByStep.set(row.request_step_id, [row]);
+    }
+  }
   for (const step of steps) {
-    const approvals = await sequelize.query(
-      `SELECT arsa.*, u.name, u.surname, u.email
-       FROM approval_request_step_approvals arsa
-       JOIN users u ON arsa.approver_id = u.id
-       WHERE arsa.organization_id = :organizationId
-         AND arsa.request_step_id = :stepId`,
-      {
-        replacements: { organizationId, stepId: (step as any).id },
-        type: "SELECT",
-        ...(transaction && { transaction }),
-      },
-    );
     // setDataValue (not a plain property assignment) so the field is part of
     // dataValues and survives Model#toJSON() serialization to the HTTP response.
-    (step as any).setDataValue("approvals", approvals);
+    (step as any).setDataValue("approvals", approvalsByStep.get((step as any).id) ?? []);
   }
 
   request.steps = steps;
@@ -1309,6 +1325,56 @@ export const getApprovalStatusQuery = async (
   if (status === ApprovalRequestStatus.PENDING) return "pending";
   if (status === ApprovalRequestStatus.REJECTED) return "rejected";
   return null;
+};
+
+/**
+ * Batched hasPendingApprovalQuery + getApprovalStatusQuery for many entities:
+ * one query returning, per entity, whether any request is pending and the
+ * latest decided status (same semantics as latestApprovalStatusSql: withdrawn
+ * requests never decided anything and are skipped, so a rejection followed by
+ * a withdrawn re-review stays rejected).
+ */
+export const getApprovalStatusesForEntitiesQuery = async (
+  entityIds: number[],
+  entityType: string,
+  organizationId: number,
+  transaction: Transaction | null = null,
+): Promise<Map<number, { hasPending: boolean; status: "pending" | "rejected" | null }>> => {
+  const statuses = new Map<
+    number,
+    { hasPending: boolean; status: "pending" | "rejected" | null }
+  >();
+  if (entityIds.length === 0) return statuses;
+
+  const rows = (await sequelize.query(
+    `SELECT ar.entity_id,
+            BOOL_OR(ar.status = '${ApprovalRequestStatus.PENDING}') AS has_pending,
+            (ARRAY_AGG(ar.status ORDER BY ar.created_at DESC, ar.id DESC)
+              FILTER (WHERE ar.status IN ('${ApprovalRequestStatus.PENDING}', '${ApprovalRequestStatus.APPROVED}', '${ApprovalRequestStatus.REJECTED}')))[1] AS latest_status
+     FROM approval_requests ar
+     WHERE ar.organization_id = :organizationId
+       AND ar.entity_type = :entityType
+       AND ar.entity_id IN (:entityIds)
+     GROUP BY ar.entity_id`,
+    {
+      replacements: { organizationId, entityType, entityIds },
+      type: QueryTypes.SELECT,
+      ...(transaction && { transaction }),
+    },
+  )) as { entity_id: number; has_pending: boolean; latest_status: string | null }[];
+
+  for (const row of rows) {
+    statuses.set(Number(row.entity_id), {
+      hasPending: row.has_pending === true,
+      status:
+        row.latest_status === ApprovalRequestStatus.PENDING
+          ? "pending"
+          : row.latest_status === ApprovalRequestStatus.REJECTED
+            ? "rejected"
+            : null,
+    });
+  }
+  return statuses;
 };
 
 /**

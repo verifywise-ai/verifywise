@@ -1,7 +1,7 @@
 import { sequelize } from "../database/db";
 import logger from "./logger/fileLogger";
 import { buildVisibilityFilter } from "./visibility.utils";
-import { getVisibleEuCategoryIdsForProject } from "./eu.utils";
+import { getVisibleEuCategoryIdsForProjects } from "./eu.utils";
 import { structItemInEuAiActSql, structItemInFrameworkSql } from "./euAiActStructItem.sql";
 
 /**
@@ -74,6 +74,142 @@ export async function upsertControlScoreQuery(
     return (rows as any[])[0];
   } catch (error) {
     logger.error("Error upserting control readiness score:", error);
+    throw error;
+  }
+}
+
+export interface ControlEvidenceMetrics {
+  evidence_count: number;
+  avg_quality: number;
+  days_since_latest: number | null;
+}
+
+/**
+ * Evidence metrics for many controls in one grouped query: the same aggregate
+ * the per-control read computed, per entity_id. A control with no links has no
+ * row and gets what the per-control aggregate returned for it: 0, 0, null.
+ */
+export async function getControlEvidenceMetricsQuery(
+  controlIds: number[],
+  frameworkType: string,
+  organizationId: number,
+): Promise<Map<number, ControlEvidenceMetrics>> {
+  const metrics = new Map<number, ControlEvidenceMetrics>();
+  for (const id of controlIds) {
+    metrics.set(id, { evidence_count: 0, avg_quality: 0, days_since_latest: null });
+  }
+  if (controlIds.length === 0) return metrics;
+
+  const [rows] = await sequelize.query(
+    `SELECT
+       fel.entity_id AS control_id,
+       COUNT(DISTINCT fel.file_id) AS evidence_count,
+       COALESCE(AVG(CASE eaa.overall_quality_grade
+         WHEN 'A' THEN 95 WHEN 'B' THEN 80 WHEN 'C' THEN 65
+         WHEN 'D' THEN 45 WHEN 'F' THEN 20 END), 0) AS avg_quality,
+       EXTRACT(DAY FROM NOW() - MAX(eaa.analyzed_at))::INT AS days_since_latest
+     FROM file_entity_links fel
+     LEFT JOIN evidence_ai_analysis eaa
+       ON eaa.file_id = fel.file_id AND eaa.organization_id = :organizationId
+     WHERE fel.entity_id IN (:controlIds)
+       AND fel.framework_type = :frameworkType
+       AND fel.organization_id = :organizationId
+     GROUP BY fel.entity_id`,
+    { replacements: { controlIds, frameworkType, organizationId } },
+  );
+  for (const row of rows as any[]) {
+    metrics.set(Number(row.control_id), {
+      evidence_count: parseInt(row.evidence_count, 10) || 0,
+      avg_quality: parseFloat(row.avg_quality) || 0,
+      days_since_latest:
+        row.days_since_latest !== null ? parseInt(row.days_since_latest, 10) : null,
+    });
+  }
+  return metrics;
+}
+
+export interface ControlScoreRow {
+  control_id: number;
+  evidence_quality_score: number;
+  evidence_count_score: number;
+  evidence_recency_score: number;
+  requirements_score: number;
+  overall_score: number;
+  readiness_level: string;
+  recommendations: string[] | null;
+}
+
+const CONTROL_SCORE_CHUNK = 500;
+
+/**
+ * Batched upsertControlScoreQuery: one multi-row INSERT ... ON CONFLICT per
+ * chunk, same columns, conflict target and update set. Returns the stored rows
+ * keyed by control_id (never by RETURNING position).
+ */
+export async function upsertControlScoresBulkQuery(
+  frameworkType: string,
+  organizationId: number,
+  scope: { project_id: number | null; created_by: number | null; visibility: string },
+  scores: ControlScoreRow[],
+): Promise<Map<number, any>> {
+  const stored = new Map<number, any>();
+  // One statement cannot upsert the same conflict key twice; the per-row
+  // version let the last write win, so keep the last row per control.
+  const unique = [...new Map(scores.map((row) => [row.control_id, row])).values()];
+  try {
+    for (let offset = 0; offset < unique.length; offset += CONTROL_SCORE_CHUNK) {
+      const chunk = unique.slice(offset, offset + CONTROL_SCORE_CHUNK);
+      const replacements: Record<string, unknown> = {
+        frameworkType,
+        organizationId,
+        projectId: scope.project_id ?? null,
+        createdBy: scope.created_by ?? null,
+        visibility: scope.visibility || "public",
+      };
+      const values = chunk.map((row, i) => {
+        replacements[`controlId_${i}`] = row.control_id;
+        replacements[`evidenceQuality_${i}`] = row.evidence_quality_score;
+        replacements[`evidenceCount_${i}`] = row.evidence_count_score;
+        replacements[`evidenceRecency_${i}`] = row.evidence_recency_score;
+        replacements[`requirements_${i}`] = row.requirements_score;
+        replacements[`overallScore_${i}`] = row.overall_score;
+        replacements[`readinessLevel_${i}`] = row.readiness_level;
+        replacements[`recommendations_${i}`] = row.recommendations
+          ? JSON.stringify(row.recommendations)
+          : null;
+        return `(:controlId_${i}, :frameworkType, :projectId, :createdBy, :visibility,
+          :evidenceQuality_${i}, :evidenceCount_${i}, :evidenceRecency_${i},
+          :requirements_${i},
+          :overallScore_${i}, :readinessLevel_${i}, :recommendations_${i},
+          NOW(), :organizationId)`;
+      });
+      const [rows] = await sequelize.query(
+        `INSERT INTO control_readiness_scores
+          (control_id, framework_type, project_id, created_by, visibility,
+           evidence_quality_score, evidence_count_score, evidence_recency_score,
+           requirements_score,
+           overall_score, readiness_level, recommendations,
+           calculated_at, organization_id)
+         VALUES ${values.join(",\n")}
+         ON CONFLICT (control_id, framework_type, COALESCE(project_id, 0), COALESCE(created_by, 0), organization_id)
+         DO UPDATE SET
+           evidence_quality_score = EXCLUDED.evidence_quality_score,
+           evidence_count_score = EXCLUDED.evidence_count_score,
+           evidence_recency_score = EXCLUDED.evidence_recency_score,
+           requirements_score = EXCLUDED.requirements_score,
+           overall_score = EXCLUDED.overall_score,
+           readiness_level = EXCLUDED.readiness_level,
+           recommendations = EXCLUDED.recommendations,
+           visibility = EXCLUDED.visibility,
+           calculated_at = NOW()
+         RETURNING *`,
+        { replacements },
+      );
+      for (const row of rows as any[]) stored.set(Number(row.control_id), row);
+    }
+    return stored;
+  } catch (error) {
+    logger.error("Error upserting control readiness scores:", error);
     throw error;
   }
 }
@@ -515,30 +651,52 @@ export async function getApplicableControlsWithRequirementsQuery(
     if (projectFrameworkIds.length === 0) return [];
 
     const totals = new Map<number, { done: number; total: number }>();
+    const addRows = (rows: any[]) => {
+      for (const row of rows) {
+        const controlId = Number(row.control_id);
+        const current = totals.get(controlId) || { done: 0, total: 0 };
+        current.done += parseInt(row.done, 10) || 0;
+        current.total += parseInt(row.total, 10) || 0;
+        totals.set(controlId, current);
+      }
+    };
 
-    for (const projectFrameworkId of projectFrameworkIds) {
-      let rows: any[] = [];
-
-      if (frameworkType === "iso_42001") {
-        const [isoRows] = await sequelize.query(
-          `SELECT ac.annexcategory_meta_id AS control_id,
-                  COUNT(*) AS total,
-                  COUNT(*) FILTER (WHERE ac.status IN ('Implemented', 'Audited')) AS done
-           FROM annexcategories_iso ac
-           WHERE ac.organization_id = :organizationId
-             AND ac.projects_frameworks_id = :projectFrameworkId
-             AND (ac.is_applicable = TRUE OR ac.is_applicable IS NULL)
-           GROUP BY ac.annexcategory_meta_id`,
-          { replacements: { organizationId, projectFrameworkId } },
-        );
-        rows = isoRows as any[];
-      } else {
-        const visibleCategoryIds = await getVisibleEuCategoryIdsForProject(
-          projectFrameworkId,
-          organizationId,
-        );
+    if (frameworkType === "iso_42001") {
+      // One query over every pairing: summing per control in SQL gives the
+      // same done/total as summing the per-pairing rows.
+      const [isoRows] = await sequelize.query(
+        `SELECT ac.annexcategory_meta_id AS control_id,
+                COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE ac.status IN ('Implemented', 'Audited')) AS done
+         FROM annexcategories_iso ac
+         WHERE ac.organization_id = :organizationId
+           AND ac.projects_frameworks_id IN (:projectFrameworkIds)
+           AND (ac.is_applicable = TRUE OR ac.is_applicable IS NULL)
+         GROUP BY ac.annexcategory_meta_id`,
+        { replacements: { organizationId, projectFrameworkIds } },
+      );
+      addRows(isoRows as any[]);
+    } else {
+      // Each pairing counts only its own visible categories. Pairings that see
+      // the same categories are counted together, one query per distinct set.
+      const visibleByPairing = await getVisibleEuCategoryIdsForProjects(
+        projectFrameworkIds,
+        organizationId,
+      );
+      const pairingsByVisibleSet = new Map<
+        string,
+        { visibleCategoryIds: number[]; pfIds: number[] }
+      >();
+      for (const projectFrameworkId of projectFrameworkIds) {
+        const visibleCategoryIds = visibleByPairing.get(projectFrameworkId) ?? [];
         if (visibleCategoryIds.length === 0) continue;
+        const key = [...visibleCategoryIds].sort((a, b) => a - b).join(",");
+        const group = pairingsByVisibleSet.get(key);
+        if (group) group.pfIds.push(projectFrameworkId);
+        else pairingsByVisibleSet.set(key, { visibleCategoryIds, pfIds: [projectFrameworkId] });
+      }
 
+      for (const { visibleCategoryIds, pfIds } of pairingsByVisibleSet.values()) {
         const [euRows] = await sequelize.query(
           `SELECT c.control_meta_id AS control_id,
                   COUNT(sc.id) AS total,
@@ -548,21 +706,13 @@ export async function getApplicableControlsWithRequirementsQuery(
              ON c.organization_id = sc.organization_id AND c.id = sc.control_id
            JOIN controls_struct_eu cs ON c.control_meta_id = cs.id
            WHERE c.organization_id = :organizationId
-             AND c.projects_frameworks_id = :projectFrameworkId
+             AND c.projects_frameworks_id IN (:pfIds)
              AND cs.control_category_id IN (:visibleCategoryIds)
              AND ${structItemInEuAiActSql("cs")}
            GROUP BY c.control_meta_id`,
-          { replacements: { organizationId, projectFrameworkId, visibleCategoryIds } },
+          { replacements: { organizationId, pfIds, visibleCategoryIds } },
         );
-        rows = euRows as any[];
-      }
-
-      for (const row of rows) {
-        const controlId = Number(row.control_id);
-        const current = totals.get(controlId) || { done: 0, total: 0 };
-        current.done += parseInt(row.done, 10) || 0;
-        current.total += parseInt(row.total, 10) || 0;
-        totals.set(controlId, current);
+        addRows(euRows as any[]);
       }
     }
 

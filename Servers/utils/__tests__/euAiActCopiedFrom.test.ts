@@ -14,11 +14,13 @@ jest.mock("../changeHistory.base.utils", () => ({
 }));
 jest.mock("../files/evidenceFiles.utils", () => ({
   getEvidenceFilesForEntities: jest.fn(async () => new Map()),
+  linkFilesToEntityBatch: jest.fn(async () => undefined),
+  deleteFileEntityLinksBatch: jest.fn(async () => undefined),
 }));
 
 import { sequelize } from "../../database/db";
 import {
-  getAllQuestionsQuery,
+  getQuestionsBySubTopicStructIdsQuery,
   getControlByIdForProjectQuery,
   getControlByIdQuery,
   getControlStructByControlCategoryIdForAProjectQuery,
@@ -120,7 +122,7 @@ describe("the tracker loaders return the marker", () => {
   });
 
   it("for answers", async () => {
-    await getAllQuestionsQuery(4, 2, 1);
+    await getQuestionsBySubTopicStructIdsQuery([4], 2, 1);
     expectMarker(sqlOf(/FROM questions_struct_eu q JOIN answers_eu a/)[0], "a");
   });
 });

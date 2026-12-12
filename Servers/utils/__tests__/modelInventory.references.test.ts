@@ -10,10 +10,6 @@ jest.mock("../../services/automations/automationProducer", () => ({
 jest.mock("../history/modelInventoryHistory.utils", () => ({
   recordSnapshotIfChanged: jest.fn(async () => undefined),
 }));
-const mockAccess = jest.fn<(...args: any[]) => Promise<string>>();
-jest.mock("../project.utils", () => ({
-  getProjectAccessQuery: (...args: any[]) => mockAccess(...args),
-}));
 
 import {
   createNewModelInventoryQuery,
@@ -27,6 +23,9 @@ import {
 
 const tx = { id: "tx" } as any;
 const sqls = () => mockQuery.mock.calls.map((c) => String(c[0]));
+/** The one query that checks the caller's access to the use cases linked. */
+const ACCESS_SQL = /SELECT p\.id FROM projects p[\s\S]*IS TRUE/;
+const accessCalls = () => mockQuery.mock.calls.filter((c) => ACCESS_SQL.test(String(c[0])));
 
 beforeEach(() => {
   mockQuery.mockReset();
@@ -68,7 +67,8 @@ describe("createNewModelInventoryQuery checks its references first", () => {
       /INSERT INTO model_inventories_projects_frameworks/.test(String(c[0])),
     );
     expect(frameworkInserts).toHaveLength(1);
-    expect(String(frameworkInserts[0][0])).toMatch(/NULL, :framework_id/);
+    expect(String(frameworkInserts[0][0])).toMatch(/NULL, t\.framework_id/);
+    expect(frameworkInserts[0][1].replacements.framework_ids).toContain(7);
     expect(sqls().some((q) => /FROM projects_frameworks WHERE .* LIMIT 1/.test(q))).toBe(false);
   });
 });
@@ -77,24 +77,28 @@ describe("linking a use case needs access to it", () => {
   const viewer = { userId: 5, role: "Editor" };
 
   it("refuses a use case the caller cannot open, before writing", async () => {
-    mockQuery.mockResolvedValueOnce([{ id: 4 }]); // projects of the org
-    mockAccess.mockResolvedValueOnce("denied");
+    mockQuery
+      .mockResolvedValueOnce([{ id: 4 }]) // projects of the org
+      .mockResolvedValueOnce([]); // none the caller can open
     const err = await createNewModelInventoryQuery({} as any, 1, [4], [], tx, viewer).catch(
       (e) => e,
     );
     expect(err).toBeInstanceOf(ForbiddenException);
-    expect(mockAccess).toHaveBeenCalledWith(4, viewer, 1, tx);
+    expect(accessCalls()).toHaveLength(1);
+    expect(accessCalls()[0][1]).toMatchObject({
+      replacements: { organizationId: 1, projectIds: [4], visibilityUserId: 5 },
+      transaction: tx,
+    });
     expect(sqls().some((q) => /INSERT/.test(q))).toBe(false);
   });
 
   it("does not check access without a viewer (advisor, intake, seeds)", async () => {
-    mockAccess.mockReset();
     mockQuery
       .mockResolvedValueOnce([{ id: 4 }])
       .mockResolvedValueOnce([{ id: 10, dataValues: {} }])
       .mockResolvedValue([[], 0]);
     await createNewModelInventoryQuery({} as any, 1, [4], [], tx).catch(() => undefined);
-    expect(mockAccess).not.toHaveBeenCalled();
+    expect(accessCalls()).toHaveLength(0);
   });
 });
 
@@ -112,8 +116,14 @@ describe("updateModelInventoryByIdQuery links", () => {
     orgProjects?: number[];
     usedFrameworks?: number[];
   }) =>
-    mockQuery.mockImplementation(async (sql: string) => {
+    mockQuery.mockImplementation(async (sql: string, options?: any) => {
       if (/^SELECT \* FROM model_inventories/.test(sql)) return [{ id: 10, dataValues: {} }];
+      // Use case 3 is hidden from the caller; every other one is theirs.
+      if (ACCESS_SQL.test(sql)) {
+        return (options.replacements.projectIds as number[])
+          .filter((id) => id !== 3)
+          .map((id) => ({ id }));
+      }
       if (/FROM automation_triggers/.test(sql)) return []; // no model_updated automation
       if (/SELECT DISTINCT framework_id FROM model_inventories_projects_frameworks/.test(sql)) {
         return [(state.linkedFrameworks ?? []).map((framework_id) => ({ framework_id })), 0];
@@ -143,14 +153,6 @@ describe("updateModelInventoryByIdQuery links", () => {
       withViewer ? viewer : undefined,
     );
 
-  beforeEach(() => {
-    mockAccess.mockReset();
-    // Use case 3 is hidden from the caller; every other one is theirs.
-    mockAccess.mockImplementation(async (projectId: number) =>
-      projectId === 3 ? "denied" : "allowed",
-    );
-  });
-
   it("saves a framework the model already links to, though no use case uses it any more", async () => {
     db({ linkedFrameworks: [7], usedFrameworks: [] });
     await expect(update([], [7])).resolves.toBeDefined();
@@ -170,7 +172,7 @@ describe("updateModelInventoryByIdQuery links", () => {
       0,
     );
     const inserts = calls(/INSERT INTO model_inventories_projects_frameworks/);
-    expect(inserts.map((c) => c[1].replacements.project_id)).toEqual([2]);
+    expect(inserts.map((c) => c[1].replacements.project_ids)).toEqual([[2]]);
   });
 
   it("removes a link to a use case the caller can open", async () => {
@@ -219,7 +221,7 @@ describe("updateModelInventoryByIdQuery links", () => {
   it("without a caller, replaces the use case links as sent", async () => {
     db({ linkedProjects: [3], orgProjects: [2] });
     await update([2], [], false);
-    expect(mockAccess).not.toHaveBeenCalled();
+    expect(accessCalls()).toHaveLength(0);
     expect(calls(/project_id IN/)[0][1].replacements.project_ids).toEqual([3]);
   });
 });

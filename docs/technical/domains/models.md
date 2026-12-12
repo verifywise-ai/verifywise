@@ -242,7 +242,10 @@ A non-empty `frameworks` list replaces the model's framework links, so the
 model form sends back linked frameworks its picker does not list (EU AI Act,
 bundled frameworks, advisor links) along with the ones picked there.
 Writes without a caller (AI Advisor, intake, seeds) skip the use case access
-check. Model risks follow their model (org-wide). Dataset writes and
+check. The access check reads all the use cases of a save in one query
+(`useCasesWithoutAccess`, the rule of `getProjectAccessQuery`), and the new use
+case and framework links are written in one statement each
+(`insertModelProjectLinks` also joins `projects` on the organization). Model risks follow their model (org-wide). Dataset writes and
 `POST /modelInventoryHistory/snapshot` need `model.edit`; an unknown snapshot
 `parameter` is a 400. Evidence writes are checked in the controller (see
 `evidence.md`): `model.edit` for evidence linked to models.

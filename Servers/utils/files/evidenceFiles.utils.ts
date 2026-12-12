@@ -133,6 +133,76 @@ export async function getEvidenceFilesForEntities(
 }
 
 /**
+ * Get evidence files for multiple entities in a single query (batch),
+ * including the link_id of each file_entity_links row (matching
+ * getEvidenceFilesForEntity's shape, unlike getEvidenceFilesForEntities).
+ * Returns a map of entityId -> EvidenceFile[]
+ */
+export async function getEvidenceFilesWithLinkIdsForEntities(
+  organizationId: number,
+  frameworkType: string,
+  entityType: string,
+  entityIds: number[],
+  linkType: string = "evidence",
+): Promise<Map<number, EvidenceFile[]>> {
+  if (entityIds.length === 0) {
+    return new Map();
+  }
+
+  const result = await sequelize.query(
+    `SELECT
+      fel.entity_id,
+      fel.id AS link_id,
+      f.id::text AS id,
+      f.filename AS "fileName",
+      f.size,
+      f.type AS mimetype,
+      f.project_id,
+      f.uploaded_by,
+      f.uploaded_time::text AS uploaded_time,
+      COALESCE(f.source, 'File Manager') AS source,
+      f.expiry_date::text AS expiry_date,
+      f.retention_policy::text AS retention_policy
+    FROM file_entity_links fel
+    JOIN files f ON f.id = fel.file_id AND f.organization_id = fel.organization_id
+    WHERE fel.organization_id = :organizationId
+      AND fel.framework_type = :frameworkType
+      AND fel.entity_type = :entityType
+      AND fel.entity_id IN (:entityIds)
+      AND fel.link_type = :linkType
+    ORDER BY fel.entity_id, fel.created_at DESC`,
+    {
+      replacements: { organizationId, frameworkType, entityType, entityIds, linkType },
+      type: QueryTypes.SELECT,
+    },
+  );
+
+  // Group by entity_id
+  const map = new Map<number, EvidenceFile[]>();
+  for (const row of result as (EvidenceFile & { entity_id: number })[]) {
+    const entityId = row.entity_id;
+    if (!map.has(entityId)) {
+      map.set(entityId, []);
+    }
+    map.get(entityId)!.push({
+      link_id: row.link_id,
+      id: row.id,
+      fileName: row.fileName,
+      size: row.size,
+      mimetype: row.mimetype,
+      project_id: row.project_id,
+      uploaded_by: row.uploaded_by,
+      uploaded_time: row.uploaded_time,
+      source: row.source,
+      expiry_date: row.expiry_date,
+      retention_policy: row.retention_policy,
+    });
+  }
+
+  return map;
+}
+
+/**
  * Create a file entity link (used when uploading evidence files)
  */
 export async function createFileEntityLink(
@@ -160,6 +230,114 @@ export async function createFileEntityLink(
         linkType,
         createdBy: createdBy ?? null,
       },
+      ...(transaction && { transaction }),
+    },
+  );
+}
+
+/**
+ * Batched createFileEntityLink: one multi-row INSERT for many files of one
+ * entity instead of one insert per file.
+ */
+export async function createFileEntityLinksBatch(
+  organizationId: number,
+  frameworkType: string,
+  entityType: string,
+  entityId: number,
+  linkType: string = "evidence",
+  files: { fileId: number; createdBy?: number | null }[],
+  transaction?: any,
+): Promise<void> {
+  if (files.length === 0) {
+    return;
+  }
+  const replacements: Record<string, any> = {
+    organizationId,
+    frameworkType,
+    entityType,
+    entityId,
+    linkType,
+  };
+  const valueClauses = files.map((file, i) => {
+    replacements[`fileId_${i}`] = file.fileId;
+    replacements[`createdBy_${i}`] = file.createdBy ?? null;
+    return `(:organizationId, :fileId_${i}, :frameworkType, :entityType, :entityId, :linkType, :createdBy_${i}, NOW())`;
+  });
+  await sequelize.query(
+    `INSERT INTO file_entity_links
+      (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by, created_at)
+     VALUES ${valueClauses.join(", ")}
+     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
+    {
+      replacements,
+      ...(transaction && { transaction }),
+    },
+  );
+}
+
+/**
+ * Batched variant of the inline file-link inserts used by the framework save
+ * paths (no created_by column, ON CONFLICT DO NOTHING).
+ */
+export async function linkFilesToEntityBatch(
+  organizationId: number,
+  frameworkType: string,
+  entityType: string,
+  entityId: number,
+  linkType: string,
+  fileIds: number[],
+  transaction?: any,
+): Promise<void> {
+  if (fileIds.length === 0) {
+    return;
+  }
+  const replacements: Record<string, any> = {
+    organizationId,
+    frameworkType,
+    entityType,
+    entityId,
+    linkType,
+  };
+  const valueClauses = fileIds.map((fileId, i) => {
+    replacements[`fileId_${i}`] = fileId;
+    return `(:organizationId, :fileId_${i}, :frameworkType, :entityType, :entityId, :linkType, NOW())`;
+  });
+  await sequelize.query(
+    `INSERT INTO file_entity_links
+      (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
+     VALUES ${valueClauses.join(", ")}
+     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
+    {
+      replacements,
+      ...(transaction && { transaction }),
+    },
+  );
+}
+
+/**
+ * Batched deleteFileEntityLink: one DELETE ... IN (...) for many files of one
+ * entity instead of one delete per file.
+ */
+export async function deleteFileEntityLinksBatch(
+  organizationId: number,
+  frameworkType: string,
+  entityType: string,
+  entityId: number,
+  fileIds: number[],
+  transaction?: any,
+): Promise<void> {
+  if (fileIds.length === 0) {
+    return;
+  }
+  await sequelize.query(
+    `DELETE FROM file_entity_links
+     WHERE organization_id = :organizationId
+       AND file_id IN (:fileIds)
+       AND framework_type = :frameworkType
+       AND entity_type = :entityType
+       AND entity_id = :entityId`,
+    {
+      replacements: { organizationId, fileIds, frameworkType, entityType, entityId },
       ...(transaction && { transaction }),
     },
   );
