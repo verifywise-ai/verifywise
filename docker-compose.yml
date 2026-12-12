@@ -165,6 +165,13 @@ services:
       - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-10}
       - LOOKUP_CACHE_TTL_SECONDS=${LOOKUP_CACHE_TTL_SECONDS:-30}
       - SPEND_LOG_ASYNC=${SPEND_LOG_ASYNC:-true}
+      # When Redis cannot answer, "closed" refuses rate-limited requests (503)
+      # and "open" lets them through. Empty means closed.
+      - RATE_LIMIT_FAIL_MODE=${RATE_LIMIT_FAIL_MODE:-}
+      # Monthly AI spend ceilings per organization, e.g. {"standard": 500}.
+      # Empty turns quotas off. See "Rate limits and spend quotas" in AIGateway/CLAUDE.md.
+      - AI_GATEWAY_QUOTA_TIERS=${AI_GATEWAY_QUOTA_TIERS:-}
+      - AI_GATEWAY_DEFAULT_QUOTA_TIER=${AI_GATEWAY_DEFAULT_QUOTA_TIER:-}
     restart: unless-stopped
 
 volumes:

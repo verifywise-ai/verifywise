@@ -35,11 +35,17 @@ extract_agent_key (sk-mcp-*)                    -- shared with the proxy
   → allow
 ```
 
+**When the rate limit cannot be checked** (Redis down), the hook answers
+`{"decision": "deny", "reason": "rate limiter unavailable"}` and audits the call as an error,
+for enforce and monitor keys alike, whatever `RATE_LIMIT_FAIL_MODE` says (it calls
+`enforce_mcp_rate_limits(..., fail_open=False)`). It must not answer `rate_limited` or a
+non-200: adapters let the command run on both.
+
 For a **monitor-only** key (see *Monitor-only mode* below) the flow is different: the tool
 lists (when opted in), the guardrail scan and `check_require_approval` all run (no early
 return), no approval request is
 looked up, created or notified, the rate limit is still enforced, and the answer is always
-`allow` (or `rate_limited`).
+`allow` (or `rate_limited`, or `deny` when the rate limit cannot be checked).
 
 **Tool lists on the hook are opt-in per key.** A key's `allowed_tools` / `blocked_tools` were
 written for MCP proxy tools; applying them to native calls unconditionally would deny Bash, Edit
@@ -490,11 +496,12 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
   (notifications) or a client response gets 202 with no body. A batch (JSON array) is -32600.
   `GET /v1/mcp` (keep-alive SSE) needs the agent key like POST.
 - **Sessions and Redis:** `initialize` returns `Mcp-Session-Id`; the session maps to cached
-  backend session ids in Redis (`services/mcp_session.py`). Everything Redis-backed on this path
-  fails open (sessions, rate limit, breaker, anomaly), so a lost Redis degrades caching and limits
-  but never fails a client. `utils/redis.py` keeps an outage cheap: 2 s connect and 5 s socket
+  backend session ids in Redis (`services/mcp_session.py`). Sessions, the breaker and anomaly
+  detection fail open, so a lost Redis degrades them but never fails a client. The per-key rate
+  limit fails closed unless `RATE_LIMIT_FAIL_MODE=open`: a call to a key with an RPM limit gets
+  HTTP 503 (`Retry-After: 10`) while Redis is down (on the hook: `deny`, see above). `utils/redis.py` keeps an outage cheap: 2 s connect and 5 s socket
   timeouts, and after a failed connect Redis is marked down for 10 s, during which `get_redis()`
-  raises `RedisUnavailableError` at once (callers log it via `log_fail_open`, which stays quiet
+  raises `RedisUnavailableError` at once (callers log it via `log_fail_open` or `log_fail_closed`, which stay quiet
   while marked down; the down and up transitions are logged once each). The gateway needs `REDIS_URL`; Docker Compose sets it since the
   `initialize` 500 on Compose installs, where it had fallen back to `localhost`.
 - **Upstream replies:** `_parse_response` reads JSON or SSE. In SSE the response is the first

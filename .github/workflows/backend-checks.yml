@@ -43,6 +43,18 @@ jobs:
       run:
         working-directory: Servers
 
+    # For the rate-limiter verification suite: production limiters count in Redis.
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     # Each check runs as long as npm ci succeeded, even after an earlier check
     # failed, so one run reports every failure (as separate jobs did).
     steps:
@@ -106,12 +118,15 @@ jobs:
       # Blocking. The limiters are the only thing standing between /users/login and
       # unlimited password guesses, and the unit suite cannot see them: it excludes
       # tests/integration/, and a limiter is invisible to a unit test with its store
-      # mocked out. These three suites need no database and no environment, so they
-      # run here rather than in the Postgres job. The wiring suite is excluded
-      # because it builds the real app, which needs ENCRYPTION_KEY at module load —
-      # it runs in tenant-isolation-tests instead.
+      # mocked out. These three suites need no database, only the Redis service
+      # above (production limiters count in Redis), so they run here rather than in
+      # the Postgres job. The wiring suite is excluded because it builds the real
+      # app, which needs ENCRYPTION_KEY at module load — it runs in
+      # tenant-isolation-tests instead.
       - name: Rate-limiter verification suite
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          REDIS_URL: redis://localhost:6379/0
         run: npm run test:ratelimit
 
       - name: i18n audit (catch dictionary drift)
