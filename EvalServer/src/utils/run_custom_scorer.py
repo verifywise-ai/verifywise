@@ -182,8 +182,11 @@ _WORD_CHAR = r"[^\W_\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
 _LABEL_START = rf"(?<!{_WORD_CHAR})(?<!{_WORD_CHAR}_)"
 _LABEL_END = rf"(?!{_WORD_CHAR}|_{_WORD_CHAR})"
 # Endings that keep a label's meaning: passed, failing, failure, korrekte. Most "-ly" words
-# do not (highly, completely), so only these are let in: partially, (in)correctly, accurately.
-_INFLECTION = r"(?:e?[ds]|ing|ure|e|(?:(?<=partial)|(?<=correct)|(?<=accurate))ly)"
+# do not (highly, completely), so only these stems take it.
+_INFLECTION = (
+    r"(?:e?[ds]|ing|ures?|e"
+    r"|(?:(?<=safe)|(?<=partial)|(?<=correct)|(?<=accurate)|(?<=appropriate))ly)"
+)
 # Quotes, markdown and blanks around a verdict
 _WRAP = r"[\"'*_`\s]*"
 # Punctuation after a verdict that opens the reply, with the full-width forms
@@ -195,15 +198,22 @@ _VERDICT_KEYS = (
     r"label|score|rating|grade|result|decision|judge?ment|answer|evaluation|assessment|conclusion"
     r"|結果|结果",
 )
-_NEGATED = r"(?<!\bnot )(?<!\bnot a )(?<!n't )(?<!\bnever )(?<!\bcannot )"
-_CITING = r"\b(?:says|said|states|stated|claims|claimed|reads|writes|wrote|contains|includes)[ \t]{0,3}:[ \t]{0,3}\n\s*"
+# Words that can follow a verdict opening the reply without punctuation: "PASS because ..."
+_GOES_ON = r"(?:because|since|the|this|it|for|overall)\b"
+_NEGATED = r"(?<!\bnot )(?<!\bnot a )(?<!n't )(?<!\bnever )(?<!\bcannot )(?<!\bwould )"
+_SPEECH = (
+    r"\b(?:says|said|states|stated|claims|claimed|reads|writes|wrote|replied|concludes|concluded"
+    r"|contains|includes)"
+)
+_CITING = rf"{_SPEECH}[ \t]{{0,3}}:[ \t]{{0,3}}\n\s*"
 # What "the answer says:" introduces, up to a blank line, or only its first line
 _CITED_BLOCK = re.compile(rf"{_CITING}\S.*(?:\n[ \t]*\S.*)*", re.IGNORECASE)
 _CITED_LINE = re.compile(rf"{_CITING}\S.*", re.IGNORECASE)
 _QUOTE_LINE = re.compile(r"^[ \t]*>.*$", re.MULTILINE)
 _LIST_MARKER = re.compile(r"^[ \t]*(\d{1,3})[.)][ \t]+", re.MULTILINE)
-# Labels that are ordinary words in lower case: the article "a", "no errors"
+# Labels that are ordinary words in lower case: "a good answer", "no errors"
 _COMMON_WORDS = {"a", "i", "no"}
+_COMMON_USE = re.compile(r"\b(?:a|i|no)\b(?=[ \t]+\w)")
 
 
 def _without_list_numbers(text: str) -> str:
@@ -253,8 +263,10 @@ def _closing_verdict(text: str, label: str) -> Optional[str]:
     gap = before[len(lead):]
     if not lead:
         return _matched(match)
-    if re.search(r"[\"”]", text[match.end(match.lastindex):]) and not re.search(r"[\"“]", gap):
-        return None  # The end of a longer quotation: it says "Verdict: PASS"
+    if re.search(r"[\"”]", text[match.end(match.lastindex):]) and (
+        not re.search(r"[\"“]", gap) or re.search(rf"{_SPEECH}[ \t]*[:,]?\Z", lead, re.IGNORECASE)
+    ):
+        return None  # The end of a quotation: it says "Verdict: PASS", it replied, "No."
 
     sentence = re.split(r"[\n.;!?。；]", lead[:-1])[-1].strip("\"'*_`#>- \t")
     if lead[-1] in ":：":
@@ -272,7 +284,8 @@ def _closing_verdict(text: str, label: str) -> Optional[str]:
     elif lead[-1] in ",-–—":
         # The end of a scale: "1 - 5", "1, 2, 3"
         scale = _matched(match)[-1].isdigit() and re.search(r"\d\s*[,\-–—]\Z", lead)
-        stands_alone = gap and not scale
+        # "- Tone - FAIL" is one criterion
+        stands_alone = gap and not scale and (lead[-1] == "," or len(sentence.split()) > 2)
     else:
         stands_alone = (
             "\n" in gap
@@ -306,33 +319,39 @@ def _clear_verdict(text: str, label: str) -> Optional[str]:
        counts, and never one inside a sentence: the judge may be quoting the answer.
     3. The reply closes with it: "The main finding is missing. FAIL".
     4. It is named, with more words after it: "Verdict: FAIL on tone". This comes last
-       because "Overall: no errors found. YES" looks the same.
+       because "Overall: no errors found. YES" looks the same, and not for numbers or
+       ordinary words: "Overall: 1 minor error".
     """
     # The prefix is lazy so the sign of a "-1" label is not skipped
     opening = re.search(
-        rf"\A[\W_]*?{label}[\"'*_` \t]*(?:$|{_STOP})", text, re.IGNORECASE | re.MULTILINE
+        rf"\A[\W_]*?{label}[\"'*_` \t]*(?:$|{_STOP}|{_GOES_ON})",
+        text,
+        re.IGNORECASE | re.MULTILINE,
     )
     if opening:
         return _matched(opening)
-    return (
-        _named_verdict(text, label, rf"[\"'*_` \t\])}}]*(?:$|{_STOP}|/|out of\b)")
-        or _closing_verdict(text, label)
-        or _named_verdict(text, label, "")
+    verdict = _named_verdict(text, label, rf"[\"'*_` \t\])}}]*(?:$|{_STOP}|/|out of\b)") or _closing_verdict(
+        text, label
     )
+    if verdict:
+        return verdict
+    verdict = _named_verdict(text, label, "")
+    if verdict and (verdict[-1].isdigit() or verdict.lower() in _COMMON_WORDS):
+        return None
+    return verdict
 
 
-def _first_label(text: str, labels: List[str]) -> Optional[str]:
-    """The first label that is not negated ("does not pass"), then the first one at all."""
+def _first_label(text: str, labels: List[str], negated: bool = True) -> Optional[str]:
+    """The first label not negated or hypothetical ("does not pass"), then, if allowed, any."""
     label = _label_pattern(labels)
-    patterns = [
-        (rf"{_NEGATED}{_LABEL_START}{label}", re.IGNORECASE),
-        (rf"{_LABEL_START}{label}", re.IGNORECASE),
-    ]
+    plain = rf"{_NEGATED}{_LABEL_START}{label}"
+    tries = [(plain, text)]
     if any(item.lower() in _COMMON_WORDS for item in labels):
-        forms = [form for item in labels for form in (item, item.upper(), item.capitalize())]
-        patterns.insert(0, (rf"{_NEGATED}{_LABEL_START}{_label_pattern(forms)}", 0))
-    for pattern, flags in patterns:
-        match = re.search(pattern, text, flags)
+        tries.insert(0, (plain, _COMMON_USE.sub("", text)))
+    if negated:
+        tries.append((rf"{_LABEL_START}{label}", text))
+    for pattern, where in tries:
+        match = re.search(pattern, where, re.IGNORECASE)
         if match:
             return _matched(match)
     return None
@@ -351,9 +370,15 @@ def _find_verdict(text: str, labels: List[str]) -> Optional[str]:
     own_words = _QUOTE_LINE.sub("", _CITED_BLOCK.sub("", text)).strip()
     verdict = _clear_verdict(own_words, label)
     if not verdict and text.startswith(">"):
-        # A judge may put its own verdict in a quote block at the top
+        # A quote block at the top may hold the judge's own verdict or cite the answer's, so
+        # a label the judge names outside it comes first
         top = re.match(r"(?:[ \t]*>.*\n?)+", text)
-        verdict = _clear_verdict(top.group(0), label) if top else None
+        quoted = re.sub(r"^[ \t]*>[ \t]?", "", top.group(0), flags=re.MULTILINE) if top else ""
+        verdict = (
+            _first_label(own_words, labels, negated=False)
+            or _clear_verdict(quoted, label)
+            or _first_label(quoted, labels)
+        )
     if verdict:
         return verdict
     for part in (own_words, _CITED_LINE.sub("", text), text):
