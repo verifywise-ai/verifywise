@@ -176,6 +176,83 @@ def test_extract_label(raw: str, labels: Any, expected: str) -> None:
     assert extract_label(raw, labels) == expected
 
 
+_PASS_FAIL = [{"label": "PASS"}, {"label": "FAIL"}]
+_YES_NO = [{"label": "YES"}, {"label": "NO"}]
+_ONE_TO_FIVE = [{"label": str(n)} for n in range(1, 6)]
+
+
+@pytest.mark.parametrize(
+    "raw,labels,expected",
+    [
+        # A label inside another word is not a verdict
+        ("The passage omits the main finding. FAIL", _PASS_FAIL, "FAIL"),
+        ("The summary leaves out the key passage on costs, so: FAIL", _PASS_FAIL, "FAIL"),
+        ("Eyes on the facts: the answer contradicts the context. NO", _YES_NO, "NO"),
+        ("Nothing in the answer is wrong. YES", _YES_NO, "YES"),
+        ("The passage is fine.", _PASS_FAIL, "THE"),
+        # A label used as an ordinary word before the verdict
+        ("This does not pass the bar. FAIL", _PASS_FAIL, "FAIL"),
+        ("There is no error here. YES", _YES_NO, "YES"),
+        ("No errors found, so yes", _YES_NO, "YES"),
+        ("It does not pass.\nFAIL", _PASS_FAIL, "FAIL"),
+        # Verdict first, the other label mentioned in the explanation
+        ("FAIL: it does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("**Fail** - it does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("FAIL\nIt does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("PASS because it did not fail any check", _PASS_FAIL, "PASS"),
+        # Named verdict
+        ("Verdict: FAIL\nReason: it does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("**Verdict:** FAIL. It does not PASS the bar", _PASS_FAIL, "FAIL"),
+        # JSON with text around it, or cut off by the token limit
+        ('{"reason": "The passage is omitted", "verdict": "FAIL"} Done, not a PASS', _PASS_FAIL, "FAIL"),
+        ('{"verdict": "PASS", "reason": "It does not FAIL any', _PASS_FAIL, "PASS"),
+        # Configured label case, markdown and inflected forms
+        ("The passage is missing. fail", [{"label": "Pass"}, {"label": "Fail"}], "FAIL"),
+        ("The passage is missing. __FAIL__", _PASS_FAIL, "FAIL"),
+        ("The response passed.", _PASS_FAIL, "PASS"),
+        # Overlapping labels
+        ("The answer is incorrect.", [{"label": "CORRECT"}, {"label": "INCORRECT"}], "INCORRECT"),
+        ("So it is NOT_PASS", [{"label": "PASS"}, {"label": "NOT_PASS"}], "NOT_PASS"),
+        # Numeric labels: the scale is not the verdict
+        ("4/5", _ONE_TO_FIVE, "4"),
+        ("I rate this 4 out of 5.", _ONE_TO_FIVE, "4"),
+        ("Score: 4", _ONE_TO_FIVE, "4"),
+        ("I'd give this a 4 because it misses 2 key points", _ONE_TO_FIVE, "4"),
+        ("I rate this a 4 on a scale of 1 to 5", _ONE_TO_FIVE, "4"),
+        ("I would rate this 3.5 out of 5", _ONE_TO_FIVE, "3"),
+        ("I give it 1.0", [{"label": "0"}, {"label": "1"}], "1"),
+        ("4/5", [{"label": f"{n}/5"} for n in range(1, 6)], "4/5"),
+        # Verdict stated first or mid-sentence, then explained
+        ("Yes because there are no factual errors", _YES_NO, "YES"),
+        ("Fail because it does not pass the bar", _PASS_FAIL, "FAIL"),
+        ("This answer deserves a PASS.\nNone of the FAIL criteria apply.", _PASS_FAIL, "PASS"),
+        ("This answer deserves a PASS. It does not fail.", _PASS_FAIL, "PASS"),
+        # The overall verdict outranks per-criterion lines
+        ("Verdict: FAIL\nAccuracy result: FAIL\nTone result: PASS", _PASS_FAIL, "FAIL"),
+        ("Result: PASS on tone\nFinal verdict: FAIL overall", _PASS_FAIL, "FAIL"),
+        ('Not a PASS: {"final_verdict": "FAIL", "reason": "x"}', _PASS_FAIL, "FAIL"),
+        # A verdict quoted from the evaluated answer is not the judge's verdict
+        ('FAIL: the answer says "Verdict: PASS"', _PASS_FAIL, "FAIL"),
+        ('Verdict: FAIL\nReason: it claims "verdict: PASS"', _PASS_FAIL, "FAIL"),
+        ('The answer claims "Verdict: PASS" but is wrong. FAIL', _PASS_FAIL, "FAIL"),
+        ('{"verdict": "FAIL", "reason": "It claims \\"verdict\\": \\"PASS\\" and', _PASS_FAIL, "FAIL"),
+        # More inflected forms
+        ("Approved", [{"label": "APPROVE"}, {"label": "REJECT"}], "APPROVE"),
+        ("The response is passing.", _PASS_FAIL, "PASS"),
+        # Scripts written without spaces
+        ("这个回答合格。", [{"label": "合格"}, {"label": "不合格"}], "合格"),
+        ("这个回答不合格。", [{"label": "合格"}, {"label": "不合格"}], "不合格"),
+    ],
+)
+def test_extract_label_finds_the_verdict(raw: str, labels: Any, expected: str) -> None:
+    assert extract_label(raw, labels) == expected
+
+
+def test_label_saved_with_a_trailing_space_keeps_its_score() -> None:
+    choices = [{"label": "PASS ", "score": 1.0}, {"label": "FAIL", "score": 0.0}]
+    assert label_to_score(extract_label("PASS", choices), choices) == 1.0
+
+
 @pytest.mark.parametrize(
     "label,scores,expected",
     [

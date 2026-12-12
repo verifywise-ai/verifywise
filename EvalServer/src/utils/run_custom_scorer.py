@@ -175,13 +175,88 @@ def render_messages(
     return rendered
 
 
+# A letter or digit that makes a neighbouring label part of a longer word. Thai, Chinese,
+# Japanese and Korean are left out: their words are not reliably separated by spaces.
+_WORD_CHAR = r"[^\W_\u0e00-\u0eff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+# These also hold for _FAIL_ (markdown) but not for NOT_PASS
+_LABEL_START = rf"(?<!{_WORD_CHAR})(?<!{_WORD_CHAR}_)"
+_LABEL_END = rf"(?!{_WORD_CHAR}|_{_WORD_CHAR})"
+# Quotes, markdown and blanks around a verdict
+_WRAP = r"[\"'*_`\s]*"
+
+
+def _closing_verdict(text: str, label: str) -> Optional[str]:
+    """The label that ends the reply as a statement of its own: "... is missing. FAIL"."""
+    match = re.search(rf"{_LABEL_START}({label}){_LABEL_END}[\W_]*\Z", text, re.IGNORECASE)
+    if not match:
+        return None
+    before = text[: match.start()]
+    lead = before.rstrip("\"'*_`([ \t\r\n")
+    gap = before[len(lead):]
+    # The gap keeps "3.5" from reading as a closing 5
+    stands_alone = (
+        not lead
+        or "\n" in gap
+        or (gap and lead[-1] in ".,:;!?)-\u2013\u2014")
+        or lead[-1] in "\u3002\uff1a\uff0c\uff01\uff1f"
+        or re.search(r"\bso\Z", lead, re.IGNORECASE)
+    )
+    return match.group(1) if stands_alone else None
+
+
+def _find_verdict(text: str, labels: List[str]) -> Optional[str]:
+    """
+    The configured label a judge's reply settles on, uppercased, or None.
+
+    Labels are matched as whole words, so "passage" is not PASS. In order:
+    1. The reply opens with the verdict: "FAIL: the answer ...".
+    2. A named verdict at the start of a line or as a JSON key: "Verdict: FAIL". The first
+       one counts, and never one inside a sentence: the judge may be quoting the answer.
+    3. The reply closes with the verdict: "The main finding is missing. FAIL".
+    4. The first label written as configured or in capitals, then in any case.
+    5. The first inflected label: "The response passed."
+    """
+    # Longest first, so a label wins over a shorter one it starts with
+    ordered = sorted(labels, key=len, reverse=True)
+    label = "|".join(re.escape(item) for item in ordered)
+    as_written = "|".join(re.escape(form) for item in ordered for form in (item, item.upper()))
+
+    opening = rf"\A[\W_]*({label}){_LABEL_END}[\"'*_` \t]*(?:$|[:.,;!()\-\u2013\u2014])"
+    match = re.search(opening, text, re.IGNORECASE | re.MULTILINE)
+    if match:
+        return match.group(1).upper()
+
+    for key in ("verdict", "label|score|rating|grade|result|decision|judge?ment"):
+        named = (
+            rf"(?:^[ \t>#*_`\-]*|[{{,]\s*[\"'])(?:(?:final|overall)[ _])?(?:{key})"
+            rf"{_WRAP}[:=]{_WRAP}({label}){_LABEL_END}"
+        )
+        match = re.search(named, text, re.IGNORECASE | re.MULTILINE)
+        if match:
+            return match.group(1).upper()
+
+    closing = _closing_verdict(text, label)
+    if closing:
+        return closing.upper()
+
+    for pattern, flags in (
+        (rf"{_LABEL_START}({as_written}){_LABEL_END}", 0),
+        (rf"{_LABEL_START}({label}){_LABEL_END}", re.IGNORECASE),
+        (rf"{_LABEL_START}({label})(?:e?[ds]|ing){_LABEL_END}", re.IGNORECASE),
+    ):
+        match = re.search(pattern, text, flags)
+        if match:
+            return match.group(1).upper()
+    return None
+
+
 def extract_label(raw_text: str, choice_scores: Optional[List[Dict[str, Any]]] = None) -> str:
     """
     Extract the label from the judge model's response using the configured choice labels.
 
     Strategy:
-    1. If choice labels are provided, search for them in the response
-       (first line first, then full text).
+    1. If choice labels are provided, find the one the response settles on
+       (see _find_verdict).
     2. Fall back to extracting the first alphabetic word.
 
     Handles responses like:
@@ -204,22 +279,10 @@ def extract_label(raw_text: str, choice_scores: Optional[List[Dict[str, Any]]] =
 
     # If we know the valid choice labels, search for them explicitly
     if choice_scores:
-        known_labels = [cs.get("label", "").upper() for cs in choice_scores if cs.get("label", "").strip()]
-        if known_labels:
-            # Sort longest-first to match "NOT_PASS" before "PASS"
-            known_labels.sort(key=len, reverse=True)
-            pattern = "|".join(re.escape(lbl) for lbl in known_labels)
-
-            # Search the first non-empty line first
-            first_line = cleaned.splitlines()[0].strip() if cleaned.splitlines() else ""
-            m = re.search(pattern, first_line.upper())
-            if m:
-                return m.group(0)
-
-            # Search the entire (cleaned) response
-            m = re.search(pattern, cleaned.upper())
-            if m:
-                return m.group(0)
+        known_labels = [cs["label"].strip() for cs in choice_scores if (cs.get("label") or "").strip()]
+        verdict = _find_verdict(cleaned, known_labels) if known_labels else None
+        if verdict:
+            return verdict
 
     # Fallback: first alphabetic word from the (cleaned) first line
     first_line = cleaned.splitlines()[0] if cleaned.splitlines() else ""
@@ -234,7 +297,7 @@ def label_to_score(label: str, choice_scores: List[Dict[str, Any]]) -> float:
     If label not found, default to 0.0.
     """
     for choice in choice_scores:
-        if choice.get("label", "").upper() == label.upper():
+        if (choice.get("label") or "").strip().upper() == label.strip().upper():
             return float(choice.get("score", 0.0))
     return 0.0
 
