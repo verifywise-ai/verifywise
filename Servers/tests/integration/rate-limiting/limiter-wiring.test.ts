@@ -255,14 +255,20 @@ describe("rate limiter wiring", () => {
         return entry.isFile() && full.endsWith(".ts") ? [full] : [];
       });
 
-    it("imports express-rate-limit in exactly one module", () => {
-      const root = path.resolve(__dirname, "../../..");
-      const importers = sourceFiles(root)
-        .filter((file) => /from ["']express-rate-limit["']/.test(fs.readFileSync(file, "utf8")))
-        .map((file) => path.relative(root, file));
+    // rate-limit-redis too: a store built anywhere else would skip the per-limiter
+    // key prefix and the bounded connection createRateLimiter gives every limiter.
+    it.each(["express-rate-limit", "rate-limit-redis"])(
+      "imports %s in exactly one module",
+      (pkg) => {
+        const root = path.resolve(__dirname, "../../..");
+        const importFrom = new RegExp(`from ["']${pkg}["']`);
+        const importers = sourceFiles(root)
+          .filter((file) => importFrom.test(fs.readFileSync(file, "utf8")))
+          .map((file) => path.relative(root, file));
 
-      expect(importers).toEqual(["middleware/rateLimit.middleware.ts"]);
-    });
+        expect(importers).toEqual(["middleware/rateLimit.middleware.ts"]);
+      },
+    );
   });
 
   /**

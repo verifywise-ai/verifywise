@@ -31,16 +31,20 @@ import {
   createRateLimiter,
   gatewayErrorBody,
 } from "../../../middleware/rateLimit.middleware";
+import { closeRateLimitRedis } from "../../../database/redis";
 import {
   advancePastWindow,
   consumeAs,
   createLimitedApp,
+  deleteRedisKeys,
   expectAllowedHeaders,
   expectLimitedResponse,
   freezeClock,
   get,
   getWith,
   LimitedApp,
+  requireRedis,
+  uniqueRunId,
 } from "./helpers";
 
 // Exhausting the 5000-request ingestion limiter is thousands of real requests.
@@ -143,6 +147,66 @@ describe.each(LIMITERS)("$name (production config)", ({ key, limit, windowMinute
 
     const res = await get(limited, IP);
     expectAllowedHeaders(res, { limit, remaining: limit - 1, windowMinutes });
+  });
+});
+
+/**
+ * The same contract on the Redis store, which every limiter uses in production.
+ * The block above runs on MemoryStore (this process has NODE_ENV=test) so it can
+ * roll windows on a frozen clock; Redis expires keys on its own clock, so the window
+ * roll is covered by the store contract in limiter-store.test.ts instead.
+ *
+ * Moving the counts to Redis must not change what a client sees: same draft-6
+ * headers, same 429 envelope and Retry-After, same per-client isolation. Each
+ * limiter runs under a name unique to this run, so its keys are its own and are
+ * deleted afterwards. Needs the Redis at REDIS_URL.
+ */
+describe("header and 429 contract on the Redis store", () => {
+  const RUN_ID = uniqueRunId();
+
+  beforeAll(async () => {
+    await requireRedis();
+  });
+
+  afterAll(async () => {
+    await deleteRedisKeys(`rl:${RUN_ID}:*`);
+    await closeRateLimitRedis();
+  });
+
+  it.each(LIMITERS)("$name", async ({ key, limit, windowMinutes }) => {
+    const config = { ...PROD[key], name: `${RUN_ID}:${key}` };
+    const limited = createLimitedApp(createRateLimiter(config, undefined, "redis"));
+
+    try {
+      const first = await get(limited, IP);
+      expectAllowedHeaders(first, { limit, remaining: limit - 1, windowMinutes });
+
+      await consumeAs(limited, IP, limit - 2);
+      const lastAllowed = await get(limited, IP);
+      expectAllowedHeaders(lastAllowed, { limit, remaining: 0, windowMinutes });
+
+      const refused = await get(limited, IP);
+      expectLimitedResponse(refused, { limit, windowMinutes, message: config.message });
+
+      const otherClient = await get(limited, OTHER_IP);
+      expectAllowedHeaders(otherClient, { limit, remaining: limit - 1, windowMinutes });
+    } finally {
+      await limited.close();
+    }
+  });
+
+  it("answers /v1 in the gateway's { detail } shape", async () => {
+    const config = { ...PROD.virtualKeyProxy, name: `${RUN_ID}:v1-body`, maxRequests: 1 };
+    const limited = createLimitedApp(createRateLimiter(config, gatewayErrorBody, "redis"));
+
+    try {
+      await get(limited, IP);
+      const res = await get(limited, IP);
+      expect(res.status).toBe(429);
+      expect(res.body).toEqual({ detail: PROD.virtualKeyProxy.message });
+    } finally {
+      await limited.close();
+    }
   });
 });
 

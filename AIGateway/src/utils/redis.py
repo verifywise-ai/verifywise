@@ -2,11 +2,13 @@
 Shared Redis connection singleton — used across all gateway services
 for rate limiting, session management, anomaly detection, and circuit breakers.
 
-Every caller fails open on a Redis error, so an outage should cost as little
-time as possible: connections use short timeouts, and after a failed connect
-Redis is treated as down for REDIS_RETRY_AFTER_SECONDS. In that window
-get_redis() raises RedisUnavailableError at once instead of each caller waiting
-for its own connect timeout; the first call after the window tries again.
+Callers fail open on a Redis error, except the rate limiter, which fails closed
+unless RATE_LIMIT_FAIL_MODE=open (utils/rate_limit.py). Either way an outage
+should cost as little time as possible: connections use short timeouts, and
+after a failed connect Redis is treated as down for REDIS_RETRY_AFTER_SECONDS.
+In that window get_redis() raises RedisUnavailableError at once instead of each
+caller waiting for its own connect timeout; the first call after the window
+tries again.
 """
 
 import logging
@@ -37,7 +39,8 @@ def _mark_down() -> None:
     global _down_until
     if _down_until == 0.0:
         logger.warning(
-            "Redis unreachable; Redis-backed features fail open, next try in %ss",
+            "Redis unreachable; Redis-backed features fail open (rate limits per "
+            "RATE_LIMIT_FAIL_MODE), next try in %ss",
             REDIS_RETRY_AFTER_SECONDS,
         )
     _down_until = time.monotonic() + REDIS_RETRY_AFTER_SECONDS
@@ -90,6 +93,13 @@ def log_fail_open(log: logging.Logger, what: str, exc: Exception) -> None:
     down: that was logged once when it happened, and each call would repeat it."""
     if not isinstance(exc, RedisUnavailableError):
         log.warning(f"{what} failed (fail-open): {exc}")
+
+
+def log_fail_closed(log: logging.Logger, what: str, exc: Exception) -> None:
+    """Log a Redis-backed feature refusing a request because Redis failed.
+    Skipped while Redis is marked down, as in log_fail_open."""
+    if not isinstance(exc, RedisUnavailableError):
+        log.warning(f"{what} failed (fail-closed, request refused): {exc}")
 
 
 async def get_redis() -> aioredis.Redis:

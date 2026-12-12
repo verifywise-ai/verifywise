@@ -74,6 +74,12 @@ spec:
           value: {{ .Values.aiGateway.lookupCacheTtlSeconds | quote }}
         - name: SPEND_LOG_ASYNC
           value: {{ .Values.aiGateway.spendLogAsync | quote }}
+        - name: RATE_LIMIT_FAIL_MODE
+          value: {{ .Values.aiGateway.rateLimitFailMode | default "closed" | quote }}
+        - name: AI_GATEWAY_QUOTA_TIERS
+          value: {{ if .Values.aiGateway.quotaTiers }}{{ .Values.aiGateway.quotaTiers | toJson | quote }}{{ else }}""{{ end }}
+        - name: AI_GATEWAY_DEFAULT_QUOTA_TIER
+          value: {{ .Values.aiGateway.defaultQuotaTier | default "" | quote }}
 
         livenessProbe:
           httpGet: { path: /health, port: 8100 }

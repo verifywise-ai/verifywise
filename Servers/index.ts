@@ -9,7 +9,7 @@ import {
   closeNotificationSubscriber,
 } from "./services/notificationSubscriber.service";
 import { sequelize } from "./database/db";
-import redisClient from "./database/redis";
+import redisClient, { closeRateLimitRedis } from "./database/redis";
 import { startTimeoutHandler } from "./advisor/approval/timeoutHandler";
 import { bootstrapAgentNetwork } from "./advisor/network/agentNetwork";
 import { registerAllWorkflows } from "./services/workflows";
@@ -167,6 +167,17 @@ try {
         getTenantAwareLogger().info("Redis connection closed");
       } catch (err: unknown) {
         logStructuredError("Error closing Redis connection", err, "shutdown", "index.ts");
+      }
+
+      try {
+        await closeRateLimitRedis();
+      } catch (err: unknown) {
+        logStructuredError(
+          "Error closing rate limit Redis connection",
+          err,
+          "shutdown",
+          "index.ts",
+        );
       }
 
       try {

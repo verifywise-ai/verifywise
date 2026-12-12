@@ -22,6 +22,12 @@ from database.db import get_db
 from services import lookup_cache
 from services.cost_service import _safe_cost
 from services.guardrail_service import scan_text_async
+from services.spend_quota import (
+    OrgSpendQuotaExceeded,
+    active_quota_tiers,
+    reconcile_org_quota,
+    reserve_org_quota,
+)
 from utils.encryption import decrypt as decrypt_api_key  # noqa: F401 — re-export
 from utils.redis import get_redis as _get_redis
 from utils.rate_limit import check_rate_limit
@@ -219,12 +225,17 @@ _hard_limit_reserved: ContextVar[bool] = ContextVar("org_budget_hard_limit_reser
 
 def reserved_against_hard_limit() -> bool:
     """Whether check_org_budget reserved this request's estimate on a budget
-    with a hard limit."""
+    with a hard limit or on a spend quota with a ceiling."""
     return _hard_limit_reserved.get()
 
 
 async def check_org_budget(organization_id: int, estimated_cost: float) -> bool:
-    """Check if org budget allows the request. Atomic UPDATE prevents TOCTOU."""
+    """Reserve the estimate against the org's spend quota and its budget.
+
+    Atomic UPDATEs prevent TOCTOU, and both reservations share one transaction:
+    when either refuses, neither is kept. Returns False when a hard budget
+    refuses; raises OrgSpendQuotaExceeded (402) when the quota does.
+    """
     _hard_limit_reserved.set(False)
     # Mirror reconcile_budget: never let a non-finite estimate mutate the
     # current_spend_usd counter (a NaN there defeats hard-limit enforcement).
@@ -232,10 +243,20 @@ async def check_org_budget(organization_id: int, estimated_cost: float) -> bool:
     if estimated_cost <= 0:
         return True
 
-    # One statement reserves the estimate and reports why it could not: a
-    # request is refused only when a hard limit exists and has no room left.
-    # No budget row, or a soft limit, lets it through.
+    tiers = active_quota_tiers()
     async with get_db() as db:
+        # The quota row is locked before the budget row. Every path that
+        # writes both (reconcile_budget, the spend writer) keeps this order.
+        quota = None
+        if tiers is not None:
+            quota = await reserve_org_quota(db, organization_id, estimated_cost, tiers)
+            if quota is None:
+                await db.rollback()
+                raise OrgSpendQuotaExceeded()
+
+        # One statement reserves the estimate and reports why it could not: a
+        # request is refused only when a hard limit exists and has no room left.
+        # No budget row, or a soft limit, lets it through.
         result = await db.execute(
             text("""
                 WITH reserved AS (
@@ -254,9 +275,18 @@ async def check_org_budget(organization_id: int, estimated_cost: float) -> bool:
             {"org_id": organization_id, "cost": estimated_cost},
         )
         row = result.mappings().fetchone()
+        if not row["reserved"] and row["has_hard_limit"]:
+            # Also drops the quota reservation made above.
+            await db.rollback()
+            return False
         await db.commit()
-        _hard_limit_reserved.set(bool(row["reserved"]) and bool(row["has_hard_limit"]))
-        return bool(row["reserved"]) or not row["has_hard_limit"]
+        # A quota ceiling is a hard limit too: the estimate held on it counts
+        # against the organization's next request until it is released.
+        _hard_limit_reserved.set(
+            (bool(row["reserved"]) and bool(row["has_hard_limit"]))
+            or (quota is not None and quota.capped)
+        )
+        return True
 
 
 async def reconcile_budget(organization_id: int, estimated_cost: float, actual_cost: float):
@@ -265,6 +295,8 @@ async def reconcile_budget(organization_id: int, estimated_cost: float, actual_c
     if not adjustment:
         return
     async with get_db() as db:
+        if active_quota_tiers() is not None:
+            await reconcile_org_quota(db, organization_id, adjustment)
         await db.execute(BUDGET_ADJUST, {"org_id": organization_id, "adjustment": adjustment})
         await db.commit()
 

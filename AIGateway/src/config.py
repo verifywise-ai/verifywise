@@ -1,6 +1,10 @@
 from pathlib import Path
-from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings
+from typing import Annotated, Literal
+import json
+import math
+
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode
 import dotenv
 
 from crud.purge import MAX_RETENTION_DAYS
@@ -15,6 +19,10 @@ class Settings(BaseSettings):
     ai_gateway_port: int = 8100
     ai_gateway_internal_key: str = ""
     redis_url: str = "redis://localhost:6379/0"
+    # What a rate limit check does when Redis cannot answer (RATE_LIMIT_FAIL_MODE):
+    # "closed" (default) refuses the request with 503, "open" lets it through
+    # uncounted. The Agent Control hook always refuses (deny), whatever this says.
+    rate_limit_fail_mode: Literal["open", "closed"] = "closed"
     log_level: str = "INFO"
     encryption_key: str = ""
     express_backend_url: str = "http://localhost:3000"
@@ -57,6 +65,17 @@ class Settings(BaseSettings):
     # batches (SPEND_LOG_ASYNC). false writes them before the response.
     spend_log_async: bool = True
 
+    # Per-organization monthly AI spend ceilings set by the deployment, which an
+    # organization's own budget cannot raise (services/spend_quota.py).
+    # AI_GATEWAY_QUOTA_TIERS: JSON of tier name to monthly ceiling in USD, e.g.
+    # {"standard": 500, "enterprise": 5000}. Empty (the default) turns quotas off.
+    # NoDecode: read as a string and parsed by _parse_quota_tiers, so an empty
+    # value (Compose passes unset variables as "") means "off", not a crash.
+    ai_gateway_quota_tiers: Annotated[dict[str, float], NoDecode] = {}
+    # AI_GATEWAY_DEFAULT_QUOTA_TIER: the tier of an organization that has none
+    # assigned. Empty: such an organization's spend is counted but not capped.
+    ai_gateway_default_quota_tier: str = ""
+
     @field_validator("ai_gateway_internal_key", mode="before")
     @classmethod
     def _trim_internal_key(cls, value):
@@ -64,6 +83,60 @@ class Settings(BaseSettings):
         with a trailing space or newline gives the same key on both sides and
         a whitespace-only key counts as not set."""
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("rate_limit_fail_mode", mode="before")
+    @classmethod
+    def _normalize_fail_mode(cls, value):
+        """Accept " Open " or "CLOSED", and empty as the default; anything else
+        still fails at startup."""
+        if isinstance(value, str):
+            return value.strip().lower() or "closed"
+        return value
+
+    @field_validator("ai_gateway_quota_tiers", mode="before")
+    @classmethod
+    def _parse_quota_tiers(cls, value):
+        """The env value is JSON; empty means no tiers (quotas off)."""
+        if not isinstance(value, str):
+            return value
+        if not value.strip():
+            return {}
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                f'AI_GATEWAY_QUOTA_TIERS must be JSON such as {{"standard": 500}}: {error}'
+            ) from error
+
+    @field_validator("ai_gateway_quota_tiers", mode="after")
+    @classmethod
+    def _check_quota_tiers(cls, tiers: dict[str, float]) -> dict[str, float]:
+        """Every tier needs a name and a positive, finite ceiling: a tier with
+        no ceiling would read as "unlimited" where a typo was meant."""
+        for name, ceiling in tiers.items():
+            if not name.strip():
+                raise ValueError("AI_GATEWAY_QUOTA_TIERS has a tier with an empty name")
+            if not math.isfinite(ceiling) or ceiling <= 0:
+                raise ValueError(
+                    f"AI_GATEWAY_QUOTA_TIERS: tier {name!r} needs a positive ceiling in USD"
+                )
+        return tiers
+
+    @field_validator("ai_gateway_default_quota_tier", mode="before")
+    @classmethod
+    def _trim_default_tier(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _default_tier_exists(self):
+        """A default tier that is not defined would leave every organization
+        without a ceiling, the opposite of what setting one asks for."""
+        tier = self.ai_gateway_default_quota_tier
+        if tier and tier not in self.ai_gateway_quota_tiers:
+            raise ValueError(
+                f"AI_GATEWAY_DEFAULT_QUOTA_TIER {tier!r} is not in AI_GATEWAY_QUOTA_TIERS"
+            )
+        return self
 
     @field_validator("mcp_audit_retention_min_days", mode="after")
     @classmethod

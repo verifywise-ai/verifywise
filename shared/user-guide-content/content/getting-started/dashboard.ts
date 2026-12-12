@@ -347,6 +347,10 @@ export const dashboardContent: ArticleContent = {
     },
     {
       type: 'paragraph',
+      text: 'Hover over a top-level item and after a moment a card explains what that area is for, with two examples. "Read the guide" opens its topic in this guide, and "On the website" opens the same topic on verifywise.ai in a new tab. When the sidebar is collapsed, the card also tells you which item an icon is.',
+    },
+    {
+      type: 'paragraph',
       text: 'The "User guide" tab on the right edge of the screen opens this guide on the page that covers where you are. In LLM Evals, for example, it opens the topic for the section you have selected, such as Experiments or Datasets. Pages without their own topic open the guide for that module.',
     },
     {

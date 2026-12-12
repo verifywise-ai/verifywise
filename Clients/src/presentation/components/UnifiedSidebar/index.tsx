@@ -19,6 +19,8 @@ import VWIcon from "../VWIcon";
 import { border as borderPalette, navGroupColor, text as textPalette } from "../../themes/palette";
 import { EVALS_ITEM_ID, NAV_GROUPS, evalsDashboardRoute, resolveActive } from "./navConfig";
 import type { NavCountKey, NavExtra, NavGate, NavGroup, NavItem, NavSubItem } from "./types";
+import { NAV_CARDS } from "./navCards";
+import NavHoverCard from "./NavHoverCard";
 import type { RootState } from "../../../application/redux/store";
 import { useAuth } from "../../../application/hooks/useAuth";
 import { useCanCheck } from "../../../application/hooks/useCan";
@@ -445,6 +447,11 @@ const UnifiedSidebar: FC<UnifiedSidebarProps> = ({
                         <ChevronRight size={14} strokeWidth={1.5} />
                       )}
                     </Box>
+                  ) : undefined
+                }
+                hoverCard={
+                  NAV_CARDS[item.id] ? (
+                    <NavHoverCard title={item.label} card={NAV_CARDS[item.id]} />
                   ) : undefined
                 }
                 testId={`nav-item-${item.id}`}

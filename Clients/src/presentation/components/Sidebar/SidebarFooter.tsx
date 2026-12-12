@@ -54,8 +54,8 @@ import useUsers from "../../../application/hooks/useUsers";
 import { selectPhotoRefreshCounter } from "../../../application/redux/ui/uiSlice";
 import ReadyToSubscribeBox from "../ReadyToSubscribeBox/ReadyToSubscribeBox";
 import { useUserGuideSidebarContext } from "../UserGuide/UserGuideSidebarContext";
+import { USER_GUIDE_WEB_URL } from "../UserGuide/guideRouteMap";
 
-const USER_GUIDE_URL = "https://verifywise.ai/user-guide";
 const BLOG_URL = "https://verifywise.ai/blog";
 
 interface IManagementItem {
@@ -1193,7 +1193,7 @@ const SidebarFooter: FC<SidebarFooterProps> = ({
                   {/* Help Center */}
                   <ListItemButton
                     onClick={() => {
-                      window.open(USER_GUIDE_URL, "_blank", "noopener,noreferrer");
+                      window.open(USER_GUIDE_WEB_URL, "_blank", "noopener,noreferrer");
                       closePopup();
                     }}
                     sx={{

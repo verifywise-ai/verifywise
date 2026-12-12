@@ -15,6 +15,19 @@
  * headers, a non-standard body) and silently breaks that contract — see
  * tests/integration/rate-limiting/.
  *
+ * Counts live in Redis (rate-limit-redis on the bounded connection from
+ * database/redis.ts), so every backend replica shares one count per client and a
+ * restart or deploy does not reset it. Each limiter stores its keys under its own
+ * prefix, `rl:<config name>:`; with one shared prefix, traffic counted by one
+ * limiter would use up another's allowance. The in-memory store is used only
+ * in dev/test (RATE_LIMIT_STORE, see resolveRateLimitStoreKind).
+ *
+ * When Redis cannot answer, a limiter either lets the request through
+ * (`onStoreError: "allow"`: the global ceiling, health, webhooks, /v1, MRM
+ * ingestion, files, so a Redis outage does not take the whole API down) or
+ * answers 503 (the default: brute-force, email and paid-AI limiters, where
+ * an outage must not lift the limit).
+ *
  * Production limits:
  * - generalApiLimiter: 600/min — loose global ceiling mounted ahead of all route
  *   mounts in app.ts; stricter per-route limiters still apply on top
@@ -44,10 +57,17 @@
  * @module middleware/rateLimit
  */
 
-import rateLimit, { Options, ipKeyGenerator } from "express-rate-limit";
-import { Request, Response } from "express";
+import rateLimit, {
+  Options,
+  RateLimitRequestHandler,
+  Store,
+  ipKeyGenerator,
+} from "express-rate-limit";
+import { RedisStore, RedisReply } from "rate-limit-redis";
+import { NextFunction, Request, Response } from "express";
 import logger from "../utils/logger/fileLogger";
 import { STATUS_CODE } from "../utils/statusCode.utils";
+import { sendRateLimitCommand } from "../database/redis";
 
 // Fail closed: the strict (production) limits apply unless NODE_ENV is
 // EXPLICITLY a known non-production value. A missing or misspelled NODE_ENV in
@@ -56,6 +76,42 @@ import { STATUS_CODE } from "../utils/statusCode.utils";
 const nodeEnv = (process.env.NODE_ENV ?? "").trim().toLowerCase();
 export const isNonProduction =
   nodeEnv === "development" || nodeEnv === "test" || nodeEnv === "local";
+
+/** Where the limiters keep their counts. */
+export type RateLimitStoreKind = "redis" | "memory";
+
+/**
+ * Picks the store from RATE_LIMIT_STORE ("redis" or "memory").
+ *
+ * Unset, it is "memory" in explicit dev/test and "redis" everywhere else. The
+ * in-memory store counts per process and forgets on restart, so outside dev/test
+ * a request for it is refused (logged) and Redis is used: like the strict limits,
+ * a misconfigured environment keeps the safe choice.
+ */
+export const resolveRateLimitStoreKind = (
+  requested: string | undefined,
+  nonProduction: boolean,
+): RateLimitStoreKind => {
+  const value = (requested ?? "").trim().toLowerCase();
+  if (value === "redis") return "redis";
+  if (value === "memory") {
+    if (nonProduction) return "memory";
+    logger.error(
+      "RATE_LIMIT_STORE=memory is only allowed when NODE_ENV is development, test or local; using Redis",
+    );
+    return "redis";
+  }
+  if (value !== "") {
+    logger.warn(`Unknown RATE_LIMIT_STORE "${requested}"; expected "redis" or "memory"`);
+  }
+  return nonProduction ? "memory" : "redis";
+};
+
+/** The store the running process uses, resolved once from RATE_LIMIT_STORE and NODE_ENV. */
+export const RATE_LIMIT_STORE_KIND = resolveRateLimitStoreKind(
+  process.env.RATE_LIMIT_STORE,
+  isNonProduction,
+);
 
 /**
  * Rate limit configuration with time window and request limits
@@ -67,6 +123,12 @@ export interface RateLimitConfig {
   // Optional custom key. Defaults to per-IP. Machine-auth endpoints (e.g. MRM
   // ingestion) key by token so tenants behind a shared NAT don't share a budget.
   keyGenerator?: Options["keyGenerator"];
+  // The limiter's Redis key prefix is `rl:<name>:`. buildRateLimitConfigs sets
+  // it from the config's key; a limiter on the Redis store must have one.
+  name?: string;
+  // What a request gets when the store cannot answer (Redis down or slow):
+  // "reject" (default) answers 503, "allow" lets it through uncounted.
+  onStoreError?: "allow" | "reject";
 }
 
 /** IP plus the resolved public intake form id (see intakePublicForm.middleware). */
@@ -86,11 +148,14 @@ const intakeVisitorKey: Options["keyGenerator"] = (req, res) => {
  *
  * @param relaxed - true to apply the loosened dev/test limits, false for production
  */
-export const buildRateLimitConfigs = (relaxed: boolean): Record<string, RateLimitConfig> => ({
+const unnamedRateLimitConfigs = (relaxed: boolean): Record<string, RateLimitConfig> => ({
+  // Lets requests through when Redis is down, like the other high-volume
+  // limiters below: rejecting them would stop routine work across the app.
   fileOperations: {
     windowMinutes: 15,
     maxRequests: 100,
     message: "Too many file operation requests from this IP, please try again after 15 minutes",
+    onStoreError: "allow",
   },
   // Loose global ceiling for all API traffic, mounted ahead of the route
   // mounts in app.ts (audit 4.5). Deliberately generous — it only stops
@@ -101,6 +166,9 @@ export const buildRateLimitConfigs = (relaxed: boolean): Record<string, RateLimi
     windowMinutes: 1,
     maxRequests: relaxed ? 100000 : 600,
     message: "Too many requests from this IP, please slow down and retry",
+    // Mounted ahead of every route: rejecting on a Redis error would turn a
+    // Redis outage into a full API outage.
+    onStoreError: "allow",
   },
   auth: {
     windowMinutes: 15,
@@ -149,6 +217,7 @@ export const buildRateLimitConfigs = (relaxed: boolean): Record<string, RateLimi
     windowMinutes: 15,
     maxRequests: relaxed ? 100000 : 5000,
     message: "Too many metric ingestion requests for this token, please slow down and retry",
+    onStoreError: "allow",
     keyGenerator: (req) => {
       const tokenId = (req as { mrmIngestionToken?: { tokenId?: number } }).mrmIngestionToken
         ?.tokenId;
@@ -192,11 +261,15 @@ export const buildRateLimitConfigs = (relaxed: boolean): Record<string, RateLimi
     windowMinutes: 1,
     maxRequests: relaxed ? 100000 : 3000,
     message: "Too many requests from this IP, please slow down and retry",
+    // The gateway's own per-key limits still apply when this one cannot count.
+    onStoreError: "allow",
   },
   webhook: {
     windowMinutes: 1,
     maxRequests: relaxed ? 100000 : 100,
     message: "Too many webhook requests from this IP, please slow down and retry",
+    // Signature-verified, and a rejected delivery may not be retried by the sender.
+    onStoreError: "allow",
   },
   // Brute-force control on the actual login endpoints. Separate from `auth`
   // (which guards register/reset/change-password) because the window is shorter:
@@ -238,8 +311,24 @@ export const buildRateLimitConfigs = (relaxed: boolean): Record<string, RateLimi
     windowMinutes: 1,
     maxRequests: relaxed ? 100000 : 1000,
     message: "Too many health-check requests from this IP, please slow down",
+    // A probe must report Redis as down (/health/ready), not be blocked by it.
+    onStoreError: "allow",
   },
 });
+
+/**
+ * The rate limit configurations (see unnamedRateLimitConfigs), each with its
+ * `name` set to its key, which gives every limiter its own Redis key prefix.
+ *
+ * @param relaxed - true to apply the loosened dev/test limits, false for production
+ */
+export const buildRateLimitConfigs = (relaxed: boolean): Record<string, RateLimitConfig> =>
+  Object.fromEntries(
+    Object.entries(unnamedRateLimitConfigs(relaxed)).map(([name, config]) => [
+      name,
+      { ...config, name },
+    ]),
+  );
 
 /**
  * The configurations the running process actually uses, resolved once from NODE_ENV.
@@ -266,12 +355,122 @@ const createRateLimitHandler = (message: string, toBody: RateLimitBody = STATUS_
   };
 };
 
+/** The 503 message a rejecting limiter sends while its store cannot answer. */
+export const RATE_LIMIT_UNAVAILABLE_MESSAGE =
+  "Rate limiting is temporarily unavailable, please retry shortly";
+
+/** Retry-After, in seconds, on that 503. */
+export const RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SECONDS = 10;
+
+/** Redis key prefix of a named limiter. */
+export const rateLimitKeyPrefix = (name: string): string => `rl:${name}:`;
+
+/**
+ * A Redis store for one limiter. Every limiter gets its own instance (the
+ * library refuses a store shared between limiters) on the shared connection.
+ */
+const createRedisStore = (config: RateLimitConfig): Store => {
+  if (!config.name) {
+    // Without a name the limiter would fall back to the library's `rl:` prefix
+    // and share its counts with every other unnamed limiter.
+    throw new Error("A rate limiter on the Redis store needs a name for its key prefix");
+  }
+  return new RedisStore({
+    prefix: rateLimitKeyPrefix(config.name),
+    sendCommand: (command: string, ...args: string[]) =>
+      sendRateLimitCommand(command, args) as Promise<RedisReply>,
+  });
+};
+
+/** Shortest gap between two store error logs of one limiter. */
+export const STORE_ERROR_LOG_INTERVAL_MS = 60_000;
+
+type StoreErrorLog = (message: string) => void;
+
+/**
+ * An error log for one limiter's store errors, written at most once per
+ * STORE_ERROR_LOG_INTERVAL_MS with a count of the ones held back. During an
+ * outage every request that passes the limiter fails the same way; the
+ * connection itself logs the outage once (database/redis.ts).
+ */
+const createStoreErrorLog = (name: string): StoreErrorLog => {
+  let lastLoggedAt = Number.NEGATIVE_INFINITY;
+  let suppressed = 0;
+  return (message) => {
+    const now = Date.now();
+    if (now - lastLoggedAt < STORE_ERROR_LOG_INTERVAL_MS) {
+      suppressed++;
+      return;
+    }
+    const held = suppressed > 0 ? ` (${suppressed} more since the last report)` : "";
+    lastLoggedAt = now;
+    suppressed = 0;
+    logger.error(`Rate limit store error, ${name} limiter: ${message}${held}`);
+  };
+};
+
+/**
+ * express-rate-limit's own logs for one limiter. Store errors (init, increment)
+ * come with a message and go through the throttled store error log; its
+ * configuration checks pass the error alone, once each, and are logged as they are.
+ */
+const createLibraryLogger = (name: string, logStoreError: StoreErrorLog): Options["logger"] => ({
+  error: (error, message) => {
+    if (message === undefined) {
+      logger.error(`Rate limit configuration error, ${name} limiter: ${String(error)}`);
+      return;
+    }
+    logStoreError(`${message}: ${String(error)}`);
+  },
+  warn: (error, message) =>
+    logger.warn(`Rate limit warning, ${name} limiter: ${message ?? ""} ${String(error)}`.trim()),
+});
+
+/**
+ * Wraps a limiter whose store errors are not passed over: express-rate-limit
+ * hands such an error to next(), which would end in the generic error handler.
+ * This answers 503 instead, in the limiter's own body shape, so a client can
+ * tell "limit unavailable" from both a 429 and a server bug.
+ */
+const rejectOnStoreError = (
+  limiter: RateLimitRequestHandler,
+  toBody: RateLimitBody,
+  logStoreError: StoreErrorLog,
+): RateLimitRequestHandler => {
+  const unavailableBody: RateLimitBody = toBody === gatewayErrorBody ? toBody : STATUS_CODE[503];
+  const wrapped = (req: Request, res: Response, next: NextFunction) =>
+    limiter(req, res, (error?: unknown) => {
+      if (error === undefined) {
+        next();
+        return;
+      }
+      logStoreError(`rejecting ${req.baseUrl}${req.path} with 503: ${String(error)}`);
+      if (res.headersSent) {
+        next(error);
+        return;
+      }
+      res.setHeader("Retry-After", String(RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SECONDS));
+      res.status(503).json(unavailableBody(RATE_LIMIT_UNAVAILABLE_MESSAGE));
+    });
+  return Object.assign(wrapped, { resetKey: limiter.resetKey, getKey: limiter.getKey });
+};
+
 /**
  * Creates a rate limiter with the specified configuration
  * Uses express-rate-limit's built-in IP extraction and IPv6 normalization
+ *
+ * @param storeKind - where counts are kept; defaults to the process's
+ *   RATE_LIMIT_STORE_KIND. Tests pass "redis" to run against a real Redis.
  */
-export const createRateLimiter = (config: RateLimitConfig, toBody?: RateLimitBody) => {
+export const createRateLimiter = (
+  config: RateLimitConfig,
+  toBody: RateLimitBody = STATUS_CODE[429],
+  storeKind: RateLimitStoreKind = RATE_LIMIT_STORE_KIND,
+): RateLimitRequestHandler => {
   const handler: Options["handler"] = createRateLimitHandler(config.message, toBody);
+  const allowOnStoreError = config.onStoreError === "allow";
+  const limiterName = config.name ?? "unnamed";
+  const logStoreError = createStoreErrorLog(limiterName);
   const options: Partial<Options> = {
     windowMs: config.windowMinutes * 60 * 1000,
     max: config.maxRequests,
@@ -281,9 +480,14 @@ export const createRateLimiter = (config: RateLimitConfig, toBody?: RateLimitBod
     // Let express-rate-limit handle IP extraction with IPv6 support
     // This automatically uses req.ip with proper IPv6 normalization
     ...(config.keyGenerator ? { keyGenerator: config.keyGenerator } : {}),
+    // Omitted for "memory", which keeps express-rate-limit's default MemoryStore.
+    ...(storeKind === "redis" ? { store: createRedisStore(config) } : {}),
+    passOnStoreError: allowOnStoreError,
+    logger: createLibraryLogger(limiterName, logStoreError),
   };
 
-  return rateLimit(options);
+  const limiter = rateLimit(options);
+  return allowOnStoreError ? limiter : rejectOnStoreError(limiter, toBody, logStoreError);
 };
 
 /**
