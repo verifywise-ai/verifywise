@@ -104,7 +104,7 @@ export function invalidateSourceCache(): void {
 /**
  * Invalidate once a write is visible to other connections. Pass the
  * transaction the write ran in (with RLS enforcement, `req.rlsTransaction`,
- * committed only when the response finishes). Invalidating before the commit
+ * committed only as the response is sent). Invalidating before the commit
  * would let a concurrent reload cache the old row, such as a revoked key, for
  * a full TTL. A rollback changed nothing, so it invalidates nothing. Without
  * a transaction the write is already committed and the cache is dropped now.

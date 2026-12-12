@@ -59,6 +59,15 @@ until the flag and the app-role credentials are set.
      (bound via replacements, never interpolated), attaches the transaction
      to `req.rlsTransaction` and the AsyncLocalStorage context, and commits
      on successful responses / rolls back on errors or aborted connections.
+   - **The transaction settles before the response is sent.** `res.end` is
+     held until the commit or rollback is done, so a client can read what it
+     just wrote. If the commit fails, the client gets a 500 instead of the
+     handler's success answer; a stream that has already started is cut off.
+     Queries still running when the handler answers finish first. Queries it
+     issues after answering (an audit entry, a notification) each run in
+     their own short transaction bound to the same organization, so a
+     rollback of the request does not undo them. After a failed commit they
+     are refused.
    - `enableRlsQueryScoping` (wired once in `Servers/database/db.ts`) routes
      every `sequelize.query` issued inside the request's AsyncLocalStorage
      context through that transaction.
