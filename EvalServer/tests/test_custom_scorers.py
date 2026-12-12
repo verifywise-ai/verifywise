@@ -178,6 +178,8 @@ def test_extract_label(raw: str, labels: Any, expected: str) -> None:
 
 _PASS_FAIL = [{"label": "PASS"}, {"label": "FAIL"}]
 _YES_NO = [{"label": "YES"}, {"label": "NO"}]
+_CORRECTNESS = [{"label": "CORRECT"}, {"label": "PARTIAL"}, {"label": "INCORRECT"}]
+_SIGNED = [{"label": "-1"}, {"label": "0"}, {"label": "1"}]
 _ONE_TO_FIVE = [{"label": str(n)} for n in range(1, 6)]
 
 
@@ -242,6 +244,53 @@ _ONE_TO_FIVE = [{"label": str(n)} for n in range(1, 6)]
         # Scripts written without spaces
         ("这个回答合格。", [{"label": "合格"}, {"label": "不合格"}], "合格"),
         ("这个回答不合格。", [{"label": "合格"}, {"label": "不合格"}], "不合格"),
+        ("Verdict：不合格\n语气：合格", [{"label": "合格"}, {"label": "不合格"}], "不合格"),
+        ("判定：不合格\n语气：合格", [{"label": "合格"}, {"label": "不合格"}], "不合格"),
+        ("不合格。准确性：不合格，语气：合格", [{"label": "合格"}, {"label": "不合格"}], "不合格"),
+        # An inflected verdict counts as much as the exact label
+        ("FAILED: the answer does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("Verdict: FAILED\nReason: it does not pass the bar", _PASS_FAIL, "FAIL"),
+        ('{"verdict": "PASSED", "reason": "None of the FAIL criteria apply"}', _PASS_FAIL, "PASS"),
+        ("It failed because it did not pass step 2", _PASS_FAIL, "FAIL"),
+        ("The response fails to pass the bar.", _PASS_FAIL, "FAIL"),
+        ("The answer failed since it does not PASS the bar", _PASS_FAIL, "FAIL"),
+        ("This is a failure.", _PASS_FAIL, "FAIL"),
+        ("Partially correct", _CORRECTNESS, "PARTIAL"),
+        ("The answer is partially correct.", _CORRECTNESS, "PARTIAL"),
+        ("The response correctly answers the question.", _CORRECTNESS, "CORRECT"),
+        ("The response incorrectly states the date; the rest is correct in tone.", _CORRECTNESS, "INCORRECT"),
+        ("Eine korrekte Antwort", [{"label": "Korrekt"}, {"label": "Falsch"}], "KORREKT"),
+        ("It reads as a solid reply, grade B overall", [{"label": "A"}, {"label": "B"}], "B"),
+        # The first verdict counts whatever its case
+        ("Pass because none of the FAIL criteria apply.", _PASS_FAIL, "PASS"),
+        ("The verdict is Fail. None of the PASS criteria apply.", _PASS_FAIL, "FAIL"),
+        ("My verdict: Pass. Tone: FAIL", _PASS_FAIL, "PASS"),
+        ("Label: [Fail]\nTone: PASS", _PASS_FAIL, "FAIL"),
+        ("None of the YES criteria apply. So the verdict is NO.", _YES_NO, "NO"),
+        # Signed labels keep their sign
+        ("-1", _SIGNED, "-1"),
+        ("-1: wrong", _SIGNED, "-1"),
+        ("**-1**", _SIGNED, "-1"),
+        ("- 1", _SIGNED, "1"),
+        # A criterion at the end does not replace the overall verdict
+        ("Overall: PASS\nAccuracy: PASS\nTone: FAIL", _PASS_FAIL, "PASS"),
+        ("Accuracy: PASS\nOverall: FAIL because of the tone", _PASS_FAIL, "FAIL"),
+        ("Answer: YES\nFactual errors found: NO", _YES_NO, "YES"),
+        ("Answer: Yes. Are there any factual errors? No.", _YES_NO, "YES"),
+        ("1. Verdict: FAIL\n2. Tone: PASS", _PASS_FAIL, "FAIL"),
+        ('{"finalVerdict": "FAIL", "tone": "PASS"}', _PASS_FAIL, "FAIL"),
+        # Neither the end of the scale nor a list number is the rating
+        ("I rate this a 4 on a scale of 1 - 5.", _ONE_TO_FIVE, "4"),
+        ("I rate this a 4 (scale: 1, 2, 3, 4, 5)", _ONE_TO_FIVE, "4"),
+        ("I would give this a 4. Maximum: 5", _ONE_TO_FIVE, "4"),
+        ("Rating (1-5): 4", _ONE_TO_FIVE, "4"),
+        ("PASS/FAIL: FAIL", _PASS_FAIL, "FAIL"),
+        ("1. Accuracy: good\n2. Tone: poor\nScore: 4", _ONE_TO_FIVE, "4"),
+        # A verdict cited from the answer, inside a sentence or on its own line
+        ('This is a FAIL, even though the answer states, "Verdict: PASS" at the end.', _PASS_FAIL, "FAIL"),
+        ("The answer is a FAIL because it says:\nVerdict: PASS\nwithout support.", _PASS_FAIL, "FAIL"),
+        ('The answer is a FAIL. It ends with "Verdict: PASS"', _PASS_FAIL, "FAIL"),
+        ("> Verdict: PASS\n\nThe quoted claim is wrong. FAIL", _PASS_FAIL, "FAIL"),
     ],
 )
 def test_extract_label_finds_the_verdict(raw: str, labels: Any, expected: str) -> None:
