@@ -175,8 +175,8 @@ def render_messages(
     return rendered
 
 
-# A prompt that already asks for the JSON verdict this module reads
-_ASKS_FOR_VERDICT = re.compile(r"[\"'](?:verdict|label)[\"']\s*:", re.IGNORECASE)
+# The "verdict" or "label" in JSON a prompt shows the judge, with its value
+_VERDICT_IN_PROMPT = re.compile(r"[\"'](?:verdict|label)[\"']\s*:\s*([^\n,}]*)", re.IGNORECASE)
 
 
 def with_verdict_format(
@@ -187,23 +187,39 @@ def with_verdict_format(
     """
     Ask the judge for {"verdict": ..., "reason": ...}, after everything else it is sent.
 
-    A verdict in free text can only be guessed at. The scorer's own prompt is left alone
-    when it asks for this JSON already, which the default prompt does. That is read from
-    the templates: the rendered text also holds the evaluated answer. The verdict comes
-    first so that a reply cut off by the token limit still has it.
+    A verdict in free text can only be guessed at. A prompt that shows this JSON with one of
+    the scorer's labels is left alone, apart from naming the labels it leaves out: the
+    default prompt shows only PASS, whatever the choices are. This is read from the
+    templates, as the rendered text also holds the evaluated answer.
+
+    The verdict comes first, so a reply cut off by the token limit still has it, unless the
+    prompt wants reasoning before the verdict.
     """
     labels = [cs["label"].strip() for cs in choice_scores if (cs.get("label") or "").strip()]
-    if not labels or any(
-        _ASKS_FOR_VERDICT.search(msg.get("content") or msg.get("template") or "") for msg in templates
-    ):
+    if not labels:
         return messages
 
-    choices = ", ".join(json.dumps(label, ensure_ascii=False) for label in labels)
-    request = (
-        "Reply with JSON only, in this exact format, whatever format was asked for above: "
-        '{"verdict": "<your verdict>", "reason": "<brief explanation>"}\n'
-        f"The verdict must be exactly one of: {choices}"
-    )
+    def named_in(text: str) -> List[str]:
+        return [
+            label
+            for label in labels
+            if re.search(rf"{_LABEL_START}{re.escape(label)}{_LABEL_END}", text, re.IGNORECASE)
+        ]
+
+    prompt = "\n".join(msg.get("content") or msg.get("template") or "" for msg in templates)
+    choices = f"The verdict must be exactly one of: {', '.join(json.dumps(x, ensure_ascii=False) for x in labels)}"
+    if any(named_in(value) for value in _VERDICT_IN_PROMPT.findall(prompt)):
+        # A judge shown PASS knows FAIL, so the default scorer's prompt does not change
+        if len(named_in(prompt)) == len(labels) or {label.upper() for label in labels} == {"PASS", "FAIL"}:
+            return messages
+        request = choices
+    else:
+        request = (
+            "Reply with JSON only, in this exact format, whatever format was asked for above: "
+            '{"verdict": "<your verdict>", "reason": "<brief explanation>"}\n'
+            'If you were asked to reason before deciding, do so in "reason" and put it before "verdict".\n'
+            f"{choices}"
+        )
     if messages and messages[-1]["role"] == "user":
         last = messages[-1]
         return [*messages[:-1], {**last, "content": f"{last['content']}\n\n{request}"}]
@@ -667,9 +683,7 @@ async def run_custom_scorer(
         **(metadata or {}),
     }
     
-    rendered_messages = with_verdict_format(
-        render_messages(messages_templates, values), messages_templates, choice_scores
-    )
+    rendered_messages = render_messages(messages_templates, values)
     
     # Get the appropriate client for this provider
     try:
@@ -695,6 +709,9 @@ async def run_custom_scorer(
     
     try:
         from utils.gateway_litellm_client import gateway_completion_sync, to_litellm_model, top_p_to_send
+
+        # Inside the try: malformed choice scores give an error result
+        rendered_messages = with_verdict_format(rendered_messages, messages_templates, choice_scores)
 
         if provider not in SELF_HOSTED_PROVIDERS:
             litellm_model = to_litellm_model(provider, model_name)

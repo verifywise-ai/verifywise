@@ -13,6 +13,7 @@ Covered:
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, patch
@@ -955,12 +956,52 @@ def test_a_free_text_prompt_is_asked_for_a_json_verdict_last() -> None:
 
 @pytest.mark.parametrize(
     "prompt",
-    ['{{output}} Reply with JSON only: {"verdict": "PASS", "reason": "brief"}', "Return {'label': 'PASS'} {{output}}"],
+    [
+        '{{output}} Reply with JSON only: {"verdict": "PASS", "reason": "brief"}',
+        '{{output}} Reply as {"verdict": "<PASS or FAIL>"}',
+        "Return {'label': 'PASS'} {{output}}",
+    ],
 )
 def test_a_prompt_that_asks_for_the_json_verdict_is_sent_unchanged(prompt: str) -> None:
     templates = [{"role": "user", "content": prompt}]
     messages = render_messages(templates, {"output": "x"})
     assert with_verdict_format(messages, templates, _PASS_FAIL) == messages
+
+
+def test_labels_missing_from_a_json_prompt_are_named() -> None:
+    templates = [{"role": "user", "content": '{{output}} Reply with {"verdict": "PASS", "reason": "brief"}'}]
+    labels = [{"label": "PASS"}, {"label": "PARTIAL"}, {"label": "FAIL"}]
+    content = with_verdict_format(templates, templates, labels)[-1]["content"]
+    assert content.endswith('exactly one of: "PASS", "PARTIAL", "FAIL"')
+    assert "whatever format" not in content
+
+
+@pytest.mark.parametrize(
+    "prompt,labels",
+    [
+        # The default prompt with other choices: its PASS is not one of them
+        ('{{output}} Reply with {"verdict": "PASS", "reason": "brief"}', [{"label": "Good"}, {"label": "Poor"}]),
+        # The JSON is the evaluated model's format, not the judge's
+        ('The model must return {"label": "spam"}. Output: {{output}}. PASS or FAIL?', _PASS_FAIL),
+    ],
+)
+def test_json_without_the_scorers_labels_does_not_count(prompt: str, labels: Any) -> None:
+    templates = [{"role": "user", "content": prompt}]
+    content = with_verdict_format(templates, templates, labels)[-1]["content"]
+    assert "whatever format was asked for above" in content
+    assert json.dumps(labels[1]["label"]) in content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("choice_scores", [[{"label": 1, "score": 1}], ["PASS"]])
+async def test_malformed_choice_scores_give_an_error_result(
+    monkeypatch: pytest.MonkeyPatch, choice_scores: Any
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    _route_gateway_to(monkeypatch, MagicMock())
+    result = await run_custom_scorer(_scorer_row(choice_scores=choice_scores), input_text="q", output_text="a")
+    assert result.label == "ERROR"
+    assert result.error
 
 
 def test_json_in_the_evaluated_answer_does_not_stop_the_request() -> None:

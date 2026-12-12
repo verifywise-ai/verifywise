@@ -506,7 +506,7 @@ export default function CreateScorerModal({
         <Box mb={3}>
           <SectionHeading
             label="Prompt"
-            tooltip="The messages sent to the judge LLM. Use {{input}}, {{output}}, and {{expected}} to inject test-case values. The judge is also asked to reply in JSON with one of your choice labels, unless your prompt already asks for that JSON."
+            tooltip="The messages sent to the judge LLM. Use {{input}}, {{output}}, and {{expected}} to inject test-case values. If your prompt does not ask for a JSON verdict with your choice labels, that request is added at the end."
           />
           <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mb: 1.5 }}>
             Variables:{" "}
