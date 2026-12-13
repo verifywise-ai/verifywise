@@ -125,6 +125,31 @@ describe("batched writes (Step 4b)", () => {
       ]);
     });
 
+    it("createFileEntityLinksBatch never links another organization's file", async () => {
+      const own = await createTestFile(orgA, userA);
+      const foreign = await createTestFile(orgB, userB);
+      const link = (...fileIds: number[]) =>
+        sequelize.transaction((transaction) =>
+          createFileEntityLinksBatch(
+            orgA,
+            "evidence_hub",
+            "evidence",
+            6,
+            "evidence",
+            fileIds.map((fileId) => ({ fileId })),
+            transaction,
+          ),
+        );
+
+      await expect(link(own, foreign)).rejects.toThrow("File not found");
+      expect(await linksOf(orgA, "evidence_hub", "evidence", 6)).toEqual([]);
+
+      await link(own);
+      // Linking the same file again, or twice in one call, is not an error.
+      await link(own, own);
+      expect(await linksOf(orgA, "evidence_hub", "evidence", 6)).toHaveLength(1);
+    });
+
     it("issue no statement for empty input", async () => {
       const spy = countStatements(/file_entity_links/);
       try {

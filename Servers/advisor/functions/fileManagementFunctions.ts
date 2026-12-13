@@ -1,11 +1,15 @@
 import { getFileById, getFileMetadataByProjectId } from "../../utils/fileUpload.utils";
+import { actingProjectViewer, NO_PROJECT_VIEWER, useCaseRefusalForTool } from "./useCaseScope";
 import {
   createFolderQuery,
+  getFolderByIdQuery,
   assignFilesToFolderQuery,
   removeFileFromFolderQuery,
 } from "../../utils/virtualFolder.utils";
+import { getOrganizationFileIds } from "../../utils/files/file.utils";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
+import { QueryTypes } from "sequelize";
 import logger from "../../utils/logger/fileLogger";
 
 // ============================================================================
@@ -278,15 +282,97 @@ const getFileExecutiveSummary = async (
 // Write Tools (Human Confirmation Flow)
 // ============================================================================
 
+// The foreign keys accept any organization's row, so ids are checked here.
+
+async function assertOwnFile(fileId: number, organizationId: number): Promise<void> {
+  if (!(await getOrganizationFileIds([fileId], organizationId)).has(fileId)) {
+    throw new Error(`File #${fileId} not found.`);
+  }
+}
+
+async function assertOwnFolder(folderId: number, organizationId: number): Promise<void> {
+  if (!(await getFolderByIdQuery(organizationId, folderId))) {
+    throw new Error(`Folder #${folderId} not found.`);
+  }
+}
+
+/**
+ * Why the acting user may not attach or detach the file; null when they may.
+ * A file's use case decides who can open it, so a file in a use case takes
+ * write access to that use case (the tool bridge's rule for a project_id).
+ */
+async function fileMoveRefusal(
+  toolName: string,
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> {
+  const fileId = params.file_id as number;
+  const notFound = `File #${fileId} not found.`;
+  if ((await actingProjectViewer(params, organizationId)) === NO_PROJECT_VIEWER) return notFound;
+
+  const [file] = (await sequelize.query(
+    `SELECT project_id FROM files WHERE id = :fileId AND organization_id = :organizationId`,
+    { replacements: { fileId, organizationId }, type: QueryTypes.SELECT },
+  )) as { project_id: number | null }[];
+  if (!file) return notFound;
+  if (file.project_id === null) return null;
+  const refusal = await useCaseRefusalForTool(
+    toolName,
+    { ...params, project_id: file.project_id },
+    organizationId,
+    true,
+  );
+  return refusal && notFound;
+}
+
+const attachRefusal = async (
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> => {
+  const toolName = "agent_attach_file_to_entity";
+  const refusal = await fileMoveRefusal(toolName, params, organizationId);
+  if (refusal) return refusal;
+
+  const entityId = params.entity_id as number;
+  switch (params.entity_type) {
+    case "project":
+      return useCaseRefusalForTool(
+        toolName,
+        { ...params, project_id: entityId },
+        organizationId,
+        true,
+      );
+    case "organization":
+      return entityId === organizationId ? null : `Organization #${entityId} not found.`;
+    case "model": {
+      const rows = await sequelize.query(
+        `SELECT id FROM model_inventories WHERE id = :entityId AND organization_id = :organizationId`,
+        { replacements: { entityId, organizationId }, type: QueryTypes.SELECT },
+      );
+      return rows.length > 0 ? null : `Model #${entityId} not found.`;
+    }
+    default:
+      return null;
+  }
+};
+
+// The target is not checked: a file can still point at a deleted model.
+const detachRefusal = (params: Record<string, unknown>, organizationId: number) =>
+  fileMoveRefusal("agent_detach_file_from_entity", params, organizationId);
+
 const agentAttachFileToEntity = createWriteToolFn({
   toolName: "agent_attach_file_to_entity",
   warningLevel: "warning",
+  precheckFn: attachRefusal,
   descriptionFn: (params) =>
     `Attach file #${params.file_id} to ${params.entity_type} #${params.entity_id}`,
   executeFn: async (params, organizationId) => {
     const fileId = params.file_id as number;
     const entityType = params.entity_type as string;
     const entityId = params.entity_id as number;
+
+    const refusal = await attachRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
 
     // Update the file's source and associated entity reference
     await sequelize.query(
@@ -315,12 +401,16 @@ const agentAttachFileToEntity = createWriteToolFn({
 const agentDetachFileFromEntity = createWriteToolFn({
   toolName: "agent_detach_file_from_entity",
   warningLevel: "warning",
+  precheckFn: detachRefusal,
   descriptionFn: (params) =>
     `Detach file #${params.file_id} from ${params.entity_type} #${params.entity_id}`,
   executeFn: async (params, organizationId) => {
     const fileId = params.file_id as number;
     const entityType = params.entity_type as string;
     const entityId = params.entity_id as number;
+
+    const refusal = await detachRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
 
     // Clear the entity association based on type
     await sequelize.query(
@@ -353,10 +443,13 @@ const agentCreateVirtualFolder = createWriteToolFn({
   descriptionFn: (params) =>
     `Create virtual folder "${params.name}"${params.parent_folder_id ? ` under folder #${params.parent_folder_id}` : ""}`,
   executeFn: async (params, organizationId) => {
+    const parentId = (params.parent_folder_id as number) || undefined;
+    if (parentId) await assertOwnFolder(parentId, organizationId);
+
     const folder = await createFolderQuery(
       {
         name: params.name as string,
-        parent_id: (params.parent_folder_id as number) || undefined,
+        parent_id: parentId,
       },
       (params._userId as number) || 0,
       organizationId,
@@ -372,6 +465,9 @@ const agentAssignFileToFolder = createWriteToolFn({
   executeFn: async (params, organizationId) => {
     const fileId = params.file_id as number;
     const folderId = params.folder_id as number;
+
+    await assertOwnFile(fileId, organizationId);
+    await assertOwnFolder(folderId, organizationId);
 
     const count = await assignFilesToFolderQuery(
       organizationId,

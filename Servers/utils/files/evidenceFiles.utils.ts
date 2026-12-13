@@ -7,6 +7,8 @@
 
 import { sequelize } from "../../database/db";
 import { QueryTypes } from "sequelize";
+import { assertFileStillInOrganization, getOrganizationFileIds } from "./file.utils";
+import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
 
 /**
  * Standard evidence file structure matching the old JSONB format
@@ -203,7 +205,8 @@ export async function getEvidenceFilesWithLinkIdsForEntities(
 }
 
 /**
- * Create a file entity link (used when uploading evidence files)
+ * Create a file entity link (used when uploading evidence files). A file that
+ * is not the organization's is never linked: that throws a NotFoundException.
  */
 export async function createFileEntityLink(
   organizationId: number,
@@ -215,11 +218,14 @@ export async function createFileEntityLink(
   createdBy?: number,
   transaction?: any,
 ): Promise<void> {
-  await sequelize.query(
+  const inserted = (await sequelize.query(
     `INSERT INTO file_entity_links
       (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by, created_at)
-     VALUES (:organizationId, :fileId, :frameworkType, :entityType, :entityId, :linkType, :createdBy, NOW())
-     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
+     SELECT f.organization_id, f.id, :frameworkType, :entityType, :entityId, :linkType, :createdBy, NOW()
+       FROM files f
+      WHERE f.id = :fileId AND f.organization_id = :organizationId
+     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
+     RETURNING id`,
     {
       replacements: {
         organizationId,
@@ -230,14 +236,19 @@ export async function createFileEntityLink(
         linkType,
         createdBy: createdBy ?? null,
       },
+      type: QueryTypes.SELECT,
       ...(transaction && { transaction }),
     },
-  );
+  )) as unknown as { id: number }[];
+  if (inserted.length === 0) {
+    await assertFileStillInOrganization(fileId, organizationId, transaction);
+  }
 }
 
 /**
  * Batched createFileEntityLink: one multi-row INSERT for many files of one
- * entity instead of one insert per file.
+ * entity instead of one insert per file. As there, a file that is not the
+ * organization's is never linked: that throws a NotFoundException.
  */
 export async function createFileEntityLinksBatch(
   organizationId: number,
@@ -261,18 +272,31 @@ export async function createFileEntityLinksBatch(
   const valueClauses = files.map((file, i) => {
     replacements[`fileId_${i}`] = file.fileId;
     replacements[`createdBy_${i}`] = file.createdBy ?? null;
-    return `(:organizationId, :fileId_${i}, :frameworkType, :entityType, :entityId, :linkType, :createdBy_${i}, NOW())`;
+    return `(:fileId_${i}::int, :createdBy_${i}::int)`;
   });
-  await sequelize.query(
+  const inserted = (await sequelize.query(
     `INSERT INTO file_entity_links
       (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by, created_at)
-     VALUES ${valueClauses.join(", ")}
-     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
+     SELECT f.organization_id, f.id, :frameworkType, :entityType, :entityId, :linkType, v.created_by, NOW()
+       FROM (VALUES ${valueClauses.join(", ")}) AS v(file_id, created_by)
+       JOIN files f ON f.id = v.file_id AND f.organization_id = :organizationId
+     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
+     RETURNING file_id`,
     {
       replacements,
+      type: QueryTypes.SELECT,
       ...(transaction && { transaction }),
     },
-  );
+  )) as unknown as { file_id: number }[];
+
+  // Not inserted: already linked, or not a file of the organization.
+  const linked = new Set(inserted.map((row) => Number(row.file_id)));
+  const rest = files.map((file) => file.fileId).filter((id) => !linked.has(id));
+  const own = await getOrganizationFileIds(rest, organizationId, transaction);
+  const missing = rest.find((id) => !own.has(id));
+  if (missing !== undefined) {
+    throw new NotFoundException("File not found", "file", missing);
+  }
 }
 
 /**

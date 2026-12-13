@@ -460,27 +460,18 @@ export const assignFilesToFolderQuery = async (
 ): Promise<number> => {
   if (fileIds.length === 0) return 0;
 
-  // Use INSERT ... ON CONFLICT DO NOTHING to handle duplicates gracefully
-  const values = fileIds
-    .map((_, i) => `(:organizationId, :file_id_${i}, :folderId, :userId, NOW())`)
-    .join(", ");
-
-  const replacements: Record<string, unknown> = {
-    organizationId,
-    folderId,
-    userId,
-  };
-  fileIds.forEach((fileId, i) => {
-    replacements[`file_id_${i}`] = fileId;
-  });
-
+  // Only the organization's files go in, and only into its own folder (the
+  // foreign keys accept any organization's). Existing assignments are kept.
   const result = await sequelize.query<{ id: number }>(
     `INSERT INTO file_folder_mappings (organization_id, file_id, folder_id, assigned_by, assigned_at)
-     VALUES ${values}
+     SELECT f.organization_id, f.id, vf.id, :userId, NOW()
+       FROM files f
+       JOIN virtual_folders vf ON vf.organization_id = f.organization_id AND vf.id = :folderId
+      WHERE f.organization_id = :organizationId AND f.id IN (:fileIds)
      ON CONFLICT (file_id, folder_id) DO NOTHING
      RETURNING id`,
     {
-      replacements,
+      replacements: { organizationId, folderId, userId, fileIds },
       type: QueryTypes.SELECT,
       transaction,
     },
@@ -530,30 +521,33 @@ export const bulkUpdateFileFoldersQuery = async (
     },
   );
 
-  // Add new assignments
+  // Add new assignments: the organization's file, in its own folders only
   if (folderIds.length > 0) {
-    const values = folderIds
-      .map((_, i) => `(:organizationId, :fileId, :folder_id_${i}, :userId, NOW())`)
-      .join(", ");
-
-    const replacements: Record<string, unknown> = {
-      organizationId,
-      fileId,
-      userId,
-    };
-    folderIds.forEach((folderId, i) => {
-      replacements[`folder_id_${i}`] = folderId;
-    });
-
     await sequelize.query(
       `INSERT INTO file_folder_mappings (organization_id, file_id, folder_id, assigned_by, assigned_at)
-       VALUES ${values}`,
-      {
-        replacements,
-        transaction,
-      },
+       SELECT f.organization_id, f.id, vf.id, :userId, NOW()
+         FROM virtual_folders vf
+         JOIN files f ON f.organization_id = vf.organization_id AND f.id = :fileId
+        WHERE vf.organization_id = :organizationId AND vf.id IN (:folderIds)`,
+      { replacements: { organizationId, fileId, userId, folderIds }, transaction },
     );
   }
+};
+
+/**
+ * How many of `folderIds` (distinct) are folders of the organization
+ */
+export const countOrganizationFoldersQuery = async (
+  organizationId: number,
+  folderIds: number[],
+  transaction?: Transaction,
+): Promise<number> => {
+  if (folderIds.length === 0) return 0;
+  const rows = await sequelize.query(
+    `SELECT id FROM virtual_folders WHERE organization_id = :organizationId AND id IN (:folderIds)`,
+    { replacements: { organizationId, folderIds }, type: QueryTypes.SELECT, transaction },
+  );
+  return rows.length;
 };
 
 /**

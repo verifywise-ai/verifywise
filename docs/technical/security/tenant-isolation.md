@@ -2,7 +2,7 @@
 
 > **Scope:** VerifyWise Node/TypeScript backend (`Servers/`), plus the frontend isolation tests in `Clients/` (§6.4).  
 > **Policy owner:** Technical Lead / Security reviewer  
-> **Last updated:** 2026-11-29
+> **Last updated:** 2026-12-12
 
 ## 1. Purpose
 
@@ -165,6 +165,12 @@ const [rows] = await sequelize.query(`SELECT * FROM projects WHERE id = :id`, {
 // INCORRECT — trusting body.organizationId
 const orgId = req.body.organizationId;
 ```
+
+A foreign key does not check the organization: `file_id REFERENCES files(id)`
+accepts any organization's file. Check every id a request links to before the
+insert, and answer as for a missing row. For files use `getOrganizationFileIds`
+(`utils/files/file.utils.ts`). Joins from a link table must also match
+`organization_id` on both sides.
 
 ## 5. Correct vs. Incorrect Examples
 

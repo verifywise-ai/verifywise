@@ -17,18 +17,22 @@ import { translateError } from "../utils/i18n.utils";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 import {
   createFileEntityLink,
+  getOrganizationFileIds,
   deleteFileEntityLink,
   getFilesWithMetadataForEntity,
   FrameworkType,
   EntityType,
   LinkType,
 } from "../utils/files/file.utils";
+import { toPositiveId } from "../utils/modelReferences.utils";
+import { checkedUseCaseId } from "../middleware/projectAccess.middleware";
 import { parseBulkIds, assertOrgOwnsIds, withBulkTransaction } from "../utils/bulkAction.utils";
 import { getUserProjects } from "../utils/project.utils";
 import { resolveFileContent } from "../services/storage";
 import { withStorageCleanup } from "../services/storage/transactionRegistry";
 import {
   ForbiddenException,
+  NotFoundException,
   ValidationException,
 } from "../domain.layer/exceptions/custom.exception";
 
@@ -353,10 +357,10 @@ export async function postFileContent(req: RequestWithFile, res: Response): Prom
  * Works across all frameworks: EU AI Act, NIST AI, ISO 27001, ISO 42001, plugins
  *
  * POST /files/attach
- * Body: { file_id, framework_type, entity_type, entity_id, project_id?, link_type? }
+ * Body: { file_id, framework_type, entity_type, entity_id, link_type? }
  */
 export async function attachFileToEntity(req: Request, res: Response): Promise<any> {
-  const { file_id, framework_type, entity_type, entity_id, project_id, link_type } = req.body;
+  const { file_id, framework_type, entity_type, entity_id, link_type } = req.body;
 
   // Validate required fields
   if (!file_id || !framework_type || !entity_type || !entity_id) {
@@ -385,13 +389,23 @@ export async function attachFileToEntity(req: Request, res: Response): Promise<a
   });
 
   try {
+    // Another organization's file reads as missing. A file of a use case the
+    // caller is not in is accepted: the file manager offers those too.
+    const fileId = toPositiveId(file_id);
+    if (
+      fileId === null ||
+      !(await getOrganizationFileIds([fileId], req.organizationId)).has(fileId)
+    ) {
+      return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
+    }
+
     const link = await createFileEntityLink(
       {
-        file_id: parseInt(file_id, 10),
+        file_id: fileId,
         framework_type: framework_type as FrameworkType,
         entity_type: entity_type as EntityType,
         entity_id: parseInt(entity_id, 10),
-        project_id: project_id ? parseInt(project_id, 10) : undefined,
+        project_id: checkedUseCaseId(res),
         link_type: (link_type as LinkType) || "evidence",
         created_by: req.userId,
       },
@@ -414,6 +428,10 @@ export async function attachFileToEntity(req: Request, res: Response): Promise<a
       return res.status(200).json({ message: req.t!("File already attached to this entity") });
     }
   } catch (error) {
+    // Deleted between the check and the insert
+    if (error instanceof NotFoundException) {
+      return res.status(404).json(STATUS_CODE[404](translateError(req, error)));
+    }
     await logFailure({
       eventType: "Create",
       description: "Failed to attach file to entity",
@@ -464,8 +482,13 @@ export async function detachFileFromEntity(req: Request, res: Response): Promise
   });
 
   try {
+    const fileId = toPositiveId(file_id);
+    if (fileId === null) {
+      return res.status(404).json(STATUS_CODE[404](req.t!("File link not found")));
+    }
+
     const deleted = await deleteFileEntityLink(
-      parseInt(file_id, 10),
+      fileId,
       framework_type as FrameworkType,
       entity_type as EntityType,
       parseInt(entity_id, 10),
@@ -505,10 +528,10 @@ export async function detachFileFromEntity(req: Request, res: Response): Promise
  * Attaches multiple files to an entity at once
  *
  * POST /files/attach-bulk
- * Body: { file_ids: number[], framework_type, entity_type, entity_id, project_id?, link_type? }
+ * Body: { file_ids: number[], framework_type, entity_type, entity_id, link_type? }
  */
 export async function attachFilesToEntity(req: Request, res: Response): Promise<any> {
-  const { file_ids, framework_type, entity_type, entity_id, project_id, link_type } = req.body;
+  const { file_ids, framework_type, entity_type, entity_id, link_type } = req.body;
 
   // Validate required fields
   if (!file_ids || !Array.isArray(file_ids) || file_ids.length === 0) {
@@ -539,16 +562,25 @@ export async function attachFilesToEntity(req: Request, res: Response): Promise<
 
   try {
     const results: { file_id: number; success: boolean; message: string }[] = [];
+    const ownFileIds = await getOrganizationFileIds(
+      file_ids.map(toPositiveId).filter((id): id is number => id !== null),
+      req.organizationId,
+    );
 
     for (const fileId of file_ids) {
+      const ownId = toPositiveId(fileId);
+      if (ownId === null || !ownFileIds.has(ownId)) {
+        results.push({ file_id: fileId, success: false, message: req.t!("File not found") });
+        continue;
+      }
       try {
         const link = await createFileEntityLink(
           {
-            file_id: parseInt(fileId, 10),
+            file_id: ownId,
             framework_type: framework_type as FrameworkType,
             entity_type: entity_type as EntityType,
             entity_id: parseInt(entity_id, 10),
-            project_id: project_id ? parseInt(project_id, 10) : undefined,
+            project_id: checkedUseCaseId(res),
             link_type: (link_type as LinkType) || "evidence",
             created_by: req.userId,
           },
@@ -564,7 +596,7 @@ export async function attachFilesToEntity(req: Request, res: Response): Promise<
         results.push({
           file_id: fileId,
           success: false,
-          message: (err as Error).message,
+          message: translateError(req, err),
         });
       }
     }
