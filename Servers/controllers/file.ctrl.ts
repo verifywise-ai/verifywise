@@ -25,6 +25,7 @@ import {
   LinkType,
 } from "../utils/files/file.utils";
 import { toPositiveId } from "../utils/modelReferences.utils";
+import { checkedUseCaseId } from "../middleware/projectAccess.middleware";
 import { parseBulkIds, assertOrgOwnsIds, withBulkTransaction } from "../utils/bulkAction.utils";
 import { getUserProjects } from "../utils/project.utils";
 import { resolveFileContent } from "../services/storage";
@@ -356,10 +357,10 @@ export async function postFileContent(req: RequestWithFile, res: Response): Prom
  * Works across all frameworks: EU AI Act, NIST AI, ISO 27001, ISO 42001, plugins
  *
  * POST /files/attach
- * Body: { file_id, framework_type, entity_type, entity_id, project_id?, link_type? }
+ * Body: { file_id, framework_type, entity_type, entity_id, link_type? }
  */
 export async function attachFileToEntity(req: Request, res: Response): Promise<any> {
-  const { file_id, framework_type, entity_type, entity_id, project_id, link_type } = req.body;
+  const { file_id, framework_type, entity_type, entity_id, link_type } = req.body;
 
   // Validate required fields
   if (!file_id || !framework_type || !entity_type || !entity_id) {
@@ -404,7 +405,7 @@ export async function attachFileToEntity(req: Request, res: Response): Promise<a
         framework_type: framework_type as FrameworkType,
         entity_type: entity_type as EntityType,
         entity_id: parseInt(entity_id, 10),
-        project_id: project_id ? parseInt(project_id, 10) : undefined,
+        project_id: checkedUseCaseId(res),
         link_type: (link_type as LinkType) || "evidence",
         created_by: req.userId,
       },
@@ -481,8 +482,13 @@ export async function detachFileFromEntity(req: Request, res: Response): Promise
   });
 
   try {
+    const fileId = toPositiveId(file_id);
+    if (fileId === null) {
+      return res.status(404).json(STATUS_CODE[404](req.t!("File link not found")));
+    }
+
     const deleted = await deleteFileEntityLink(
-      parseInt(file_id, 10),
+      fileId,
       framework_type as FrameworkType,
       entity_type as EntityType,
       parseInt(entity_id, 10),
@@ -522,10 +528,10 @@ export async function detachFileFromEntity(req: Request, res: Response): Promise
  * Attaches multiple files to an entity at once
  *
  * POST /files/attach-bulk
- * Body: { file_ids: number[], framework_type, entity_type, entity_id, project_id?, link_type? }
+ * Body: { file_ids: number[], framework_type, entity_type, entity_id, link_type? }
  */
 export async function attachFilesToEntity(req: Request, res: Response): Promise<any> {
-  const { file_ids, framework_type, entity_type, entity_id, project_id, link_type } = req.body;
+  const { file_ids, framework_type, entity_type, entity_id, link_type } = req.body;
 
   // Validate required fields
   if (!file_ids || !Array.isArray(file_ids) || file_ids.length === 0) {
@@ -574,7 +580,7 @@ export async function attachFilesToEntity(req: Request, res: Response): Promise<
             framework_type: framework_type as FrameworkType,
             entity_type: entity_type as EntityType,
             entity_id: parseInt(entity_id, 10),
-            project_id: project_id ? parseInt(project_id, 10) : undefined,
+            project_id: checkedUseCaseId(res),
             link_type: (link_type as LinkType) || "evidence",
             created_by: req.userId,
           },

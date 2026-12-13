@@ -699,6 +699,14 @@ re-checked, so evidence that points at a since-deleted record stays editable.
 Every file in `evidence_files` must be one of the organization's files too, or
 the answer is 400.
 
+`POST /files/attach`, `POST /files/attach-bulk` and `DELETE /files/detach` work on
+framework requirements only (`FILE_LINK_TARGETS` in `utils/fileLinkTarget.utils.ts`;
+a new framework with its own tables must be added there). They take `framework.edit`,
+or `framework.audit` for a `feedback` link, and write access to the requirement's use
+case (403). A requirement the organization does not have is a 404. The use case stored
+on the link is the requirement's, not one from the body. FRIA, evidence hub and model
+links go through their own routes.
+
 `POST /files/attach` answers 404 for a file the organization does not have;
 `POST /files/attach-bulk` reports it per file as `success: false`. Putting files
 in folders answers 404 in the same way, for the folder as well.

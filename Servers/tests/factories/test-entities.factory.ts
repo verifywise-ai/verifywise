@@ -211,6 +211,24 @@ export async function createTestControlEU(
   return (result as any[])[0].id;
 }
 
+/** An ISO 42001 subclause row of the use case, as a file link target. */
+export async function createTestIsoSubclauseTarget(
+  orgId: number,
+  projectId: number,
+): Promise<{ framework_type: string; entity_type: string; entity_id: number }> {
+  const projectFrameworkId = await createTestProjectFramework(orgId, projectId, 2);
+  const [result] = await sequelize.query(
+    `INSERT INTO subclauses_iso (organization_id, projects_frameworks_id)
+     VALUES (:orgId, :projectFrameworkId) RETURNING id`,
+    { replacements: { orgId, projectFrameworkId } },
+  );
+  return {
+    framework_type: "iso_42001",
+    entity_type: "subclause",
+    entity_id: (result as any[])[0].id,
+  };
+}
+
 /**
  * Attach a risk to an EU AI Act control instance.
  *
