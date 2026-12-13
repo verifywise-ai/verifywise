@@ -11371,10 +11371,10 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
-        '404':
-          description: 'File not found'
         '401':
           description: Unauthorized
+        '404':
+          description: 'File not found'
         '500':
           description: 'Internal server error'
   /files/attach-bulk:
