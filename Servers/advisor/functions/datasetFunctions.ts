@@ -1,6 +1,6 @@
 import { getAllDatasetsQuery } from "../../utils/dataset.utils";
 import logger from "../../utils/logger/fileLogger";
-import { createWriteToolFn } from "../confirmation/createWriteTool";
+import { createDatasetEditToolFn } from "./modelEditTool";
 import { sequelize } from "../../database/db";
 import { QueryTypes, Transaction } from "sequelize";
 import {
@@ -203,7 +203,7 @@ const checkedDatasetLink = async (params: Record<string, unknown>, organizationI
   modelId: await assertModelInOrganization(params.model_id, organizationId, null),
 });
 
-const agentRegisterDataset = createWriteToolFn({
+const agentRegisterDataset = createDatasetEditToolFn({
   toolName: "agent_register_dataset",
   warningLevel: "warning",
   descriptionFn: (params) =>
@@ -265,7 +265,7 @@ const agentRegisterDataset = createWriteToolFn({
   },
 });
 
-const agentUpdateDataset = createWriteToolFn({
+const agentUpdateDataset = createDatasetEditToolFn({
   toolName: "agent_update_dataset",
   warningLevel: "warning",
   descriptionFn: (params) =>
@@ -309,7 +309,7 @@ const agentUpdateDataset = createWriteToolFn({
   },
 });
 
-const agentLinkDatasetToModel = createWriteToolFn({
+const agentLinkDatasetToModel = createDatasetEditToolFn({
   toolName: "agent_link_dataset_to_model",
   warningLevel: "warning",
   descriptionFn: (params) => `Link dataset #${params.dataset_id} to model #${params.model_id}`,
@@ -359,7 +359,7 @@ const agentLinkDatasetToModel = createWriteToolFn({
   },
 });
 
-const agentDeleteDataset = createWriteToolFn({
+const agentDeleteDataset = createDatasetEditToolFn({
   toolName: "agent_delete_dataset",
   warningLevel: "danger",
   descriptionFn: (params) =>

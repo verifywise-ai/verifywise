@@ -1,4 +1,4 @@
-jest.setTimeout(60000);
+jest.setTimeout(120000);
 
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../../../database/db";
@@ -8,8 +8,14 @@ import { availableDatasetTools } from "../../../advisor/functions/datasetFunctio
 import { availableEvidenceTools } from "../../../advisor/functions/evidenceFunctions";
 import { availableModelInventoryTools } from "../../../advisor/functions/modelInventoryFunctions";
 import { writeToolExecutors } from "../../../advisor/confirmation/createWriteTool";
-import { createTestEvidenceHub, createTestFile, createTestModelInventory } from "../../factories";
+import {
+  createTestEvidenceHub,
+  createTestFile,
+  createTestModelInventory,
+  createTestProject,
+} from "../../factories";
 
+const EDITOR = 3;
 const AUDITOR = 4;
 const tools: Record<string, Function> = {
   ...availableDatasetTools,
@@ -187,6 +193,59 @@ describe("advisor evidence and dataset writes", () => {
       expect(description).toContain("Fine");
       expect(description).not.toMatch(/script|onerror/);
     }
+  });
+
+  it("refuses dataset and model file changes from a role that cannot edit models", async () => {
+    const auditorId = await createTestUser(
+      owner.orgId,
+      AUDITOR,
+      `advisor-auditor-${Date.now()}@test.com`,
+      "Pw1!x",
+    );
+    const model_id = await createTestModelInventory(owner.orgId);
+    const dataset_id = await createDataset(owner.orgId);
+    const file_id = await createTestFile(owner.orgId, owner.userId);
+    await run("agent_link_dataset_to_model", { dataset_id, model_id });
+    await run("agent_attach_file_to_model", { file_id, model_id });
+
+    const noDatasets = "Your role does not allow changing datasets";
+    const noModels = "Your role does not allow changing models";
+    for (const userId of [auditorId, other.userId]) {
+      const refused = (tool: string, params: Record<string, unknown>, message: string) =>
+        expectRefused(tool, params, message, userId);
+      await refused("agent_register_dataset", { name: "New" }, noDatasets);
+      await refused("agent_update_dataset", { dataset_id, name: "X" }, noDatasets);
+      await refused("agent_link_dataset_to_model", { dataset_id, model_id }, noDatasets);
+      await refused("agent_link_model_to_dataset", { dataset_id, model_id }, noDatasets);
+      await refused("agent_unlink_model_from_dataset", { dataset_id, model_id }, noDatasets);
+      await refused("agent_delete_dataset", { dataset_id }, noDatasets);
+      await refused("agent_attach_file_to_model", { file_id, model_id }, noModels);
+      await refused("agent_detach_file_from_model", { file_id, model_id }, noModels);
+    }
+    expect(await select(`SELECT name FROM datasets`)).toEqual([{ name: "Dataset" }]);
+    expect(await count("dataset_model_inventories")).toBe(1);
+    expect(await count("file_entity_links")).toBe(1);
+  });
+
+  it("attaches to a model only files the acting user can open", async () => {
+    const editorId = await createTestUser(
+      owner.orgId,
+      EDITOR,
+      `advisor-editor-${Date.now()}@test.com`,
+      "Pw1!x",
+    );
+    const model_id = await createTestModelInventory(owner.orgId);
+    const project_id = await createTestProject(owner.orgId, owner.userId);
+    const closed = await createTestFile(owner.orgId, owner.userId, { project_id });
+    const foreign = await createTestFile(other.orgId, other.userId);
+
+    for (const file_id of [closed, foreign]) {
+      const message = `File #${file_id} not found.`;
+      await expectRefused("agent_attach_file_to_model", { file_id, model_id }, message, editorId);
+    }
+    expect(await count("file_entity_links")).toBe(0);
+    await run("agent_attach_file_to_model", { file_id: closed, model_id });
+    expect(await count("file_entity_links")).toBe(1);
   });
 
   it("links datasets and files only to the organization's own models", async () => {

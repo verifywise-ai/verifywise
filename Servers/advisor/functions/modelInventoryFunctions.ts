@@ -17,6 +17,9 @@ import {
 } from "../../services/modelInventory.service";
 import { isRefusal, modelWriteContext, refusalFrom, refusalMessageOf } from "./modelWriteScope";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
+import { createDatasetEditToolFn, createModelFileToolFn } from "./modelEditTool";
+import { canUserAccessFile } from "../../utils/fileUpload.utils";
+import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
 import { sequelize } from "../../database/db";
 import {
   assertModelInOrganization,
@@ -771,33 +774,37 @@ const listFilesForModel = async (
   }
 };
 
-const agentAttachFileToModel = createWriteToolFn({
+/** The organization's own model, and a file the acting user can open. */
+const checkedFileLink = async (params: Record<string, unknown>, organizationId: number) => {
+  const modelId = await assertModelInOrganization(params.model_id, organizationId, null);
+  const fileId = toPositiveId(params.file_id);
+  const { userId, role } = await actingProjectViewer(params, organizationId);
+  if (fileId === null || !(await canUserAccessFile(fileId, userId, role, organizationId))) {
+    throw new NotFoundException(
+      `File #${params.file_id} not found.`,
+      "file",
+      params.file_id as number,
+    );
+  }
+  return { modelId, fileId };
+};
+
+const agentAttachFileToModel = createModelFileToolFn({
   toolName: "agent_attach_file_to_model",
   warningLevel: "warning",
   descriptionFn: (params) =>
     `Attach file #${params.file_id} to model #${params.model_id} as evidence`,
   precheckFn: (params, organizationId) =>
-    refusalMessageOf(() => assertModelInOrganization(params.model_id, organizationId, null)),
+    refusalMessageOf(() => checkedFileLink(params, organizationId)),
   executeFn: async (params, organizationId) => {
-    let modelId: number;
+    let link: Awaited<ReturnType<typeof checkedFileLink>>;
     try {
-      modelId = await assertModelInOrganization(params.model_id, organizationId, null);
+      link = await checkedFileLink(params, organizationId);
     } catch (error) {
       return refusalFrom(error);
     }
-    const fileId = params.file_id as number;
+    const { modelId, fileId } = link;
     const projectId = params.project_id as number | undefined;
-
-    // Verify the file exists and belongs to this organization before linking
-    const [fileRows] = (await sequelize.query(
-      `SELECT id FROM files WHERE id = :file_id AND organization_id = :organization_id`,
-      { replacements: { file_id: fileId, organization_id: organizationId } },
-    )) as [Array<{ id: number }>, unknown];
-    if (!fileRows || fileRows.length === 0) {
-      throw new Error(
-        `File #${fileId} not found or does not belong to this organization. Upload the file first.`,
-      );
-    }
 
     await sequelize.query(
       `INSERT INTO file_entity_links (organization_id, file_id, framework_type, entity_type, entity_id, project_id, link_type)
@@ -821,7 +828,7 @@ const agentAttachFileToModel = createWriteToolFn({
   },
 });
 
-const agentDetachFileFromModel = createWriteToolFn({
+const agentDetachFileFromModel = createModelFileToolFn({
   toolName: "agent_detach_file_from_model",
   warningLevel: "warning",
   descriptionFn: (params) => `Detach file #${params.file_id} from model #${params.model_id}`,
@@ -879,7 +886,7 @@ const listDatasetsForModel = async (
   }
 };
 
-const agentLinkModelToDataset = createWriteToolFn({
+const agentLinkModelToDataset = createDatasetEditToolFn({
   toolName: "agent_link_model_to_dataset",
   warningLevel: "warning",
   descriptionFn: (params) => {
@@ -951,7 +958,7 @@ const agentLinkModelToDataset = createWriteToolFn({
   },
 });
 
-const agentUnlinkModelFromDataset = createWriteToolFn({
+const agentUnlinkModelFromDataset = createDatasetEditToolFn({
   toolName: "agent_unlink_model_from_dataset",
   warningLevel: "warning",
   descriptionFn: (params) => `Unlink model #${params.model_id} from dataset #${params.dataset_id}`,

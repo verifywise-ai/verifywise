@@ -705,6 +705,12 @@ the approval rule. A refusal (approval rule, a reference outside the
 organization, a missing row, an MRM-protected model) is the tool's failure
 message `{ success: false, message }`, not a thrown error.
 
+The dataset tools and the tools that attach or detach a model's files need
+`model.edit` too (`advisor/functions/modelEditTool.ts`), checked when the action
+is requested and again when it runs. Models and datasets must be the
+organization's, and an attached file one the acting user can open
+(`canUserAccessFile`).
+
 | Tool | Writes through |
 |---|---|
 | `agent_update_model` | `updateModelInventoryService` (status sets `status_date`; a name or provider change renames `provider_model`, built from the row the service locked) |
