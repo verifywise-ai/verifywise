@@ -13,6 +13,7 @@ export {
   createTestVendor,
   createTestAssessment,
   createTestControlEU,
+  createTestIsoSubclauseTarget,
   attachRiskToEuControl,
   createTestProjectFramework,
   createTestEvidenceHub,

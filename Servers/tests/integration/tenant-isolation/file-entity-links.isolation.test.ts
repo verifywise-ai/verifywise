@@ -1,12 +1,13 @@
 jest.setTimeout(60000);
 
-import { cleanupDatabase } from "../helpers";
+import { cleanupDatabase, createTestUser, seedFrameworks } from "../helpers";
 import { sequelize } from "../../../database/db";
 import { QueryTypes } from "sequelize";
-import { seedTwoTenantContexts } from "./tenantIsolation.harness";
+import { seedTwoTenantContexts, TenantContext } from "./tenantIsolation.harness";
 import {
   createTestFile,
   createTestFileEntityLink,
+  createTestIsoSubclauseTarget,
   createTestModelInventory,
   createTestProject,
 } from "../../factories";
@@ -27,6 +28,10 @@ const linksOf = (fileId: number) =>
   ) as Promise<{ organization_id: number; entity_id: number }[]>;
 
 describe("File entity links tenant isolation", () => {
+  beforeEach(async () => {
+    await seedFrameworks();
+  });
+
   afterEach(async () => {
     await cleanupDatabase();
   });
@@ -85,21 +90,18 @@ describe("File entity links tenant isolation", () => {
     const { owner, attacker } = await seedTwoTenantContexts();
     const projectId = await createTestProject(owner.orgId, owner.userId);
     const fileId = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
-    const entityId = 999003;
+    const target = await createTestIsoSubclauseTarget(owner.orgId, projectId);
 
     const res = await owner.request.post("/api/files/attach").send({
       file_id: fileId,
-      framework_type: FRAMEWORK,
-      entity_type: ENTITY_TYPE,
-      entity_id: entityId,
-      project_id: projectId,
+      ...target,
       organization_id: attacker.orgId,
     });
     expect([200, 201]).toContain(res.status);
 
     const [row] = (await sequelize.query(
       `SELECT organization_id FROM file_entity_links WHERE file_id = :fileId AND entity_id = :entityId`,
-      { replacements: { fileId, entityId }, type: QueryTypes.SELECT },
+      { replacements: { fileId, entityId: target.entity_id }, type: QueryTypes.SELECT },
     )) as [{ organization_id: number }];
 
     expect(row.organization_id).toBe(owner.orgId);
@@ -108,7 +110,9 @@ describe("File entity links tenant isolation", () => {
   it("refuses to attach another organization's file, and answers as for a missing one", async () => {
     const { owner, attacker } = await seedTwoTenantContexts();
     const fileId = await createTestFile(owner.orgId, owner.userId);
-    const target = { framework_type: FRAMEWORK, entity_type: ENTITY_TYPE, entity_id: 999004 };
+    const targetOf = async (ctx: TenantContext) =>
+      createTestIsoSubclauseTarget(ctx.orgId, await createTestProject(ctx.orgId, ctx.userId));
+    const target = await targetOf(attacker);
 
     const foreign = await attacker.request
       .post("/api/files/attach")
@@ -123,7 +127,10 @@ describe("File entity links tenant isolation", () => {
     expect(await linksOf(fileId)).toEqual([]);
 
     // The link is still free for the file's own organization.
-    const own = await owner.request.post("/api/files/attach").send({ file_id: fileId, ...target });
+    const own = await owner.request.post("/api/files/attach").send({
+      file_id: fileId,
+      ...(await targetOf(owner)),
+    });
     expect(own.status).toBe(201);
   });
 
@@ -132,12 +139,14 @@ describe("File entity links tenant isolation", () => {
     const foreignId = await createTestFile(owner.orgId, owner.userId);
     const ownId = await createTestFile(attacker.orgId, attacker.userId);
     const missingId = foreignId + 100000;
+    const target = await createTestIsoSubclauseTarget(
+      attacker.orgId,
+      await createTestProject(attacker.orgId, attacker.userId),
+    );
 
     const res = await attacker.request.post("/api/files/attach-bulk").send({
       file_ids: [foreignId, ownId, missingId, "abc"],
-      framework_type: FRAMEWORK,
-      entity_type: ENTITY_TYPE,
-      entity_id: 999005,
+      ...target,
     });
 
     expect(res.status).toBe(200);
@@ -148,21 +157,23 @@ describe("File entity links tenant isolation", () => {
       { file_id: "abc", success: false, message: "File not found" },
     ]);
     expect(await linksOf(foreignId)).toEqual([]);
-    expect(await linksOf(ownId)).toEqual([{ organization_id: attacker.orgId, entity_id: 999005 }]);
+    expect(await linksOf(ownId)).toEqual([
+      { organization_id: attacker.orgId, entity_id: target.entity_id },
+    ]);
   });
 
   it("lets a member attach a file of a use case they are not in", async () => {
     // The file manager offers every file of the organization, so attach
     // checks the organization only.
     const { owner } = await seedTwoTenantContexts(3);
-    const projectId = await createTestProject(owner.orgId, owner.userId);
-    const fileId = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+    const ownProject = await createTestProject(owner.orgId, owner.userId);
+    const colleague = await createTestUser(owner.orgId, 3, "colleague@test.com", "Password123!");
+    const otherProject = await createTestProject(owner.orgId, colleague);
+    const fileId = await createTestFile(owner.orgId, colleague, { project_id: otherProject });
 
     const res = await owner.request.post("/api/files/attach").send({
       file_id: String(fileId),
-      framework_type: FRAMEWORK,
-      entity_type: ENTITY_TYPE,
-      entity_id: 999006,
+      ...(await createTestIsoSubclauseTarget(owner.orgId, ownProject)),
     });
     expect(res.status).toBe(201);
   });
