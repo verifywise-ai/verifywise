@@ -1,5 +1,6 @@
 jest.setTimeout(120000);
 
+import { QueryTypes } from "sequelize";
 import { sequelize } from "../../../database/db";
 import {
   cleanupDatabase,
@@ -43,6 +44,25 @@ describe("file list access", () => {
       );
     }
     return userId;
+  };
+
+  /** Gives the user the use case through a group attached to it. */
+  const joinThroughGroup = async (userId: number) => {
+    const [group] = (await sequelize.query(
+      `INSERT INTO groups (organization_id, name) VALUES (:orgId, 'Reviewers') RETURNING id`,
+      { replacements: { orgId }, type: QueryTypes.SELECT },
+    )) as unknown as { id: number }[];
+    const replacements = { orgId, projectId, userId, groupId: group.id };
+    await sequelize.query(
+      `INSERT INTO group_members (group_id, user_id, organization_id)
+       VALUES (:groupId, :userId, :orgId)`,
+      { replacements },
+    );
+    await sequelize.query(
+      `INSERT INTO project_groups (project_id, group_id, organization_id)
+       VALUES (:projectId, :groupId, :orgId)`,
+      { replacements },
+    );
   };
 
   const apiFor = async (userId: number, role: RoleName) =>
@@ -104,9 +124,30 @@ describe("file list access", () => {
       return ids;
     };
 
+    const groupMember = await user("Editor");
+    await joinThroughGroup(groupMember);
+
     expect(await list(await user("Editor"), "Editor")).toEqual([shared]);
+    expect(await list(groupMember, "Editor")).toEqual([fileId, shared]);
     expect(await list(ownerId, "Editor")).toEqual([fileId, shared]);
     expect(await list(await user("Admin"), "Admin")).toEqual([fileId, shared]);
+  });
+
+  it("lists a FRIA's files only to people who can read its use case", async () => {
+    const [fria] = (await sequelize.query(
+      `INSERT INTO fria_assessments (organization_id, project_id, version, status, created_by)
+       VALUES (:orgId, :projectId, 1, 'Draft', :ownerId) RETURNING id`,
+      { replacements: { orgId, projectId, ownerId }, type: QueryTypes.SELECT },
+    )) as unknown as { id: number }[];
+    const target = { framework_type: "fria", entity_type: "section_1", entity_id: fria.id };
+    const shared = await createTestFile(orgId, ownerId);
+    await createTestFileEntityLink(orgId, { file_id: shared, ...target });
+
+    const outsider = await apiFor(await user("Editor"), "Editor");
+    expect((await outsider.get(entityUrl(target))).status).toBe(403);
+    const owner = await (await apiFor(ownerId, "Editor")).get(entityUrl(target));
+    expect(owner.status).toBe(200);
+    expect(owner.body.files.map((f: { id: number }) => f.id)).toEqual([shared]);
   });
 
   it("lists a use case's files only to people who can read it", async () => {

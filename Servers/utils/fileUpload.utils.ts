@@ -155,7 +155,9 @@ export const isFileAdminRole = (role: string) => role === "Admin" || role === "S
  * - an organization-level file (project_id IS NULL) is readable by any member
  *   of the organization. files.org_id is not consulted: migrated files and
  *   uploadFile leave it NULL, and the row's organization_id already scopes it;
- * - a project file by its uploader and the project's owner and members.
+ * - a project file by its uploader and the project's owner, members and the
+ *   members of a group attached to it (keep the last three in step with
+ *   projectAccessSql, which decides who sees the project).
  *
  * The caller must already restrict `alias.organization_id` to the caller's
  * organization.
@@ -174,6 +176,15 @@ export const fileAccessPredicate = (alias: string) => `(
          WHERE fa_pm.project_id = ${alias}.project_id
            AND fa_pm.organization_id = ${alias}.organization_id
            AND fa_pm.user_id = :fileAccessUserId
+      )
+      OR EXISTS (
+        SELECT 1 FROM project_groups fa_pg
+          JOIN group_members fa_gm
+            ON fa_gm.group_id = fa_pg.group_id
+           AND fa_gm.organization_id = fa_pg.organization_id
+         WHERE fa_pg.project_id = ${alias}.project_id
+           AND fa_pg.organization_id = ${alias}.organization_id
+           AND fa_gm.user_id = :fileAccessUserId
       )
     )`;
 

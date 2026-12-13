@@ -200,11 +200,12 @@ enum FileSource {
 
 Access: every `:fileId` route runs `requireFileAccess` (`Servers/middleware/fileAccess.middleware.ts`),
 which applies `canUserAccessFile`, the File Manager download's rule: Admins; any member for an
-organization-level file; the uploader and the project's owner and members for a project file. A
+organization-level file; the uploader and the project's owner, members and group members for a project file. A
 file the caller cannot open and a missing file both answer the same 403. `analyze` and `apply` also
 need `fileManager.contribute`, and the file table hides the analyze actions without it. `apply` also
 needs `framework.edit`, because its links count as evidence; `analyze` links its suggestions only for
-a caller with `framework.edit`, and otherwise just stores the analysis. `apply` takes `control_id` (a
+a caller with `framework.edit`, and otherwise just stores the analysis. Someone with both permissions can link
+them later with "Apply all" in the file table's analysis window (`FileBasicTable.tsx`). `apply` takes `control_id` (a
 template control, see the table below) and `framework_type` `eu_ai_act` or `iso_42001` (400
 otherwise), and skips a control the framework does not have. Admins
 pass the per-file rule but still only for their own organization's files. The middleware accepts
@@ -738,7 +739,7 @@ in folders answers 404 in the same way, for the folder as well.
 
 **Project files:**
 
-- User is project member, OR
+- User is project member, or belongs to a group attached to the project, OR
 - User is project owner, OR
 - User is file uploader
 
