@@ -4,10 +4,27 @@ import { cleanupDatabase } from "../helpers";
 import { sequelize } from "../../../database/db";
 import { QueryTypes } from "sequelize";
 import { seedTwoTenantContexts } from "./tenantIsolation.harness";
-import { createTestFile, createTestFileEntityLink, createTestProject } from "../../factories";
+import {
+  createTestFile,
+  createTestFileEntityLink,
+  createTestModelInventory,
+  createTestProject,
+} from "../../factories";
+import { createFileEntityLink } from "../../../utils/files/file.utils";
+import { createFileEntityLink as createEvidenceFileLink } from "../../../utils/files/evidenceFiles.utils";
+import { availableModelInventoryTools } from "../../../advisor/functions/modelInventoryFunctions";
 
 const FRAMEWORK = "eu-ai-act";
 const ENTITY_TYPE = "control";
+
+const linksOf = (fileId: number) =>
+  sequelize.query(
+    `SELECT organization_id, entity_id FROM file_entity_links WHERE file_id = :fileId`,
+    {
+      replacements: { fileId },
+      type: QueryTypes.SELECT,
+    },
+  ) as Promise<{ organization_id: number; entity_id: number }[]>;
 
 describe("File entity links tenant isolation", () => {
   afterEach(async () => {
@@ -86,5 +103,100 @@ describe("File entity links tenant isolation", () => {
     )) as [{ organization_id: number }];
 
     expect(row.organization_id).toBe(owner.orgId);
+  });
+
+  it("refuses to attach another organization's file, and answers as for a missing one", async () => {
+    const { owner, attacker } = await seedTwoTenantContexts();
+    const fileId = await createTestFile(owner.orgId, owner.userId);
+    const target = { framework_type: FRAMEWORK, entity_type: ENTITY_TYPE, entity_id: 999004 };
+
+    const foreign = await attacker.request
+      .post("/api/files/attach")
+      .send({ file_id: fileId, ...target });
+    const missing = await attacker.request
+      .post("/api/files/attach")
+      .send({ file_id: fileId + 100000, ...target });
+
+    expect(foreign.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(foreign.body).toEqual(missing.body);
+    expect(await linksOf(fileId)).toEqual([]);
+
+    // The link is still free for the file's own organization.
+    const own = await owner.request.post("/api/files/attach").send({ file_id: fileId, ...target });
+    expect(own.status).toBe(201);
+  });
+
+  it("bulk attach links only the caller's organization's files", async () => {
+    const { owner, attacker } = await seedTwoTenantContexts();
+    const foreignId = await createTestFile(owner.orgId, owner.userId);
+    const ownId = await createTestFile(attacker.orgId, attacker.userId);
+    const missingId = foreignId + 100000;
+
+    const res = await attacker.request.post("/api/files/attach-bulk").send({
+      file_ids: [foreignId, ownId, missingId, "abc"],
+      framework_type: FRAMEWORK,
+      entity_type: ENTITY_TYPE,
+      entity_id: 999005,
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.results).toEqual([
+      { file_id: foreignId, success: false, message: "File not found" },
+      { file_id: ownId, success: true, message: "Attached" },
+      { file_id: missingId, success: false, message: "File not found" },
+      { file_id: "abc", success: false, message: "File not found" },
+    ]);
+    expect(await linksOf(foreignId)).toEqual([]);
+    expect(await linksOf(ownId)).toEqual([{ organization_id: attacker.orgId, entity_id: 999005 }]);
+  });
+
+  it("lets a member attach a file of a use case they are not in", async () => {
+    // The file manager offers every file of the organization, so attach
+    // checks the organization only.
+    const { owner } = await seedTwoTenantContexts(3);
+    const projectId = await createTestProject(owner.orgId, owner.userId);
+    const fileId = await createTestFile(owner.orgId, owner.userId, { project_id: projectId });
+
+    const res = await owner.request.post("/api/files/attach").send({
+      file_id: String(fileId),
+      framework_type: FRAMEWORK,
+      entity_type: ENTITY_TYPE,
+      entity_id: 999006,
+    });
+    expect(res.status).toBe(201);
+  });
+
+  it("the shared link helpers never store a link across organizations", async () => {
+    const { owner, attacker } = await seedTwoTenantContexts();
+    const fileId = await createTestFile(owner.orgId, owner.userId);
+
+    const link = await createFileEntityLink(
+      { file_id: fileId, framework_type: FRAMEWORK, entity_type: ENTITY_TYPE, entity_id: 999007 },
+      attacker.orgId,
+    );
+    await createEvidenceFileLink(attacker.orgId, fileId, FRAMEWORK, ENTITY_TYPE, 999008);
+
+    expect(link).toBeNull();
+    expect(await linksOf(fileId)).toEqual([]);
+  });
+
+  it("the advisor's model file list leaves out another organization's file", async () => {
+    const { owner, attacker } = await seedTwoTenantContexts();
+    const fileId = await createTestFile(owner.orgId, owner.userId);
+    const modelId = await createTestModelInventory(attacker.orgId);
+    // A link stored before the checks existed.
+    await createTestFileEntityLink(attacker.orgId, {
+      file_id: fileId,
+      framework_type: "model_inventory",
+      entity_type: "model_inventory",
+      entity_id: modelId,
+    });
+
+    const files = await availableModelInventoryTools.list_files_for_model(
+      { model_id: modelId },
+      attacker.orgId,
+    );
+    expect(files).toEqual([]);
   });
 });

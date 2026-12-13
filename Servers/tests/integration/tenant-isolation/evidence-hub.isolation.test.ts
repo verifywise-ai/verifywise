@@ -4,7 +4,7 @@ import { cleanupDatabase } from "../helpers";
 import { sequelize } from "../../../database/db";
 import { QueryTypes } from "sequelize";
 import { seedTwoTenantContexts } from "./tenantIsolation.harness";
-import { createTestEvidenceHub } from "../../factories";
+import { createTestEvidenceHub, createTestFile } from "../../factories";
 
 const ROUTES = {
   list: "/api/evidenceHub",
@@ -72,5 +72,42 @@ describe("Evidence hub tenant isolation", () => {
     )) as [{ organization_id: number }];
 
     expect(row.organization_id).toBe(owner.orgId);
+  });
+
+  it("refuses another organization's file on create and update", async () => {
+    const { owner, attacker } = await seedTwoTenantContexts();
+    const foreignId = await createTestFile(owner.orgId, owner.userId);
+    const ownId = await createTestFile(attacker.orgId, attacker.userId);
+    const evidenceId = await createTestEvidenceHub(attacker.orgId);
+    const linkedFileIds = async () =>
+      (
+        (await sequelize.query(
+          `SELECT file_id FROM file_entity_links WHERE framework_type = 'evidence_hub' ORDER BY file_id`,
+          { type: QueryTypes.SELECT },
+        )) as { file_id: number }[]
+      ).map((row) => row.file_id);
+
+    const body = { evidence_name: "With files", evidence_type: "document" };
+    for (const evidence_files of [
+      [{ id: ownId }, { id: foreignId }],
+      [{ id: String(foreignId) }],
+      [{ id: "abc" }],
+      [null],
+      "abc",
+    ]) {
+      const create = await attacker.request.post(ROUTES.list).send({ ...body, evidence_files });
+      expect(create.status).toBe(400);
+      const update = await attacker.request
+        .patch(ROUTES.update(evidenceId))
+        .send({ evidence_files });
+      expect(update.status).toBe(400);
+    }
+    expect(await linkedFileIds()).toEqual([]);
+
+    const own = await attacker.request
+      .post(ROUTES.list)
+      .send({ ...body, evidence_files: [{ id: String(ownId) }, { id: ownId }] });
+    expect(own.status).toBe(201);
+    expect(await linkedFileIds()).toEqual([ownId]);
   });
 });

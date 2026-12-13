@@ -1,9 +1,11 @@
 import { getFileById, getFileMetadataByProjectId } from "../../utils/fileUpload.utils";
 import {
   createFolderQuery,
+  getFolderByIdQuery,
   assignFilesToFolderQuery,
   removeFileFromFolderQuery,
 } from "../../utils/virtualFolder.utils";
+import { getOrganizationFileIds } from "../../utils/files/file.utils";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
 import logger from "../../utils/logger/fileLogger";
@@ -372,6 +374,13 @@ const agentAssignFileToFolder = createWriteToolFn({
   executeFn: async (params, organizationId) => {
     const fileId = params.file_id as number;
     const folderId = params.folder_id as number;
+
+    if (!(await getOrganizationFileIds([fileId], organizationId)).has(fileId)) {
+      throw new Error(`File #${fileId} not found.`);
+    }
+    if (!(await getFolderByIdQuery(organizationId, folderId))) {
+      throw new Error(`Folder #${folderId} not found.`);
+    }
 
     const count = await assignFilesToFolderQuery(
       organizationId,

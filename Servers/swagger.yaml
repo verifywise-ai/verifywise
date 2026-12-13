@@ -11371,6 +11371,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '404':
+          description: 'File not found'
         '401':
           description: Unauthorized
         '500':

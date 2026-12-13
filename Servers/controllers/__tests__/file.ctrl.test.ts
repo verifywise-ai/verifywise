@@ -47,6 +47,7 @@ jest.mock("../../utils/files/file.utils", () => ({
   createFileEntityLink: jest.fn(),
   deleteFileEntityLink: jest.fn(),
   getFilesWithMetadataForEntity: jest.fn(),
+  getOrganizationFileIds: jest.fn<any>(async (ids: number[]) => new Set(ids)),
   FrameworkType: {},
   EntityType: {},
   LinkType: {},
@@ -87,7 +88,11 @@ import { addFileToAnswerEU } from "../../utils/eu.utils";
 import { getUserProjects } from "../../utils/project.utils";
 import { assertOrgOwnsIds } from "../../utils/bulkAction.utils";
 import { ForbiddenException } from "../../domain.layer/exceptions/custom.exception";
-import { createFileEntityLink, deleteFileEntityLink } from "../../utils/files/file.utils";
+import {
+  createFileEntityLink,
+  deleteFileEntityLink,
+  getOrganizationFileIds,
+} from "../../utils/files/file.utils";
 
 const mockGetFile = getFileById as jest.MockedFunction<typeof getFileById>;
 const mockGetFileMeta = getFileMetadataByProjectId as jest.MockedFunction<
@@ -374,6 +379,16 @@ describe("file.ctrl", () => {
       const res = createRes();
       await attachFileToEntity(req, res);
       expect(res.status).toHaveBeenCalledWith(201);
+    });
+    it("should return 404 for a file the organization does not have", async () => {
+      (getOrganizationFileIds as jest.MockedFunction<any>).mockResolvedValueOnce(new Set());
+      const req = createReq({
+        body: { file_id: 1, framework_type: "eu", entity_type: "control", entity_id: 1 },
+      });
+      const res = createRes();
+      await attachFileToEntity(req, res);
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(mockCreateLink).not.toHaveBeenCalled();
     });
     it("should return 200 when file already attached", async () => {
       mockCreateLink.mockResolvedValue(null as any);

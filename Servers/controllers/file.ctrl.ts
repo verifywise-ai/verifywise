@@ -17,12 +17,14 @@ import { translateError } from "../utils/i18n.utils";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 import {
   createFileEntityLink,
+  getOrganizationFileIds,
   deleteFileEntityLink,
   getFilesWithMetadataForEntity,
   FrameworkType,
   EntityType,
   LinkType,
 } from "../utils/files/file.utils";
+import { toPositiveId } from "../utils/modelReferences.utils";
 import { parseBulkIds, assertOrgOwnsIds, withBulkTransaction } from "../utils/bulkAction.utils";
 import { getUserProjects } from "../utils/project.utils";
 import { resolveFileContent } from "../services/storage";
@@ -385,9 +387,19 @@ export async function attachFileToEntity(req: Request, res: Response): Promise<a
   });
 
   try {
+    // Another organization's file reads as missing. A file of a use case the
+    // caller is not in is accepted: the file manager offers those too.
+    const fileId = toPositiveId(file_id);
+    if (
+      fileId === null ||
+      !(await getOrganizationFileIds([fileId], req.organizationId)).has(fileId)
+    ) {
+      return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
+    }
+
     const link = await createFileEntityLink(
       {
-        file_id: parseInt(file_id, 10),
+        file_id: fileId,
         framework_type: framework_type as FrameworkType,
         entity_type: entity_type as EntityType,
         entity_id: parseInt(entity_id, 10),
@@ -539,12 +551,21 @@ export async function attachFilesToEntity(req: Request, res: Response): Promise<
 
   try {
     const results: { file_id: number; success: boolean; message: string }[] = [];
+    const ownFileIds = await getOrganizationFileIds(
+      file_ids.map(toPositiveId).filter((id): id is number => id !== null),
+      req.organizationId,
+    );
 
     for (const fileId of file_ids) {
+      const ownId = toPositiveId(fileId);
+      if (ownId === null || !ownFileIds.has(ownId)) {
+        results.push({ file_id: fileId, success: false, message: req.t!("File not found") });
+        continue;
+      }
       try {
         const link = await createFileEntityLink(
           {
-            file_id: parseInt(fileId, 10),
+            file_id: ownId,
             framework_type: framework_type as FrameworkType,
             entity_type: entity_type as EntityType,
             entity_id: parseInt(entity_id, 10),

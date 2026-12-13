@@ -133,7 +133,8 @@ export async function getEvidenceFilesForEntities(
 }
 
 /**
- * Create a file entity link (used when uploading evidence files)
+ * Create a file entity link (used when uploading evidence files). A file that
+ * is not the organization's is never linked.
  */
 export async function createFileEntityLink(
   organizationId: number,
@@ -148,7 +149,9 @@ export async function createFileEntityLink(
   await sequelize.query(
     `INSERT INTO file_entity_links
       (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by, created_at)
-     VALUES (:organizationId, :fileId, :frameworkType, :entityType, :entityId, :linkType, :createdBy, NOW())
+     SELECT f.organization_id, f.id, :frameworkType, :entityType, :entityId, :linkType, :createdBy, NOW()
+       FROM files f
+      WHERE f.id = :fileId AND f.organization_id = :organizationId
      ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
     {
       replacements: {
