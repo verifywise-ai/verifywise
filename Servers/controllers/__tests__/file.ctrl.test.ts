@@ -65,6 +65,7 @@ jest.mock("../../utils/project.utils", () => ({
 }));
 jest.mock("../../domain.layer/exceptions/custom.exception", () => ({
   ForbiddenException: class ForbiddenException extends Error {},
+  NotFoundException: class NotFoundException extends Error {},
   ValidationException: class ValidationException extends Error {},
 }));
 
@@ -87,7 +88,10 @@ import getUserFilesMetaDataQuery from "../../utils/files/getUserFilesMetaData.ut
 import { addFileToAnswerEU } from "../../utils/eu.utils";
 import { getUserProjects } from "../../utils/project.utils";
 import { assertOrgOwnsIds } from "../../utils/bulkAction.utils";
-import { ForbiddenException } from "../../domain.layer/exceptions/custom.exception";
+import {
+  ForbiddenException,
+  NotFoundException,
+} from "../../domain.layer/exceptions/custom.exception";
 import {
   createFileEntityLink,
   deleteFileEntityLink,
@@ -389,6 +393,15 @@ describe("file.ctrl", () => {
       await attachFileToEntity(req, res);
       expect(res.status).toHaveBeenCalledWith(404);
       expect(mockCreateLink).not.toHaveBeenCalled();
+    });
+    it("should return 404 when the file is deleted before the link is stored", async () => {
+      mockCreateLink.mockRejectedValueOnce(new NotFoundException("File not found"));
+      const req = createReq({
+        body: { file_id: 1, framework_type: "eu", entity_type: "control", entity_id: 1 },
+      });
+      const res = createRes();
+      await attachFileToEntity(req, res);
+      expect(res.status).toHaveBeenCalledWith(404);
     });
     it("should return 200 when file already attached", async () => {
       mockCreateLink.mockResolvedValue(null as any);

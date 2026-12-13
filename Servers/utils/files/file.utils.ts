@@ -21,7 +21,10 @@ import {
   toExpiryDateString,
 } from "../retention.utils";
 import { ProjectModel } from "../../domain.layer/models/project/project.model";
-import { ValidationException } from "../../domain.layer/exceptions/custom.exception";
+import {
+  NotFoundException,
+  ValidationException,
+} from "../../domain.layer/exceptions/custom.exception";
 import { FILE_GROUP_LABEL_CASE_SQL } from "./fileGroupLabel.sql";
 import { attachLinkProjections, FileEntityLinkProjection } from "./attachLinkProjections";
 import sanitizeFilename from "sanitize-filename";
@@ -1291,6 +1294,21 @@ export async function getOrganizationFileIds(
 }
 
 /**
+ * For a link insert that stored nothing: throws a NotFoundException when that
+ * is because the organization has no such file (it may have been deleted since
+ * the caller checked), and returns when the link was already there.
+ */
+export async function assertFileStillInOrganization(
+  fileId: number,
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<void> {
+  if (!(await getOrganizationFileIds([fileId], organizationId, transaction)).has(fileId)) {
+    throw new NotFoundException("File not found", "file", fileId);
+  }
+}
+
+/**
  * Creates a link between a file and an entity (control, assessment, subclause, etc.)
  * A file that is not the organization's is never linked; callers that take the
  * id from a request check it first (getOrganizationFileIds) to answer 404.
@@ -1298,7 +1316,8 @@ export async function getOrganizationFileIds(
  * @param link - The file-entity link to create
  * @param organizationId - Organization ID for tenant isolation
  * @param transaction - Optional database transaction for atomicity
- * @returns The created link, or null if it already exists or the file is not the organization's
+ * @returns The created link, or null if it already exists
+ * @throws NotFoundException when the organization has no such file
  */
 export async function createFileEntityLink(
   link: Omit<FileEntityLink, "id" | "created_at">,
@@ -1331,7 +1350,9 @@ export async function createFileEntityLink(
     ...(transaction && { transaction }),
   });
 
-  return (result[0] as FileEntityLink) || null;
+  if (result[0]) return result[0] as FileEntityLink;
+  await assertFileStillInOrganization(link.file_id, organizationId, transaction);
+  return null;
 }
 
 /**

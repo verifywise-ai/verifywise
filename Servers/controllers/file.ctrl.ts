@@ -31,6 +31,7 @@ import { resolveFileContent } from "../services/storage";
 import { withStorageCleanup } from "../services/storage/transactionRegistry";
 import {
   ForbiddenException,
+  NotFoundException,
   ValidationException,
 } from "../domain.layer/exceptions/custom.exception";
 
@@ -426,6 +427,10 @@ export async function attachFileToEntity(req: Request, res: Response): Promise<a
       return res.status(200).json({ message: req.t!("File already attached to this entity") });
     }
   } catch (error) {
+    // Deleted between the check and the insert
+    if (error instanceof NotFoundException) {
+      return res.status(404).json(STATUS_CODE[404](translateError(req, error)));
+    }
     await logFailure({
       eventType: "Create",
       description: "Failed to attach file to entity",
@@ -585,7 +590,7 @@ export async function attachFilesToEntity(req: Request, res: Response): Promise<
         results.push({
           file_id: fileId,
           success: false,
-          message: (err as Error).message,
+          message: translateError(req, err),
         });
       }
     }

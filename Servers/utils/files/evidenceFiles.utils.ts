@@ -7,6 +7,7 @@
 
 import { sequelize } from "../../database/db";
 import { QueryTypes } from "sequelize";
+import { assertFileStillInOrganization } from "./file.utils";
 
 /**
  * Standard evidence file structure matching the old JSONB format
@@ -134,7 +135,7 @@ export async function getEvidenceFilesForEntities(
 
 /**
  * Create a file entity link (used when uploading evidence files). A file that
- * is not the organization's is never linked.
+ * is not the organization's is never linked: that throws a NotFoundException.
  */
 export async function createFileEntityLink(
   organizationId: number,
@@ -146,13 +147,14 @@ export async function createFileEntityLink(
   createdBy?: number,
   transaction?: any,
 ): Promise<void> {
-  await sequelize.query(
+  const inserted = (await sequelize.query(
     `INSERT INTO file_entity_links
       (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by, created_at)
      SELECT f.organization_id, f.id, :frameworkType, :entityType, :entityId, :linkType, :createdBy, NOW()
        FROM files f
       WHERE f.id = :fileId AND f.organization_id = :organizationId
-     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
+     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
+     RETURNING id`,
     {
       replacements: {
         organizationId,
@@ -163,9 +165,13 @@ export async function createFileEntityLink(
         linkType,
         createdBy: createdBy ?? null,
       },
+      type: QueryTypes.SELECT,
       ...(transaction && { transaction }),
     },
-  );
+  )) as unknown as { id: number }[];
+  if (inserted.length === 0) {
+    await assertFileStillInOrganization(fileId, organizationId, transaction);
+  }
 }
 
 /**

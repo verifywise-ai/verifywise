@@ -171,14 +171,24 @@ describe("File entity links tenant isolation", () => {
     const { owner, attacker } = await seedTwoTenantContexts();
     const fileId = await createTestFile(owner.orgId, owner.userId);
 
-    const link = await createFileEntityLink(
-      { file_id: fileId, framework_type: FRAMEWORK, entity_type: ENTITY_TYPE, entity_id: 999007 },
-      attacker.orgId,
-    );
-    await createEvidenceFileLink(attacker.orgId, fileId, FRAMEWORK, ENTITY_TYPE, 999008);
+    const link = (organizationId: number) =>
+      createFileEntityLink(
+        { file_id: fileId, framework_type: FRAMEWORK, entity_type: ENTITY_TYPE, entity_id: 999007 },
+        organizationId,
+      );
+    const evidenceLink = (organizationId: number) =>
+      createEvidenceFileLink(organizationId, fileId, FRAMEWORK, ENTITY_TYPE, 999008);
 
-    expect(link).toBeNull();
+    await expect(link(attacker.orgId)).rejects.toThrow("File not found");
+    await expect(evidenceLink(attacker.orgId)).rejects.toThrow("File not found");
     expect(await linksOf(fileId)).toEqual([]);
+
+    // Linking the organization's own file twice is not an error.
+    expect(await link(owner.orgId)).not.toBeNull();
+    expect(await link(owner.orgId)).toBeNull();
+    await evidenceLink(owner.orgId);
+    await evidenceLink(owner.orgId);
+    expect(await linksOf(fileId)).toHaveLength(2);
   });
 
   it("the advisor's model file list leaves out another organization's file", async () => {

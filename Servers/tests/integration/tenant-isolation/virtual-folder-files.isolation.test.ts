@@ -4,7 +4,10 @@ import { cleanupDatabase } from "../helpers";
 import { sequelize } from "../../../database/db";
 import { QueryTypes } from "sequelize";
 import { seedTwoTenantContexts, TenantContext } from "./tenantIsolation.harness";
-import { createTestFile } from "../../factories";
+import { createTestFile, createTestModelInventory, createTestProject } from "../../factories";
+import { writeToolExecutors } from "../../../advisor/confirmation/createWriteTool";
+// Importing the module registers the file write tools with the executor map.
+import "../../../advisor/functions/fileManagementFunctions";
 import { assignFilesToFolderQuery } from "../../../utils/virtualFolder.utils";
 
 async function createFolder(ctx: TenantContext, name: string): Promise<number> {
@@ -80,5 +83,46 @@ describe("Files in folders tenant isolation", () => {
 
     expect((await update([])).status).toBe(200);
     expect(await mappings()).toEqual([]);
+  });
+
+  it("the advisor's file tools refuse another organization's records", async () => {
+    const { owner, attacker } = await seedTwoTenantContexts();
+    const foreignFile = await createTestFile(owner.orgId, owner.userId);
+    const foreignFolder = await createFolder(owner, "Foreign");
+    const foreignProject = await createTestProject(owner.orgId, owner.userId);
+    const foreignModel = await createTestModelInventory(owner.orgId);
+    const fileId = await createTestFile(attacker.orgId, attacker.userId);
+    const folderId = await createFolder(attacker, "Own");
+    const projectId = await createTestProject(attacker.orgId, attacker.userId);
+
+    const run = (tool: string, params: Record<string, unknown>) =>
+      writeToolExecutors.get(tool)!({ ...params, _userId: attacker.userId }, attacker.orgId);
+    const attach = (file_id: number, entity_type: string, entity_id: number) =>
+      run("agent_attach_file_to_entity", { file_id, entity_type, entity_id });
+
+    await expect(
+      run("agent_create_virtual_folder", { name: "Child", parent_folder_id: foreignFolder }),
+    ).rejects.toThrow("not found");
+    await expect(
+      run("agent_assign_file_to_folder", { file_id: foreignFile, folder_id: folderId }),
+    ).rejects.toThrow("not found");
+    await expect(
+      run("agent_assign_file_to_folder", { file_id: fileId, folder_id: foreignFolder }),
+    ).rejects.toThrow("not found");
+    await expect(attach(foreignFile, "project", projectId)).rejects.toThrow("not found");
+    await expect(attach(fileId, "project", foreignProject)).rejects.toThrow("not found");
+    await expect(attach(fileId, "model", foreignModel)).rejects.toThrow("not found");
+    await expect(attach(fileId, "organization", owner.orgId)).rejects.toThrow("not found");
+    expect(await mappings()).toEqual([]);
+
+    await run("agent_create_virtual_folder", { name: "Child", parent_folder_id: folderId });
+    await run("agent_assign_file_to_folder", { file_id: fileId, folder_id: folderId });
+    await attach(fileId, "project", projectId);
+    expect(await mappings()).toHaveLength(1);
+    const files = await sequelize.query(
+      `SELECT project_id, org_id, model_id FROM files WHERE id = :fileId`,
+      { replacements: { fileId }, type: QueryTypes.SELECT },
+    );
+    expect(files).toEqual([{ project_id: projectId, org_id: attacker.orgId, model_id: null }]);
   });
 });

@@ -8,6 +8,7 @@ import {
 import { getOrganizationFileIds } from "../../utils/files/file.utils";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
+import { QueryTypes } from "sequelize";
 import logger from "../../utils/logger/fileLogger";
 
 // ============================================================================
@@ -280,6 +281,41 @@ const getFileExecutiveSummary = async (
 // Write Tools (Human Confirmation Flow)
 // ============================================================================
 
+// The foreign keys accept any organization's row, so ids are checked here.
+
+async function assertOwnFile(fileId: number, organizationId: number): Promise<void> {
+  if (!(await getOrganizationFileIds([fileId], organizationId)).has(fileId)) {
+    throw new Error(`File #${fileId} not found.`);
+  }
+}
+
+async function assertOwnFolder(folderId: number, organizationId: number): Promise<void> {
+  if (!(await getFolderByIdQuery(organizationId, folderId))) {
+    throw new Error(`Folder #${folderId} not found.`);
+  }
+}
+
+/** Checks the targets an attach stores an id for: use case, model, organization. */
+async function assertOwnAttachTarget(
+  entityType: string,
+  entityId: number,
+  organizationId: number,
+): Promise<void> {
+  if (entityType === "organization") {
+    if (entityId !== organizationId) throw new Error(`Organization #${entityId} not found.`);
+    return;
+  }
+  const table = { project: "projects", model: "model_inventories" }[entityType];
+  if (!table) return;
+  const rows = await sequelize.query(
+    `SELECT id FROM ${table} WHERE id = :entityId AND organization_id = :organizationId`,
+    { replacements: { entityId, organizationId }, type: QueryTypes.SELECT },
+  );
+  if (rows.length === 0) {
+    throw new Error(`${entityType === "model" ? "Model" : "Use case"} #${entityId} not found.`);
+  }
+}
+
 const agentAttachFileToEntity = createWriteToolFn({
   toolName: "agent_attach_file_to_entity",
   warningLevel: "warning",
@@ -289,6 +325,9 @@ const agentAttachFileToEntity = createWriteToolFn({
     const fileId = params.file_id as number;
     const entityType = params.entity_type as string;
     const entityId = params.entity_id as number;
+
+    await assertOwnFile(fileId, organizationId);
+    await assertOwnAttachTarget(entityType, entityId, organizationId);
 
     // Update the file's source and associated entity reference
     await sequelize.query(
@@ -355,10 +394,13 @@ const agentCreateVirtualFolder = createWriteToolFn({
   descriptionFn: (params) =>
     `Create virtual folder "${params.name}"${params.parent_folder_id ? ` under folder #${params.parent_folder_id}` : ""}`,
   executeFn: async (params, organizationId) => {
+    const parentId = (params.parent_folder_id as number) || undefined;
+    if (parentId) await assertOwnFolder(parentId, organizationId);
+
     const folder = await createFolderQuery(
       {
         name: params.name as string,
-        parent_id: (params.parent_folder_id as number) || undefined,
+        parent_id: parentId,
       },
       (params._userId as number) || 0,
       organizationId,
@@ -375,12 +417,8 @@ const agentAssignFileToFolder = createWriteToolFn({
     const fileId = params.file_id as number;
     const folderId = params.folder_id as number;
 
-    if (!(await getOrganizationFileIds([fileId], organizationId)).has(fileId)) {
-      throw new Error(`File #${fileId} not found.`);
-    }
-    if (!(await getFolderByIdQuery(organizationId, folderId))) {
-      throw new Error(`Folder #${folderId} not found.`);
-    }
+    await assertOwnFile(fileId, organizationId);
+    await assertOwnFolder(folderId, organizationId);
 
     const count = await assignFilesToFolderQuery(
       organizationId,
