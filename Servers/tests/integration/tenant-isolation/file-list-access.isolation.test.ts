@@ -133,6 +133,28 @@ describe("file list access", () => {
     expect(await list(await user("Admin"), "Admin")).toEqual([fileId, shared]);
   });
 
+  it("opens a use case's file to everyone who can see the use case", async () => {
+    await sequelize.query(
+      `UPDATE files SET content = :content, type = 'text/plain' WHERE id = :id`,
+      {
+        replacements: { content: Buffer.from("evidence"), id: fileId },
+      },
+    );
+    const groupMember = await user("Editor");
+    await joinThroughGroup(groupMember);
+    const statuses = async (userId: number, role: RoleName) => {
+      const api = await apiFor(userId, role);
+      const urls = [`/api/file-manager/${fileId}/metadata`, `/api/file-manager/${fileId}`];
+      const results: number[] = [];
+      for (const url of urls) results.push((await api.get(url)).status);
+      return results;
+    };
+
+    expect(await statuses(await user("Editor"), "Editor")).toEqual([403, 403]);
+    expect(await statuses(groupMember, "Editor")).toEqual([200, 200]);
+    expect(await statuses(await user("Admin"), "Admin")).toEqual([200, 200]);
+  });
+
   it("lists a FRIA's files only to people who can read its use case", async () => {
     const [fria] = (await sequelize.query(
       `INSERT INTO fria_assessments (organization_id, project_id, version, status, created_by)

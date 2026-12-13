@@ -449,12 +449,15 @@ const FileBasicTable: React.FC<IFileBasicTableProps> = ({
   const handleApplySuggestions = (
     suggestions: Array<{ control_id: number; framework_type: string }>,
   ) => {
-    if (applySuggestions.isPending) return;
+    const applied = selectedAnalysis;
     applySuggestions.mutate(
-      { fileId: Number(selectedAnalysis.file_id), suggestions },
+      { fileId: Number(applied.file_id), suggestions },
       {
         onSuccess: (result) => {
-          setSelectedAnalysis(null);
+          // Another file's analysis may have been opened meanwhile.
+          setSelectedAnalysis((current: any) =>
+            current?.file_id === applied.file_id ? null : current,
+          );
           // Zero when every control already has this file, or is no longer in use.
           const count = result?.applied_count ?? 0;
           handleAlert({
@@ -1314,6 +1317,7 @@ const FileBasicTable: React.FC<IFileBasicTableProps> = ({
         {selectedAnalysis && (
           <EvidenceAnalysisPanel
             analysis={selectedAnalysis}
+            isApplyingSuggestions={applySuggestions.isPending}
             onApplySuggestions={
               canAnalyze && canEditFrameworks ? handleApplySuggestions : undefined
             }

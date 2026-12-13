@@ -207,7 +207,8 @@ needs `framework.edit`, because its links count as evidence; `analyze` links its
 a caller with `framework.edit`, and otherwise just stores the analysis. Someone with both permissions can link
 them later with "Apply all" in the file table's analysis window (`FileBasicTable.tsx`). `apply` takes `control_id` (a
 template control, see the table below) and `framework_type` `eu_ai_act` or `iso_42001` (400
-otherwise), and skips a control the framework does not have. Admins
+otherwise), and skips a control the framework does not have. All links are added in one statement, so
+a failed call adds none. Admins
 pass the per-file rule but still only for their own organization's files. The middleware accepts
 plain decimal ids only and hands the parsed id to the handler as `req.fileId`.
 

@@ -573,33 +573,37 @@ export const applySuggestionsQuery = async (
   suggestions: ControlSuggestion[],
   createdBy?: number,
 ) => {
-  const applied: any[] = [];
+  const replacements: Record<string, unknown> = {
+    organizationId,
+    fileId,
+    createdBy: createdBy || null,
+  };
+  const selects = Object.entries(EVIDENCE_REQUIREMENT_SOURCES).flatMap(
+    ([frameworkType, { structTable, structFilter }], i) => {
+      const controlIds = suggestions
+        .filter((s) => isControlSuggestion(s) && s.framework_type === frameworkType)
+        .map((s) => s.control_id);
+      if (controlIds.length === 0) return [];
+      replacements[`frameworkType${i}`] = frameworkType;
+      replacements[`controlIds${i}`] = controlIds;
+      return `SELECT :organizationId::int, :fileId::int, :frameworkType${i}, 'control', cs.id,
+                     'evidence', :createdBy::int
+                FROM ${structTable} cs
+               WHERE cs.id IN (:controlIds${i})${structFilter ? ` AND ${structFilter}` : ""}`;
+    },
+  );
+  if (selects.length === 0) return { applied_count: 0, links: [] };
 
-  for (const suggestion of suggestions.filter(isControlSuggestion)) {
-    const { structTable, structFilter } = EVIDENCE_REQUIREMENT_SOURCES[suggestion.framework_type];
-    const [result] = await sequelize.query(
-      `INSERT INTO file_entity_links (
-         organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by
-       )
-       SELECT :organizationId, :fileId, :frameworkType, 'control', cs.id, 'evidence', :createdBy
-         FROM ${structTable} cs
-        WHERE cs.id = :entityId${structFilter ? ` AND ${structFilter}` : ""}
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
-       RETURNING *`,
-      {
-        replacements: {
-          organizationId,
-          fileId,
-          frameworkType: suggestion.framework_type,
-          entityId: suggestion.control_id,
-          createdBy: createdBy || null,
-        },
-      },
-    );
-    if ((result as any[]).length > 0) {
-      applied.push((result as any[])[0]);
-    }
-  }
+  // One statement, so a failure leaves none of the links behind.
+  const [links] = await sequelize.query(
+    `INSERT INTO file_entity_links (
+       organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by
+     )
+     ${selects.join(" UNION ALL ")}
+     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
+     RETURNING *`,
+    { replacements },
+  );
 
-  return { applied_count: applied.length, links: applied };
+  return { applied_count: links.length, links };
 };
