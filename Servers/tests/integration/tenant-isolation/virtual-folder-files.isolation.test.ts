@@ -163,9 +163,56 @@ describe("Files in folders tenant isolation", () => {
     expect(await projectOf(closedFile)).toBe(closedProject);
     expect(await projectOf(ownFile)).toBeNull();
 
+    // Their own upload, in a use case they cannot change
+    await setProject(ownFile, closedProject);
+    await expect(attach(ownFile, ownProject)).rejects.toThrow("not found");
+    await sequelize.query(`UPDATE files SET project_id = NULL WHERE id = :ownFile`, {
+      replacements: { ownFile },
+    });
+
+    // A colleague's file in a use case they own
+    await setProject(closedFile, ownProject);
+    await detach(closedFile, ownProject);
+    expect(await projectOf(closedFile)).toBeNull();
+
     await attach(ownFile, ownProject);
     expect(await projectOf(ownFile)).toBe(ownProject);
     await detach(ownFile, ownProject);
     expect(await projectOf(ownFile)).toBeNull();
+
+    // A colleague's file in a use case they reach through a group
+    const [group] = (await sequelize.query(
+      `INSERT INTO groups (organization_id, name) VALUES (:orgId, 'Reviewers') RETURNING id`,
+      { replacements: { orgId: owner.orgId }, type: QueryTypes.SELECT },
+    )) as unknown as { id: number }[];
+    const membership = { groupId: group.id, orgId: owner.orgId };
+    await sequelize.query(
+      `INSERT INTO group_members (group_id, user_id, organization_id)
+       VALUES (:groupId, :userId, :orgId)`,
+      { replacements: { ...membership, userId: owner.userId } },
+    );
+    await sequelize.query(
+      `INSERT INTO project_groups (project_id, group_id, organization_id)
+       VALUES (:projectId, :groupId, :orgId)`,
+      { replacements: { ...membership, projectId: closedProject } },
+    );
+    await setProject(closedFile, closedProject);
+    await detach(closedFile, closedProject);
+    expect(await projectOf(closedFile)).toBeNull();
+
+    // A deleted model's id can still be cleared
+    await sequelize.query(`UPDATE files SET model_id = 999999 WHERE id = :ownFile`, {
+      replacements: { ownFile },
+    });
+    await writeToolExecutors.get("agent_detach_file_from_entity")!(
+      { file_id: ownFile, entity_type: "model", entity_id: 999999, _userId: owner.userId },
+      owner.orgId,
+    );
+    expect(
+      await sequelize.query(`SELECT model_id FROM files WHERE id = :ownFile`, {
+        replacements: { ownFile },
+        type: QueryTypes.SELECT,
+      }),
+    ).toEqual([{ model_id: null }]);
   });
 });

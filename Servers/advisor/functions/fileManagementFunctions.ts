@@ -1,8 +1,4 @@
-import {
-  canUserAccessFile,
-  getFileById,
-  getFileMetadataByProjectId,
-} from "../../utils/fileUpload.utils";
+import { getFileById, getFileMetadataByProjectId } from "../../utils/fileUpload.utils";
 import { actingProjectViewer, NO_PROJECT_VIEWER, useCaseRefusalForTool } from "./useCaseScope";
 import {
   createFolderQuery,
@@ -301,10 +297,9 @@ async function assertOwnFolder(folderId: number, organizationId: number): Promis
 }
 
 /**
- * Why the acting user may not attach the file to, or detach it from, the
- * entity; null when they may. A file's use case decides who can open it, so
- * the user must be able to open the file and change the use case it moves to
- * or from, as the tool bridge requires when a tool names a project_id.
+ * Why the acting user may not attach or detach the file; null when they may.
+ * A file's use case decides who can open it, so a file in a use case takes
+ * write access to that use case (the tool bridge's rule for a project_id).
  */
 async function fileMoveRefusal(
   toolName: string,
@@ -312,16 +307,33 @@ async function fileMoveRefusal(
   organizationId: number,
 ): Promise<string | null> {
   const fileId = params.file_id as number;
+  const notFound = `File #${fileId} not found.`;
+  if ((await actingProjectViewer(params, organizationId)) === NO_PROJECT_VIEWER) return notFound;
+
+  const [file] = (await sequelize.query(
+    `SELECT project_id FROM files WHERE id = :fileId AND organization_id = :organizationId`,
+    { replacements: { fileId, organizationId }, type: QueryTypes.SELECT },
+  )) as { project_id: number | null }[];
+  if (!file) return notFound;
+  if (file.project_id === null) return null;
+  const refusal = await useCaseRefusalForTool(
+    toolName,
+    { ...params, project_id: file.project_id },
+    organizationId,
+    true,
+  );
+  return refusal && notFound;
+}
+
+const attachRefusal = async (
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> => {
+  const toolName = "agent_attach_file_to_entity";
+  const refusal = await fileMoveRefusal(toolName, params, organizationId);
+  if (refusal) return refusal;
+
   const entityId = params.entity_id as number;
-
-  const viewer = await actingProjectViewer(params, organizationId);
-  if (
-    viewer === NO_PROJECT_VIEWER ||
-    !(await canUserAccessFile(fileId, viewer.userId, viewer.role, organizationId))
-  ) {
-    return `File #${fileId} not found.`;
-  }
-
   switch (params.entity_type) {
     case "project":
       return useCaseRefusalForTool(
@@ -342,25 +354,16 @@ async function fileMoveRefusal(
     default:
       return null;
   }
-}
+};
 
-/** fileMoveRefusal before the approval is submitted, and again when it runs. */
-const fileMoveChecks = (toolName: string) => ({
-  precheckFn: (params: Record<string, unknown>, organizationId: number) =>
-    fileMoveRefusal(toolName, params, organizationId),
-  assertAllowed: async (params: Record<string, unknown>, organizationId: number) => {
-    const refusal = await fileMoveRefusal(toolName, params, organizationId);
-    if (refusal) throw new Error(refusal);
-  },
-});
-
-const attachChecks = fileMoveChecks("agent_attach_file_to_entity");
-const detachChecks = fileMoveChecks("agent_detach_file_from_entity");
+// The target is not checked: a file can still point at a deleted model.
+const detachRefusal = (params: Record<string, unknown>, organizationId: number) =>
+  fileMoveRefusal("agent_detach_file_from_entity", params, organizationId);
 
 const agentAttachFileToEntity = createWriteToolFn({
   toolName: "agent_attach_file_to_entity",
   warningLevel: "warning",
-  precheckFn: attachChecks.precheckFn,
+  precheckFn: attachRefusal,
   descriptionFn: (params) =>
     `Attach file #${params.file_id} to ${params.entity_type} #${params.entity_id}`,
   executeFn: async (params, organizationId) => {
@@ -368,7 +371,8 @@ const agentAttachFileToEntity = createWriteToolFn({
     const entityType = params.entity_type as string;
     const entityId = params.entity_id as number;
 
-    await attachChecks.assertAllowed(params, organizationId);
+    const refusal = await attachRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
 
     // Update the file's source and associated entity reference
     await sequelize.query(
@@ -397,7 +401,7 @@ const agentAttachFileToEntity = createWriteToolFn({
 const agentDetachFileFromEntity = createWriteToolFn({
   toolName: "agent_detach_file_from_entity",
   warningLevel: "warning",
-  precheckFn: detachChecks.precheckFn,
+  precheckFn: detachRefusal,
   descriptionFn: (params) =>
     `Detach file #${params.file_id} from ${params.entity_type} #${params.entity_id}`,
   executeFn: async (params, organizationId) => {
@@ -405,7 +409,8 @@ const agentDetachFileFromEntity = createWriteToolFn({
     const entityType = params.entity_type as string;
     const entityId = params.entity_id as number;
 
-    await detachChecks.assertAllowed(params, organizationId);
+    const refusal = await detachRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
 
     // Clear the entity association based on type
     await sequelize.query(
