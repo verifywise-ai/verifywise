@@ -3,6 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { csrfProtection } from "./middleware/csrf.middleware";
+import { withoutRequestBody } from "./middleware/bodyParseError.middleware";
 
 import webhookRoutes from "./routes/webhook.route";
 import virtualKeyProxyRoutes from "./routes/virtualKeyProxy.route";
@@ -236,6 +237,9 @@ export function createApp(preRoutesMiddleware?: RequestHandler[]): express.Appli
   // Discovery documents for the MCP server's sign-in (RFC 9728, RFC 8414),
   // which must sit at the site root.
   app.use("/.well-known", mcpOAuthMetadataRoutes);
+
+  // Last, so it also sees errors of the body parsers inside the routers above.
+  app.use(withoutRequestBody);
 
   return app;
 }
