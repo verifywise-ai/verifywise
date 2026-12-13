@@ -11,10 +11,12 @@ import {
 } from "../helpers";
 import { createTestApp, testRequest } from "../setup";
 import {
+  createTestControlEU,
   createTestFile,
   createTestFileEntityLink,
   createTestIsoSubclauseTarget,
   createTestProject,
+  createTestProjectFramework,
 } from "../../factories";
 import { FRAMEWORK_STRUCTURES } from "../../../structures";
 import { FILE_LINK_TARGETS } from "../../../utils/fileLinkTarget.utils";
@@ -137,24 +139,46 @@ describe("file link permissions", () => {
     expect(await linksOf(target)).toHaveLength(1);
   });
 
-  it("lets an Auditor attach and detach feedback files", async () => {
+  it("lets an Auditor attach and detach feedback files, on EU AI Act subcontrols only", async () => {
     const projectId = await createTestProject(orgId, ownerId);
-    const target = await subclauseOf(projectId);
+    const control = await createTestControlEU(orgId, {
+      projects_frameworks_id: await createTestProjectFramework(orgId, projectId, 1),
+    });
+    const [subcontrol] = (await sequelize.query(
+      `INSERT INTO subcontrols_eu (organization_id, control_id) VALUES (:orgId, :control)
+       RETURNING id`,
+      { replacements: { orgId, control }, type: QueryTypes.SELECT },
+    )) as unknown as { id: number }[];
+    const target = {
+      framework_type: "eu_ai_act",
+      entity_type: "subcontrol",
+      entity_id: subcontrol.id,
+    };
     const fileId = await createTestFile(orgId, ownerId);
     const auditorId = await user(orgId, "Auditor");
     await addMember(projectId, auditorId);
     const api = await apiFor(auditorId, "Auditor");
+    const attach = (to: Target) =>
+      api.post("/api/files/attach").send({ file_id: fileId, link_type: "feedback", ...to });
 
-    expect(
-      (
-        await api
-          .post("/api/files/attach")
-          .send({ file_id: fileId, link_type: "feedback", ...target })
-      ).status,
-    ).toBe(201);
+    expect((await attach(target)).status).toBe(201);
     expect(
       (await api.delete("/api/files/detach").send({ file_id: fileId, ...target })).status,
     ).toBe(200);
+    expect((await attach(await subclauseOf(projectId))).status).toBe(403);
+  });
+
+  it("lets only a role that sees every use case detach a link without a requirement", async () => {
+    const fileId = await createTestFile(orgId, ownerId);
+    const stale = { framework_type: "eu_ai_act", entity_type: "control", entity_id: 77 };
+    await createTestFileEntityLink(orgId, { file_id: fileId, ...stale });
+    const detach = (api: Api) =>
+      api.delete("/api/files/detach").send({ file_id: fileId, ...stale });
+
+    expect((await detach(await apiFor(ownerId, "Editor"))).status).toBe(403);
+    expect(await linksOf(stale)).toHaveLength(1);
+    expect((await detach(await apiFor(await user(orgId, "Admin"), "Admin"))).status).toBe(200);
+    expect(await linksOf(stale)).toEqual([]);
   });
 
   it("refuses an Editor who is not in the use case", async () => {
@@ -182,11 +206,9 @@ describe("file link permissions", () => {
     const otherOwner = await user(otherOrg, "Admin");
     const foreign = await subclauseOf(await createTestProject(otherOrg, otherOwner), otherOrg);
     const fileId = await createTestFile(orgId, ownerId);
-    const friaFile = await createTestFile(orgId, ownerId);
     const adminId = await user(orgId, "Admin");
     const api = await apiFor(adminId, "Admin");
     const fria = { framework_type: "fria", entity_type: "section_1", entity_id: 5 };
-    await createTestFileEntityLink(orgId, { file_id: friaFile, ...fria });
 
     for (const target of [
       foreign,
@@ -203,11 +225,11 @@ describe("file link permissions", () => {
         (await api.post("/api/files/attach-bulk").send({ file_ids: [fileId], ...target })).status,
       ).toBe(404);
       expect(
-        (await api.delete("/api/files/detach").send({ file_id: friaFile, ...target })).status,
+        (await api.delete("/api/files/detach").send({ file_id: fileId, ...target })).status,
       ).toBe(404);
     }
     expect(await linksOf(foreign)).toEqual([]);
-    expect(await linksOf(fria)).toHaveLength(1);
+    expect(await linksOf(fria)).toEqual([]);
   });
 
   it("looks up every requirement type the framework screens link files to", async () => {

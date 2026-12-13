@@ -1,8 +1,9 @@
 /**
  * Who may attach a file to a framework requirement or detach it: the same
- * people who may change it by saving the requirement. Auditor feedback files
- * take framework.audit, every other file takes framework.edit, and both take
- * write access to the requirement's use case.
+ * people who may change it by saving the requirement. Auditor feedback files,
+ * which only EU AI Act subcontrols have, take framework.audit; every other
+ * file takes framework.edit. Both take write access to the requirement's use
+ * case.
  *
  * Mount after authenticateJWT.
  */
@@ -12,6 +13,9 @@ import { requestHasPermission } from "../utils/rolePermissions.utils";
 import { getFileLinkTypeQuery, useCaseOfFileLinkTarget } from "../utils/fileLinkTarget.utils";
 import { toPositiveId } from "../utils/modelReferences.utils";
 import { requireUseCaseAccessVia } from "./projectAccess.middleware";
+
+const hasFeedbackFiles = ({ body }: Request): boolean =>
+  String(body.framework_type) === "eu_ai_act" && String(body.entity_type) === "subcontrol";
 
 type LinkTypeOf = (req: Request) => Promise<unknown>;
 
@@ -36,8 +40,8 @@ const storedLinkType: LinkTypeOf = async (req) => {
 const requireLinkPermission =
   (linkTypeOf: LinkTypeOf) => async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const permission =
-        String(await linkTypeOf(req)) === "feedback" ? "framework.audit" : "framework.edit";
+      const isFeedback = hasFeedbackFiles(req) && String(await linkTypeOf(req)) === "feedback";
+      const permission = isFeedback ? "framework.audit" : "framework.edit";
       if (!(await requestHasPermission(req, permission))) {
         return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
       }
@@ -47,17 +51,20 @@ const requireLinkPermission =
     }
   };
 
-const targetUseCase = requireUseCaseAccessVia(useCaseOfFileLinkTarget, {
-  param: "entity_id",
-  source: "body",
-});
-
 export const requireFileAttachAccess: RequestHandler[] = [
   requireLinkPermission(requestedLinkType),
-  targetUseCase,
+  requireUseCaseAccessVia(useCaseOfFileLinkTarget, { param: "entity_id", source: "body" }),
 ];
 
+/**
+ * A link can outlive its requirement, or name one no screen links to (evidence
+ * AI stores "control"): a role that sees every use case may still remove it.
+ */
 export const requireFileDetachAccess: RequestHandler[] = [
   requireLinkPermission(storedLinkType),
-  targetUseCase,
+  requireUseCaseAccessVia(useCaseOfFileLinkTarget, {
+    param: "entity_id",
+    source: "body",
+    missing: "seesAll",
+  }),
 ];

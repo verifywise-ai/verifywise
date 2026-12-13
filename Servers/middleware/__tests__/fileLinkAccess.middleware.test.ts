@@ -25,8 +25,8 @@ const run = async (handler: RequestHandler, body: Record<string, unknown>) => {
     t: (key: string) => key,
     body: {
       file_id: "8",
-      framework_type: "iso_42001",
-      entity_type: "subclause",
+      framework_type: "eu_ai_act",
+      entity_type: "subcontrol",
       entity_id: 5,
       ...body,
     },
@@ -54,6 +54,14 @@ describe("fileLinkAccess middleware", () => {
     expect(askedFor()).toEqual(["framework.edit", "framework.edit", "framework.audit"]);
   });
 
+  it("only EU AI Act subcontrols have feedback files", async () => {
+    const iso = { framework_type: "iso_42001", entity_type: "subclause", link_type: "feedback" };
+    linkType.mockResolvedValue("feedback");
+    await run(requireFileAttachAccess[0], iso);
+    await run(requireFileDetachAccess[0], iso);
+    expect(askedFor()).toEqual(["framework.edit", "framework.edit"]);
+  });
+
   it("detach asks for the permission of the stored link type", async () => {
     linkType.mockResolvedValueOnce("feedback").mockResolvedValueOnce(null);
     await run(requireFileDetachAccess[0], {});
@@ -63,7 +71,7 @@ describe("fileLinkAccess middleware", () => {
     expect(askedFor()).toEqual(["framework.audit", "framework.edit", "framework.edit"]);
     expect(linkType).toHaveBeenCalledTimes(2);
     expect(linkType).toHaveBeenCalledWith(
-      { fileId: 8, frameworkType: "iso_42001", entityType: "subclause", entityId: 5 },
+      { fileId: 8, frameworkType: "eu_ai_act", entityType: "subcontrol", entityId: 5 },
       3,
     );
   });
