@@ -57,7 +57,7 @@ const requireLinkPermission =
 
 export const requireFileAttachAccess: RequestHandler[] = [
   requireLinkPermission(requestedLinkType),
-  requireUseCaseAccessVia(useCaseOfFileLinkTarget, { param: "entity_id", source: "body" }),
+  requireUseCaseAccessVia(useCaseOfFileLinkTarget("body"), { param: "entity_id", source: "body" }),
 ];
 
 /** FRIA, evidence hub and model links are only changed through their own routes. */
@@ -73,9 +73,20 @@ const requireFrameworkLink = (req: Request, res: Response, next: NextFunction) =
 export const requireFileDetachAccess: RequestHandler[] = [
   requireLinkPermission(storedLinkType),
   requireFrameworkLink,
-  requireUseCaseAccessVia(useCaseOfFileLinkTarget, {
+  requireUseCaseAccessVia(useCaseOfFileLinkTarget("body"), {
     param: "entity_id",
     source: "body",
     missing: "seesAll",
   }),
 ];
+
+/**
+ * Listing a requirement's files takes read access to its use case. A link that
+ * names no use case requirement (FRIA, a model, a template control) is passed
+ * on without checkedUseCaseId: the handler then lists only the files the caller
+ * can open.
+ */
+export const requireEntityFilesAccess = requireUseCaseAccessVia(useCaseOfFileLinkTarget("params"), {
+  param: "entity_id",
+  missing: "pass",
+});

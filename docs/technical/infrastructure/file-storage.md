@@ -459,7 +459,7 @@ router.delete(
 | GET | `/api/file-manager` | List all files | All authenticated |
 | GET | `/api/file-manager/:id` | Download file | All authenticated (with access) |
 | DELETE | `/api/file-manager/:id` | Delete file | Admin, Reviewer, Editor |
-| GET | `/api/files/by-projid/:id` | Project files | All authenticated |
+| GET | `/api/files/by-projid/:id` | Project files | Read access to the use case |
 
 ## Frontend Implementation
 

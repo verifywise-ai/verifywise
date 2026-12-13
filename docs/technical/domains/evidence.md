@@ -202,7 +202,11 @@ Access: every `:fileId` route runs `requireFileAccess` (`Servers/middleware/file
 which applies `canUserAccessFile`, the File Manager download's rule: Admins; any member for an
 organization-level file; the uploader and the project's owner and members for a project file. A
 file the caller cannot open and a missing file both answer the same 403. `analyze` and `apply` also
-need `fileManager.contribute`, and the file table hides the analyze actions without it. Admins
+need `fileManager.contribute`, and the file table hides the analyze actions without it. `apply` also
+needs `framework.edit`, because its links count as evidence; `analyze` links its suggestions only for
+a caller with `framework.edit`, and otherwise just stores the analysis. `apply` takes `control_id` (a
+template control, see the table below) and `framework_type` `eu_ai_act` or `iso_42001` (400
+otherwise), and skips a control the framework does not have. Admins
 pass the per-file rule but still only for their own organization's files. The middleware accepts
 plain decimal ids only and hands the parsed id to the handler as `req.fileId`.
 
@@ -707,6 +711,11 @@ case (403). A requirement the organization does not have is a 404. The use case 
 on the link is the requirement's, not one from the body. FRIA, evidence hub and model
 links go through their own routes. An Admin can also detach a link whose
 requirement no longer exists.
+
+`GET /files/entity/:framework_type/:entity_type/:entity_id` takes read access to the
+requirement's use case (403). For a link that names no use case requirement (FRIA, models,
+AI-suggested template controls) it lists only the files the caller can open.
+`GET /files/by-projid/:id` takes read access to the use case.
 
 `POST /files/attach` answers 404 for a file the organization does not have;
 `POST /files/attach-bulk` reports it per file as `success: false`. Putting files

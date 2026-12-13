@@ -545,27 +545,45 @@ export const getSuggestionsQuery = async (
   };
 };
 
+/** A suggested link to a control template of a framework the analysis matches against. */
+export interface ControlSuggestion {
+  control_id: number;
+  framework_type: string;
+}
+
+export const isControlSuggestion = (value: unknown): value is ControlSuggestion => {
+  const { control_id, framework_type } = (value ?? {}) as Partial<ControlSuggestion>;
+  return (
+    typeof control_id === "number" &&
+    Number.isSafeInteger(control_id) &&
+    control_id > 0 &&
+    typeof framework_type === "string" &&
+    Object.keys(EVIDENCE_REQUIREMENT_SOURCES).includes(framework_type)
+  );
+};
+
 /**
- * Apply suggested control links by creating file_entity_links.
+ * Apply suggested control links by creating file_entity_links. control_id is
+ * the framework's template control, the same for every use case; one the
+ * framework does not have is skipped.
  */
 export const applySuggestionsQuery = async (
   fileId: number,
   organizationId: number,
-  suggestions: Array<{
-    control_id: number;
-    framework_type: string;
-  }>,
+  suggestions: ControlSuggestion[],
   createdBy?: number,
 ) => {
   const applied: any[] = [];
 
-  for (const suggestion of suggestions) {
+  for (const suggestion of suggestions.filter(isControlSuggestion)) {
+    const { structTable, structFilter } = EVIDENCE_REQUIREMENT_SOURCES[suggestion.framework_type];
     const [result] = await sequelize.query(
       `INSERT INTO file_entity_links (
          organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by
-       ) VALUES (
-         :organizationId, :fileId, :frameworkType, 'control', :entityId, 'evidence', :createdBy
        )
+       SELECT :organizationId, :fileId, :frameworkType, 'control', cs.id, 'evidence', :createdBy
+         FROM ${structTable} cs
+        WHERE cs.id = :entityId${structFilter ? ` AND ${structFilter}` : ""}
        ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
        RETURNING *`,
       {
