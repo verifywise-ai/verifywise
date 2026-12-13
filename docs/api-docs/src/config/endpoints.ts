@@ -4712,6 +4712,7 @@ export const fileEndpoints: Endpoint[] = [
     responses: [
       { status: 201, description: "Created successfully" },
       { status: 401, description: "Unauthorized" },
+      { status: 404, description: "File not found" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Files",

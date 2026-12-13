@@ -12,6 +12,7 @@ import {
   getEvidenceFilesForEntityTypes,
   createFileEntityLink,
 } from "../utils/files/evidenceFiles.utils";
+import { NotFoundException } from "../domain.layer/exceptions/custom.exception";
 import {
   deleteFriaEvidenceLinkQuery,
   getFriaByProjectIdQuery,
@@ -1043,6 +1044,10 @@ export async function linkFriaEvidence(req: Request, res: Response): Promise<Res
 
     return res.status(201).json(STATUS_CODE[201]({ linked: true }));
   } catch (error) {
+    // Deleted between the check and the insert
+    if (error instanceof NotFoundException) {
+      return res.status(404).json(STATUS_CODE[404](translateError(req, error)));
+    }
     await logFailure({
       eventType: "Create",
       description: "Failed to link FRIA evidence",

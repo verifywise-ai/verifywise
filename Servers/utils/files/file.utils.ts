@@ -21,7 +21,10 @@ import {
   toExpiryDateString,
 } from "../retention.utils";
 import { ProjectModel } from "../../domain.layer/models/project/project.model";
-import { ValidationException } from "../../domain.layer/exceptions/custom.exception";
+import {
+  NotFoundException,
+  ValidationException,
+} from "../../domain.layer/exceptions/custom.exception";
 import { FILE_GROUP_LABEL_CASE_SQL } from "./fileGroupLabel.sql";
 import { attachLinkProjections, FileEntityLinkProjection } from "./attachLinkProjections";
 import sanitizeFilename from "sanitize-filename";
@@ -1268,12 +1271,53 @@ export interface FileEntityLink {
 }
 
 /**
+ * Which of `fileIds` are files of the organization. The foreign keys on file
+ * ids accept any organization's file, so ids from a request are checked here
+ * before they are linked to anything.
+ */
+export async function getOrganizationFileIds(
+  fileIds: number[],
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<Set<number>> {
+  validateOrganizationId(organizationId);
+  if (fileIds.length === 0) return new Set();
+  const rows = (await sequelize.query(
+    `SELECT id FROM files WHERE organization_id = :organizationId AND id IN (:fileIds)`,
+    {
+      replacements: { organizationId, fileIds },
+      type: QueryTypes.SELECT,
+      ...(transaction && { transaction }),
+    },
+  )) as { id: number }[];
+  return new Set(rows.map((row) => Number(row.id)));
+}
+
+/**
+ * For a link insert that stored nothing: throws a NotFoundException when that
+ * is because the organization has no such file (it may have been deleted since
+ * the caller checked), and returns when the link was already there.
+ */
+export async function assertFileStillInOrganization(
+  fileId: number,
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<void> {
+  if (!(await getOrganizationFileIds([fileId], organizationId, transaction)).has(fileId)) {
+    throw new NotFoundException("File not found", "file", fileId);
+  }
+}
+
+/**
  * Creates a link between a file and an entity (control, assessment, subclause, etc.)
+ * A file that is not the organization's is never linked; callers that take the
+ * id from a request check it first (getOrganizationFileIds) to answer 404.
  *
  * @param link - The file-entity link to create
  * @param organizationId - Organization ID for tenant isolation
  * @param transaction - Optional database transaction for atomicity
- * @returns The created link or null if already exists (ON CONFLICT DO NOTHING)
+ * @returns The created link, or null if it already exists
+ * @throws NotFoundException when the organization has no such file
  */
 export async function createFileEntityLink(
   link: Omit<FileEntityLink, "id" | "created_at">,
@@ -1285,8 +1329,9 @@ export async function createFileEntityLink(
   const query = `
     INSERT INTO file_entity_links
       (organization_id, file_id, framework_type, entity_type, entity_id, project_id, link_type, created_by, created_at)
-    VALUES
-      (:organizationId, :fileId, :frameworkType, :entityType, :entityId, :projectId, :linkType, :createdBy, NOW())
+    SELECT f.organization_id, f.id, :frameworkType, :entityType, :entityId, :projectId, :linkType, :createdBy, NOW()
+      FROM files f
+     WHERE f.id = :fileId AND f.organization_id = :organizationId
     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
     RETURNING *`;
 
@@ -1305,7 +1350,9 @@ export async function createFileEntityLink(
     ...(transaction && { transaction }),
   });
 
-  return (result[0] as FileEntityLink) || null;
+  if (result[0]) return result[0] as FileEntityLink;
+  await assertFileStillInOrganization(link.file_id, organizationId, transaction);
+  return null;
 }
 
 /**

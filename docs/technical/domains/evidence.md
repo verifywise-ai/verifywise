@@ -696,6 +696,12 @@ Every model, risk and training id the write adds must be the organization's
 (`assertEvidenceLinksInOrganization` in `evidenceHub.utils.ts`, run in the
 write transaction); otherwise 400. Ids the stored row already links to are not
 re-checked, so evidence that points at a since-deleted record stays editable.
+Every file in `evidence_files` must be one of the organization's files too, or
+the answer is 400.
+
+`POST /files/attach` answers 404 for a file the organization does not have;
+`POST /files/attach-bulk` reports it per file as `success: false`. Putting files
+in folders answers 404 in the same way, for the folder as well.
 
 ### File Manager
 

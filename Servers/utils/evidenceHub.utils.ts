@@ -7,6 +7,8 @@ import {
   createFileEntityLink,
   deleteFileEntityLink,
 } from "./files/evidenceFiles.utils";
+import { getOrganizationFileIds } from "./files/file.utils";
+import { toPositiveId } from "./modelReferences.utils";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 
 /** Days without an update after which mapped evidence counts as stale. */
@@ -18,6 +20,8 @@ export const EVIDENCE_RISK_NOT_IN_ORGANIZATION =
   "A linked risk was not found in this organization.";
 export const EVIDENCE_TRAINING_NOT_IN_ORGANIZATION =
   "A linked training was not found in this organization.";
+export const EVIDENCE_FILE_NOT_IN_ORGANIZATION =
+  "A linked file was not found in this organization.";
 
 /** The link field's ids the stored row does not hold yet. */
 function addedLinkIds(
@@ -47,11 +51,12 @@ async function countInOrganization(
 }
 
 /**
- * Checks that every model, risk and training id the evidence links to is the
- * organization's, in the transaction that stores the links. Ids the stored
- * row already links to (`stored`, on update) are not re-checked, so evidence
- * that points at a since-deleted record can still be edited. The ids are
- * already parsed as positive integers. Throws a ValidationException (400).
+ * Checks that every model, risk, training and file id the evidence links to
+ * is the organization's, in the transaction that stores the links. Model, risk
+ * and training ids the stored row already links to (`stored`, on update) are
+ * not re-checked, so evidence that points at a since-deleted record can still
+ * be edited; they are already parsed as positive integers. Throws a
+ * ValidationException (400).
  */
 export async function assertEvidenceLinksInOrganization(
   links: Record<string, unknown>,
@@ -100,6 +105,19 @@ export async function assertEvidenceLinksInOrganization(
       "mapped_training_ids",
       trainingIds,
     );
+  }
+
+  const files = links.evidence_files;
+  if (files !== undefined && files !== null) {
+    const fileIds = Array.isArray(files) ? files.map((file) => toPositiveId(file?.id)) : [null];
+    const own = await getOrganizationFileIds(
+      fileIds.filter((id): id is number => id !== null),
+      organizationId,
+      transaction,
+    );
+    if (fileIds.some((id) => id === null || !own.has(id))) {
+      throw new ValidationException(EVIDENCE_FILE_NOT_IN_ORGANIZATION, "evidence_files", files);
+    }
   }
 }
 

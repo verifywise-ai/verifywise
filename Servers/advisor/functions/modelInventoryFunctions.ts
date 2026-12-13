@@ -741,7 +741,7 @@ const listFilesForModel = async (
                 fel.link_type, fel.project_id, fel.created_at AS linked_at,
                 'evidence_link' AS source
          FROM file_entity_links fel
-         INNER JOIN files f ON f.id = fel.file_id
+         INNER JOIN files f ON f.id = fel.file_id AND f.organization_id = fel.organization_id
          WHERE fel.entity_type = 'model_inventory'
            AND fel.entity_id = :model_id
            AND fel.organization_id = :organization_id

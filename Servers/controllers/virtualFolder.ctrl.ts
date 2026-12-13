@@ -36,6 +36,7 @@ import {
   assignFilesToFolderQuery,
   removeFileFromFolderQuery,
   bulkUpdateFileFoldersQuery,
+  countOrganizationFoldersQuery,
   getFolderPathQuery,
   wouldCreateCircularReferenceQuery,
   getFolderTreeContentsQuery,
@@ -46,6 +47,8 @@ import {
   IVirtualFolderInput,
   IVirtualFolderUpdate,
 } from "../domain.layer/interfaces/i.virtualFolder";
+import { getOrganizationFileIds } from "../utils/files/file.utils";
+import { toPositiveId } from "../utils/modelReferences.utils";
 import { isPureSuperAdmin, requestEffectivePermissions } from "../utils/rolePermissions.utils";
 
 interface FolderPermissions {
@@ -65,6 +68,12 @@ const folderPermissions = async (req: Request): Promise<FolderPermissions> => {
 
 const canManageFolders = (permissions: FolderPermissions): boolean =>
   permissions.files || permissions.policies;
+
+/** The ids of a request body, deduped, or null when one is not a positive integer. */
+const toDistinctIds = (values: unknown[]): number[] | null => {
+  const ids = values.map(toPositiveId);
+  return ids.some((id) => id === null) ? null : Array.from(new Set(ids as number[]));
+};
 
 /**
  * Safely parse a route parameter to integer
@@ -462,10 +471,21 @@ export const assignFilesToFolder = async (req: Request, res: Response): Promise<
       return res.status(404).json(STATUS_CODE[404](req.t!("Folder not found")));
     }
 
+    // Another organization's file reads as missing.
+    const fileIds = toDistinctIds(file_ids);
+    if (
+      !fileIds ||
+      (await getOrganizationFileIds(fileIds, req.organizationId!, transaction)).size !==
+        fileIds.length
+    ) {
+      await transaction.rollback();
+      return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
+    }
+
     const assignedCount = await assignFilesToFolderQuery(
       req.organizationId!,
       folderId,
-      file_ids,
+      fileIds,
       req.userId!,
       transaction,
     );
@@ -547,10 +567,25 @@ export const updateFileFolders = async (req: Request, res: Response): Promise<Re
       return res.status(400).json(STATUS_CODE[400](req.t!("Folder IDs array is required")));
     }
 
+    // Another organization's file or folder reads as missing.
+    if (!(await getOrganizationFileIds([fileId], req.organizationId!, transaction)).has(fileId)) {
+      await transaction.rollback();
+      return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
+    }
+    const folderIds = toDistinctIds(folder_ids);
+    if (
+      !folderIds ||
+      (await countOrganizationFoldersQuery(req.organizationId!, folderIds, transaction)) !==
+        folderIds.length
+    ) {
+      await transaction.rollback();
+      return res.status(404).json(STATUS_CODE[404](req.t!("Folder not found")));
+    }
+
     await bulkUpdateFileFoldersQuery(
       req.organizationId!,
       fileId,
-      folder_ids,
+      folderIds,
       req.userId!,
       transaction,
     );
