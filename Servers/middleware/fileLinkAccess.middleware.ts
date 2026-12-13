@@ -10,7 +10,11 @@
 import { NextFunction, Request, RequestHandler, Response } from "express";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { requestHasPermission } from "../utils/rolePermissions.utils";
-import { getFileLinkTypeQuery, useCaseOfFileLinkTarget } from "../utils/fileLinkTarget.utils";
+import {
+  getFileLinkTypeQuery,
+  isFrameworkLinkType,
+  useCaseOfFileLinkTarget,
+} from "../utils/fileLinkTarget.utils";
 import { toPositiveId } from "../utils/modelReferences.utils";
 import { requireUseCaseAccessVia } from "./projectAccess.middleware";
 
@@ -56,12 +60,19 @@ export const requireFileAttachAccess: RequestHandler[] = [
   requireUseCaseAccessVia(useCaseOfFileLinkTarget, { param: "entity_id", source: "body" }),
 ];
 
+/** FRIA, evidence hub and model links are only changed through their own routes. */
+const requireFrameworkLink = (req: Request, res: Response, next: NextFunction) =>
+  isFrameworkLinkType(req.body.framework_type)
+    ? next()
+    : res.status(404).json(STATUS_CODE[404](req.t!("File link not found")));
+
 /**
  * A link can outlive its requirement, or name one no screen links to (evidence
  * AI stores "control"): a role that sees every use case may still remove it.
  */
 export const requireFileDetachAccess: RequestHandler[] = [
   requireLinkPermission(storedLinkType),
+  requireFrameworkLink,
   requireUseCaseAccessVia(useCaseOfFileLinkTarget, {
     param: "entity_id",
     source: "body",

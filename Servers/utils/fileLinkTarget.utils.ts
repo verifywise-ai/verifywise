@@ -65,6 +65,14 @@ export const FILE_LINK_TARGETS: ReadonlyMap<string, UseCaseOfChild> = new Map<
   ),
 ]);
 
+const FRAMEWORK_TYPES: ReadonlySet<string> = new Set(
+  [...FILE_LINK_TARGETS.keys()].map((key) => key.split("/")[0]),
+);
+
+/** Whether links of this framework_type are framework evidence (not FRIA, evidence hub, ...). */
+export const isFrameworkLinkType = (frameworkType: unknown): boolean =>
+  FRAMEWORK_TYPES.has(String(frameworkType));
+
 /** Null when the body names no requirement of the organization: the guard then answers 404. */
 export const useCaseOfFileLinkTarget: UseCaseOfChild = async (id, organizationId, req: Request) => {
   const { framework_type, entity_type } = req.body;

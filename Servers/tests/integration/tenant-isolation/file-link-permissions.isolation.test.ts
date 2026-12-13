@@ -209,6 +209,8 @@ describe("file link permissions", () => {
     const adminId = await user(orgId, "Admin");
     const api = await apiFor(adminId, "Admin");
     const fria = { framework_type: "fria", entity_type: "section_1", entity_id: 5 };
+    const friaFile = await createTestFile(orgId, ownerId);
+    await createTestFileEntityLink(orgId, { file_id: friaFile, ...fria });
 
     for (const target of [
       foreign,
@@ -225,11 +227,11 @@ describe("file link permissions", () => {
         (await api.post("/api/files/attach-bulk").send({ file_ids: [fileId], ...target })).status,
       ).toBe(404);
       expect(
-        (await api.delete("/api/files/detach").send({ file_id: fileId, ...target })).status,
+        (await api.delete("/api/files/detach").send({ file_id: friaFile, ...target })).status,
       ).toBe(404);
     }
     expect(await linksOf(foreign)).toEqual([]);
-    expect(await linksOf(fria)).toEqual([]);
+    expect(await linksOf(fria)).toHaveLength(1);
   });
 
   it("looks up every requirement type the framework screens link files to", async () => {

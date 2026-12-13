@@ -4,6 +4,7 @@ import { Request, RequestHandler, Response } from "express";
 jest.mock("../../utils/rolePermissions.utils", () => ({ requestHasPermission: jest.fn() }));
 jest.mock("../../utils/fileLinkTarget.utils", () => ({
   getFileLinkTypeQuery: jest.fn(),
+  isFrameworkLinkType: (type: string) => type === "eu_ai_act",
   useCaseOfFileLinkTarget: jest.fn(),
 }));
 jest.mock("../projectAccess.middleware", () => ({
@@ -74,6 +75,14 @@ describe("fileLinkAccess middleware", () => {
       { fileId: 8, frameworkType: "eu_ai_act", entityType: "subcontrol", entityId: 5 },
       3,
     );
+  });
+
+  it("detach answers 404 for a link that is not framework evidence", async () => {
+    const fria = await run(requireFileDetachAccess[1], { framework_type: "fria" });
+    expect(fria.res.status).toHaveBeenCalledWith(404);
+    expect(fria.next).not.toHaveBeenCalled();
+    const framework = await run(requireFileDetachAccess[1], {});
+    expect(framework.next).toHaveBeenCalledWith();
   });
 
   it("answers 403 without the permission", async () => {
