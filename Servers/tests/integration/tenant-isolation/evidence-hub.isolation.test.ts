@@ -4,7 +4,9 @@ import { cleanupDatabase } from "../helpers";
 import { sequelize } from "../../../database/db";
 import { QueryTypes } from "sequelize";
 import { seedTwoTenantContexts } from "./tenantIsolation.harness";
-import { createTestEvidenceHub, createTestFile } from "../../factories";
+import { availableEvidenceTools } from "../../../advisor/functions/evidenceFunctions";
+import { writeToolExecutors } from "../../../advisor/confirmation/createWriteTool";
+import { createTestEvidenceHub, createTestFile, createTestModelInventory } from "../../factories";
 
 const ROUTES = {
   list: "/api/evidenceHub",
@@ -109,5 +111,62 @@ describe("Evidence hub tenant isolation", () => {
       .send({ ...body, evidence_files: [{ id: String(ownId) }, { id: ownId }] });
     expect(own.status).toBe(201);
     expect(await linkedFileIds()).toEqual([ownId]);
+  });
+
+  describe("advisor agent_create_evidence", () => {
+    const evidenceOf = (orgId: number) =>
+      sequelize.query(
+        `SELECT evidence_name, mapped_model_ids FROM evidence_hub WHERE organization_id = :orgId`,
+        { replacements: { orgId }, type: QueryTypes.SELECT },
+      );
+    const approvals = async () => {
+      const [row] = await sequelize.query<{ n: number }>(
+        `SELECT COUNT(*)::int AS n FROM ai_action_approvals`,
+        { type: QueryTypes.SELECT },
+      );
+      return row.n;
+    };
+
+    it("refuses another organization's model, before and after the approval", async () => {
+      const { owner, attacker } = await seedTwoTenantContexts();
+      const foreignModel = await createTestModelInventory(owner.orgId);
+      const before = await approvals();
+
+      for (const model_id of [foreignModel, foreignModel + 100000, "abc"]) {
+        const params = { name: "Report", type: "Audit", model_id };
+        const refusal = {
+          success: false,
+          message: "The model was not found in this organization.",
+        };
+        expect(
+          await availableEvidenceTools.agent_create_evidence(
+            { ...params, _userId: attacker.userId },
+            attacker.orgId,
+          ),
+        ).toEqual(refusal);
+        // The model may be deleted while the approval waits: the write checks too.
+        expect(
+          await writeToolExecutors.get("agent_create_evidence")!(params, attacker.orgId),
+        ).toEqual(refusal);
+      }
+      expect(await approvals()).toBe(before);
+      expect(await evidenceOf(attacker.orgId)).toEqual([]);
+    });
+
+    it("maps evidence to the organization's own model, or to none", async () => {
+      const { owner } = await seedTwoTenantContexts();
+      const modelId = await createTestModelInventory(owner.orgId);
+      const create = (params: Record<string, unknown>) =>
+        writeToolExecutors.get("agent_create_evidence")!({ type: "Audit", ...params }, owner.orgId);
+
+      await create({ name: "Mapped", model_id: modelId });
+      await create({ name: "Unmapped" });
+      expect(await evidenceOf(owner.orgId)).toEqual(
+        expect.arrayContaining([
+          { evidence_name: "Mapped", mapped_model_ids: [modelId] },
+          { evidence_name: "Unmapped", mapped_model_ids: [] },
+        ]),
+      );
+    });
   });
 });
