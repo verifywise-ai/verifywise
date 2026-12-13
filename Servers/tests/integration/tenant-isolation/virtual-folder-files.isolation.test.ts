@@ -1,6 +1,6 @@
 jest.setTimeout(60000);
 
-import { cleanupDatabase } from "../helpers";
+import { cleanupDatabase, createTestUser } from "../helpers";
 import { sequelize } from "../../../database/db";
 import { QueryTypes } from "sequelize";
 import { seedTwoTenantContexts, TenantContext } from "./tenantIsolation.harness";
@@ -124,5 +124,48 @@ describe("Files in folders tenant isolation", () => {
       { replacements: { fileId }, type: QueryTypes.SELECT },
     );
     expect(files).toEqual([{ project_id: projectId, org_id: attacker.orgId, model_id: null }]);
+  });
+
+  it("the advisor moves files only between use cases the user can change", async () => {
+    // Role 3 is Editor: an Admin may open every file of the organization.
+    const { owner } = await seedTwoTenantContexts(3);
+    const otherUser = await createTestUser(owner.orgId, 3, "other-member@test.com", "Password123!");
+    const ownProject = await createTestProject(owner.orgId, owner.userId);
+    const closedProject = await createTestProject(owner.orgId, otherUser);
+    const closedFile = await createTestFile(owner.orgId, otherUser);
+    const ownFile = await createTestFile(owner.orgId, owner.userId);
+    const setProject = (fileId: number, projectId: number) =>
+      sequelize.query(`UPDATE files SET project_id = :projectId WHERE id = :fileId`, {
+        replacements: { fileId, projectId },
+      });
+    const projectOf = async (fileId: number) =>
+      (
+        (await sequelize.query(`SELECT project_id FROM files WHERE id = :fileId`, {
+          replacements: { fileId },
+          type: QueryTypes.SELECT,
+        })) as { project_id: number | null }[]
+      )[0].project_id;
+    await setProject(closedFile, closedProject);
+
+    const run = (tool: string, file_id: number, entity_id: number) =>
+      writeToolExecutors.get(tool)!(
+        { file_id, entity_type: "project", entity_id, _userId: owner.userId },
+        owner.orgId,
+      );
+    const attach = (fileId: number, projectId: number) =>
+      run("agent_attach_file_to_entity", fileId, projectId);
+    const detach = (fileId: number, projectId: number) =>
+      run("agent_detach_file_from_entity", fileId, projectId);
+
+    await expect(attach(closedFile, ownProject)).rejects.toThrow("not found");
+    await expect(detach(closedFile, closedProject)).rejects.toThrow("not found");
+    await expect(attach(ownFile, closedProject)).rejects.toThrow("do not have access");
+    expect(await projectOf(closedFile)).toBe(closedProject);
+    expect(await projectOf(ownFile)).toBeNull();
+
+    await attach(ownFile, ownProject);
+    expect(await projectOf(ownFile)).toBe(ownProject);
+    await detach(ownFile, ownProject);
+    expect(await projectOf(ownFile)).toBeNull();
   });
 });
