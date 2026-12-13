@@ -13,6 +13,9 @@ function buildApp(env = "production") {
   app.post("/login", (req, res) => {
     res.json({ email: req.body.email });
   });
+  app.post("/token", express.urlencoded({ extended: false, parameterLimit: 2 }), (_req, res) => {
+    res.json({});
+  });
   app.post("/boom", (_req, _res, next) => {
     next(Object.assign(new Error("boom"), { body: "kept" }));
   });
@@ -56,6 +59,18 @@ describe("withoutRequestBody", () => {
 
     expect(res.status).toBe(400);
     expect(res.text).not.toMatch(/S3c/);
+  });
+
+  it("keeps a form with too many fields out of the log", async () => {
+    const res = await request(buildApp())
+      .post("/token")
+      .type("form")
+      .send("client_secret=S3cret-value&a=1&b=2");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(res.status).toBe(413);
+    expect(logged).toContain("parameters.too.many");
+    expect(logged).not.toMatch(/S3c/);
   });
 
   it("keeps the status of a body that is too large", async () => {
