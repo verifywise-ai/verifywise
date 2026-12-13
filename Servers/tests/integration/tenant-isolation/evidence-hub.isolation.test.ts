@@ -146,7 +146,10 @@ describe("Evidence hub tenant isolation", () => {
         ).toEqual(refusal);
         // The model may be deleted while the approval waits: the write checks too.
         expect(
-          await writeToolExecutors.get("agent_create_evidence")!(params, attacker.orgId),
+          await writeToolExecutors.get("agent_create_evidence")!(
+            { ...params, _userId: attacker.userId },
+            attacker.orgId,
+          ),
         ).toEqual(refusal);
       }
       expect(await approvals()).toBe(before);
@@ -157,7 +160,10 @@ describe("Evidence hub tenant isolation", () => {
       const { owner } = await seedTwoTenantContexts();
       const modelId = await createTestModelInventory(owner.orgId);
       const create = (params: Record<string, unknown>) =>
-        writeToolExecutors.get("agent_create_evidence")!({ type: "Audit", ...params }, owner.orgId);
+        writeToolExecutors.get("agent_create_evidence")!(
+          { type: "Audit", _userId: owner.userId, ...params },
+          owner.orgId,
+        );
 
       await create({ name: "Mapped", model_id: modelId });
       await create({ name: "Unmapped" });

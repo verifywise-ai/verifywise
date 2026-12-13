@@ -80,6 +80,32 @@ export async function assertModelInOrganization(
   return modelId;
 }
 
+export const DATASET_NOT_IN_ORGANIZATION = "The dataset was not found in this organization.";
+
+/** Checks that a dataset id belongs to the organization. Returns the parsed id. */
+export async function assertDatasetInOrganization(
+  value: unknown,
+  organizationId: number,
+  transaction: Transaction | null,
+): Promise<number> {
+  const datasetId = toPositiveId(value);
+  const rows =
+    datasetId === null
+      ? []
+      : await sequelize.query<{ id: number }>(
+          `SELECT id FROM datasets WHERE id = :datasetId AND organization_id = :organizationId`,
+          {
+            replacements: { datasetId, organizationId },
+            type: QueryTypes.SELECT,
+            transaction,
+          },
+        );
+  if (datasetId === null || rows.length === 0) {
+    throw new ValidationException(DATASET_NOT_IN_ORGANIZATION, "dataset_id", value);
+  }
+  return datasetId;
+}
+
 export const USE_CASE_NOT_IN_ORGANIZATION =
   "A selected use case was not found in this organization.";
 export const FRAMEWORK_NOT_IN_ORGANIZATION =

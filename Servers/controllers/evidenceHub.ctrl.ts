@@ -22,40 +22,15 @@ import {
 import { runEvidenceFreshnessSweep } from "../services/automations/actions/evidenceFreshnessSweep";
 import { trackEntityChanges, recordMultipleFieldChanges } from "../utils/changeHistory.base.utils";
 import { requestEffectivePermissions } from "../utils/rolePermissions.utils";
-import type { PermissionKey } from "../config/rolePermissions.config";
+import { EVIDENCE_LINK_PERMISSIONS, mayWriteEvidence } from "../utils/evidencePermissions.utils";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 import { toPositiveId } from "../utils/modelReferences.utils";
 
-const hasLinks = (ids: unknown): boolean => Array.isArray(ids) && ids.length > 0;
-
-/**
- * Each link field of a piece of evidence and the permission that changes
- * what it links to. There is no evidence edit permission of its own
- * (evidence.admin only runs the freshness sweep): evidence is written from the
- * model pages, the training registry and the risk screens.
- */
-const EVIDENCE_LINK_PERMISSIONS = [
-  ["mapped_model_ids", "model.edit"],
-  ["mapped_training_ids", "training.edit"],
-  ["mapped_risk_ids", "risks.edit"],
-] as const satisfies readonly (readonly [string, PermissionKey])[];
-
-/**
- * Whether the caller may write evidence whose rows (the stored one and the
- * request body) carry these links. Deny by default: at least one of the
- * permissions above, and for every link field set on either row, its own.
- */
-async function canWriteEvidence(
+/** mayWriteEvidence for the caller of a request. */
+const canWriteEvidence = async (
   req: Request,
   rows: (Record<string, unknown> | null | undefined)[],
-): Promise<boolean> {
-  // One role lookup for the three keys.
-  const held = await requestEffectivePermissions(req);
-  if (!EVIDENCE_LINK_PERMISSIONS.some(([, key]) => held.has(key))) return false;
-  return EVIDENCE_LINK_PERMISSIONS.every(
-    ([field, key]) => held.has(key) || !rows.some((row) => hasLinks(row?.[field])),
-  );
-}
+): Promise<boolean> => mayWriteEvidence(await requestEffectivePermissions(req), rows);
 
 /** The fields a request may set on evidence; anything else in the body is ignored. */
 const EVIDENCE_WRITABLE_FIELDS = [

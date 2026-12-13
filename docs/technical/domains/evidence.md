@@ -699,9 +699,13 @@ re-checked, so evidence that points at a since-deleted record stays editable.
 Every file in `evidence_files` must be one of the organization's files too, or
 the answer is 400.
 
-The advisor's `agent_create_evidence` checks its `model_id` the same way
-(`assertModelInOrganization`), when the action is requested and again when an
-approved one runs.
+The advisor's evidence tools (`agent_create_evidence`, `agent_update_evidence`,
+`agent_delete_evidence`) follow the same rules for the acting user: the write
+permission (`mayWriteEvidence` in `utils/evidencePermissions.utils.ts`, against the
+links on the stored row too), their own organization's models
+(`assertModelInOrganization`) and a sanitized description. An update keeps every
+field it was not asked to change. The checks run when the action is requested and
+again when an approved one runs.
 
 `POST /files/attach`, `POST /files/attach-bulk` and `DELETE /files/detach` work on
 framework requirements only (`FILE_LINK_TARGETS` in `utils/fileLinkTarget.utils.ts`;

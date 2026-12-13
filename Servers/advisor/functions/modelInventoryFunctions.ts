@@ -15,7 +15,7 @@ import {
   ModelInventoryInput,
   updateModelInventoryService,
 } from "../../services/modelInventory.service";
-import { isRefusal, modelWriteContext, refusalFrom } from "./modelWriteScope";
+import { isRefusal, modelWriteContext, refusalFrom, refusalMessageOf } from "./modelWriteScope";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
 import {
@@ -776,8 +776,15 @@ const agentAttachFileToModel = createWriteToolFn({
   warningLevel: "warning",
   descriptionFn: (params) =>
     `Attach file #${params.file_id} to model #${params.model_id} as evidence`,
+  precheckFn: (params, organizationId) =>
+    refusalMessageOf(() => assertModelInOrganization(params.model_id, organizationId, null)),
   executeFn: async (params, organizationId) => {
-    const modelId = params.model_id as number;
+    let modelId: number;
+    try {
+      modelId = await assertModelInOrganization(params.model_id, organizationId, null);
+    } catch (error) {
+      return refusalFrom(error);
+    }
     const fileId = params.file_id as number;
     const projectId = params.project_id as number | undefined;
 

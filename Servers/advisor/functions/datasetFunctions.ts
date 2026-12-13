@@ -2,7 +2,12 @@ import { getAllDatasetsQuery } from "../../utils/dataset.utils";
 import logger from "../../utils/logger/fileLogger";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
-import { QueryTypes } from "sequelize";
+import { QueryTypes, Transaction } from "sequelize";
+import {
+  assertDatasetInOrganization,
+  assertModelInOrganization,
+} from "../../utils/modelReferences.utils";
+import { refusalFrom, refusalMessageOf } from "./modelWriteScope";
 
 export interface FetchDatasetsParams {
   type?: string;
@@ -184,14 +189,31 @@ const getDatasetExecutiveSummary = async (
 
 // --- Write tools (Human Confirmation Flow) ---
 
+/** The model a new dataset is linked to: the organization's own, or none. */
+const linkedModelId = async (
+  params: Record<string, unknown>,
+  organizationId: number,
+  transaction: Transaction | null,
+): Promise<number | null> =>
+  params.model_id ? assertModelInOrganization(params.model_id, organizationId, transaction) : null;
+
+/** Both ends of a dataset and model link, checked to be the organization's. */
+const checkedDatasetLink = async (params: Record<string, unknown>, organizationId: number) => ({
+  datasetId: await assertDatasetInOrganization(params.dataset_id, organizationId, null),
+  modelId: await assertModelInOrganization(params.model_id, organizationId, null),
+});
+
 const agentRegisterDataset = createWriteToolFn({
   toolName: "agent_register_dataset",
   warningLevel: "warning",
   descriptionFn: (params) =>
     `Register dataset "${params.name}"${params.classification ? ` (${params.classification})` : ""}${params.pii_flag ? " — contains PII" : ""}`,
+  precheckFn: (params, organizationId) =>
+    refusalMessageOf(() => linkedModelId(params, organizationId, null)),
   executeFn: async (params, organizationId) => {
     const transaction = await sequelize.transaction();
     try {
+      const modelId = await linkedModelId(params, organizationId, transaction);
       const now = new Date();
       const result = await sequelize.query(
         `INSERT INTO datasets (
@@ -219,7 +241,7 @@ const agentRegisterDataset = createWriteToolFn({
       const created = (result as any)[0]?.[0] || (result as any)[0];
 
       // Link to model if provided
-      if (params.model_id) {
+      if (modelId !== null) {
         await sequelize.query(
           `INSERT INTO dataset_model_inventories (organization_id, dataset_id, model_inventory_id, relationship_type, created_at)
            VALUES (:organization_id, :dataset_id, :model_inventory_id, 'trained_on', NOW())`,
@@ -227,7 +249,7 @@ const agentRegisterDataset = createWriteToolFn({
             replacements: {
               organization_id: organizationId,
               dataset_id: created.id,
-              model_inventory_id: params.model_id,
+              model_inventory_id: modelId,
             },
             transaction,
           },
@@ -238,7 +260,7 @@ const agentRegisterDataset = createWriteToolFn({
       return { success: true, dataset: created };
     } catch (error) {
       await transaction.rollback();
-      throw error;
+      return refusalFrom(error);
     }
   },
 });
@@ -291,15 +313,25 @@ const agentLinkDatasetToModel = createWriteToolFn({
   toolName: "agent_link_dataset_to_model",
   warningLevel: "warning",
   descriptionFn: (params) => `Link dataset #${params.dataset_id} to model #${params.model_id}`,
+  precheckFn: (params, organizationId) =>
+    refusalMessageOf(() => checkedDatasetLink(params, organizationId)),
   executeFn: async (params, organizationId) => {
+    let link: Awaited<ReturnType<typeof checkedDatasetLink>>;
+    try {
+      link = await checkedDatasetLink(params, organizationId);
+    } catch (error) {
+      return refusalFrom(error);
+    }
+    const { datasetId, modelId } = link;
+
     // Check if link already exists
     const existing = await sequelize.query(
       `SELECT id FROM dataset_model_inventories WHERE organization_id = :organizationId AND dataset_id = :dataset_id AND model_inventory_id = :model_id`,
       {
         replacements: {
           organizationId,
-          dataset_id: params.dataset_id,
-          model_id: params.model_id,
+          dataset_id: datasetId,
+          model_id: modelId,
         },
         type: QueryTypes.SELECT,
       },
@@ -315,14 +347,14 @@ const agentLinkDatasetToModel = createWriteToolFn({
       {
         replacements: {
           organization_id: organizationId,
-          dataset_id: params.dataset_id,
-          model_inventory_id: params.model_id,
+          dataset_id: datasetId,
+          model_inventory_id: modelId,
         },
       },
     );
     return {
       success: true,
-      message: `Dataset #${params.dataset_id} linked to model #${params.model_id}`,
+      message: `Dataset #${datasetId} linked to model #${modelId}`,
     };
   },
 });
