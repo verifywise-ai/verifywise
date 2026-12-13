@@ -77,7 +77,7 @@ export const isFrameworkLinkType = (frameworkType: unknown): boolean =>
 export const useCaseOfFileLinkTarget: UseCaseOfChild = async (id, organizationId, req: Request) => {
   const { framework_type, entity_type } = req.body;
   const resolve = FILE_LINK_TARGETS.get(targetKey(String(framework_type), String(entity_type)));
-  return resolve ? resolve(id, organizationId, req) : null;
+  return typeof resolve === "function" ? resolve(id, organizationId, req) : null;
 };
 
 /** The link_type of a stored link, or null when there is no such link. */
