@@ -1,10 +1,9 @@
+import { getAllEvidencesQuery, getEvidenceByIdQuery } from "../../utils/evidenceHub.utils";
 import {
-  getAllEvidencesQuery,
-  getEvidenceByIdQuery,
-  createNewEvidenceQuery,
-  updateEvidenceByIdQuery,
-  deleteEvidenceByIdQuery,
-} from "../../utils/evidenceHub.utils";
+  createEvidenceService,
+  deleteEvidenceService,
+  updateEvidenceService,
+} from "../../services/evidenceHub.service";
 import { Transaction } from "sequelize";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
@@ -13,6 +12,7 @@ import { EvidenceHubModel } from "../../domain.layer/models/evidenceHub/evidence
 import {
   ForbiddenException,
   NotFoundException,
+  ValidationException,
 } from "../../domain.layer/exceptions/custom.exception";
 import { mayWriteEvidence } from "../../utils/evidencePermissions.utils";
 import { assertModelInOrganization, toPositiveId } from "../../utils/modelReferences.utils";
@@ -233,14 +233,17 @@ const checkedNewEvidenceModels = async (
   return requestedModelIds(params, organizationId, transaction);
 };
 
-/** The stored evidence a tool call names, once the acting user may change it. */
+/** The stored evidence a tool call names, once the acting user may change it; locked in `transaction`. */
 const checkedStoredEvidence = async (
   params: Record<string, unknown>,
   organizationId: number,
+  transaction?: Transaction,
 ): Promise<EvidenceHubModel> => {
   const evidenceId = toPositiveId(params.evidence_id);
   const stored =
-    evidenceId === null ? null : await getEvidenceByIdQuery(evidenceId, organizationId);
+    evidenceId === null
+      ? null
+      : await getEvidenceByIdQuery(evidenceId, organizationId, transaction);
   // Who may not write any evidence is told so, whether or not this one exists.
   await assertMayWriteEvidence(params, organizationId, {
     mapped_model_ids: stored?.mapped_model_ids,
@@ -265,10 +268,13 @@ const agentCreateEvidence = createWriteToolFn({
         evidence_name: params.name,
         evidence_type: params.type,
         description: sanitizeUserHtml((params.description as string) || ""),
-        expiry_date: params.expiry_date || null,
         mapped_model_ids: await checkedNewEvidenceModels(params, organizationId, transaction),
       };
-      const result = await createNewEvidenceQuery(evidenceData, organizationId, transaction);
+      const result = await createEvidenceService(
+        evidenceData,
+        { organizationId, userId: actingUserId(params)! },
+        transaction,
+      );
       await transaction.commit();
       return {
         id: result.id,
@@ -282,6 +288,20 @@ const agentCreateEvidence = createWriteToolFn({
   },
 });
 
+/** The fields an update asks for, by column. Expiry dates live on the linked files, not here. */
+const requestedEvidenceFields = (params: Record<string, unknown>): Record<string, unknown> => {
+  const fields: Record<string, unknown> = {};
+  if (params.name != null) fields.evidence_name = params.name;
+  if (params.type != null) fields.evidence_type = params.type;
+  if (params.description != null) {
+    fields.description = sanitizeUserHtml(params.description as string);
+  }
+  if (Object.keys(fields).length === 0) {
+    throw new ValidationException("No evidence fields to update", "evidence", params.evidence_id);
+  }
+  return fields;
+};
+
 const agentUpdateEvidence = createWriteToolFn({
   toolName: "agent_update_evidence",
   warningLevel: "warning",
@@ -290,26 +310,21 @@ const agentUpdateEvidence = createWriteToolFn({
     return `Update evidence #${params.evidence_id} — fields: ${fields.join(", ")}`;
   },
   precheckFn: (params, organizationId) =>
-    refusalMessageOf(() => checkedStoredEvidence(params, organizationId)),
+    refusalMessageOf(async () => {
+      await checkedStoredEvidence(params, organizationId);
+      requestedEvidenceFields(params);
+    }),
   executeFn: async (params, organizationId) => {
     const transaction = await sequelize.transaction();
     try {
-      const stored = await checkedStoredEvidence(params, organizationId);
+      const stored = await checkedStoredEvidence(params, organizationId, transaction);
       const evidenceId = stored.id!;
-      // The query writes every column, so the ones not asked for keep their stored value.
-      const evidence: any = {
-        evidence_name: params.name ?? stored.evidence_name,
-        evidence_type: params.type ?? stored.evidence_type,
-        description:
-          params.description == null
-            ? stored.description
-            : sanitizeUserHtml(params.description as string),
-        mapped_model_ids: stored.mapped_model_ids,
-        mapped_training_ids: stored.mapped_training_ids,
-        mapped_risk_ids: stored.mapped_risk_ids,
-      };
-
-      await updateEvidenceByIdQuery(evidenceId, evidence, organizationId, transaction);
+      await updateEvidenceService(
+        stored,
+        requestedEvidenceFields(params),
+        { organizationId, userId: actingUserId(params)! },
+        transaction,
+      );
       await transaction.commit();
       return {
         id: evidenceId,
@@ -332,8 +347,13 @@ const agentDeleteEvidence = createWriteToolFn({
   executeFn: async (params, organizationId) => {
     const transaction = await sequelize.transaction();
     try {
-      const evidenceId = (await checkedStoredEvidence(params, organizationId)).id!;
-      await deleteEvidenceByIdQuery(evidenceId, organizationId, transaction);
+      const stored = await checkedStoredEvidence(params, organizationId, transaction);
+      const evidenceId = stored.id!;
+      await deleteEvidenceService(
+        stored,
+        { organizationId, userId: actingUserId(params)! },
+        transaction,
+      );
       await transaction.commit();
       return {
         id: evidenceId,

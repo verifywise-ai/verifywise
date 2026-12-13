@@ -704,7 +704,9 @@ The advisor's evidence tools (`agent_create_evidence`, `agent_update_evidence`,
 permission (`mayWriteEvidence` in `utils/evidencePermissions.utils.ts`, against the
 links on the stored row too), their own organization's models
 (`assertModelInOrganization`) and a sanitized description. An update keeps every
-field it was not asked to change. The checks run when the action is requested and
+field it was not asked to change. Both write through `services/evidenceHub.service.ts`, which
+also records the evidence and model change history. Expiry dates are not offered: they live
+on the files. The checks run when the action is requested and
 again when an approved one runs.
 
 `POST /files/attach`, `POST /files/attach-bulk` and `DELETE /files/detach` work on

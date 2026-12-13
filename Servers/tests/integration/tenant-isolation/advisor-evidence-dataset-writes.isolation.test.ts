@@ -133,6 +133,45 @@ describe("advisor evidence and dataset writes", () => {
     },
   );
 
+  it("refuses an update with nothing to change, such as an expiry date", async () => {
+    const id = await createTestEvidenceHub(owner.orgId);
+    await expectRefused(
+      "agent_update_evidence",
+      { evidence_id: id, expiry_date: "2027-01-31" },
+      "No evidence fields to update",
+    );
+  });
+
+  it("records evidence writes in the evidence's and the model's history", async () => {
+    const modelId = await createTestModelInventory(owner.orgId);
+    const { id } = (await run("agent_create_evidence", {
+      name: "Report",
+      type: "Audit",
+      model_id: modelId,
+    })) as { id: number };
+    const modelHistory = async () =>
+      (
+        await select<{ changed_by_user_id: number }>(
+          `SELECT changed_by_user_id FROM model_inventory_change_history
+            WHERE model_inventory_id = :modelId ORDER BY id`,
+          { modelId },
+        )
+      ).map((row) => row.changed_by_user_id);
+
+    expect(await modelHistory()).toEqual([owner.userId]);
+    await run("agent_update_evidence", { evidence_id: id, name: "Renamed" });
+    expect(await modelHistory()).toEqual([owner.userId, owner.userId]);
+    expect(
+      await select(
+        `SELECT old_value, new_value, changed_by_user_id FROM evidence_hub_change_history
+          WHERE evidence_hub_id = :id`,
+        { id },
+      ),
+    ).toEqual([{ old_value: "Report", new_value: "Renamed", changed_by_user_id: owner.userId }]);
+    await run("agent_delete_evidence", { evidence_id: id });
+    expect(await modelHistory()).toHaveLength(3);
+  });
+
   it("cleans evidence descriptions as the evidence form does", async () => {
     const dirty = `<p>Fine</p><script>alert(1)</script><img src=x onerror="alert(1)">`;
     const created = (await run("agent_create_evidence", {
