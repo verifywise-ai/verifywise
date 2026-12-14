@@ -14,7 +14,7 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'All nine extensions ship with VerifyWise, so there is nothing to download or install. Each one stays off until an Admin enables it for the organization.',
+      text: 'All nine extensions ship with VerifyWise, so there is nothing to download or install. Each one stays off until an Admin enables it for the organization. A tenth, Copilot usage, is open to pilot organizations only and is not listed for anyone else.',
     },
     {
       type: 'callout',
@@ -81,7 +81,7 @@ export const extensionsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Configuration', text: 'A form with the extension\'s connection settings. Password and token fields are stored encrypted. A secret that is already saved shows "Stored. Leave blank to keep it." Leave the field blank to keep it, or type a new value to replace it. An optional secret can also be removed with **Clear** (**Undo** takes that back until you save); a required one can only be replaced. Other fields start with their saved values, and emptying one clears it when you save. If you change the server URL or endpoint, enter the token, key or password again; if you change the username, enter the password again. A saved secret is never sent to a changed address.' },
-        { bold: 'Extension panel', text: 'Slack, Model lifecycle, Jira Assets and Jira incidents show their own setup panel here once enabled.' },
+        { bold: 'Extension panel', text: 'Slack, Model lifecycle, Jira Assets, Jira incidents and Copilot usage show their own setup panel here once enabled.' },
         { bold: 'Enable / Disable', text: 'Turns the extension on or off.' },
         { bold: 'Save configuration', text: 'Saves changes to the Configuration form after the extension is enabled. You see "Configuration saved." when it works.' },
         { bold: 'Test connection', text: 'Checks the settings against the external service. The settings page has this button for MLflow and Azure AI Foundry only, and it works before you enable the extension as well as after. The result appears under the buttons and clears when you edit a field. Jira Assets and Jira incidents have their own **Test connection** button in their panels. If the service answers with an error, the result shows only its HTTP status code, not the reply.' },
@@ -130,6 +130,7 @@ export const extensionsContent: ArticleContent = {
         { name: 'Jira incidents', category: 'Data management', summary: 'Imports new Jira issues as incidents and keeps their status in sync both ways' },
         { name: 'Dataset bulk upload', category: 'Data management', summary: 'Uploads many dataset files at once, with PII detection' },
         { name: 'Framework import', category: 'Data management', summary: 'Imports a compliance framework from an Excel file' },
+        { name: 'Copilot usage (pilot)', category: 'Monitoring', summary: 'Checks the Microsoft 365 Copilot prompts of chosen teams against your list of sensitive uses' },
       ],
     },
     {
@@ -441,6 +442,20 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'copilot-usage',
+      level: 3,
+      text: 'Copilot usage (pilot)',
+    },
+    {
+      type: 'paragraph',
+      text: 'Connects your Microsoft 365 tenant and checks the Copilot prompts of the teams you choose against your own list of sensitive uses. Prompt text goes to the provider of your LLM key and is never stored in VerifyWise. [[Set up Microsoft 365 Copilot]](shadow-ai/copilot-setup) covers every step.',
+    },
+    {
+      type: 'paragraph',
+      text: '**Where it shows up:** under **Enforce** > **User controls** > **Microsoft 365 Copilot**. See [[Microsoft 365 Copilot]](shadow-ai/copilot-usage).',
+    },
+    {
+      type: 'heading',
       id: 'roles',
       level: 2,
       text: 'Who can do what',
@@ -461,6 +476,8 @@ export const extensionsContent: ArticleContent = {
         { action: 'Set up lifecycle phases and items (Model lifecycle)', roles: 'Admin' },
         { action: 'Fill in a model\'s lifecycle: answers, documents, people, approvers (Model lifecycle)', roles: 'Admin, Editor' },
         { action: 'Approve or reject a lifecycle approval (Model lifecycle)', roles: 'The named approver only' },
+        { action: 'Manage sensitive uses and approvals (Copilot usage)', roles: 'Admin' },
+        { action: 'See the results (Copilot usage)', roles: 'Admin, or a member chosen as a reviewer' },
         { action: 'See the Jira key on imported incidents (Jira incidents)', roles: 'Anyone who can see incidents' },
       ],
     },

@@ -57,6 +57,7 @@ export const GUIDE_ROUTE_RULES: GuideRouteRule[] = [
   { prefix: "/shadow-ai/insights", target: "shadow-ai/insights" },
   { prefix: "/shadow-ai/tools", target: "shadow-ai/ai-tools" },
   { prefix: "/shadow-ai/user-activity", target: "shadow-ai/user-activity" },
+  { prefix: "/shadow-ai/copilot", target: "shadow-ai/copilot-usage" },
   { prefix: "/shadow-ai/rules", target: "shadow-ai/rules" },
   { prefix: "/shadow-ai/settings", target: "shadow-ai/settings" },
   { prefix: "/shadow-ai", target: "shadow-ai" },
@@ -114,6 +115,7 @@ export const GUIDE_ROUTE_RULES: GuideRouteRule[] = [
   { prefix: "/training", target: "training/training-tracking" },
   { prefix: "/reporting", target: "reporting/generating-reports" },
   { prefix: "/automations", target: "integrations/automations" },
+  { prefix: "/extensions/copilot-usage", target: "shadow-ai/copilot-setup" },
   { prefix: "/extensions", target: "integrations/extensions" },
 
   // Settings
