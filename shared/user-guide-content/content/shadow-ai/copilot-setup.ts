@@ -31,7 +31,7 @@ export const copilotSetupContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'A VerifyWise Admin', text: 'or someone with a custom role that has the extensions permission.' },
+        { bold: 'A VerifyWise Admin', text: 'An Admin can do every step. A custom role with only the extensions permission can do the rest, but not list and turn on the sensitive uses.' },
         { bold: 'A Microsoft 365 administrator', text: 'with the Global Administrator or Privileged Role Administrator role. They sign in once to give the permission.' },
         { bold: 'The teams to cover', text: 'as Microsoft 365 groups. You need each group\'s object ID from Microsoft Entra.' },
         { bold: 'An LLM key', text: 'in VerifyWise. The provider of this key receives the prompts and checks them.' },
@@ -190,7 +190,9 @@ export const copilotSetupContent: ArticleContent = {
         { what: 'Prompt text', happens: 'Read from Microsoft, sent to the provider of your LLM key and then dropped. It is never stored or logged in VerifyWise.' },
         { what: 'Sent along with a prompt', happens: 'Up to 5 earlier prompts of the same conversation, and the names, descriptions and examples of your sensitive uses. VerifyWise adds no employee name, email address or team name, but a prompt can contain whatever the person typed.' },
         { what: 'Copilot\'s answers and attached files', happens: 'Not checked and not stored.' },
+        { what: 'People in your teams', happens: 'For everyone covered, flagged or not: their Microsoft user ID (encrypted), their team and how far their prompts were read. Names and email addresses are stored, encrypted, only for people with a flagged prompt and only while **Show employee names** is on. The record is deleted once the person is in none of your teams and has no flagged prompt left.' },
         { what: 'Flagged prompts', happens: 'Stored without their text: the person, team, time, app and the reason for the match. Deleted after your retention period.' },
+        { what: 'Findings', happens: 'The sensitive use, the team, the number of prompts and people, and the dates. They have no names and are not deleted by the retention period.' },
         { what: 'Daily counts', happens: 'Numbers per day, team and app, kept for a year.' },
       ],
     },
@@ -212,7 +214,7 @@ export const copilotSetupContent: ArticleContent = {
       ],
       rows: [
         { action: 'Disconnect', effect: 'Removes the connection, the teams and the records of checked and flagged prompts. Settings, reviewers, sensitive uses and the numbers on the Overview tab stay. If checks already ran and you connect again, prompts from before that are not checked.' },
-        { action: 'Disable the extension', effect: 'Stops the checks and hides the Copilot page. Everything is kept. New prompts that were still waiting, and those sent while it is off, are never checked, even after you turn it on again.' },
+        { action: 'Disable the extension', effect: 'Stops the checks and hides the Copilot page. The connection, teams, settings, sensitive uses and findings are kept. Flagged prompts are still deleted when their retention period ends. New prompts that were still waiting, and those sent while it is off, are never checked, even after you turn it on again.' },
       ],
     },
     {
