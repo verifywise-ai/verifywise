@@ -196,7 +196,7 @@ describe("how current the numbers are", () => {
     await ready(changes);
     const alerts = screen.getAllByText(STALE);
     expect(alerts).toHaveLength(1);
-    expect(alerts[0]).toHaveTextContent(new RegExp(`^${text.replace(/\./g, "\\.")}$`));
+    expect(alerts[0].textContent).toBe(text);
     const numbers = screen.getByTestId("copilot-coverage-prompts");
     expect(
       alerts[0].compareDocumentPosition(numbers) & Node.DOCUMENT_POSITION_FOLLOWING,
