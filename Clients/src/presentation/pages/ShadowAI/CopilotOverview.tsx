@@ -195,6 +195,11 @@ function Results({
       </Box>
       <Note>
         {t(
+          "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.",
+        )}
+      </Note>
+      <Note>
+        {t(
           "“Not checked” counts only prompts that were read. Prompts not read yet, and those of people who are not readable, are in neither number.",
         )}
       </Note>
