@@ -51,12 +51,13 @@ describe("canUserAccessFile", () => {
     expect(sql).toContain("f.organization_id = :organizationId");
   });
 
-  it("allows the uploader and the project's owner and members", async () => {
+  it("allows the uploader and the project's owner, members and groups", async () => {
     await canUserAccessFile(5, 2, "Editor", 1);
     const sql = lastSql();
     expect(sql).toContain("f.uploaded_by = :fileAccessUserId");
     expect(sql).toMatch(/projects fa_p .*fa_p\.owner = :fileAccessUserId/);
     expect(sql).toMatch(/projects_members fa_pm .*fa_pm\.user_id = :fileAccessUserId/);
+    expect(sql).toMatch(/project_groups fa_pg .*fa_gm\.user_id = :fileAccessUserId/);
     expect(lastReplacements()).toEqual(
       expect.objectContaining({ fileId: 5, organizationId: 1, fileAccessUserId: 2 }),
     );

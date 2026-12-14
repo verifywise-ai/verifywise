@@ -1245,6 +1245,7 @@
   "Suggested risk not found": "Vorgeschlagenes Risiko nicht gefunden",
   "Suggested risks:": "Vorgeschlagene Risiken:",
   "suggestion_name is required and must be at most 500 characters": "suggestion_name ist erforderlich und darf höchstens 500 Zeichen lang sein",
+  "Invalid suggestion": "Ungültiger Vorschlag",
   "Suggestions array is required": "Das Array mit Vorschlägen ist erforderlich",
   "Super-admin user cannot be deleted": "Super-Admin-Benutzer kann nicht gelöscht werden",
   "Super-admin user cannot be modified": "Super-Admin-Benutzer kann nicht geändert werden",

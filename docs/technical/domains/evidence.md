@@ -200,9 +200,15 @@ enum FileSource {
 
 Access: every `:fileId` route runs `requireFileAccess` (`Servers/middleware/fileAccess.middleware.ts`),
 which applies `canUserAccessFile`, the File Manager download's rule: Admins; any member for an
-organization-level file; the uploader and the project's owner and members for a project file. A
+organization-level file; the uploader and the project's owner, members and group members for a project file. A
 file the caller cannot open and a missing file both answer the same 403. `analyze` and `apply` also
-need `fileManager.contribute`, and the file table hides the analyze actions without it. Admins
+need `fileManager.contribute`, and the file table hides the analyze actions without it. `apply` also
+needs `framework.edit`, because its links count as evidence; `analyze` links its suggestions only for
+a caller with `framework.edit`, and otherwise just stores the analysis. Someone with both permissions can link
+them later with "Apply all" in the file table's analysis window (`FileBasicTable.tsx`). `apply` takes `control_id` (a
+template control, see the table below) and `framework_type` `eu_ai_act` or `iso_42001` (400
+otherwise), and skips a control the framework does not have. All links are added in one statement, so
+a failed call adds none. Admins
 pass the per-file rule but still only for their own organization's files. The middleware accepts
 plain decimal ids only and hands the parsed id to the handler as `req.fileId`.
 
@@ -712,6 +718,11 @@ on the link is the requirement's, not one from the body. FRIA, evidence hub and 
 links go through their own routes. An Admin can also detach a link whose
 requirement no longer exists.
 
+`GET /files/entity/:framework_type/:entity_type/:entity_id` takes read access to the
+requirement's use case (403). For a link that names no use case requirement (FRIA, models,
+AI-suggested template controls) it lists only the files the caller can open.
+`GET /files/by-projid/:id` takes read access to the use case.
+
 `POST /files/attach` answers 404 for a file the organization does not have;
 `POST /files/attach-bulk` reports it per file as `success: false`. Putting files
 in folders answers 404 in the same way, for the folder as well.
@@ -733,7 +744,7 @@ in folders answers 404 in the same way, for the folder as well.
 
 **Project files:**
 
-- User is project member, OR
+- User is project member, or belongs to a group attached to the project, OR
 - User is project owner, OR
 - User is file uploader
 

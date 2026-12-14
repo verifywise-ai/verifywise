@@ -8,6 +8,7 @@ import {
   getSuggestions,
   applySuggestions,
 } from "../repository/evidenceAi.repository";
+import { fileQueryKeys } from "./useFiles";
 
 export const evidenceAiQueryKeys = {
   all: ["evidence-ai"] as const,
@@ -128,6 +129,8 @@ export const useApplySuggestions = () => {
     onSuccess: (_data, { fileId }) => {
       queryClient.invalidateQueries({ queryKey: evidenceAiQueryKeys.suggestions(fileId) });
       queryClient.invalidateQueries({ queryKey: evidenceAiQueryKeys.gapsAll() });
+      // The file list shows what each file is linked to.
+      queryClient.invalidateQueries({ queryKey: fileQueryKeys.lists() });
     },
   });
 };
