@@ -52,5 +52,5 @@ filelock>=4.3.2,<4.3.3
 # and FastAPI 0.165.x's native telemetry still calls it positionally, so every
 # request fails with a TypeError. Lift the cap once FastAPI supports 1.46.
 opentelemetry-api>=1.45.2,<1.46
-opentelemetry-sdk>=1.45.2,<1.46
+opentelemetry-sdk>=1.46.1,<1.47
 opentelemetry-exporter-otlp-proto-http>=1.45.3,<1.46
