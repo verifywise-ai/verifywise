@@ -55,6 +55,13 @@ function saveSettings(settings: NarratorSettings) {
   }
 }
 
+/**
+ * Clear of the help rail on the right edge of the window, which is fixed and
+ * drawn above the page. The rail publishes its width, wider while one of its
+ * panels is open, so the narrator moves with it.
+ */
+const RIGHT_OFFSET = "calc(var(--help-sidebar-width, 0px) + 24px)";
+
 const controlSx = {
   "color": text.secondary,
   "borderRadius": radiusPx.sm,
@@ -149,7 +156,7 @@ const DashboardNarrator = ({
           data-testid="dashboard-narrator-open"
           sx={{
             "position": "fixed",
-            "right": 24,
+            "right": RIGHT_OFFSET,
             "bottom": 24,
             "zIndex": (theme) => theme.zIndex.speedDial,
             "width": 44,
@@ -184,11 +191,11 @@ const DashboardNarrator = ({
       data-vw-no-translate="true"
       sx={{
         position: "fixed",
-        right: 24,
+        right: RIGHT_OFFSET,
         bottom: 24,
         zIndex: (theme) => theme.zIndex.speedDial,
         width: 360,
-        maxWidth: "calc(100vw - 48px)",
+        maxWidth: "calc(100vw - var(--help-sidebar-width, 0px) - 48px)",
         boxSizing: "border-box",
         padding: "16px",
         backgroundColor: background.main,
