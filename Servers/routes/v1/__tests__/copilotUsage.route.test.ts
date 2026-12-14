@@ -65,13 +65,9 @@ jest.mock("../../../extensions/copilot-usage/teams.service", () => ({
   saveTeams: jest.fn(),
   checkTeam: jest.fn(),
 }));
-/** Whether the caller is on the list of reviewers and still a member. */
-const mockReviewer = jest.fn();
 jest.mock("../../../extensions/copilot-usage/settings.service", () => ({
   getOverview: jest.fn(),
   saveSettings: jest.fn(),
-  saveReviewers: jest.fn(),
-  isCurrentReviewer: (...args: unknown[]) => mockReviewer(...args),
 }));
 jest.mock("../../../extensions/copilot-usage/stats.service", () => ({ getCoverage: jest.fn() }));
 
@@ -127,17 +123,11 @@ const SETTINGS = {
   daily_limit: 5000,
   retention_days: 90,
   show_employee_names: true,
+  notify_owner: true,
+  notify_user_ids: null,
 };
 const TEAM = { id: 1, group_id: "cccccccc-3333-4333-8333-333333333333", name: "A", position: 0 };
-const REVIEWER = {
-  user_id: 4,
-  name: "Ada",
-  surname: "L",
-  email: "ada@example.test",
-  can_view_prompts: true,
-  can_view_employees: false,
-};
-const OVERVIEW = { connection: VIEW, teams: [TEAM], settings: SETTINGS, reviewers: [REVIEWER] };
+const OVERVIEW = { connection: VIEW, teams: [TEAM], settings: SETTINGS, admins: [] };
 const PREVIEW = { prompts: [{ id: "p", text: "typed text" }], total: 1 };
 const PURPOSE = {
   id: 5,
@@ -240,15 +230,6 @@ const CASES: Case[] = [
     "saveSettings",
     [42, { daily_limit: 5000 }],
     SETTINGS,
-  ],
-  [
-    "PUT /reviewers",
-    "put",
-    "/reviewers",
-    [{ user_id: 4, can_view_prompts: true }],
-    "saveReviewers",
-    [42, [{ user_id: 4, can_view_prompts: true }]],
-    [REVIEWER],
   ],
   [
     "PUT /teams",
@@ -380,7 +361,7 @@ const withBody = (label: string, body: unknown): Case => {
 };
 const noServiceCalled = () => {
   const mocks = Object.values(m).filter((value) => jest.isMockFunction(value));
-  expect(mocks).toHaveLength(22);
+  expect(mocks).toHaveLength(21);
   for (const mock of mocks) expect(mock).not.toHaveBeenCalled();
 };
 
@@ -399,11 +380,9 @@ beforeEach(() => {
   );
   ExtensionModel.findByKey.mockResolvedValue({ id: 90 });
   mockEnablement.mockResolvedValue({ enabled: true });
-  mockReviewer.mockResolvedValue(false);
   m.getCoverage.mockResolvedValue(COVERAGE);
   m.getOverview.mockResolvedValue(OVERVIEW);
   m.saveSettings.mockResolvedValue({ before: SETTINGS, after: SETTINGS });
-  m.saveReviewers.mockResolvedValue({ before: [REVIEWER], after: [REVIEWER] });
   m.saveTeams.mockResolvedValue({ before: [TEAM], after: [TEAM] });
   m.checkTeam.mockResolvedValue({ members: 12 });
   m.previewPrompts.mockResolvedValue(PREVIEW);
@@ -533,25 +512,20 @@ describe("access", () => {
 
   // With the preview on, it goes with the settings.
   it.each([
-    ["Admin", false, { settings: true, purposes: true, results: true, prompt_preview: true }],
-    ["extension.admin", false, { ...NOTHING, settings: true, prompt_preview: true }],
-    ["extension.admin", true, { ...NOTHING, settings: true, prompt_preview: true, results: true }],
-    ["organization.admin", false, { ...NOTHING, purposes: true, results: true }],
-    ["Editor", false, NOTHING],
-    ["Editor", true, { ...NOTHING, results: true }],
-    // The role of this name does not make anybody a reviewer of Copilot usage.
-    ["Reviewer", false, NOTHING],
-    ["Auditor", true, { ...NOTHING, results: true }],
-    ["No such role", false, NOTHING],
-  ])("of %s (on the list of reviewers: %s)", async (role, reviewer, access) => {
+    ["Admin", { settings: true, purposes: true, results: true, prompt_preview: true }],
+    ["extension.admin", { ...NOTHING, settings: true, prompt_preview: true }],
+    ["organization.admin", { ...NOTHING, purposes: true, results: true }],
+    ["Reviewer", NOTHING],
+    ["Editor", NOTHING],
+    ["Auditor", NOTHING],
+    ["No such role", NOTHING],
+  ])("of %s", async (role, access) => {
     process.env.COPILOT_USAGE_PROMPT_PREVIEW = "true";
-    mockReviewer.mockResolvedValue(reviewer);
     const res = await ask("/access", role);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ message: "OK", data: access });
     // The coverage opens for exactly those who are told so.
     expect((await ask("/coverage", role)).status).toBe(access.results ? 200 : 403);
-    for (const call of mockReviewer.mock.calls) expect(call).toEqual([42, 9]);
   });
 
   it("has no preview while the deployment does not offer it", async () => {
@@ -581,17 +555,6 @@ describe("access", () => {
     expect(new Set(messages).size).toBe(3);
     expect(m.getCoverage).not.toHaveBeenCalled();
   });
-
-  it.each(["/access", "/coverage"] as const)(
-    "%s opens nothing and echoes nothing when the list cannot be read",
-    async (path) => {
-      mockReviewer.mockRejectedValue(new Error("select failed near user 9"));
-      const res = await ask(path, "Editor");
-      expect(res.status).toBe(500);
-      expect(JSON.stringify([res.body, mockFileLog.mock.calls])).not.toContain("select failed");
-      expect(m.getCoverage).not.toHaveBeenCalled();
-    },
-  );
 });
 
 describe("messages", () => {
@@ -853,34 +816,21 @@ describe("event log", () => {
     ]);
   });
 
-  it("records the old and the new reviewers by id and flags, not their names", async () => {
-    const wider = { ...REVIEWER, can_view_employees: true };
-    m.saveReviewers.mockResolvedValue({
-      before: [{ user_id: 5, can_view_prompts: true, can_view_employees: true }, REVIEWER],
-      after: [wider],
-    });
-    await send(byLabel("PUT /reviewers"));
-    m.saveReviewers.mockResolvedValue({ before: [wider], after: [] });
-    await send(withBody("PUT /reviewers", []));
-    expect(mockEvent.mock.calls.map(([type, text]) => [type, text])).toEqual([
-      [
-        "Update",
-        "Updated Copilot usage reviewers: from user 4 (view prompts: true, view employees: false), user 5 (view prompts: true, view employees: true) to user 4 (view prompts: true, view employees: true)",
-      ],
-      [
-        "Update",
-        "Updated Copilot usage reviewers: from user 4 (view prompts: true, view employees: true) to none",
-      ],
+  it("records who is notified by id, and nothing for the same people in another order", async () => {
+    const save = async (before: number[] | null, after: number[] | null) => {
+      m.saveSettings.mockResolvedValue({
+        before: { ...SETTINGS, notify_user_ids: before },
+        after: { ...SETTINGS, notify_user_ids: after },
+      });
+      await send(byLabel("PUT /settings"));
+    };
+    await save(null, [5, 4]);
+    await save([5, 4], [4, 5]);
+    await save([4, 5], []);
+    expect(mockEvent.mock.calls.map(([, text]) => text)).toEqual([
+      "Updated Copilot usage settings: notified users from all Admins to 4 and 5",
+      "Updated Copilot usage settings: notified users from 4 and 5 to none",
     ]);
-  });
-
-  it("records nothing when the same reviewers are saved, in any order, or the save is refused", async () => {
-    const other = { ...REVIEWER, user_id: 5 };
-    m.saveReviewers.mockResolvedValue({ before: [REVIEWER, other], after: [other, REVIEWER] });
-    await send(byLabel("PUT /reviewers"));
-    m.saveReviewers.mockRejectedValue(new CopilotUsageError("invalid_reviewer"));
-    await send(byLabel("PUT /reviewers"));
-    expect(mockEvent).not.toHaveBeenCalled();
   });
 
   it("records the old and the new teams, with names quoted", async () => {

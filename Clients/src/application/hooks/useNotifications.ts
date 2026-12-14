@@ -62,6 +62,7 @@ export type NotificationType =
   | "ai_detection_scan_completed"
   | "ai_detection_scan_failed"
   | "ai_detection_scan_attention"
+  | "copilot_usage_finding"
   | "system"
   | "connected"; // Internal type for SSE handshake
 
@@ -354,6 +355,7 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
         ai_detection_scan_completed: "success",
         ai_detection_scan_failed: "error",
         ai_detection_scan_attention: "warning",
+        copilot_usage_finding: "warning",
         system: "info",
       };
 

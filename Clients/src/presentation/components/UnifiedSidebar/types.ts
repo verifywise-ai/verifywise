@@ -11,7 +11,7 @@ export type NavGroupId = "automate" | "record" | "track" | "enforce" | "workspac
  *   but disabled with `deniedTooltip` (today's Extensions button); the default
  *   hides it.
  * - copilotAccess: the Copilot usage extension is on and there is something on its page for
- *   this user (`useCopilotAccess`); a reviewer holds no permission that could tell.
+ *   this user (`useCopilotAccess`).
  * - superAdmin: `useAuth().isSuperAdmin`.
  * - evalsArena: the organization's Arena setting is on (`useArenaSetting`).
  * - flag: a constant in application/config/featureFlags.ts is true.

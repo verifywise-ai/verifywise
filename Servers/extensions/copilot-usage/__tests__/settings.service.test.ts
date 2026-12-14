@@ -13,7 +13,7 @@ jest.mock("../../../utils/logger/fileLogger", () => ({
 }));
 
 import { CopilotUsageError } from "../copilotUsage.errors";
-import { getOverview, saveReviewers, saveSettings } from "../settings.service";
+import { getOverview, saveSettings } from "../settings.service";
 
 const DEFAULTS = {
   ai_app: null,
@@ -22,6 +22,8 @@ const DEFAULTS = {
   retention_days: 90,
   show_employee_names: true,
   earlier_days: 0,
+  notify_owner: true,
+  notify_user_ids: null,
 };
 const ROW = {
   ai_app_id: 3,
@@ -33,25 +35,27 @@ const ROW = {
   retention_days: 45,
   show_employee_names: false,
   earlier_days: 7,
+  notify_owner: false,
+  notify_user_ids: [1],
 };
 
-/** The database answers: the settings row, owned apps and keys, and the members asked for. */
+/** The database answers: the settings row, owned apps and keys, and the Admins asked for. */
 let settingsRow: Record<string, unknown> | null;
-let owned: { ai_apps: number[]; llm_keys: number[]; members: number[] };
+let owned: { ai_apps: number[]; llm_keys: number[]; admins: number[] };
 
 type Replacements = Record<string, any>;
 
 beforeEach(() => {
   jest.resetAllMocks();
   settingsRow = ROW;
-  owned = { ai_apps: [3], llm_keys: [4], members: [1, 2] };
+  owned = { ai_apps: [3], llm_keys: [4], admins: [1, 2] };
   mockQuery.mockImplementation(async (sql: string, options: { replacements: Replacements }) => {
     const { id, userIds } = options.replacements;
     if (/^\s*(INSERT|UPDATE|DELETE)/.test(sql)) return [[], 0];
     if (/SELECT id FROM ai_apps/.test(sql)) return owned.ai_apps.includes(id) ? [{ id }] : [];
     if (/SELECT id FROM llm_keys/.test(sql)) return owned.llm_keys.includes(id) ? [{ id }] : [];
-    if (/FOR KEY SHARE/.test(sql)) {
-      return owned.members.filter((m) => userIds.includes(m)).map((user_id) => ({ user_id }));
+    if (/m\.user_id IN/.test(sql)) {
+      return owned.admins.filter((m) => userIds.includes(m)).map((user_id) => ({ user_id }));
     }
     if (/daily_limit/.test(sql)) return settingsRow ? [settingsRow] : [];
     return [];
@@ -79,7 +83,7 @@ describe("getOverview", () => {
       connection: expect.objectContaining({ status: "not_connected", tenant_id: null }),
       teams: [],
       settings: DEFAULTS,
-      reviewers: [],
+      admins: [],
     });
   });
 
@@ -92,6 +96,8 @@ describe("getOverview", () => {
       retention_days: 45,
       show_employee_names: false,
       earlier_days: 7,
+      notify_owner: false,
+      notify_user_ids: [1],
     });
     for (const [sql] of mockQuery.mock.calls) expect(sql).not.toMatch(/\bk\.(key|\*)/);
   });
@@ -123,6 +129,12 @@ describe("saveSettings validation", () => {
     [{ earlier_days: 30, confirm_earlier_prompts: false }, "earlier_prompts_not_confirmed"],
     [{ earlier_days: 30, confirm_earlier_prompts: "true" }, "earlier_prompts_not_confirmed"],
     [{ confirm_earlier_prompts: true }, "invalid_settings"],
+    [{ notify_owner: 1 }, "invalid_notify_owner"],
+    [{ notify_owner: null }, "invalid_notify_owner"],
+    [{ notify_user_ids: "1" }, "invalid_notify_users"],
+    [{ notify_user_ids: ["1"] }, "invalid_notify_users"],
+    [{ notify_user_ids: [1, 1] }, "invalid_notify_users"],
+    [{ notify_user_ids: [2 ** 31] }, "invalid_notify_users"],
     [{ ai_app_id: "3" }, "invalid_ai_app"],
     [{ ai_app_id: 0 }, "invalid_ai_app"],
     [{ ai_app_id: 2 ** 31 }, "invalid_ai_app"],
@@ -193,44 +205,24 @@ describe("saveSettings", () => {
   });
 });
 
-describe("saveReviewers", () => {
-  it.each([
-    [null, "invalid_reviewers"],
-    [{}, "invalid_reviewers"],
-    [[null], "invalid_reviewers"],
-    [[[1]], "invalid_reviewers"],
-    [[{ user_id: 1, can_view_prompts: "true" }], "invalid_reviewers"],
-    [[{ user_id: 1, can_view_employees: 1 }], "invalid_reviewers"],
-    [[{ user_id: 1, can_view_employees: null }], "invalid_reviewers"],
-    [[{ can_view_prompts: true }], "invalid_reviewer"],
-    [[{ user_id: "1" }], "invalid_reviewer"],
-    [[{ user_id: 2 ** 31 }], "invalid_reviewer"],
-    [[{ user_id: 1 }, { user_id: 1, can_view_prompts: true }], "duplicate_reviewer"],
-  ])("refuses %j with 400 %s and touches nothing", async (input, code) => {
-    expect(await failure(saveReviewers(1, input))).toMatchObject({ status: 400, code });
-    expect(mockQuery).not.toHaveBeenCalled();
+describe("who is notified", () => {
+  it("is stored as an array, also when nobody is chosen", async () => {
+    await saveSettings(7, { notify_owner: false, notify_user_ids: [2, 1] });
+    await saveSettings(7, { notify_user_ids: [] });
+    expect(writes(/^UPDATE/).map(([, replacements]) => replacements)).toEqual([
+      { orgId: 7, notify_owner: false, notify_user_ids: "{2,1}" },
+      { orgId: 7, notify_user_ids: "{}" },
+    ]);
   });
 
-  it("refuses somebody who is not a member, and writes nothing", async () => {
-    const error = await failure(saveReviewers(1, [{ user_id: 1 }, { user_id: 99 }]));
-    expect(error).toMatchObject({ status: 400, code: "invalid_reviewer" });
+  it("is every Admin again with null", async () => {
+    await saveSettings(7, { notify_user_ids: null });
+    expect(writes(/^UPDATE/)[0][1]).toEqual({ orgId: 7, notify_user_ids: null });
+  });
+
+  it("cannot be somebody who is not an Admin, and then nothing is written", async () => {
+    const error = await failure(saveSettings(1, { notify_user_ids: [1, 99] }));
+    expect(error).toMatchObject({ status: 400, code: "invalid_notify_users" });
     expect(writes(/^(INSERT|UPDATE|DELETE)/)).toHaveLength(0);
-  });
-
-  it("replaces the list, with missing flags as false", async () => {
-    await saveReviewers(7, [{ user_id: 2, can_view_prompts: true }, { user_id: 1 }]);
-    expect(writes(/^DELETE/)).toEqual([
-      [expect.stringMatching(/user_id NOT IN \(:userIds\)/), { orgId: 7, userIds: [2, 1] }],
-    ]);
-    expect(writes(/^INSERT INTO copilot_usage_reviewers/).map(([, r]) => r)).toEqual([
-      { orgId: 7, userId: 2, prompts: true, employees: false },
-      { orgId: 7, userId: 1, prompts: false, employees: false },
-    ]);
-  });
-
-  it("clears the list", async () => {
-    await expect(saveReviewers(7, [])).resolves.toEqual({ before: [], after: [] });
-    expect(writes(/^DELETE/)[0][0]).not.toMatch(/NOT IN/);
-    expect(writes(/^INSERT INTO copilot_usage_reviewers/)).toHaveLength(0);
   });
 });

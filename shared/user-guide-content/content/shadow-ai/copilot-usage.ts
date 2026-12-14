@@ -26,7 +26,7 @@ export const copilotUsageContent: ArticleContent = {
         { key: 'who', label: 'Who can open it', width: '30%' },
       ],
       rows: [
-        { tab: 'Overview', shows: 'What was checked in the last 30 days, and what was not', who: 'Admins and reviewers' },
+        { tab: 'Overview', shows: 'What was checked in the last 30 days, and what was not', who: 'Admins' },
         { tab: 'Sensitive uses', shows: 'The uses of Copilot you want to know about, and their approvals', who: 'Admins' },
       ],
     },
@@ -78,7 +78,7 @@ export const copilotUsageContent: ArticleContent = {
         { text: 'In **Description**, say what counts and what does not. The model decides by this text, so be specific. For example: "Comparing or scoring people who applied for a job. Does not count: writing a job advert."' },
         { text: 'Add up to five **Example prompts**, one per line.' },
         { text: 'Choose the **Rule**: **Needs approval** or **Not allowed**.' },
-        { text: 'Choose an **Owner**, and a **Policy** if one applies. The owner has to be an Admin or a reviewer.' },
+        { text: 'Choose an **Owner**, and a **Policy** if one applies. The owner has to be an Admin.' },
         { text: 'Turn on **Check prompts** and click **Save**. This needs a description and an owner.' },
       ],
     },
@@ -153,7 +153,11 @@ export const copilotUsageContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'For now the Overview tab shows the number of open findings. There is no list of findings and no notification yet.',
+      text: 'When a check opens findings, Admins get a notification in VerifyWise and an email. You choose who gets them in the extension\'s settings. See [[Choose who is notified]](shadow-ai/copilot-setup#notifications).',
+    },
+    {
+      type: 'paragraph',
+      text: 'The Overview tab shows the number of open findings. There is no list of findings yet.',
     },
     {
       type: 'heading',

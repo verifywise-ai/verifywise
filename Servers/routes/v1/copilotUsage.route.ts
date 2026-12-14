@@ -1,11 +1,11 @@
 /**
  * Copilot usage extension, served at /api/v1/copilot-usage: the Microsoft 365 connection,
- * the teams it covers, its settings, its reviewers, its purposes and their approvals, and what
- * was and was not checked. Every route needs a token, the extension enabled for the caller's
+ * the teams it covers, its settings, its purposes and their approvals, and what was and was not
+ * checked. Every route needs a token, the extension enabled for the caller's
  * organization (404 for one that is not in the pilot) and a permission, reads included:
- * organization.admin for the purposes and approvals, requireCopilotResults (organization.admin
- * or a current reviewer) for the results, extension.admin for everything else. The one
- * exception is /access, which tells every member what they may open. The permission is set per
+ * organization.admin for the purposes, the approvals and the results (requireCopilotResults, for
+ * its own refusal), extension.admin for everything else. The one exception is /access, which
+ * tells every member what they may open. The permission is set per
  * route, so a new route must name its own. A refusal carries `{ message, code }`: in `data` for
  * a 4xx, in `error` for a 502 (Microsoft did not answer).
  */
@@ -34,7 +34,6 @@ import {
   startCopilotUsageSignIn,
   updateCopilotUsageApproval,
   updateCopilotUsagePurpose,
-  updateCopilotUsageReviewers,
   updateCopilotUsageSettings,
   updateCopilotUsageTeams,
 } from "../../extensions/copilot-usage/copilotUsage.ctrl";
@@ -52,7 +51,6 @@ router.get("/coverage", requireCopilotResults, getCopilotUsageCoverage);
 
 router.get("/settings", extensionAdmin, getCopilotUsageSettings);
 router.put("/settings", extensionAdmin, updateCopilotUsageSettings);
-router.put("/reviewers", extensionAdmin, updateCopilotUsageReviewers);
 
 router.put("/teams", extensionAdmin, updateCopilotUsageTeams);
 router.post("/teams/check", extensionAdmin, checkCopilotUsageTeam);

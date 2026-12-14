@@ -1,6 +1,7 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
+import { IS_ADMIN, listAdmins, readAdminRoleIds, type CopilotAdmin } from "./admins.service";
 import { getConnection, lockConnection, write, type ConnectionView } from "./connection.service";
 import { EARLIER_DAYS, type EarlierDays } from "./copilotUsage.constants";
 import { CopilotUsageError, type CopilotUsageErrorCode } from "./copilotUsage.errors";
@@ -8,7 +9,7 @@ import { listTeams, type Team } from "./teams.service";
 import { isPlainObject } from "./validation";
 
 /**
- * What an organization chose for Copilot usage, and who may see prompts and employee pages.
+ * What an organization chose for Copilot usage, and who is notified about findings.
  * Settings live on the connection row, which may exist before any tenant is connected.
  * Every exported function runs in inOrganizationQueryScope for the reason given in
  * connection.service.
@@ -22,25 +23,21 @@ export interface CopilotUsageSettings {
   show_employee_names: boolean;
   /** Prompts from this many days before a person's coverage are checked too. 0: none. */
   earlier_days: EarlierDays;
+  /** The owner of the sensitive use is notified about its findings, as long as they are an Admin. */
+  notify_owner: boolean;
+  /**
+   * Who else is. Null: every Admin, also one who becomes it later. Somebody who is not an Admin
+   * any more can still be on the list, but is not notified.
+   */
+  notify_user_ids: number[] | null;
 }
-
-export interface Reviewer {
-  user_id: number;
-  name: string;
-  surname: string;
-  email: string;
-  can_view_prompts: boolean;
-  can_view_employees: boolean;
-}
-
-/** A stored row: what somebody may see, without who they are. */
-export type ReviewerAccess = Pick<Reviewer, "user_id" | "can_view_prompts" | "can_view_employees">;
 
 export interface CopilotUsageOverview {
   connection: ConnectionView;
   teams: Team[];
   settings: CopilotUsageSettings;
-  reviewers: Reviewer[];
+  /** The people who can be chosen to be notified. */
+  admins: CopilotAdmin[];
 }
 
 /** The column defaults of copilot_usage_connections, for an organization without a row. */
@@ -51,6 +48,8 @@ const DEFAULT_SETTINGS: CopilotUsageSettings = {
   retention_days: 90,
   show_employee_names: true,
   earlier_days: 0,
+  notify_owner: true,
+  notify_user_ids: null,
 };
 
 const MAX_ID = 2 ** 31 - 1;
@@ -65,6 +64,8 @@ interface SettingsInput {
   retention_days?: number;
   show_employee_names?: boolean;
   earlier_days?: EarlierDays;
+  notify_owner?: boolean;
+  notify_user_ids?: number[] | null;
 }
 
 /** Sent as true with 7 or 30 earlier days. It is no setting, so it is not stored. */
@@ -86,6 +87,11 @@ const FIELDS: Record<
   earlier_days: {
     valid: (v) => (EARLIER_DAYS as readonly unknown[]).includes(v),
     refusal: "invalid_earlier_days",
+  },
+  notify_owner: { valid: (v) => typeof v === "boolean", refusal: "invalid_notify_owner" },
+  notify_user_ids: {
+    valid: (v) => v === null || (Array.isArray(v) && v.every(isId) && new Set(v).size === v.length),
+    refusal: "invalid_notify_users",
   },
 };
 const FIELD_NAMES = Object.keys(FIELDS) as Array<keyof SettingsInput>;
@@ -118,6 +124,8 @@ interface SettingsRow {
   retention_days: number;
   show_employee_names: boolean;
   earlier_days: EarlierDays;
+  notify_owner: boolean;
+  notify_user_ids: number[] | null;
 }
 
 export async function readSettings(
@@ -127,7 +135,8 @@ export async function readSettings(
   const [row] = await sequelize.query<SettingsRow>(
     `SELECT a.id AS ai_app_id, a.name AS ai_app_name,
             k.id AS llm_key_id, k.name AS llm_key_provider, k.model AS llm_key_model,
-            c.daily_limit, c.retention_days, c.show_employee_names, c.earlier_days
+            c.daily_limit, c.retention_days, c.show_employee_names, c.earlier_days,
+            c.notify_owner, c.notify_user_ids
        FROM copilot_usage_connections c
        LEFT JOIN ai_apps a ON a.id = c.ai_app_id AND a.organization_id = c.organization_id
        LEFT JOIN llm_keys k ON k.id = c.llm_key_id AND k.organization_id = c.organization_id
@@ -149,6 +158,8 @@ export async function readSettings(
     retention_days: row.retention_days,
     show_employee_names: row.show_employee_names,
     earlier_days: row.earlier_days,
+    notify_owner: row.notify_owner,
+    notify_user_ids: row.notify_user_ids,
   };
 }
 
@@ -163,49 +174,13 @@ export function readRetentionDays(orgId: number): Promise<number | null> {
   });
 }
 
-/** The reviewers of an organization who are members of it now: somebody who left is not one. */
-const CURRENT_REVIEWERS = `copilot_usage_reviewers r
-       JOIN organization_members m
-         ON m.user_id = r.user_id AND m.organization_id = r.organization_id
-       JOIN users u ON u.id = r.user_id
-      WHERE r.organization_id = :orgId`;
-
-function readReviewers(orgId: number, transaction?: Transaction): Promise<Reviewer[]> {
-  return sequelize.query<Reviewer>(
-    `SELECT r.user_id, u.name, u.surname, u.email, r.can_view_prompts, r.can_view_employees
-       FROM ${CURRENT_REVIEWERS}
-      ORDER BY u.name, u.surname, r.user_id;`,
-    { replacements: { orgId }, type: QueryTypes.SELECT, transaction },
-  );
-}
-
-/** Whether this user is on the list readReviewers answers, whatever the two flags say. */
-export function isCurrentReviewer(orgId: number, userId: number): Promise<boolean> {
-  return inOrganizationQueryScope(orgId, async () => {
-    const found = await sequelize.query(
-      `SELECT r.user_id FROM ${CURRENT_REVIEWERS} AND r.user_id = :userId;`,
-      { replacements: { orgId, userId }, type: QueryTypes.SELECT },
-    );
-    return found.length > 0;
-  });
-}
-
-/** Every stored row, also of somebody who is no longer a member. */
-function readReviewerAccess(orgId: number, transaction: Transaction): Promise<ReviewerAccess[]> {
-  return sequelize.query<ReviewerAccess>(
-    `SELECT user_id, can_view_prompts, can_view_employees FROM copilot_usage_reviewers
-      WHERE organization_id = :orgId ORDER BY user_id;`,
-    { replacements: { orgId }, type: QueryTypes.SELECT, transaction },
-  );
-}
-
-/** The connection, teams, settings and reviewers in one answer. */
+/** The connection, teams, settings and Admins in one answer. */
 export function getOverview(orgId: number): Promise<CopilotUsageOverview> {
   return inOrganizationQueryScope(orgId, async () => ({
     connection: await getConnection(orgId),
     teams: await listTeams(orgId),
     settings: await readSettings(orgId),
-    reviewers: await readReviewers(orgId),
+    admins: await listAdmins(orgId),
   }));
 }
 
@@ -242,6 +217,22 @@ export async function assertOwned(
   if (rows.length === 0) throw new CopilotUsageError(refusal);
 }
 
+/** Refuses the list if anybody on it is not an Admin now. */
+async function assertAdmins(
+  orgId: number,
+  userIds: number[],
+  adminRoleIds: number[],
+  transaction: Transaction,
+): Promise<void> {
+  if (userIds.length === 0) return;
+  const found = await sequelize.query(
+    `SELECT m.user_id FROM organization_members m
+      WHERE m.organization_id = :orgId AND m.user_id IN (:userIds) AND ${IS_ADMIN};`,
+    { replacements: { orgId, userIds, adminRoleIds }, type: QueryTypes.SELECT, transaction },
+  );
+  if (found.length !== userIds.length) throw new CopilotUsageError("invalid_notify_users");
+}
+
 /**
  * Saves the fields sent and leaves the others, and everything about the connection, as they
  * are. Turning the employee names off deletes the stored ones in the same save. Having earlier
@@ -254,8 +245,11 @@ export async function saveSettings(
 ): Promise<{ before: CopilotUsageSettings; after: CopilotUsageSettings }> {
   const changes = validateSettings(input);
   const columns = FIELD_NAMES.filter((name) => changes[name] !== undefined);
-  return inOrganizationQueryScope(orgId, () =>
-    sequelize.transaction(async (transaction) => {
+  const { notify_user_ids: notified } = changes;
+  return inOrganizationQueryScope(orgId, async () => {
+    const adminRoleIds = notified ? await readAdminRoleIds(orgId) : [];
+    return sequelize.transaction(async (transaction) => {
+      await assertAdmins(orgId, notified ?? [], adminRoleIds, transaction);
       await assertOwned(
         `SELECT id FROM ai_apps WHERE id = :id AND organization_id = :orgId FOR KEY SHARE;`,
         orgId,
@@ -277,7 +271,8 @@ export async function saveSettings(
         `UPDATE copilot_usage_connections
             SET ${columns.map((name) => `${name} = :${name}`).join(", ")}, updated_at = now()
           WHERE organization_id = :orgId;`,
-        { orgId, ...changes },
+        // As an array literal, because a list would be written out as "1, 2".
+        { orgId, ...changes, ...(notified && { notify_user_ids: `{${notified.join(",")}}` }) },
         transaction,
       );
       if (changes.show_employee_names === false) {
@@ -291,81 +286,6 @@ export async function saveSettings(
         );
       }
       return { before, after: await readSettings(orgId, transaction) };
-    }),
-  );
-}
-
-interface ReviewerInput {
-  userId: number;
-  prompts: boolean;
-  employees: boolean;
-}
-
-/** Checks the whole list before anything is read or stored. A missing flag means false. */
-function validateReviewers(input: unknown): ReviewerInput[] {
-  if (!Array.isArray(input)) throw new CopilotUsageError("invalid_reviewers");
-  const seen = new Set<number>();
-  return input.map((entry: unknown) => {
-    if (!isPlainObject(entry)) throw new CopilotUsageError("invalid_reviewers");
-    const {
-      user_id: userId,
-      can_view_prompts: prompts = false,
-      can_view_employees: employees = false,
-    } = entry;
-    if (typeof prompts !== "boolean" || typeof employees !== "boolean") {
-      throw new CopilotUsageError("invalid_reviewers");
-    }
-    if (!isId(userId)) throw new CopilotUsageError("invalid_reviewer");
-    if (seen.has(userId)) throw new CopilotUsageError("duplicate_reviewer");
-    seen.add(userId);
-    return { userId, prompts, employees };
+    });
   });
-}
-
-/**
- * Replaces the list. Every person must be a current member of the organization. Answers the
- * rows stored before and the new list, for the event log.
- */
-export async function saveReviewers(
-  orgId: number,
-  input: unknown,
-): Promise<{ before: ReviewerAccess[]; after: Reviewer[] }> {
-  const reviewers = validateReviewers(input);
-  const userIds = reviewers.map((reviewer) => reviewer.userId);
-  return inOrganizationQueryScope(orgId, () =>
-    sequelize.transaction(async (transaction) => {
-      if (userIds.length > 0) {
-        const members = await sequelize.query(
-          `SELECT m.user_id FROM organization_members m JOIN users u ON u.id = m.user_id
-            WHERE m.organization_id = :orgId AND m.user_id IN (:userIds)
-            ORDER BY m.user_id FOR KEY SHARE;`,
-          { replacements: { orgId, userIds }, type: QueryTypes.SELECT, transaction },
-        );
-        if (members.length !== userIds.length) throw new CopilotUsageError("invalid_reviewer");
-      }
-      await lockSettings(orgId, transaction);
-      const before = await readReviewerAccess(orgId, transaction);
-      await write(
-        userIds.length > 0
-          ? `DELETE FROM copilot_usage_reviewers
-              WHERE organization_id = :orgId AND user_id NOT IN (:userIds);`
-          : `DELETE FROM copilot_usage_reviewers WHERE organization_id = :orgId;`,
-        { orgId, userIds },
-        transaction,
-      );
-      for (const reviewer of reviewers) {
-        await write(
-          `INSERT INTO copilot_usage_reviewers
-             (organization_id, user_id, can_view_prompts, can_view_employees)
-           VALUES (:orgId, :userId, :prompts, :employees)
-           ON CONFLICT (organization_id, user_id) DO UPDATE
-             SET can_view_prompts = EXCLUDED.can_view_prompts,
-                 can_view_employees = EXCLUDED.can_view_employees, updated_at = now();`,
-          { orgId, ...reviewer },
-          transaction,
-        );
-      }
-      return { before, after: await readReviewers(orgId, transaction) };
-    }),
-  );
 }

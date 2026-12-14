@@ -63,6 +63,9 @@ export const EMAIL_TEMPLATES = {
   // Shadow AI templates
   SHADOW_AI_ALERT: "shadow-ai-alert.mjml",
 
+  // Copilot usage templates
+  COPILOT_USAGE_FINDING: "copilot-usage-finding.mjml",
+
   // AI Detection templates
   AI_DETECTION_SCAN_ALERT: "ai-detection-scan-alert.mjml",
 

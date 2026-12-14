@@ -1,9 +1,8 @@
 import { QueryTypes, Transaction, UniqueConstraintError } from "sequelize";
 import { sequelize } from "../../database/db";
-import { getRoleById } from "../../utils/roleMap";
-import { roleInfoHasPermission } from "../../utils/rolePermissions.utils";
 import type { ProjectViewer } from "../../utils/projectVisibility.utils";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
+import { IS_ADMIN, listAdmins, readAdminRoleIds } from "./admins.service";
 import { listApprovals, type Approval } from "./approvals.service";
 import { write } from "./connection.service";
 import { CopilotUsageError, type CopilotUsageErrorCode } from "./copilotUsage.errors";
@@ -23,8 +22,8 @@ import { refuse, validateFields } from "./validation";
  * inOrganizationQueryScope for the reason given in connection.service.
  *
  * An owner must be able to open findings: a current member whose role holds
- * organization.admin, or a Copilot usage reviewer who is a current member. Somebody can stop
- * being one after they were chosen, so this is worked out on every read (`owner_needed`).
+ * organization.admin. Somebody can stop being one after they were chosen, so this is worked
+ * out on every read (`owner_needed`).
  */
 
 export const MAX_PURPOSES = 30;
@@ -51,7 +50,7 @@ export interface Purpose {
   enabled: boolean;
   /** Null when nobody is chosen or the person left the organization. */
   owner: PurposeOwner | null;
-  /** True without an owner, and when the owner is no longer an Admin or a reviewer. */
+  /** True without an owner, and when the owner is no longer an Admin. */
   owner_needed: boolean;
   policy: { id: number; title: string } | null;
 }
@@ -123,28 +122,6 @@ const validate = (input: unknown) => validateFields(input, FIELDS, "invalid_purp
 
 // ---- Reading ---------------------------------------------------------------
 
-/**
- * The roles in use here that hold organization.admin, custom ones included. Read before a
- * transaction is opened: the role caches load over a connection of their own.
- */
-async function readAdminRoleIds(orgId: number): Promise<number[]> {
-  const rows = await sequelize.query<{ role_id: number }>(
-    `SELECT DISTINCT role_id FROM organization_members WHERE organization_id = :orgId;`,
-    { replacements: { orgId }, type: QueryTypes.SELECT },
-  );
-  const ids: number[] = [];
-  for (const { role_id: id } of rows) {
-    const role = await getRoleById(id);
-    if (role && (await roleInfoHasPermission(orgId, role, "organization.admin"))) ids.push(id);
-  }
-  return ids;
-}
-
-/** Whether the member `m` can own a purpose. */
-const ELIGIBLE = `(m.role_id = ANY(ARRAY[:adminRoleIds]::int[]) OR EXISTS (
-  SELECT 1 FROM copilot_usage_reviewers r
-   WHERE r.organization_id = m.organization_id AND r.user_id = m.user_id))`;
-
 interface PurposeRow extends Omit<Purpose, "owner" | "owner_needed" | "policy"> {
   owner_id: number | null;
   owner_name: string | null;
@@ -164,7 +141,7 @@ async function readPurposes(
   const rows = await sequelize.query<PurposeRow>(
     `SELECT p.id, p.name, p.description, p.examples, p.rule, p.enabled,
             u.id AS owner_id, u.name AS owner_name, u.surname AS owner_surname,
-            COALESCE(${ELIGIBLE}, false) AS owner_eligible,
+            COALESCE(${IS_ADMIN}, false) AS owner_eligible,
             pm.id AS policy_id, pm.title AS policy_title
        FROM copilot_usage_purposes p
        LEFT JOIN organization_members m
@@ -203,23 +180,6 @@ export function listPurposes(orgId: number): Promise<Purpose[]> {
   );
 }
 
-const readEligibleOwners = (orgId: number, adminRoleIds: number[]): Promise<PurposeOwner[]> =>
-  sequelize.query<PurposeOwner>(
-    `SELECT u.id, u.name, u.surname
-       FROM organization_members m
-       JOIN users u ON u.id = m.user_id
-      WHERE m.organization_id = :orgId AND ${ELIGIBLE}
-      ORDER BY u.name, u.surname, u.id;`,
-    { replacements: { orgId, adminRoleIds }, type: QueryTypes.SELECT },
-  );
-
-/** The people who can be chosen as an owner. */
-export function listEligibleOwners(orgId: number): Promise<PurposeOwner[]> {
-  return inOrganizationQueryScope(orgId, async () =>
-    readEligibleOwners(orgId, await readAdminRoleIds(orgId)),
-  );
-}
-
 /** Everything the Sensitive uses tab shows, in one answer. */
 export function getPurposesOverview(
   orgId: number,
@@ -232,7 +192,11 @@ export function getPurposesOverview(
       approvals: await listApprovals(orgId, viewer),
       teams: await listTeams(orgId),
       ai_app: (await readSettings(orgId)).ai_app,
-      owners: await readEligibleOwners(orgId, adminRoleIds),
+      owners: (await listAdmins(orgId, adminRoleIds)).map(({ id, name, surname }) => ({
+        id,
+        name,
+        surname,
+      })),
     };
   });
 }
@@ -254,7 +218,7 @@ async function save<T>(
       return await sequelize.transaction(async (transaction) => {
         await assertOwned(
           `SELECT m.user_id FROM organization_members m
-            WHERE m.user_id = :id AND m.organization_id = :orgId AND ${ELIGIBLE}
+            WHERE m.user_id = :id AND m.organization_id = :orgId AND ${IS_ADMIN}
               FOR KEY SHARE OF m;`,
           orgId,
           changes.owner_id,

@@ -31,13 +31,7 @@ import {
   updatePurpose,
   type Purpose,
 } from "./purposes.service";
-import {
-  getOverview,
-  saveReviewers,
-  saveSettings,
-  type CopilotUsageSettings,
-  type ReviewerAccess,
-} from "./settings.service";
+import { getOverview, saveSettings, type CopilotUsageSettings } from "./settings.service";
 import { STARTER_PURPOSES } from "./starterPurposes";
 import { getCoverage } from "./stats.service";
 import { checkTeam, saveTeams, type Team } from "./teams.service";
@@ -115,7 +109,7 @@ export const getCopilotUsageCoverage = handle("getCopilotUsageCoverage", (req) =
   getCoverage(orgId(req)),
 );
 
-// ---- Settings and reviewers ----------------------------------------------
+// ---- Settings ------------------------------------------------------------
 
 /** "label from x to y, ..." for the values that changed; "" when none did. */
 function describeDifferences<T extends Record<string, unknown>>(before: T, after: T): string {
@@ -134,19 +128,15 @@ function describeChanges(before: CopilotUsageSettings, after: CopilotUsageSettin
     "retention days": settings.retention_days,
     "show employee names": settings.show_employee_names,
     "days of earlier prompts": settings.earlier_days,
+    "notify owners": settings.notify_owner,
+    // By id, as the order of this list means nothing. Ids only, no names.
+    "notified users":
+      settings.notify_user_ids === null
+        ? "all Admins"
+        : [...settings.notify_user_ids].sort((x, y) => x - y).join(" and ") || "none",
   });
   return describeDifferences(values(before), values(after));
 }
-
-/** By id, as the order of this list means nothing. Ids and flags only, no names. */
-const describeReviewers = (reviewers: ReviewerAccess[]): string =>
-  [...reviewers]
-    .sort((x, y) => x.user_id - y.user_id)
-    .map(
-      (r) =>
-        `user ${r.user_id} (view prompts: ${r.can_view_prompts}, view employees: ${r.can_view_employees})`,
-    )
-    .join(", ") || "none";
 
 const logChange = (
   req: Request,
@@ -194,20 +184,6 @@ export const updateCopilotUsageSettings = handle("updateCopilotUsageSettings", a
       functionName: "updateCopilotUsageSettings",
       fileName,
     });
-  }
-  return after;
-});
-
-export const updateCopilotUsageReviewers = handle("updateCopilotUsageReviewers", async (req) => {
-  const { before, after } = await saveReviewers(orgId(req), req.body);
-  const [from, to] = [describeReviewers(before), describeReviewers(after)];
-  if (from !== to) {
-    await logChange(
-      req,
-      "Update",
-      "updateCopilotUsageReviewers",
-      `Updated Copilot usage reviewers: from ${from} to ${to}`,
-    );
   }
   return after;
 });

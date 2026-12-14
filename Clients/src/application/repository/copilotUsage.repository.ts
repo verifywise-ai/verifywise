@@ -3,10 +3,9 @@ import { getApiErrorReason } from "../utils/apiErrorReason";
 
 /**
  * The Copilot usage extension's routes (Servers/routes/v1/copilotUsage.route.ts). Every one
- * needs the extension enabled for the organization, and organization.admin for the purposes
- * and approvals, organization.admin or a place among the reviewers for the coverage, or
- * extension.admin for the rest; only the access needs nothing more. The screens show failures themselves, so
- * none raises the global error toast.
+ * needs the extension enabled for the organization, and organization.admin for the purposes,
+ * the approvals and the coverage, or extension.admin for the rest; only the access needs nothing
+ * more. The screens show failures themselves, so none raises the global error toast.
  */
 
 const BASE = "/v1/copilot-usage";
@@ -39,6 +38,10 @@ export interface CopilotUsageSettings {
   show_employee_names: boolean;
   /** Prompts from this many days before a person is covered are checked too. 0: none. */
   earlier_days: CopilotEarlierDays;
+  /** The owner of a sensitive use is notified about its findings. */
+  notify_owner: boolean;
+  /** Who else is. Null: every Admin. Can hold somebody who is not an Admin any more. */
+  notify_user_ids: number[] | null;
 }
 
 export type CopilotEarlierDays = 0 | 7 | 30;
@@ -51,17 +54,15 @@ export interface CopilotUsageSettingsInput {
   retention_days?: number;
   show_employee_names?: boolean;
   earlier_days?: CopilotEarlierDays;
+  notify_owner?: boolean;
+  notify_user_ids?: number[] | null;
   /** The server refuses 7 and 30 days without it. */
   confirm_earlier_prompts?: true;
 }
 
-export interface CopilotUsageReviewerInput {
-  user_id: number;
-  can_view_prompts: boolean;
-  can_view_employees: boolean;
-}
-
-export interface CopilotUsageReviewer extends CopilotUsageReviewerInput {
+/** Somebody who may open the results, and so can be notified. */
+export interface CopilotUsageAdmin {
+  id: number;
   name: string;
   surname: string;
   email: string;
@@ -71,7 +72,7 @@ export interface CopilotUsageOverview {
   connection: CopilotUsageConnection;
   teams: CopilotUsageTeam[];
   settings: CopilotUsageSettings;
-  reviewers: CopilotUsageReviewer[];
+  admins: CopilotUsageAdmin[];
   /** This deployment lets an Admin read recent prompts live (for test tenants). */
   prompt_preview: boolean;
 }
@@ -124,7 +125,7 @@ export interface CopilotUsagePurpose {
   rule: CopilotUsagePurposeRule;
   enabled: boolean;
   owner: CopilotUsagePurposeOwner | null;
-  /** Also true for an owner who is no longer an Admin or a reviewer. */
+  /** Also true for an owner who is no longer an Admin. */
   owner_needed: boolean;
   policy: { id: number; title: string } | null;
 }
@@ -268,9 +269,6 @@ export async function getCopilotUsage(): Promise<CopilotUsageOverview> {
 
 export const saveCopilotUsageSettings = (input: CopilotUsageSettingsInput) =>
   put<CopilotUsageSettings>("/settings", input);
-
-export const saveCopilotUsageReviewers = (reviewers: CopilotUsageReviewerInput[]) =>
-  put<CopilotUsageReviewer[]>("/reviewers", reviewers);
 
 export const saveCopilotUsageTeams = (teams: CopilotUsageTeamInput[]) =>
   put<CopilotUsageTeam[]>("/teams", teams);

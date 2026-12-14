@@ -14,12 +14,12 @@ import {
   createPurpose,
   deletePurpose,
   getPurposesOverview,
-  listEligibleOwners,
   listPurposes,
   updatePurpose,
   type Purpose,
 } from "../../extensions/copilot-usage/purposes.service";
-import { saveReviewers, saveSettings } from "../../extensions/copilot-usage/settings.service";
+import { listAdmins } from "../../extensions/copilot-usage/admins.service";
+import { saveSettings } from "../../extensions/copilot-usage/settings.service";
 import { STARTER_PURPOSES } from "../../extensions/copilot-usage/starterPurposes";
 import { getTranslator } from "../../utils/i18n.utils";
 import { invalidateRoleMapCache } from "../../utils/roleMap";
@@ -161,7 +161,7 @@ describe("copilot usage purposes", () => {
   });
 
   describe("owners", () => {
-    it("are Admins, custom roles with the permission and reviewers, and nobody else", async () => {
+    it("are Admins and custom roles with the permission, and nobody else", async () => {
       const role = async (allowed: boolean) => {
         const roleId = await insert(
           `INSERT INTO roles (name, description, organization_id, created_at)
@@ -177,15 +177,13 @@ describe("copilot usage purposes", () => {
       };
       const custom = await addUser(seed.orgA, await role(true));
       const denied = await addUser(seed.orgA, await role(false));
-      const reviewer = await addUser(seed.orgA, REVIEWER);
       const plain = await addUser(seed.orgA, REVIEWER);
       invalidateRoleMapCache();
-      await saveReviewers(seed.orgA, [{ user_id: reviewer }]);
 
-      const owners = await listEligibleOwners(seed.orgA);
-      expect(owners.map((owner) => owner.id).sort()).toEqual([seed.userA, custom, reviewer].sort());
+      const owners = await listAdmins(seed.orgA);
+      expect(owners.map((owner) => owner.id).sort()).toEqual([seed.userA, custom].sort());
       const purpose = await createPurpose(seed.orgA, { name: "A" });
-      for (const id of [seed.userA, custom, reviewer]) {
+      for (const id of [seed.userA, custom]) {
         const { after } = await updatePurpose(seed.orgA, purpose.id, { owner_id: id });
         expect([after.owner?.id, after.owner_needed]).toEqual([id, false]);
       }
@@ -220,14 +218,12 @@ describe("copilot usage purposes", () => {
       expect(await only()).toMatchObject({ owner: null, owner_needed: true });
     });
 
-    it("who were demoted are named but needed again, until they are a reviewer", async () => {
+    it("who were demoted are named but needed again", async () => {
       await enabledPurpose(seed.userA);
       // Nobody in the organization holds organization.admin now.
       await setRole(seed.orgA, seed.userA, REVIEWER);
       expect(await only()).toMatchObject({ owner: { id: seed.userA }, owner_needed: true });
-      expect(await listEligibleOwners(seed.orgA)).toEqual([]);
-      await saveReviewers(seed.orgA, [{ user_id: seed.userA }]);
-      expect(await only()).toMatchObject({ owner: { id: seed.userA }, owner_needed: false });
+      expect(await listAdmins(seed.orgA)).toEqual([]);
     });
 
     it("are needed to turn a purpose on, but not to edit one that is on", async () => {

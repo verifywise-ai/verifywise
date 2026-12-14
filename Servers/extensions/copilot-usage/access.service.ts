@@ -1,6 +1,5 @@
 import { requestHasPermission, type PermissionRequest } from "../../utils/rolePermissions.utils";
 import { isPromptPreviewEnabled } from "./copilotUsage.availability";
-import { isCurrentReviewer } from "./settings.service";
 
 /** What the caller may open on the Copilot usage pages. */
 export interface CopilotAccess {
@@ -10,27 +9,21 @@ export interface CopilotAccess {
   prompt_preview: boolean;
 }
 
-export interface CopilotCaller extends PermissionRequest {
-  userId?: number;
-}
-
 /**
- * Whether the caller may see results: somebody who manages the organization, or a reviewer who
- * is a member of it now. Both GET /access and requireCopilotResults ask this, so what the
- * screens offer and what the routes allow are the same.
+ * Whether the caller may see results: only somebody who manages the organization. Both GET
+ * /access and requireCopilotResults ask this, so what the screens offer and what the routes
+ * allow are the same.
  */
-export async function mayOpenResults(caller: CopilotCaller): Promise<boolean> {
-  if (await requestHasPermission(caller, "organization.admin")) return true;
-  const { organizationId, userId } = caller;
-  return !!organizationId && !!userId && isCurrentReviewer(organizationId, userId);
-}
+export const mayOpenResults = (caller: PermissionRequest): Promise<boolean> =>
+  requestHasPermission(caller, "organization.admin");
 
-export async function getAccess(caller: CopilotCaller): Promise<CopilotAccess> {
+export async function getAccess(caller: PermissionRequest): Promise<CopilotAccess> {
   const settings = await requestHasPermission(caller, "extension.admin");
+  const manages = await mayOpenResults(caller);
   return {
     settings,
-    purposes: await requestHasPermission(caller, "organization.admin"),
-    results: await mayOpenResults(caller),
+    purposes: manages,
+    results: manages,
     prompt_preview: settings && isPromptPreviewEnabled(),
   };
 }

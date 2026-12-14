@@ -117,7 +117,7 @@ enabled the extension. All are tenant-scoped by `organization_id`.
 | model-lifecycle | `model_lifecycle_phases`, `_items`, `_values`, `_item_files`, `_item_people`, `_item_approvals`, `_change_history` |
 | jira-assets | `jira_assets_config`, `jira_assets_use_cases`, sequence `jira_use_case_uc_id_seq`; runs and schedule in the shared `extension_sync_runs` / `extension_sync_settings` (the old `jira_assets_sync_history` is kept, unwritten, for one release) |
 | jira-incidents | `jira_incidents_config`, `jira_incident_links`, `jira_incident_sync_events`; imported incidents live in the core `ai_incident_managements`; runs and schedule in `extension_sync_runs` / `extension_sync_settings` |
-| copilot-usage | `copilot_usage_connections`, `copilot_usage_connect_attempts`, `copilot_usage_teams`, `copilot_usage_reviewers`, `copilot_usage_purposes`, `copilot_usage_approvals` (all six with the `tenant_isolation` policy; see [Copilot usage](#copilot-usage)) |
+| copilot-usage | `copilot_usage_connections`, `copilot_usage_connect_attempts`, `copilot_usage_teams`, `copilot_usage_purposes`, `copilot_usage_approvals` (all five with the `tenant_isolation` policy; see [Copilot usage](#copilot-usage)) |
 | risk-import, dataset-bulk-upload | None. They write to the core `risks` and `datasets` / `files` tables. |
 | framework-import | `imported_frameworks`, `imported_framework_topics`, `imported_framework_subtopics`, plus the use case tables `projects_imported_frameworks`, `imported_framework_topic_impl`, `imported_framework_subtopic_impl`, `imported_framework_topic_impl__risks`, `imported_framework_subtopic_impl__risks` (all eight with the `tenant_isolation` RLS policy). Imported frameworks are **not** rows in the global `frameworks` catalog or `projects_frameworks`; use cases attach them through `projects_imported_frameworks`. See [Imported frameworks](../domains/compliance-frameworks.md#imported-frameworks). |
 
@@ -468,7 +468,7 @@ that always reads **Enabled** or **Disabled**.
 | `jira-incidents` | data_management | none (post-enable panel, stored in `jira_incidents_config`) | `Servers/extensions/jira-incidents/` | `Extensions/jira-incidents/` | Imported incidents; a Jira chip on the incidents table and the incident header (`components/JiraIssueChip`) |
 | `dataset-bulk-upload` | data_management | none | `Servers/extensions/dataset-bulk-upload/` | `Extensions/dataset-bulk-upload/` | Datasets → **Bulk upload** |
 | `framework-import` | data_management | none | `Servers/extensions/framework-import/` (routers in `Servers/routes/v1/frameworkImport.route.ts` and `Servers/routes/v1/importedFrameworkAssessment.route.ts`) | `Framework/Components/FrameworkImportModal.tsx` | Organizational frameworks page → **Imported frameworks** list and **Import from Excel**; a use case's Frameworks tab → add an imported framework and assess it like a bundled one. |
-| `copilot-usage` | monitoring | none (the connection is made on its settings panel) | `Servers/extensions/copilot-usage/` (router in `Servers/routes/v1/copilotUsage.route.ts`) | `Extensions/copilot-usage/` | The extension's own settings page: Microsoft 365 connection, teams, settings, reviewers. Reads no prompts yet. Pilot organizations only. Sensitive uses and their approvals are edited on `/shadow-ai/copilot`. |
+| `copilot-usage` | monitoring | none (the connection is made on its settings panel) | `Servers/extensions/copilot-usage/` (router in `Servers/routes/v1/copilotUsage.route.ts`) | `Extensions/copilot-usage/` | The extension's own settings page: Microsoft 365 connection, teams, settings, automatic checks, who is notified about findings. Pilot organizations only. Sensitive uses and their approvals are edited on `/shadow-ai/copilot`. |
 
 Client dirs are relative to `Clients/src/presentation/pages/`.
 
@@ -508,7 +508,7 @@ enabled can call the route.
 | `/api/extensions/jira-incidents` | `GET/PUT /config`, `GET /jira/projects`, `GET /jira/issue-types?project=`, `GET /jira/statuses?project=&issue_type=` (with `default_map_in` / `default_map_out`), `GET /jira/priorities` (with `default_severity_map`), `GET /jira/labels?query=`, `GET /events?limit=` (1–200, default 50), `GET /links?incident_ids=` (at most 500) | `extension.admin` (Admin) on every route, reads included, **except `GET /links`**: it is registered before the extension gate, open to any member, and returns `[]` when the extension is disabled. Errors: 400 bad input or "Connect to Jira first" on the pickers, 502 Jira's answer (401 from Jira included) or a network failure. |
 | `/api/extensions/dataset-bulk-upload` | `POST /upload` (multipart, one file per request, 30 MB, CSV/XLS/XLSX; 413/415 on error; 400 when the metadata links a model or use case outside the organization, checked in `dataset.utils.ts` for the core dataset routes too) | Admin, Editor |
 | `/api/v1/framework-import` (the first extension router under `/api/v1`; it is not mounted under `/api/extensions`) | `GET /template`, `POST /import`, `GET /imported`, `PATCH /imported/:id`, `DELETE /imported/:id` | `ext.frameworkImport.edit` (Admin, Editor) on everything except `GET /imported`. `POST /import` takes at most 5000 rows and answers 400 with the full result, per-row `errors` included, under `data` when validation fails; nothing is written then. 400 for an id that is not a positive integer or a PATCH field of the wrong type, 404 for another organization's id. A re-import updates the framework in place and reports `added` / `updated` / `retired` / `removed`. `DELETE /imported/:id` answers 409 with `use_cases` while a use case uses it. |
-| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET/PUT /settings`, `PUT /reviewers`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` or a current reviewer for `/coverage`, `extension.admin` for the rest of the first list and `organization.admin` for the purposes and approvals, reads included; both are held by Admin. 404 for an organization that is not on the pilot list, 403 when the extension is off. See [Copilot usage](#copilot-usage). |
+| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET/PUT /settings`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` for `/coverage`, the purposes and the approvals, `extension.admin` for the rest, reads included; both are held by Admin. 404 for an organization that is not on the pilot list, 403 when the extension is off. See [Copilot usage](#copilot-usage). |
 | `/api/v1/imported-framework-assessments` (the extension gate applies to `POST /projects/:projectId` only, so attached frameworks stay readable and assessable when the extension is turned off) | `GET/POST /projects/:projectId`, `DELETE /projects/:projectId/:linkId`, `GET /links/:linkId/tree`, `GET /links/:linkId/dashboard`, `GET/PATCH /links/:linkId/impl/:level/:implId`, `GET/PUT /links/:linkId/impl/:level/:implId/risks` | `useCase.edit` (Admin, Editor) on attach and detach; every route also needs access to the use case (403). See [Imported frameworks](../domains/compliance-frameworks.md#imported-frameworks). |
 
 The full list is in `Servers/swagger.yaml` under `/extensions/...`.
@@ -1195,10 +1195,9 @@ and are in the tenant-isolation registry (`copilotUsage.isolation.test.ts`).
 
 | Table | Holds |
 |-------|-------|
-| `copilot_usage_connections` | One row per organization: `tenant_id` (unique across organizations), `tenant_admin_email`, `status`, `status_reason`, `ai_app_id`, `llm_key_id`, `daily_limit` (100 to 50000, default 5000), `retention_days` (30 to 365, default 90), `show_employee_names` (default true), `earlier_days` (0, 7 or 30, default 0), the notice confirmation (`notice_confirmed_at`, `_by`) and `connected_at`. The row is created by the first notice confirmation, settings save or reviewers save (`lockSettings`). |
+| `copilot_usage_connections` | One row per organization: `tenant_id` (unique across organizations), `tenant_admin_email`, `status`, `status_reason`, `ai_app_id`, `llm_key_id`, `daily_limit` (100 to 50000, default 5000), `retention_days` (30 to 365, default 90), `show_employee_names` (default true), `earlier_days` (0, 7 or 30, default 0), `notify_owner` (default true) and `notify_user_ids` (null means every Admin) (see [Finding notifications](#finding-notifications)), the notice confirmation (`notice_confirmed_at`, `_by`) and `connected_at`. The row is created by the first notice confirmation, or settings save (`lockSettings`). |
 | `copilot_usage_connect_attempts` | One row per sign-in or consent step, keyed by the SHA-256 of the OAuth `state` (unique). Holds the PKCE verifier and nonce encrypted (sign-in step), or the verified tenant and admin email (consent step), `expires_at` (10 minutes) and `used_at`. |
 | `copilot_usage_teams` | The Microsoft 365 groups covered: `group_id` (UUID, unique per organization), `name`, `position`. At most 20. |
-| `copilot_usage_reviewers` | Who may open the Overview tab without `organization.admin`: `user_id`, `can_view_prompts`, `can_view_employees` (both default false, stored but not used yet). Unique per organization and user. |
 | `copilot_usage_purposes` | The sensitive uses of Copilot an organization lists (migration `20261213112555-copilot-usage-purposes.js`): `name` (unique per organization, ignoring case), `description`, `examples` (at most 5), `rule` (`prohibited` or `needs_approval`, default `needs_approval`), `owner_id` and `policy_id` (set to null when the user or policy is deleted), `enabled` (default false) and `starter_key`, set on one added from the starter list so that it is added only once (unique per organization). |
 | `copilot_usage_approvals` | Which use case approves a purpose: `purpose_id`, `project_id` (the use case), `group_ids` (null means every team; an empty list is refused by a check constraint, so that removing groups can never turn into "every team"), `starts_on`, `ends_on` (null means no end, never before `starts_on`) and `created_by` (set to null when that user is deleted, and not shown). Deleting the purpose or the use case deletes the approval. |
 
@@ -1209,23 +1208,22 @@ up on the extension's own settings panel. The client translates only the display
 **Routes.** Base `/api/v1/copilot-usage` (`routes/v1/copilotUsage.route.ts`).
 Every route runs `authenticateJWT` and `requireExtensionEnabled("copilot-usage")`,
 then names its own permission, reads included: `authorize("organization.admin")`
-for the purposes and approvals, `requireCopilotResults` for the results
-(`organization.admin`, or a reviewer who is a member now, whatever their two
-flags say; else 403 with the code `results_not_allowed`),
+for the purposes and approvals, `requireCopilotResults` for the results (also
+`organization.admin`, but the 403 has the code `results_not_allowed`),
 `authorize("extension.admin")` for all the others. The one exception is
 `GET /access`: it tells every member what they may open, and asks the same
 function as `requireCopilotResults` (`access.service.ts`). Both permissions are
 held by the Admin role, so in practice an Admin of a pilot organization that
 enabled the extension gets in, but a role that holds only one of them reaches
-only that group of routes. A new route must name its own permission. Success is `200` with `{ message: "OK", data }`.
+only that group of routes. The roles Reviewer, Editor and Auditor hold neither,
+and no list lets a person in without the permission. A new route must name its own permission. Success is `200` with `{ message: "OK", data }`.
 
 | Method | Path | Body | `data` |
 |--------|------|------|--------|
 | GET | `/access` | | `{ settings, purposes, results, prompt_preview }`, four booleans |
 | GET | `/coverage` | | `{ status, last_finished_at, last_run_code, last_check_failed, automatic_checks, days, prompts, by_day, apps, by_team, people, people_hidden, people_rounded, teams_not_found, open_findings, earlier_days, earlier_left, earlier_read, earlier_cut }` (`getCoverage` in `stats.service.ts`); see Coverage below and [Checks](#checks) |
-| GET | `/settings` | | `{ connection, teams, settings, reviewers, prompt_preview }` |
-| PUT | `/settings` | any of `ai_app_id`, `llm_key_id` (an id of the organization, or `null`), `daily_limit`, `retention_days`, `show_employee_names`, `earlier_days`; no other field, except `confirm_earlier_prompts: true`, which `earlier_days` 7 or 30 needs | `settings` |
-| PUT | `/reviewers` | array of `{ user_id, can_view_prompts?, can_view_employees? }`; replaces the list | `reviewers` |
+| GET | `/settings` | | `{ connection, teams, settings, admins, prompt_preview }`; `admins` are the people who can be notified: `{ id, name, surname, email }` |
+| PUT | `/settings` | any of `ai_app_id`, `llm_key_id` (an id of the organization, or `null`), `daily_limit`, `retention_days`, `show_employee_names`, `earlier_days`, `notify_owner`, `notify_user_ids` (ids of current Admins, `[]` for nobody or `null` for every Admin); no other field, except `confirm_earlier_prompts: true`, which `earlier_days` 7 or 30 needs | `settings` |
 | PUT | `/teams` | array of `{ group_id, name }`; replaces the list | `teams` |
 | POST | `/teams/check` | `{ group_id }` | `{ members }` |
 | POST | `/prompts/preview` | `{ period? }`: `24h`, `7d` (default), `30d` or `all`; no other field | the [live prompt preview](#live-prompt-preview) |
@@ -1390,29 +1388,25 @@ is a code, not text. The client turns it into a sentence.
   way, the covered people with their flagged prompts and reading progress, the
   hashes of former people and of handled prompts, and forgets the cached app token (in this process only). Findings and
   daily counts stay. It keeps the
-  settings, the reviewers and the notice confirmation. It does not remove the
+  settings and the notice confirmation. It does not remove the
   permission in Microsoft 365: the connect screen links to Microsoft's
   instructions for that. With nothing to remove, no run row and no audit entry
   are written.
 - **Disable** only turns the extension off, as for every extension. All
   tables are kept, the tenant stays stored, and the routes answer 403 until it
   is enabled again. The permission in Microsoft 365 is not touched.
-- **Reviewer access ends when a member is removed.**
-  `removeUserFromOrganizationQuery` and `deleteUserAccountQuery`
-  (`utils/user.utils.ts`, through `clearOrganizationReferencesToUser`) delete the
-  person's `copilot_usage_reviewers` rows, in that organization or in every one
-  for an account deletion. The reviewer list also shows current members only, and
-  a person who rejoins starts with no access. The demo-user cleanup
-  (`deleteDemoUsersQuery`) removes memberships without clearing these rows, but
-  the list still hides them.
+- **Removing a member** (`removeUserFromOrganizationQuery` and
+  `deleteUserAccountQuery` in `utils/user.utils.ts`, through
+  `clearOrganizationReferencesToUser`) also takes them off `notify_user_ids`, so
+  they are not notified again when they rejoin.
 
 **Events.** The connection actions write to the audit ledger from the service
 (`appendToAuditLedger`, entity `copilot_usage`): the notice confirmation
 (`Update`), the connect when the tenant is stored (`Create`, so also for a
 connection that then stays `pending`) and the disconnect (`Delete`). A failed
-ledger write is logged and does not fail the action. A changed team list,
-settings or reviewer list writes an `Update` event (`logSuccess`) that says what
-changed, with ids and flags and no reviewer names. Team names are quoted. A save
+ledger write is logged and does not fail the action. A changed team list or
+changed settings write an `Update` event (`logSuccess`) that says what changed.
+The people who are notified are in it by id, not by name. Team names are quoted. A save
 that changes nothing writes none. A check writes none. Adding a sensitive use or
 an approval writes a `Create` event, changing one an `Update` and deleting one a
 `Delete`, with ids, the rule, the enabled flag, the dates and the group ids, and
@@ -1462,7 +1456,7 @@ Up to 30 per organization. The rule is `needs_approval` (the default) or
 
 - Turning one on needs a description and an owner (`owner_required` without
   one). The owner must be a current member whose role holds `organization.admin`
-  (custom roles included) or a Copilot usage reviewer who is a current member.
+  (custom roles included).
   This is worked out on every read as `owner_needed`, since somebody can stop
   being eligible after they were chosen. One that is on and lost its owner can
   still be edited, but needs an owner again when one is sent or it is turned on.
@@ -1732,7 +1726,7 @@ needs the same `COPILOT_USAGE_*` values as the backend.
 |-------|-------|
 | `copilot_usage_people` | One row per covered person: the keyed hash, the encrypted Microsoft id, their team, the watermark and the latest result |
 | `copilot_usage_processed` | The keyed hash of each handled prompt and whether it was `checked`, kept 8 days |
-| `copilot_usage_findings` | One open finding per sensitive use and team at most |
+| `copilot_usage_findings` | One open finding per sensitive use and team at most. `notified_at` is set when it was announced |
 | `copilot_usage_occurrences` | Each flagged prompt: person, team, time, app, reason code and the encrypted id of the interaction |
 | `copilot_usage_daily_stats` | Counts per day and team |
 | `copilot_usage_approved_daily` | Counts of approved prompts per day, approval and team |
@@ -1798,8 +1792,33 @@ The code is `syncEarlier.ts`.
 - **Limits.** An earlier prompt that Microsoft delivers more than 24 hours late can be missed. A changed `COPILOT_USAGE_HASH_KEY` makes everybody
   new, so their earlier prompts are read again.
 
+#### Finding notifications
+
+`notifyNewFindings` (`findingNotifications.service.ts`) runs after every check,
+also one that failed, from the `run` of `copilotUsageSyncProvider`. It never
+throws, so it cannot change the result of the check.
+
+- **What.** One in-app notification and one email per person and check, about
+  all findings that check opened. Prompts that join an open finding later send
+  nothing. It names the sensitive use and the team, never an employee, a number
+  of people or anything from a prompt. With employee names off, a team with
+  fewer than 5 covered people is not named.
+- **Who.** `notify_user_ids` of the settings (null: every Admin), and with
+  `notify_owner` the owner of the sensitive use, who hears only about their own.
+  Only a current member whose role holds `organization.admin` is told, whatever
+  is stored, since nobody else can open the link.
+- **Once.** One `UPDATE ... RETURNING` sets `notified_at` on the open findings
+  without one before anything is sent. Two checks cannot send the same finding,
+  and a crash right after it can lose a message. Findings opened while nobody is
+  chosen are not sent later. While the extension is off nothing is taken, so the
+  next check sends it.
+- **Emails** (`copilot-usage-finding.mjml`) are started and not waited for, so a
+  slow mail server does not use up the time of a check. A failed one is logged
+  without the address.
+
 **Code map.** `Servers/extensions/copilot-usage/`: `connection.service.ts`,
-`teams.service.ts`, `settings.service.ts` (settings and reviewers),
+`teams.service.ts`, `settings.service.ts`, `admins.service.ts` (who may open the pages, own a
+sensitive use and be notified), `findingNotifications.service.ts`,
 `prompts.service.ts` (live prompt preview), `purposes.service.ts`,
 `approvals.service.ts`, `starterPurposes.ts`, `outcome.ts`, `recognition.ts`,
 `recognitionPrompt.ts`, `eval/` (the measurement), `microsoftAuth.ts`, `graphClient.ts`, `microsoftLimit.ts`,

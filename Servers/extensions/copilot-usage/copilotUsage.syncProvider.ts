@@ -6,6 +6,7 @@ import {
   COPILOT_USAGE_RUN_KINDS,
   SYNC_DEADLINE_MS,
 } from "./copilotUsage.constants";
+import { notifyNewFindings } from "./findingNotifications.service";
 import { copilotUsageReadiness, runCopilotUsageSync } from "./sync";
 
 /** Copilot usage on the sync engine: reads and checks the prompts of the chosen teams. */
@@ -20,5 +21,12 @@ export const copilotUsageSyncProvider: SyncProvider = {
   // The counts of a run are results; the settings page shows them to whoever manages it.
   mayReadRuns: async (caller) =>
     (await mayOpenResults(caller)) || requestHasPermission(caller, "extension.admin"),
-  run: (ctx) => runCopilotUsageSync(ctx),
+  run: async (ctx) => {
+    try {
+      return await runCopilotUsageSync(ctx);
+    } finally {
+      // Also after a run that failed: what it had saved until then stays. Never throws.
+      await notifyNewFindings(ctx.orgId);
+    }
+  },
 };

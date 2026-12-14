@@ -526,9 +526,9 @@ const clearIncidentOwnerQuery = async (
 /**
  * Clears one organization's references to a user: assignment columns go to
  * NULL, agents they primarily own move to their next owner, and their project
- * and group memberships and Copilot usage reviewer access in that organization
- * are deleted (a group or reviewer row left behind would grant access again if
- * they rejoined). Audit columns are kept.
+ * and group memberships in that organization are deleted (a group row left
+ * behind would grant access again if they rejoined). They also leave the list
+ * of people notified about Copilot usage findings. Audit columns are kept.
  */
 const clearOrganizationReferencesToUser = async (
   id: number,
@@ -613,10 +613,12 @@ const clearOrganizationReferencesToUser = async (
   );
 
   await sequelize.query(
-    `DELETE FROM copilot_usage_reviewers WHERE organization_id = :organizationId AND user_id = :user_id`,
+    `UPDATE copilot_usage_connections
+        SET notify_user_ids = array_remove(notify_user_ids, :user_id)
+      WHERE organization_id = :organizationId AND :user_id = ANY(notify_user_ids)`,
     {
       replacements: { user_id: id, organizationId },
-      type: QueryTypes.DELETE,
+      type: QueryTypes.UPDATE,
       transaction,
     },
   );

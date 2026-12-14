@@ -4,20 +4,18 @@ import {
   confirmCopilotUsageNotice,
   disconnectCopilotUsage,
   getCopilotUsage,
-  saveCopilotUsageReviewers,
   saveCopilotUsageSettings,
   saveCopilotUsageTeams,
   type CopilotUsageConnection,
   type CopilotUsageOverview,
 } from "../repository/copilotUsage.repository";
 import { useAuth } from "./useAuth";
-import { COPILOT_ACCESS_QUERY_KEY } from "./useCopilotAccess";
 import { COPILOT_COVERAGE_QUERY_KEY } from "./useCopilotCoverage";
 
 export const COPILOT_USAGE_QUERY_KEY = ["copilot-usage"] as const;
 
 /**
- * Connection, teams, settings and reviewers, as one cached answer per organization. Needs
+ * Connection, teams, settings and Admins, as one cached answer per organization. Needs
  * extension.admin: pass `enabled: false` for somebody without it.
  */
 export function useCopilotUsage({ enabled = true }: { enabled?: boolean } = {}) {
@@ -66,11 +64,6 @@ export const useSaveCopilotUsageTeams = () =>
 export const useSaveCopilotUsageSettings = () =>
   useOverviewWrite(saveCopilotUsageSettings, (settings) => ({ settings }), [
     COPILOT_COVERAGE_QUERY_KEY,
-  ]);
-/** Reviewers may open the results, so saving them can change the user's own access. */
-export const useSaveCopilotUsageReviewers = () =>
-  useOverviewWrite(saveCopilotUsageReviewers, (reviewers) => ({ reviewers }), [
-    COPILOT_ACCESS_QUERY_KEY,
   ]);
 export const useConfirmCopilotUsageNotice = () =>
   useOverviewWrite<void, CopilotUsageConnection>(confirmCopilotUsageNotice, asConnection);

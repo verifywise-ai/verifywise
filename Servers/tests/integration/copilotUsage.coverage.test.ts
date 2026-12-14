@@ -8,7 +8,6 @@ import "./setup";
 import { sequelize } from "../../database/db";
 import { disconnect } from "../../extensions/copilot-usage/connection.service";
 import { refreshPeople } from "../../extensions/copilot-usage/people.service";
-import { isCurrentReviewer, saveReviewers } from "../../extensions/copilot-usage/settings.service";
 import { getCoverage } from "../../extensions/copilot-usage/stats.service";
 import { listTeams } from "../../extensions/copilot-usage/teams.service";
 import { registerAllSyncProviders } from "../../extensions/sync-engine/providers";
@@ -677,41 +676,5 @@ describe("copilot usage coverage", () => {
       people_hidden: false,
       teams_not_found: [],
     });
-  });
-});
-
-describe("a reviewer of Copilot usage", () => {
-  beforeAll(setCopilotEnvironment);
-  afterAll(cleanupDatabase);
-
-  it("counts only in the organization that lists them, and only while a member", async () => {
-    const { org, userId } = await seedReadyOrganization();
-    const [{ id: otherOrg }] = await rows(
-      `SELECT id FROM organizations WHERE id <> :org ORDER BY id DESC LIMIT 1`,
-      { org },
-    );
-    expect(await isCurrentReviewer(org, userId)).toBe(false);
-
-    // Without either flag, too: those are for prompts and employee names.
-    await saveReviewers(org, [{ user_id: userId }]);
-    expect(await isCurrentReviewer(org, userId)).toBe(true);
-    expect(await isCurrentReviewer(org, userId + 1000)).toBe(false);
-    expect(await isCurrentReviewer(otherOrg, userId)).toBe(false);
-
-    // They move to the other organization, and the row outlasts the membership.
-    await exec(
-      `INSERT INTO organization_members (organization_id, user_id, role_id)
-       VALUES (:otherOrg, :userId, 1)`,
-      { otherOrg, userId },
-    );
-    await exec(
-      `DELETE FROM organization_members WHERE organization_id = :org AND user_id = :userId`,
-      { org, userId },
-    );
-    expect(await rows(`SELECT user_id FROM copilot_usage_reviewers`)).toEqual([
-      { user_id: userId },
-    ]);
-    expect(await isCurrentReviewer(org, userId)).toBe(false);
-    expect(await isCurrentReviewer(otherOrg, userId)).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * Copilot usage tables: copilot_usage_connections, copilot_usage_connect_attempts,
- * copilot_usage_teams, copilot_usage_reviewers, copilot_usage_purposes,
+ * copilot_usage_teams, copilot_usage_purposes,
  * copilot_usage_approvals and the six tables of the sync: copilot_usage_people,
  * copilot_usage_former_people, copilot_usage_processed, copilot_usage_findings, copilot_usage_occurrences,
  * copilot_usage_daily_stats and copilot_usage_approved_daily.
@@ -44,7 +44,6 @@ const TABLES = [
   "copilot_usage_connections",
   "copilot_usage_connect_attempts",
   "copilot_usage_teams",
-  "copilot_usage_reviewers",
   "copilot_usage_purposes",
   "copilot_usage_approvals",
   "copilot_usage_people",
@@ -164,10 +163,6 @@ describe("copilot usage tenant isolation", () => {
         `INSERT INTO copilot_usage_teams (organization_id, group_id, name)
          VALUES (:orgId, :group, 'Team')`,
         { replacements: { orgId, group } },
-      );
-      await sequelize.query(
-        `INSERT INTO copilot_usage_reviewers (organization_id, user_id) VALUES (:orgId, :userId)`,
-        { replacements: { orgId, userId } },
       );
       const purposeId = await addApprovedPurpose(orgId, userId, "Purpose");
       await addSyncRows(orgId, purposeId, orgId === seed.orgA ? "a" : "b");
@@ -560,6 +555,8 @@ describe("copilot usage routes", () => {
     retention_days: 90,
     show_employee_names: true,
     earlier_days: 0,
+    notify_owner: true,
+    notify_user_ids: null,
   };
   type Row = Record<string, any>;
 
@@ -655,7 +652,7 @@ describe("copilot usage routes", () => {
     expect((await connect(b, TENANT_B)).status).toBe("active");
     await put(b, "/teams", [{ group_id: GROUP, name: "Private team B" }]).expect(200);
     await put(b, "/settings", { ai_app_id: appB, llm_key_id: keyB, daily_limit: 777 }).expect(200);
-    await put(b, "/reviewers", [{ user_id: b.userId, can_view_prompts: true }]).expect(200);
+    await put(b, "/settings", { notify_user_ids: [b.userId] }).expect(200);
     const purposeB = await addApprovedPurpose(b.orgId, b.userId, "Private purpose B");
     await addSyncRows(b.orgId, purposeB, "b");
     const policyB = await insert(
@@ -690,15 +687,14 @@ describe("copilot usage routes", () => {
       connection: expect.objectContaining({ status: "not_connected", tenant_id: null }),
       teams: [],
       settings: DEFAULTS,
-      reviewers: [],
+      admins: [expect.objectContaining({ id: a.userId })],
       prompt_preview: false,
     });
     await record(put(a, "/settings", { ai_app_id: appB }), 400, "invalid_ai_app");
     await record(put(a, "/settings", { llm_key_id: keyB }), 400, "invalid_llm_key");
     await record(put(a, "/settings", { daily_limit: 100 }), 200);
-    await record(put(a, "/reviewers", [{ user_id: b.userId }]), 400, "invalid_reviewer");
-    await record(put(a, "/reviewers", [{ user_id: a.userId }]), 200);
-    await record(put(a, "/reviewers", []), 200);
+    await record(put(a, "/settings", { notify_user_ids: [b.userId] }), 400, "invalid_notify_users");
+    await record(put(a, "/settings", { notify_user_ids: null }), 200);
     await record(a.request.get(`${BASE}/purposes`), 200);
     expect(answers[answers.length - 1].data).toEqual({
       purposes: [],
@@ -842,30 +838,20 @@ describe("copilot usage routes", () => {
         const missing = await put(a, "/settings", { [field]: 2147483647 }).expect(400);
         expect(other.body).toEqual(missing.body);
       }
-      const other = await put(a, "/reviewers", [{ user_id: b.userId }]).expect(400);
-      const missing = await put(a, "/reviewers", [{ user_id: 2147483647 }]).expect(400);
+      const other = await put(a, "/settings", { notify_user_ids: [b.userId] }).expect(400);
+      const missing = await put(a, "/settings", { notify_user_ids: [2147483647] }).expect(400);
       expect(other.body).toEqual(missing.body);
       expect((await overview(a)).settings).toEqual(DEFAULTS);
       expect(await events(a.orgId)).toEqual([]);
     });
 
-    it("still load when the app, the key and a reviewer are deleted", async () => {
+    it("still load when the app and the key are deleted", async () => {
       const app = await addApp(a.orgId, "Copilot");
       const key = await addKey(a.orgId, "gpt-4o");
-      const reviewer = await createTestUser(
-        a.orgId,
-        2,
-        `gone-${Date.now()}@test.com`,
-        "Password1!",
-      );
       await put(a, "/settings", { ai_app_id: app, llm_key_id: key }).expect(200);
-      await put(a, "/reviewers", [{ user_id: reviewer }]).expect(200);
       await sequelize.query(`DELETE FROM ai_apps WHERE id = :app`, { replacements: { app } });
       await sequelize.query(`DELETE FROM llm_keys WHERE id = :key`, { replacements: { key } });
-      await sequelize.query(`DELETE FROM users WHERE id = :reviewer`, {
-        replacements: { reviewer },
-      });
-      expect(await overview(a)).toMatchObject({ settings: DEFAULTS, reviewers: [] });
+      expect(await overview(a)).toMatchObject({ settings: DEFAULTS });
     });
   });
 
@@ -895,75 +881,44 @@ describe("copilot usage routes", () => {
     ]);
   });
 
-  describe("reviewers", () => {
-    it("are replaced as a list, and leave it when they leave the organization", async () => {
-      const email = `reviewer-${Date.now()}@test.com`;
-      const second = await createTestUser(a.orgId, 2, email, "Password1!");
-      const both = await put(a, "/reviewers", [
-        { user_id: a.userId, can_view_employees: true },
-        { user_id: second, can_view_prompts: true },
-      ]).expect(200);
-      expect(both.body.data).toHaveLength(2);
-      expect(both.body.data).toContainEqual({
-        user_id: second,
-        name: expect.any(String),
-        surname: expect.any(String),
-        email,
-        can_view_prompts: true,
-        can_view_employees: false,
-      });
-      expect((await overview(a)).reviewers).toEqual(both.body.data);
-
-      const one = await put(a, "/reviewers", [{ user_id: second }]).expect(200);
-      expect(one.body.data).toEqual([
-        expect.objectContaining({ user_id: second, can_view_prompts: false }),
-      ]);
-      // Saved again unchanged: no third event.
-      await put(a, "/reviewers", [{ user_id: second }]).expect(200);
-      const entry = (id: number, prompts: boolean, employees: boolean) =>
-        `user ${id} (view prompts: ${prompts}, view employees: ${employees})`;
-      const first = `${entry(a.userId, false, true)}, ${entry(second, true, false)}`;
-      expect(await events(a.orgId)).toEqual([
-        `Updated Copilot usage reviewers: from none to ${first}`,
-        `Updated Copilot usage reviewers: from ${first} to ${entry(second, false, false)}`,
-      ]);
-
-      // The person moves to the other organization.
-      await sequelize.query(
+  describe("the people who are notified", () => {
+    const join = (orgId: number, person: number, role = 1) =>
+      sequelize.query(
         `INSERT INTO organization_members (organization_id, user_id, role_id)
-         VALUES (:orgB, :second, 2)`,
-        { replacements: { orgB: b.orgId, second } },
+         VALUES (:orgId, :person, :role)`,
+        { replacements: { orgId, person, role } },
       );
-      await sequelize.query(
-        `DELETE FROM organization_members WHERE organization_id = :orgA AND user_id = :second`,
-        { replacements: { orgA: a.orgId, second } },
-      );
-      expect((await overview(a)).reviewers).toEqual([]);
-      await put(a, "/reviewers", [{ user_id: second }]).expect(400);
-      expect((await overview(b)).reviewers).toEqual([]);
-      // Their row is still stored here, so the entry names it when the list is cleared.
-      await put(a, "/reviewers", []).expect(200);
-      expect((await events(a.orgId)).pop()).toBe(
-        `Updated Copilot usage reviewers: from ${entry(second, false, false)} to none`,
-      );
+
+    it("are Admins of the organization, and every change is recorded by id", async () => {
+      const second = await createTestUser(a.orgId, 1, `two-${Date.now()}@test.com`, "Password1!");
+      const reviewer = await createTestUser(a.orgId, 2, `r-${Date.now()}@test.com`, "Password1!");
+      const { admins } = await overview(a);
+      expect(admins.map((admin: Row) => admin.id).sort()).toEqual([a.userId, second].sort());
+
+      const ids = [a.userId, second];
+      const saved = await put(a, "/settings", { notify_user_ids: ids }).expect(200);
+      expect(saved.body.data.notify_user_ids).toEqual(ids);
+      for (const person of [reviewer, b.userId]) {
+        const refused = await put(a, "/settings", { notify_user_ids: [person] }).expect(400);
+        expect(refused.body.data.code).toBe("invalid_notify_users");
+      }
+      expect((await overview(a)).settings.notify_user_ids).toEqual(ids);
+      expect((await overview(b)).settings.notify_user_ids).toBeNull();
+      await put(a, "/settings", { notify_user_ids: null }).expect(200);
+      expect(await events(a.orgId)).toEqual([
+        `Updated Copilot usage settings: notified users from all Admins to ${ids.sort((x, y) => x - y).join(" and ")}`,
+        `Updated Copilot usage settings: notified users from ${ids.join(" and ")} to all Admins`,
+      ]);
     });
 
     // Both ways an Admin can be taken off an organization. The person belongs to two.
     it.each(["organization Admin", "instance super admin"])(
-      "lose their access when an %s removes them, also after they rejoin",
+      "leave the list when an %s removes them, also after they rejoin",
       async (remover) => {
-        const email = `leaver-${Date.now()}@test.com`;
-        const person = await createTestUser(a.orgId, 2, email, "Password1!");
-        const plain = await createTestUser(a.orgId, 2, `plain-${email}`, "Password1!");
-        const join = (orgId: number) =>
-          sequelize.query(
-            `INSERT INTO organization_members (organization_id, user_id, role_id)
-             VALUES (:orgId, :person, 2)`,
-            { replacements: { orgId, person } },
-          );
-        await join(b.orgId);
-        const entry = { user_id: person, can_view_prompts: true, can_view_employees: true };
-        for (const ctx of [a, b]) await put(ctx, "/reviewers", [entry]).expect(200);
+        const person = await createTestUser(a.orgId, 1, `l-${Date.now()}@test.com`, "Password1!");
+        await join(b.orgId, person);
+        await put(a, "/settings", { notify_user_ids: [a.userId, person] }).expect(200);
+        await put(b, "/settings", { notify_user_ids: [person] }).expect(200);
 
         const superAdmin = testRequest(
           await createTestApp({
@@ -971,35 +926,17 @@ describe("copilot usage routes", () => {
             mockUser: { userId: a.userId, organizationId: a.orgId, isSuperAdmin: true },
           }),
         );
-        const remove = (id: number) =>
+        const { status } =
           remover === "instance super admin"
-            ? superAdmin.delete(`/api/super-admin/organizations/${a.orgId}/users/${id}`)
-            : a.request.delete(`/api/users/${id}`);
-        const statuses = [(await remove(person)).status, (await remove(plain)).status];
-        expect(statuses.every((status) => status >= 200 && status < 300)).toBe(true);
-        expect(
-          await rows(
-            `SELECT user_id FROM organization_members
-              WHERE organization_id = :orgId AND user_id IN (:ids)`,
-            { orgId: a.orgId, ids: [person, plain] },
-          ),
-        ).toEqual([]);
+            ? await superAdmin.delete(`/api/super-admin/organizations/${a.orgId}/users/${person}`)
+            : await a.request.delete(`/api/users/${person}`);
+        expect(status >= 200 && status < 300).toBe(true);
 
-        await join(a.orgId);
-        expect((await overview(a)).reviewers).toEqual([]);
-        expect((await overview(b)).reviewers).toEqual([expect.objectContaining(entry)]);
+        await join(a.orgId, person);
+        expect((await overview(a)).settings.notify_user_ids).toEqual([a.userId]);
+        expect((await overview(b)).settings.notify_user_ids).toEqual([person]);
       },
     );
-
-    it("end as one of two lists saved at the same time, never a mix", async () => {
-      const second = await createTestUser(a.orgId, 2, `two-${Date.now()}@test.com`, "Password1!");
-      const lists = [[{ user_id: a.userId }], [{ user_id: second }]];
-      for (let round = 0; round < 5; round += 1) {
-        const saves = await Promise.all(lists.map((list) => put(a, "/reviewers", list)));
-        expect(saves.map((res) => res.status)).toEqual([200, 200]);
-        expect((await overview(a)).reviewers).toHaveLength(1);
-      }
-    });
   });
 
   // An answer of 400 or more rolls the request's transaction back. With row-level security on
