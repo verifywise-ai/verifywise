@@ -29,3 +29,11 @@ export function personHash(tenantId: string, userId: string): string {
 export function interactionHash(tenantId: string, userId: string, interactionId: string): string {
   return digest(["interaction", tenantId.toLowerCase(), userId.toLowerCase(), interactionId]);
 }
+
+/**
+ * Stands for what a finding holds. Every prompt that joins raises promptCount, so the version
+ * changes with it. Keyed, because the count itself is hidden for a small group.
+ */
+export function findingVersion(orgId: number, findingId: number, promptCount: number): string {
+  return digest(["finding", String(orgId), String(findingId), String(promptCount)]);
+}

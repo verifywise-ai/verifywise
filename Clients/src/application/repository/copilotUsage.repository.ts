@@ -253,7 +253,7 @@ export interface CopilotUsageFinding {
   /** Null for a team that must not be named while employee names are off. */
   team: string | null;
   status: "open" | "closed";
-  /** Why it was closed, such as purpose_deleted. */
+  /** Why it was closed: purpose_deleted, or dismissed_ and a CopilotUsageDismissReason. */
   outcome: string | null;
   /** Null: fewer than 5, when people is null. */
   prompts: number | null;
@@ -265,7 +265,11 @@ export interface CopilotUsageFinding {
   closed_at: string | null;
   owner: CopilotUsagePurposeOwner | null;
   policy: { id: number; title: string } | null;
+  /** Changes when a prompt joins. A dismissal sends it back. */
+  version: string;
 }
+
+export type CopilotUsageDismissReason = "wrong_use" | "fictional_data" | "acceptable_use" | "other";
 
 export interface CopilotUsageFindings {
   /** Open ones first, then by the latest prompt. */
@@ -317,6 +321,12 @@ export async function getCopilotUsageFindings(): Promise<CopilotUsageFindings> {
 export async function getCopilotUsageFinding(id: number): Promise<CopilotUsageFindingDetails> {
   return payload(await apiServices.get(`${BASE}/findings/${id}`, QUIET));
 }
+
+/** Refused when prompts joined the finding after this version of it was read. */
+export const dismissCopilotUsageFinding = (
+  { id, version }: Pick<CopilotUsageFinding, "id" | "version">,
+  reason: CopilotUsageDismissReason,
+) => post<{ id: number; outcome: string }>(`/findings/${id}/dismiss`, { reason, version });
 
 export async function getCopilotUsage(): Promise<CopilotUsageOverview> {
   return payload(await apiServices.get(`${BASE}/settings`, QUIET));

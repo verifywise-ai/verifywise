@@ -31,6 +31,7 @@ const finding = (id: number, changes: Partial<CopilotUsageFinding> = {}): Copilo
   closed_at: null,
   owner: { id: 1, name: "Ada", surname: "Lee" },
   policy: { id: 4, title: "Copilot policy" },
+  version: `version-${id}`,
   ...changes,
 });
 const CLOSED = finding(2, {
@@ -167,6 +168,73 @@ describe("CopilotFindings", () => {
     expect(
       await screen.findByText("on-2026-12-09 (The sensitive use was deleted)"),
     ).toBeInTheDocument();
+  });
+
+  describe("dismissing", () => {
+    /** Serves one finding, which `answer` can close. */
+    const mountOne = (answer: (close: (outcome: string) => void) => Response | object) => {
+      let current = finding(1);
+      const calls = fakeCopilotUsageApi({
+        "GET /findings": () => ({ findings: [current], total: 1 }),
+        "GET /findings/1": () => DETAILS,
+        "GET /coverage": () => coverage(),
+        "POST /findings/1/dismiss": () =>
+          answer((outcome) => {
+            current = { ...current, status: "closed", outcome, closed_at: CLOSED.closed_at };
+          }),
+      });
+      renderWithProviders(<CopilotFindings />, { preloadedAuth: { authToken: ADMIN_TOKEN } });
+      return calls;
+    };
+    const openDialog = async () => {
+      await openFirst();
+      fireEvent.click(await screen.findByTestId("button-copilot-finding-dismiss-1"));
+      return screen.findByRole("dialog");
+    };
+    const chooseReason = async (name: string) => {
+      fireEvent.mouseDown(
+        within(screen.getByTestId("select-copilot-finding-dismiss-reason")).getByRole("combobox"),
+      );
+      fireEvent.click(await screen.findByRole("option", { name }));
+    };
+    const submit = (dialog: HTMLElement) => within(dialog).getByRole("button", { name: "Dismiss" });
+
+    it("needs a reason, closes the finding and says so", async () => {
+      const calls = mountOne((close) => {
+        close("dismissed_fictional_data");
+        return { id: 1, outcome: "dismissed_fictional_data" };
+      });
+      const dialog = await openDialog();
+      expect(within(dialog).getByText("Use 1, Finance")).toBeInTheDocument();
+      expect(submit(dialog)).toBeDisabled();
+      await chooseReason("Fictional or test data");
+      fireEvent.click(submit(dialog));
+      const message = await screen.findByText("The finding was dismissed.");
+      expect(calls.find(({ route }) => route.startsWith("POST"))?.body).toEqual({
+        reason: "fictional_data",
+        version: "version-1",
+      });
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(document.activeElement).toContainElement(message);
+      expect(screen.getByText("No open findings")).toBeInTheDocument();
+
+      await choose("Closed");
+      await openFirst();
+      expect(await screen.findByText(/Dismissed: fictional or test data/)).toBeInTheDocument();
+      expect(screen.queryByTestId("button-copilot-finding-dismiss-1")).not.toBeInTheDocument();
+    });
+
+    it("shows why the server refused, and keeps the dialog", async () => {
+      mountOne((close) => {
+        close("dismissed_other");
+        return refusal(409, "finding_closed", "This finding is already closed");
+      });
+      const dialog = await openDialog();
+      await chooseReason("Other");
+      fireEvent.click(submit(dialog));
+      expect(await screen.findByText("This finding is already closed")).toBeInTheDocument();
+      expect(screen.queryByText("The finding was dismissed.")).not.toBeInTheDocument();
+    });
   });
 
   it("never lets an empty list read as a good result", async () => {

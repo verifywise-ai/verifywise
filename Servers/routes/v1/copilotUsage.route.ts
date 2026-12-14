@@ -25,6 +25,7 @@ import {
   deleteCopilotUsageApproval,
   deleteCopilotUsagePurpose,
   disconnectCopilotUsage,
+  dismissCopilotUsageFinding,
   getCopilotUsageAccess,
   getCopilotUsageCoverage,
   getCopilotUsageFinding,
@@ -52,6 +53,7 @@ router.get("/access", getCopilotUsageAccess);
 router.get("/coverage", requireCopilotResults, getCopilotUsageCoverage);
 router.get("/findings", requireCopilotResults, getCopilotUsageFindings);
 router.get("/findings/:id", requireCopilotResults, getCopilotUsageFinding);
+router.post("/findings/:id/dismiss", requireCopilotResults, dismissCopilotUsageFinding);
 
 router.get("/settings", extensionAdmin, getCopilotUsageSettings);
 router.put("/settings", extensionAdmin, updateCopilotUsageSettings);

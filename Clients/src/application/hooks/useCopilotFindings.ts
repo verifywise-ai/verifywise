@@ -1,9 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  dismissCopilotUsageFinding,
   getCopilotUsageFinding,
   getCopilotUsageFindings,
+  type CopilotUsageDismissReason,
+  type CopilotUsageFinding,
 } from "../repository/copilotUsage.repository";
 import { useAuth } from "./useAuth";
+import { COPILOT_COVERAGE_QUERY_KEY } from "./useCopilotCoverage";
 
 export const COPILOT_FINDINGS_QUERY_KEY = ["copilot-usage-findings"] as const;
 
@@ -26,5 +30,27 @@ export function useCopilotFinding(id: number) {
     queryKey: [...COPILOT_FINDINGS_QUERY_KEY, organizationId, id],
     queryFn: () => getCopilotUsageFinding(id),
     gcTime: 0,
+  });
+}
+
+/**
+ * Closes a finding as a false alarm or an acceptable use. Done once the list is read again, after
+ * a refusal too: somebody else may have closed it, or prompts joined it.
+ */
+export function useDismissCopilotFinding() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      finding,
+      reason,
+    }: {
+      finding: CopilotUsageFinding;
+      reason: CopilotUsageDismissReason;
+    }) => dismissCopilotUsageFinding(finding, reason),
+    onSettled: () => {
+      // The Overview counts the open findings.
+      void queryClient.invalidateQueries({ queryKey: COPILOT_COVERAGE_QUERY_KEY });
+      return queryClient.invalidateQueries({ queryKey: COPILOT_FINDINGS_QUERY_KEY });
+    },
   });
 }

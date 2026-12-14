@@ -175,8 +175,30 @@ export const copilotUsageContent: ArticleContent = {
       items: [
         { text: 'If **Show employee names** is off, no employee is listed and small teams are not named. For a finding with fewer than 5 people, you see days instead of exact times, no apps, and "Fewer than 5" in place of small numbers.' },
         { text: 'Apps and employees disappear when the retention period of the flagged prompts ends, or when you disconnect Microsoft 365. The finding and its totals stay.' },
-        { text: 'A finding closes when you delete its sensitive use. You can\'t close one by hand yet.' },
+        { text: 'A finding also closes when you delete its sensitive use.' },
       ],
+    },
+    {
+      type: 'heading',
+      id: 'dismiss-a-finding',
+      level: 2,
+      text: 'Dismiss a finding',
+    },
+    {
+      type: 'paragraph',
+      text: 'Dismiss a finding when it is a false alarm or needs no action:',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: 'Click the arrow in front of the finding, then **Dismiss finding**.' },
+        { text: 'Choose a reason: the prompts do not match the sensitive use, fictional or test data, acceptable use, or other.' },
+        { text: 'Click **Dismiss**.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The finding closes and can\'t be opened again. Set **Status** to **Closed** to see it with its reason. If more prompts were added after you opened the list, the finding stays open and you are asked to check it again. VerifyWise keeps checking the sensitive use, so later prompts can open a new finding. If that keeps happening, add an approval or change the sensitive use.',
     },
     {
       type: 'heading',

@@ -5,6 +5,7 @@ import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { IS_ADMIN, readAdminRoleIds } from "./admins.service";
 import { SMALL_TEAM_SIZE } from "./copilotUsage.constants";
 import { CopilotUsageError } from "./copilotUsage.errors";
+import { findingVersion } from "./hash";
 import type { PurposeRule } from "./purposes.service";
 
 /**
@@ -40,6 +41,8 @@ export interface CopilotFinding {
   /** Of the sensitive use now. Null when it was deleted, has none or the owner is no longer an Admin. */
   owner: { id: number; name: string; surname: string } | null;
   policy: { id: number; title: string } | null;
+  /** Changes when a prompt joins. Goes back with a dismissal, see dismissFinding. */
+  version: string;
 }
 
 export interface CopilotFindings {
@@ -102,8 +105,10 @@ const seenAt = (column: string) => `
 
 interface FindingRow extends Omit<
   CopilotFinding,
-  "owner" | "policy" | "first_seen_at" | "last_seen_at" | "closed_at"
+  "owner" | "policy" | "first_seen_at" | "last_seen_at" | "closed_at" | "version"
 > {
+  /** Never leaves this file: `prompts` is what may be shown. */
+  prompt_count: number;
   first_seen_at: Date;
   last_seen_at: Date;
   closed_at: Date | null;
@@ -121,6 +126,7 @@ export function listFindings(orgId: number): Promise<CopilotFindings> {
     const rows = await sequelize.query<FindingRow>(
       `WITH ${TEAM_SIZES}
        SELECT f.id, f.purpose_name AS use, f.rule, ${TEAM_NAME} AS team, f.status, f.outcome,
+              f.prompt_count,
               CASE WHEN NOT ${IS_SMALL_GROUP} OR f.prompt_count >= :smallTeam
                    THEN f.prompt_count END AS prompts,
               CASE WHEN NOT ${IS_SMALL_GROUP} THEN f.people_count END AS people,
@@ -170,6 +176,7 @@ export function listFindings(orgId: number): Promise<CopilotFindings> {
             ? null
             : { id: row.owner_id, name: row.owner_name, surname: row.owner_surname ?? "" },
         policy: row.policy_id === null ? null : { id: row.policy_id, title: row.policy_title },
+        version: findingVersion(orgId, row.id, row.prompt_count),
       })),
     };
   });

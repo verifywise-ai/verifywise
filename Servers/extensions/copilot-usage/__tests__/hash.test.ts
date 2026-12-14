@@ -1,4 +1,4 @@
-import { interactionHash, personHash } from "../hash";
+import { findingVersion, interactionHash, personHash } from "../hash";
 
 const TENANT = "aaaaaaaa-1111-4111-8111-111111111111";
 const USER = "bbbbbbbb-2222-4222-8222-222222222222";
@@ -32,6 +32,19 @@ describe("copilot usage hashes", () => {
     expect(interaction).not.toBe(person);
     // The same words in the other kind do not collide.
     expect(interactionHash(TENANT, USER, "")).not.toBe(person);
+  });
+
+  it("gives a finding another version for each organization, finding and number of prompts", () => {
+    const version = findingVersion(1, 2, 3);
+    expect(version).toMatch(/^[0-9a-f]{64}$/);
+    expect(findingVersion(1, 2, 3)).toBe(version);
+    for (const other of [
+      findingVersion(9, 2, 3),
+      findingVersion(1, 9, 3),
+      findingVersion(1, 2, 4),
+    ]) {
+      expect(other).not.toBe(version);
+    }
   });
 
   it("does not let the parts run together", () => {

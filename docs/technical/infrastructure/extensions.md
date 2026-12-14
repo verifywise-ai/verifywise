@@ -508,7 +508,7 @@ enabled can call the route.
 | `/api/extensions/jira-incidents` | `GET/PUT /config`, `GET /jira/projects`, `GET /jira/issue-types?project=`, `GET /jira/statuses?project=&issue_type=` (with `default_map_in` / `default_map_out`), `GET /jira/priorities` (with `default_severity_map`), `GET /jira/labels?query=`, `GET /events?limit=` (1–200, default 50), `GET /links?incident_ids=` (at most 500) | `extension.admin` (Admin) on every route, reads included, **except `GET /links`**: it is registered before the extension gate, open to any member, and returns `[]` when the extension is disabled. Errors: 400 bad input or "Connect to Jira first" on the pickers, 502 Jira's answer (401 from Jira included) or a network failure. |
 | `/api/extensions/dataset-bulk-upload` | `POST /upload` (multipart, one file per request, 30 MB, CSV/XLS/XLSX; 413/415 on error; 400 when the metadata links a model or use case outside the organization, checked in `dataset.utils.ts` for the core dataset routes too) | Admin, Editor |
 | `/api/v1/framework-import` (the first extension router under `/api/v1`; it is not mounted under `/api/extensions`) | `GET /template`, `POST /import`, `GET /imported`, `PATCH /imported/:id`, `DELETE /imported/:id` | `ext.frameworkImport.edit` (Admin, Editor) on everything except `GET /imported`. `POST /import` takes at most 5000 rows and answers 400 with the full result, per-row `errors` included, under `data` when validation fails; nothing is written then. 400 for an id that is not a positive integer or a PATCH field of the wrong type, 404 for another organization's id. A re-import updates the framework in place and reports `added` / `updated` / `retired` / `removed`. `DELETE /imported/:id` answers 409 with `use_cases` while a use case uses it. |
-| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET /findings`, `GET /findings/:id`, `GET/PUT /settings`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` for `/coverage`, the findings, the purposes and the approvals, `extension.admin` for the rest, reads included; both are held by Admin. 404 for an organization that is not on the pilot list, 403 when the extension is off. See [Copilot usage](#copilot-usage). |
+| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET /findings`, `GET /findings/:id`, `POST /findings/:id/dismiss`, `GET/PUT /settings`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` for `/coverage`, the findings, the purposes and the approvals, `extension.admin` for the rest, reads included; both are held by Admin. 404 for an organization that is not on the pilot list, 403 when the extension is off. See [Copilot usage](#copilot-usage). |
 | `/api/v1/imported-framework-assessments` (the extension gate applies to `POST /projects/:projectId` only, so attached frameworks stay readable and assessable when the extension is turned off) | `GET/POST /projects/:projectId`, `DELETE /projects/:projectId/:linkId`, `GET /links/:linkId/tree`, `GET /links/:linkId/dashboard`, `GET/PATCH /links/:linkId/impl/:level/:implId`, `GET/PUT /links/:linkId/impl/:level/:implId/risks` | `useCase.edit` (Admin, Editor) on attach and detach; every route also needs access to the use case (403). See [Imported frameworks](../domains/compliance-frameworks.md#imported-frameworks). |
 
 The full list is in `Servers/swagger.yaml` under `/extensions/...`.
@@ -1171,8 +1171,8 @@ Connects an organization to its Microsoft 365 tenant and checks the Copilot
 prompts of the teams an Admin chooses against the organization's list of
 sensitive uses. A prompt that matches one without an approval opens a finding.
 Prompt text is read, sent to the provider of the chosen LLM key and dropped: it
-is never stored. See [Checks](#checks). Findings have no list of their own:
-The Overview tab counts them, and the [prompt report](#live-prompt-preview) shows the
+is never stored. See [Checks](#checks). The [Findings tab](#findings-tab) lists them,
+the Overview tab counts the open ones, and the [prompt report](#live-prompt-preview) shows the
 result beside each prompt.
 
 **Availability.** Copilot usage is open only to pilot organizations
@@ -1224,6 +1224,7 @@ and no list lets a person in without the permission. A new route must name its o
 | GET | `/coverage` | | `{ status, last_finished_at, last_run_code, last_check_failed, automatic_checks, days, prompts, by_day, apps, by_team, people, people_hidden, people_rounded, teams_not_found, open_findings, earlier_days, earlier_left, earlier_read, earlier_cut }` (`getCoverage` in `stats.service.ts`); see Coverage below and [Checks](#checks) |
 | GET | `/findings` | | `{ findings, total }`: open ones first, then by the latest prompt, at most 1000 (`listFindings` in `findingsList.service.ts`); see [Findings tab](#findings-tab) |
 | GET | `/findings/:id` | | `{ id, stored_prompts, apps, people }`, `no-store`; 404 `finding_not_found` |
+| POST | `/findings/:id/dismiss` | `{ reason, version }`: `wrong_use`, `fictional_data`, `acceptable_use` or `other`, and the `version` the list gave; no other field | `{ id, outcome }`; 400 `invalid_dismiss_reason`, 404 `finding_not_found`, 409 `finding_closed` or `finding_changed` |
 | GET | `/settings` | | `{ connection, teams, settings, admins, prompt_preview }`; `admins` are the people who can be notified: `{ id, name, surname, email }` |
 | PUT | `/settings` | any of `ai_app_id`, `llm_key_id` (an id of the organization, or `null`), `daily_limit`, `retention_days`, `show_employee_names`, `earlier_days`, `notify_owner`, `notify_user_ids` (ids of current Admins, `[]` for nobody or `null` for every Admin); no other field, except `confirm_earlier_prompts: true`, which `earlier_days` 7 or 30 needs | `settings` |
 | PUT | `/teams` | array of `{ group_id, name }`; replaces the list | `teams` |
@@ -1824,8 +1825,18 @@ throws, so it cannot change the result of the check.
 
 `/shadow-ai/copilot?tab=findings` (`CopilotFindings.tsx`, also the link of the
 notifications) lists the findings and, per finding, the apps and the employees
-behind it. Both come from `findingsList.service.ts` and only read: today a finding
-closes only when its sensitive use is deleted. Neither answer holds prompt text.
+behind it. Both come from `findingsList.service.ts` and only read. Neither answer
+holds prompt text.
+
+A finding closes when its sensitive use is deleted (`outcome` is `purpose_deleted`)
+or when an Admin dismisses it with a reason (`dismissFinding` in `findings.service.ts`,
+`outcome` is `dismissed_<reason>`). The dismissal takes `lockConnection`, so no prompt
+joins the finding while it closes. Prompts that joined after the Admin read the list
+are not closed unseen: `version`, a keyed hash of the finding and its number of
+prompts (`findingVersion` in `hash.ts`), must still match, or the answer is 409
+`finding_changed`. It is a hash because the number is hidden for a small group. Its flagged prompts stay with it and never count
+towards a new finding, but later prompts can open one, which is announced like any
+other. The activity log gets the id and the outcome, not the sensitive use or the team.
 
 - The list takes its numbers from the finding, the details count the flagged
   prompts that are still stored. Retention and disconnecting delete those, so the

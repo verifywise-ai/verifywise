@@ -22,6 +22,7 @@ import {
 } from "./connection.service";
 import { isPromptPreviewEnabled } from "./copilotUsage.availability";
 import { COPILOT_USAGE_ERRORS, CopilotUsageError } from "./copilotUsage.errors";
+import { dismissFinding } from "./findings.service";
 import { getFindingDetails, listFindings } from "./findingsList.service";
 import { previewPrompts } from "./prompts.service";
 import {
@@ -201,6 +202,20 @@ export const updateCopilotUsageSettings = handle("updateCopilotUsageSettings", a
     });
   }
   return after;
+});
+
+// ---- Closing findings ----------------------------------------------------
+
+/** The log names no sensitive use and no team, as for the purposes. */
+export const dismissCopilotUsageFinding = handle("dismissCopilotUsageFinding", async (req) => {
+  const finding = await dismissFinding(orgId(req), pathId(req), req.body);
+  await logChange(
+    req,
+    "Update",
+    "dismissCopilotUsageFinding",
+    `Closed Copilot usage finding ${finding.id} (${finding.outcome})`,
+  );
+  return finding;
 });
 
 // ---- Teams ---------------------------------------------------------------

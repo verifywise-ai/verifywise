@@ -21,6 +21,7 @@ import { useCopilotCoverage } from "../../../application/hooks/useCopilotCoverag
 import {
   useCopilotFinding,
   useCopilotFindings,
+  useDismissCopilotFinding,
 } from "../../../application/hooks/useCopilotFindings";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../application/hooks/useTranslation";
@@ -34,12 +35,15 @@ import { pageOfLabel } from "../../components/Table/pageOfLabel";
 import TablePaginationActions from "../../components/TablePagination";
 import { palette } from "../../themes/palette";
 import singleTheme from "../../themes/v1SingleTheme";
-import { FeedbackAlert, Note } from "../Extensions/copilot-usage/parts";
+import { FeedbackAlert, Note, type Feedback } from "../Extensions/copilot-usage/parts";
+import { useFocusAfterChange } from "../Extensions/copilot-usage/useFocusAfterChange";
 import { addUp, checkedText, copilotAppName } from "./copilotReport";
+import { DismissFindingModal } from "./DismissFindingModal";
 import { fullName, RULE_LABELS } from "./purposeLabels";
 
 const PER_PAGE = 20;
 const ALL = "all";
+const FEEDBACK = "feedback";
 const table = singleTheme.tableStyles.primary;
 const plainRow = { ...table.body.row, "&:hover": { cursor: "default" } };
 const wrap = { ...table.body.cell, whiteSpace: "normal", overflowWrap: "anywhere" };
@@ -67,6 +71,11 @@ export function CopilotFindings() {
   const [status, setStatus] = useState<StatusFilter>("open");
   const [page, setPage] = useState(0);
   const [open, setOpen] = useState<number | null>(null);
+  const [dismissing, setDismissing] = useState<CopilotUsageFinding | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const dismiss = useDismissCopilotFinding();
+  // The button that opened the dialog goes with the finding, so the message takes the focus.
+  const { register, focusNext } = useFocusAfterChange(dismissing);
 
   if (!data) {
     return isFetching ? (
@@ -101,6 +110,7 @@ export function CopilotFindings() {
     apply();
     setPage(0);
     setOpen(null);
+    setFeedback(null);
   };
   const columns = [
     t("Sensitive use"),
@@ -143,6 +153,11 @@ export function CopilotFindings() {
           sx={{ width: 160 }}
         />
       </Stack>
+      {feedback && (
+        <Box ref={register(FEEDBACK)} tabIndex={-1}>
+          <FeedbackAlert feedback={feedback} />
+        </Box>
+      )}
       {total > findings.length && (
         <Note>
           {fill(t("This list holds only the first {count} of {total} findings."), {
@@ -231,7 +246,13 @@ export function CopilotFindings() {
                             colSpan={columns.length}
                             sx={{ ...wrap, pl: "40px", backgroundColor: palette.background.alt }}
                           >
-                            <FindingDetails finding={finding} />
+                            <FindingDetails
+                              finding={finding}
+                              onDismiss={() => {
+                                setFeedback(null);
+                                setDismissing(finding);
+                              }}
+                            />
                           </TableCell>
                         </TableRow>
                       )}
@@ -260,6 +281,20 @@ export function CopilotFindings() {
             />
           )}
         </Box>
+      )}
+
+      {dismissing && (
+        <DismissFindingModal
+          name={`${dismissing.use}, ${teamOf(dismissing)}`}
+          onDismiss={(reason) => dismiss.mutateAsync({ finding: dismissing, reason })}
+          onDismissed={() => {
+            setFeedback({ variant: "success", text: t("The finding was dismissed.") });
+            focusNext(FEEDBACK);
+            setOpen(null);
+            setDismissing(null);
+          }}
+          onClose={() => setDismissing(null)}
+        />
       )}
     </Stack>
   );
@@ -300,9 +335,18 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 /** Keys for t(). An outcome of a newer server is left out. */
 const OUTCOMES: Record<string, string> = {
   purpose_deleted: "The sensitive use was deleted",
+  dismissed_wrong_use: "Dismissed: the prompts do not match this sensitive use",
+  dismissed_fictional_data: "Dismissed: fictional or test data",
+  dismissed_acceptable_use: "Dismissed: acceptable use",
+  dismissed_other: "Dismissed: other reason",
 };
 
-function FindingDetails({ finding }: { finding: CopilotUsageFinding }) {
+interface FindingDetailsProps {
+  finding: CopilotUsageFinding;
+  onDismiss: () => void;
+}
+
+function FindingDetails({ finding, onDismiss }: FindingDetailsProps) {
   const { t } = useTranslation();
   const formatDate = useFormattedDate();
   const { data, isFetching, refetch } = useCopilotFinding(finding.id);
@@ -384,6 +428,16 @@ function FindingDetails({ finding }: { finding: CopilotUsageFinding }) {
               </Note>
             )}
         </>
+      )}
+      {finding.status === "open" && (
+        <Box>
+          <CustomizableButton
+            variant="outlined"
+            text={t("Dismiss finding")}
+            testId={`button-copilot-finding-dismiss-${finding.id}`}
+            onClick={onDismiss}
+          />
+        </Box>
       )}
     </Stack>
   );

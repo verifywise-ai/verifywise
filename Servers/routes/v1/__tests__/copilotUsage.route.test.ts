@@ -74,6 +74,9 @@ jest.mock("../../../extensions/copilot-usage/findingsList.service", () => ({
   listFindings: jest.fn(),
   getFindingDetails: jest.fn(),
 }));
+jest.mock("../../../extensions/copilot-usage/findings.service", () => ({
+  dismissFinding: jest.fn(),
+}));
 
 jest.mock("../../../extensions/copilot-usage/prompts.service", () => ({
   previewPrompts: jest.fn(),
@@ -96,6 +99,7 @@ import { requireCopilotResults } from "../../../extensions/copilot-usage/copilot
 import * as approvals from "../../../extensions/copilot-usage/approvals.service";
 import * as connection from "../../../extensions/copilot-usage/connection.service";
 import * as teams from "../../../extensions/copilot-usage/teams.service";
+import * as findingWrites from "../../../extensions/copilot-usage/findings.service";
 import * as findings from "../../../extensions/copilot-usage/findingsList.service";
 import * as prompts from "../../../extensions/copilot-usage/prompts.service";
 import * as purposes from "../../../extensions/copilot-usage/purposes.service";
@@ -198,6 +202,7 @@ const CODE = "code-value-secret";
 const STATE = "state-value-secret";
 
 const FINDINGS = { findings: [{ id: 8 }], total: 1 };
+const DISMISSED = { id: 8, outcome: "dismissed_other" };
 const FINDING = { id: 8, stored_prompts: 1, apps: [], people: [{ name: "Private Person" }] };
 const m = {
   ...connection,
@@ -207,6 +212,7 @@ const m = {
   ...purposes,
   ...approvals,
   ...findings,
+  ...findingWrites,
   getCoverage: stats.getCoverage,
 } as unknown as Record<string, jest.Mock>;
 
@@ -223,6 +229,15 @@ const CASES: Case[] = [
   ["GET /coverage", "get", "/coverage", undefined, "getCoverage", [42], COVERAGE],
   ["GET /findings", "get", "/findings", undefined, "listFindings", [42], FINDINGS],
   ["GET /findings/:id", "get", "/findings/8", undefined, "getFindingDetails", [42, 8], FINDING],
+  [
+    "POST /findings/:id/dismiss",
+    "post",
+    "/findings/8/dismiss",
+    { reason: "other" },
+    "dismissFinding",
+    [42, 8, { reason: "other" }],
+    DISMISSED,
+  ],
   [
     "GET /settings",
     "get",
@@ -371,7 +386,7 @@ const withBody = (label: string, body: unknown): Case => {
 };
 const noServiceCalled = () => {
   const mocks = Object.values(m).filter((value) => jest.isMockFunction(value));
-  expect(mocks).toHaveLength(23);
+  expect(mocks).toHaveLength(24);
   for (const mock of mocks) expect(mock).not.toHaveBeenCalled();
 };
 
@@ -393,6 +408,7 @@ beforeEach(() => {
   m.getCoverage.mockResolvedValue(COVERAGE);
   m.listFindings.mockResolvedValue(FINDINGS);
   m.getFindingDetails.mockResolvedValue(FINDING);
+  m.dismissFinding.mockResolvedValue(DISMISSED);
   m.getOverview.mockResolvedValue(OVERVIEW);
   m.saveSettings.mockResolvedValue({ before: SETTINGS, after: SETTINGS });
   m.saveTeams.mockResolvedValue({ before: [TEAM], after: [TEAM] });
@@ -443,6 +459,7 @@ it("guards every other route before its handler, and the results with requireCop
     "GET /coverage",
     "GET /findings",
     "GET /findings/:id",
+    "POST /findings/:id/dismiss",
   ]);
 });
 
@@ -657,6 +674,13 @@ describe("request bodies", () => {
     expect(input.error).toBeTruthy();
     expect(JSON.stringify(input)).not.toContain("text");
   });
+});
+
+it("records a dismissed finding with its id and outcome only", async () => {
+  await send(byLabel("POST /findings/:id/dismiss"));
+  expect(mockEvent.mock.calls.map(([type, text]) => [type, text])).toEqual([
+    ["Update", "Closed Copilot usage finding 8 (dismissed_other)"],
+  ]);
 });
 
 describe("purposes", () => {
