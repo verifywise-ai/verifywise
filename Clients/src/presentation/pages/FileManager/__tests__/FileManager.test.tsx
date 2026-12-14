@@ -1,3 +1,4 @@
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 
 // Mock hooks
@@ -31,6 +32,7 @@ vi.mock("../../../../application/hooks/useFilterBy", () => ({
   }),
 }));
 
+const handleDeleteFolder = vi.hoisted(() => vi.fn());
 vi.mock("../../../../application/hooks/useVirtualFolders", () => ({
   useVirtualFolders: () => ({
     folderTree: [],
@@ -42,7 +44,7 @@ vi.mock("../../../../application/hooks/useVirtualFolders", () => ({
     refreshFolders: vi.fn(),
     handleCreateFolder: vi.fn(),
     handleUpdateFolder: vi.fn(),
-    handleDeleteFolder: vi.fn(),
+    handleDeleteFolder,
   }),
 }));
 
@@ -120,11 +122,13 @@ vi.mock("../../../components/Modals/FileManagerUpload", () => ({
 }));
 
 vi.mock("../../../components/Alert", () => ({
-  default: () => <div data-testid="alert" />,
+  default: ({ body }: { body: string }) => <div data-testid="alert">{body}</div>,
 }));
 
 vi.mock("../../../components/Dialogs/ConfirmationModal", () => ({
-  default: () => <div data-testid="confirmation-modal" />,
+  default: ({ onProceed }: { onProceed: () => void }) => (
+    <button data-testid="confirmation-modal" onClick={onProceed} />
+  ),
 }));
 
 vi.mock("../../../components/Search", () => ({
@@ -141,7 +145,12 @@ vi.mock("../../../components/button/customizable-button", () => ({
 }));
 
 vi.mock("../components/FolderTree", () => ({
-  default: () => <div data-testid="folder-tree" />,
+  default: ({ onDeleteFolder }: { onDeleteFolder: (folder: object) => void }) => (
+    <button
+      data-testid="folder-tree"
+      onClick={() => onDeleteFolder({ id: 7, name: "Evidence", children: [] })}
+    />
+  ),
 }));
 
 vi.mock("../components/FolderBreadcrumb", () => ({
@@ -188,5 +197,18 @@ describe("FileManager", () => {
   it("renders without crashing", () => {
     const { container } = renderWithProviders(<FileManager />);
     expect(container).toBeTruthy();
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("says a folder was deleted only when it was (%s)", async (deleted, messages) => {
+    handleDeleteFolder.mockResolvedValue(deleted);
+    renderWithProviders(<FileManager />);
+    fireEvent.click(screen.getByTestId("folder-tree"));
+    fireEvent.click(await screen.findByTestId("confirmation-modal"));
+    await waitFor(() => expect(screen.queryByTestId("confirmation-modal")).toBeNull());
+    expect(handleDeleteFolder).toHaveBeenCalledWith(7);
+    expect(screen.queryAllByText(/deleted successfully/)).toHaveLength(messages);
   });
 });

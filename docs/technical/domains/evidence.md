@@ -164,7 +164,7 @@ enum FileSource {
 | Method | Endpoint                      | Description                                  | Access                  |
 | ------ | ----------------------------- | -------------------------------------------- | ----------------------- |
 | POST   | `/file-manager/`              | Upload file                                  | Admin, Editor, Reviewer |
-| GET    | `/file-manager/`              | List all files                               | All authenticated       |
+| GET    | `/file-manager/`              | List the files the caller can open           | All authenticated       |
 | GET    | `/file-manager/with-metadata` | List files with full metadata                | All authenticated       |
 | GET    | `/file-manager/highlighted`   | Get highlighted files (due, pending, recent) | All authenticated       |
 | GET    | `/file-manager/:id`           | Download file                                | All authenticated       |
@@ -178,6 +178,14 @@ enum FileSource {
 - POST: `model_id`, `source`
 - GET list: `page`, `pageSize`
 - GET highlighted: `daysUntilExpiry` (default 30), `recentDays` (default 7)
+
+**Which files a list shows:** only files the caller can open (`canUserAccessFile`'s rule, see Evidence AI
+below). `GET /file-manager/`, `/file-manager/with-metadata` and `/file-manager/:id/versions` pass the
+caller as `onlyReadableBy`, which filters both the rows and the total; `versions` answers 403 for a file
+the caller cannot open. The folder routes (`/virtual-folders`, `/tree`, `/:id`, `/:id/files` and
+`/uncategorized`) do the same, so a folder's `file_count` matches its list. Deleting a folder that holds, in it or a
+subfolder, a file the caller cannot open answers 403. `/file-manager/search` covers
+organization-level files only.
 
 ### Files
 

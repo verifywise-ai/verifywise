@@ -26,7 +26,7 @@ import {
   ValidationException,
 } from "../../domain.layer/exceptions/custom.exception";
 import { FILE_GROUP_LABEL_CASE_SQL } from "./fileGroupLabel.sql";
-import { buildFileAccessFilter } from "../fileUpload.utils";
+import { FileReader, readableByFilter } from "../fileUpload.utils";
 import { attachLinkProjections, FileEntityLinkProjection } from "./attachLinkProjections";
 import sanitizeFilename from "sanitize-filename";
 import { buildStorageKey, getFileStorage, resolveFileContent } from "../../services/storage";
@@ -144,6 +144,11 @@ export interface UpdateFileMetadataInput {
 export interface PaginationOptions {
   limit?: number;
   offset?: number;
+}
+
+export interface ReadableFilesOptions extends PaginationOptions {
+  /** List and count only the files this person can open (canUserAccessFile's rule). */
+  onlyReadableBy?: FileReader;
 }
 
 export interface FileAccessLog {
@@ -598,11 +603,12 @@ export async function deleteFileById(
  */
 export async function getOrganizationFiles(
   organizationId: number,
-  options: PaginationOptions = {},
+  options: ReadableFilesOptions = {},
 ): Promise<{ files: OrganizationFileMetadata[]; total: number }> {
   validateOrganizationId(organizationId);
 
-  const { limit, offset } = options;
+  const { limit, offset, onlyReadableBy } = options;
+  const access = readableByFilter("f", onlyReadableBy);
 
   // Show all files regardless of approval status - UI handles display
   // Use organization_id for tenant isolation (org_id may be NULL on migrated files)
@@ -625,24 +631,26 @@ export async function getOrganizationFiles(
     JOIN users u ON f.uploaded_by = u.id${FILE_LINK_GROUPS_JOIN_SQL}
     WHERE f.organization_id = :organizationId
       AND (f.source IS NULL OR f.source != 'policy_editor')
+      ${access.clause}
     ORDER BY f.uploaded_time DESC, f.id DESC
     LIMIT :limit`;
 
   if (offset !== undefined) query += ` OFFSET :offset`;
 
   const files = await sequelize.query(query, {
-    replacements: { organizationId, limit: clampListLimit(limit), offset },
+    replacements: { ...access.replacements, organizationId, limit: clampListLimit(limit), offset },
     type: QueryTypes.SELECT,
   });
 
   const countQuery = `
     SELECT COUNT(*) as count
-    FROM files
-    WHERE organization_id = :organizationId
-      AND (source IS NULL OR source != 'policy_editor')`;
+    FROM files f
+    WHERE f.organization_id = :organizationId
+      AND (f.source IS NULL OR f.source != 'policy_editor')
+      ${access.clause}`;
 
   const countResult = await sequelize.query(countQuery, {
-    replacements: { organizationId },
+    replacements: { ...access.replacements, organizationId },
     type: QueryTypes.SELECT,
   });
 
@@ -949,7 +957,7 @@ export async function getFileWithMetadata(
   return (result[0] as OrganizationFileMetadata) || null;
 }
 
-export interface OrganizationFilesListOptions extends PaginationOptions {
+export interface OrganizationFilesListOptions extends ReadableFilesOptions {
   /** Days before expiry to flag a file as "due for update" (default 30, clamped 1-365) */
   daysUntilExpiry?: number;
   /** Days to consider as "recently modified" (default 7, clamped 1-365) */
@@ -970,7 +978,8 @@ export async function getOrganizationFilesWithMetadata(
 ): Promise<{ files: OrganizationFileMetadata[]; total: number }> {
   validateOrganizationId(organizationId);
 
-  const { limit, offset, daysUntilExpiry, recentDays } = options;
+  const { limit, offset, daysUntilExpiry, recentDays, onlyReadableBy } = options;
+  const access = readableByFilter("f", onlyReadableBy);
 
   // Clamp threshold inputs (defensive — same bounds the old helper enforced).
   const safeDaysUntilExpiry = Math.max(1, Math.min(365, Math.floor(Number(daysUntilExpiry) || 30)));
@@ -1020,6 +1029,7 @@ export async function getOrganizationFilesWithMetadata(
     LEFT JOIN approval_workflows aw ON aw.organization_id = f.organization_id AND f.approval_workflow_id = aw.id${FILE_LINK_GROUPS_JOIN_SQL}
     WHERE f.organization_id = :organizationId
       AND (f.source IS NULL OR f.source != 'policy_editor')
+      ${access.clause}
     ORDER BY f.uploaded_time DESC, f.id DESC
     LIMIT :limit`;
 
@@ -1027,6 +1037,7 @@ export async function getOrganizationFilesWithMetadata(
 
   const files = await sequelize.query(query, {
     replacements: {
+      ...access.replacements,
       organizationId,
       limit: clampListLimit(limit),
       offset,
@@ -1038,12 +1049,13 @@ export async function getOrganizationFilesWithMetadata(
 
   const countQuery = `
     SELECT COUNT(*) as count
-    FROM files
-    WHERE organization_id = :organizationId
-      AND (source IS NULL OR source != 'policy_editor')`;
+    FROM files f
+    WHERE f.organization_id = :organizationId
+      AND (f.source IS NULL OR f.source != 'policy_editor')
+      ${access.clause}`;
 
   const countResult = await sequelize.query(countQuery, {
-    replacements: { organizationId },
+    replacements: { ...access.replacements, organizationId },
     type: QueryTypes.SELECT,
   });
 
@@ -1152,7 +1164,7 @@ export async function getFilePreview(
 export async function getFileVersionHistory(
   fileGroupId: string,
   organizationId: number,
-  options: PaginationOptions = {},
+  options: ReadableFilesOptions = {},
 ): Promise<{ versions: OrganizationFileMetadata[]; total: number }> {
   validateOrganizationId(organizationId);
 
@@ -1161,8 +1173,10 @@ export async function getFileVersionHistory(
     return { versions: [], total: 0 };
   }
 
-  const { limit, offset } = options;
+  const { limit, offset, onlyReadableBy } = options;
+  const access = readableByFilter("f", onlyReadableBy);
   const replacements: Record<string, unknown> = {
+    ...access.replacements,
     organizationId,
     fileGroupId,
     limit: clampListLimit(limit),
@@ -1190,6 +1204,7 @@ export async function getFileVersionHistory(
     FROM files f
     JOIN users u ON f.uploaded_by = u.id
     WHERE f.organization_id = :organizationId AND f.file_group_id = :fileGroupId
+      ${access.clause}
     ORDER BY f.uploaded_time DESC, f.id DESC
     LIMIT :limit`;
 
@@ -1202,9 +1217,13 @@ export async function getFileVersionHistory(
     sequelize.query(query, { replacements, type: QueryTypes.SELECT }),
     sequelize.query(
       `SELECT COUNT(*) as count
-       FROM files
-       WHERE organization_id = :organizationId AND file_group_id = :fileGroupId`,
-      { replacements: { organizationId, fileGroupId }, type: QueryTypes.SELECT },
+       FROM files f
+       WHERE f.organization_id = :organizationId AND f.file_group_id = :fileGroupId
+       ${access.clause}`,
+      {
+        replacements: { ...access.replacements, organizationId, fileGroupId },
+        type: QueryTypes.SELECT,
+      },
     ),
   ]);
 
@@ -1451,14 +1470,12 @@ export async function getFilesWithMetadataForEntity(
   entityType: EntityType,
   entityId: number,
   organizationId: number,
-  options: PaginationOptions & { onlyReadableBy?: { userId: number; role: string } } = {},
+  options: ReadableFilesOptions = {},
 ): Promise<{ files: OrganizationFileMetadata[]; total: number }> {
   validateOrganizationId(organizationId);
 
   const { limit, offset, onlyReadableBy } = options;
-  const access = onlyReadableBy
-    ? buildFileAccessFilter("f", onlyReadableBy.userId, onlyReadableBy.role)
-    : { clause: "", replacements: {} };
+  const access = readableByFilter("f", onlyReadableBy);
   const replacements: Record<string, unknown> = {
     ...access.replacements,
     organizationId,

@@ -97,6 +97,21 @@ describe("useVirtualFolders", () => {
     expect(result.current.selectedFolder).toBe("all");
   });
 
+  it.each([
+    [404, true, 2],
+    [403, false, 1],
+  ])("answers a failed delete with status %i", async (status, deleted, loads) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockDeleteFolder.mockRejectedValue(Object.assign(new Error("refused"), { status }));
+    const { result } = renderHook(() => useVirtualFolders());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      expect(await result.current.handleDeleteFolder(5)).toBe(deleted);
+    });
+    expect(mockGetFolderTree).toHaveBeenCalledTimes(loads);
+  });
+
   it("sets breadcrumb when selecting a numeric folder", async () => {
     mockGetFolderTree.mockResolvedValue([]);
     mockGetAllFolders.mockResolvedValue([]);

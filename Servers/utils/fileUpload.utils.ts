@@ -205,6 +205,18 @@ export const buildFileAccessFilter = (
   };
 };
 
+/** The person a file list is for. */
+export interface FileReader {
+  userId: number;
+  role: string;
+}
+
+/** buildFileAccessFilter for an optional reader: no reader, no filter. */
+export const readableByFilter = (alias: string, reader?: FileReader) =>
+  reader
+    ? buildFileAccessFilter(alias, reader.userId, reader.role)
+    : { clause: "", replacements: {} };
+
 /**
  * Whether the user may read the file: an Admin any file of the organization;
  * anyone else see fileAccessPredicate. A missing file, or another

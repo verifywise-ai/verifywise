@@ -1254,6 +1254,7 @@
   "Surname must be at least 2 characters long": "Nachname muss mindestens 2 Zeichen lang sein",
   "Syslog config deleted successfully": "Syslog-Konfiguration erfolgreich gelöscht",
   "Syslog config not found": "Syslog-Konfiguration nicht gefunden",
+  "This folder holds files you cannot open. Ask an Admin to delete it.": "Dieser Ordner enthält Dateien, die Sie nicht öffnen können. Bitten Sie einen Admin, ihn zu löschen.",
   "System folders cannot be deleted": "Systemordner können nicht gelöscht werden",
   "System folders cannot be modified": "Systemordner können nicht geändert werden",
   "tags must be an array": "tags muss ein Array sein",
