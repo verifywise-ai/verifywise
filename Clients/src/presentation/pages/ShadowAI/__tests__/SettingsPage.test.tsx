@@ -1,3 +1,4 @@
+import { useLocation } from "react-router";
 import { act, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 import {
@@ -111,17 +112,91 @@ describe("ShadowAI - SettingsPage", () => {
     expect(screen.getByTestId("page-header")).toBeInTheDocument();
   });
 
-  it("renders section headings", async () => {
-    renderWithProviders(<SettingsPage />);
+  // ─── Tabs ───────────────────────────────────────────────────────────
 
-    await waitFor(() => {
-      expect(screen.getByText("API keys")).toBeInTheDocument();
+  describe("tabs", () => {
+    const LocationProbe = () => <output data-testid="search">{useLocation().search}</output>;
+    const renderAt = (search = "") =>
+      renderWithProviders(
+        <>
+          <SettingsPage />
+          <LocationProbe />
+        </>,
+        { route: `/shadow-ai/settings${search}` },
+      );
+    const expectOpen = (tab: string, sections: string[]) => {
+      expect(screen.getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
+      const visible = ALL_SECTIONS.filter((section) =>
+        screen
+          .getAllByText(section)
+          .some((el) => !el.closest('[role="tab"]') && !el.closest("[hidden]")),
+      );
+      expect(visible).toEqual(sections);
+    };
+    const ALL_SECTIONS = [
+      "API keys",
+      "Syslog sources",
+      "Data formats",
+      "Rate limiting",
+      "Data retention",
+      "Risk score calculation",
+    ];
+
+    it.each([
+      ["data-sources", "Data sources", ["API keys", "Syslog sources"]],
+      ["data-formats", "Data formats", ["Data formats"]],
+      ["limits", "Limits and retention", ["Rate limiting", "Data retention"]],
+      ["risk-score", "Risk score", ["Risk score calculation"]],
+    ])("opens ?tab=%s with its sections", async (value, label, sections) => {
+      renderAt(`?tab=${value}`);
+      await screen.findByText("sk_live_abc...");
+      expectOpen(label, sections);
     });
-    expect(screen.getByText("Syslog sources")).toBeInTheDocument();
-    expect(screen.getByText("Data formats")).toBeInTheDocument();
-    expect(screen.getByText("Rate limiting")).toBeInTheDocument();
-    expect(screen.getByText("Data retention")).toBeInTheDocument();
-    expect(screen.getByText("Risk score calculation")).toBeInTheDocument();
+
+    it.each(["", "?tab=nope"])("opens the first tab for '%s'", async (search) => {
+      renderAt(search);
+      await screen.findByText("sk_live_abc...");
+      expectOpen("Data sources", ["API keys", "Syslog sources"]);
+    });
+
+    it("puts the chosen tab in the address", async () => {
+      renderAt();
+      await screen.findByText("sk_live_abc...");
+      fireEvent.click(screen.getByRole("tab", { name: "Risk score" }));
+      expect(screen.getByTestId("search")).toHaveTextContent("?tab=risk-score");
+      expectOpen("Risk score", ["Risk score calculation"]);
+    });
+
+    it("keeps unsaved limits and periods when the tab is switched", async () => {
+      renderAt("?tab=limits");
+      const limit = (await screen.findByLabelText("Max events per hour")) as HTMLInputElement;
+      await waitFor(() => expect(limit.value).toBe("500"));
+      fireEvent.change(limit, { target: { value: "750" } });
+      fireEvent.change(screen.getByLabelText("Raw events (days)"), { target: { value: "45" } });
+
+      fireEvent.click(screen.getByRole("tab", { name: "Data sources" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Limits and retention" }));
+
+      expect(screen.getByLabelText("Max events per hour")).toHaveValue("750");
+      expect(screen.getByLabelText("Raw events (days)")).toHaveValue("45");
+      expect(mockUpdateSettingsConfig).not.toHaveBeenCalled();
+    });
+
+    it("keeps a new API key on screen when the tab is switched", async () => {
+      mockCreateApiKey.mockResolvedValue({ key: "sk_live_full_secret" });
+      renderAt();
+      await screen.findByText("sk_live_abc...");
+      fireEvent.click(screen.getByText("Create API key"));
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await screen.findByText("sk_live_full_secret");
+      // The closing dialog hides the page from assistive technology until it is gone.
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+      fireEvent.click(await screen.findByRole("tab", { name: "Data formats" }));
+      expect(screen.getByText("sk_live_full_secret")).not.toBeVisible();
+      fireEvent.click(screen.getByRole("tab", { name: "Data sources" }));
+      expect(screen.getByText("sk_live_full_secret")).toBeVisible();
+    });
   });
 
   // ─── API keys ───────────────────────────────────────────────────────
@@ -679,7 +754,7 @@ describe("ShadowAI - SettingsPage", () => {
       ...settings,
       rate_limit_max_events_per_hour: 1000,
     });
-    renderWithProviders(<SettingsPage />);
+    renderWithProviders(<SettingsPage />, { route: "/shadow-ai/settings?tab=limits" });
 
     await waitFor(() => {
       expect(screen.getByText("Currently limited to 500 events/hour")).toBeInTheDocument();
@@ -721,7 +796,7 @@ describe("ShadowAI - SettingsPage", () => {
 
   it("saves updated retention settings", async () => {
     mockUpdateSettingsConfig.mockResolvedValue(settings);
-    renderWithProviders(<SettingsPage />);
+    renderWithProviders(<SettingsPage />, { route: "/shadow-ai/settings?tab=limits" });
 
     await waitFor(() => {
       expect(screen.getByText("Raw events (days)")).toBeInTheDocument();
