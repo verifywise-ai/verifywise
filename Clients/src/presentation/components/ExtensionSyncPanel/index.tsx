@@ -32,8 +32,20 @@ export const SYNC_SLOW_MESSAGE =
   "The sync is taking longer than expected. Check the last sync result later.";
 export const SYNC_STALLED_MESSAGE = "The sync stopped responding. Try again.";
 export const SYNC_NOT_STARTED_MESSAGE = "The sync did not start. Try again.";
+const SCHEDULE_NOT_SAVED_MESSAGE = "Could not save the sync settings. Try again.";
 const SYNC_FAILED_MESSAGE = "Sync failed";
 const SYNC_COMPLETED_MESSAGE = "Sync completed.";
+
+/**
+ * An extension's own, translated words for what the server says, so that the server's text is
+ * never shown. Null from `refusal` means that the reason is not known: the panel then says in
+ * general what did not work.
+ */
+export interface SyncPanelMessages {
+  /** Why a run failed or ended early; null for one that simply completed. */
+  run: (run: ExtensionRun, t: Translate) => string | null;
+  refusal: (error: unknown, t: Translate) => string | null;
+}
 
 type PanelMessage = { type: "success" | "error"; text: ReactNode };
 
@@ -51,12 +63,16 @@ export function intervalItems(current: number): Array<{ _id: number; name: strin
 export function outcomeMessage(
   outcome: SyncNowOutcome,
   describeCompleted: (run: ExtensionRun) => ReactNode,
+  own?: { run: (run: ExtensionRun) => string | null; refusal: (error: unknown) => string | null },
 ): PanelMessage | null {
   switch (outcome.kind) {
     case "unmounted":
       return null;
     case "refused": {
       const error = outcome.error as { status?: number; message?: string } | null;
+      if (own && error?.status !== 409) {
+        return { type: "error", text: own.refusal(outcome.error) ?? SYNC_NOT_STARTED_MESSAGE };
+      }
       return {
         type: "error",
         text:
@@ -73,12 +89,13 @@ export function outcomeMessage(
       return { type: "error", text: SYNC_STALLED_MESSAGE };
     case "done": {
       const { run } = outcome;
+      const reason = own ? own.run(run) : run.message;
       if (isAbandonedRun(run)) return { type: "error", text: SYNC_STALLED_MESSAGE };
       if (isSkippedRun(run)) {
-        return { type: "error", text: run.message || SYNC_NOT_STARTED_MESSAGE };
+        return { type: "error", text: reason || SYNC_NOT_STARTED_MESSAGE };
       }
       if (run.status === "completed") return { type: "success", text: describeCompleted(run) };
-      return { type: "error", text: run.message || SYNC_FAILED_MESSAGE };
+      return { type: "error", text: reason || SYNC_FAILED_MESSAGE };
     }
   }
 }
@@ -100,6 +117,8 @@ export interface ExtensionSyncPanelProps {
   /** The success line for a completed "Sync now" run. */
   describeCompletedRun?: (run: ExtensionRun, t: Translate, lang: string) => ReactNode;
   onRunCompleted?: (run: ExtensionRun) => void;
+  /** Without it the server's texts are shown as they come. Pass a constant. */
+  messages?: SyncPanelMessages;
 }
 
 /**
@@ -119,14 +138,20 @@ export function ExtensionSyncPanel({
   onScheduleChange,
   describeCompletedRun = () => SYNC_COMPLETED_MESSAGE,
   onRunCompleted,
+  messages,
 }: ExtensionSyncPanelProps) {
   const formatDate = useFormattedDate();
   const { t, lang } = useTranslation();
-  const sync = useExtensionSync(extensionKey, { persistSchedule });
+  const sync = useExtensionSync(extensionKey, {
+    persistSchedule,
+    ...(messages && { quiet: true }),
+  });
   const [message, setMessage] = useState<PanelMessage | null>(null);
   const autoSyncId = useId();
   const autoSyncDescriptionId = useId();
   const lastFinished = sync.status?.last_finished_run ?? null;
+  const lastMessage =
+    lastFinished && (messages ? messages.run(lastFinished, t) : lastFinished.message);
   // The streak is kept while automatic sync is off, but only means something
   // while it is on.
   const failures = sync.status?.schedule?.enabled
@@ -145,7 +170,14 @@ export function ExtensionSyncPanel({
   const handleSyncNow = async () => {
     setMessage(null);
     const outcome = await sync.syncNow();
-    const next = outcomeMessage(outcome, (run) => describeCompletedRun(run, t, lang));
+    const next = outcomeMessage(
+      outcome,
+      (run) => describeCompletedRun(run, t, lang),
+      messages && {
+        run: (run) => messages.run(run, t),
+        refusal: (error) => messages.refusal(error, t),
+      },
+    );
     if (next) setMessage(next);
     if (outcome.kind === "done" && outcome.run.status === "completed") {
       onRunCompleted?.(outcome.run);
@@ -220,7 +252,7 @@ export function ExtensionSyncPanel({
 
         {sync.scheduleError && (
           <Alert severity="error" sx={{ fontSize: "13px" }} onClose={sync.clearScheduleError}>
-            Could not save the sync settings. Try again.
+            {messages?.refusal(sync.scheduleFailure, t) ?? SCHEDULE_NOT_SAVED_MESSAGE}
           </Alert>
         )}
       </Stack>
@@ -237,16 +269,14 @@ export function ExtensionSyncPanel({
       {lastFinished?.completed_at && (
         <Box sx={{ mt: "16px" }}>
           <Alert
-            severity={
-              lastFinished.status === "completed" && !lastFinished.message ? "success" : "warning"
-            }
+            severity={lastFinished.status === "completed" && !lastMessage ? "success" : "warning"}
             sx={{ fontSize: "13px" }}
           >
             Last sync: {formatDate(new Date(lastFinished.completed_at), { includeTime: true })} -{" "}
-            {lastFinished.status === "completed" ? "Successful" : lastFinished.message}
-            {lastFinished.status === "completed" && lastFinished.message && (
+            {lastFinished.status === "completed" ? "Successful" : lastMessage}
+            {lastFinished.status === "completed" && lastMessage && (
               <Box component="span" sx={{ display: "block", mt: "4px" }}>
-                {lastFinished.message}
+                {lastMessage}
               </Box>
             )}
           </Alert>

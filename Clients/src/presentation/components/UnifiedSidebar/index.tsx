@@ -24,6 +24,7 @@ import NavHoverCard from "./NavHoverCard";
 import type { RootState } from "../../../application/redux/store";
 import { useAuth } from "../../../application/hooks/useAuth";
 import { useCanCheck } from "../../../application/hooks/useCan";
+import { useCopilotAccess } from "../../../application/hooks/useCopilotAccess";
 import { useArenaSetting } from "../../../application/hooks/useArenaSetting";
 import { useOpenTasksCount } from "../../../application/hooks/useOpenTasksCount";
 import * as featureFlags from "../../../application/config/featureFlags";
@@ -86,6 +87,7 @@ const UnifiedSidebar: FC<UnifiedSidebarProps> = ({
   // Gate sources: the same ones today's navigation reads.
   const can = useCanCheck();
   const { isSuperAdmin } = useAuth();
+  const { canOpen: canOpenCopilot } = useCopilotAccess();
 
   // Count sources: the main sidebar's open-task fetch and the module contexts.
   const openTasks = useOpenTasksCount();
@@ -117,6 +119,7 @@ const UnifiedSidebar: FC<UnifiedSidebarProps> = ({
    */
   const gateFor = (gate: NavGate | undefined, arenaOn: boolean): GateResult => {
     if (!gate) return SHOWN;
+    if ("copilotAccess" in gate) return canOpenCopilot ? SHOWN : HIDDEN;
     if ("permission" in gate) {
       if (can(gate.permission)) return SHOWN;
       return gate.whenDenied === "disable"

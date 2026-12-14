@@ -31,14 +31,52 @@ export interface NavHoverCardProps {
   card: NavCard;
 }
 
+/** Links to a guide article, in the app (main) and on the website. */
+const GuideLinks: FC<{ guidePath: string }> = ({ guidePath }) => {
+  const { t } = useTranslation();
+  const { open } = useUserGuideSidebarContext();
+  const { collectionId, articleId } = parseGuidePath(guidePath);
+
+  return (
+    <Box sx={{ display: "flex", alignItems: "center", gap: "16px" }}>
+      <Link
+        component="button"
+        type="button"
+        onClick={() => open(guidePath)}
+        data-testid="nav-hover-card-guide"
+        sx={linkSx}
+      >
+        {t("Read the guide")}
+      </Link>
+      <Link
+        href={userGuideWebUrl(collectionId, articleId)}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={t("On the website, opens in a new tab")}
+        data-testid="nav-hover-card-website"
+        sx={{
+          ...linkSx,
+          fontSize: "12px",
+          fontWeight: 400,
+          color: MUTED,
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "4px",
+        }}
+      >
+        {t("On the website")}
+        <ExternalLink size={12} strokeWidth={1.5} aria-hidden="true" />
+      </Link>
+    </Box>
+  );
+};
+
 /**
  * Content of a sidebar item's hover card: what the area is for, two examples,
- * and links to its guide article, in the app (main) and on the website.
+ * and links to its guide article, if there is one.
  */
 const NavHoverCard: FC<NavHoverCardProps> = ({ title, card }) => {
   const { t } = useTranslation();
-  const { open } = useUserGuideSidebarContext();
-  const { collectionId, articleId } = parseGuidePath(card.guidePath);
 
   return (
     <Box
@@ -78,36 +116,7 @@ const NavHoverCard: FC<NavHoverCardProps> = ({ title, card }) => {
           ))}
         </Box>
       </Box>
-      <Box sx={{ display: "flex", alignItems: "center", gap: "16px" }}>
-        <Link
-          component="button"
-          type="button"
-          onClick={() => open(card.guidePath)}
-          data-testid="nav-hover-card-guide"
-          sx={linkSx}
-        >
-          {t("Read the guide")}
-        </Link>
-        <Link
-          href={userGuideWebUrl(collectionId, articleId)}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={t("On the website, opens in a new tab")}
-          data-testid="nav-hover-card-website"
-          sx={{
-            ...linkSx,
-            fontSize: "12px",
-            fontWeight: 400,
-            color: MUTED,
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "4px",
-          }}
-        >
-          {t("On the website")}
-          <ExternalLink size={12} strokeWidth={1.5} aria-hidden="true" />
-        </Link>
-      </Box>
+      {card.guidePath && <GuideLinks guidePath={card.guidePath} />}
     </Box>
   );
 };

@@ -21,8 +21,16 @@ describe("NAV_CARDS", () => {
     expect(stray).toEqual([]);
   });
 
-  it.each(Object.entries(NAV_CARDS))("%s links to a guide article that exists", (_id, card) => {
-    const [collectionId, articleId] = card.guidePath.split("/");
+  const guidePaths = Object.entries(NAV_CARDS).flatMap(([id, { guidePath }]) =>
+    guidePath ? [[id, guidePath]] : [],
+  );
+  it("only leaves out the guide of an area that has none", () => {
+    const without = Object.keys(NAV_CARDS).filter((id) => !NAV_CARDS[id].guidePath);
+    expect(without).toEqual(["user-controls"]);
+  });
+
+  it.each(guidePaths)("%s links to a guide article that exists", (_id, guidePath) => {
+    const [collectionId, articleId] = guidePath.split("/");
     expect(articleId).toBeTruthy();
     expect(getArticle(collectionId, articleId)).toBeDefined();
   });

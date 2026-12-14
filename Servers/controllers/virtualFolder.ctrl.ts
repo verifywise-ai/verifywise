@@ -11,9 +11,12 @@
  *   permission manages them.
  * - Deleting a folder: the same, plus file.edit when the folder or a
  *   subfolder holds files and policy.edit when one holds policies, since the
- *   delete cascades to both mapping tables.
+ *   delete cascades to both mapping tables. Refused when one of the files is
+ *   a file the caller cannot open.
  * - Putting files into folders and taking them out: file.edit, checked by
- *   authorize() on the routes.
+ *   authorize() on the routes, and only files the caller can open.
+ * - Reading which folders a file is in: only for a file the caller can open.
+ *   A file they cannot open reads as missing (404).
  * Both keys are held by Admin and Editor by default, as the old role-name
  * list allowed; a pure super admin (no organization) is refused, as before.
  *
@@ -21,6 +24,7 @@
  */
 
 import { Request, Response } from "express";
+import { Transaction } from "sequelize";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import {
   getAllFoldersQuery,
@@ -48,6 +52,7 @@ import {
   IVirtualFolderUpdate,
 } from "../domain.layer/interfaces/i.virtualFolder";
 import { getOrganizationFileIds } from "../utils/files/file.utils";
+import { FileReader } from "../utils/fileUpload.utils";
 import { toPositiveId } from "../utils/modelReferences.utils";
 import { isPureSuperAdmin, requestEffectivePermissions } from "../utils/rolePermissions.utils";
 
@@ -84,6 +89,18 @@ const parseParamId = (param: string | string[] | undefined): number => {
   return parseInt(value || "", 10);
 };
 
+/** Folder lists and counts hold only the files the caller can open. */
+const fileReader = (req: Request): FileReader => ({ userId: req.userId!, role: req.role! });
+
+/** Whether the caller can open every file; a missing or foreign file counts as no. */
+const canOpenFiles = async (
+  req: Request,
+  fileIds: number[],
+  transaction?: Transaction,
+): Promise<boolean> =>
+  (await getOrganizationFileIds(fileIds, req.organizationId!, transaction, fileReader(req)))
+    .size === fileIds.length;
+
 // ============================================================================
 // FOLDER ENDPOINTS
 // ============================================================================
@@ -94,7 +111,7 @@ const parseParamId = (param: string | string[] | undefined): number => {
  */
 export const getAllFolders = async (req: Request, res: Response): Promise<Response> => {
   try {
-    const folders = await getAllFoldersQuery(req.organizationId!);
+    const folders = await getAllFoldersQuery(req.organizationId!, fileReader(req));
     return res.status(200).json(STATUS_CODE[200](folders));
   } catch (error) {
     console.error("Error getting folders:", error);
@@ -108,7 +125,7 @@ export const getAllFolders = async (req: Request, res: Response): Promise<Respon
  */
 export const getFolderTree = async (req: Request, res: Response): Promise<Response> => {
   try {
-    const tree = await getFolderTreeQuery(req.organizationId!);
+    const tree = await getFolderTreeQuery(req.organizationId!, fileReader(req));
     return res.status(200).json(STATUS_CODE[200](tree));
   } catch (error) {
     console.error("Error getting folder tree:", error);
@@ -127,7 +144,7 @@ export const getFolderById = async (req: Request, res: Response): Promise<Respon
       return res.status(400).json(STATUS_CODE[400](req.t!("Invalid folder ID")));
     }
 
-    const folder = await getFolderByIdQuery(req.organizationId!, folderId);
+    const folder = await getFolderByIdQuery(req.organizationId!, folderId, fileReader(req));
     if (!folder) {
       return res.status(404).json(STATUS_CODE[404](req.t!("Folder not found")));
     }
@@ -378,13 +395,31 @@ export const deleteFolder = async (req: Request, res: Response): Promise<Respons
     }
 
     // The delete unfiles everything in the folder and its subfolders.
-    const contents = await getFolderTreeContentsQuery(req.organizationId!, folderId, transaction);
+    const contents = await getFolderTreeContentsQuery(
+      req.organizationId!,
+      folderId,
+      fileReader(req),
+      transaction,
+    );
     if (
       (contents.hasFiles && !permissions.files) ||
       (contents.hasPolicies && !permissions.policies)
     ) {
       await transaction.rollback();
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
+    }
+
+    // The caller's lists and counts leave these files out, so the folder may
+    // look empty to them.
+    if (contents.hasHiddenFiles) {
+      await transaction.rollback();
+      return res
+        .status(403)
+        .json(
+          STATUS_CODE[403](
+            req.t!("This folder holds files you cannot open. Ask an Admin to delete it."),
+          ),
+        );
     }
 
     const deleted = await deleteFolderByIdQuery(req.organizationId!, folderId, transaction);
@@ -423,7 +458,7 @@ export const getFilesInFolder = async (req: Request, res: Response): Promise<Res
       return res.status(404).json(STATUS_CODE[404](req.t!("Folder not found")));
     }
 
-    const files = await getFilesInFolderQuery(req.organizationId!, folderId);
+    const files = await getFilesInFolderQuery(req.organizationId!, folderId, fileReader(req));
     return res.status(200).json(STATUS_CODE[200](files));
   } catch (error) {
     console.error("Error getting files in folder:", error);
@@ -437,7 +472,7 @@ export const getFilesInFolder = async (req: Request, res: Response): Promise<Res
  */
 export const getUncategorizedFiles = async (req: Request, res: Response): Promise<Response> => {
   try {
-    const files = await getUncategorizedFilesQuery(req.organizationId!);
+    const files = await getUncategorizedFilesQuery(req.organizationId!, fileReader(req));
     return res.status(200).json(STATUS_CODE[200](files));
   } catch (error) {
     console.error("Error getting uncategorized files:", error);
@@ -471,13 +506,8 @@ export const assignFilesToFolder = async (req: Request, res: Response): Promise<
       return res.status(404).json(STATUS_CODE[404](req.t!("Folder not found")));
     }
 
-    // Another organization's file reads as missing.
     const fileIds = toDistinctIds(file_ids);
-    if (
-      !fileIds ||
-      (await getOrganizationFileIds(fileIds, req.organizationId!, transaction)).size !==
-        fileIds.length
-    ) {
+    if (!fileIds || !(await canOpenFiles(req, fileIds, transaction))) {
       await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
     }
@@ -513,6 +543,11 @@ export const removeFileFromFolder = async (req: Request, res: Response): Promise
       return res.status(400).json(STATUS_CODE[400](req.t!("Invalid folder or file ID")));
     }
 
+    if (!(await canOpenFiles(req, [fileId], transaction))) {
+      await transaction.rollback();
+      return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
+    }
+
     const removed = await removeFileFromFolderQuery(
       req.organizationId!,
       folderId,
@@ -538,6 +573,10 @@ export const getFileFolders = async (req: Request, res: Response): Promise<Respo
     const fileId = parseParamId(req.params.id);
     if (isNaN(fileId)) {
       return res.status(400).json(STATUS_CODE[400](req.t!("Invalid file ID")));
+    }
+
+    if (!(await canOpenFiles(req, [fileId]))) {
+      return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
     }
 
     const folders = await getFileFoldersQuery(req.organizationId!, fileId);
@@ -568,7 +607,7 @@ export const updateFileFolders = async (req: Request, res: Response): Promise<Re
     }
 
     // Another organization's file or folder reads as missing.
-    if (!(await getOrganizationFileIds([fileId], req.organizationId!, transaction)).has(fileId)) {
+    if (!(await canOpenFiles(req, [fileId], transaction))) {
       await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
     }

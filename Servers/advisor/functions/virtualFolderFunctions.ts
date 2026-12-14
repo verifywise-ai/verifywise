@@ -4,15 +4,23 @@ import {
   getFilesInFolderQuery,
   getUncategorizedFilesQuery,
 } from "../../utils/virtualFolder.utils";
+import { actingFileReader, type ToolParams } from "./useCaseScope";
 import logger from "../../utils/logger/fileLogger";
 
 // ============================================================================
 // Read Tools
+//
+// Lists and counts hold only the files the acting user can open, as the folder
+// routes do. No acting user: nothing.
 // ============================================================================
 
-const fetchVirtualFolders = async (params: { limit?: number }, organizationId: number) => {
+const fetchVirtualFolders = async (
+  params: ToolParams<{ limit?: number }>,
+  organizationId: number,
+) => {
   try {
-    let folders = await getAllFoldersQuery(organizationId);
+    const reader = await actingFileReader(params, organizationId);
+    let folders = reader ? await getAllFoldersQuery(organizationId, reader) : [];
 
     if (params.limit && params.limit > 0) {
       folders = folders.slice(0, params.limit);
@@ -30,9 +38,10 @@ const fetchVirtualFolders = async (params: { limit?: number }, organizationId: n
   }
 };
 
-const getFolderTree = async (_params: Record<string, unknown>, organizationId: number) => {
+const getFolderTree = async (params: ToolParams, organizationId: number) => {
   try {
-    const tree = await getFolderTreeQuery(organizationId);
+    const reader = await actingFileReader(params, organizationId);
+    const tree = reader ? await getFolderTreeQuery(organizationId, reader) : [];
     return {
       tree,
       total_root_folders: tree.length,
@@ -46,11 +55,12 @@ const getFolderTree = async (_params: Record<string, unknown>, organizationId: n
 };
 
 const getFolderFiles = async (
-  params: { folder_id: number; limit?: number },
+  params: ToolParams<{ folder_id: number; limit?: number }>,
   organizationId: number,
 ) => {
   try {
-    let files = await getFilesInFolderQuery(organizationId, params.folder_id);
+    const reader = await actingFileReader(params, organizationId);
+    let files = reader ? await getFilesInFolderQuery(organizationId, params.folder_id, reader) : [];
 
     if (params.limit && params.limit > 0) {
       files = files.slice(0, params.limit);
@@ -69,9 +79,13 @@ const getFolderFiles = async (
   }
 };
 
-const getUncategorizedFiles = async (params: { limit?: number }, organizationId: number) => {
+const getUncategorizedFiles = async (
+  params: ToolParams<{ limit?: number }>,
+  organizationId: number,
+) => {
   try {
-    let files = await getUncategorizedFilesQuery(organizationId);
+    const reader = await actingFileReader(params, organizationId);
+    let files = reader ? await getUncategorizedFilesQuery(organizationId, reader) : [];
 
     if (params.limit && params.limit > 0) {
       files = files.slice(0, params.limit);

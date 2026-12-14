@@ -215,7 +215,7 @@ describe("File entity links tenant isolation", () => {
     });
 
     const files = await availableModelInventoryTools.list_files_for_model(
-      { model_id: modelId },
+      { model_id: modelId, _userId: attacker.userId },
       attacker.orgId,
     );
     expect(files).toEqual([]);

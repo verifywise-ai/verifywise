@@ -526,9 +526,9 @@ const clearIncidentOwnerQuery = async (
 /**
  * Clears one organization's references to a user: assignment columns go to
  * NULL, agents they primarily own move to their next owner, and their project
- * and group memberships in that organization are deleted (a group row left
- * behind would still grant use case access through project_groups if they
- * rejoined). Audit columns are kept.
+ * and group memberships and Copilot usage reviewer access in that organization
+ * are deleted (a group or reviewer row left behind would grant access again if
+ * they rejoined). Audit columns are kept.
  */
 const clearOrganizationReferencesToUser = async (
   id: number,
@@ -562,6 +562,8 @@ const clearOrganizationReferencesToUser = async (
     { table: "files", model: FileModel, fields: ["uploaded_by"] },
     { table: "automations", model: AutomationModel, fields: ["created_by"] },
     { table: "invitations", model: null as any, fields: ["invited_by"] },
+    { table: "copilot_usage_purposes", model: null as any, fields: ["owner_id"] },
+    { table: "copilot_usage_approvals", model: null as any, fields: ["created_by"] },
   ];
 
   for (let entry of usersFK) {
@@ -603,6 +605,15 @@ const clearOrganizationReferencesToUser = async (
 
   await sequelize.query(
     `DELETE FROM group_members WHERE organization_id = :organizationId AND user_id = :user_id`,
+    {
+      replacements: { user_id: id, organizationId },
+      type: QueryTypes.DELETE,
+      transaction,
+    },
+  );
+
+  await sequelize.query(
+    `DELETE FROM copilot_usage_reviewers WHERE organization_id = :organizationId AND user_id = :user_id`,
     {
       replacements: { user_id: id, organizationId },
       type: QueryTypes.DELETE,
@@ -683,8 +694,12 @@ export const deleteUserAccountQuery = async (
   id: number,
   transaction: Transaction,
 ): Promise<boolean> => {
+  // Locked before anything is cleared, as in removeUserFromOrganizationQuery, so a write
+  // that locks its author's membership first cannot deadlock with this one.
   const memberships = (await sequelize.query(
-    `SELECT organization_id FROM organization_members WHERE user_id = :id`,
+    `SELECT organization_id FROM organization_members WHERE user_id = :id
+     ORDER BY organization_id
+     FOR UPDATE`,
     { replacements: { id }, type: QueryTypes.SELECT, transaction },
   )) as { organization_id: number }[];
   for (const { organization_id } of memberships) {

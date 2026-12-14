@@ -60,6 +60,7 @@ function ExtensionCard({
     "model-lifecycle",
     "jira-assets",
     "jira-incidents",
+    "copilot-usage",
   ]);
   const hasPostEnableSurface =
     (extension.configFields?.length ?? 0) > 0 || KEYS_WITH_POST_ENABLE_UI.has(extension.key);

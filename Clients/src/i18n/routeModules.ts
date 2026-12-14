@@ -64,6 +64,8 @@ const PREFIX_RULES: ReadonlyArray<{ prefix: string; modules: readonly I18nModule
   { prefix: "/ai-gateway/mcp", modules: ["aiGateway", "mcpServers"] },
   { prefix: "/ai-gateway", modules: ["aiGateway"] },
   { prefix: "/shadow-ai", modules: ["shadowAi"] },
+  // The Copilot page shares its texts with the extension's settings page.
+  { prefix: "/shadow-ai/copilot", modules: ["shadowAi", "settings"] },
   { prefix: "/ai-detection", modules: ["aiDetection"] },
   { prefix: "/ai-trust-index", modules: ["aiTrustIndex"] },
   { prefix: "/ai-trust-center", modules: ["aiTrustCenter"] },

@@ -1,6 +1,7 @@
 import { useLocation, useNavigate } from "react-router";
 import { AppModule } from "../../../application/redux/ui/uiSlice";
 import { useAuth } from "../../../application/hooks/useAuth";
+import { useCopilotAccess } from "../../../application/hooks/useCopilotAccess";
 import { isGlobalPath } from "../../../application/utils/appModule";
 import { useEvalsSidebarContextSafe } from "../../../application/contexts/EvalsSidebar.context";
 import { useAIDetectionSidebarContextSafe } from "../../../application/contexts/AIDetectionSidebar.context";
@@ -55,6 +56,7 @@ export function ContextSidebar({
   const location = useLocation();
   const navigate = useNavigate();
   const { isSuperAdmin } = useAuth();
+  const { canOpen: canOpenCopilot } = useCopilotAccess();
 
   // On Settings and Event tracker the module's sidebar stays, but none of its
   // pages is open: nothing is selected, and its items leave the global page.
@@ -171,9 +173,11 @@ export function ContextSidebar({
           ? "tools"
           : location.pathname.includes("/shadow-ai/rules")
             ? "rules"
-            : location.pathname.includes("/shadow-ai/settings")
-              ? "settings"
-              : "insights";
+            : location.pathname.includes("/shadow-ai/copilot")
+              ? "copilot"
+              : location.pathname.includes("/shadow-ai/settings")
+                ? "settings"
+                : "insights";
 
       const handleShadowAiTabChange = (newTab: string) => {
         if (newTab === "insights") {
@@ -192,6 +196,7 @@ export function ContextSidebar({
           toolsCount={shadowAiSidebarContext?.toolsCount ?? 0}
           alertsCount={shadowAiSidebarContext?.alertsCount ?? 0}
           recentTools={shadowAiSidebarContext?.recentTools ?? []}
+          showCopilot={canOpenCopilot}
           onToolClick={(toolId) => navigate(`/shadow-ai/tools/${toolId}`)}
         />
       );

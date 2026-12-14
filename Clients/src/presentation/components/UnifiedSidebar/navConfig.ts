@@ -203,6 +203,17 @@ export const NAV_GROUPS: NavGroup[] = [
         ],
       },
       {
+        id: "user-controls",
+        label: "User controls",
+        icon: "guardrails",
+        // On the item, not the sub-item: without the Copilot page it would be empty.
+        gate: { copilotAccess: true },
+        children: [
+          // The longer path wins over Insights, which owns /shadow-ai.
+          { id: "copilot", label: "Microsoft 365 Copilot", path: "/shadow-ai/copilot" },
+        ],
+      },
+      {
         id: EVALS_ITEM_ID,
         label: "LLM Evals",
         icon: "llm-evaluations",

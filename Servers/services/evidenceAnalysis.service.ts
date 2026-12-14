@@ -156,8 +156,8 @@ export interface AnalyzeFileInput {
   canOverride: boolean;
   /**
    * Turn a public analysis's suggested EU AI Act / ISO 42001 links into
-   * file_entity_links, as the analyze button always has (default true).
-   * False for callers that must never link a file without a person
+   * file_entity_links, as the analyze button does (default true). False for
+   * a user without framework.edit and for callers that must never link a file without a person
    * accepting it, such as framework evidence suggestions' batch analysis.
    */
   applyControlLinks?: boolean;

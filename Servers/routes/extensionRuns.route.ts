@@ -5,6 +5,7 @@ import { requireExtensionEnabledFromParam } from "../middleware/requireExtension
 import {
   getRunStatusCtrl,
   getRunsCtrl,
+  mayReadRuns,
   onlySyncProviderKeys,
   patchScheduleCtrl,
   postRunCtrl,
@@ -16,7 +17,8 @@ registerAllSyncProviders();
 /**
  * Sync engine routes, mounted at /api/extensions next to the catalog router.
  * Each starts with onlySyncProviderKeys, so a key without a sync provider
- * falls through to the per-extension routers. Writes need extension.admin.
+ * falls through to the per-extension routers. Writes need extension.admin;
+ * a provider can limit who reads its runs (mayReadRuns).
  */
 const router = express.Router();
 const extensionEnabled = requireExtensionEnabledFromParam("key");
@@ -34,9 +36,17 @@ router.get(
   onlySyncProviderKeys,
   authenticateJWT,
   extensionEnabled,
+  mayReadRuns,
   getRunStatusCtrl,
 );
-router.get("/:key/runs", onlySyncProviderKeys, authenticateJWT, extensionEnabled, getRunsCtrl);
+router.get(
+  "/:key/runs",
+  onlySyncProviderKeys,
+  authenticateJWT,
+  extensionEnabled,
+  mayReadRuns,
+  getRunsCtrl,
+);
 router.patch(
   "/:key/schedule",
   onlySyncProviderKeys,

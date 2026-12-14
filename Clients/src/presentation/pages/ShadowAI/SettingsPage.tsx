@@ -1,11 +1,13 @@
 /**
  * Shadow AI Settings Page
  *
- * Configuration page with API key management, syslog config,
- * rate limiting, data retention, and connection status.
+ * Configuration page with API key management, syslog config, data formats,
+ * rate limiting, data retention and the risk score explanation, grouped in
+ * tabs. The open tab lives in `?tab=`.
  */
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import {
   Stack,
   Typography,
@@ -21,7 +23,10 @@ import {
   TableContainer,
   useTheme,
 } from "@mui/material";
+import TabContext from "@mui/lab/TabContext";
+import TabPanel from "@mui/lab/TabPanel";
 import Chip from "../../components/Chip";
+import TabBar from "../../components/TabBar";
 import { Trash2, Copy, Check, Pencil, Ban } from "lucide-react";
 import {
   createApiKey,
@@ -51,6 +56,9 @@ import Select from "../../components/Inputs/Select";
 import { PageHeaderExtended } from "../../components/Layout/PageHeaderExtended";
 import { useUserGuideSidebarContext } from "../../components/UserGuide/UserGuideSidebarContext";
 import { palette, radiusPx } from "../../themes/palette";
+import { useExtensions } from "../../../application/contexts/Extensions.context";
+import { useCan } from "../../../application/hooks/useCan";
+import { COPILOT_USAGE_SETTINGS_PATH } from "../Extensions/copilot-usage/microsoftConnect";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../application/hooks/useTranslation";
 import { formatRelativeDate } from "../../../application/utils/dateFormatter";
@@ -70,7 +78,20 @@ const docLinkSx = {
   "&:hover": { textDecoration: "underline" },
 };
 
+const DATA_SOURCES = "data-sources";
+const DATA_FORMATS = "data-formats";
+const LIMITS = "limits";
+const RISK_SCORE = "risk-score";
+const SETTINGS_TABS: readonly string[] = [DATA_SOURCES, DATA_FORMATS, LIMITS, RISK_SCORE];
+
+const panelSx = { padding: "0px" };
+
 export default function SettingsPage() {
+  const { t } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const activeTab =
+    requestedTab && SETTINGS_TABS.includes(requestedTab) ? requestedTab : DATA_SOURCES;
   const [settings, setSettings] = useState<IShadowAiSettings | null>(null);
   const [settingsLoading, setSettingsLoading] = useState(true);
 
@@ -100,20 +121,48 @@ export default function SettingsPage() {
       helpArticlePath="shadow-ai/settings"
       tipBoxEntity="shadow-ai-settings"
     >
-      <ApiKeysSection />
-      <SyslogConfigSection />
-      <DataFormatsSection />
-      <RateLimitSection
-        settings={settings}
-        loading={settingsLoading}
-        onSettingsUpdate={setSettings}
-      />
-      <DataRetentionSection
-        settings={settings}
-        loading={settingsLoading}
-        onSettingsUpdate={setSettings}
-      />
-      <RiskScoreSection />
+      <TabContext value={activeTab}>
+        <TabBar
+          tabs={[
+            { label: t("Data sources"), value: DATA_SOURCES, icon: "Database" },
+            { label: t("Data formats"), value: DATA_FORMATS, icon: "FileCode" },
+            { label: t("Limits and retention"), value: LIMITS, icon: "Gauge" },
+            { label: t("Risk score"), value: RISK_SCORE, icon: "Shield" },
+          ]}
+          activeTab={activeTab}
+          onChange={(_, value) => setSearchParams({ tab: value })}
+          dataJoyrideId="shadow-ai-settings-tabs"
+        />
+        {/* keepMounted: switching tabs must not drop an unsaved limit or period,
+            or a new API key, which is shown only once. */}
+        <TabPanel value={DATA_SOURCES} sx={panelSx} keepMounted>
+          <Stack gap="16px">
+            <ApiKeysSection />
+            <SyslogConfigSection />
+            <CopilotSection />
+          </Stack>
+        </TabPanel>
+        <TabPanel value={DATA_FORMATS} sx={panelSx} keepMounted>
+          <DataFormatsSection />
+        </TabPanel>
+        <TabPanel value={LIMITS} sx={panelSx} keepMounted>
+          <Stack gap="16px">
+            <RateLimitSection
+              settings={settings}
+              loading={settingsLoading}
+              onSettingsUpdate={setSettings}
+            />
+            <DataRetentionSection
+              settings={settings}
+              loading={settingsLoading}
+              onSettingsUpdate={setSettings}
+            />
+          </Stack>
+        </TabPanel>
+        <TabPanel value={RISK_SCORE} sx={panelSx} keepMounted>
+          <RiskScoreSection />
+        </TabPanel>
+      </TabContext>
     </PageHeaderExtended>
   );
 }
@@ -1610,6 +1659,34 @@ const RISK_WEIGHTS = [
       "Uses the highest sensitivity score among departments accessing the tool. Finance, Legal, and HR are rated highest (80).",
   },
 ];
+
+/** Only where the extension is available to the organization, and for those who may set it up. */
+function CopilotSection() {
+  const cardSx = useCardSx();
+  const navigate = useNavigate();
+  const { t } = useTranslation();
+  const available = useExtensions().getByKey("copilot-usage") !== undefined;
+  const canManage = useCan("extension.admin");
+  if (!available || !canManage) return null;
+  return (
+    <Box sx={cardSx}>
+      <Stack gap="12px" alignItems="flex-start">
+        <Typography sx={sectionTitleSx}>Microsoft 365 Copilot</Typography>
+        <Typography sx={{ fontSize: 13, color: palette.status.default.text }}>
+          {t(
+            "Connect Microsoft 365 and choose the teams to cover. This is set up under Extensions.",
+          )}
+        </Typography>
+        <CustomizableButton
+          variant="outlined"
+          text={t("Copilot settings")}
+          testId="button-shadow-ai-copilot-settings"
+          onClick={() => navigate(COPILOT_USAGE_SETTINGS_PATH)}
+        />
+      </Stack>
+    </Box>
+  );
+}
 
 function RiskScoreSection() {
   const cardSx = useCardSx();
