@@ -165,12 +165,12 @@ describe("copilot usage sync privacy", () => {
         })),
       }),
     );
-  const providerError = () =>
+  const providerError = (statusCode = 400) =>
     new APICallError({
       message: `Content refused: ${PHRASE}`,
       url: "https://provider.test",
       requestBodyValues: { prompt: PHRASE },
-      statusCode: 400,
+      statusCode,
       responseBody: JSON.stringify({ error: { message: `Refused: ${PHRASE}` } }),
       isRetryable: false,
     });
@@ -298,7 +298,8 @@ describe("copilot usage sync privacy", () => {
 
   it.each([
     ["works", async () => flagsAll()],
-    ["fails", () => Promise.reject(providerError())],
+    ["refuses it", () => Promise.reject(providerError())],
+    ["is busy", () => Promise.reject(providerError(429))],
   ])("keeps the text of earlier prompts out when the model %s", async (_name, provider) => {
     mockProvider.mockImplementation(provider);
     // As if everybody had been covered only after their prompts.

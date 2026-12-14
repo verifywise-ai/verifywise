@@ -22,7 +22,12 @@ import {
   updatePurpose,
 } from "../../extensions/copilot-usage/purposes.service";
 import { readPromptResults } from "../../extensions/copilot-usage/results.service";
-import { saveAttempt, saveStep, type HandledPrompt } from "../../extensions/copilot-usage/saveStep";
+import {
+  saveAttempt,
+  saveEarlierFailure,
+  saveStep,
+  type HandledPrompt,
+} from "../../extensions/copilot-usage/saveStep";
 import { saveSettings } from "../../extensions/copilot-usage/settings.service";
 import { listTeams, saveTeams } from "../../extensions/copilot-usage/teams.service";
 import {
@@ -239,6 +244,31 @@ describe("copilot usage: saving a step", () => {
       await saveEarlier([], FAR);
       await saveEarlier([], NEAR);
       expect(await person()).toMatchObject({ earlier_before: FAR, earlier_handled: [] });
+    });
+
+    it("count the runs in which the model failed, until something is done", async () => {
+      const start = await person();
+      expect(start.earlier_failed_runs).toBe(0);
+      await saveEarlierFailure(ctx, { person: people[0] });
+      await saveEarlierFailure(ctx, { person: people[0] });
+      expect(await person()).toMatchObject({
+        earlier_failed_runs: 2,
+        earlier_before: start.earlier_before,
+        watermark: start.watermark,
+        last_result: start.last_result,
+      });
+      await save([prompt(names(null))]);
+      expect((await person()).earlier_failed_runs).toBe(2);
+      await saveEarlier([prompt(names(null))], NEAR);
+      expect((await person()).earlier_failed_runs).toBe(0);
+    });
+
+    it("count no failed run once the claim is lost", async () => {
+      jest.spyOn(ctx, "assertOwned").mockRejectedValue(new RunSupersededError(1));
+      await expect(saveEarlierFailure(ctx, { person: people[0] })).rejects.toThrow(
+        RunSupersededError,
+      );
+      expect((await person()).earlier_failed_runs).toBe(0);
     });
 
     it("give a person without earlier time none", async () => {

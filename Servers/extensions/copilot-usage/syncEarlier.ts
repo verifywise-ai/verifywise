@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { logStructured } from "../../utils/logger/fileLogger";
 import {
+  EARLIER_MAX_FAILED_RUNS,
   SYNC_MAX_FAILURES_IN_A_ROW,
   SYNC_PEOPLE_AT_ONCE,
   SYNC_STEP_SIZE,
@@ -9,6 +10,7 @@ import { GraphError, type CopilotPrompt } from "./graphClient";
 import { interactionHash } from "./hash";
 import { earlierStart, listPeopleWithEarlier, type PersonWithEarlier } from "./people.service";
 import type { recognizePrompts } from "./recognition";
+import { saveEarlierFailure } from "./saveStep";
 import { readSettings } from "./settings.service";
 import { CopilotSyncError, during, isRunEnding } from "./syncErrors";
 import { HeldSteps, type FinishedStep } from "./syncHeld";
@@ -32,16 +34,26 @@ import {
  * it does not rest on the hashes of handled prompts, which are deleted after some days.
  *
  * A model that is down must not cost anybody their earlier prompts, since nothing reads them
- * again. So this part has its own HeldSteps, and what failed after the last call that worked is
- * held, also when it is only the end of a step. It is saved as not checked only after a later
+ * again. So this part has its own HeldSteps, and what was refused after the last call that worked
+ * is held, also when it is only the end of a step. It is saved as not checked only after a later
  * call worked. At the end of the part a harmless question of ours is that call, if something is
  * still held: with an answer the model is there and refuses those prompts, which would otherwise
  * be asked about again in every run. Without one they are dropped, and the next run asks again.
+ *
+ * A rate limit, a timeout or an outage is no refusal, whatever works after it. Prompts whose last
+ * call ended so are not done: the person's turn is over, and the next run asks again. So that this
+ * does not go on for good, the runs in a row are counted in which that happened and nothing of the
+ * person was done. In the fifth, the prompts it happened to are saved as not checked. A run in
+ * which no call of this part worked does not count: the model was down for everybody. The same
+ * question tells that, if no other call has.
  *
  * Prompt text lives only in the variables here, as in syncPerson.ts.
  */
 
 const fileName = "syncEarlier.ts";
+
+/** `failed` has a step for each turn that the model ended by failing: what giving up would save. */
+type EarlierRun = SyncRun & { failed: Array<FinishedStep & { person: PersonWithEarlier }> };
 
 /** Asked to learn whether the model is there. */
 const TEST_QUESTION: CopilotPrompt = {
@@ -60,9 +72,13 @@ const readDays = async ({ ctx }: SyncRun): Promise<number> =>
 
 /**
  * Reads and checks one person's earlier prompts until they are done, the run stops, the setting
- * is turned off or there is no room left in the daily limit.
+ * is turned off or there is no room left in the daily limit. Answers "failed" when the model
+ * ended it by failing, not by refusing a prompt.
  */
-async function readPersonEarlier(run: SyncRun, person: PersonWithEarlier): Promise<void> {
+async function readPersonEarlier(
+  run: EarlierRun,
+  person: PersonWithEarlier,
+): Promise<"failed" | void> {
   const { ctx, control, graph, held, limit, now, tenantId, closingAt } = run;
   const { before } = person.earlier;
   const hashOf = ({ id }: CopilotPrompt) => interactionHash(tenantId, person.userId, id);
@@ -87,18 +103,20 @@ async function readPersonEarlier(run: SyncRun, person: PersonWithEarlier): Promi
   let rest = read.filter((prompt) => !done.has(hashOf(prompt)));
   let handledBefore = person.earlier.handled;
 
-  /** The step that is left after these prompts of `rest` are handled. */
-  const finish = (
+  /** The step that says these prompts of `rest` are handled. */
+  const stepOf = (
     handled: CopilotPrompt[],
     results: Awaited<ReturnType<typeof recognizePrompts>>,
     at: Date,
-  ): FinishedStep => {
+    // However old: the 7 days are for prompts that waited, and these were asked for.
+    sent = true,
+  ) => {
     const nowHandled = new Set(handled);
-    rest = rest.filter((prompt) => !nowHandled.has(prompt));
-    const last = rest.length === 0;
+    const left = rest.filter((prompt) => !nowHandled.has(prompt));
+    const last = left.length === 0;
     // Right after the newest one that is left, so that it is not taken for done.
-    const doneFrom = last ? start : new Date(timeOf(rest[rest.length - 1]) + 1);
-    handledBefore = [...new Set([...handledBefore, ...handled.map(hashOf)])].filter((hash) => {
+    const doneFrom = last ? start : new Date(timeOf(left[left.length - 1]) + 1);
+    const allHandled = [...new Set([...handledBefore, ...handled.map(hashOf)])].filter((hash) => {
       const time = readAt.get(hash);
       return time === undefined || time < doneFrom.getTime();
     });
@@ -109,10 +127,9 @@ async function readPersonEarlier(run: SyncRun, person: PersonWithEarlier): Promi
         createdAt,
         appClass,
         result: results.get(id) ?? { checked: false },
-        // However old: the 7 days are for prompts that waited, and these were asked for.
-        sent: true,
+        sent,
       })),
-      earlier: { before: doneFrom, handled: handledBefore },
+      earlier: { before: doneFrom, handled: allHandled },
       now: at,
       last,
     };
@@ -138,21 +155,39 @@ async function readPersonEarlier(run: SyncRun, person: PersonWithEarlier): Promi
     const recognized = await during("recognition", () => recognizeStep(run, step, context));
     if (!recognized) return;
 
-    const { results, unanswered } = recognized;
-    const handled = step.filter(({ id }) => results.has(id));
-    await limit.giveBack(step.length - handled.length, at);
-    const isLost = ({ id }: CopilotPrompt) => unanswered.has(id) && !results.get(id)?.checked;
-    const lost = handled.filter(isLost);
-    if (lost.length < handled.length || handled.length === 0) {
-      const finished = finish(
-        handled.filter((prompt) => !isLost(prompt)),
-        results,
-        at,
-      );
+    const { results } = recognized;
+    const failed = step.filter(({ id }) => recognized.failed.has(id));
+    const refused = step.filter(({ id }) => recognized.refused.has(id));
+    const unanswered = new Set([...failed, ...refused]);
+    const handled = step.filter((prompt) => results.has(prompt.id) && !unanswered.has(prompt));
+    await limit.giveBack(step.length - handled.length - refused.length, at);
+    if (handled.length > 0 || step.length === 0) {
+      const finished = stepOf(handled, results, at);
       if (!(await during("saving", () => saveFinished(run, finished)))) return;
+      const nowHandled = new Set(handled);
+      rest = rest.filter((prompt) => !nowHandled.has(prompt));
+      handledBefore = finished.earlier.handled;
     }
-    if (lost.length > 0) return held.hold(finish(lost, results, at));
+    // Neither of these two steps takes the other for saved. The one of `failed` is saved only if
+    // nothing else of the person was, see endFailed.
+    if (failed.length > 0) run.failed.push({ ...stepOf(failed, results, at, false), person });
+    if (refused.length > 0) held.hold(stepOf(refused, results, at));
+    if (failed.length > 0) return "failed";
+    if (refused.length > 0) return;
   } while (rest.length > 0);
+}
+
+/**
+ * What a turn that the model ended by failing means for the next runs. Nothing when something of
+ * the person was done after all, or when no call worked: then the model was down for everybody.
+ */
+async function endFailed(run: EarlierRun, step: EarlierRun["failed"][number]): Promise<void> {
+  const { person } = step;
+  if (run.saved.has(person.id) || !run.held.anyAnswer) return;
+  if (person.earlier.failedRuns + 1 < EARLIER_MAX_FAILED_RUNS) {
+    return saveEarlierFailure(run.ctx, { person });
+  }
+  await saveFinished(run, step);
 }
 
 /**
@@ -162,7 +197,7 @@ async function readPersonEarlier(run: SyncRun, person: PersonWithEarlier): Promi
  * random person, so that nobody who fails again and again holds up the others.
  */
 export async function readEarlierPrompts(wholeRun: SyncRun): Promise<void> {
-  const run: SyncRun = { ...wholeRun, held: new HeldSteps() };
+  const run: EarlierRun = { ...wholeRun, held: new HeldSteps(), saved: new Set(), failed: [] };
   const { ctx, control, held, limit, now } = run;
   const days = await readDays(run);
   if (!days || !(await limit.hasRoomForEarlier(now()))) return;
@@ -174,10 +209,15 @@ export async function readEarlierPrompts(wholeRun: SyncRun): Promise<void> {
   let failuresInARow = 0;
   let givenUp = false;
 
+  const noteFailure = (): void => {
+    failures += 1;
+    failuresInARow += 1;
+    givenUp ||= failuresInARow >= SYNC_MAX_FAILURES_IN_A_ROW;
+  };
   const attempt = async (work: () => Promise<unknown>): Promise<void> => {
     try {
-      await work();
-      failuresInARow = 0;
+      if ((await work()) === "failed") noteFailure();
+      else failuresInARow = 0;
     } catch (error) {
       // Too many steps are held.
       if (error instanceof CopilotSyncError && error.code === "model_unavailable") {
@@ -186,11 +226,8 @@ export async function readEarlierPrompts(wholeRun: SyncRun): Promise<void> {
       }
       if (isRunEnding(error)) return control.fail(error);
       if (control.signal.aborted) return;
-      failures += 1;
-      failuresInARow += 1;
-      givenUp ||=
-        failuresInARow >= SYNC_MAX_FAILURES_IN_A_ROW ||
-        (error instanceof GraphError && error.code === "unauthorized");
+      noteFailure();
+      givenUp ||= error instanceof GraphError && error.code === "unauthorized";
     }
   };
   const saveReleased = async (): Promise<void> => {
@@ -210,12 +247,17 @@ export async function readEarlierPrompts(wholeRun: SyncRun): Promise<void> {
 
   await Promise.all(Array.from({ length: SYNC_PEOPLE_AT_ONCE }, worker));
   control.throwIfFailed();
-  if (held.waiting && !control.stopped && now() < run.closingAt) {
+  const unclear = run.failed.some(({ person }) => !run.saved.has(person.id)) && !held.anyAnswer;
+  if ((held.waiting || unclear) && !control.stopped && now() < run.closingAt) {
     if (await isOn(run)) {
       await attempt(() => during("recognition", () => recognizeStep(run, [TEST_QUESTION], [])));
     } else control.stop("turned_off");
   }
   await saveReleased();
+  for (const step of run.failed) {
+    if (control.stopped) break;
+    await attempt(() => during("saving", () => endFailed(run, step)));
+  }
   control.throwIfFailed();
   if (failures > 0 || held.waiting) {
     logStructured(

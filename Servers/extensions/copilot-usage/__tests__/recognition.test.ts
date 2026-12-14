@@ -487,10 +487,22 @@ describe("recognizePrompts", () => {
     const results = await recognize(prompts(1), generate, { onCall });
     const ids = prompts(1).map(({ id }) => id);
     expect(onCall.mock.calls).toEqual([
-      [false, ids],
-      [true, ids],
+      ["failed", ids],
+      ["answered", ids],
     ]);
     expect([...results.values()]).toEqual([{ checked: false }]);
+  });
+
+  it("tells a refusal apart, and names only the prompts that still wait for an answer", async () => {
+    const onCall = jest.fn();
+    const refusal = Object.assign(new Error("no"), { statusCode: 400 });
+    const { generate } = fakeModel([item(2)], refusal);
+    await recognize(prompts(3), generate, { onCall });
+    const [first, second, third] = prompts(3).map(({ id }) => id);
+    expect(onCall.mock.calls).toEqual([
+      ["answered", [first, second, third]],
+      ["refused", [first, third]],
+    ]);
   });
 
   it("refuses to run without purposes", async () => {

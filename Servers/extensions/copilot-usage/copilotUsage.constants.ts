@@ -103,6 +103,11 @@ export const EARLIER_DAYS = [0, 7, 30] as const;
 export type EarlierDays = (typeof EARLIER_DAYS)[number];
 /** Earlier prompts are checked only until this part of the daily limit is used. */
 export const EARLIER_LIMIT_SHARE = 0.5;
+/**
+ * Runs in a row in which the model failed for a person's earlier prompts, and none of theirs was
+ * done, before those it failed for are counted as not checked.
+ */
+export const EARLIER_MAX_FAILED_RUNS = 5;
 /** People in a row Microsoft refuses before the run gives up. */
 export const SYNC_MAX_FAILURES_IN_A_ROW = 5;
 /** Steps in which every model call failed before the run takes the model for down. */

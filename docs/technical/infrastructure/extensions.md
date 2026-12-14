@@ -1565,7 +1565,8 @@ script. It needs at least one sensitive use and prompts with unique ids, or it t
 - **Privacy.** Prompts and sensitive uses are sent as JSON between tags with a
   random nonce, and the model is told to treat them as data. It has no tools.
   The call passes `privateContent` to `callModelOnce`, which logs and returns only
-  a fixed code (`timeout`, `invalid_output` or `provider_error`), and the helper
+  a fixed code (`timeout`, `invalid_output`, `provider_rejected` for HTTP 400, 413
+  and 422, or `provider_error`), and the helper
   it uses runs with `quiet` (it writes no log line of its own) and `noSalvage`.
   Nothing logs, stores or throws a prompt, or anything the model or its provider
   says. Only ids from the list and fixed codes come out.
@@ -1768,13 +1769,27 @@ The code is `syncEarlier.ts`.
   away can be read). For somebody new, nothing is read from before the
   extension was last turned on or Microsoft 365 last connected, if checks ran
   before that (`earlier_from`): they may have counted the same prompts already.
-- **A model that is down.** What failed after the last call that worked is held,
+- **A refusal** is HTTP 400, 413 or 422, or output of no use (`CallOutcome` in
+  `recognition.ts`). What was refused after the last call that worked is held,
   also the end of a step. A later call that works releases it, and it is stored
   as not checked. If something is still held at the end, the model gets one
   harmless question of ours (`TEST_QUESTION`): an answer shows that it refuses
   those prompts, so they are stored as not checked and not asked about in every
-  run. Without an answer they are dropped and the next run asks again. The run
+  run. Without an answer they are dropped and the next run asks again.
+- **A model that fails for the moment** (timeout, rate limit, outage, any other
+  HTTP error) refuses nothing. A prompt whose last call ended so is not stored,
+  also when a later call works. What got an answer in the step is stored, the
+  rest goes back to the daily limit, and the person's turn is over until the next
+  run. After 5 such turns in a row the run leaves earlier prompts alone. The run
   itself ends as completed.
+- **No endless repetition.** `copilot_usage_people.earlier_failed_runs` (migration
+  `20261214150000-copilot-usage-earlier-failed-runs.js`) counts the runs in a row
+  in which that happened to a person and none of their earlier prompts was done.
+  In the fifth (`EARLIER_MAX_FAILED_RUNS`) the prompts the model failed for are
+  stored as not checked, and the count starts anew, as it does with any prompt
+  that is done. They do not count for the daily limit. A run in which no call for
+  earlier prompts worked changes nothing: the model was down for everybody. If no
+  other call tells, the test question is asked for this too.
 - **Errors.** Somebody who cannot be read is left for the next run, and the run
   does not fail. Their latest result stays that of their new prompts.
 - **Coverage.** `earlier_left` is true while part of the days is not read for

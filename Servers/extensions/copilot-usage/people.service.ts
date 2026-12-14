@@ -41,6 +41,8 @@ export interface PersonWithEarlier extends PersonToRead {
   earlier: EarlierProgress & {
     /** Never read before this, whatever the settings say. */
     from: Date | null;
+    /** The latest runs in a row in which the model failed and none of their prompts was done. */
+    failedRuns: number;
   };
 }
 
@@ -296,10 +298,16 @@ export function listPeopleWithEarlier(
 ): Promise<PersonWithEarlier[]> {
   return inOrganizationQueryScope(orgId, async () => {
     const people = await sequelize.query<
-      PersonRow & { earlier_before: Date; earlier_from: Date | null; earlier_handled: string[] }
+      PersonRow & {
+        earlier_before: Date;
+        earlier_from: Date | null;
+        earlier_handled: string[];
+        earlier_failed_runs: number;
+      }
     >(
       `SELECT p.id, p.user_id_encrypted, p.group_id, t.name AS team_name, p.covered_since,
-              p.watermark, p.earlier_before, p.earlier_from, p.earlier_handled
+              p.watermark, p.earlier_before, p.earlier_from, p.earlier_handled,
+              p.earlier_failed_runs
          FROM copilot_usage_people p
          JOIN copilot_usage_teams t
            ON t.organization_id = p.organization_id AND t.group_id = p.group_id
@@ -318,6 +326,7 @@ export function listPeopleWithEarlier(
         before: row.earlier_before,
         from: row.earlier_from,
         handled: row.earlier_handled,
+        failedRuns: row.earlier_failed_runs,
       },
     }));
   });

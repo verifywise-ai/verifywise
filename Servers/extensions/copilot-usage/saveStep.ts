@@ -32,7 +32,10 @@ export interface HandledPrompt {
   createdAt: string;
   appClass: string;
   result: RecognitionResult;
-  /** False for one that was too old to be given to the model. */
+  /**
+   * Whether it counts for the daily limit. False for one that was too old to be given to the
+   * model, and for one the limit got back because the model failed.
+   */
   sent: boolean;
 }
 
@@ -265,7 +268,8 @@ export async function saveStep(
 
 /**
  * In the transaction that stores the results, so the two cannot differ. Earlier prompts leave
- * the latest result alone: it says whether there were new ones.
+ * the latest result alone: it says whether there were new ones. Any progress in them ends the
+ * row of runs in which the model failed.
  */
 async function saveProgress(
   orgId: number,
@@ -279,7 +283,8 @@ async function saveProgress(
     await write(
       `UPDATE copilot_usage_people
           SET earlier_before = LEAST(earlier_before, :before),
-              earlier_handled = CAST(:handled AS jsonb), updated_at = now()
+              earlier_handled = CAST(:handled AS jsonb), earlier_failed_runs = 0,
+              updated_at = now()
         WHERE organization_id = :orgId AND id = :personId AND earlier_before IS NOT NULL;`,
       { orgId, personId, before, handled: JSON.stringify(handled) },
       transaction,
@@ -315,6 +320,28 @@ export async function saveAttempt(
             SET last_tried_at = :now, last_result = :result, updated_at = now()
           WHERE organization_id = :orgId AND id = :personId;`,
         { orgId, personId: p.person.id, now: p.now, result: p.result },
+        transaction,
+      );
+    }),
+  );
+}
+
+/** Notes a run in which the model failed and none of the person's earlier prompts was done. */
+export async function saveEarlierFailure(
+  ctx: StepContext,
+  { person }: { person: PersonToRead },
+): Promise<void> {
+  const { orgId } = ctx;
+  await inOrganizationQueryScope(orgId, () =>
+    sequelize.transaction(async (transaction) => {
+      await ctx.assertOwned(transaction);
+      await lockConnection(orgId, transaction);
+      if (!(await lockPerson(orgId, person.id, transaction))) return;
+      await write(
+        `UPDATE copilot_usage_people
+            SET earlier_failed_runs = earlier_failed_runs + 1, updated_at = now()
+          WHERE organization_id = :orgId AND id = :personId AND earlier_before IS NOT NULL;`,
+        { orgId, personId: person.id },
         transaction,
       );
     }),

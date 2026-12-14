@@ -603,6 +603,7 @@ describe("settings", () => {
     await choose("select-copilot-earlier-days", /Last 30 days/);
     for (const note of [
       "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.",
+      "When the daily limit is reached, new prompts wait until the next day, so a busy day can need a higher limit.",
       "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.",
     ]) {
       expect(screen.getByText(note)).toBeInTheDocument();

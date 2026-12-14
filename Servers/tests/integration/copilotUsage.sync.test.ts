@@ -1054,6 +1054,40 @@ describe("copilot usage sync", () => {
     });
   });
 
+  describe("earlier prompts the model fails for", () => {
+    const failedRuns = async () => (await people(org))[U1].earlier_failed_runs;
+
+    it("count as not checked in the fifth run in a row, if the model works otherwise", async () => {
+      graph.prompts[U1] = [copilotPrompt(after(-HOUR), "large")];
+      await cover(U1);
+      await saveSettings(org, { earlier_days: 7, confirm_earlier_prompts: true });
+      model.answer = (text) => (text === "large" ? new Error("busy") : {});
+      for (let failed = 1; failed <= 4; failed++) {
+        clock.set(after(DAY + failed * HOUR));
+        expect(await run()).toMatchObject({
+          status: "completed",
+          code: null,
+          counts: { prompts_read: 0 },
+        });
+        expect(await failedRuns()).toBe(failed);
+        expect((await people(org))[U1].earlier_before).toEqual(START);
+      }
+      // With the model down for everybody nothing is given up.
+      const answer = model.answer;
+      model.answer = () => new Error("down");
+      clock.set(after(DAY + 5 * HOUR));
+      await run();
+      expect(await failedRuns()).toBe(4);
+      expect((await people(org))[U1].earlier_before).toEqual(START);
+
+      model.answer = answer;
+      clock.set(after(DAY + 6 * HOUR));
+      expect((await run()).counts).toMatchObject({ prompts_read: 1, prompts_not_checked: 1 });
+      expect(await failedRuns()).toBe(0);
+      expect((await people(org))[U1].earlier_before).toEqual(after(-7 * DAY));
+    });
+  });
+
   it("lists as checked only the sensitive uses that are still on at the end", async () => {
     await cover(U1);
     graph.prompts[U1] = [copilotPrompt(after(HOUR), "read the mood")];

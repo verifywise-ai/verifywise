@@ -43,6 +43,11 @@ export class HeldSteps {
     return this.released.shift();
   }
 
+  /** Whether any call worked so far. */
+  get anyAnswer(): boolean {
+    return this.answered;
+  }
+
   /** Whether a step still waits for a call that works. */
   get waiting(): boolean {
     return this.held.length > 0;
