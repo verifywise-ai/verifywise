@@ -22,6 +22,7 @@ import {
 } from "./connection.service";
 import { isPromptPreviewEnabled } from "./copilotUsage.availability";
 import { COPILOT_USAGE_ERRORS, CopilotUsageError } from "./copilotUsage.errors";
+import { getFindingDetails, listFindings } from "./findingsList.service";
 import { previewPrompts } from "./prompts.service";
 import {
   addStarterPurposes,
@@ -86,7 +87,7 @@ const handle =
     }
   };
 
-// ---- Access and coverage -------------------------------------------------
+// ---- Access, coverage and findings ---------------------------------------
 
 /** Open to every member: the answer is four booleans about the caller. */
 export const getCopilotUsageAccess = handle("getCopilotUsageAccess", (req) => getAccess(req));
@@ -107,6 +108,20 @@ export const requireCopilotResults = async (
 
 export const getCopilotUsageCoverage = handle("getCopilotUsageCoverage", (req) =>
   getCoverage(orgId(req)),
+);
+
+export const getCopilotUsageFindings = handle("getCopilotUsageFindings", (req) =>
+  listFindings(orgId(req)),
+);
+
+/** The answer can name employees, so no cache may keep it. */
+export const getCopilotUsageFinding = async (req: Request, res: Response): Promise<any> => {
+  res.setHeader("Cache-Control", "no-store");
+  return answerFinding(req, res);
+};
+
+const answerFinding = handle("getCopilotUsageFinding", (req) =>
+  getFindingDetails(orgId(req), pathId(req)),
 );
 
 // ---- Settings ------------------------------------------------------------

@@ -703,6 +703,13 @@ describe("copilot usage routes", () => {
       ai_app: null,
       owners: [expect.objectContaining({ id: a.userId })],
     });
+    const findingsOfB = (await b.request.get(`${BASE}/findings`).expect(200)).body.data;
+    expect(findingsOfB.total).toBe(1);
+    const findingB = `${BASE}/findings/${findingsOfB.findings[0].id}`;
+    expect((await b.request.get(findingB).expect(200)).body.data.people).toHaveLength(1);
+    await record(a.request.get(`${BASE}/findings`), 200);
+    expect(answers[answers.length - 1].data).toEqual({ findings: [], total: 0 });
+    await record(a.request.get(findingB), 404, "finding_not_found");
     await record(put(a, `/purposes/${purposeB}`, { name: "Mine" }), 404, "purpose_not_found");
     await record(a.request.delete(`${BASE}/purposes/${purposeB}`), 404, "purpose_not_found");
     await record(post(a, "/purposes", { name: "A", owner_id: b.userId }), 400, "invalid_owner");

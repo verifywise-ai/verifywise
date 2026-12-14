@@ -13,6 +13,7 @@ import { escapeHtml } from "../../utils/sanitization.utils";
 import { getUserLanguage } from "../../utils/userPreference.utils";
 import { listAdmins, type CopilotAdmin } from "./admins.service";
 import { COPILOT_USAGE_KEY, SMALL_TEAM_SIZE } from "./copilotUsage.constants";
+import { TEAM_JOINS, TEAM_NAME, TEAM_SIZES } from "./findingsList.service";
 import { readSettings } from "./settings.service";
 
 /**
@@ -21,13 +22,12 @@ import { readSettings } from "./settings.service";
  * that join it later are not.
  *
  * A message holds the names of the sensitive use and the team, never an employee, a number of
- * people or anything from a prompt. While employee names are off, teams are named by the rule
- * of hideSmallGroups in stats.service: not a small one, and none at all when the small ones have
- * fewer than 5 people together, because the missing name would then point to them.
+ * people or anything from a prompt. While employee names are off, teams are named by the rule of
+ * TEAM_NAME in findingsList.service, as on the page the message links to.
  */
 
 const fileName = "findingNotifications.service.ts";
-const PAGE = "/shadow-ai/copilot";
+const PAGE = "/shadow-ai/copilot?tab=findings";
 /** How many findings the one line in the app names. The email lists them all. */
 const MAX_NAMED = 5;
 
@@ -45,26 +45,15 @@ interface NewFinding {
  */
 const takeNewFindings = (orgId: number): Promise<NewFinding[]> =>
   sequelize.query<NewFinding>(
-    `WITH sizes AS (
-       SELECT t.group_id, count(*) AS people
-         FROM copilot_usage_teams t
-         JOIN copilot_usage_people p
-           ON p.organization_id = t.organization_id AND p.group_id = t.group_id
-        WHERE t.organization_id = :orgId GROUP BY t.group_id),
-     small AS (
-       SELECT COALESCE(sum(people), 0) AS people FROM sizes WHERE people < :smallTeam),
+    `WITH ${TEAM_SIZES},
      taken AS (
        UPDATE copilot_usage_findings SET notified_at = now()
         WHERE organization_id = :orgId AND status = 'open' AND notified_at IS NULL
        RETURNING id, organization_id, purpose_id, purpose_name, group_id, team_name)
      SELECT f.id, f.purpose_name AS use, p.owner_id,
-            CASE WHEN c.show_employee_names
-                   OR (s.people >= :smallTeam AND (small.people = 0 OR small.people >= :smallTeam))
-                 THEN f.team_name END AS team
+            ${TEAM_NAME} AS team
        FROM taken f
-       CROSS JOIN small
-       LEFT JOIN sizes s ON s.group_id = f.group_id
-       LEFT JOIN copilot_usage_connections c ON c.organization_id = f.organization_id
+       ${TEAM_JOINS}
        LEFT JOIN copilot_usage_purposes p
          ON p.id = f.purpose_id AND p.organization_id = f.organization_id
       ORDER BY lower(f.purpose_name), lower(f.team_name), f.id;`,
@@ -120,10 +109,11 @@ const sendEmail = (
         "Copilot prompts matched sensitive uses of your organization. Prompt text is never stored or sent by email.",
       ),
       // Inserted as it is, so every name is escaped here.
+      // The label column of the shared style is made for short words, not for a sensitive use.
       findings_html: findings
         .map(
           ({ use, team }) =>
-            `<tr><td class="data-label">${escapeHtml(use)}</td><td class="data-value">${escapeHtml(team ?? "")}</td></tr>`,
+            `<tr><td class="data-label" style="width: 60%; padding-right: 24px;">${escapeHtml(use)}</td><td class="data-value">${escapeHtml(team ?? "")}</td></tr>`,
         )
         .join(""),
       action_text: translate(lang, "Open Microsoft 365 Copilot"),

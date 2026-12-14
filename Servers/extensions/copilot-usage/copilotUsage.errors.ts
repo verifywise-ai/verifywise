@@ -44,6 +44,7 @@ export const COPILOT_USAGE_ERRORS = {
   invalid_policy: [400, "Choose a policy of this organization"],
   too_many_purposes: [400, "You can have up to 30 sensitive uses"],
   purpose_not_found: [404, "This sensitive use does not exist"],
+  finding_not_found: [404, "This finding does not exist"],
   duplicate_purpose: [409, "Another sensitive use already has this name"],
   invalid_approval: [
     400,
