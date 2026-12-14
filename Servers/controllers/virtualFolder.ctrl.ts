@@ -11,7 +11,8 @@
  *   permission manages them.
  * - Deleting a folder: the same, plus file.edit when the folder or a
  *   subfolder holds files and policy.edit when one holds policies, since the
- *   delete cascades to both mapping tables.
+ *   delete cascades to both mapping tables. Refused when one of the files is
+ *   a file the caller cannot open.
  * - Putting files into folders and taking them out: file.edit, checked by
  *   authorize() on the routes.
  * Both keys are held by Admin and Editor by default, as the old role-name
@@ -382,13 +383,31 @@ export const deleteFolder = async (req: Request, res: Response): Promise<Respons
     }
 
     // The delete unfiles everything in the folder and its subfolders.
-    const contents = await getFolderTreeContentsQuery(req.organizationId!, folderId, transaction);
+    const contents = await getFolderTreeContentsQuery(
+      req.organizationId!,
+      folderId,
+      fileReader(req),
+      transaction,
+    );
     if (
       (contents.hasFiles && !permissions.files) ||
       (contents.hasPolicies && !permissions.policies)
     ) {
       await transaction.rollback();
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
+    }
+
+    // The caller's lists and counts leave these files out, so the folder may
+    // look empty to them.
+    if (contents.hasHiddenFiles) {
+      await transaction.rollback();
+      return res
+        .status(403)
+        .json(
+          STATUS_CODE[403](
+            req.t!("This folder holds files you cannot open. Ask an Admin to delete it."),
+          ),
+        );
     }
 
     const deleted = await deleteFolderByIdQuery(req.organizationId!, folderId, transaction);

@@ -183,7 +183,8 @@ enum FileSource {
 below). `GET /file-manager/`, `/file-manager/with-metadata` and `/file-manager/:id/versions` pass the
 caller as `onlyReadableBy`, which filters both the rows and the total; `versions` answers 403 for a file
 the caller cannot open. The folder routes (`/virtual-folders`, `/tree`, `/:id`, `/:id/files` and
-`/uncategorized`) do the same, so a folder's `file_count` matches its list. `/file-manager/search` covers
+`/uncategorized`) do the same, so a folder's `file_count` matches its list. Deleting a folder that holds, in it or a
+subfolder, a file the caller cannot open answers 403. `/file-manager/search` covers
 organization-level files only.
 
 ### Files

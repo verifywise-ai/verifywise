@@ -207,7 +207,17 @@ describe("file list access", () => {
     });
     expect(await seen(groupMember, "Editor")).toEqual(everything);
     expect(await seen(await user("Auditor", projectId), "Auditor")).toEqual(everything);
-    expect(await seen(await user("Admin"), "Admin")).toEqual(everything);
+    const admin = await user("Admin");
+    expect(await seen(admin, "Admin")).toEqual(everything);
+
+    // The folder looks empty to the outsider, whose delete would unfile it.
+    const url = `/api/virtual-folders/${folder.id}`;
+    const refused = await (await apiFor(await user("Editor"), "Editor")).delete(url);
+    expect(refused.status).toBe(403);
+    expect(refused.body.data).toBe(
+      "This folder holds files you cannot open. Ask an Admin to delete it.",
+    );
+    expect((await (await apiFor(groupMember, "Editor")).delete(url)).status).toBe(200);
   });
 
   it("shows only the versions the caller can open", async () => {

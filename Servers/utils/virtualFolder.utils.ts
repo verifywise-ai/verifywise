@@ -243,15 +243,22 @@ export const deleteFolderByIdQuery = async (
 
 /**
  * What deleting a folder would unfile: whether the folder or any of its
- * subfolders holds files or policies. The delete cascades to subfolders and
- * to both mapping tables.
+ * subfolders holds files or policies, and whether any of the files is one the
+ * reader cannot open (their folder list and count leave it out). The delete
+ * cascades to subfolders and to both mapping tables.
  */
 export const getFolderTreeContentsQuery = async (
   organizationId: number,
   folderId: number,
+  reader: FileReader,
   transaction?: Transaction,
-): Promise<{ hasFiles: boolean; hasPolicies: boolean }> => {
-  const [row] = await sequelize.query<{ has_files: boolean; has_policies: boolean }>(
+): Promise<{ hasFiles: boolean; hasPolicies: boolean; hasHiddenFiles: boolean }> => {
+  const access = readableByFilter("f", reader);
+  const [row] = await sequelize.query<{
+    has_files: boolean;
+    has_policies: boolean;
+    has_hidden_files: boolean;
+  }>(
     `WITH RECURSIVE tree AS (
        SELECT id FROM virtual_folders WHERE organization_id = :organizationId AND id = :folderId
        UNION ALL
@@ -263,12 +270,25 @@ export const getFolderTreeContentsQuery = async (
        EXISTS (SELECT 1 FROM file_folder_mappings m
                 WHERE m.organization_id = :organizationId
                   AND m.folder_id IN (SELECT id FROM tree)) AS has_files,
+       EXISTS (SELECT 1 FROM file_folder_mappings m
+                 JOIN files f ON f.id = m.file_id AND f.organization_id = m.organization_id
+                WHERE m.organization_id = :organizationId
+                  AND m.folder_id IN (SELECT id FROM tree)
+                  AND (TRUE ${access.clause}) IS NOT TRUE) AS has_hidden_files,
        EXISTS (SELECT 1 FROM policy_folder_mappings m
                 WHERE m.organization_id = :organizationId
                   AND m.folder_id IN (SELECT id FROM tree)) AS has_policies`,
-    { replacements: { organizationId, folderId }, type: QueryTypes.SELECT, transaction },
+    {
+      replacements: { ...access.replacements, organizationId, folderId },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
   );
-  return { hasFiles: Boolean(row?.has_files), hasPolicies: Boolean(row?.has_policies) };
+  return {
+    hasFiles: Boolean(row?.has_files),
+    hasPolicies: Boolean(row?.has_policies),
+    hasHiddenFiles: Boolean(row?.has_hidden_files),
+  };
 };
 
 /**

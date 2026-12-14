@@ -546,7 +546,11 @@ const FileManager: React.FC = (): JSX.Element => {
       setIsDeletingFolder(true);
       const folderName = folderToDelete.name;
       try {
-        await handleDeleteFolder(folderToDelete.id);
+        // A refused delete has already shown the server's reason as a toast.
+        if (!(await handleDeleteFolder(folderToDelete.id))) {
+          handleCloseDeleteFolder();
+          return;
+        }
         // If viewing the deleted folder, reset to "all"
         if (typeof selectedFolder === "number" && selectedFolder === folderToDelete.id) {
           setSelectedFolder("all");
