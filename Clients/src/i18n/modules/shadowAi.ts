@@ -378,6 +378,8 @@ export const de: Record<string, string> = {
   "Could not load the details.": "Die Details konnten nicht geladen werden.",
   "The flagged prompts behind this finding are no longer stored, so apps and employees are not shown.":
     "Die markierten Prompts zu dieser Feststellung sind nicht mehr gespeichert. Apps und Mitarbeitende werden deshalb nicht angezeigt.",
+  "Apps are not shown because fewer than 5 people were involved.":
+    "Apps werden nicht angezeigt, weil weniger als 5 Personen beteiligt waren.",
   "Employee names are turned off in Copilot settings.":
     "Die Namen der Mitarbeitenden sind in den Copilot-Einstellungen ausgeschaltet.",
   "Apps and employees count only the prompts that are still stored: {count} of {total}.":
@@ -760,6 +762,8 @@ export const fr: Record<string, string> = {
   "Could not load the details.": "Impossible de charger les détails.",
   "The flagged prompts behind this finding are no longer stored, so apps and employees are not shown.":
     "Les prompts signalés à l'origine de ce constat ne sont plus enregistrés : les applications et les employés ne sont donc pas affichés.",
+  "Apps are not shown because fewer than 5 people were involved.":
+    "Les applications ne sont pas affichées, car moins de 5 personnes étaient concernées.",
   "Employee names are turned off in Copilot settings.":
     "Les noms des employés sont désactivés dans les paramètres de Copilot.",
   "Apps and employees count only the prompts that are still stored: {count} of {total}.":
@@ -1138,6 +1142,8 @@ export const es: Record<string, string> = {
   "Could not load the details.": "No se pudieron cargar los detalles.",
   "The flagged prompts behind this finding are no longer stored, so apps and employees are not shown.":
     "Los prompts marcados de este hallazgo ya no están guardados, por lo que no se muestran las aplicaciones ni los empleados.",
+  "Apps are not shown because fewer than 5 people were involved.":
+    "No se muestran las aplicaciones porque participaron menos de 5 personas.",
   "Employee names are turned off in Copilot settings.":
     "Los nombres de los empleados están desactivados en la configuración de Copilot.",
   "Apps and employees count only the prompts that are still stored: {count} of {total}.":

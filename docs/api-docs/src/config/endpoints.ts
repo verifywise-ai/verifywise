@@ -13759,7 +13759,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/v1/copilot-usage/findings',
     summary: "List the Copilot usage findings",
-    description: "Open findings first, then by the latest prompt, at most 1000. All of it comes from what the checks stored; Microsoft is not asked, and prompt text is never stored. With employee names off, people is null when it is from 1 to 4, and team is null for one that is not covered any more or is too small to be named.",
+    description: "Open findings first, then by the latest prompt, at most 1000. All of it comes from what the checks stored; Microsoft is not asked, and prompt text is never stored. With employee names off, team is null for one that is not covered any more or is too small to be named. A finding of 1 to 4 people then has people null, prompts null when below 5, and only the day in first_seen_at and last_seen_at (noon UTC).",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -13774,7 +13774,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/v1/copilot-usage/findings/{id}',
     summary: "Get the apps and the employees behind a Copilot usage finding",
-    description: "Counted from the flagged prompts that are still stored: the retention period and disconnecting Microsoft 365 delete them, so the numbers can be lower than those of the finding. Never holds prompt text.",
+    description: "Counted from the flagged prompts that are still stored: the retention period and disconnecting Microsoft 365 delete them, so the numbers can be lower than those of the finding. With employee names off, people is null, and so are stored_prompts and apps for a finding of 1 to 4 people. Never holds prompt text.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },

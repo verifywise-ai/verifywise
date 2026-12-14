@@ -129,13 +129,21 @@ describe("CopilotFindings", () => {
   });
 
   it("names nobody while employee names are off", async () => {
-    mount([finding(1, { team: null, people: null })], () => ({ ...DETAILS, people: null }));
+    mount([finding(1, { team: null, prompts: null, people: null })], () => ({
+      id: 1,
+      stored_prompts: null,
+      apps: null,
+      people: null,
+    }));
     await openFirst();
     expect(
       await screen.findByText("Employee names are turned off in Copilot settings."),
     ).toBeInTheDocument();
     expect(screen.getByText("Team not shown")).toBeInTheDocument();
-    expect(screen.getByText("Fewer than 5")).toBeInTheDocument();
+    expect(screen.getAllByText("Fewer than 5")).toHaveLength(2);
+    expect(screen.getByText(/^Apps are not shown/)).toBeInTheDocument();
+    // Days only: no time of a prompt.
+    expect(screen.queryByText(/\d:\d\d/)).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Employees" })).not.toBeInTheDocument();
   });
 

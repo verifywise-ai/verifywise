@@ -173,7 +173,7 @@ export const copilotUsageContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { text: 'If **Show employee names** is off, no employee is listed, small teams are not named and a number of people below 5 reads "Fewer than 5".' },
+        { text: 'If **Show employee names** is off, no employee is listed and small teams are not named. For a finding with fewer than 5 people, you see days instead of exact times, no apps, and "Fewer than 5" in place of small numbers.' },
         { text: 'Apps and employees disappear when the retention period of the flagged prompts ends, or when you disconnect Microsoft 365. The finding and its totals stay.' },
         { text: 'A finding closes when you delete its sensitive use. You can\'t close one by hand yet.' },
       ],

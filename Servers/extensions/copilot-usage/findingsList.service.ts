@@ -2,6 +2,7 @@ import { QueryTypes } from "sequelize";
 import { sequelize } from "../../database/db";
 import { decrypt } from "../../utils/encryption.utils";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
+import { IS_ADMIN, readAdminRoleIds } from "./admins.service";
 import { SMALL_TEAM_SIZE } from "./copilotUsage.constants";
 import { CopilotUsageError } from "./copilotUsage.errors";
 import type { PurposeRule } from "./purposes.service";
@@ -10,8 +11,9 @@ import type { PurposeRule } from "./purposes.service";
  * What the Findings tab shows. Everything comes from what the checks stored: Microsoft is not
  * asked, and no text of a prompt exists here.
  *
- * While employee names are off no name or email leaves this file, a number of people from 1 to 4
- * is left out, and a team is named by the rule of TEAM_NAME.
+ * While employee names are off no name or email leaves this file, and a team is named by the rule
+ * of TEAM_NAME. A finding of 1 to 4 people then also has no number of people, no number of prompts
+ * below 5, no apps, and days in place of times, so that nobody can be singled out by them.
  */
 
 /** Every open finding fits: 30 sensitive uses in 20 teams make 600. */
@@ -27,13 +29,15 @@ export interface CopilotFinding {
   status: "open" | "closed";
   /** Why it was closed, if the reason is known. */
   outcome: string | null;
-  prompts: number;
-  /** Null: fewer than 5, and employee names are off. */
+  /** Null: fewer than 5, of a small group. */
+  prompts: number | null;
+  /** Null: fewer than 5, and employee names are off. This is what "small group" means here. */
   people: number | null;
+  /** This and last_seen_at: noon UTC of the day for a small group. */
   first_seen_at: string;
   last_seen_at: string;
   closed_at: string | null;
-  /** Of the sensitive use now. Null when it was deleted, has none or the owner left. */
+  /** Of the sensitive use now. Null when it was deleted, has none or the owner is no longer an Admin. */
   owner: { id: number; name: string; surname: string } | null;
   policy: { id: number; title: string } | null;
 }
@@ -46,9 +50,12 @@ export interface CopilotFindings {
 
 export interface CopilotFindingDetails {
   id: number;
-  /** Flagged prompts that are still stored. Retention and disconnecting delete them. */
-  stored_prompts: number;
-  apps: Array<{ app_class: string; prompts: number }>;
+  /**
+   * Flagged prompts that are still stored. Retention and disconnecting delete them. Null, as the
+   * apps, for a small group while employee names are off.
+   */
+  stored_prompts: number | null;
+  apps: Array<{ app_class: string; prompts: number }> | null;
   /** Latest first. Null while employee names are off. */
   people: Array<{
     name: string | null;
@@ -84,6 +91,15 @@ export const TEAM_NAME = `
          OR (s.people >= :smallTeam AND (small.people = 0 OR small.people >= :smallTeam))
        THEN f.team_name END`;
 
+/** Whether a finding `f` joined to its connection `c` must not tell more than that it exists. */
+const IS_SMALL_GROUP = `
+  (NOT COALESCE(c.show_employee_names, false) AND f.people_count BETWEEN 1 AND :smallTeam - 1)`;
+/** Noon, so that it is the same day in nearly every time zone. */
+const seenAt = (column: string) => `
+  CASE WHEN ${IS_SMALL_GROUP}
+       THEN (date_trunc('day', ${column} AT TIME ZONE 'UTC') + interval '12 hours') AT TIME ZONE 'UTC'
+       ELSE ${column} END`;
+
 interface FindingRow extends Omit<
   CopilotFinding,
   "owner" | "policy" | "first_seen_at" | "last_seen_at" | "closed_at"
@@ -105,11 +121,11 @@ export function listFindings(orgId: number): Promise<CopilotFindings> {
     const rows = await sequelize.query<FindingRow>(
       `WITH ${TEAM_SIZES}
        SELECT f.id, f.purpose_name AS use, f.rule, ${TEAM_NAME} AS team, f.status, f.outcome,
-              f.prompt_count AS prompts,
-              CASE WHEN c.show_employee_names OR f.people_count = 0
-                     OR f.people_count >= :smallTeam
-                   THEN f.people_count END AS people,
-              f.first_seen_at, f.last_seen_at, f.closed_at,
+              CASE WHEN NOT ${IS_SMALL_GROUP} OR f.prompt_count >= :smallTeam
+                   THEN f.prompt_count END AS prompts,
+              CASE WHEN NOT ${IS_SMALL_GROUP} THEN f.people_count END AS people,
+              ${seenAt("f.first_seen_at")} AS first_seen_at,
+              ${seenAt("f.last_seen_at")} AS last_seen_at, f.closed_at,
               u.id AS owner_id, u.name AS owner_name, u.surname AS owner_surname,
               pm.id AS policy_id, pm.title AS policy_title,
               (count(*) OVER ())::int AS total
@@ -118,7 +134,7 @@ export function listFindings(orgId: number): Promise<CopilotFindings> {
          LEFT JOIN copilot_usage_purposes p
            ON p.id = f.purpose_id AND p.organization_id = f.organization_id
          LEFT JOIN organization_members m
-           ON m.user_id = p.owner_id AND m.organization_id = p.organization_id
+           ON m.user_id = p.owner_id AND m.organization_id = p.organization_id AND ${IS_ADMIN}
          LEFT JOIN users u ON u.id = m.user_id
          LEFT JOIN policy_manager pm
            ON pm.id = p.policy_id AND pm.organization_id = p.organization_id
@@ -126,7 +142,12 @@ export function listFindings(orgId: number): Promise<CopilotFindings> {
         ORDER BY (f.status = 'open') DESC, f.last_seen_at DESC, f.id DESC
         LIMIT :limit;`,
       {
-        replacements: { orgId, smallTeam: SMALL_TEAM_SIZE, limit: MAX_FINDINGS },
+        replacements: {
+          orgId,
+          smallTeam: SMALL_TEAM_SIZE,
+          limit: MAX_FINDINGS,
+          adminRoleIds: await readAdminRoleIds(orgId),
+        },
         type: QueryTypes.SELECT,
       },
     );
@@ -168,45 +189,44 @@ const open = (value: string | null): string | null => (value === null ? null : d
 export function getFindingDetails(orgId: number, id: number): Promise<CopilotFindingDetails> {
   return inOrganizationQueryScope(orgId, async () => {
     const replacements = { orgId, id };
-    const [finding] = await sequelize.query<{ names: boolean }>(
-      `SELECT COALESCE(c.show_employee_names, false) AS names
-         FROM copilot_usage_findings f
-         LEFT JOIN copilot_usage_connections c ON c.organization_id = f.organization_id
-        WHERE f.organization_id = :orgId AND f.id = :id;`,
-      { replacements, type: QueryTypes.SELECT },
-    );
-    if (!finding) throw new CopilotUsageError("finding_not_found");
     const apps = await sequelize.query<{ app_class: string; prompts: number }>(
       `SELECT app_class, count(*)::int AS prompts FROM copilot_usage_occurrences
         WHERE organization_id = :orgId AND finding_id = :id
         GROUP BY app_class ORDER BY prompts DESC, app_class;`,
       { replacements, type: QueryTypes.SELECT },
     );
-    // Not even read while names are off.
-    const people = finding.names
-      ? await sequelize.query<PersonRow>(
-          `SELECT p.name_encrypted, p.email_encrypted, count(*)::int AS prompts,
-                  min(o.occurred_at) AS first_at, max(o.occurred_at) AS last_at
-             FROM copilot_usage_occurrences o
-             JOIN copilot_usage_people p
-               ON p.organization_id = o.organization_id AND p.id = o.person_id
-            WHERE o.organization_id = :orgId AND o.finding_id = :id
-            GROUP BY p.id ORDER BY last_at DESC, p.id;`,
-          { replacements, type: QueryTypes.SELECT },
-        )
-      : null;
+    const people = await sequelize.query<PersonRow>(
+      `SELECT p.name_encrypted, p.email_encrypted, count(*)::int AS prompts,
+              min(o.occurred_at) AS first_at, max(o.occurred_at) AS last_at
+         FROM copilot_usage_occurrences o
+         JOIN copilot_usage_people p
+           ON p.organization_id = o.organization_id AND p.id = o.person_id
+        WHERE o.organization_id = :orgId AND o.finding_id = :id
+        GROUP BY p.id ORDER BY last_at DESC, p.id;`,
+      { replacements, type: QueryTypes.SELECT },
+    );
+    // Last, so that names turned off since the start of this request count.
+    const [finding] = await sequelize.query<{ names: boolean; small: boolean }>(
+      `SELECT COALESCE(c.show_employee_names, false) AS names, ${IS_SMALL_GROUP} AS small
+         FROM copilot_usage_findings f
+         LEFT JOIN copilot_usage_connections c ON c.organization_id = f.organization_id
+        WHERE f.organization_id = :orgId AND f.id = :id;`,
+      { replacements: { ...replacements, smallTeam: SMALL_TEAM_SIZE }, type: QueryTypes.SELECT },
+    );
+    if (!finding) throw new CopilotUsageError("finding_not_found");
     return {
       id,
-      stored_prompts: apps.reduce((sum, { prompts }) => sum + prompts, 0),
-      apps,
-      people:
-        people?.map((person) => ({
-          name: open(person.name_encrypted),
-          email: open(person.email_encrypted),
-          prompts: person.prompts,
-          first_seen_at: person.first_at.toISOString(),
-          last_seen_at: person.last_at.toISOString(),
-        })) ?? null,
+      stored_prompts: finding.small ? null : apps.reduce((sum, { prompts }) => sum + prompts, 0),
+      apps: finding.small ? null : apps,
+      people: finding.names
+        ? people.map((person) => ({
+            name: open(person.name_encrypted),
+            email: open(person.email_encrypted),
+            prompts: person.prompts,
+            first_seen_at: person.first_at.toISOString(),
+            last_seen_at: person.last_at.toISOString(),
+          }))
+        : null,
     };
   });
 }

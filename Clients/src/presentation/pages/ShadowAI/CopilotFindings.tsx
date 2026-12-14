@@ -211,7 +211,9 @@ export function CopilotFindings() {
                             uppercase={false}
                           />
                         </TableCell>
-                        <TableCell sx={table.body.cell}>{finding.prompts}</TableCell>
+                        <TableCell sx={table.body.cell}>
+                          {finding.prompts ?? t("Fewer than 5")}
+                        </TableCell>
                         <TableCell sx={table.body.cell}>
                           {finding.people ?? t("Fewer than 5")}
                         </TableCell>
@@ -305,8 +307,10 @@ function FindingDetails({ finding }: { finding: CopilotUsageFinding }) {
   const formatDate = useFormattedDate();
   const { data, isFetching, refetch } = useCopilotFinding(finding.id);
   const outcome = finding.outcome ? OUTCOMES[finding.outcome] : undefined;
+  // For a small group the server gives only the day.
+  const seen = { includeTime: finding.people !== null };
   const apps =
-    data &&
+    data?.apps &&
     addUp(data.apps.map((app) => ({ name: copilotAppName(app.app_class, t), count: app.prompts })));
 
   return (
@@ -320,12 +324,8 @@ function FindingDetails({ finding }: { finding: CopilotUsageFinding }) {
           m: 0,
         }}
       >
-        <Fact label={t("First seen")}>
-          {formatDate(finding.first_seen_at, { includeTime: true })}
-        </Fact>
-        <Fact label={t("Last seen")}>
-          {formatDate(finding.last_seen_at, { includeTime: true })}
-        </Fact>
+        <Fact label={t("First seen")}>{formatDate(finding.first_seen_at, seen)}</Fact>
+        <Fact label={t("Last seen")}>{formatDate(finding.last_seen_at, seen)}</Fact>
         {finding.closed_at && (
           <Fact label={t("Closed")}>
             {formatDate(finding.closed_at, { includeTime: true })}
@@ -368,16 +368,21 @@ function FindingDetails({ finding }: { finding: CopilotUsageFinding }) {
           ) : (
             <Note>{t("Employee names are turned off in Copilot settings.")}</Note>
           )}
-          {data.stored_prompts < finding.prompts && (
-            <Note>
-              {fill(
-                t(
-                  "Apps and employees count only the prompts that are still stored: {count} of {total}.",
-                ),
-                { count: data.stored_prompts, total: finding.prompts },
-              )}
-            </Note>
+          {!data.apps && (
+            <Note>{t("Apps are not shown because fewer than 5 people were involved.")}</Note>
           )}
+          {data.stored_prompts !== null &&
+            finding.prompts !== null &&
+            data.stored_prompts < finding.prompts && (
+              <Note>
+                {fill(
+                  t(
+                    "Apps and employees count only the prompts that are still stored: {count} of {total}.",
+                  ),
+                  { count: data.stored_prompts, total: finding.prompts },
+                )}
+              </Note>
+            )}
         </>
       )}
     </Stack>

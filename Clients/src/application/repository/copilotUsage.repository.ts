@@ -255,9 +255,11 @@ export interface CopilotUsageFinding {
   status: "open" | "closed";
   /** Why it was closed, such as purpose_deleted. */
   outcome: string | null;
-  prompts: number;
+  /** Null: fewer than 5, when people is null. */
+  prompts: number | null;
   /** Null: fewer than 5, while employee names are off. */
   people: number | null;
+  /** Only the day counts, here and in last_seen_at, when people is null. */
   first_seen_at: string;
   last_seen_at: string;
   closed_at: string | null;
@@ -274,9 +276,12 @@ export interface CopilotUsageFindings {
 
 export interface CopilotUsageFindingDetails {
   id: number;
-  /** Flagged prompts not deleted yet. The numbers below count only these. */
-  stored_prompts: number;
-  apps: Array<{ app_class: string; prompts: number }>;
+  /**
+   * Flagged prompts not deleted yet. The numbers below count only these. Null, as the apps, for
+   * fewer than 5 people while employee names are off.
+   */
+  stored_prompts: number | null;
+  apps: Array<{ app_class: string; prompts: number }> | null;
   /** Null while employee names are off. */
   people: Array<{
     name: string | null;

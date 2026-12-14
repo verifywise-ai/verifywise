@@ -3,6 +3,7 @@
  * who is named, and what stays hidden while employee names are off.
  */
 
+import { sequelize } from "../../database/db";
 import {
   getFindingDetails,
   listFindings,
@@ -142,6 +143,20 @@ describe("copilot usage findings list", () => {
     ]);
   });
 
+  it("names no owner who is no longer an Admin", async () => {
+    await exec(`UPDATE copilot_usage_purposes SET owner_id = :userId WHERE id = :purpose`, {
+      userId,
+      purpose,
+    });
+    await addFinding();
+    expect((await listFindings(org)).findings[0].owner).toMatchObject({ id: userId });
+    await exec(
+      `UPDATE organization_members SET role_id = 3 WHERE organization_id = :org AND user_id = :userId`,
+      { org, userId },
+    );
+    expect((await listFindings(org)).findings[0].owner).toBeNull();
+  });
+
   it("keeps the finding of a deleted sensitive use, closed and without an owner", async () => {
     await addFinding();
     await deletePurpose(org, purpose);
@@ -217,7 +232,40 @@ describe("copilot usage findings list", () => {
       const peopleOf = (id: number) => findings.find((finding) => finding.id === id)?.people;
       expect(peopleOf(few)).toBeNull();
       expect(peopleOf(enough)).toBe(5);
-      expect(await getFindingDetails(org, few)).toMatchObject({ stored_prompts: 1, people: null });
+      expect(await getFindingDetails(org, few)).toEqual({
+        id: few,
+        stored_prompts: null,
+        apps: null,
+        people: null,
+      });
+    });
+
+    it("gives days and no small number of prompts for fewer than 5 people", async () => {
+      await addFinding({ people_count: 4, prompt_count: 4 });
+      await addFinding({ group_id: G2, people_count: 4, prompt_count: 5, last_seen_at: at(4) });
+      const { findings } = await listFindings(org);
+      const noon = (day: number) => new Date(Date.UTC(2026, 2, day, 12)).toISOString();
+      expect(findings[0]).toMatchObject({
+        prompts: null,
+        first_seen_at: noon(1),
+        last_seen_at: noon(5),
+      });
+      expect(findings[1].prompts).toBe(5);
+    });
+
+    it("keeps the apps and the times of 5 people", async () => {
+      const id = await addFinding({ people_count: 5 });
+      await addPrompt(id, await addPerson());
+      expect((await listFindings(org)).findings[0]).toMatchObject({
+        prompts: 3,
+        last_seen_at: at(5),
+      });
+      expect(await getFindingDetails(org, id)).toEqual({
+        id,
+        stored_prompts: 1,
+        apps: [{ app_class: "X.Word", prompts: 1 }],
+        people: null,
+      });
     });
 
     it.each([
@@ -230,6 +278,22 @@ describe("copilot usage findings list", () => {
       const { findings } = await listFindings(org);
       expect(findings[0].team).toBe(team);
     });
+  });
+
+  it("names nobody when names are turned off during the request", async () => {
+    const id = await addFinding();
+    await addPrompt(id, await addPerson({ name_encrypted: encrypt("Ada") }));
+    const query = sequelize.query.bind(sequelize) as (...args: unknown[]) => Promise<unknown>;
+    const spy = jest.spyOn(sequelize, "query").mockImplementation((async (...args: unknown[]) => {
+      const result = await query(...args);
+      if (String(args[0]).includes("name_encrypted")) await hideNames();
+      return result;
+    }) as never);
+    try {
+      expect(await getFindingDetails(org, id)).toMatchObject({ apps: null, people: null });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("names no team when the connection row is gone", async () => {

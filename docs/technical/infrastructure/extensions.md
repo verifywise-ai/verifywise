@@ -1830,9 +1830,12 @@ closes only when its sensitive use is deleted. Neither answer holds prompt text.
 - The list takes its numbers from the finding, the details count the flagged
   prompts that are still stored. Retention and disconnecting delete those, so the
   details can be lower, and the page says so.
-- With employee names off, the details do not read the people at all (`people` is
-  null), a number of people from 1 to 4 is null in the list, and teams are named by
-  `TEAM_NAME`, which the notifications share.
+- With employee names off, the details give no people (`people` is null) and teams
+  are named by `TEAM_NAME`, which the notifications share. A finding of 1 to 4
+  people then also has no number of people, no number of prompts below 5, no apps,
+  and days in place of times (`IS_SMALL_GROUP`). The details read the setting last,
+  so turning names off during a request counts.
+- The owner is named only while they are still an Admin, as on the Sensitive uses tab.
 - An empty list repeats how many prompts were and were not checked, because no
   findings does not mean no sensitive use.
 

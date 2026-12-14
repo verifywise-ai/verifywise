@@ -32672,7 +32672,7 @@ paths:
   /v1/copilot-usage/findings:
     get:
       summary: 'List the Copilot usage findings'
-      description: 'Open findings first, then by the latest prompt, at most 1000. All of it comes from what the checks stored; Microsoft is not asked, and prompt text is never stored. With employee names off, people is null when it is from 1 to 4, and team is null for one that is not covered any more or is too small to be named.'
+      description: 'Open findings first, then by the latest prompt, at most 1000. All of it comes from what the checks stored; Microsoft is not asked, and prompt text is never stored. With employee names off, team is null for one that is not covered any more or is too small to be named. A finding of 1 to 4 people then has people null, prompts null when below 5, and only the day in first_seen_at and last_seen_at (noon UTC).'
       responses:
         '200':
           description: Success
@@ -32682,7 +32682,7 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: object, properties: {total: {type: integer, description: 'How many there are, also those beyond the first 1000'}, findings: {type: array, items: {type: object, properties: {id: {type: integer}, use: {type: string, description: 'Name of the sensitive use when the last prompt joined'}, rule: {type: string, enum: [prohibited, needs_approval]}, team: {type: string, nullable: true}, status: {type: string, enum: [open, closed]}, outcome: {type: string, nullable: true, description: 'Why it was closed, such as purpose_deleted'}, prompts: {type: integer}, people: {type: integer, nullable: true}, first_seen_at: {type: string, format: date-time}, last_seen_at: {type: string, format: date-time}, closed_at: {type: string, format: date-time, nullable: true}, owner: {type: object, nullable: true, properties: {id: {type: integer}, name: {type: string}, surname: {type: string}}}, policy: {type: object, nullable: true, properties: {id: {type: integer}, title: {type: string}}}}}}}}
+                  data: {type: object, properties: {total: {type: integer, description: 'How many there are, also those beyond the first 1000'}, findings: {type: array, items: {type: object, properties: {id: {type: integer}, use: {type: string, description: 'Name of the sensitive use when the last prompt joined'}, rule: {type: string, enum: [prohibited, needs_approval]}, team: {type: string, nullable: true}, status: {type: string, enum: [open, closed]}, outcome: {type: string, nullable: true, description: 'Why it was closed, such as purpose_deleted'}, prompts: {type: integer, nullable: true}, people: {type: integer, nullable: true}, first_seen_at: {type: string, format: date-time}, last_seen_at: {type: string, format: date-time}, closed_at: {type: string, format: date-time, nullable: true}, owner: {type: object, nullable: true, properties: {id: {type: integer}, name: {type: string}, surname: {type: string}}}, policy: {type: object, nullable: true, properties: {id: {type: integer}, title: {type: string}}}}}}}}
         '401':
           description: Unauthorized
         '403':
@@ -32700,7 +32700,7 @@ paths:
   '/v1/copilot-usage/findings/{id}':
     get:
       summary: 'Get the apps and the employees behind a Copilot usage finding'
-      description: 'Counted from the flagged prompts that are still stored: the retention period and disconnecting Microsoft 365 delete them, so the numbers can be lower than those of the finding. Never holds prompt text.'
+      description: 'Counted from the flagged prompts that are still stored: the retention period and disconnecting Microsoft 365 delete them, so the numbers can be lower than those of the finding. With employee names off, people is null, and so are stored_prompts and apps for a finding of 1 to 4 people. Never holds prompt text.'
       parameters:
         -
           name: id
@@ -32717,7 +32717,7 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: object, properties: {id: {type: integer}, stored_prompts: {type: integer}, apps: {type: array, items: {type: object, properties: {app_class: {type: string}, prompts: {type: integer}}}}, people: {type: array, nullable: true, description: 'Latest first. Null while employee names are off', items: {type: object, properties: {name: {type: string, nullable: true}, email: {type: string, nullable: true}, prompts: {type: integer}, first_seen_at: {type: string, format: date-time}, last_seen_at: {type: string, format: date-time}}}}}}
+                  data: {type: object, properties: {id: {type: integer}, stored_prompts: {type: integer, nullable: true}, apps: {type: array, nullable: true, items: {type: object, properties: {app_class: {type: string}, prompts: {type: integer}}}}, people: {type: array, nullable: true, description: 'Latest first. Null while employee names are off', items: {type: object, properties: {name: {type: string, nullable: true}, email: {type: string, nullable: true}, prompts: {type: integer}, first_seen_at: {type: string, format: date-time}, last_seen_at: {type: string, format: date-time}}}}}}
         '401':
           description: Unauthorized
         '403':
