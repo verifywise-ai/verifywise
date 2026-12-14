@@ -55,12 +55,16 @@ jest.mock("../../database/db", () => ({
   },
 }));
 
-import { assignModelTier, getFleetTiering } from "../mrm.ctrl";
+import { assignModelTier, createValidation, getFleetTiering, getValidations } from "../mrm.ctrl";
 import {
   assignModelTierQuery,
+  createValidationQuery,
   getFleetTieringQuery,
   getModelTierQuery,
+  getValidationsQuery,
+  modelExistsForOrgQuery,
 } from "../../utils/mrm.utils";
+import { ConflictException } from "../../domain.layer/exceptions/custom.exception";
 import { triggerRevalidation } from "../../utils/mrmRevalidation.utils";
 import { MrmRevalidationTriggerSource } from "../../domain.layer/enums/mrmMonitoring.enum";
 import { MrmTier } from "../../domain.layer/enums/mrm.enum";
@@ -69,6 +73,13 @@ import { sequelize } from "../../database/db";
 const mockFleet = getFleetTieringQuery as jest.MockedFunction<typeof getFleetTieringQuery>;
 const mockGetTier = getModelTierQuery as jest.MockedFunction<typeof getModelTierQuery>;
 const mockAssign = assignModelTierQuery as jest.MockedFunction<typeof assignModelTierQuery>;
+const mockValidations = getValidationsQuery as jest.MockedFunction<typeof getValidationsQuery>;
+const mockModelExists = modelExistsForOrgQuery as jest.MockedFunction<
+  typeof modelExistsForOrgQuery
+>;
+const mockCreateValidation = createValidationQuery as jest.MockedFunction<
+  typeof createValidationQuery
+>;
 const mockTrigger = triggerRevalidation as jest.MockedFunction<typeof triggerRevalidation>;
 const mockTransaction = sequelize.transaction as unknown as jest.Mock;
 
@@ -252,6 +263,120 @@ describe("mrm.ctrl", () => {
       expect(res.json).toHaveBeenCalledWith({
         message: "OK",
         data: { id: 4, mrm_tier: MrmTier.TIER_1 },
+      });
+    });
+  });
+
+  describe("getValidations", () => {
+    const validation = { id: 9, model_inventory_id: 4 };
+
+    it("returns 200 and queries with organizationId 1", async () => {
+      mockValidations.mockResolvedValue([validation] as never);
+      const req = createReq({ query: { modelId: "4" } } as Partial<Request>);
+      const res = createRes();
+
+      await getValidations(req, res);
+
+      expect(mockValidations).toHaveBeenCalledWith(1, 4);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: [validation] });
+    });
+
+    it("returns 400 when modelId is present but not a number", async () => {
+      const req = createReq({ query: { modelId: "abc" } } as Partial<Request>);
+      const res = createRes();
+
+      await getValidations(req, res);
+
+      expect(mockValidations).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid model id",
+      });
+    });
+
+    it("returns 500 when the query throws", async () => {
+      mockValidations.mockRejectedValueOnce(new Error("db down"));
+      const req = createReq();
+      const res = createRes();
+
+      await getValidations(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "db down",
+      });
+    });
+  });
+
+  describe("createValidation", () => {
+    const created = { id: 9, model_inventory_id: 4 };
+
+    it("returns 201 and forwards organizationId 1", async () => {
+      mockModelExists.mockResolvedValue(true as never);
+      mockCreateValidation.mockResolvedValue(created as never);
+      const req = createReq({ params: { modelId: "4" } } as Partial<Request>);
+      const res = createRes();
+
+      await createValidation(req, res);
+
+      expect(mockModelExists).toHaveBeenCalledWith(4, 1);
+      expect(mockCreateValidation).toHaveBeenCalledWith(4, 1, {
+        trigger: undefined,
+        validator_id: null,
+        report_version: null,
+        report: {},
+        next_due: null,
+      });
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith({ message: "Created", data: created });
+    });
+
+    it("returns 400 when modelId is not a number", async () => {
+      const req = createReq({ params: { modelId: "abc" } } as Partial<Request>);
+      const res = createRes();
+
+      await createValidation(req, res);
+
+      expect(mockModelExists).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid model id",
+      });
+    });
+
+    it("returns 404 when the model is not in the organization", async () => {
+      mockModelExists.mockResolvedValue(false as never);
+      const req = createReq({ params: { modelId: "4" } } as Partial<Request>);
+      const res = createRes();
+
+      await createValidation(req, res);
+
+      expect(mockCreateValidation).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Not Found",
+        data: "Model not found",
+      });
+    });
+
+    it("returns 409 when create throws ConflictException", async () => {
+      mockModelExists.mockResolvedValue(true as never);
+      mockCreateValidation.mockRejectedValueOnce(
+        new ConflictException("a validation is already open"),
+      );
+      const req = createReq({ params: { modelId: "4" } } as Partial<Request>);
+      const res = createRes();
+
+      await createValidation(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Conflict",
+        data: "a validation is already open",
       });
     });
   });
