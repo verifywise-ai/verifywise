@@ -22,7 +22,7 @@ sentence-transformers>=6.3.0
 # huggingface-hub>=1.31.0, 5.26 and later need >=2.4.0), so
 # dependabot PRs #5712 and #5715 are held until deepeval ships a
 # click>=8.4.2-compatible release.
-huggingface-hub>=1.16.1,<1.16.3
+huggingface-hub>=2.7.0,<2.7.1
 
 # Data handling
 datasets>=5.0.1
