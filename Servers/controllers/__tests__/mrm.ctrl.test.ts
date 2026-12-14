@@ -57,7 +57,9 @@ jest.mock("../../database/db", () => ({
 
 import {
   assignModelTier,
+  createFinding,
   createValidation,
+  getFindings,
   getFleetTiering,
   getValidations,
   signoffValidation,
@@ -65,10 +67,13 @@ import {
 } from "../mrm.ctrl";
 import {
   assignModelTierQuery,
+  createFindingQuery,
   createValidationQuery,
+  getFindingsQuery,
   getFleetTieringQuery,
   getModelTierQuery,
   getValidationByIdQuery,
+  getValidationModelIdQuery,
   getValidationsQuery,
   modelExistsForOrgQuery,
   signoffValidationQuery,
@@ -101,6 +106,11 @@ const mockUpdateValidation = updateValidationQuery as jest.MockedFunction<
   typeof updateValidationQuery
 >;
 const mockSignoff = signoffValidationQuery as jest.MockedFunction<typeof signoffValidationQuery>;
+const mockFindings = getFindingsQuery as jest.MockedFunction<typeof getFindingsQuery>;
+const mockValidationModelId = getValidationModelIdQuery as jest.MockedFunction<
+  typeof getValidationModelIdQuery
+>;
+const mockCreateFinding = createFindingQuery as jest.MockedFunction<typeof createFindingQuery>;
 const mockTrigger = triggerRevalidation as jest.MockedFunction<typeof triggerRevalidation>;
 const mockTransaction = sequelize.transaction as unknown as jest.Mock;
 
@@ -560,6 +570,132 @@ describe("mrm.ctrl", () => {
       expect(res.json).toHaveBeenCalledWith({
         message: "Not Found",
         data: "Validation not found",
+      });
+    });
+  });
+
+  describe("getFindings", () => {
+    const finding = { id: 3, title: "Bias" };
+
+    it("returns 200 and queries with organizationId 1", async () => {
+      mockFindings.mockResolvedValue([finding] as never);
+      const req = createReq({
+        query: { modelId: "4", validationId: "9" },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await getFindings(req, res);
+
+      expect(mockFindings).toHaveBeenCalledWith(1, 4, 9);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: [finding] });
+    });
+
+    it("returns 400 when modelId is present but not a number", async () => {
+      const req = createReq({ query: { modelId: "abc" } } as Partial<Request>);
+      const res = createRes();
+
+      await getFindings(req, res);
+
+      expect(mockFindings).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid filter id",
+      });
+    });
+
+    it("returns 500 when the query throws", async () => {
+      mockFindings.mockRejectedValueOnce(new Error("db down"));
+      const req = createReq();
+      const res = createRes();
+
+      await getFindings(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "db down",
+      });
+    });
+  });
+
+  describe("createFinding", () => {
+    const created = { id: 3, title: "Bias" };
+
+    it("returns 201 and forwards organizationId 1", async () => {
+      mockValidationModelId.mockResolvedValue(4 as never);
+      mockCreateFinding.mockResolvedValue(created as never);
+      const req = createReq({
+        params: { validationId: "9" },
+        body: { title: "Bias" },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await createFinding(req, res);
+
+      expect(mockValidationModelId).toHaveBeenCalledWith(9, 1);
+      expect(mockCreateFinding).toHaveBeenCalledWith(9, 4, 1, {
+        title: "Bias",
+        severity: undefined,
+        owner_id: null,
+        remediation_plan: null,
+        due_date: null,
+      });
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith({ message: "Created", data: created });
+    });
+
+    it("returns 400 when the title is empty", async () => {
+      const req = createReq({
+        params: { validationId: "9" },
+        body: { title: "" },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await createFinding(req, res);
+
+      expect(mockValidationModelId).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "A finding title is required",
+      });
+    });
+
+    it("returns 404 when the validation is not in the organization", async () => {
+      mockValidationModelId.mockResolvedValue(null);
+      const req = createReq({
+        params: { validationId: "9" },
+        body: { title: "Bias" },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await createFinding(req, res);
+
+      expect(mockCreateFinding).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Not Found",
+        data: "Validation not found",
+      });
+    });
+
+    it("returns 500 when the create query throws", async () => {
+      mockValidationModelId.mockResolvedValue(4 as never);
+      mockCreateFinding.mockRejectedValueOnce(new Error("write failed"));
+      const req = createReq({
+        params: { validationId: "9" },
+        body: { title: "Bias" },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await createFinding(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "write failed",
       });
     });
   });
