@@ -144,7 +144,7 @@
     "@vitest/coverage-v8": "^5.1.2",
     "baseline-browser-mapping": "^2.11.42",
     "concurrently": "^10.1.0",
-    "dotenv-webpack": "^9.0.0",
+    "dotenv-webpack": "^10.0.0",
     "eslint": "^10.16.0",
     "jsdom": "^31.0.1",
     "lint-staged": "^17.6.3",
