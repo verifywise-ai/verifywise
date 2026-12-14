@@ -115,6 +115,12 @@ export const SYNC_MAX_NAMES = 200;
  * during a read cannot make a prompt look new.
  */
 export const PROCESSED_DAYS = SYNC_MAX_AGE_DAYS + 1;
+/**
+ * How long the hash of a person the cleanup deleted is kept: the longest time that can be read
+ * before somebody's coverage, and the hash period. By then none of that time is from before they
+ * left, so nothing can be counted twice when they return as somebody new.
+ */
+export const FORMER_PEOPLE_DAYS = Math.max(...EARLIER_DAYS) + PROCESSED_DAYS;
 /** How long the daily statistics are kept. */
 export const STATS_DAYS = 365;
 

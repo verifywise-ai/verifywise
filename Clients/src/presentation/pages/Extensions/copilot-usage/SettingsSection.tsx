@@ -255,13 +255,22 @@ export function SettingsSection({ settings }: { settings: CopilotUsageSettings }
             edit({ earlierDays: Number(event.target.value) as CopilotEarlierDays })
           }
         />
-        <Note>
-          {form.earlierDays > 0
-            ? t(
-                "The days before checking began for a person. Their new prompts go first, so this can take several days. People who were in a team before are left out.",
-              )
-            : t("Prompts sent before checking began for a person are not checked.")}
-        </Note>
+        {form.earlierDays > 0 ? (
+          <>
+            <Note>
+              {t(
+                "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.",
+              )}
+            </Note>
+            <Note>
+              {t(
+                "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.",
+              )}
+            </Note>
+          </>
+        ) : (
+          <Note>{t("Prompts sent before checking began for a person are not checked.")}</Note>
+        )}
       </Stack>
 
       <Stack direction="row" sx={{ gap: "12px", alignItems: "flex-start" }}>

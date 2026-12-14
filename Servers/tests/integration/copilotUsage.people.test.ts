@@ -317,8 +317,9 @@ describe("copilot usage people", () => {
   describe("earlier prompts", () => {
     const read = (result = "no_activity") =>
       exec(`UPDATE copilot_usage_people SET last_result = :result`, { result });
-    const listed = async (days: number) =>
-      (await listPeopleWithEarlier(org, days)).map(({ userId }) => userId).sort();
+    const NEXT_DAY = new Date(DAY_30.getTime() + 24 * 60 * 60 * 1000);
+    const listed = async (days: number, now = NEXT_DAY) =>
+      (await listPeopleWithEarlier(org, days, now)).map(({ userId }) => userId).sort();
 
     it("start at the coverage of somebody new, stay with a move and end with leaving", async () => {
       await saveTeams(org, bothTeams);
@@ -378,6 +379,7 @@ describe("copilot usage people", () => {
       await read();
       expect(await listed(30)).toEqual([U1, U2, U3]);
       expect(await listed(0)).toEqual([]);
+      expect(await listed(30, new Date(NEXT_DAY.getTime() - 1))).toEqual([]);
 
       const stored = await people(org);
       const set = (id: string, sql: string) =>

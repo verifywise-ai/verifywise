@@ -3,7 +3,7 @@ import { sequelize } from "../../database/db";
 import { decrypt, encrypt } from "../../utils/encryption.utils";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { lockConnection, write } from "./connection.service";
-import { COPILOT_USAGE_KEY } from "./copilotUsage.constants";
+import { COPILOT_USAGE_KEY, SYNC_OVERLAP_HOURS } from "./copilotUsage.constants";
 import type { GraphPerson } from "./graphClient";
 import { personHash } from "./hash";
 import type { EarlierProgress } from "./saveStep";
@@ -19,7 +19,8 @@ import { readTeams, type Team } from "./teams.service";
  * Earlier prompts are those from before a person's coverage began, as many days back as the
  * settings say. Only somebody who was never in a team before has any: for all others part of
  * that time was read already, or was a time in which they were in no team. Once the cleanup has
- * deleted somebody, copilot_usage_former_people still knows their hash, and nothing else.
+ * deleted somebody, copilot_usage_former_people still knows their hash, and nothing else, for
+ * FORMER_PEOPLE_DAYS. Who returns after that is new.
  *
  * The functions that write take the caller's transaction and lock the connection row first,
  * like every other save here: so they cannot cross a save of the teams or the names setting.
@@ -52,7 +53,7 @@ export interface TeamMembers {
 /** How many people one statement writes. */
 const WRITE_BATCH = 500;
 /** Read again before the watermark, because Microsoft may deliver a prompt late. */
-const OVERLAP_MS = 24 * 60 * 60 * 1000;
+const OVERLAP_MS = SYNC_OVERLAP_HOURS * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -285,9 +286,14 @@ export function earlierStart(
 
 /**
  * Everybody with earlier prompts left, if the latest read of their new ones worked: somebody
- * Microsoft does not give is not asked for twice.
+ * Microsoft does not give is not asked for twice. Nobody in the first day of their coverage:
+ * Microsoft can deliver a prompt late, and one that comes after its time was read is missed.
  */
-export function listPeopleWithEarlier(orgId: number, days: number): Promise<PersonWithEarlier[]> {
+export function listPeopleWithEarlier(
+  orgId: number,
+  days: number,
+  now: Date,
+): Promise<PersonWithEarlier[]> {
   return inOrganizationQueryScope(orgId, async () => {
     const people = await sequelize.query<
       PersonRow & { earlier_before: Date; earlier_from: Date | null; earlier_handled: string[] }
@@ -299,8 +305,12 @@ export function listPeopleWithEarlier(orgId: number, days: number): Promise<Pers
            ON t.organization_id = p.organization_id AND t.group_id = p.group_id
         WHERE p.organization_id = :orgId AND NOT t.not_found
           AND p.last_result IN ('read', 'no_activity') AND ${hasEarlierLeft(":days")}
+          AND p.covered_since <= :readyUntil
         ORDER BY p.id;`,
-      { replacements: { orgId, days }, type: QueryTypes.SELECT },
+      {
+        replacements: { orgId, days, readyUntil: new Date(now.getTime() - OVERLAP_MS) },
+        type: QueryTypes.SELECT,
+      },
     );
     return people.map((row) => ({
       ...toPerson(row),

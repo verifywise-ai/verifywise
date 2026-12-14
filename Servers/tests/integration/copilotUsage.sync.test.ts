@@ -875,15 +875,15 @@ describe("copilot usage sync", () => {
       ];
       await cover(U1);
       await setDays(7);
-      clock.set(after(HOUR));
+      clock.set(after(DAY + HOUR));
       await run();
       expect(model.texts).toEqual(["near"]);
       await setDays(0);
-      clock.set(after(2 * HOUR));
+      clock.set(after(DAY + 2 * HOUR));
       await run();
       await setDays(30);
       graph.reads = [];
-      clock.set(after(3 * HOUR));
+      clock.set(after(DAY + 3 * HOUR));
       await run();
       expect(model.texts).toEqual(["near", "far"]);
       expect(graph.reads[1]).toEqual({
@@ -893,7 +893,7 @@ describe("copilot usage sync", () => {
       });
       // Results that exist stay when it goes down again.
       await setDays(0);
-      clock.set(after(4 * HOUR));
+      clock.set(after(DAY + 4 * HOUR));
       await run();
       expect((await people(org))[U1].earlier_before).toEqual(after(-30 * DAY));
     });
@@ -907,6 +907,9 @@ describe("copilot usage sync", () => {
         copilotPrompt(after(4 * DAY), "before joining"),
       ];
       clock.set(after(10 * DAY));
+      await run();
+      expect(model.texts).toEqual([]);
+      clock.set(after(11 * DAY));
       await run();
       expect(model.texts).toEqual(["before joining"]);
     });
@@ -956,7 +959,13 @@ describe("copilot usage sync", () => {
       ];
       clock.set(at(2 * HOUR));
       await run();
+      clock.set(at(27 * HOUR));
+      await run();
       expect(model.texts).toEqual(["after"]);
+      expect(await getCoverage(org, clock.now())).toMatchObject({
+        earlier_left: false,
+        earlier_cut: true,
+      });
     });
 
     it("are not read twice after a disconnect, which clears all progress", async () => {
@@ -964,6 +973,8 @@ describe("copilot usage sync", () => {
       graph.groups[G1] = [U1];
       await setDays(30);
       clock.set(new Date());
+      await run();
+      clock.set(new Date(Date.now() + 25 * HOUR));
       await run();
       expect(model.texts).toEqual(["once"]);
       await disconnect(org, userId);
@@ -976,8 +987,10 @@ describe("copilot usage sync", () => {
         { TENANT },
       );
       await saveTeams(org, [{ group_id: G1, name: "One" }]);
-      clock.set(new Date(Date.now() + HOUR));
-      await run();
+      for (const hours of [26, 51]) {
+        clock.set(new Date(Date.now() + hours * HOUR));
+        await run();
+      }
       expect(model.texts).toEqual(["once"]);
       expect(await left()).toBe(false);
     });
@@ -991,16 +1004,53 @@ describe("copilot usage sync", () => {
         if (period.to.getTime() <= START.getTime()) throw graphError("unavailable");
         return read(userIdOf, period);
       };
-      clock.set(after(HOUR));
+      clock.set(after(DAY));
       expect(await run()).toMatchObject({ status: "completed", code: null });
       expect((await people(org))[U1]).toMatchObject({
         earlier_before: START,
         last_result: "no_activity",
       });
       graph.getUserPrompts = read;
-      clock.set(after(2 * HOUR));
+      clock.set(after(DAY + HOUR));
       await run();
       expect(model.texts).toEqual(["old"]);
+    });
+
+    it("wait for a day after the coverage began, and take what came late until then", async () => {
+      await cover(U1);
+      await setDays(7);
+      clock.set(after(DAY - 1));
+      await run();
+      expect(graph.reads).toHaveLength(1);
+      expect(await left()).toBe(true);
+      graph.prompts[U1] = [copilotPrompt(after(-1000), "late")];
+      clock.set(after(DAY));
+      await run();
+      expect(model.texts).toEqual(["late"]);
+      expect(await left()).toBe(false);
+    });
+
+    it("stay for the next run when the model is down after the new ones", async () => {
+      graph.prompts[U1] = [copilotPrompt(after(-HOUR), "old")];
+      await cover(U1);
+      await setDays(7);
+      graph.prompts[U1].push(copilotPrompt(after(HOUR), "new"));
+      let down = true;
+      model.answer = (text) => (down && text !== "new" ? new Error("down") : {});
+      clock.set(after(DAY));
+      expect(await run()).toMatchObject({
+        status: "completed",
+        code: null,
+        counts: { prompts_read: 1, prompts_checked: 1 },
+      });
+      expect((await people(org))[U1].earlier_before).toEqual(START);
+      const days = await stats(org);
+      expect(days[days.length - 1]).toMatchObject({ people_covered: 1, people_read: 1 });
+
+      down = false;
+      clock.set(after(DAY + HOUR));
+      expect((await run()).counts).toMatchObject({ prompts_read: 1, prompts_checked: 1 });
+      expect(await left()).toBe(false);
     });
   });
 

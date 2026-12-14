@@ -176,7 +176,8 @@ function watermarkBefore(rest: WaitingPrompt[], handled: WaitingPrompt[]): Date 
 
 /**
  * Asks the model about the prompts of a step, as far as the time allows. `down` is true when it
- * was asked and no call worked. Null when the run stopped meanwhile: a call under way cannot be
+ * was asked and no call worked. `unanswered` are the prompts of the calls that failed after the
+ * last one that worked. Null when the run stopped meanwhile: a call under way cannot be
  * stopped, so it ends on its own.
  */
 export async function recognizeStep(
@@ -189,6 +190,7 @@ export async function recognizeStep(
   const timeUpAt = Math.min(now().getTime() + SYNC_STEP_MS, closingAt.getTime());
   let asked = false;
   let answered = false;
+  const unanswered = new Set<string>();
   const recognition = recognizePrompts({
     model,
     generate,
@@ -197,16 +199,18 @@ export async function recognizeStep(
     earlier,
     signal,
     isTimeUp: () => now().getTime() >= timeUpAt,
-    onCall: (ok) => {
+    onCall: (ok, ids) => {
       if (signal.aborted) return;
       asked = true;
       answered ||= ok;
+      if (ok) unanswered.clear();
+      else for (const id of ids) unanswered.add(id);
       held.onCall(ok);
     },
   });
   try {
     const results = await raceAbort(recognition, signal);
-    return signal.aborted ? null : { results, down: asked && !answered };
+    return signal.aborted ? null : { results, down: asked && !answered, unanswered };
   } catch (error) {
     if (signal.aborted) return null;
     throw error;

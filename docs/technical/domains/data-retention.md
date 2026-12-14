@@ -64,7 +64,9 @@ In this order, per organization:
 1. `copilot_usage_occurrences` whose prompt (`occurred_at`) is older than `retention_days`, whether or not they belong to a finding. For a prompt from before checking began (the `earlier_days` setting) the period counts from its check (`kept_from`), since it can be older than the period when it is flagged.
 2. `copilot_usage_processed` (hashes of handled prompts) older than 8 days: one day more than the oldest prompt a sync reads (`SYNC_MAX_AGE_DAYS`), so a cleanup during a read cannot make a prompt look new. Earlier prompts can be older, and do not rest on these hashes.
 3. `copilot_usage_daily_stats` and `copilot_usage_approved_daily` more than 365 days old, by UTC day.
-4. `copilot_usage_people` in no current team and without an occurrence. Somebody still in a team but without an occurrence keeps the row and loses only the name and email. A team whose Microsoft group was not found is still a team. The keyed hash of a deleted person goes to `copilot_usage_former_people`, so that nobody who returns is taken for new; it stays until a disconnect.
+4. `copilot_usage_people` in no current team and without an occurrence. Somebody still in a team but without an occurrence keeps the row and loses only the name and email. A team whose Microsoft group was not found is still a team. The keyed hash of a deleted person goes to `copilot_usage_former_people`, so that nobody who returns soon is taken for new.
+
+Before step 4 the hashes in `copilot_usage_former_people` older than 38 days go (`FORMER_PEOPLE_DAYS`: the longest `earlier_days`, 30, and the 8 days of the hashes in step 2). Somebody who returns after that counts as new, so the time they were away can be read as earlier prompts. Nothing can be counted twice: that time is all after they left.
 
 Findings are never changed or deleted, so they keep their prompt and people counts. Ages are computed in SQL from one `now`, in hours and UTC days, independent of the session's time zone.
 

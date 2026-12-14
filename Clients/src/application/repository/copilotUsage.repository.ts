@@ -233,12 +233,14 @@ export interface CopilotUsageCoverage {
   teams_not_found: string[];
   /** Always 0 while `waiting`, whatever there is from before. */
   open_findings: number;
-  /** The setting. A server before this field and the next two sends none of them. */
+  /** The setting. A server before this field and the next three sends none of them. */
   earlier_days?: CopilotEarlierDays;
   /** Part of these days was not read yet. */
   earlier_left?: boolean;
   /** Earlier prompts were read, with the setting on or before it was turned off. */
   earlier_read?: boolean;
+  /** For somebody fewer days are checked: the extension was turned on or connected again. */
+  earlier_cut?: boolean;
 }
 
 const payload = <T>(response: { data: unknown }): T => (response.data as { data: T }).data;

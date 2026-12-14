@@ -158,6 +158,7 @@ function EndedEarly({ code, earlierLeft }: { code: string; earlierLeft: boolean 
 function Beginning({ coverage }: { coverage: CopilotUsageCoverage }) {
   const { t } = useTranslation();
   const { earlier_days: days = 0, earlier_left: left, earlier_read: read } = coverage;
+  const { earlier_cut: cut } = coverage;
   if (days === 0) {
     return (
       <Note>
@@ -175,11 +176,18 @@ function Beginning({ coverage }: { coverage: CopilotUsageCoverage }) {
     <Note>
       {fill(
         t(
-          "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too, unless the person was in a team before.",
+          "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too. People who left a team and came back can be left out.",
         ),
         { days },
       )}
-      {left && ` ${t("Not all of these were checked yet.")}`}
+      {cut &&
+        ` ${t(
+          "For some people the time before is shorter: it does not go back beyond the moment Copilot usage was turned on or connected again.",
+        )}`}
+      {left &&
+        ` ${t(
+          "Not all of these were checked yet: this starts 24 hours after a person's first check, and new prompts go first.",
+        )}`}
     </Note>
   );
 }

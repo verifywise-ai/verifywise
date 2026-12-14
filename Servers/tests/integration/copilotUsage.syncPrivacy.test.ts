@@ -308,8 +308,8 @@ describe("copilot usage sync privacy", () => {
           SET covered_since = :at, watermark = :at, earlier_before = :at`,
       { at: "2026-03-10T11:30:00Z" },
     );
-    const { status } = await run();
-    expect(status).toBe(_name === "works" ? "completed" : "failed");
+    clock.set("2026-03-11T12:00:00Z");
+    expect(await run()).toMatchObject({ status: "completed", code: null });
     expect(JSON.stringify(mockProvider.mock.calls)).toContain(PHRASE);
     await expectNoLeak();
   });

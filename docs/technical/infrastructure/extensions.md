@@ -1222,7 +1222,7 @@ only that group of routes. A new route must name its own permission. Success is 
 | Method | Path | Body | `data` |
 |--------|------|------|--------|
 | GET | `/access` | | `{ settings, purposes, results, prompt_preview }`, four booleans |
-| GET | `/coverage` | | `{ status, last_finished_at, last_run_code, last_check_failed, automatic_checks, days, prompts, by_day, apps, by_team, people, people_hidden, people_rounded, teams_not_found, open_findings, earlier_days, earlier_left, earlier_read }` (`getCoverage` in `stats.service.ts`); see Coverage below and [Checks](#checks) |
+| GET | `/coverage` | | `{ status, last_finished_at, last_run_code, last_check_failed, automatic_checks, days, prompts, by_day, apps, by_team, people, people_hidden, people_rounded, teams_not_found, open_findings, earlier_days, earlier_left, earlier_read, earlier_cut }` (`getCoverage` in `stats.service.ts`); see Coverage below and [Checks](#checks) |
 | GET | `/settings` | | `{ connection, teams, settings, reviewers, prompt_preview }` |
 | PUT | `/settings` | any of `ai_app_id`, `llm_key_id` (an id of the organization, or `null`), `daily_limit`, `retention_days`, `show_employee_names`, `earlier_days`; no other field, except `confirm_earlier_prompts: true`, which `earlier_days` 7 or 30 needs | `settings` |
 | PUT | `/reviewers` | array of `{ user_id, can_view_prompts?, can_view_employees? }`; replaces the list | `reviewers` |
@@ -1732,7 +1732,7 @@ needs the same `COPILOT_USAGE_*` values as the backend.
 | `copilot_usage_occurrences` | Each flagged prompt: person, team, time, app, reason code and the encrypted id of the interaction |
 | `copilot_usage_daily_stats` | Counts per day and team |
 | `copilot_usage_approved_daily` | Counts of approved prompts per day, approval and team |
-| `copilot_usage_former_people` (migration `20261214102617-copilot-usage-earlier-prompts.js`) | The keyed hash of each person the daily cleanup deleted, and nothing else |
+| `copilot_usage_former_people` (migration `20261214102617-copilot-usage-earlier-prompts.js`) | The keyed hash of each person the daily cleanup deleted, and nothing else, kept 38 days |
 
 ##### Earlier prompts
 
@@ -1742,9 +1742,12 @@ and for those added later. The Admin confirms that these prompts go to the LLM
 provider and that employees were told; the event log names the confirmation.
 The code is `syncEarlier.ts`.
 
+- **Start.** 24 hours after `covered_since` (`SYNC_OVERLAP_HOURS`), because
+  Microsoft can deliver a prompt late. Until then `earlier_left` is true.
 - **Order.** They are read after all new prompts of the run, and only while less
   than half of the daily limit is used, so that new prompts of the same day still
-  find room. While new prompts are left over, none is read. Each person is read
+  find room. While new prompts are left over, none is read. If new prompts use half of the limit every
+  day, none is ever read until the limit is raised. Each person is read
   from the newest to the oldest. A backlog may take several days; that gives a
   run no code.
 - **Progress.** `copilot_usage_people.earlier_before`: everything from there to
@@ -1758,15 +1761,23 @@ The code is `syncEarlier.ts`.
   the reading; results stay. More days read only what is missing.
 - **Who has none.** Somebody who was in a team before (`earlier_before` is null
   after they leave, and `copilot_usage_former_people` remembers those whose row
-  the cleanup deleted). For somebody new, nothing is read from before the
+  the cleanup deleted, for 38 days: whoever returns after that is new, and the days they were
+  away can be read). For somebody new, nothing is read from before the
   extension was last turned on or Microsoft 365 last connected, if checks ran
   before that (`earlier_from`): they may have counted the same prompts already.
+- **A model that is down.** What failed after the last call that worked is held,
+  also the end of a step. A later call that works releases it, and it is stored
+  as not checked. If something is still held at the end, the model gets one
+  harmless question of ours (`TEST_QUESTION`): an answer shows that it refuses
+  those prompts, so they are stored as not checked and not asked about in every
+  run. Without an answer they are dropped and the next run asks again. The run
+  itself ends as completed.
 - **Errors.** Somebody who cannot be read is left for the next run, and the run
   does not fail. Their latest result stays that of their new prompts.
 - **Coverage.** `earlier_left` is true while part of the days is not read for
-  somebody, `earlier_read` once earlier prompts of somebody were read.
-- **Limits.** An earlier prompt that Microsoft delivers only after the progress
-  passed its time is missed. A changed `COPILOT_USAGE_HASH_KEY` makes everybody
+  somebody, `earlier_read` once earlier prompts of somebody were read, `earlier_cut` while
+  `earlier_from` shortens the days of somebody.
+- **Limits.** An earlier prompt that Microsoft delivers more than 24 hours late can be missed. A changed `COPILOT_USAGE_HASH_KEY` makes everybody
   new, so their earlier prompts are read again.
 
 **Code map.** `Servers/extensions/copilot-usage/`: `connection.service.ts`,

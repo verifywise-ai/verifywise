@@ -601,6 +601,12 @@ describe("settings", () => {
       screen.getByText("Prompts sent before checking began for a person are not checked."),
     ).toBeInTheDocument();
     await choose("select-copilot-earlier-days", /Last 30 days/);
+    for (const note of [
+      "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.",
+      "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.",
+    ]) {
+      expect(screen.getByText(note)).toBeInTheDocument();
+    }
     fireEvent.click(button("Save settings"));
     const sent = `Prompts that the people in your chosen teams sent in the 30 days before checking began will be sent to ${provider}. This also goes for people who join these teams later.`;
     expect(await screen.findByText(sent)).toBeInTheDocument();

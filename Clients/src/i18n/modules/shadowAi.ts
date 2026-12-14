@@ -314,11 +314,14 @@ export const de: Record<string, string> = {
     "Offene Feststellungen: {count}. Die zugehörigen Prompts finden Sie im Tab „Prompts“.",
   "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
     "Die Prüfung beginnt mit dem ersten Prüflauf, nachdem das Team einer Person hinzugefügt wurde. Früher gesendete Prompts werden nie geprüft.",
-  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too, unless the person was in a team before.":
-    "Die Prüfung beginnt mit dem ersten Prüflauf, nachdem das Team einer Person hinzugefügt wurde. Prompts aus den {days} Tagen davor werden ebenfalls geprüft, außer die Person war schon früher in einem Team.",
+  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too. People who left a team and came back can be left out.":
+    "Die Prüfung beginnt mit dem ersten Prüflauf, nachdem das Team einer Person hinzugefügt wurde. Prompts aus den {days} Tagen davor werden ebenfalls geprüft. Personen, die ein Team verlassen haben und zurückgekehrt sind, können ausgenommen sein.",
   "Checking starts with the first check after a person's team is added. Prompts sent before that are checked only while the settings include them.":
     "Die Prüfung beginnt mit dem ersten Prüflauf, nachdem das Team einer Person hinzugefügt wurde. Früher gesendete Prompts werden nur geprüft, solange die Einstellungen sie einschließen.",
-  "Not all of these were checked yet.": "Noch nicht alle davon wurden geprüft.",
+  "Not all of these were checked yet: this starts 24 hours after a person's first check, and new prompts go first.":
+    "Noch nicht alle davon wurden geprüft: Dies beginnt 24 Stunden nach der ersten Prüfung einer Person, und neue Prompts gehen vor.",
+  "For some people the time before is shorter: it does not go back beyond the moment Copilot usage was turned on or connected again.":
+    "Bei einigen Personen ist die Zeit davor kürzer: Sie reicht nicht weiter zurück als bis zu dem Moment, in dem Copilot-Nutzung erneut eingeschaltet oder verbunden wurde.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Das bedeutet nicht, dass es keine sensible Nutzung gab: Ein Teil der Nutzung wird nie geprüft.",
   "People, by their latest check": "Personen, nach ihrer letzten Prüfung",
@@ -663,11 +666,14 @@ export const fr: Record<string, string> = {
     "Constats ouverts : {count}. Consultez l'onglet « Prompts » pour voir les prompts concernés.",
   "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
     "La vérification commence avec le premier contrôle effectué après l'ajout de l'équipe d'une personne. Les prompts envoyés avant ne sont jamais vérifiés.",
-  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too, unless the person was in a team before.":
-    "La vérification commence avec le premier contrôle effectué après l'ajout de l'équipe d'une personne. Les prompts envoyés dans les {days} jours précédents sont aussi vérifiés, sauf si la personne a déjà fait partie d'une équipe.",
+  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too. People who left a team and came back can be left out.":
+    "La vérification commence avec le premier contrôle effectué après l'ajout de l'équipe d'une personne. Les prompts envoyés dans les {days} jours précédents sont aussi vérifiés. Les personnes qui ont quitté une équipe puis sont revenues peuvent être exclues.",
   "Checking starts with the first check after a person's team is added. Prompts sent before that are checked only while the settings include them.":
     "La vérification commence avec le premier contrôle effectué après l'ajout de l'équipe d'une personne. Les prompts envoyés avant ne sont vérifiés que tant que les paramètres les incluent.",
-  "Not all of these were checked yet.": "Ils n'ont pas encore tous été vérifiés.",
+  "Not all of these were checked yet: this starts 24 hours after a person's first check, and new prompts go first.":
+    "Ils n'ont pas encore tous été vérifiés : cela commence 24 heures après la première vérification d'une personne, et les nouveaux prompts passent en premier.",
+  "For some people the time before is shorter: it does not go back beyond the moment Copilot usage was turned on or connected again.":
+    "Pour certaines personnes, la période précédente est plus courte : elle ne remonte pas au-delà du moment où l'utilisation de Copilot a été réactivée ou reconnectée.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Cela ne signifie pas qu'il n'y a eu aucun usage sensible : une partie de l'utilisation n'est jamais vérifiée.",
   "People, by their latest check": "Personnes, selon leur dernière vérification",
@@ -1013,11 +1019,14 @@ export const es: Record<string, string> = {
     "Hallazgos abiertos: {count}. Consulte la pestaña «Prompts» para ver los prompts correspondientes.",
   "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
     "La comprobación empieza con la primera revisión después de añadir el equipo de una persona. Los prompts enviados antes nunca se comprueban.",
-  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too, unless the person was in a team before.":
-    "La comprobación empieza con la primera revisión después de añadir el equipo de una persona. Los prompts enviados en los {days} días anteriores también se comprueban, salvo que la persona ya hubiera estado en un equipo.",
+  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too. People who left a team and came back can be left out.":
+    "La comprobación empieza con la primera revisión después de añadir el equipo de una persona. Los prompts enviados en los {days} días anteriores también se comprueban. Las personas que dejaron un equipo y volvieron pueden quedar excluidas.",
   "Checking starts with the first check after a person's team is added. Prompts sent before that are checked only while the settings include them.":
     "La comprobación empieza con la primera revisión después de añadir el equipo de una persona. Los prompts enviados antes solo se comprueban mientras la configuración los incluya.",
-  "Not all of these were checked yet.": "Todavía no se han comprobado todos.",
+  "Not all of these were checked yet: this starts 24 hours after a person's first check, and new prompts go first.":
+    "Todavía no se han comprobado todos: esto empieza 24 horas después de la primera comprobación de una persona, y los prompts nuevos van primero.",
+  "For some people the time before is shorter: it does not go back beyond the moment Copilot usage was turned on or connected again.":
+    "Para algunas personas el período anterior es más corto: no va más allá del momento en que el uso de Copilot se volvió a activar o conectar.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Esto no significa que no haya habido ningún uso sensible: una parte del uso nunca se comprueba.",
   "People, by their latest check": "Personas, según su última comprobación",

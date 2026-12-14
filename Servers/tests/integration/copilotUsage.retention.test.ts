@@ -223,8 +223,37 @@ describe("copilot usage retention", () => {
         organization_id: org,
         person_hash: hash,
         created_at: expect.any(Date),
-        updated_at: expect.any(Date),
+        updated_at: NOW,
       },
+    ]);
+  });
+
+  it("forgets that hash 38 days after it was last stored", async () => {
+    const add = (name: string, at: Date) =>
+      exec(
+        `INSERT INTO copilot_usage_former_people (organization_id, person_hash, updated_at)
+         VALUES (:org, rpad(:name, 64, '0'), :at)`,
+        { org, name, at },
+      );
+    await add("a", ago(38, 1));
+    await add("b", ago(38));
+    // Back in a team and gone again: the time starts anew.
+    const again = await addPerson(org);
+    const [{ person_hash: hash }] = await rows(
+      `SELECT person_hash FROM copilot_usage_people WHERE id = :again`,
+      { again },
+    );
+    await exec(
+      `INSERT INTO copilot_usage_former_people (organization_id, person_hash, updated_at)
+       VALUES (:org, :hash, :at)`,
+      { org, hash, at: ago(37) },
+    );
+    expect(await runCopilotUsageRetention(org, NOW)).toEqual({ occurrences: 0, people: 1 });
+    expect(
+      await rows(`SELECT person_hash, updated_at FROM copilot_usage_former_people ORDER BY id`),
+    ).toEqual([
+      { person_hash: "b".padEnd(64, "0"), updated_at: ago(38) },
+      { person_hash: hash, updated_at: NOW },
     ]);
   });
 

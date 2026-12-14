@@ -75,6 +75,7 @@ export function coverage(changes: Partial<CopilotUsageCoverage> = {}): CopilotUs
     earlier_days: 0,
     earlier_left: false,
     earlier_read: false,
+    earlier_cut: false,
     ...changes,
   };
 }

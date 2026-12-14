@@ -43,6 +43,11 @@ export class HeldSteps {
     return this.released.shift();
   }
 
+  /** Whether a step still waits for a call that works. */
+  get waiting(): boolean {
+    return this.held.length > 0;
+  }
+
   /** The steps that were not saved, when the run ends without saving them. */
   takeUnsaved(): FinishedStep[] {
     return [...this.released.splice(0), ...this.held.splice(0)];

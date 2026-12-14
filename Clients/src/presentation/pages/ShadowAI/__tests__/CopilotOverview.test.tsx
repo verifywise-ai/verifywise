@@ -139,12 +139,17 @@ describe("prompts", () => {
     [
       "is on",
       { earlier_days: 30, earlier_read: true },
-      "Prompts sent in the 30 days before that are checked too, unless the person was in a team before.",
+      "Prompts sent in the 30 days before that are checked too. People who left a team and came back can be left out.",
     ],
     [
       "is on and goes on",
       { earlier_days: 7, earlier_left: true },
-      "Prompts sent in the 7 days before that are checked too, unless the person was in a team before. Not all of these were checked yet.",
+      "Prompts sent in the 7 days before that are checked too. People who left a team and came back can be left out. Not all of these were checked yet: this starts 24 hours after a person's first check, and new prompts go first.",
+    ],
+    [
+      "is on, with fewer days for some",
+      { earlier_days: 30, earlier_cut: true },
+      "Prompts sent in the 30 days before that are checked too. People who left a team and came back can be left out. For some people the time before is shorter: it does not go back beyond the moment Copilot usage was turned on or connected again.",
     ],
   ] as const)("says where checking begins when the setting %s", async (_name, changes, end) => {
     await ready(changes);

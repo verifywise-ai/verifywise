@@ -15,7 +15,8 @@
  * - copilot_usage_occurrences.kept_from: where the retention of a flagged earlier prompt begins.
  *   NULL: with the prompt itself;
  * - copilot_usage_former_people: the keyed hash of each person the cleanup deleted, and nothing
- *   else of them, so that somebody who comes back is not taken for new.
+ *   else of them, so that somebody who comes back soon is not taken for new. The daily cleanup
+ *   deletes it by updated_at, which is when it was last put there.
  *
  * Somebody covered without a break since their row was made gets their earlier time. A return
  * shows in a covered_since after created_at. The five minutes are for the two clocks the dates
@@ -41,24 +42,6 @@ module.exports = {
         UPDATE verifywise.copilot_usage_people
            SET earlier_before = covered_since
          WHERE covered_since <= created_at + interval '5 minutes';
-      `);
-      // As readEarlierFloor in people.service.ts does for somebody new: checks from before the
-      // extension was last turned on or Microsoft 365 last connected may have read more.
-      await run(`
-        UPDATE verifywise.copilot_usage_people p
-           SET earlier_from = (
-             SELECT date_trunc('milliseconds', max(m.at)) + interval '1 millisecond'
-               FROM (SELECT ee.enabled_at::timestamptz AS at
-                       FROM verifywise.extension_enablements ee
-                       JOIN verifywise.extensions e ON e.id = ee.extension_id
-                      WHERE ee.organization_id = p.organization_id AND e.key = 'copilot-usage'
-                      UNION ALL
-                     SELECT c.connected_at FROM verifywise.copilot_usage_connections c
-                      WHERE c.organization_id = p.organization_id) m
-              WHERE m.at <= p.covered_since
-                AND EXISTS (SELECT 1 FROM verifywise.copilot_usage_daily_stats s
-                             WHERE s.organization_id = p.organization_id AND s.created_at < m.at))
-         WHERE earlier_before IS NOT NULL;
       `);
       await run(`
         ALTER TABLE verifywise.copilot_usage_occurrences

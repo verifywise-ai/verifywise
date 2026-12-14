@@ -2,6 +2,7 @@ import { QueryTypes } from "sequelize";
 import { sequelize } from "../../../database/db";
 import { lockConnection } from "../../../extensions/copilot-usage/connection.service";
 import {
+  FORMER_PEOPLE_DAYS,
   PROCESSED_DAYS,
   STATS_DAYS,
 } from "../../../extensions/copilot-usage/copilotUsage.constants";
@@ -20,8 +21,8 @@ import { inOrganizationQueryScope } from "../../../utils/rlsScope.utils";
  * own period, counted from the prompt, or from its check if it was sent before checking began
  * (kept_from): such a prompt can be older than the period when it is flagged. The hashes of
  * handled prompts and the daily counts go after a fixed one, and people once nothing needs
- * them; of those only the hash stays, until a disconnect. Findings are never changed, so they
- * keep their numbers.
+ * them; of those only the hash stays for FORMER_PEOPLE_DAYS. Findings are never changed, so
+ * they keep their numbers.
  *
  * It runs for every organization with a connection row, whether the extension is on, off or no
  * longer part of the deployment: what was stored before still has to go.
@@ -63,14 +64,17 @@ const STEPS: Array<{ counts?: "occurrences" | "people"; sql: string }> = [
   { sql: deleteWhere("copilot_usage_daily_stats", `x.day < ${TODAY} - ${STATS_DAYS}`) },
   { sql: deleteWhere("copilot_usage_approved_daily", `x.day < ${TODAY} - ${STATS_DAYS}`) },
   {
+    sql: deleteWhere("copilot_usage_former_people", `x.updated_at < ${before(FORMER_PEOPLE_DAYS)}`),
+  },
+  {
     counts: "people",
     // The hash keeps somebody who comes back from being taken for new (people.service.ts).
     sql: `WITH gone AS (
        ${deleteWhere("copilot_usage_people", `NOT ${IN_A_TEAM} AND NOT ${FLAGGED}`)}
        RETURNING organization_id, person_hash)
-     INSERT INTO copilot_usage_former_people (organization_id, person_hash)
-     SELECT organization_id, person_hash FROM gone
-     ON CONFLICT (organization_id, person_hash) DO UPDATE SET updated_at = now();`,
+     INSERT INTO copilot_usage_former_people (organization_id, person_hash, updated_at)
+     SELECT organization_id, person_hash, CAST(:now AS timestamptz) FROM gone
+     ON CONFLICT (organization_id, person_hash) DO UPDATE SET updated_at = EXCLUDED.updated_at;`,
   },
   {
     sql: `UPDATE copilot_usage_people

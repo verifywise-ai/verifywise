@@ -136,6 +136,7 @@ const NONE = {
   earlier_days: 0,
   earlier_left: false,
   earlier_read: false,
+  earlier_cut: false,
 };
 
 /** The 30 UTC days up to NOW, with these prompts and none on the others. */
@@ -638,6 +639,7 @@ describe("copilot usage coverage", () => {
       earlier_days: 0,
       earlier_left: false,
       earlier_read: false,
+      earlier_cut: false,
     });
 
     await disconnect(org, ready.userId);

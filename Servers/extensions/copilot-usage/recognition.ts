@@ -117,9 +117,10 @@ interface RecognitionParams {
   signal?: AbortSignal;
   /**
    * Called after each model call with whether the model answered. A prompt can be
-   * `checked: false` although it did, and only this tells the two apart.
+   * `checked: false` although it did, and only this tells the two apart. `ids` are the prompts
+   * of the call.
    */
-  onCall?: (ok: boolean) => void;
+  onCall?: (ok: boolean, ids: string[]) => void;
   /** Asked before each group but the first: true ends it there, see recognizePrompts. */
   isTimeUp?: () => boolean;
   generate?: GenerateObjectImpl;
@@ -148,7 +149,10 @@ async function ask(
     logLabel: "copilot usage recognition",
     privateContent: true,
   });
-  onCall?.(call.ok);
+  onCall?.(
+    call.ok,
+    prompts.map(({ id }) => id),
+  );
   if (!call.ok) return results;
 
   const answers = answersByPosition(call.data.answers);

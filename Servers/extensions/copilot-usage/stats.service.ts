@@ -190,10 +190,12 @@ export interface Coverage {
   open_findings: number;
   /** The setting: how many days before a person's coverage are checked too. 0: none. */
   earlier_days: EarlierDays;
-  /** Part of these days was not read yet, of at least one person. */
+  /** Part of these days was not read yet, of at least one person, or waits for its first day. */
   earlier_left: boolean;
   /** Earlier prompts of somebody were read, with the setting as it is or was. */
   earlier_read: boolean;
+  /** For somebody these days were cut short, see readEarlierFloor in people.service. */
+  earlier_cut: boolean;
 }
 
 const selectFor =
@@ -363,26 +365,31 @@ async function readPeople(
   return { people: rounded, people_hidden: false, people_rounded: true };
 }
 
-/** Two yes or no answers about all people together, so names being off changes nothing. */
+/** Yes or no answers about all people together, so names being off changes nothing. */
 async function readEarlier(
   select: Select,
-): Promise<Pick<Coverage, "earlier_days" | "earlier_left" | "earlier_read">> {
-  const [row] = await select<Pick<Coverage, "earlier_days" | "earlier_left" | "earlier_read">>(
+): Promise<Pick<Coverage, "earlier_days" | "earlier_left" | "earlier_read" | "earlier_cut">> {
+  const [row] = await select<
+    Pick<Coverage, "earlier_days" | "earlier_left" | "earlier_read" | "earlier_cut">
+  >(
     `SELECT c.earlier_days, COALESCE(n."left", false) AS earlier_left,
-            COALESCE(n.read, false) AS earlier_read
+            COALESCE(n.read, false) AS earlier_read,
+            COALESCE(n.cut, false) AS earlier_cut
        FROM copilot_usage_connections c
       CROSS JOIN LATERAL (
         SELECT bool_or(c.earlier_days > 0 AND NOT t.not_found
                        AND p.last_result IS DISTINCT FROM 'not_readable'
                        AND ${hasEarlierLeft("c.earlier_days")}) AS "left",
-               bool_or(p.earlier_before < p.covered_since) AS read
+               bool_or(p.earlier_before < p.covered_since) AS read,
+               bool_or(p.earlier_before IS NOT NULL AND p.earlier_from >
+                       p.covered_since - make_interval(hours => 24 * c.earlier_days)) AS cut
           FROM copilot_usage_people p
           JOIN copilot_usage_teams t
             ON t.organization_id = p.organization_id AND t.group_id = p.group_id
          WHERE p.organization_id = c.organization_id) n
       WHERE c.organization_id = :orgId;`,
   );
-  return row ?? { earlier_days: 0, earlier_left: false, earlier_read: false };
+  return row ?? { earlier_days: 0, earlier_left: false, earlier_read: false, earlier_cut: false };
 }
 
 /**

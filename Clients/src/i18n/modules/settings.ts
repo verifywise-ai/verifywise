@@ -1102,8 +1102,10 @@ export const de: Record<string, string> = {
   "Retention (days)": "Aufbewahrung (Tage)",
   "Show employee names": "Namen der Mitarbeitenden anzeigen",
   "Also check earlier prompts": "Auch frühere Prompts prüfen",
-  "The days before checking began for a person. Their new prompts go first, so this can take several days. People who were in a team before are left out.":
-    "Die Tage, bevor die Prüfung für eine Person begann. Neue Prompts gehen vor, daher kann dies mehrere Tage dauern. Personen, die schon früher in einem Team waren, sind ausgenommen.",
+  "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.":
+    "Beginnt 24 Stunden nach der ersten Prüfung einer Person. Frühere Prompts nutzen höchstens die Hälfte des Tageslimits, abzüglich dessen, was neue Prompts an diesem Tag verbraucht haben. Wenn neue Prompts täglich die Hälfte verbrauchen, erhöhen Sie das Limit.",
+  "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.":
+    "Personen, die ein Team verlassen haben und zurückgekehrt sind, können ausgenommen sein. Bei Personen, die nach dem erneuten Einschalten oder Verbinden von Copilot-Nutzung hinzukommen, sind Prompts aus der Zeit davor ausgenommen.",
   "Prompts sent before checking began for a person are not checked.":
     "Prompts, die vor Beginn der Prüfung für eine Person gesendet wurden, werden nicht geprüft.",
   "Check earlier prompts?": "Frühere Prompts prüfen?",
@@ -1229,8 +1231,8 @@ export const de: Record<string, string> = {
   "{count} prompt not checked": "{count} Prompt nicht geprüft",
   "{count} prompts not checked": "{count} Prompts nicht geprüft",
   "Delete records": "Datensätze löschen",
-  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. Only prompts from before checking began still are, if the settings include them. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
-    "Die Prüfung der Prompts stoppt, und die Copilot-Seite und die Einstellungen werden ausgeblendet. Noch nicht geprüfte Prompts und solche, die in dieser Zeit gesendet werden, werden nie geprüft, auch nicht nach dem erneuten Einschalten. Nur Prompts aus der Zeit vor Beginn der Prüfung werden dann noch geprüft, falls die Einstellungen sie einschließen. Die Microsoft-365-Verbindung, Teams, Einstellungen, sensiblen Nutzungen und Feststellungen bleiben erhalten.",
+  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
+    "Die Prüfung der Prompts stoppt, und die Copilot-Seite und die Einstellungen werden ausgeblendet. Noch nicht geprüfte Prompts und solche, die in dieser Zeit gesendet werden, werden nie geprüft, auch nicht nach dem erneuten Einschalten. Bei Personen, die bereits geprüft werden, werden Prompts aus der Zeit vor ihrer ersten Prüfung dann noch geprüft, falls die Einstellungen sie einschließen. Bei später hinzugefügten Personen wird nichts aus der Zeit vor dem erneuten Einschalten geprüft. Die Microsoft-365-Verbindung, Teams, Einstellungen, sensiblen Nutzungen und Feststellungen bleiben erhalten.",
 };
 
 export const fr: Record<string, string> = {
@@ -2328,8 +2330,10 @@ export const fr: Record<string, string> = {
   "Retention (days)": "Conservation (jours)",
   "Show employee names": "Afficher les noms des employés",
   "Also check earlier prompts": "Vérifier aussi les prompts antérieurs",
-  "The days before checking began for a person. Their new prompts go first, so this can take several days. People who were in a team before are left out.":
-    "Les jours précédant le début des vérifications pour une personne. Les nouveaux prompts passent en premier, cela peut donc prendre plusieurs jours. Les personnes qui ont déjà fait partie d'une équipe sont exclues.",
+  "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.":
+    "Commence 24 heures après la première vérification d'une personne. Les prompts antérieurs utilisent au plus la moitié de la limite quotidienne, moins ce que les nouveaux prompts ont utilisé ce jour-là. Si les nouveaux prompts en utilisent la moitié chaque jour, augmentez la limite.",
+  "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.":
+    "Les personnes qui ont quitté une équipe puis sont revenues peuvent être exclues. Pour les personnes ajoutées après une réactivation ou une reconnexion de l'utilisation de Copilot, les prompts antérieurs à ce moment sont exclus.",
   "Prompts sent before checking began for a person are not checked.":
     "Les prompts envoyés avant le début des vérifications pour une personne ne sont pas vérifiés.",
   "Check earlier prompts?": "Vérifier les prompts antérieurs ?",
@@ -2451,8 +2455,8 @@ export const fr: Record<string, string> = {
   "{count} prompt not checked": "{count} prompt non vérifié",
   "{count} prompts not checked": "{count} prompts non vérifiés",
   "Delete records": "Supprimer les enregistrements",
-  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. Only prompts from before checking began still are, if the settings include them. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
-    "La vérification des prompts s'arrête, et la page et les paramètres de Copilot sont masqués. Les prompts pas encore vérifiés et ceux envoyés pendant la désactivation ne sont jamais vérifiés, même après une réactivation. Seuls les prompts antérieurs au début des vérifications le sont encore, si les paramètres les incluent. La connexion Microsoft 365, les équipes, les paramètres, les usages sensibles et les constats sont conservés.",
+  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
+    "La vérification des prompts s'arrête, et la page et les paramètres de Copilot sont masqués. Les prompts pas encore vérifiés et ceux envoyés pendant la désactivation ne sont jamais vérifiés, même après une réactivation. Pour les personnes déjà vérifiées, les prompts antérieurs à leur première vérification le sont encore, si les paramètres les incluent. Pour les personnes ajoutées plus tard, rien d'antérieur à la réactivation n'est vérifié. La connexion Microsoft 365, les équipes, les paramètres, les usages sensibles et les constats sont conservés.",
 };
 
 export const es: Record<string, string> = {
@@ -3546,8 +3550,10 @@ export const es: Record<string, string> = {
   "Retention (days)": "Conservación (días)",
   "Show employee names": "Mostrar los nombres de los empleados",
   "Also check earlier prompts": "Comprobar también los prompts anteriores",
-  "The days before checking began for a person. Their new prompts go first, so this can take several days. People who were in a team before are left out.":
-    "Los días anteriores al inicio de las comprobaciones de una persona. Los prompts nuevos van primero, así que puede tardar varios días. No se incluye a quienes ya estuvieron antes en un equipo.",
+  "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.":
+    "Empieza 24 horas después de la primera comprobación de una persona. Los prompts anteriores usan como máximo la mitad del límite diario, menos lo que hayan usado los prompts nuevos ese día. Si los prompts nuevos usan la mitad cada día, aumenta el límite.",
+  "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.":
+    "Las personas que dejaron un equipo y volvieron pueden quedar excluidas. Para las personas añadidas después de volver a activar o conectar el uso de Copilot, se excluyen los prompts anteriores a ese momento.",
   "Prompts sent before checking began for a person are not checked.":
     "Los prompts enviados antes del inicio de las comprobaciones de una persona no se comprueban.",
   "Check earlier prompts?": "¿Comprobar los prompts anteriores?",
@@ -3668,6 +3674,6 @@ export const es: Record<string, string> = {
   "{count} prompt not checked": "{count} prompt sin comprobar",
   "{count} prompts not checked": "{count} prompts sin comprobar",
   "Delete records": "Eliminar registros",
-  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. Only prompts from before checking began still are, if the settings include them. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
-    "La comprobación de los prompts se detiene, y la página y la configuración de Copilot se ocultan. Los prompts aún sin comprobar y los enviados mientras está desactivada nunca se comprueban, ni siquiera al volver a activarla. Solo los prompts anteriores al inicio de las comprobaciones se siguen comprobando, si la configuración los incluye. La conexión de Microsoft 365, los equipos, la configuración, los usos sensibles y los hallazgos se conservan.",
+  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
+    "La comprobación de los prompts se detiene, y la página y la configuración de Copilot se ocultan. Los prompts aún sin comprobar y los enviados mientras está desactivada nunca se comprueban, ni siquiera al volver a activarla. Para las personas que ya se comprueban, los prompts anteriores a su primera comprobación se siguen comprobando, si la configuración los incluye. Para las personas añadidas más tarde, no se comprueba nada anterior a la reactivación. La conexión de Microsoft 365, los equipos, la configuración, los usos sensibles y los hallazgos se conservan.",
 };
