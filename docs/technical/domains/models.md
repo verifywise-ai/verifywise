@@ -705,12 +705,12 @@ the approval rule. A refusal (approval rule, a reference outside the
 organization, a missing row, an MRM-protected model) is the tool's failure
 message `{ success: false, message }`, not a thrown error.
 
-The dataset tools and the tools that attach or detach a model's files need
-`model.edit` too (`advisor/functions/modelEditTool.ts`, and `fileMoveRefusal` for
-the general file tools when they target a model), checked when the action
-is requested and again when it runs. Models and datasets must be the
-organization's, and an attached file one the acting user can open
-(`canUserAccessFile`).
+The dataset tools, the tools that attach or detach a model's files and the
+tools that link or unlink its frameworks and use cases need `model.edit` too
+(`advisor/functions/modelEditTool.ts`, and `fileMoveRefusal` for the general
+file tools when they target a model), checked when the action is requested and
+again when it runs. Models and datasets must be the organization's, and an
+attached or detached file one the acting user can open (`canUserAccessFile`).
 
 | Tool | Writes through |
 |---|---|

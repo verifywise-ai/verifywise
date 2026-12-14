@@ -2,7 +2,7 @@ jest.setTimeout(120000);
 
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../../../database/db";
-import { cleanupDatabase, createTestUser } from "../helpers";
+import { cleanupDatabase, createTestUser, seedFrameworks } from "../helpers";
 import { seedTwoTenantContexts, type TenantContext } from "./tenantIsolation.harness";
 import { availableDatasetTools } from "../../../advisor/functions/datasetFunctions";
 import { availableEvidenceTools } from "../../../advisor/functions/evidenceFunctions";
@@ -14,6 +14,7 @@ import {
   createTestFile,
   createTestModelInventory,
   createTestProject,
+  createTestProjectFramework,
 } from "../../factories";
 
 const EDITOR = 3;
@@ -264,7 +265,7 @@ describe("advisor evidence and dataset writes", () => {
     expect(await count("ai_action_approvals")).toBe(0);
   });
 
-  it("attaches to a model only files the acting user can open", async () => {
+  it("attaches to and detaches from a model only files the acting user can open", async () => {
     const editorId = await createTestUser(
       owner.orgId,
       EDITOR,
@@ -283,6 +284,44 @@ describe("advisor evidence and dataset writes", () => {
     expect(await count("file_entity_links")).toBe(0);
     await run("agent_attach_file_to_model", { file_id: closed, model_id });
     expect(await count("file_entity_links")).toBe(1);
+
+    const detach = { file_id: closed, model_id };
+    const message = `File #${closed} not found.`;
+    await expectRefused("agent_detach_file_from_model", detach, message, editorId);
+    expect(await count("file_entity_links")).toBe(1);
+    await run("agent_detach_file_from_model", detach);
+    expect(await count("file_entity_links")).toBe(0);
+  });
+
+  it("changes a model's frameworks and use cases only for a role that can edit models", async () => {
+    await seedFrameworks();
+    const email = (role: string) => `advisor-${role}-${Date.now()}@test.com`;
+    const auditorId = await createTestUser(owner.orgId, AUDITOR, email("auditor"), "Pw1!x");
+    const editorId = await createTestUser(owner.orgId, EDITOR, email("editor"), "Pw1!x");
+    const model_id = await createTestModelInventory(owner.orgId);
+    // An editor changes a use case's links only as its owner or member.
+    const project_id = await createTestProject(owner.orgId, editorId);
+    await createTestProjectFramework(owner.orgId, project_id, 1);
+    const framework = { model_id, framework_id: 1 };
+    const useCase = { model_id, project_id };
+    const links = () => count("model_inventories_projects_frameworks");
+    const message = "Your role does not allow changing models";
+
+    await run("agent_link_model_to_project", useCase);
+    for (const userId of [auditorId, other.userId]) {
+      await expectRefused("agent_link_model_to_framework", framework, message, userId);
+    }
+    expect(await links()).toBe(1);
+    await run("agent_link_model_to_framework", framework, editorId);
+    expect(await links()).toBe(2);
+    for (const userId of [auditorId, other.userId]) {
+      await expectRefused("agent_unlink_model_from_framework", framework, message, userId);
+      await expectRefused("agent_unlink_model_from_use_case", useCase, message, userId);
+    }
+    expect(await links()).toBe(2);
+    await run("agent_unlink_model_from_framework", framework, editorId);
+    await run("agent_unlink_model_from_use_case", useCase, editorId);
+    expect(await links()).toBe(0);
   });
 
   it("links datasets and files only to the organization's own models", async () => {
