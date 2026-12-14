@@ -1,6 +1,6 @@
 import { IModelInventory } from "../../domain.layer/interfaces/i.modelInventory";
 import { projectVisibilitySql } from "../../utils/projectVisibility.utils";
-import { actingProjectViewer, NO_PROJECT_VIEWER } from "./useCaseScope";
+import { actingFileReader, actingProjectViewer, NO_PROJECT_VIEWER } from "./useCaseScope";
 import { ModelInventoryStatus } from "../../domain.layer/enums/model-inventory-status.enum";
 import {
   getAllModelInventoriesQuery,
@@ -18,7 +18,7 @@ import {
 import { isRefusal, modelWriteContext, refusalFrom, refusalMessageOf } from "./modelWriteScope";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { createDatasetEditToolFn, createModelFileToolFn } from "./modelEditTool";
-import { canUserAccessFile } from "../../utils/fileUpload.utils";
+import { canUserAccessFile, readableByFilter } from "../../utils/fileUpload.utils";
 import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
 import { sequelize } from "../../database/db";
 import {
@@ -726,10 +726,14 @@ const agentUnlinkModelFromFramework = createWriteToolFn({
 // --- Cross-entity: Files / Evidence ---
 
 const listFilesForModel = async (
-  params: { model_id: number; limit?: number },
+  params: { model_id: number; limit?: number } & Record<string, unknown>,
   organizationId: number,
 ): Promise<Array<Record<string, unknown>>> => {
   try {
+    // Only the files the acting user can open; none without a user.
+    const reader = await actingFileReader(params, organizationId);
+    if (!reader) return [];
+    const access = readableByFilter("f", reader);
     // Files can be linked to a model via two parallel paths:
     //   1) `file_entity_links` polymorphic table (entity_type='model_inventory') — used by framework/evidence flows
     //   2) `files.model_id` direct column — used by the FileManagerUpload UI
@@ -748,6 +752,7 @@ const listFilesForModel = async (
          WHERE fel.entity_type = 'model_inventory'
            AND fel.entity_id = :model_id
            AND fel.organization_id = :organization_id
+           ${access.clause}
 
          UNION
 
@@ -758,11 +763,16 @@ const listFilesForModel = async (
          FROM files f
          WHERE f.model_id = :model_id
            AND f.organization_id = :organization_id
+           ${access.clause}
        ) merged
        ORDER BY linked_at DESC
        ${limitClause}`,
       {
-        replacements: { model_id: params.model_id, organization_id: organizationId },
+        replacements: {
+          ...access.replacements,
+          model_id: params.model_id,
+          organization_id: organizationId,
+        },
       },
     )) as [Array<Record<string, unknown>>, unknown];
     return rows;

@@ -9,10 +9,14 @@ import {
   seedFrameworks,
 } from "../helpers";
 import { createTestApp, testRequest } from "../setup";
+import { availableFileManagementTools } from "../../../advisor/functions/fileManagementFunctions";
+import { availableModelInventoryTools } from "../../../advisor/functions/modelInventoryFunctions";
+import { availableVirtualFolderTools } from "../../../advisor/functions/virtualFolderFunctions";
 import {
   createTestFile,
   createTestFileEntityLink,
   createTestIsoSubclauseTarget,
+  createTestModelInventory,
   createTestProject,
 } from "../../factories";
 
@@ -218,6 +222,136 @@ describe("file list access", () => {
       "This folder holds files you cannot open. Ask an Admin to delete it.",
     );
     expect((await (await apiFor(groupMember, "Editor")).delete(url)).status).toBe(200);
+  });
+
+  it("shows the advisor's user only the files they can open", async () => {
+    const sharerId = await user("Editor");
+    const shared = await createTestFile(orgId, sharerId);
+    const filed = await createTestFile(orgId, ownerId, { project_id: projectId });
+    const modelId = await createTestModelInventory(orgId);
+    await sequelize.query(
+      `UPDATE files SET size = CASE WHEN id = :shared THEN 10 ELSE 100 END,
+                        model_id = :modelId, source = 'File Manager'
+        WHERE id IN (:ids)`,
+      { replacements: { shared, modelId, ids: [fileId, shared, filed] } },
+    );
+    await createTestFileEntityLink(orgId, {
+      file_id: filed,
+      framework_type: "model_inventory",
+      entity_type: "model_inventory",
+      entity_id: modelId,
+    });
+    const [folder] = (await sequelize.query(
+      `INSERT INTO virtual_folders (organization_id, name, created_by)
+       VALUES (:orgId, 'Evidence', :ownerId) RETURNING id`,
+      { replacements: { orgId, ownerId }, type: QueryTypes.SELECT },
+    )) as unknown as { id: number }[];
+    await sequelize.query(
+      `INSERT INTO file_folder_mappings (organization_id, file_id, folder_id, assigned_by)
+       VALUES (:orgId, :filed, :folderId, :ownerId)`,
+      { replacements: { orgId, filed, folderId: folder.id, ownerId } },
+    );
+
+    const tools: Record<string, Function> = {
+      ...availableFileManagementTools,
+      ...availableModelInventoryTools,
+      ...availableVirtualFolderTools,
+    };
+    const ids = (files: { id: number }[]) =>
+      [...new Set(files.map((f) => f.id))].sort((a, b) => a - b);
+    const seen = async (userId?: number) => {
+      const run = (tool: string, params: Record<string, unknown> = {}) =>
+        tools[tool]({ ...params, ...(userId && { _userId: userId }) }, orgId);
+      const list = async (tool: string, params?: Record<string, unknown>) => {
+        const { files, total } = await run(tool, params);
+        expect(total).toBe(files.length);
+        return ids(files);
+      };
+      const all = await list("fetch_files");
+      const source = "File Manager";
+      expect(await list("fetch_files", { entity_type: source })).toEqual(all);
+      expect(
+        await list("get_files_by_entity", { entity_type: source, entity_id: modelId }),
+      ).toEqual(all);
+      expect(ids(await run("list_files_for_model", { model_id: modelId }))).toEqual(all);
+      expect((await run("fetch_files", { limit: 1 })).files).toHaveLength(Math.min(1, all.length));
+
+      const inFolder = await list("get_folder_files", { folder_id: folder.id });
+      const loose = await list("get_uncategorized_files");
+      const { folders } = await run("fetch_virtual_folders");
+      const { tree } = await run("get_folder_tree");
+      expect(folders.map((f: { file_count: number }) => f.file_count)).toEqual(
+        userId ? [inFolder.length] : [],
+      );
+      expect(tree.map((f: { file_count: number }) => f.file_count)).toEqual(
+        userId ? [inFolder.length] : [],
+      );
+
+      const analytics = await run("get_file_analytics");
+      const summary = await run("get_file_executive_summary");
+      const sum = (rows: Record<string, number>[], key: string) =>
+        rows.reduce((n, row) => n + row[key], 0);
+      for (const n of [
+        analytics.totals.total_files,
+        sum(analytics.by_type, "count"),
+        sum(analytics.by_source, "count"),
+        summary.total_files,
+        summary.recent_uploads_7d,
+        sum(summary.top_uploaders, "upload_count"),
+      ]) {
+        expect(n).toBe(all.length);
+      }
+      expect(analytics.uncategorized_files).toBe(loose.length);
+      expect(summary.uncategorized_files).toBe(loose.length);
+      expect(Number(summary.total_storage_bytes)).toBe(Number(analytics.totals.total_size_bytes));
+
+      const opened: number[] = [];
+      for (const id of [fileId, shared, filed]) {
+        const detail = await run("get_file_detail", { file_id: id });
+        const history = await run("get_file_change_history", { file_id: id });
+        if (detail.filename) opened.push(id);
+        else expect(detail).toEqual({ message: "File not found.", file_id: id });
+        if (!detail.filename) expect(history).toEqual(detail);
+        else expect(history.filename).toBe(detail.filename);
+      }
+      expect(opened).toEqual(all);
+      return {
+        all,
+        inFolder,
+        loose,
+        inUseCase: await list("fetch_files", { project_id: projectId }),
+        useCases: sum(analytics.by_project, "file_count"),
+        bytes: Number(summary.total_storage_bytes),
+        uploaders: summary.top_uploaders.length,
+      };
+    };
+
+    const everything = {
+      all: [fileId, shared, filed],
+      inFolder: [filed],
+      loose: [fileId, shared],
+      inUseCase: [fileId, filed],
+      useCases: 2,
+      bytes: 210,
+      uploaders: 2,
+    };
+    const onlyShared = {
+      all: [shared],
+      inFolder: [],
+      loose: [shared],
+      inUseCase: [],
+      useCases: 0,
+      bytes: 10,
+      uploaders: 1,
+    };
+    const nothing = { ...onlyShared, all: [], loose: [], bytes: 0, uploaders: 0 };
+    const groupMember = await user("Editor");
+    await joinThroughGroup(groupMember);
+    expect(await seen(await user("Editor"))).toEqual(onlyShared);
+    expect(await seen(groupMember)).toEqual(everything);
+    expect(await seen(await user("Auditor", projectId))).toEqual(everything);
+    expect(await seen(await user("Admin"))).toEqual(everything);
+    expect(await seen()).toEqual(nothing);
   });
 
   it("shows only the versions the caller can open", async () => {

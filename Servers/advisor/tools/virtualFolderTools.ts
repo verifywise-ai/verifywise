@@ -4,7 +4,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "fetch_virtual_folders",
       description:
-        "Retrieve all virtual folders for the organization. Returns a flat list of folders with file counts. Use this to browse the folder structure or find specific folders.",
+        "Retrieve all virtual folders for the organization. Returns a flat list of folders with counts of the files the user can open. Use this to browse the folder structure or find specific folders.",
       parameters: {
         type: "object",
         properties: {
@@ -22,7 +22,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "get_folder_tree",
       description:
-        "Get the full hierarchical folder tree structure. Returns nested folders with parent-child relationships and file counts at each level. Ideal for understanding the complete folder organization.",
+        "Get the full hierarchical folder tree structure. Returns nested folders with parent-child relationships and, at each level, counts of the files the user can open. Ideal for understanding the complete folder organization.",
       parameters: {
         type: "object",
         properties: {},
@@ -35,7 +35,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "get_folder_files",
       description:
-        "Get all files within a specific virtual folder. Returns file metadata including filename, size, type, upload date, uploader, and project association.",
+        "Get the files the user can open in a specific virtual folder. Returns file metadata including filename, size, type, upload date, uploader, and project association.",
       parameters: {
         type: "object",
         properties: {
@@ -58,7 +58,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "get_uncategorized_files",
       description:
-        "Get all files that are not assigned to any virtual folder. These are files that exist in the system but have not been organized into folders. Useful for identifying files that need categorization.",
+        "Get the files the user can open that are not assigned to any virtual folder. These are files that exist in the system but have not been organized into folders. Useful for identifying files that need categorization.",
       parameters: {
         type: "object",
         properties: {
