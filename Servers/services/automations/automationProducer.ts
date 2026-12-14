@@ -737,6 +737,25 @@ export async function scheduleMcpOAuthCleanup() {
   );
 }
 
+export async function scheduleCopilotUsageRetention() {
+  logger.info("Adding Copilot usage retention job to the queue...");
+  // Daily at 4:15 AM, after the other prunes. Deletes expired Copilot usage results of every
+  // organization that has a connection row, also while the extension is off or no longer
+  // configured (actions/copilotUsageRetention.ts). Idempotent by scheduler id; no obliterate.
+  await automationQueue.upsertJobScheduler(
+    "copilot_usage_retention",
+    { pattern: "15 4 * * *" },
+    {
+      name: "copilot_usage_retention",
+      data: { type: "copilot_usage_retention" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
 export async function scheduleFileExpirySweep() {
   logger.info("Adding file expiry sweep job to the queue...");
   // Daily at 4:30 AM (2/3/4 AM slots are taken by other jobs — kept distinct).

@@ -32,13 +32,14 @@
  *         `selfCorrected`.
  *       - the maxOutputTokens cap (`isMaxOutputTokensRejected`), a one-shot,
  *         budget-neutral downgrade on a provider 400.
- *   - Two repairs run for EVERY caller, because neither changes what we accept
+ *   - Two repairs run by default for every caller, because neither changes what we accept
  *     back — only what we send, or how we read what came back:
  *       - the json_schema → json_object switch
  *         (`isResponseFormatUnsupported`), one-shot and budget-neutral. The
  *         schema still validates the result.
  *       - salvaging a complete, schema-valid object a provider wrapped in
  *         prose (`salvageObjectFromText`), which costs no extra call at all.
+ *         `noSalvage` turns it off.
  */
 
 import {
@@ -118,6 +119,16 @@ export interface SelfCorrectingParams<T> {
    * result to read `usage` from.
    */
   onUsage?: (usage: TokenUsage) => void;
+  /**
+   * Write no log line at all. The helper's lines can quote validation issues and provider
+   * messages, and those can quote the prompt. For a caller whose content must not be logged.
+   */
+  quiet?: boolean;
+  /**
+   * Do not take an object out of prose (`salvageObjectFromText`). For a prompt that holds
+   * untrusted text: the prose may quote an object somebody typed, not the model's own answer.
+   */
+  noSalvage?: boolean;
   /**
    * Pass-through for any other generateObject params we don't surface
    * directly (e.g., `maxOutputTokens`, `seed`, `mode`). Merged into the
@@ -487,6 +498,7 @@ export async function generateObjectWithSelfCorrection<T>(
   generateImpl?: GenerateObjectImpl,
 ): Promise<SelfCorrectingResult<T>> {
   const gen = generateImpl ?? (generateObject as unknown as GenerateObjectImpl);
+  const log = params.quiet ? undefined : logger;
   const maxAttempts = Math.max(0, params.maxSelfCorrectionAttempts ?? 2);
   const innerMaxRetries = params.innerMaxRetries ?? 2;
 
@@ -567,10 +579,12 @@ export async function generateObjectWithSelfCorrection<T>(
           // complete and schema-valid, with only prose in front of it. That is
           // the model's own answer, already paid for — recovering it is not the
           // degraded output the extendedRecovery gate exists to withhold, so it
-          // runs for every caller.
-          const salvaged = salvageObjectFromText((err as { text?: unknown }).text, params.schema);
+          // runs for every caller that did not opt out with noSalvage.
+          const salvaged = params.noSalvage
+            ? null
+            : salvageObjectFromText((err as { text?: unknown }).text, params.schema);
           if (salvaged !== null) {
-            logger.warn(
+            log?.warn(
               `[llmSelfCorrect] provider wrapped the object in prose; salvaged it from the raw completion (${(err as Error).message})`,
             );
             return {
@@ -584,7 +598,7 @@ export async function generateObjectWithSelfCorrection<T>(
           }
 
           if (!params.extendedRecovery || isLastAttempt) throw err;
-          logger.warn(
+          log?.warn(
             `[llmSelfCorrect] attempt ${attempt} returned no parseable object (${(err as Error).message}); retrying with a truncation directive`,
           );
           augmentedSystem = params.system + TRUNCATION_DIRECTIVE;
@@ -605,7 +619,7 @@ export async function generateObjectWithSelfCorrection<T>(
         ) {
           cappedOutputTokens = true;
           extra = { ...extra, maxOutputTokens: PROVIDER_SAFE_MAX_OUTPUT_TOKENS };
-          logger.warn(
+          log?.warn(
             `[llmSelfCorrect] provider rejected maxOutputTokens=${params.extra?.maxOutputTokens}; retrying at ${PROVIDER_SAFE_MAX_OUTPUT_TOKENS}`,
           );
           attempt--;
@@ -632,7 +646,7 @@ export async function generateObjectWithSelfCorrection<T>(
             model: params.model,
             middleware: jsonObjectFallbackMiddleware,
           });
-          logger.warn(
+          log?.warn(
             "[llmSelfCorrect] provider rejected json_schema response_format; retrying in JSON-object mode",
           );
           params.onJsonObjectFallback?.();
@@ -647,13 +661,13 @@ export async function generateObjectWithSelfCorrection<T>(
       lastIssues = issues;
 
       if (isLastAttempt) {
-        logger.warn(
+        log?.warn(
           `[llmSelfCorrect] exhausted self-correction budget after ${attempt} attempts; rethrowing. Issues: ${JSON.stringify(issues.slice(0, 3))}`,
         );
         throw err;
       }
 
-      logger.debug(
+      log?.debug(
         `[llmSelfCorrect] attempt ${attempt} failed validation; retrying with corrective prompt (${issues.length} issues)`,
       );
       augmentedSystem = params.system + buildCorrectionDirective(issues);

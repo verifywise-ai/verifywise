@@ -160,7 +160,8 @@ const ProtectedRoute = ({
 
   // Check authentication for protected routes (including root '/')
   if (!authState.authToken && !isPublicRoute) {
-    return <Navigate to="/login" replace state={{ from: location }} />;
+    // Without the query: on a sign-in return it holds one-time secrets.
+    return <Navigate to="/login" replace state={{ from: { ...location, search: "", hash: "" } }} />;
   }
 
   // Allow access to public routes without authentication

@@ -30,7 +30,8 @@ export interface TabItem {
 
 export interface TabBarProps {
   tabs: TabItem[];
-  activeTab: string;
+  /** False while no tab is selected; the TabContext around it then needs false as well. */
+  activeTab: string | false;
   onChange: (event: React.SyntheticEvent, newValue: string) => void;
   /** Optional custom styles for the tab list container */
   tabListSx?: SxProps<Theme>;
@@ -179,7 +180,7 @@ const TabBar: React.FC<TabBarProps> = ({
   // Validate activeTab exists in tabs array (development warning)
   if (process.env.NODE_ENV === "development") {
     const validValues = tabs.map((t) => t.value);
-    if (!validValues.includes(activeTab)) {
+    if (activeTab !== false && !validValues.includes(activeTab)) {
       console.warn(
         `TabBar: activeTab "${activeTab}" is not in the tabs array. Valid values: ${validValues.join(", ")}`,
       );

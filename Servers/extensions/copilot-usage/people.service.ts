@@ -1,0 +1,276 @@
+import { QueryTypes, Transaction } from "sequelize";
+import { sequelize } from "../../database/db";
+import { decrypt, encrypt } from "../../utils/encryption.utils";
+import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
+import { lockConnection, write } from "./connection.service";
+import type { GraphPerson } from "./graphClient";
+import { personHash } from "./hash";
+import { readSettings } from "./settings.service";
+import { readTeams, type Team } from "./teams.service";
+
+/**
+ * The people of the chosen teams: who is read, and from when. A person is found by a keyed
+ * hash; their Microsoft id, name and email are stored encrypted and never logged. Somebody
+ * who leaves every team keeps the row, for their occurrences, but loses the dates and the
+ * result of the last attempt, so reading starts again from the day they return.
+ *
+ * The functions that write take the caller's transaction and lock the connection row first,
+ * like every other save here: so they cannot cross a save of the teams or the names setting.
+ */
+
+export interface PersonToRead {
+  id: number;
+  /** The Microsoft user id, decrypted. For memory only. */
+  userId: string;
+  groupId: string;
+  teamName: string;
+  coveredSince: Date;
+  watermark: Date;
+}
+
+/** A team and the Microsoft user ids of its group, or null when the group was not found. */
+export interface TeamMembers {
+  team: Team;
+  userIds: string[] | null;
+}
+
+/** How many people one statement writes. */
+const WRITE_BATCH = 500;
+/** Read again before the watermark, because Microsoft may deliver a prompt late. */
+const OVERLAP_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Gives each person the first team that lists them. The ids in `teamOf` are lower case. A
+ * group that was not found is in `unread` and has no size.
+ */
+export function assignTeams(members: TeamMembers[]): {
+  teamOf: Map<string, Team>;
+  sizes: Map<number, number>;
+  unread: Set<string>;
+} {
+  const teamOf = new Map<string, Team>();
+  const sizes = new Map<number, number>();
+  const unread = new Set<string>();
+  for (const { team, userIds } of members) {
+    if (userIds === null) {
+      unread.add(team.group_id);
+      continue;
+    }
+    const before = teamOf.size;
+    for (const raw of userIds) {
+      const userId = raw.toLowerCase();
+      if (!teamOf.has(userId)) teamOf.set(userId, team);
+    }
+    sizes.set(team.id, teamOf.size - before);
+  }
+  return { teamOf, sizes, unread };
+}
+
+async function inBatches<T>(items: T[], work: (payload: string) => Promise<unknown>) {
+  for (let start = 0; start < items.length; start += WRITE_BATCH) {
+    await work(JSON.stringify(items.slice(start, start + WRITE_BATCH)));
+  }
+}
+
+/**
+ * Brings the stored people in line with the groups as they were read. The teams are read
+ * again under the lock: members of one removed meanwhile count as in no team. Somebody whose
+ * stored group was not found this time keeps everything, and so does that team's size.
+ *
+ * The caller takes `now` after the groups were read, not at the start of the run: a person
+ * new here is covered from `now`, and their team may have been chosen while they were read.
+ */
+export async function refreshPeople(p: {
+  orgId: number;
+  tenantId: string;
+  members: TeamMembers[];
+  now: Date;
+  transaction: Transaction;
+}): Promise<void> {
+  const { orgId, tenantId, now, transaction } = p;
+  await lockConnection(orgId, transaction);
+
+  const read = new Map(p.members.map(({ team, userIds }) => [team.group_id, userIds]));
+  const members = (await readTeams(orgId, transaction)).flatMap((team) => {
+    const userIds = read.get(team.group_id);
+    return userIds === undefined ? [] : [{ team, userIds }];
+  });
+  const { teamOf, sizes, unread } = assignTeams(members);
+
+  const stored = await sequelize.query<{
+    id: number;
+    person_hash: string;
+    group_id: string | null;
+  }>(`SELECT id, person_hash, group_id FROM copilot_usage_people WHERE organization_id = :orgId;`, {
+    replacements: { orgId },
+    type: QueryTypes.SELECT,
+    transaction,
+  });
+  const groupOf = new Map<string, string>();
+  const added: Array<{ person_hash: string; user_id_encrypted: string; group_id: string }> = [];
+  const known = new Set(stored.map((person) => person.person_hash));
+  for (const [userId, team] of teamOf) {
+    const hash = personHash(tenantId, userId);
+    if (known.has(hash)) groupOf.set(hash, team.group_id);
+    else {
+      added.push({
+        person_hash: hash,
+        user_id_encrypted: encrypt(userId),
+        group_id: team.group_id,
+      });
+    }
+  }
+  const changed = stored
+    .filter((person) => person.group_id === null || !unread.has(person.group_id))
+    .map((person) => ({
+      id: person.id,
+      before: person.group_id,
+      group_id: groupOf.get(person.person_hash) ?? null,
+    }))
+    .filter((person) => person.group_id !== person.before)
+    .map(({ id, group_id }) => ({ id, group_id }));
+
+  await inBatches(added, (payload) =>
+    write(
+      `INSERT INTO copilot_usage_people
+         (organization_id, person_hash, user_id_encrypted, group_id, covered_since, watermark)
+       SELECT :orgId, n.person_hash, n.user_id_encrypted, n.group_id, :now, :now
+         FROM jsonb_to_recordset(CAST(:payload AS jsonb))
+              AS n(person_hash text, user_id_encrypted text, group_id uuid);`,
+      { orgId, now, payload },
+      transaction,
+    ),
+  );
+  // In no team now: both dates and the last attempt go. In one again: both dates start at now.
+  // Moved: all stay.
+  await inBatches(changed, (payload) =>
+    write(
+      `UPDATE copilot_usage_people p
+          SET group_id = n.group_id,
+              covered_since = CASE WHEN n.group_id IS NULL THEN NULL
+                                   WHEN p.group_id IS NULL THEN :now ELSE p.covered_since END,
+              watermark = CASE WHEN n.group_id IS NULL THEN NULL
+                               WHEN p.group_id IS NULL THEN :now ELSE p.watermark END,
+              last_tried_at = CASE WHEN n.group_id IS NOT NULL THEN p.last_tried_at END,
+              last_result = CASE WHEN n.group_id IS NOT NULL THEN p.last_result END,
+              updated_at = now()
+         FROM jsonb_to_recordset(CAST(:payload AS jsonb)) AS n(id int, group_id uuid)
+        WHERE p.organization_id = :orgId AND p.id = n.id;`,
+      { orgId, now, payload },
+      transaction,
+    ),
+  );
+
+  for (const { team } of members) {
+    await write(
+      `UPDATE copilot_usage_teams
+          SET member_count = COALESCE(:size, member_count), not_found = :notFound,
+              updated_at = now()
+        WHERE organization_id = :orgId AND id = :id;`,
+      {
+        orgId,
+        id: team.id,
+        size: sizes.get(team.id) ?? null,
+        notFound: unread.has(team.group_id),
+      },
+      transaction,
+    );
+  }
+}
+
+/**
+ * Everybody in a team now: never tried first, then the one tried longest ago. People of a
+ * group that was not found are left out, since nothing shows that they are still in it. They
+ * keep their watermark, so reading goes on from there when the group is found again.
+ */
+export function listPeopleToRead(orgId: number): Promise<PersonToRead[]> {
+  return inOrganizationQueryScope(orgId, async () => {
+    const people = await sequelize.query<{
+      id: number;
+      user_id_encrypted: string;
+      group_id: string;
+      team_name: string;
+      covered_since: Date;
+      watermark: Date;
+    }>(
+      `SELECT p.id, p.user_id_encrypted, p.group_id, t.name AS team_name, p.covered_since,
+              p.watermark
+         FROM copilot_usage_people p
+         JOIN copilot_usage_teams t
+           ON t.organization_id = p.organization_id AND t.group_id = p.group_id
+        WHERE p.organization_id = :orgId AND NOT t.not_found
+        ORDER BY p.last_tried_at NULLS FIRST, p.id;`,
+      { replacements: { orgId }, type: QueryTypes.SELECT },
+    );
+    return people.map((person) => ({
+      id: person.id,
+      userId: decrypt(person.user_id_encrypted),
+      groupId: person.group_id,
+      teamName: person.team_name,
+      coveredSince: person.covered_since,
+      watermark: person.watermark,
+    }));
+  });
+}
+
+/**
+ * The time to read for a person: never before they were covered or the extension was last
+ * turned on, and otherwise from a day before the watermark.
+ */
+export function periodOf(p: { person: PersonToRead; enabledAt: Date; now: Date }): {
+  from: Date;
+  to: Date;
+} {
+  const start = Math.max(
+    p.person.watermark.getTime() - OVERLAP_MS,
+    p.person.coveredSince.getTime(),
+    p.enabledAt.getTime(),
+  );
+  return { from: new Date(Math.min(start, p.now.getTime())), to: p.now };
+}
+
+/**
+ * Stores the name and email of somebody who has an occurrence. Writes nothing while names are
+ * off; the lock makes this wait for a save that turns them off. What is null stays null.
+ */
+export async function storePersonName(
+  orgId: number,
+  personId: number,
+  person: GraphPerson,
+  transaction: Transaction,
+): Promise<void> {
+  await lockConnection(orgId, transaction);
+  if (!(await readSettings(orgId, transaction)).show_employee_names) return;
+  await write(
+    `UPDATE copilot_usage_people p
+        SET name_encrypted = :name, email_encrypted = :email, updated_at = now()
+      WHERE p.organization_id = :orgId AND p.id = :personId
+        AND EXISTS (SELECT 1 FROM copilot_usage_occurrences o
+                     WHERE o.organization_id = p.organization_id AND o.person_id = p.id);`,
+    {
+      orgId,
+      personId,
+      name: person.name ? encrypt(person.name) : null,
+      email: person.email ? encrypt(person.email) : null,
+    },
+    transaction,
+  );
+}
+
+/** People with an occurrence whose name is not stored yet. Nobody while names are off. */
+export function listPeopleWithoutName(
+  orgId: number,
+): Promise<Array<{ id: number; userId: string }>> {
+  return inOrganizationQueryScope(orgId, async () => {
+    if (!(await readSettings(orgId)).show_employee_names) return [];
+    const people = await sequelize.query<{ id: number; user_id_encrypted: string }>(
+      `SELECT p.id, p.user_id_encrypted FROM copilot_usage_people p
+        WHERE p.organization_id = :orgId AND p.name_encrypted IS NULL
+          AND EXISTS (SELECT 1 FROM copilot_usage_occurrences o
+                       WHERE o.organization_id = p.organization_id AND o.person_id = p.id)
+        ORDER BY p.id;`,
+      { replacements: { orgId }, type: QueryTypes.SELECT },
+    );
+    return people.map(({ id, user_id_encrypted }) => ({ id, userId: decrypt(user_id_encrypted) }));
+  });
+}

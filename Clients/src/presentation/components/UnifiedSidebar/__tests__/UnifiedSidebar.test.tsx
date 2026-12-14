@@ -60,6 +60,17 @@ vi.mock("../../../../application/contexts/AITrustIndexSidebar.context", () => ({
   useAITrustIndexSidebarContextSafe: () => trustCtx,
 }));
 
+const extensions = new Set<string>();
+vi.mock("../../../../application/contexts/Extensions.context", async (original) => ({
+  ...(await original<object>()),
+  useExtensions: () => ({ isEnabled: (key: string) => extensions.has(key) }),
+}));
+
+const copilot = { canOpen: false };
+vi.mock("../../../../application/hooks/useCopilotAccess", () => ({
+  useCopilotAccess: () => copilot,
+}));
+
 // The sidebar footer and the hover cards open the right-hand helper panel;
 // App.tsx provides it.
 const guideOpen = vi.fn();
@@ -99,6 +110,7 @@ beforeEach(() => {
   authState.isSuperAdmin = false;
   authState.userRoleName = "Editor";
   permissions.clear();
+  extensions.clear();
   delete arena.data;
   arenaQueryEnabled = undefined;
   arenaQuerySilent = undefined;
@@ -877,5 +889,16 @@ describe("hover cards", () => {
     fireEvent.mouseOver(sub("inventory", "use-cases"));
     await new Promise((resolve) => setTimeout(resolve, 700));
     expect(screen.queryByTestId("nav-hover-card")).toBeNull();
+  });
+});
+
+describe("UnifiedSidebar: Microsoft 365 Copilot", () => {
+  it.each([[true], [false]])("is there exactly when the page may be opened: %s", (canOpen) => {
+    copilot.canOpen = canOpen;
+    // Neither of these decides by itself.
+    extensions.add("copilot-usage");
+    permissions.add("extension.admin");
+    renderAt("/shadow-ai/insights");
+    expect(querySub("ai-detection", "copilot") !== null).toBe(canOpen);
   });
 });

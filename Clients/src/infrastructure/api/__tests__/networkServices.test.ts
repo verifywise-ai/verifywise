@@ -60,6 +60,28 @@ describe("apiServices", () => {
       expect(result.data).toEqual({ id: 1 });
       expect(result.status).toBe(201);
     });
+
+    it("keeps a body with one-time secrets out of the development log", async () => {
+      vi.stubEnv("NODE_ENV", "development");
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.spyOn(console, "table").mockImplementation(() => {});
+      let received: unknown;
+      server.use(
+        http.post("/api/complete", async ({ request }) => {
+          received = await request.json();
+          return HttpResponse.json({ data: null });
+        }),
+      );
+      try {
+        await apiServices.post("/complete", { code: "the-code" }, { omitBodyFromLog: true });
+        expect(received).toEqual({ code: "the-code" });
+        expect(log).toHaveBeenCalled();
+        expect(JSON.stringify(log.mock.calls)).not.toContain("the-code");
+      } finally {
+        vi.unstubAllEnvs();
+        vi.restoreAllMocks();
+      }
+    });
   });
 
   describe("put", () => {

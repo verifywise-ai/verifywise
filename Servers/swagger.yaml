@@ -8078,6 +8078,8 @@ tags:
   -
     name: 'v1: V1/Change Notices'
   -
+    name: 'v1: V1/Copilot Usage'
+  -
     name: 'v1: V1/Dashboard'
   -
     name: 'v1: V1/Framework Evidence Suggestions'
@@ -31751,6 +31753,948 @@ paths:
       tags:
         - 'v1: V1/Organization Use Case Templates'
       operationId: applyOrgUseCaseTemplateMissingHandler
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/settings:
+    get:
+      summary: 'Get Copilot usage connection, teams, settings and reviewers'
+      description: 'The Microsoft 365 connection, the teams covered, the settings (defaults when nothing is saved) and the reviewers who are still members of the organization.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {connection: {type: object, properties: {status: {type: string, enum: [not_connected, pending, active, needs_attention]}, status_reason: {type: string, nullable: true, example: consent_not_ready}, tenant_id: {type: string, format: uuid, nullable: true}, tenant_admin_email: {type: string, nullable: true}, connected_at: {type: string, format: date-time, nullable: true}, notice_confirmed_at: {type: string, format: date-time, nullable: true}}}, teams: {type: array, items: {type: object, properties: {id: {type: integer}, group_id: {type: string, format: uuid}, name: {type: string}, position: {type: integer}}}}, settings: {type: object, properties: {ai_app: {type: object, nullable: true, properties: {id: {type: integer}, name: {type: string}}}, llm_key: {type: object, nullable: true, description: 'Never holds the key itself', properties: {id: {type: integer}, provider: {type: string}, model: {type: string}}}, daily_limit: {type: integer, example: 5000}, retention_days: {type: integer, example: 90}, show_employee_names: {type: boolean}}}, reviewers: {type: array, items: {type: object, properties: {user_id: {type: integer}, name: {type: string}, surname: {type: string}, email: {type: string}, can_view_prompts: {type: boolean}, can_view_employees: {type: boolean}}}}, prompt_preview: {type: boolean, description: 'Whether this deployment offers the live prompt preview'}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: getCopilotUsageSettings
+      security:
+        -
+          bearerAuth: []
+    put:
+      summary: 'Update Copilot usage settings'
+      description: 'Saves the fields sent and leaves the others as they are. Works before Microsoft 365 is connected. Answers the settings as saved.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                ai_app_id:
+                  type: integer
+                  nullable: true
+                  description: 'null clears it'
+                llm_key_id:
+                  type: integer
+                  nullable: true
+                  description: 'null clears it'
+                daily_limit:
+                  type: integer
+                  minimum: 100
+                  maximum: 50000
+                retention_days:
+                  type: integer
+                  minimum: 30
+                  maximum: 365
+                show_employee_names:
+                  type: boolean
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {ai_app: {type: object, nullable: true, properties: {id: {type: integer}, name: {type: string}}}, llm_key: {type: object, nullable: true, description: 'Never holds the key itself', properties: {id: {type: integer}, provider: {type: string}, model: {type: string}}}, daily_limit: {type: integer, example: 5000}, retention_days: {type: integer, example: 90}, show_employee_names: {type: boolean}}}
+        '400':
+          description: 'data is { message, code } with code invalid_settings, invalid_ai_app, invalid_llm_key, invalid_daily_limit, invalid_retention_days or invalid_show_employee_names'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: updateCopilotUsageSettings
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/reviewers:
+    put:
+      summary: 'Replace the Copilot usage reviewers'
+      description: 'Replaces the whole list; an empty list clears it. Everyone must be a current member of the organization. A missing flag means false.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: object
+                required:
+                  - user_id
+                properties:
+                  user_id: {type: integer}
+                  can_view_prompts: {type: boolean, default: false}
+                  can_view_employees: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: array, items: {type: object, properties: {user_id: {type: integer}, name: {type: string}, surname: {type: string}, email: {type: string}, can_view_prompts: {type: boolean}, can_view_employees: {type: boolean}}}}
+        '400':
+          description: 'data is { message, code } with code invalid_reviewers, invalid_reviewer or duplicate_reviewer'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: updateCopilotUsageReviewers
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/teams:
+    put:
+      summary: 'Replace the teams Copilot usage covers'
+      description: 'Replaces the whole list, in the order sent; an empty list clears it. Needs an active connection.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              maxItems: 20
+              items:
+                type: object
+                required:
+                  - group_id
+                  - name
+                properties:
+                  group_id: {type: string, description: 'Object id of a Microsoft Entra group'}
+                  name: {type: string, maxLength: 120}
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: array, items: {type: object, properties: {id: {type: integer}, group_id: {type: string, format: uuid}, name: {type: string}, position: {type: integer}}}}
+        '400':
+          description: 'data is { message, code } with code invalid_teams, invalid_group_id, duplicate_group, too_many_teams or invalid_team_name'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code not_connected'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: updateCopilotUsageTeams
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/teams/check:
+    post:
+      summary: 'Count the people in a Microsoft Entra group'
+      description: 'Asks Microsoft how many people the group holds, nested groups included. The group does not have to be saved; nothing is stored.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - group_id
+              properties:
+                group_id:
+                  type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {members: {type: integer}}}
+        '400':
+          description: 'data is { message, code } with code invalid_group_id'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization, or Microsoft 365 has no such group: data is { message, code } with code group_not_found'
+        '409':
+          description: 'data is { message, code } with code not_connected'
+        '500':
+          description: 'Internal server error'
+        '502':
+          description: 'error is { message, code } with code microsoft_unavailable or microsoft_error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: checkCopilotUsageTeam
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/prompts/preview:
+    post:
+      summary: 'Read recent Copilot prompts of the saved teams'
+      description: 'For test tenants; off unless the deployment sets COPILOT_USAGE_PROMPT_PREVIEW. Reads the chosen period live from Microsoft and answers the newest 200 prompts of up to 50 people. Each prompt has the result of its check when the viewer may open the results. Nothing is stored; each view is recorded in the audit ledger.'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                period:
+                  type: string
+                  enum: [24h, 7d, 30d, all]
+                  default: 7d
+                  description: 'all starts on 2023-01-01, before Copilot existed'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {prompts: {type: array, items: {type: object, properties: {id: {type: string}, created_at: {type: string, format: date-time}, app_class: {type: string}, text: {type: string}, employee: {type: object, nullable: true, properties: {name: {type: string, nullable: true}, email: {type: string, nullable: true}}}, team: {type: string, nullable: true}, result: {type: object, description: 'Only for somebody who may open the results. unknown: too long ago to tell.', properties: {status: {type: string, enum: [finding, possible, checked, not_checked, unknown]}, purpose: {type: string, nullable: true, description: 'The sensitive use, for finding and possible'}}}}}}, activity: {type: array, description: 'Every prompt found, without its text or person', items: {type: object, properties: {created_at: {type: string, format: date-time}, app_class: {type: string}, team: {type: string, nullable: true}}}}, people_active: {type: integer, nullable: true, description: 'Null for fewer than 5 people while employee names are off'}, total: {type: integer}, period: {type: string, enum: [24h, 7d, 30d, all]}, from: {type: string, format: date-time, description: 'Start of the period that was read'}, to: {type: string, format: date-time, description: 'End of the period that was read'}, people_covered: {type: integer}, people_left_out: {type: integer}, people_read: {type: integer, nullable: true, description: 'Null for fewer than 5 people while employee names are off'}, people_not_readable: {type: integer, nullable: true, description: 'Null when people_read is null'}}}
+        '400':
+          description: 'data is { message, code } with code invalid_period'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization, or data is { message, code } with code prompt_preview_off or group_not_found'
+        '409':
+          description: 'data is { message, code } with code not_connected, no_teams, audit_ledger_off or permission_missing'
+        '500':
+          description: 'Internal server error'
+        '502':
+          description: 'error is { message, code } with code period_too_long or read_too_slow (reading took over 30 seconds, the second one for 24h), microsoft_unavailable or microsoft_error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: previewCopilotUsagePrompts
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/connection/notice:
+    post:
+      summary: 'Confirm that employees were told about Copilot usage checks'
+      description: 'Needed before the first sign-in. Answers the connection.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {status: {type: string, enum: [not_connected, pending, active, needs_attention]}, status_reason: {type: string, nullable: true, example: consent_not_ready}, tenant_id: {type: string, format: uuid, nullable: true}, tenant_admin_email: {type: string, nullable: true}, connected_at: {type: string, format: date-time, nullable: true}, notice_confirmed_at: {type: string, format: date-time, nullable: true}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: confirmCopilotUsageNotice
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/connection/sign-in:
+    post:
+      summary: 'Start the Microsoft administrator sign-in'
+      description: 'Answers the Microsoft address to send the browser to.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {url: {type: string}}}
+        '400':
+          description: 'data is { message, code } with code notice_required'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+        '502':
+          description: 'error is { message, code } with code microsoft_unavailable or microsoft_error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: startCopilotUsageSignIn
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/connection/sign-in/complete:
+    post:
+      summary: 'Complete the Microsoft administrator sign-in'
+      description: 'Takes the code and state Microsoft returned and answers the address of the admin consent page.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+                - state
+              properties:
+                code:
+                  type: string
+                state:
+                  type: string
+                  description: 'The state Microsoft returned; can be used once, within 10 minutes, by the same user'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {consent_url: {type: string}}}
+        '400':
+          description: 'data is { message, code } with code invalid_state, not_admin, nonce_mismatch, no_tenant or exchange_failed'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code disconnect_first'
+        '500':
+          description: 'Internal server error'
+        '502':
+          description: 'error is { message, code } with code microsoft_unavailable or microsoft_error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: completeCopilotUsageSignIn
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/connection/consent/complete:
+    post:
+      summary: 'Complete the Microsoft admin consent'
+      description: 'Stores the tenant of the sign-in and makes a test call. Send error when Microsoft returned one; its text is not kept. Answers the connection, which can be pending (consent_not_ready) or not_connected (consent_declined).'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - state
+              properties:
+                state:
+                  type: string
+                  description: 'The state Microsoft returned; can be used once, within 10 minutes, by the same user'
+                error:
+                  type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {status: {type: string, enum: [not_connected, pending, active, needs_attention]}, status_reason: {type: string, nullable: true, example: consent_not_ready}, tenant_id: {type: string, format: uuid, nullable: true}, tenant_admin_email: {type: string, nullable: true}, connected_at: {type: string, format: date-time, nullable: true}, notice_confirmed_at: {type: string, format: date-time, nullable: true}}}
+        '400':
+          description: 'data is { message, code } with code invalid_state'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code tenant_in_use or disconnect_first'
+        '500':
+          description: 'Internal server error'
+        '502':
+          description: 'error is { message, code } with code microsoft_unavailable or microsoft_error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: completeCopilotUsageConsent
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/connection/check:
+    post:
+      summary: 'Check the Microsoft 365 connection again'
+      description: 'Repeats the test call without a new sign-in. Answers the connection.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {status: {type: string, enum: [not_connected, pending, active, needs_attention]}, status_reason: {type: string, nullable: true, example: consent_not_ready}, tenant_id: {type: string, format: uuid, nullable: true}, tenant_admin_email: {type: string, nullable: true}, connected_at: {type: string, format: date-time, nullable: true}, notice_confirmed_at: {type: string, format: date-time, nullable: true}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code not_connected'
+        '500':
+          description: 'Internal server error'
+        '502':
+          description: 'error is { message, code } with code microsoft_unavailable or microsoft_error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: checkCopilotUsageConnection
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/connection:
+    delete:
+      summary: 'Disconnect Microsoft 365 from Copilot usage'
+      description: 'Removes the tenant and its teams. Settings, reviewers and the employee notice stay. Harmless when nothing is connected. Answers the connection.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {status: {type: string, enum: [not_connected, pending, active, needs_attention]}, status_reason: {type: string, nullable: true, example: consent_not_ready}, tenant_id: {type: string, format: uuid, nullable: true}, tenant_admin_email: {type: string, nullable: true}, connected_at: {type: string, format: date-time, nullable: true}, notice_confirmed_at: {type: string, format: date-time, nullable: true}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code sync_in_progress'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: disconnectCopilotUsage
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/purposes:
+    get:
+      summary: 'Get the Copilot usage purposes'
+      description: 'The purposes by name, with what the Sensitive uses tab needs to edit them.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {purposes: {type: array, items: {type: object, properties: {id: {type: integer}, name: {type: string}, description: {type: string}, examples: {type: array, items: {type: string}}, rule: {type: string, enum: [prohibited, needs_approval]}, enabled: {type: boolean}, owner: {type: object, nullable: true, description: 'Null when nobody is chosen or the person left the organization', properties: {id: {type: integer}, name: {type: string}, surname: {type: string}}}, owner_needed: {type: boolean, description: 'True without an owner, and when the owner is no longer an Admin or a reviewer'}, policy: {type: object, nullable: true, properties: {id: {type: integer}, title: {type: string}}}}}}, approvals: {type: array, description: 'The latest start first', items: {type: object, properties: {id: {type: integer}, purpose_id: {type: integer}, use_case: {type: object, properties: {id: {type: integer}, uc_id: {type: string, nullable: true}, title: {type: string, nullable: true, description: 'Null when the caller may not see the use case'}}}, group_ids: {type: array, nullable: true, description: 'Null means every team', items: {type: string, format: uuid}}, starts_on: {type: string, format: date}, ends_on: {type: string, format: date, nullable: true}, state: {type: string, enum: [active, upcoming, ended, not_linked, use_case_pending, use_case_rejected, no_effect], description: 'The most serious one. no_effect: the purpose is prohibited'}}}}, teams: {type: array, items: {type: object, properties: {id: {type: integer}, group_id: {type: string, format: uuid}, name: {type: string}, position: {type: integer}}}}, ai_app: {type: object, nullable: true, properties: {id: {type: integer}, name: {type: string}}}, owners: {type: array, description: 'The people who can be chosen as an owner', items: {type: object, properties: {id: {type: integer}, name: {type: string}, surname: {type: string}}}}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: getCopilotUsagePurposes
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Add a Copilot usage purpose'
+      description: 'Only the name is required. The defaults are no description, no examples, the rule needs_approval, no owner, no policy and switched off.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 120
+                  description: 'Unique in the organization, ignoring case'
+                description:
+                  type: string
+                  maxLength: 1000
+                examples:
+                  type: array
+                  maxItems: 5
+                  description: 'Blank ones are dropped'
+                  items: {type: string, maxLength: 500}
+                rule:
+                  type: string
+                  enum: [prohibited, needs_approval]
+                owner_id:
+                  type: integer
+                  nullable: true
+                  description: 'An Admin or a Copilot usage reviewer'
+                policy_id:
+                  type: integer
+                  nullable: true
+                enabled:
+                  type: boolean
+                  description: 'Needs a description and an owner'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {id: {type: integer}, name: {type: string}, description: {type: string}, examples: {type: array, items: {type: string}}, rule: {type: string, enum: [prohibited, needs_approval]}, enabled: {type: boolean}, owner: {type: object, nullable: true, description: 'Null when nobody is chosen or the person left the organization', properties: {id: {type: integer}, name: {type: string}, surname: {type: string}}}, owner_needed: {type: boolean, description: 'True without an owner, and when the owner is no longer an Admin or a reviewer'}, policy: {type: object, nullable: true, properties: {id: {type: integer}, title: {type: string}}}}}
+        '400':
+          description: 'data is { message, code } with code invalid_purpose, invalid_owner, owner_required, invalid_policy or too_many_purposes'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code duplicate_purpose'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: createCopilotUsagePurpose
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/purposes/starter:
+    post:
+      summary: 'Add the starter list of purposes'
+      description: 'Adds six purposes in the language of the caller, switched off and without an owner. One that was added before, in any language, is skipped, and so is a name that exists already. Answers the purposes added.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: array, items: {type: object, properties: {id: {type: integer}, name: {type: string}, description: {type: string}, examples: {type: array, items: {type: string}}, rule: {type: string, enum: [prohibited, needs_approval]}, enabled: {type: boolean}, owner: {type: object, nullable: true, description: 'Null when nobody is chosen or the person left the organization', properties: {id: {type: integer}, name: {type: string}, surname: {type: string}}}, owner_needed: {type: boolean, description: 'True without an owner, and when the owner is no longer an Admin or a reviewer'}, policy: {type: object, nullable: true, properties: {id: {type: integer}, title: {type: string}}}}}}
+        '400':
+          description: 'data is { message, code } with code too_many_purposes'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: addCopilotUsageStarterPurposes
+      security:
+        -
+          bearerAuth: []
+  '/v1/copilot-usage/purposes/{id}':
+    put:
+      summary: 'Update a Copilot usage purpose'
+      description: 'Saves the fields sent and leaves the others as they are.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 120
+                  description: 'Unique in the organization, ignoring case'
+                description:
+                  type: string
+                  maxLength: 1000
+                examples:
+                  type: array
+                  maxItems: 5
+                  description: 'Blank ones are dropped'
+                  items: {type: string, maxLength: 500}
+                rule:
+                  type: string
+                  enum: [prohibited, needs_approval]
+                owner_id:
+                  type: integer
+                  nullable: true
+                  description: 'An Admin or a Copilot usage reviewer'
+                policy_id:
+                  type: integer
+                  nullable: true
+                enabled:
+                  type: boolean
+                  description: 'Needs a description and an owner'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {id: {type: integer}, name: {type: string}, description: {type: string}, examples: {type: array, items: {type: string}}, rule: {type: string, enum: [prohibited, needs_approval]}, enabled: {type: boolean}, owner: {type: object, nullable: true, description: 'Null when nobody is chosen or the person left the organization', properties: {id: {type: integer}, name: {type: string}, surname: {type: string}}}, owner_needed: {type: boolean, description: 'True without an owner, and when the owner is no longer an Admin or a reviewer'}, policy: {type: object, nullable: true, properties: {id: {type: integer}, title: {type: string}}}}}
+        '400':
+          description: 'data is { message, code } with code invalid_purpose, invalid_owner, owner_required or invalid_policy'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization, or data is { message, code } with code purpose_not_found'
+        '409':
+          description: 'data is { message, code } with code duplicate_purpose'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: updateCopilotUsagePurpose
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Delete a Copilot usage purpose'
+      description: 'Its approvals are deleted too. Answers the purpose as it was.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {id: {type: integer}, name: {type: string}, description: {type: string}, examples: {type: array, items: {type: string}}, rule: {type: string, enum: [prohibited, needs_approval]}, enabled: {type: boolean}, owner: {type: object, nullable: true, description: 'Null when nobody is chosen or the person left the organization', properties: {id: {type: integer}, name: {type: string}, surname: {type: string}}}, owner_needed: {type: boolean, description: 'True without an owner, and when the owner is no longer an Admin or a reviewer'}, policy: {type: object, nullable: true, properties: {id: {type: integer}, title: {type: string}}}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization, or data is { message, code } with code purpose_not_found'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: deleteCopilotUsagePurpose
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/approvals:
+    post:
+      summary: 'Add an approval of a Copilot usage purpose'
+      description: 'Links the use case to the Copilot app of the settings when it is not linked yet.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - purpose_id
+                - project_id
+                - group_ids
+                - starts_on
+              additionalProperties: false
+              properties:
+                purpose_id:
+                  type: integer
+                  description: 'A purpose that is not prohibited'
+                project_id:
+                  type: integer
+                  description: 'A use case the caller may see'
+                group_ids:
+                  type: array
+                  nullable: true
+                  minItems: 1
+                  description: 'Microsoft Entra ids of teams of the organization, or null for every team'
+                  items: {type: string, format: uuid}
+                starts_on:
+                  type: string
+                  format: date
+                  description: 'A day in UTC, included'
+                ends_on:
+                  type: string
+                  format: date
+                  nullable: true
+                  description: 'A day in UTC, included, or null for no end'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {id: {type: integer}, purpose_id: {type: integer}, use_case: {type: object, properties: {id: {type: integer}, uc_id: {type: string, nullable: true}, title: {type: string, nullable: true, description: 'Null when the caller may not see the use case'}}}, group_ids: {type: array, nullable: true, description: 'Null means every team', items: {type: string, format: uuid}}, starts_on: {type: string, format: date}, ends_on: {type: string, format: date, nullable: true}, state: {type: string, enum: [active, upcoming, ended, not_linked, use_case_pending, use_case_rejected, no_effect], description: 'The most serious one. no_effect: the purpose is prohibited'}}}
+        '400':
+          description: 'data is { message, code } with code invalid_approval, invalid_use_case or too_many_approvals'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default), and the extension enabled. Data is { message, code } with code not_a_member when the caller was removed from the organization meanwhile'
+        '404':
+          description: 'Copilot usage is not available to the organization, or data is { message, code } with code purpose_not_found'
+        '409':
+          description: 'data is { message, code } with code no_ai_app, use_case_not_approved or purpose_prohibited'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: createCopilotUsageApproval
+      security:
+        -
+          bearerAuth: []
+  '/v1/copilot-usage/approvals/{id}':
+    put:
+      summary: 'Update an approval of a Copilot usage purpose'
+      description: 'Saves the fields sent and leaves the others as they are. Links the use case to the Copilot app of the settings when it is not linked. Groups the approval already has may stay after their team was removed.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                purpose_id:
+                  type: integer
+                  description: 'A purpose that is not prohibited'
+                project_id:
+                  type: integer
+                  description: 'A use case the caller may see'
+                group_ids:
+                  type: array
+                  nullable: true
+                  minItems: 1
+                  description: 'Microsoft Entra ids of teams of the organization, or null for every team'
+                  items: {type: string, format: uuid}
+                starts_on:
+                  type: string
+                  format: date
+                  description: 'A day in UTC, included'
+                ends_on:
+                  type: string
+                  format: date
+                  nullable: true
+                  description: 'A day in UTC, included, or null for no end'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {id: {type: integer}, purpose_id: {type: integer}, use_case: {type: object, properties: {id: {type: integer}, uc_id: {type: string, nullable: true}, title: {type: string, nullable: true, description: 'Null when the caller may not see the use case'}}}, group_ids: {type: array, nullable: true, description: 'Null means every team', items: {type: string, format: uuid}}, starts_on: {type: string, format: date}, ends_on: {type: string, format: date, nullable: true}, state: {type: string, enum: [active, upcoming, ended, not_linked, use_case_pending, use_case_rejected, no_effect], description: 'The most serious one. no_effect: the purpose is prohibited'}}}
+        '400':
+          description: 'data is { message, code } with code invalid_approval or invalid_use_case'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default), and the extension enabled. Data is { message, code } with code not_a_member when the caller was removed from the organization meanwhile'
+        '404':
+          description: 'Copilot usage is not available to the organization, or data is { message, code } with code approval_not_found or purpose_not_found'
+        '409':
+          description: 'data is { message, code } with code no_ai_app, use_case_not_approved or purpose_prohibited'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: updateCopilotUsageApproval
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Delete an approval of a Copilot usage purpose'
+      description: 'The use case stays linked to the Copilot app.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {id: {type: integer}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization, or data is { message, code } with code approval_not_found'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: deleteCopilotUsageApproval
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/access:
+    get:
+      summary: 'Get what the caller may open in Copilot usage'
+      description: 'Open to every member of an organization with the extension enabled.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {settings: {type: boolean, description: 'Holds extension.admin'}, purposes: {type: boolean, description: 'Holds organization.admin'}, results: {type: boolean, description: 'Holds organization.admin, or is a Copilot usage reviewer and a current member'}, prompt_preview: {type: boolean, description: 'This deployment offers the live prompt preview and the caller holds extension.admin'}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: getCopilotUsageAccess
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/coverage:
+    get:
+      summary: 'Get what Copilot usage did and did not check'
+      description: 'The prompts of the last 30 UTC days, the people of the current teams by the latest check of each person, read live, and the number of open findings. While the status is waiting, every number is 0 and people is null. With employee names off, the numbers of people are rounded to the nearest 5, or left out when one of them is from 1 to 4.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {status: {type: string, enum: [not_set_up, waiting, ready], description: 'not_set_up: no connection, no team or no sensitive use that is on. waiting: no check has completed for this connection yet'}, last_finished_at: {type: string, format: date-time, nullable: true, description: 'End of the last completed check of this connection'}, last_run_code: {type: string, nullable: true, description: 'Code of the check that last_finished_at belongs to, such as daily_limit, time_limit, turned_off or group_not_found. Null when it has none, or when no check has completed'}, last_check_failed: {type: boolean, description: 'True when a check of this connection failed after the one last_finished_at belongs to, or failed while none has completed'}, automatic_checks: {type: boolean, description: 'True when the schedule of the checks is on'}, days: {type: integer, example: 30}, prompts: {type: object, properties: {read: {type: integer}, checked: {type: integer}, not_checked: {type: integer}}}, apps: {type: array, description: 'Most prompts first, at most 20 by name. Last, with an empty app_class, the prompts of all other apps and of none', items: {type: object, properties: {app_class: {type: string}, prompts: {type: integer}}}}, people: {type: object, nullable: true, description: 'Null before the first count, and when people_hidden is true. Each person counts once, by their latest check. The other numbers add up to covered, unless people_rounded is true', properties: {covered: {type: integer}, read: {type: integer}, no_activity: {type: integer}, not_readable: {type: integer}, failed: {type: integer}, waiting: {type: integer}}}, people_hidden: {type: boolean, description: 'True when employee names are off and one of the numbers is from 1 to 4'}, people_rounded: {type: boolean, description: 'True when employee names are off and the numbers are shown, each rounded to the nearest 5'}, teams_not_found: {type: array, description: 'Names of the teams whose Microsoft 365 group was not found', items: {type: string}}, open_findings: {type: integer}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default) or a Copilot usage reviewer who is a current member (data is { message, code } with code results_not_allowed), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: getCopilotUsageCoverage
       security:
         -
           bearerAuth: []

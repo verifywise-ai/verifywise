@@ -42,6 +42,9 @@ export const KEYS = {
     legacyKey: "vw_ai_gateway_analytics_period",
   },
 
+  // Shadow AI, Microsoft 365 Copilot report
+  copilotUsagePeriod: { key: "verifywise_copilot_usage_period", raw: true },
+
   // Evals dashboard
   evalsLastProjectId: {
     key: "verifywise_evals_last_project_id",

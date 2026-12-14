@@ -5,7 +5,7 @@
  * Follows the SidebarShell pattern established by AIDetectionSidebar.
  */
 
-import { BarChart3, Users, Bot, ShieldAlert, Settings } from "lucide-react";
+import { BarChart3, Users, Bot, ShieldAlert, Settings, Sparkles } from "lucide-react";
 import SidebarShell, {
   SidebarMenuItem,
   RecentSection,
@@ -18,6 +18,8 @@ interface ShadowAISidebarProps {
   toolsCount?: number;
   alertsCount?: number;
   recentTools?: RecentTool[];
+  /** The Copilot usage extension is on and the user may open its page. */
+  showCopilot?: boolean;
   onToolClick?: (toolId: number) => void;
 }
 
@@ -27,6 +29,7 @@ export default function ShadowAISidebar({
   toolsCount = 0,
   alertsCount = 0,
   recentTools = [],
+  showCopilot = false,
   onToolClick,
 }: ShadowAISidebarProps) {
   const flatItems: SidebarMenuItem[] = [
@@ -56,6 +59,16 @@ export default function ShadowAISidebar({
       icon: <ShieldAlert size={16} strokeWidth={1.5} />,
       count: alertsCount,
     },
+    ...(showCopilot
+      ? [
+          {
+            id: "copilot",
+            label: "Microsoft 365 Copilot",
+            value: "copilot",
+            icon: <Sparkles size={16} strokeWidth={1.5} />,
+          },
+        ]
+      : []),
     {
       id: "settings",
       label: "Settings",

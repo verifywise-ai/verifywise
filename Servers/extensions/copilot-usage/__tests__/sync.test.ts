@@ -1,0 +1,669 @@
+/**
+ * The run without a database: what is missing before a sync, the daily limit, held steps, the
+ * heartbeat, and what each error does. What a run reads and leaves behind is tested against a
+ * real database in tests/integration/copilotUsage.sync.test.ts.
+ */
+const mockQuery = jest.fn();
+jest.mock("../../../database/db", () => ({
+  sequelize: {
+    query: (...a: unknown[]) => mockQuery(...a),
+    transaction: (work: (t: unknown) => unknown) => work({ id: "t" }),
+  },
+}));
+const mockLogged: unknown[][] = [];
+jest.mock("../../../utils/logger/fileLogger", () => {
+  const record = (...args: unknown[]) => void mockLogged.push(args);
+  return {
+    __esModule: true,
+    default: { error: record, info: record, warn: record, debug: record },
+    logStructured: record,
+    logStructuredError: record,
+  };
+});
+jest.mock("../../../utils/rlsScope.utils", () => ({
+  inOrganizationQueryScope: (_org: number, work: () => unknown) => work(),
+}));
+const mockEnabled = jest.fn();
+jest.mock("../../../middleware/requireExtensionEnabled.middleware", () => ({
+  isExtensionEnabledForOrganization: () => mockEnabled(),
+}));
+const mockConnection = jest.fn();
+const mockNeedsAttention = jest.fn();
+jest.mock("../connection.service", () => ({
+  loadConnection: () => mockConnection(),
+  lockConnection: jest.fn(),
+  markNeedsAttention: (...a: unknown[]) => mockNeedsAttention(...a),
+  write: jest.fn(),
+}));
+const mockSettings = jest.fn();
+jest.mock("../settings.service", () => ({ readSettings: () => mockSettings() }));
+const mockTeams = jest.fn();
+jest.mock("../teams.service", () => ({ listTeams: () => mockTeams() }));
+const mockPurposes = jest.fn();
+jest.mock("../purposes.service", () => ({ listPurposes: () => mockPurposes() }));
+const mockPeople = jest.fn();
+const mockNameless = jest.fn();
+const mockStoreName = jest.fn();
+jest.mock("../people.service", () => ({
+  periodOf: jest.requireActual("../people.service").periodOf,
+  refreshPeople: jest.fn(),
+  listPeopleToRead: () => mockPeople(),
+  listPeopleWithoutName: () => mockNameless(),
+  storePersonName: (...a: unknown[]) => mockStoreName(...a),
+}));
+const mockSaveStep = jest.fn();
+const mockSaveAttempt = jest.fn();
+jest.mock("../saveStep", () => ({
+  saveStep: (...a: unknown[]) => mockSaveStep(...a),
+  saveAttempt: (...a: unknown[]) => mockSaveAttempt(...a),
+}));
+const mockSentOn = jest.fn();
+const mockPeopleStats = jest.fn();
+jest.mock("../stats.service", () => ({
+  sentOn: (...a: unknown[]) => mockSentOn(...a),
+  setPeopleStats: (...a: unknown[]) => mockPeopleStats(...a),
+}));
+const mockModel = jest.fn();
+jest.mock("../recognition", () => ({
+  recognizePrompts: jest.requireActual("../recognition").recognizePrompts,
+  loadRecognitionModel: () => mockModel(),
+}));
+
+import crypto from "crypto";
+import { inspect } from "util";
+import { RunSupersededError } from "../../sync-engine/errors";
+import type { RunContext } from "../../sync-engine/types";
+import { SYNC_DEADLINE_MS, SYNC_HEARTBEAT_MS, SYNC_MAX_NAMES } from "../copilotUsage.constants";
+import { copilotUsageSyncProvider } from "../copilotUsage.syncProvider";
+import { GraphError, type CopilotPrompt, type GraphErrorCode } from "../graphClient";
+import { MicrosoftAuthError } from "../microsoftAuth";
+import { copilotUsageReadiness, runCopilotUsageSync } from "../sync";
+import { RunControl } from "../syncControl";
+import { CopilotSyncError, toSyncError } from "../syncErrors";
+import { HeldSteps, type FinishedStep } from "../syncHeld";
+import { DailyLimit } from "../syncLimit";
+
+const NOW = new Date("2026-03-10T10:00:00Z");
+const PHRASE = "purple-walrus-phrase";
+const NOT_SENSITIVE = {
+  purpose_id: null,
+  clear: true,
+  about_real_people: "no",
+  reason: "not_about_purpose",
+};
+
+const person = (id: number) => ({
+  id,
+  userId: `user-${id}`,
+  groupId: "group",
+  teamName: "One",
+  coveredSince: new Date("2026-03-01T00:00:00Z"),
+  watermark: new Date("2026-03-09T00:00:00Z"),
+});
+const prompt = (id: string): CopilotPrompt => ({
+  id,
+  createdAt: "2026-03-10T09:00:00Z",
+  appClass: "Word",
+  sessionId: null,
+  text: `text of ${id}`,
+});
+
+let deadline: AbortController;
+let heartbeat: jest.Mock;
+let assertOwned: jest.Mock;
+const context = () =>
+  ({
+    orgId: 7,
+    runId: 1,
+    signal: deadline.signal,
+    heartbeat,
+    assertOwned,
+  }) as unknown as RunContext;
+
+const graph = {
+  checkAccess: jest.fn(),
+  getGroupMembers: jest.fn(),
+  getUserPrompts: jest.fn(),
+  getPerson: jest.fn(),
+};
+/** Answers every prompt: none is sensitive. */
+const answerAll = async ({ prompt: asked }: any) => {
+  const count = (asked.match(/"position"/g) ?? []).length;
+  return {
+    object: {
+      answers: Array.from({ length: count }, (_, i) => ({ position: i + 1, ...NOT_SENSITIVE })),
+    },
+  };
+};
+const generate = jest.fn();
+
+const run = () => runCopilotUsageSync(context(), { graph, generate, now: () => new Date(NOW) });
+const failure = (promise: Promise<unknown>) =>
+  promise.then(
+    () => Promise.reject(new Error("expected a rejection")),
+    (error) => error,
+  );
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  mockLogged.length = 0;
+  process.env.COPILOT_USAGE_HASH_KEY = "placeholder-hash-key";
+  deadline = new AbortController();
+  heartbeat = jest.fn(async () => undefined);
+  assertOwned = jest.fn(async () => undefined);
+  mockQuery.mockImplementation(async (sql: string) => {
+    if (sql.includes("enabled_at")) return [{ enabled_at: new Date("2026-01-01T00:00:00Z") }];
+    if (sql.includes("copilot_usage_purposes")) return [{ id: 41 }];
+    if (sql.includes("copilot_usage_people")) return [{ id: 1 }];
+    return [];
+  });
+  mockEnabled.mockResolvedValue(true);
+  mockConnection.mockResolvedValue({
+    status: "active",
+    tenant_id: "tenant",
+    notice_confirmed_at: NOW,
+  });
+  mockSettings.mockResolvedValue({ llm_key: { id: 1 }, daily_limit: 1000 });
+  mockTeams.mockResolvedValue([{ id: 1, group_id: "group", name: "One", position: 0 }]);
+  mockPurposes.mockResolvedValue([
+    { id: 41, name: "Use", description: "About", examples: [], enabled: true },
+    { id: 42, name: "Off", description: "About", examples: [], enabled: false },
+  ]);
+  mockModel.mockResolvedValue({});
+  mockPeople.mockResolvedValue([person(1)]);
+  mockNameless.mockResolvedValue([]);
+  mockSentOn.mockResolvedValue(0);
+  mockSaveStep.mockImplementation(async (_ctx, { handled }) => ({
+    saved: true,
+    counts: { read: handled.length, checked: handled.length, notChecked: 0 },
+  }));
+  graph.getGroupMembers.mockResolvedValue(["user-1"]);
+  graph.getUserPrompts.mockResolvedValue([]);
+  graph.getPerson.mockResolvedValue({ name: "Sample Person", email: null });
+  generate.mockImplementation(answerAll);
+});
+afterEach(() => jest.useRealTimers());
+
+it("gives the sync engine the schedule, the deadline and the readiness", () => {
+  expect(copilotUsageSyncProvider).toMatchObject({
+    scheduledKind: "scheduled",
+    runDeadlineMs: SYNC_DEADLINE_MS,
+    readiness: copilotUsageReadiness,
+    canSchedule: copilotUsageReadiness,
+  });
+});
+
+describe("readiness", () => {
+  const missing: Array<[string, string, () => unknown]> = [
+    [
+      "Microsoft 365 is not connected",
+      "not_connected",
+      () =>
+        mockConnection.mockResolvedValue({
+          status: "needs_attention",
+          tenant_id: "tenant",
+          notice_confirmed_at: null,
+        }),
+    ],
+    [
+      "Confirm the employee notice first",
+      "notice_missing",
+      () =>
+        mockConnection.mockResolvedValue({
+          status: "active",
+          tenant_id: "tenant",
+          notice_confirmed_at: null,
+        }),
+    ],
+    ["Add a team first", "team_missing", () => mockTeams.mockResolvedValue([])],
+    [
+      "Choose an LLM key first",
+      "key_missing",
+      () => mockSettings.mockResolvedValue({ llm_key: null, daily_limit: 1000 }),
+    ],
+    [
+      "Turn on at least one sensitive use first",
+      "purpose_missing",
+      () => mockPurposes.mockResolvedValue([{ id: 42, enabled: false }]),
+    ],
+  ];
+
+  it.each(missing)("%s (%s)", async (reason, code, change) => {
+    change();
+    expect(await copilotUsageReadiness(7)).toEqual({ ready: false, status: 400, reason, code });
+    expect(await failure(run())).toMatchObject({ code: "not_ready" });
+    expect(graph.checkAccess).not.toHaveBeenCalled();
+  });
+
+  it("names the first thing that is missing", async () => {
+    for (const [, , change] of [...missing].reverse()) change();
+    expect(await copilotUsageReadiness(7)).toMatchObject({ reason: missing[0][0] });
+  });
+
+  it("is ready with everything in place, and without any connection row it is not", async () => {
+    expect(await copilotUsageReadiness(7)).toEqual({ ready: true });
+    mockConnection.mockResolvedValue(undefined);
+    expect(await copilotUsageReadiness(7)).toMatchObject({ reason: missing[0][0] });
+  });
+});
+
+describe("toSyncError", () => {
+  it.each<[unknown, string]>([
+    [new GraphError("throttled"), "microsoft_unavailable"],
+    [new GraphError("unavailable"), "microsoft_unavailable"],
+    [new GraphError("bad_response"), "microsoft_error"],
+    [new MicrosoftAuthError("not_configured"), "microsoft_error"],
+    [new CopilotSyncError("model_unavailable"), "model_unavailable"],
+    [new Error(PHRASE), "unexpected"],
+    [PHRASE, "unexpected"],
+    [undefined, "unexpected"],
+  ])("turns %s into %s and keeps nothing of it", (error, code) => {
+    const result = toSyncError(error);
+    expect(result.code).toBe(code);
+    expect(inspect(result, { showHidden: true, depth: Infinity })).not.toContain(PHRASE);
+  });
+});
+
+describe("DailyLimit", () => {
+  const DAY_1 = new Date("2026-03-10T23:59:59Z");
+  const DAY_2 = new Date("2026-03-11T00:00:00Z");
+
+  it("gives no more than is left, also to several at once", async () => {
+    mockSentOn.mockResolvedValue(40);
+    const limit = new DailyLimit(7, 100);
+    expect(await Promise.all([50, 50, 50].map((n) => limit.take(n, DAY_1)))).toEqual([50, 10, 0]);
+    expect(await limit.isUsedUp(DAY_1)).toBe(true);
+    expect(mockSentOn.mock.calls).toEqual([[7, "2026-03-10"]]);
+  });
+
+  it("starts again after midnight UTC, and never goes back to the day before", async () => {
+    const limit = new DailyLimit(7, 100);
+    await limit.take(100, DAY_1);
+    expect(await limit.take(60, DAY_2)).toBe(60);
+    expect(await limit.isUsedUp(DAY_1)).toBe(false);
+    expect(await limit.take(60, DAY_2)).toBe(40);
+    expect(mockSentOn).toHaveBeenCalledTimes(2);
+  });
+
+  it("is used up when the limit was lowered below what was sent", async () => {
+    mockSentOn.mockResolvedValue(150);
+    expect(await new DailyLimit(7, 100).take(1, DAY_1)).toBe(0);
+  });
+
+  it("takes back what was not sent, but not on another day", async () => {
+    const limit = new DailyLimit(7, 100);
+    await limit.take(100, DAY_1);
+    await limit.giveBack(30, DAY_1);
+    expect(await limit.take(100, DAY_1)).toBe(30);
+    await limit.take(100, DAY_2);
+    await limit.giveBack(30, DAY_1);
+    expect(await limit.isUsedUp(DAY_2)).toBe(true);
+  });
+
+  it("asks again after it could not read what was sent", async () => {
+    mockSentOn.mockRejectedValueOnce(new Error("down"));
+    const limit = new DailyLimit(7, 100);
+    await expect(limit.take(10, DAY_1)).rejects.toThrow("down");
+    expect(await limit.take(10, DAY_1)).toBe(10);
+  });
+});
+
+describe("HeldSteps", () => {
+  const step = (id: number) => ({ person: person(id) }) as FinishedStep;
+
+  it("releases what is held with the next call that works, not with an earlier one", () => {
+    const held = new HeldSteps();
+    held.onCall(true);
+    held.hold(step(1));
+    expect(held.nextReleased()).toBeUndefined();
+    held.onCall(false);
+    expect(held.nextReleased()).toBeUndefined();
+    held.onCall(true);
+    expect(held.nextReleased()).toEqual(step(1));
+    expect(held.nextReleased()).toBeUndefined();
+  });
+
+  it("takes the model for down at five held steps, counted anew after a release", () => {
+    const held = new HeldSteps();
+    for (let i = 1; i <= 4; i++) held.hold(step(i));
+    held.onCall(true);
+    for (let i = 1; i <= 4; i++) held.hold(step(i));
+    expect(() => held.hold(step(5))).toThrow(new CopilotSyncError("model_unavailable"));
+  });
+
+  it("lets go of all at the end, but fails when no call ever worked", () => {
+    const held = new HeldSteps();
+    held.releaseAll();
+    held.onCall(false);
+    held.hold(step(1));
+    expect(() => held.releaseAll()).toThrow(new CopilotSyncError("model_unavailable"));
+    held.onCall(true);
+    held.hold(step(2));
+    held.releaseAll();
+    expect([held.nextReleased(), held.nextReleased()]).toEqual([step(1), step(2)]);
+  });
+});
+
+describe("RunControl", () => {
+  beforeEach(() => jest.useFakeTimers());
+
+  it("ignores a heartbeat that fails, and stops at a lost claim", async () => {
+    const control = new RunControl(context());
+    heartbeat.mockRejectedValueOnce(Object.assign(new Error("lock timeout"), { code: "55P03" }));
+    await jest.advanceTimersByTimeAsync(SYNC_HEARTBEAT_MS);
+    expect(control.stopped).toBe(false);
+    await jest.advanceTimersByTimeAsync(SYNC_HEARTBEAT_MS);
+    expect(heartbeat).toHaveBeenCalledTimes(2);
+
+    heartbeat.mockRejectedValueOnce(new RunSupersededError(1));
+    await jest.advanceTimersByTimeAsync(SYNC_HEARTBEAT_MS);
+    expect(control.signal.aborted).toBe(true);
+    expect(() => control.throwIfFailed()).toThrow(RunSupersededError);
+    await control.end();
+  });
+
+  it("keeps the first reason, and lets steps finish only at the daily limit", async () => {
+    const control = new RunControl(context());
+    control.stop("daily_limit");
+    expect([control.stopped, control.signal.aborted]).toEqual([true, false]);
+    deadline.abort();
+    expect([control.earlyStop, control.signal.aborted]).toEqual(["daily_limit", true]);
+    await control.end();
+  });
+
+  it("keeps the first error, unless the claim is lost", async () => {
+    const control = new RunControl(context());
+    control.fail(new CopilotSyncError("unexpected"));
+    control.fail(new CopilotSyncError("microsoft_error"));
+    expect(() => control.throwIfFailed()).toThrow(new CopilotSyncError("unexpected"));
+    control.fail(new RunSupersededError(1));
+    expect(() => control.throwIfFailed()).toThrow(RunSupersededError);
+    await control.end();
+  });
+
+  it("waits for the heartbeat under way and sends none after the end", async () => {
+    let finish!: () => void;
+    heartbeat.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    const control = new RunControl(context());
+    await jest.advanceTimersByTimeAsync(SYNC_HEARTBEAT_MS);
+    let ended = false;
+    const end = control.end().then(() => (ended = true));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(ended).toBe(false);
+    finish();
+    await end;
+    await jest.advanceTimersByTimeAsync(5 * SYNC_HEARTBEAT_MS);
+    expect(heartbeat).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a run", () => {
+  it("goes on with its heartbeat during slow model calls", async () => {
+    jest.useFakeTimers();
+    // Six conversations, each answered just before the limit of one call.
+    graph.getUserPrompts.mockResolvedValue(["a", "b", "c", "d", "e", "f"].map(prompt));
+    generate.mockImplementation(
+      (params) => new Promise((resolve) => setTimeout(() => resolve(answerAll(params)), 50_000)),
+    );
+    const running = run();
+    await jest.advanceTimersByTimeAsync(299_000);
+    expect(mockSaveStep).not.toHaveBeenCalled();
+    expect(heartbeat).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(await running).toMatchObject({ code: null, counts: { prompts_read: 6 } });
+  });
+
+  it("gives the model only what is on, and no id of Microsoft's", async () => {
+    graph.getUserPrompts.mockResolvedValue([prompt("ms-a")]);
+    await run();
+    const { prompt: asked } = generate.mock.calls[0][0];
+    expect(asked).toContain('"id":41');
+    expect(asked).not.toMatch(/"id":42|"ms-a"|user-1/);
+    expect(inspect(mockSaveStep.mock.calls[0][1], { depth: Infinity })).not.toContain(
+      "text of ms-a",
+    );
+  });
+
+  describe("errors", () => {
+    const code = async () => (await failure(run())).code;
+    const people = (count: number) =>
+      mockPeople.mockResolvedValue(Array.from({ length: count }, (_, i) => person(i + 1)));
+
+    it("a model that cannot be built is unavailable, and one that is gone not ready", async () => {
+      mockModel.mockRejectedValue(new Error(PHRASE));
+      expect(await code()).toBe("model_unavailable");
+      mockModel.mockResolvedValue(null);
+      expect(await code()).toBe("not_ready");
+    });
+
+    it.each<[GraphErrorCode, string, number]>([
+      ["forbidden", "consent_withdrawn", 1],
+      ["unauthorized", "microsoft_error", 0],
+      ["throttled", "microsoft_unavailable", 0],
+      ["unavailable", "microsoft_unavailable", 0],
+    ])("%s at the access check is %s", async (given, expected, marked) => {
+      graph.checkAccess.mockRejectedValue(new GraphError(given));
+      expect(await code()).toBe(expected);
+      expect(mockNeedsAttention).toHaveBeenCalledTimes(marked);
+      expect(mockPeopleStats).not.toHaveBeenCalled();
+    });
+
+    it("does not mark the connection once the claim is lost", async () => {
+      graph.checkAccess.mockRejectedValue(new GraphError("forbidden"));
+      assertOwned.mockRejectedValue(new RunSupersededError(1));
+      expect(await failure(run())).toBeInstanceOf(RunSupersededError);
+      expect(mockNeedsAttention).not.toHaveBeenCalled();
+    });
+
+    it("unauthorized for one person fails the run at once", async () => {
+      people(20);
+      graph.getUserPrompts.mockRejectedValue(new GraphError("unauthorized"));
+      expect(await code()).toBe("microsoft_error");
+      expect(mockSaveAttempt).not.toHaveBeenCalled();
+      expect(graph.getUserPrompts.mock.calls.length).toBeLessThanOrEqual(3);
+    });
+
+    it("somebody who worked starts the row of failures anew", async () => {
+      people(12);
+      graph.getUserPrompts.mockImplementation(async (userId: string) => {
+        if (Number(userId.slice(5)) % 2 === 0) return [];
+        throw new GraphError("unavailable");
+      });
+      expect(await run()).toMatchObject({ code: null });
+      expect(mockSaveAttempt).toHaveBeenCalledTimes(6);
+      mockSaveAttempt.mockClear();
+      graph.getUserPrompts.mockRejectedValue(new GraphError("unavailable"));
+      expect(await code()).toBe("microsoft_unavailable");
+    });
+
+    it("an unexpected error is one person's, and the run's only after five in a row", async () => {
+      people(4);
+      const save = mockSaveStep.getMockImplementation();
+      mockSaveStep.mockImplementation(async (ctx, step) => {
+        if (step.person.id !== 2) throw new Error(PHRASE);
+        return save?.(ctx, step);
+      });
+      expect(await run()).toMatchObject({ code: null });
+      expect(mockSaveAttempt.mock.calls.map(([, { result }]) => result)).toEqual(
+        Array(3).fill("failed"),
+      );
+      people(9);
+      mockSaveStep.mockRejectedValue(new Error(PHRASE));
+      const error = await failure(run());
+      expect(error).toBeInstanceOf(CopilotSyncError);
+      expect(error.code).toBe("unexpected");
+      const seen = inspect([error, mockLogged], { showHidden: true, depth: Infinity });
+      expect(seen).not.toContain(PHRASE);
+    });
+
+    it("fails when nobody could be saved, also somebody whose step was held", async () => {
+      people(4);
+      mockSaveStep.mockRejectedValue(new Error(PHRASE));
+      expect(await code()).toBe("unexpected");
+      expect(mockSaveAttempt).toHaveBeenCalledTimes(4);
+      expect(mockPeopleStats).not.toHaveBeenCalled();
+
+      people(2);
+      graph.getUserPrompts.mockImplementation(async (id: string) => [prompt(`prompt-${id}`)]);
+      generate.mockImplementation(async (params) => {
+        if (params.prompt.includes("text of prompt-user-1")) throw new Error(PHRASE);
+        return answerAll(params);
+      });
+      expect(await code()).toBe("unexpected");
+    });
+
+    it.each<[string, () => unknown]>([
+      ["setup", () => mockSettings.mockRejectedValue(new Error(PHRASE))],
+      ["access", () => graph.checkAccess.mockRejectedValue(new Error(PHRASE))],
+      ["groups", () => graph.getGroupMembers.mockRejectedValue(new Error(PHRASE))],
+      ["reading", () => graph.getUserPrompts.mockRejectedValue(new Error(PHRASE))],
+      [
+        "recognition",
+        () => graph.getUserPrompts.mockResolvedValue([prompt("same"), prompt("same")]),
+      ],
+      ["saving", () => mockSaveStep.mockRejectedValue(new Error(PHRASE))],
+      ["statistics", () => mockPeopleStats.mockRejectedValue(new Error(PHRASE))],
+    ])("logs that an unexpected error came during %s, and nothing of it", async (phase, fail) => {
+      fail();
+      const error = await failure(run());
+      expect(error.code).toBe("unexpected");
+      const seen = inspect([error, mockLogged], { showHidden: true, depth: Infinity });
+      expect(seen).toContain(`Copilot usage sync failed: unexpected (${phase})`);
+      expect(seen).not.toContain(PHRASE);
+    });
+
+    it("an unexpected error outside of one person's reading is unexpected", async () => {
+      mockPeopleStats.mockRejectedValue(new Error(PHRASE));
+      const error = await failure(run());
+      expect(error).toEqual(new CopilotSyncError("unexpected"));
+      expect(inspect([error, mockLogged], { showHidden: true })).not.toContain(PHRASE);
+    });
+
+    it("a lost claim is never taken for a person's failure", async () => {
+      people(6);
+      mockSaveStep.mockRejectedValue(new RunSupersededError(1));
+      expect(await failure(run())).toBeInstanceOf(RunSupersededError);
+      expect(mockSaveAttempt).not.toHaveBeenCalled();
+      expect(mockPeopleStats).not.toHaveBeenCalled();
+    });
+
+    it("saves the victim of a deadlock once more, without asking the model again", async () => {
+      const deadlock = Object.assign(new Error(PHRASE), { parent: { code: "40P01" } });
+      graph.getUserPrompts.mockResolvedValue([prompt("a")]);
+      mockSaveStep.mockRejectedValueOnce(deadlock);
+      expect(await run()).toMatchObject({ counts: { prompts_read: 1 } });
+      expect(mockSaveStep.mock.calls[1]).toEqual(mockSaveStep.mock.calls[0]);
+      expect(generate).toHaveBeenCalledTimes(1);
+
+      mockSaveStep.mockReset().mockRejectedValue(deadlock);
+      expect(await code()).toBe("unexpected");
+      expect(mockSaveStep).toHaveBeenCalledTimes(2);
+      expect(mockSaveAttempt).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ result: "failed" }),
+      );
+    });
+
+    it("five steps without an answer fail the run, and the steps are not saved", async () => {
+      people(9);
+      graph.getUserPrompts.mockImplementation(async (id: string) => [prompt(`prompt-${id}`)]);
+      generate.mockRejectedValue(new Error(PHRASE));
+      expect(await code()).toBe("model_unavailable");
+      expect(mockSaveStep).not.toHaveBeenCalled();
+      // Others come first next time.
+      const tried = mockSaveAttempt.mock.calls.map(
+        ([
+          ,
+          {
+            person: { id },
+          },
+        ]) => id,
+      );
+      expect(tried.length).toBeGreaterThanOrEqual(5);
+      expect(new Set(tried).size).toBe(tried.length);
+    });
+
+    it("a step that a lost claim cut off is not noted", async () => {
+      people(2);
+      graph.getUserPrompts.mockImplementation(async (id: string) => [prompt(`prompt-${id}`)]);
+      generate.mockImplementation((params) =>
+        params.prompt.includes("text of prompt-user-1")
+          ? new Promise(() => undefined)
+          : answerAll(params),
+      );
+      mockSaveStep.mockRejectedValue(new RunSupersededError(1));
+      expect(await failure(run())).toBeInstanceOf(RunSupersededError);
+      expect(mockSaveAttempt).not.toHaveBeenCalled();
+    });
+  });
+
+  it("completes when the deadline comes while groups are read, without names", async () => {
+    graph.getGroupMembers.mockImplementation(async (_group, signal: AbortSignal) => {
+      deadline.abort();
+      throw signal.reason;
+    });
+    mockNameless.mockResolvedValue([{ id: 1, userId: "user-1" }]);
+    expect(await run()).toMatchObject({ code: "time_limit", counts: { prompts_read: 0 } });
+    expect(graph.getUserPrompts).not.toHaveBeenCalled();
+    expect(graph.getPerson).not.toHaveBeenCalled();
+    expect(mockPeopleStats).toHaveBeenCalledWith(7, "2026-03-10", [41], expect.anything());
+  });
+
+  describe("names", () => {
+    const nameless = (count: number) =>
+      mockNameless.mockResolvedValue(
+        Array.from({ length: count }, (_, i) => ({ id: i + 1, userId: `user-${i + 1}` })),
+      );
+
+    it("are asked for at most 200 at a time, and one that fails is passed over", async () => {
+      nameless(SYNC_MAX_NAMES + 5);
+      graph.getPerson.mockRejectedValueOnce(new GraphError("not_found"));
+      await run();
+      expect(graph.getPerson).toHaveBeenCalledTimes(SYNC_MAX_NAMES);
+      expect(mockStoreName).toHaveBeenCalledTimes(SYNC_MAX_NAMES - 1);
+    });
+
+    it("wait for the next run when Microsoft is down or they cannot be stored", async () => {
+      nameless(3);
+      graph.getPerson.mockRejectedValue(new GraphError("unavailable"));
+      expect(await run()).toMatchObject({ code: null });
+      expect(graph.getPerson).toHaveBeenCalledTimes(1);
+      graph.getPerson.mockResolvedValue({ name: PHRASE, email: null });
+      mockStoreName.mockRejectedValue(new Error(PHRASE));
+      expect(await run()).toMatchObject({ code: null });
+      expect(inspect(mockLogged)).not.toContain(PHRASE);
+      expect(mockPeopleStats).toHaveBeenCalledTimes(2);
+    });
+
+    it("stop when Microsoft does not accept the credentials", async () => {
+      nameless(3);
+      graph.getPerson.mockRejectedValue(new GraphError("unauthorized"));
+      expect(await run()).toMatchObject({ code: null });
+      expect(graph.getPerson).toHaveBeenCalledTimes(1);
+    });
+
+    it("start with somebody else in each run, so that 200 without a name block nobody", async () => {
+      nameless(SYNC_MAX_NAMES + 5);
+      const start = jest.spyOn(crypto, "randomInt") as unknown as jest.SpyInstance;
+      const asked = async (from: number) => {
+        graph.getPerson.mockClear();
+        start.mockReturnValue(from);
+        await run();
+        return graph.getPerson.mock.calls.map(([userId]) => Number(userId.slice(5)));
+      };
+      const first = await asked(0);
+      const second = await asked(SYNC_MAX_NAMES);
+      start.mockRestore();
+      expect(first).not.toContain(SYNC_MAX_NAMES + 5);
+      expect(second.slice(0, 6)).toEqual([201, 202, 203, 204, 205, 1]);
+      expect(second).toHaveLength(SYNC_MAX_NAMES);
+    });
+
+    it("stop at a lost claim", async () => {
+      nameless(3);
+      mockStoreName.mockRejectedValue(new RunSupersededError(1));
+      expect(await failure(run())).toBeInstanceOf(RunSupersededError);
+      expect(mockPeopleStats).not.toHaveBeenCalled();
+    });
+  });
+});

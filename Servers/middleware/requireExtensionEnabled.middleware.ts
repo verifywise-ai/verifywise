@@ -3,6 +3,7 @@ import { STATUS_CODE } from "../utils/statusCode.utils";
 import { ExtensionModel } from "../domain.layer/models/extension/extension.model";
 import { ExtensionEnablementModel } from "../domain.layer/models/extension/extensionEnablement.model";
 import { sanitizeForLog } from "../utils/validations/validation.utils";
+import { isExtensionAvailable } from "../extensions/copilot-usage/copilotUsage.availability";
 import { logStructuredError } from "../utils/logger/fileLogger";
 
 /**
@@ -32,6 +33,10 @@ export async function isExtensionEnabledForOrganization(
   extensionKey: string,
   organizationId: number,
 ): Promise<boolean> {
+  // Availability is read from the environment on every call (not cached with the
+  // extension id), so a changed pilot list applies once the backend has restarted
+  // with it, and scheduled jobs stop for an organization that is no longer listed.
+  if (!isExtensionAvailable(extensionKey, organizationId)) return false;
   const extensionId = await resolveExtensionId(extensionKey);
   if (extensionId === null) return false;
   const enablement = await ExtensionEnablementModel.findByExtensionId(extensionId, organizationId);
@@ -51,7 +56,9 @@ async function checkEnabled(
   }
 
   try {
-    const extensionId = await resolveExtensionId(extensionKey);
+    const extensionId = isExtensionAvailable(extensionKey, organizationId)
+      ? await resolveExtensionId(extensionKey)
+      : null;
     if (extensionId === null) {
       res
         .status(404)

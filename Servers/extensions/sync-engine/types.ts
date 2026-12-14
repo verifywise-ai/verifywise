@@ -1,3 +1,4 @@
+import type { PermissionRequest } from "../../utils/rolePermissions.utils";
 import type { Transaction } from "sequelize";
 
 /** Keys of sync providers; the same rule as extensions.key. */
@@ -20,7 +21,9 @@ export const SKIPPED_RUN_MESSAGE =
 export const RUN_STATUSES = ["started", "completed", "failed", "abandoned", "skipped"] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
 
-export type Readiness = { ready: true } | { ready: false; status: 400 | 404; reason: string };
+/** `code` names the missing step for a client that has its own text for it. */
+export type Readiness =
+  { ready: true } | { ready: false; status: 400 | 404; reason: string; code?: string };
 
 export interface RunResult {
   /** Provider-defined counters; non-finite values are dropped. */
@@ -71,6 +74,8 @@ export interface SyncProvider {
   readiness(orgId: number, kind: string): Promise<Readiness>;
   /** Refuses schedule changes (PATCH /:key/schedule) with its status; allowed when absent. */
   canSchedule?(orgId: number): Promise<Readiness>;
+  /** Who may read the runs and their counts (GET /:key/runs); every member when absent. */
+  mayReadRuns?(caller: PermissionRequest & { userId?: number }): Promise<boolean>;
   /** Return a result for the engine to finalize, or void after finalizing itself. */
   run(ctx: RunContext): Promise<RunResult | void>;
 }
