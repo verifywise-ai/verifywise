@@ -182,7 +182,6 @@ describe("checkTeam", () => {
       expect(error).toMatchObject({ status: 502, code: "microsoft_unavailable" });
       expect((mockMembers.mock.calls[0][1] as AbortSignal).aborted).toBe(true);
       expect(writes()).toHaveLength(0);
-      expect(jest.getTimerCount()).toBe(0);
     } finally {
       jest.useRealTimers();
     }

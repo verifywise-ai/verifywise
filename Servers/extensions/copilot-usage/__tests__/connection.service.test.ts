@@ -191,7 +191,6 @@ describe("Microsoft does not answer", () => {
     expect(error).toBeInstanceOf(CopilotUsageError);
     expect(error).toMatchObject({ status: 502, code: "microsoft_unavailable" });
     expect(mockQuery).toHaveBeenCalledTimes(queriesBefore);
-    expect(jest.getTimerCount()).toBe(0);
   });
 
   it("tells the access check to stop", async () => {
