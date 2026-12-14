@@ -374,6 +374,22 @@ export const de: Record<string, string> = {
   "Fewer than 5": "Weniger als 5",
   "First seen": "Zuerst gesehen",
   "The sensitive use was deleted": "Die sensible Nutzung wurde gelöscht",
+  "Dismiss finding": "Feststellung verwerfen",
+  "Select a reason": "Grund auswählen",
+  "The prompts do not match this sensitive use":
+    "Die Prompts passen nicht zu dieser sensiblen Nutzung",
+  "Fictional or test data": "Fiktive Daten oder Testdaten",
+  "Acceptable use": "Zulässige Nutzung",
+  "This closes the finding. VerifyWise keeps checking this sensitive use, so later prompts can open a new one.":
+    "Damit wird die Feststellung geschlossen. VerifyWise prüft diese sensible Nutzung weiter, sodass spätere Prompts eine neue Feststellung auslösen können.",
+  "Could not dismiss the finding. Try again.":
+    "Die Feststellung konnte nicht verworfen werden. Versuchen Sie es erneut.",
+  "The finding was dismissed.": "Die Feststellung wurde verworfen.",
+  "Dismissed: the prompts do not match this sensitive use":
+    "Verworfen: Die Prompts passen nicht zu dieser sensiblen Nutzung",
+  "Dismissed: fictional or test data": "Verworfen: fiktive Daten oder Testdaten",
+  "Dismissed: acceptable use": "Verworfen: zulässige Nutzung",
+  "Dismissed: other reason": "Verworfen: anderer Grund",
   "Apps": "Apps",
   "Could not load the details.": "Die Details konnten nicht geladen werden.",
   "The flagged prompts behind this finding are no longer stored, so apps and employees are not shown.":
@@ -758,6 +774,21 @@ export const fr: Record<string, string> = {
   "Fewer than 5": "Moins de 5",
   "First seen": "Vu pour la première fois",
   "The sensitive use was deleted": "L'usage sensible a été supprimé",
+  "Dismiss finding": "Écarter le constat",
+  "Select a reason": "Sélectionnez un motif",
+  "The prompts do not match this sensitive use":
+    "Les prompts ne correspondent pas à cet usage sensible",
+  "Fictional or test data": "Données fictives ou de test",
+  "Acceptable use": "Usage acceptable",
+  "This closes the finding. VerifyWise keeps checking this sensitive use, so later prompts can open a new one.":
+    "Le constat sera clos. VerifyWise continue de vérifier cet usage sensible : d'autres prompts peuvent donc ouvrir un nouveau constat.",
+  "Could not dismiss the finding. Try again.": "Impossible d'écarter le constat. Réessayez.",
+  "The finding was dismissed.": "Le constat a été écarté.",
+  "Dismissed: the prompts do not match this sensitive use":
+    "Écarté : les prompts ne correspondent pas à cet usage sensible",
+  "Dismissed: fictional or test data": "Écarté : données fictives ou de test",
+  "Dismissed: acceptable use": "Écarté : usage acceptable",
+  "Dismissed: other reason": "Écarté : autre motif",
   "Apps": "Applications",
   "Could not load the details.": "Impossible de charger les détails.",
   "The flagged prompts behind this finding are no longer stored, so apps and employees are not shown.":
@@ -1138,6 +1169,21 @@ export const es: Record<string, string> = {
   "Fewer than 5": "Menos de 5",
   "First seen": "Visto por primera vez",
   "The sensitive use was deleted": "El uso sensible se eliminó",
+  "Dismiss finding": "Descartar hallazgo",
+  "Select a reason": "Seleccione un motivo",
+  "The prompts do not match this sensitive use": "Los prompts no coinciden con este uso sensible",
+  "Fictional or test data": "Datos ficticios o de prueba",
+  "Acceptable use": "Uso aceptable",
+  "This closes the finding. VerifyWise keeps checking this sensitive use, so later prompts can open a new one.":
+    "Esto cierra el hallazgo. VerifyWise sigue comprobando este uso sensible, por lo que otros prompts pueden abrir un hallazgo nuevo.",
+  "Could not dismiss the finding. Try again.":
+    "No se pudo descartar el hallazgo. Inténtelo de nuevo.",
+  "The finding was dismissed.": "El hallazgo se descartó.",
+  "Dismissed: the prompts do not match this sensitive use":
+    "Descartado: los prompts no coinciden con este uso sensible",
+  "Dismissed: fictional or test data": "Descartado: datos ficticios o de prueba",
+  "Dismissed: acceptable use": "Descartado: uso aceptable",
+  "Dismissed: other reason": "Descartado: otro motivo",
   "Apps": "Aplicaciones",
   "Could not load the details.": "No se pudieron cargar los detalles.",
   "The flagged prompts behind this finding are no longer stored, so apps and employees are not shown.":

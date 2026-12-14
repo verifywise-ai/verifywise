@@ -13788,6 +13788,29 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
     ],
     tag: "v1: V1/Copilot Usage",
   },
+  {
+    method: 'POST',
+    path: '/v1/copilot-usage/findings/{id}/dismiss',
+    summary: "Dismiss a Copilot usage finding",
+    description: "Closes an open finding with a reason. It cannot be opened again. Later prompts that match the same sensitive use can open a new finding.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
+    ],
+    requestBody: {
+      "reason": "wrong_use | fictional_data | acceptable_use | other (required)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "No known reason, or another field was sent: data is { message, code } with code invalid_dismiss_reason" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - requires the organization.admin permission (Admin by default) (data is { message, code } with code results_not_allowed), and the extension enabled" },
+      { status: 404, description: "Copilot usage is not available to the organization, or data is { message, code } with code finding_not_found" },
+      { status: 409, description: "The finding is already closed: data is { message, code } with code finding_closed" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Copilot Usage",
+  },
 ];
 
 // v1: V1/Dashboard endpoints

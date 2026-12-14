@@ -45,6 +45,8 @@ export const COPILOT_USAGE_ERRORS = {
   too_many_purposes: [400, "You can have up to 30 sensitive uses"],
   purpose_not_found: [404, "This sensitive use does not exist"],
   finding_not_found: [404, "This finding does not exist"],
+  finding_closed: [409, "This finding is already closed"],
+  invalid_dismiss_reason: [400, "Choose a reason for dismissing the finding"],
   duplicate_purpose: [409, "Another sensitive use already has this name"],
   invalid_approval: [
     400,

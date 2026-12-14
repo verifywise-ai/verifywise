@@ -1,9 +1,13 @@
 import type { Transaction } from "sequelize";
+import { sequelize } from "../../database/db";
 import { encrypt } from "../../utils/encryption.utils";
-import { write } from "./connection.service";
+import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
+import { lockConnection, write } from "./connection.service";
 import { UNCLEAR_TO_OPEN } from "./copilotUsage.constants";
+import { CopilotUsageError } from "./copilotUsage.errors";
 import type { ReasonCode } from "./outcome";
 import type { PurposeRule } from "./purposes.service";
+import { refuse, validateFields } from "./validation";
 
 /**
  * Flagged prompts (occurrences) and the findings they belong to. A sensitive use has at most
@@ -165,5 +169,54 @@ export async function closeFindingsOfPurpose(
       WHERE organization_id = :orgId AND purpose_id = :purposeId AND status = 'open';`,
     { orgId, purposeId },
     transaction,
+  );
+}
+
+/** Why an Admin dismissed a finding. Stored as the outcome `dismissed_<reason>`. */
+const DISMISS_REASONS = ["wrong_use", "fictional_data", "acceptable_use", "other"] as const;
+export type DismissReason = (typeof DISMISS_REASONS)[number];
+
+export interface DismissedFinding {
+  id: number;
+  outcome: `dismissed_${DismissReason}`;
+}
+
+/**
+ * Closes an open finding with a reason. Its flagged prompts stay with it, so they never count
+ * towards a new finding; a later prompt can open one. Takes lockConnection, as every step of the
+ * sync does, so that no prompt joins the finding while it closes.
+ */
+export async function dismissFinding(
+  orgId: number,
+  id: number,
+  input: unknown,
+): Promise<DismissedFinding> {
+  const { reason } = validateFields<{ reason: DismissReason }>(
+    input,
+    {
+      reason: (value) =>
+        DISMISS_REASONS.find((known) => known === value) ?? refuse("invalid_dismiss_reason"),
+    },
+    "invalid_dismiss_reason",
+  );
+  return inOrganizationQueryScope(orgId, () =>
+    sequelize.transaction(async (transaction) => {
+      await lockConnection(orgId, transaction);
+      const [dismissed] = await write<DismissedFinding>(
+        `UPDATE copilot_usage_findings
+            SET status = 'closed', outcome = :outcome, closed_at = now(), updated_at = now()
+          WHERE organization_id = :orgId AND id = :id AND status = 'open'
+          RETURNING id, outcome;`,
+        { orgId, id, outcome: `dismissed_${reason}` },
+        transaction,
+      );
+      if (dismissed) return dismissed;
+      const [closed] = await write<{ id: number }>(
+        `SELECT id FROM copilot_usage_findings WHERE organization_id = :orgId AND id = :id;`,
+        { orgId, id },
+        transaction,
+      );
+      throw new CopilotUsageError(closed ? "finding_closed" : "finding_not_found");
+    }),
   );
 }

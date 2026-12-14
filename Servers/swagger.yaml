@@ -32682,7 +32682,7 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: object, properties: {total: {type: integer, description: 'How many there are, also those beyond the first 1000'}, findings: {type: array, items: {type: object, properties: {id: {type: integer}, use: {type: string, description: 'Name of the sensitive use when the last prompt joined'}, rule: {type: string, enum: [prohibited, needs_approval]}, team: {type: string, nullable: true}, status: {type: string, enum: [open, closed]}, outcome: {type: string, nullable: true, description: 'Why it was closed, such as purpose_deleted'}, prompts: {type: integer, nullable: true}, people: {type: integer, nullable: true}, first_seen_at: {type: string, format: date-time}, last_seen_at: {type: string, format: date-time}, closed_at: {type: string, format: date-time, nullable: true}, owner: {type: object, nullable: true, properties: {id: {type: integer}, name: {type: string}, surname: {type: string}}}, policy: {type: object, nullable: true, properties: {id: {type: integer}, title: {type: string}}}}}}}}
+                  data: {type: object, properties: {total: {type: integer, description: 'How many there are, also those beyond the first 1000'}, findings: {type: array, items: {type: object, properties: {id: {type: integer}, use: {type: string, description: 'Name of the sensitive use when the last prompt joined'}, rule: {type: string, enum: [prohibited, needs_approval]}, team: {type: string, nullable: true}, status: {type: string, enum: [open, closed]}, outcome: {type: string, nullable: true, description: 'Why it was closed: purpose_deleted, or dismissed_ and the reason of the dismissal'}, prompts: {type: integer, nullable: true}, people: {type: integer, nullable: true}, first_seen_at: {type: string, format: date-time}, last_seen_at: {type: string, format: date-time}, closed_at: {type: string, format: date-time, nullable: true}, owner: {type: object, nullable: true, properties: {id: {type: integer}, name: {type: string}, surname: {type: string}}}, policy: {type: object, nullable: true, properties: {id: {type: integer}, title: {type: string}}}}}}}}
         '401':
           description: Unauthorized
         '403':
@@ -32729,6 +32729,57 @@ paths:
       tags:
         - 'v1: V1/Copilot Usage'
       operationId: getCopilotUsageFinding
+      security:
+        -
+          bearerAuth: []
+  '/v1/copilot-usage/findings/{id}/dismiss':
+    post:
+      summary: 'Dismiss a Copilot usage finding'
+      description: 'Closes an open finding with a reason. It cannot be opened again. Later prompts that match the same sensitive use can open a new finding.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+                  enum: [wrong_use, fictional_data, acceptable_use, other]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {id: {type: integer}, outcome: {type: string, enum: [dismissed_wrong_use, dismissed_fictional_data, dismissed_acceptable_use, dismissed_other]}}}
+        '400':
+          description: 'No known reason, or another field was sent: data is { message, code } with code invalid_dismiss_reason'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default) (data is { message, code } with code results_not_allowed), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization, or data is { message, code } with code finding_not_found'
+        '409':
+          description: 'The finding is already closed: data is { message, code } with code finding_closed'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: dismissCopilotUsageFinding
       security:
         -
           bearerAuth: []

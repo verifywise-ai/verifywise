@@ -9,6 +9,7 @@ import { QueryTypes, type Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { lockConnection } from "../../extensions/copilot-usage/connection.service";
 import {
+  dismissFinding,
   storeOccurrences,
   type NewOccurrence,
 } from "../../extensions/copilot-usage/findings.service";
@@ -106,11 +107,7 @@ describe("copilot usage findings and statistics", () => {
     rows(`SELECT * FROM copilot_usage_occurrences WHERE organization_id = :orgId ORDER BY id`, {
       orgId,
     });
-  /** What part 4 will do; today only deleting a use closes a finding. */
-  const close = (id: number) =>
-    exec(`UPDATE copilot_usage_findings SET status = 'closed', closed_at = now() WHERE id = :id`, {
-      id,
-    });
+  const close = (id: number) => dismissFinding(org, id, { reason: "other" });
 
   beforeAll(cleanupDatabase);
 
@@ -415,6 +412,86 @@ describe("copilot usage findings and statistics", () => {
         code: "purpose_not_found",
       });
       expect(await findings()).toEqual(before);
+    });
+  });
+
+  describe("dismissing a finding", () => {
+    it.each(["wrong_use", "fictional_data", "acceptable_use", "other"])(
+      "closes it with the reason %s and changes nothing else",
+      async (reason) => {
+        await store([likely(), likely({ groupId: G2, teamName: "Two" })]);
+        const [before, other] = await findings();
+        const outcome = `dismissed_${reason}`;
+        expect(await dismissFinding(org, before.id, { reason })).toEqual({
+          id: before.id,
+          outcome,
+        });
+        expect(await findings()).toEqual([
+          {
+            ...before,
+            status: "closed",
+            outcome,
+            closed_at: expect.any(Date),
+            updated_at: expect.any(Date),
+          },
+          other,
+        ]);
+        expect((await occurrences())[0].finding_id).toBe(before.id);
+      },
+    );
+
+    it.each([undefined, {}, [], { reason: "bored" }, { reason: null }, { reason: "other", x: 1 }])(
+      "refuses %j",
+      async (input) => {
+        await store([likely()]);
+        const before = await findings();
+        await expect(dismissFinding(org, before[0].id, input)).rejects.toMatchObject({
+          code: "invalid_dismiss_reason",
+        });
+        expect(await findings()).toEqual(before);
+      },
+    );
+
+    it("refuses one that is closed already and keeps its first reason", async () => {
+      await store([likely()]);
+      const [{ id }] = await findings();
+      await dismissFinding(org, id, { reason: "wrong_use" });
+      const closed = await findings();
+      await expect(dismissFinding(org, id, { reason: "other" })).rejects.toMatchObject({
+        code: "finding_closed",
+      });
+      expect(await findings()).toEqual(closed);
+    });
+
+    it("does not find one of another organization, or one that does not exist", async () => {
+      await store([likely()]);
+      const before = await findings();
+      for (const [orgId, id] of [
+        [seed.orgB, before[0].id],
+        [org, 0],
+      ]) {
+        await expect(dismissFinding(orgId, id, { reason: "other" })).rejects.toMatchObject({
+          code: "finding_not_found",
+        });
+      }
+      expect(await findings()).toEqual(before);
+    });
+
+    it("waits for a save that is adding prompts to it", async () => {
+      await store([likely()]);
+      const [{ id }] = await findings();
+      let dismissal: Promise<unknown> = Promise.resolve();
+      let done = false;
+      await inStep(org, async (t) => {
+        dismissal = dismissFinding(org, id, { reason: "other" }).then(() => (done = true));
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(done).toBe(false);
+        await storeOccurrences(org, [likely()], t);
+      });
+      await dismissal;
+      expect(await findings()).toEqual([
+        expect.objectContaining({ id, status: "closed", prompt_count: 2 }),
+      ]);
     });
   });
 
