@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const mockGet = vi.fn();
 vi.mock("../../repository/copilotUsage.repository", () => ({
   getCopilotUsageAccess: () => mockGet(),
-  saveCopilotUsageReviewers: async () => [],
   saveCopilotUsageTeams: vi.fn(),
   saveCopilotUsageSettings: vi.fn(),
   confirmCopilotUsageNotice: vi.fn(),
@@ -20,7 +19,6 @@ vi.mock("../../contexts/Extensions.context", () => ({
 vi.mock("../useAuth", () => ({ useAuth: () => ({ userId: state.userId, organizationId: 1 }) }));
 
 import { useCopilotAccess } from "../useCopilotAccess";
-import { useSaveCopilotUsageReviewers } from "../useCopilotUsage";
 
 const NONE = { settings: false, purposes: false, results: false, prompt_preview: false };
 const mount = () => mountHook(() => useCopilotAccess());
@@ -86,16 +84,4 @@ it("asks again by itself after a failure", async () => {
   } finally {
     vi.useRealTimers();
   }
-});
-
-it("asks again once the reviewers are saved: the user may now be one", async () => {
-  mockGet.mockResolvedValue({ ...NONE, settings: true });
-  const { result } = mountHook(() => ({
-    access: useCopilotAccess(),
-    save: useSaveCopilotUsageReviewers(),
-  }));
-  await waitFor(() => expect(result.current.access.canOpen).toBe(true));
-  mockGet.mockResolvedValue({ ...NONE, settings: true, results: true });
-  await act(() => result.current.save.mutateAsync([]));
-  await waitFor(() => expect(result.current.access.access?.results).toBe(true));
 });

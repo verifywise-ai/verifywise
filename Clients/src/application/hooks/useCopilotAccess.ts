@@ -21,7 +21,7 @@ export function useCopilotAccess() {
     queryKey: [...COPILOT_ACCESS_QUERY_KEY, userId, organizationId],
     queryFn: getCopilotUsageAccess,
     enabled,
-    // Changes only when an Admin edits a role or the reviewers.
+    // Changes only when an Admin edits a role.
     staleTime: 5 * 60 * 1000,
     refetchInterval: ({ state }) => (state.status === "error" ? RETRY_AFTER_MS : false),
   });

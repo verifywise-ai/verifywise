@@ -166,13 +166,26 @@ export const copilotSetupContent: ArticleContent = {
     },
     {
       type: 'heading',
-      id: 'reviewers',
+      id: 'notifications',
       level: 2,
-      text: 'Add reviewers',
+      text: 'Choose who is notified',
     },
     {
       type: 'paragraph',
-      text: 'Reviewers can open the **Overview** tab without being an Admin. Under **Reviewers**, choose a member and click **Save reviewers**. Admins always have access and don\'t need to be added. The switches **Can view prompts** and **Can view employee pages** have no effect yet.',
+      text: 'When a check opens findings, VerifyWise sends a notification and an email. All Admins get them unless you change that under **Notifications**:',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: 'Set **Who is notified** to **Only the Admins you choose**. The list starts with every Admin.' },
+        { text: 'Remove people with the bin icon, or bring one back with **Add an Admin**.' },
+        { text: 'Leave **Also notify the owner of the sensitive use** on if owners who are not on the list should hear about their own findings.' },
+        { text: 'Click **Save notifications**.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Only Admins can be chosen, because nobody else can open the Copilot page. Each person gets one message per check, however many findings it opened. It names the sensitive use and the team, never an employee or what was typed. If employee names are off, the team is left out when its name could point to a group of fewer than 5 people.',
     },
     {
       type: 'heading',
@@ -198,7 +211,7 @@ export const copilotSetupContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Changes to the connection, teams, settings, reviewers, sensitive uses and approvals are written to the audit log.',
+      text: 'Changes to the connection, teams, settings, sensitive uses and approvals are written to the audit log.',
     },
     {
       type: 'heading',
@@ -213,7 +226,7 @@ export const copilotSetupContent: ArticleContent = {
         { key: 'effect', label: 'What happens', width: '76%' },
       ],
       rows: [
-        { action: 'Disconnect', effect: 'Removes the connection, the teams and the records of checked and flagged prompts. Settings, reviewers, sensitive uses and the numbers on the Overview tab stay. If checks already ran and you connect again, prompts from before that are not checked.' },
+        { action: 'Disconnect', effect: 'Removes the connection, the teams and the records of checked and flagged prompts. Settings, sensitive uses and the numbers on the Overview tab stay. If checks already ran and you connect again, prompts from before that are not checked.' },
         { action: 'Disable the extension', effect: 'Stops the checks and hides the Copilot page. The connection, teams, settings, sensitive uses and findings are kept. Flagged prompts are still deleted when their retention period ends. New prompts that were still waiting, and those sent while it is off, are never checked, even after you turn it on again.' },
       ],
     },

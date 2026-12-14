@@ -25,8 +25,8 @@ export const de: Record<string, string> = {
     "Beschreiben Sie eine Nutzung von Copilot und wählen Sie die Regel dafür.",
   "Say what counts and what does not.": "Beschreiben Sie, was dazugehört und was nicht.",
   "Example prompts (up to 5, one per line)": "Beispiel-Prompts (bis zu 5, einer pro Zeile)",
-  "{name} is no longer an Admin or a reviewer. Choose another owner.":
-    "{name} ist kein Admin oder Prüfer mehr. Wählen Sie eine andere verantwortliche Person.",
+  "{name} is no longer an Admin. Choose another owner.":
+    "{name} ist kein Admin mehr. Wählen Sie eine andere verantwortliche Person.",
   "Could not load the policies.": "Die Richtlinien konnten nicht geladen werden.",
   "Check prompts": "Prompts prüfen",
   "Needs a description and an owner.": "Braucht eine Beschreibung und eine verantwortliche Person.",
@@ -285,8 +285,8 @@ export const de: Record<string, string> = {
   'Every line must start or end with vw_source=<key>, using its syslog source\'s key. A Netskope JSON object can carry it as a top-level "vw_source" member instead. An RFC 3164 or RFC 5424 header is removed before parsing. One example line per parser:':
     'Jede Zeile muss mit vw_source=<key> beginnen oder enden, mit dem Schlüssel ihrer Syslog-Quelle. Ein Netskope-JSON-Objekt kann ihn stattdessen als Mitglied "vw_source" auf oberster Ebene enthalten. Ein RFC-3164- oder RFC-5424-Header wird vor dem Parsen entfernt. Eine Beispielzeile pro Parser:',
   "Could not load this page.": "Diese Seite konnte nicht geladen werden.",
-  "You can change the Copilot settings. To see results here, you need to be chosen as a reviewer there.":
-    "Sie können die Copilot-Einstellungen ändern. Um hier Ergebnisse zu sehen, müssen Sie dort als Prüfer ausgewählt sein.",
+  "You can change the Copilot settings. Only an Admin can see the results here.":
+    "Sie können die Copilot-Einstellungen ändern. Nur Admins können hier die Ergebnisse sehen.",
   "Could not load the overview.": "Die Übersicht konnte nicht geladen werden.",
   "No check has finished since Microsoft 365 was connected, so there are no numbers yet. Checks are started in Copilot settings, by hand or on a schedule.":
     "Seit der Verbindung mit Microsoft 365 wurde noch keine Prüfung abgeschlossen, daher gibt es noch keine Zahlen. Prüfungen werden in den Copilot-Einstellungen gestartet, von Hand oder nach Zeitplan.",
@@ -385,8 +385,8 @@ export const fr: Record<string, string> = {
   "Say what counts and what does not.":
     "Précisez ce qui en fait partie et ce qui n'en fait pas partie.",
   "Example prompts (up to 5, one per line)": "Exemples de prompts (jusqu'à 5, un par ligne)",
-  "{name} is no longer an Admin or a reviewer. Choose another owner.":
-    "{name} n'est plus ni administrateur ni évaluateur. Choisissez un autre responsable.",
+  "{name} is no longer an Admin. Choose another owner.":
+    "{name} n'est plus administrateur. Choisissez un autre responsable.",
   "Could not load the policies.": "Impossible de charger les politiques.",
   "Check prompts": "Vérifier les prompts",
   "Needs a description and an owner.": "Nécessite une description et un responsable.",
@@ -637,8 +637,8 @@ export const fr: Record<string, string> = {
   'Every line must start or end with vw_source=<key>, using its syslog source\'s key. A Netskope JSON object can carry it as a top-level "vw_source" member instead. An RFC 3164 or RFC 5424 header is removed before parsing. One example line per parser:':
     "Chaque ligne doit commencer ou se terminer par vw_source=<key>, avec la clé de sa source syslog. Un objet JSON Netskope peut à la place la porter comme membre \"vw_source\" de premier niveau. Un en-tête RFC 3164 ou RFC 5424 est supprimé avant l'analyse. Une ligne d'exemple par parseur :",
   "Could not load this page.": "Impossible de charger cette page.",
-  "You can change the Copilot settings. To see results here, you need to be chosen as a reviewer there.":
-    "Vous pouvez modifier les paramètres de Copilot. Pour voir les résultats ici, vous devez y être désigné comme évaluateur.",
+  "You can change the Copilot settings. Only an Admin can see the results here.":
+    "Vous pouvez modifier les paramètres de Copilot. Seul un administrateur peut voir les résultats ici.",
   "Could not load the overview.": "Impossible de charger la vue d'ensemble.",
   "No check has finished since Microsoft 365 was connected, so there are no numbers yet. Checks are started in Copilot settings, by hand or on a schedule.":
     "Aucune vérification ne s'est terminée depuis la connexion de Microsoft 365, il n'y a donc pas encore de chiffres. Les vérifications se lancent dans les paramètres de Copilot, à la main ou selon un calendrier.",
@@ -738,8 +738,8 @@ export const es: Record<string, string> = {
     "Describa un uso de Copilot y elija su regla.",
   "Say what counts and what does not.": "Indique qué cuenta y qué no.",
   "Example prompts (up to 5, one per line)": "Ejemplos de prompts (hasta 5, uno por línea)",
-  "{name} is no longer an Admin or a reviewer. Choose another owner.":
-    "{name} ya no es administrador ni revisor. Elija otro responsable.",
+  "{name} is no longer an Admin. Choose another owner.":
+    "{name} ya no es administrador. Elija otro responsable.",
   "Could not load the policies.": "No se pudieron cargar las políticas.",
   "Check prompts": "Comprobar prompts",
   "Needs a description and an owner.": "Necesita una descripción y un responsable.",
@@ -990,8 +990,8 @@ export const es: Record<string, string> = {
   'Every line must start or end with vw_source=<key>, using its syslog source\'s key. A Netskope JSON object can carry it as a top-level "vw_source" member instead. An RFC 3164 or RFC 5424 header is removed before parsing. One example line per parser:':
     'Cada línea debe empezar o terminar con vw_source=<key>, con la clave de su fuente de syslog. Un objeto JSON de Netskope puede llevarla en su lugar como miembro "vw_source" de nivel superior. Un encabezado RFC 3164 o RFC 5424 se elimina antes del análisis. Una línea de ejemplo por parser:',
   "Could not load this page.": "No se pudo cargar esta página.",
-  "You can change the Copilot settings. To see results here, you need to be chosen as a reviewer there.":
-    "Puede cambiar la configuración de Copilot. Para ver los resultados aquí, debe estar elegido allí como revisor.",
+  "You can change the Copilot settings. Only an Admin can see the results here.":
+    "Puede cambiar la configuración de Copilot. Solo un administrador puede ver los resultados aquí.",
   "Could not load the overview.": "No se pudo cargar el resumen.",
   "No check has finished since Microsoft 365 was connected, so there are no numbers yet. Checks are started in Copilot settings, by hand or on a schedule.":
     "No ha terminado ninguna comprobación desde que se conectó Microsoft 365, así que aún no hay cifras. Las comprobaciones se inician en la configuración de Copilot, a mano o de forma programada.",

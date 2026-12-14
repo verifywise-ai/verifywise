@@ -207,7 +207,7 @@ export function PurposeModal({ purpose, owners, turnOn, onSave, onClose }: Purpo
           />
           {purpose?.owner && purpose.owner_needed && (
             <Note>
-              {fill(t("{name} is no longer an Admin or a reviewer. Choose another owner."), {
+              {fill(t("{name} is no longer an Admin. Choose another owner."), {
                 name: fullName(purpose.owner),
               })}
             </Note>

@@ -58,6 +58,9 @@ export enum NotificationType {
   // Shadow AI notifications
   SHADOW_AI_ALERT = "shadow_ai_alert",
 
+  // Copilot usage notifications (extensions/copilot-usage/findingNotifications.service.ts)
+  COPILOT_USAGE_FINDING = "copilot_usage_finding",
+
   // MRM (Model Risk Management) monitoring notifications
   MRM_METRIC_BREACH = "mrm_metric_breach",
   MRM_REVALIDATION_DUE = "mrm_revalidation_due",

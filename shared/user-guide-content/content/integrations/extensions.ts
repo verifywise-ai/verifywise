@@ -477,7 +477,7 @@ export const extensionsContent: ArticleContent = {
         { action: 'Fill in a model\'s lifecycle: answers, documents, people, approvers (Model lifecycle)', roles: 'Admin, Editor' },
         { action: 'Approve or reject a lifecycle approval (Model lifecycle)', roles: 'The named approver only' },
         { action: 'Manage sensitive uses and approvals (Copilot usage)', roles: 'Admin' },
-        { action: 'See the results (Copilot usage)', roles: 'Admin, or a member chosen as a reviewer' },
+        { action: 'See the results (Copilot usage)', roles: 'Admin' },
         { action: 'See the Jira key on imported incidents (Jira incidents)', roles: 'Anyone who can see incidents' },
       ],
     },

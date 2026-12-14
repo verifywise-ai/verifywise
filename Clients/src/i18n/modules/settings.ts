@@ -1067,23 +1067,24 @@ export const de: Record<string, string> = {
   "How to remove the permission in Microsoft 365":
     "So entfernen Sie die Berechtigung in Microsoft 365",
   "Disconnect Microsoft 365?": "Microsoft 365 trennen?",
-  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay. If checks already ran and you connect again, prompts from before that are not checked.":
-    "Dadurch werden die Verbindung, die Teams und die Aufzeichnungen zu geprüften und markierten Prompts entfernt. Einstellungen und Prüfer bleiben erhalten. Wenn bereits Prüfungen liefen und Sie sich erneut verbinden, werden Prompts aus der Zeit davor nicht geprüft.",
+  "This removes the connection, the teams and the records of checked and flagged prompts. Settings stay. If checks already ran and you connect again, prompts from before that are not checked.":
+    "Dadurch werden die Verbindung, die Teams und die Aufzeichnungen zu geprüften und markierten Prompts entfernt. Die Einstellungen bleiben erhalten. Wenn bereits Prüfungen liefen und Sie sich erneut verbinden, werden Prompts aus der Zeit davor nicht geprüft.",
   "Could not load the Copilot usage settings.":
     "Die Einstellungen der Copilot-Nutzung konnten nicht geladen werden.",
-  "Can view prompts": "Darf Prompts ansehen",
-  "Can view employee pages": "Darf Mitarbeiterseiten ansehen",
-  "Reviewers saved.": "Prüfer gespeichert.",
-  "Could not save the reviewers. Try again.":
-    "Die Prüfer konnten nicht gespeichert werden. Versuchen Sie es erneut.",
-  "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.":
-    "Prüfer können den Tab „Übersicht“ öffnen und die Ergebnisse sehen. Admins können das immer und müssen nicht hinzugefügt werden.",
-  "No reviewers yet.": "Noch keine Prüfer.",
-  "Add a reviewer": "Prüfer hinzufügen",
-  "Choose a member": "Mitglied auswählen",
-  "Could not load the members. Reload the page.":
-    "Die Mitglieder konnten nicht geladen werden. Laden Sie die Seite neu.",
-  "Save reviewers": "Prüfer speichern",
+  "When a check opens findings, these people are told in VerifyWise and by email. The message names the sensitive use and the team, never an employee or what was typed.":
+    "Wenn eine Prüfung Feststellungen eröffnet, werden diese Personen in VerifyWise und per E-Mail informiert. Die Nachricht nennt die sensible Nutzung und das Team, nie Mitarbeitende oder den eingegebenen Text.",
+  "Who is notified": "Wer benachrichtigt wird",
+  "All Admins": "Alle Admins",
+  "Only the Admins you choose": "Nur die Admins, die Sie auswählen",
+  "Nobody is chosen.": "Niemand ist ausgewählt.",
+  "Add an Admin": "Admin hinzufügen",
+  "Choose an Admin": "Admin auswählen",
+  "Also notify the owner of the sensitive use":
+    "Auch die verantwortliche Person der sensiblen Nutzung benachrichtigen",
+  "Notifications saved.": "Benachrichtigungen gespeichert.",
+  "Could not save the notifications. Try again.":
+    "Die Benachrichtigungen konnten nicht gespeichert werden. Versuchen Sie es erneut.",
+  "Save notifications": "Benachrichtigungen speichern",
   "AI app": "KI-App",
   "LLM key": "LLM-Schlüssel",
   "Not selected": "Nicht ausgewählt",
@@ -2298,23 +2299,23 @@ export const fr: Record<string, string> = {
   "How to remove the permission in Microsoft 365":
     "Comment supprimer l'autorisation dans Microsoft 365",
   "Disconnect Microsoft 365?": "Déconnecter Microsoft 365 ?",
-  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay. If checks already ran and you connect again, prompts from before that are not checked.":
-    "Cela supprime la connexion, les équipes et les enregistrements des prompts vérifiés et signalés. Les paramètres et les évaluateurs sont conservés. Si des vérifications ont déjà eu lieu et que vous vous reconnectez, les prompts antérieurs à cette reconnexion ne sont pas vérifiés.",
+  "This removes the connection, the teams and the records of checked and flagged prompts. Settings stay. If checks already ran and you connect again, prompts from before that are not checked.":
+    "Cela supprime la connexion, les équipes et les enregistrements des prompts vérifiés et signalés. Les paramètres sont conservés. Si des vérifications ont déjà eu lieu et que vous vous reconnectez, les prompts antérieurs à cette reconnexion ne sont pas vérifiés.",
   "Could not load the Copilot usage settings.":
     "Impossible de charger les paramètres de l'utilisation de Copilot.",
-  "Can view prompts": "Peut voir les prompts",
-  "Can view employee pages": "Peut voir les pages des employés",
-  "Reviewers saved.": "Évaluateurs enregistrés.",
-  "Could not save the reviewers. Try again.":
-    "Impossible d'enregistrer les évaluateurs. Réessayez.",
-  "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.":
-    "Les évaluateurs peuvent ouvrir l'onglet « Vue d'ensemble » et voir les résultats. Les administrateurs le peuvent toujours et n'ont pas besoin d'être ajoutés.",
-  "No reviewers yet.": "Aucun évaluateur pour le moment.",
-  "Add a reviewer": "Ajouter un évaluateur",
-  "Choose a member": "Choisir un membre",
-  "Could not load the members. Reload the page.":
-    "Impossible de charger les membres. Rechargez la page.",
-  "Save reviewers": "Enregistrer les évaluateurs",
+  "When a check opens findings, these people are told in VerifyWise and by email. The message names the sensitive use and the team, never an employee or what was typed.":
+    "Lorsqu'une vérification ouvre des constats, ces personnes sont prévenues dans VerifyWise et par e-mail. Le message indique l'usage sensible et l'équipe, jamais un employé ni le texte saisi.",
+  "Who is notified": "Qui est notifié",
+  "All Admins": "Tous les administrateurs",
+  "Only the Admins you choose": "Seulement les administrateurs que vous choisissez",
+  "Nobody is chosen.": "Personne n'est sélectionné.",
+  "Add an Admin": "Ajouter un administrateur",
+  "Choose an Admin": "Choisir un administrateur",
+  "Also notify the owner of the sensitive use": "Notifier aussi le responsable de l'usage sensible",
+  "Notifications saved.": "Notifications enregistrées.",
+  "Could not save the notifications. Try again.":
+    "Impossible d'enregistrer les notifications. Réessayez.",
+  "Save notifications": "Enregistrer les notifications",
   "AI app": "Application IA",
   "LLM key": "Clé LLM",
   "Not selected": "Non sélectionné",
@@ -3519,23 +3520,23 @@ export const es: Record<string, string> = {
     "Desconectar aquí no elimina el permiso que concediste en Microsoft 365.",
   "How to remove the permission in Microsoft 365": "Cómo eliminar el permiso en Microsoft 365",
   "Disconnect Microsoft 365?": "¿Desconectar Microsoft 365?",
-  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay. If checks already ran and you connect again, prompts from before that are not checked.":
-    "Esto elimina la conexión, los equipos y los registros de los prompts comprobados y marcados. La configuración y los revisores se conservan. Si ya hubo comprobaciones y vuelves a conectar, los prompts anteriores a ese momento no se comprueban.",
+  "This removes the connection, the teams and the records of checked and flagged prompts. Settings stay. If checks already ran and you connect again, prompts from before that are not checked.":
+    "Esto elimina la conexión, los equipos y los registros de los prompts comprobados y marcados. La configuración se conserva. Si ya hubo comprobaciones y vuelves a conectar, los prompts anteriores a ese momento no se comprueban.",
   "Could not load the Copilot usage settings.":
     "No se pudo cargar la configuración del uso de Copilot.",
-  "Can view prompts": "Puede ver los prompts",
-  "Can view employee pages": "Puede ver las páginas de empleados",
-  "Reviewers saved.": "Revisores guardados.",
-  "Could not save the reviewers. Try again.":
-    "No se pudieron guardar los revisores. Inténtalo de nuevo.",
-  "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.":
-    "Los revisores pueden abrir la pestaña «Resumen» y ver los resultados. Los administradores siempre pueden hacerlo y no es necesario añadirlos.",
-  "No reviewers yet.": "Aún no hay revisores.",
-  "Add a reviewer": "Añadir un revisor",
-  "Choose a member": "Elige un miembro",
-  "Could not load the members. Reload the page.":
-    "No se pudieron cargar los miembros. Recarga la página.",
-  "Save reviewers": "Guardar revisores",
+  "When a check opens findings, these people are told in VerifyWise and by email. The message names the sensitive use and the team, never an employee or what was typed.":
+    "Cuando una comprobación abre hallazgos, se avisa a estas personas en VerifyWise y por correo electrónico. El mensaje indica el uso sensible y el equipo, nunca un empleado ni el texto escrito.",
+  "Who is notified": "A quién se avisa",
+  "All Admins": "Todos los administradores",
+  "Only the Admins you choose": "Solo los administradores que elijas",
+  "Nobody is chosen.": "No se ha elegido a nadie.",
+  "Add an Admin": "Añadir un administrador",
+  "Choose an Admin": "Elige un administrador",
+  "Also notify the owner of the sensitive use": "Avisar también al responsable del uso sensible",
+  "Notifications saved.": "Notificaciones guardadas.",
+  "Could not save the notifications. Try again.":
+    "No se pudieron guardar las notificaciones. Inténtalo de nuevo.",
+  "Save notifications": "Guardar notificaciones",
   "AI app": "Aplicación de IA",
   "LLM key": "Clave de LLM",
   "Not selected": "Sin seleccionar",

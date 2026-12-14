@@ -6,8 +6,8 @@ import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import ExtensionSyncPanel from "../../../components/ExtensionSyncPanel";
 import { ConnectionSection } from "./ConnectionSection";
+import { NotificationsSection } from "./NotificationsSection";
 import { FeedbackAlert, Note, Section, type Feedback } from "./parts";
-import { ReviewersSection } from "./ReviewersSection";
 import { SettingsSection } from "./SettingsSection";
 import { COPILOT_SYNC_MESSAGES, describeCopilotRun } from "./syncMessages";
 import { TeamsSection } from "./TeamsSection";
@@ -83,7 +83,7 @@ export default function CopilotUsageConfiguration() {
       <TeamsSection teams={data.teams} connected={connected} />
       <SettingsSection settings={data.settings} />
       <ChecksSection />
-      <ReviewersSection reviewers={data.reviewers} />
+      <NotificationsSection settings={data.settings} admins={data.admins} />
     </Stack>
   );
 }

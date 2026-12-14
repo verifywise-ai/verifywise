@@ -554,20 +554,16 @@ describe("copilot usage connection", () => {
   });
 
   describe("disconnect", () => {
-    it("clears the tenant, teams and attempts; keeps settings, reviewers and the notice", async () => {
+    it("clears the tenant, teams and attempts; keeps settings and the notice", async () => {
       await connect();
       await connect(TENANT_2, seed.orgB, seed.userB);
       await addTeam(seed.orgA);
       await addTeam(seed.orgB);
       await exec(
         `UPDATE copilot_usage_connections
-            SET daily_limit = 700, retention_days = 45, show_employee_names = false
+            SET daily_limit = 700, retention_days = 45, show_employee_names = false,
+                notify_owner = false, notify_user_ids = ARRAY[:userId]::int[]
           WHERE organization_id = :orgId`,
-        { orgId: seed.orgA },
-      );
-      await exec(
-        `INSERT INTO copilot_usage_reviewers (organization_id, user_id, can_view_prompts)
-         VALUES (:orgId, :userId, true)`,
         { orgId: seed.orgA, userId: seed.userA },
       );
       const notice = (await connectionRow(seed.orgA)).notice_confirmed_at;
@@ -588,16 +584,13 @@ describe("copilot usage connection", () => {
         daily_limit: 700,
         retention_days: 45,
         show_employee_names: false,
+        notify_owner: false,
+        notify_user_ids: [seed.userA],
         notice_confirmed_at: notice,
         notice_confirmed_by: seed.userA,
       });
       expect(await teams(seed.orgA)).toHaveLength(0);
       expect(await attempts(seed.orgA)).toHaveLength(0);
-      expect(
-        await rows(`SELECT * FROM copilot_usage_reviewers WHERE organization_id = :orgId`, {
-          orgId: seed.orgA,
-        }),
-      ).toHaveLength(1);
       expect(evictAppToken).toHaveBeenCalledWith(TENANT_1);
       expect([
         await connectionRow(seed.orgB),

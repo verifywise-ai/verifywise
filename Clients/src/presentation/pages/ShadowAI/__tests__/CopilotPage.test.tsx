@@ -48,7 +48,7 @@ const NONE: CopilotUsageAccess = {
   results: false,
   prompt_preview: false,
 };
-const REVIEWER = { ...NONE, results: true };
+const RESULTS_ONLY = { ...NONE, results: true };
 const TEAMS = [{ id: 1, group_id: GROUP_A, name: "Finance", position: 0 }];
 const READY = { connection: ACTIVE, teams: TEAMS, prompt_preview: true };
 const now = new Date().toISOString();
@@ -151,8 +151,8 @@ describe("who may open the page", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/shadow-ai/copilot");
   });
 
-  it("shows a reviewer Overview only, without a call that answers 403", async () => {
-    const calls = mount(READY, undefined, "", REVIEWER);
+  it("shows Overview only when nothing else may be opened, without a call that answers 403", async () => {
+    const calls = mount(READY, undefined, "", RESULTS_ONLY);
     await screen.findByText("Prompts checked");
     expect(tabs()).toEqual(["Overview"]);
     expect(screen.queryByRole("button", { name: "Copilot settings" })).not.toBeInTheDocument();
@@ -160,7 +160,7 @@ describe("who may open the page", () => {
   });
 
   it("shows organization.admin alone Overview and Sensitive uses, without GET /settings", async () => {
-    const calls = mount(READY, undefined, "", { ...REVIEWER, purposes: true });
+    const calls = mount(READY, undefined, "", { ...RESULTS_ONLY, purposes: true });
     await screen.findByText("Prompts checked");
     expect(tabs()).toEqual(["Overview", "Sensitive uses"]);
     fireEvent.click(screen.getByRole("tab", { name: /Sensitive uses/ }));
@@ -180,7 +180,7 @@ describe("who may open the page", () => {
 
   it("offers another try when the access cannot be read", async () => {
     let failing = true;
-    mount(READY, undefined, "", () => (failing ? refusal(500, "x", "Broken") : REVIEWER));
+    mount(READY, undefined, "", () => (failing ? refusal(500, "x", "Broken") : RESULTS_ONLY));
     expect(await screen.findByText("Could not load this page.")).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("/shadow-ai/copilot");
     failing = false;
@@ -214,7 +214,7 @@ describe("the tabs", () => {
     ["?tab=coverage", ALL, "Overview"],
     ["?tab=overview", ALL, "Overview"],
     ["?tab=prompts", { ...ALL, prompt_preview: false }, "Overview"],
-    ["?tab=purposes", REVIEWER, "Overview"],
+    ["?tab=purposes", RESULTS_ONLY, "Overview"],
     ["?tab=nonsense", ALL, "Overview"],
   ])("open for an old link with %s", async (link, access, name) => {
     const calls = mount(READY, undefined, link, access);

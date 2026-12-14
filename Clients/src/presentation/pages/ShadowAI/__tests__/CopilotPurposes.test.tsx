@@ -450,7 +450,7 @@ describe("the form of a sensitive use", () => {
     press("Edit Ranking applicants");
     expect(dialog().getByRole("button", { name: "Save" })).toBeDisabled();
     expect(
-      dialog().getByText("Ada Byron is no longer an Admin or a reviewer. Choose another owner."),
+      dialog().getByText("Ada Byron is no longer an Admin. Choose another owner."),
     ).toBeInTheDocument();
     type(/^Name/, "Judging applicants");
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));

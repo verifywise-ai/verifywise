@@ -229,7 +229,7 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     testFile: "jiraIncidents.isolation.test.ts",
   },
   {
-    // Copilot usage extension: connection, connect attempts, chosen teams, reviewers, purposes
+    // Copilot usage extension: connection, connect attempts, chosen teams, purposes
     // and approvals, and the tables of the sync (people, processed prompts, findings,
     // occurrences, daily statistics, approved use per day). Most routes are keyed by the caller's organization
     // (/api/v1/copilot-usage/…), not by row id, so a hand-written file covers them.
@@ -238,7 +238,6 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
       "copilot_usage_connections",
       "copilot_usage_connect_attempts",
       "copilot_usage_teams",
-      "copilot_usage_reviewers",
       "copilot_usage_purposes",
       "copilot_usage_approvals",
       "copilot_usage_people",

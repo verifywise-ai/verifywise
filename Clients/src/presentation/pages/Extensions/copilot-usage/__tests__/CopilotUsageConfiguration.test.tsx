@@ -98,15 +98,6 @@ beforeEach(() => {
     http.get("*/api/llm-keys", () =>
       HttpResponse.json({ message: "OK", data: [{ id: 3, name: "OpenAI", model: "gpt-4o" }] }),
     ),
-    http.get("*/api/users", () =>
-      HttpResponse.json({
-        message: "OK",
-        data: [
-          { id: 1, name: "Ada", surname: "Byron", email: "ada@contoso.example" },
-          { id: 2, name: "Bo", surname: "Lind", email: "bo@contoso.example" },
-        ],
-      }),
-    ),
   );
 });
 afterEach(() => {
@@ -139,7 +130,7 @@ describe("the panel", () => {
       "Teams",
       "Settings",
       "Automatic checks",
-      "Reviewers",
+      "Notifications",
     ]);
     expect(screen.getByTestId("extension-sync-panel-copilot-usage")).toBeInTheDocument();
     expect(screen.queryByText("Prompts are not checked yet.")).not.toBeInTheDocument();
@@ -317,7 +308,7 @@ describe("connection", () => {
     fireEvent.click(button("Disconnect"));
     let dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
-      "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay.",
+      "This removes the connection, the teams and the records of checked and flagged prompts. Settings stay.",
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -713,70 +704,111 @@ describe("settings", () => {
   });
 });
 
-describe("reviewers", () => {
-  const BO = {
-    user_id: 2,
-    name: "Bo",
-    surname: "Lind",
-    email: "bo@contoso.example",
-    can_view_prompts: true,
-    can_view_employees: false,
-  };
+describe("notifications", () => {
+  const admins = [
+    { id: 1, name: "Ada", surname: "Byron", email: "ada@contoso.example" },
+    { id: 2, name: "Bo", surname: "Lind", email: "bo@contoso.example" },
+  ];
+  const { settings } = overview();
+  const saved = (changes: Partial<typeof settings>) => ({
+    "PUT /settings": () => ({ ...settings, ...changes }),
+  });
 
-  it("adds a member with two separate switches and saves the list", async () => {
+  it("go to all Admins until people are chosen; then somebody can be taken off", async () => {
+    const calls = mount({ admins }, saved({ notify_user_ids: [2] }));
+    await connection();
+    expect(screen.getByTestId("select-copilot-notify-mode")).toHaveTextContent("All Admins");
+    expect(screen.queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
+    expect(button("Save notifications")).toBeDisabled();
+
+    await choose("select-copilot-notify-mode", /Only the Admins you choose/);
+    fireEvent.click(button("Remove Ada Byron"));
+    expect(button("Remove Bo Lind")).toHaveFocus();
+    fireEvent.click(button("Save notifications"));
+    expect(await screen.findByText("Notifications saved.")).toBeInTheDocument();
+    expect(writes(calls)).toEqual([
+      { route: "PUT /settings", body: { notify_user_ids: [2], notify_owner: true } },
+    ]);
+    expect(button("Save notifications")).toBeDisabled();
+  });
+
+  it("can have an Admin added and the owners left out", async () => {
+    // 9 is no longer an Admin: not shown, and gone with the next save.
     const calls = mount(
-      { reviewers: [BO] },
+      { admins, settings: { ...settings, notify_user_ids: [2, 9] } },
+      saved({ notify_user_ids: [2, 1], notify_owner: false }),
+    );
+    await connection();
+    expect(button("Save notifications")).toBeDisabled();
+    await choose("select-copilot-notify-add", /Ada Byron/);
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Also notify the owner of the sensitive use" }),
+    );
+    fireEvent.click(button("Save notifications"));
+    expect(await screen.findByText("Notifications saved.")).toBeInTheDocument();
+    expect(writes(calls)[0].body).toEqual({ notify_user_ids: [2, 1], notify_owner: false });
+  });
+
+  it("say when nobody is chosen, and keep the change after a refusal", async () => {
+    const calls = mount(
+      { admins, settings: { ...settings, notify_user_ids: [2] } },
+      { "PUT /settings": () => refusal(400, "invalid_notify_users", "Choose from the Admins") },
+    );
+    await connection();
+    fireEvent.click(button("Remove Bo Lind"));
+    expect(screen.getByText("Nobody is chosen.")).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("select-copilot-notify-add")).getByRole("combobox"),
+    ).toHaveFocus();
+    fireEvent.click(button("Save notifications"));
+    expect(await screen.findByText("Choose from the Admins")).toBeInTheDocument();
+    expect(writes(calls)[0].body).toEqual({ notify_user_ids: [], notify_owner: true });
+    expect(screen.getByText("Nobody is chosen.")).toBeInTheDocument();
+  });
+
+  it("can be saved after somebody in the unsaved list stopped being an Admin", async () => {
+    const cy = { id: 3, name: "Cy", surname: "Ray", email: "cy@contoso.example" };
+    const base = overview();
+    let current = [...admins, cy];
+    const calls = mount(
+      {},
       {
-        "PUT /reviewers": () => [
-          { ...BO, user_id: 1, name: "Ada", surname: "Byron", can_view_prompts: false },
-          BO,
-        ],
+        "GET /settings": () => ({ ...base, admins: current }),
+        "PUT /settings": (body: { notify_user_ids: number[] }) => {
+          if (body.notify_user_ids.includes(3)) {
+            current = admins;
+            return refusal(400, "invalid_notify_users", "Choose from the Admins");
+          }
+          return { ...settings, notify_user_ids: [2] };
+        },
       },
     );
     await connection();
-    expect(
-      screen.getByText(
-        "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Can view prompts: Bo Lind" })).toBeChecked();
-
-    await choose("select-copilot-reviewer", /Ada Byron/);
-    fireEvent.click(screen.getByRole("switch", { name: "Can view employee pages: Ada Byron" }));
-    fireEvent.click(button("Save reviewers"));
-    expect(await screen.findByText("Reviewers saved.")).toBeInTheDocument();
-    expect(writes(calls)).toEqual([
-      {
-        route: "PUT /reviewers",
-        body: [
-          { user_id: 2, can_view_prompts: true, can_view_employees: false },
-          { user_id: 1, can_view_prompts: false, can_view_employees: true },
-        ],
-      },
+    await choose("select-copilot-notify-mode", /Only the Admins you choose/);
+    fireEvent.click(button("Remove Ada Byron"));
+    fireEvent.click(button("Save notifications"));
+    expect(await screen.findByText("Choose from the Admins")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Remove Cy Ray" })).not.toBeInTheDocument(),
+    );
+    fireEvent.click(button("Save notifications"));
+    expect(await screen.findByText("Notifications saved.")).toBeInTheDocument();
+    expect(writes(calls).map(({ body }) => body)).toEqual([
+      { notify_user_ids: [2, 3], notify_owner: true },
+      { notify_user_ids: [2], notify_owner: true },
     ]);
   });
 
-  it("removes a reviewer and keeps the list after a refusal", async () => {
+  it("go to all Admins again", async () => {
     const calls = mount(
-      { reviewers: [BO] },
-      {
-        "PUT /reviewers": () =>
-          refusal(400, "invalid_reviewer", "Each reviewer must be a member of this organization"),
-      },
+      { admins, settings: { ...settings, notify_user_ids: [2] } },
+      saved({ notify_user_ids: null }),
     );
     await connection();
-    await ready("select-copilot-reviewer");
-    fireEvent.click(button("Remove Bo Lind"));
-    expect(screen.getByText("No reviewers yet.")).toBeInTheDocument();
-    expect(
-      within(screen.getByTestId("select-copilot-reviewer")).getByRole("combobox"),
-    ).toHaveFocus();
-    fireEvent.click(button("Save reviewers"));
-    expect(
-      await screen.findByText("Each reviewer must be a member of this organization"),
-    ).toBeInTheDocument();
-    expect(writes(calls)[0].body).toEqual([]);
-    expect(screen.getByText("No reviewers yet.")).toBeInTheDocument();
+    await choose("select-copilot-notify-mode", /All Admins/);
+    fireEvent.click(button("Save notifications"));
+    expect(await screen.findByText("Notifications saved.")).toBeInTheDocument();
+    expect(writes(calls)[0].body).toEqual({ notify_user_ids: null, notify_owner: true });
   });
 });
 

@@ -499,7 +499,7 @@ export function checkConnection(orgId: number): Promise<ConnectionView> {
 /**
  * Forgets the tenant, its teams, its people with their occurrences and progress, the hashes of
  * former people and of handled prompts and any sign-in under way, under the sync engine's claim so a running sync cannot
- * write data back. Settings, reviewers, the notice, findings and statistics stay. Since the
+ * write data back. Settings, the notice, findings and statistics stay. Since the
  * last two would count a prompt twice, people new after the next connection have no earlier
  * prompts from before it (readEarlierFloor in people.service).
  */

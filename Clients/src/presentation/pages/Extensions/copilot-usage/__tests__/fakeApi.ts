@@ -44,8 +44,10 @@ export function overview(changes: Partial<CopilotUsageOverview> = {}): CopilotUs
       retention_days: 90,
       show_employee_names: true,
       earlier_days: 0,
+      notify_owner: true,
+      notify_user_ids: null,
     },
-    reviewers: [],
+    admins: [],
     prompt_preview: false,
     ...changes,
   };

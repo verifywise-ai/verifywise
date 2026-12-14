@@ -185,7 +185,7 @@ function CopilotTabs({ access }: { access: CopilotUsageAccess }) {
         <EmptyState
           icon={Settings}
           message={t(
-            "You can change the Copilot settings. To see results here, you need to be chosen as a reviewer there.",
+            "You can change the Copilot settings. Only an Admin can see the results here.",
           )}
         />
       </Page>
