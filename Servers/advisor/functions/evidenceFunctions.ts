@@ -4,9 +4,12 @@ import {
   updateEvidenceByIdQuery,
   deleteEvidenceByIdQuery,
 } from "../../utils/evidenceHub.utils";
+import { Transaction } from "sequelize";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
 import logger from "../../utils/logger/fileLogger";
+import { assertModelInOrganization } from "../../utils/modelReferences.utils";
+import { refusalFrom } from "./modelWriteScope";
 
 export interface FetchEvidenceParams {
   evidence_type?: string;
@@ -184,10 +187,28 @@ const getEvidenceExecutiveSummary = async (
 
 // --- Write Tools (Human Confirmation Flow) ---
 
+/** The model to map new evidence to, as a list: the organization's own, or none. */
+const requestedModelIds = async (
+  params: Record<string, unknown>,
+  organizationId: number,
+  transaction: Transaction | null,
+): Promise<number[]> =>
+  params.model_id
+    ? [await assertModelInOrganization(params.model_id, organizationId, transaction)]
+    : [];
+
 const agentCreateEvidence = createWriteToolFn({
   toolName: "agent_create_evidence",
   warningLevel: "warning",
   descriptionFn: (params) => `Create evidence "${params.name}" of type "${params.type}"`,
+  precheckFn: async (params, organizationId) => {
+    try {
+      await requestedModelIds(params, organizationId, null);
+      return null;
+    } catch (error) {
+      return refusalFrom(error).message;
+    }
+  },
   executeFn: async (params, organizationId) => {
     const transaction = await sequelize.transaction();
     try {
@@ -196,7 +217,7 @@ const agentCreateEvidence = createWriteToolFn({
         evidence_type: params.type,
         description: params.description || "",
         expiry_date: params.expiry_date || null,
-        mapped_model_ids: params.model_id ? [params.model_id] : [],
+        mapped_model_ids: await requestedModelIds(params, organizationId, transaction),
       };
       const result = await createNewEvidenceQuery(evidenceData, organizationId, transaction);
       await transaction.commit();
@@ -207,7 +228,7 @@ const agentCreateEvidence = createWriteToolFn({
       };
     } catch (error) {
       await transaction.rollback();
-      throw error;
+      return refusalFrom(error);
     }
   },
 });
