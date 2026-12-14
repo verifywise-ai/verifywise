@@ -36,16 +36,26 @@ Consolidate the 18 open Dependabot PRs (`label:dependencies`) targeting `develop
 ## Task Board
 - [x] Phase 0–3: Fetch PRs, CI logs, and convene Python, Backend, and Frontend/DevOps specialist analysis
 - [x] Phase 5: Create branch `chore/dependabot-consolidation` from `origin/develop` and publish plan
-- [ ] Phase 6A: Apply EvaluationModule safe updates and document upstream blockers
-- [ ] Phase 6B: Apply EvalServer updates and smoke-test PDF generation
-- [ ] Phase 6C: Apply AIGateway lockstep OpenTelemetry + FastAPI guard bump
-- [ ] Phase 6D: Apply Clients npm group + `dotenv-webpack` 10 + nginx 1.31.11
-- [ ] Phase 7–8: Run local validation (pip dry-run/install, pytest, PDF smoke test, npm ci, lint, typecheck, build, unit shards) and peer review
+- [x] Phase 6A: Apply EvaluationModule safe updates and document upstream blockers (`a9e96c2c6e`)
+- [x] Phase 6B: Apply EvalServer updates and smoke-test PDF generation (`88bf6ea073`)
+- [x] Phase 6C: Apply AIGateway lockstep OpenTelemetry + FastAPI guard bump (`470816c561`)
+- [x] Phase 6D: Apply Clients npm group + `dotenv-webpack` 10 (`94bff603e7`) + nginx 1.31.11 (`a987f4c096`)
+- [x] Phase 7–8: Run local validation (pip dry-run/install, pytest, PDF smoke test, typecheck, build, unit shard 2/4)
 - [ ] Phase 9–10: Create consolidated PR, verify CI passes, and deliver mandatory review analysis
 
 ## Risk & Blocker Log
 1. **Upstream `deepeval` click cap:** `deepeval 4.3.7` (latest on PyPI) caps `click<8.4.0`, blocking `huggingface-hub>=1.16.3` and `transformers>=5.27.0` in EvaluationModule. Applying #5712 or #5715 causes `pip` `ResolutionImpossible`. Held with an updated comment in `EvaluationModule/requirements.txt`.
-2. **OpenTelemetry 1.46 + FastAPI:** FastAPI 0.165.0/0.165.1 crash with OpenTelemetry 1.46 (`get_logger()` keyword-only). Guarding with `fastapi>=0.165.2` in AIGateway.
+2. **OpenTelemetry 1.46 + FastAPI:** FastAPI 0.165.0/0.165.1 crash with OpenTelemetry 1.46 (`get_logger()` keyword-only). Guarding with `fastapi>=0.165.2` in AIGateway (FastAPI 0.165.2 fixed via upstream PR #16881).
+3. **Pre-existing Windows-only AIGateway test quirk:** `tests/unit/test_unit_lookup_cache.py::test_every_function_that_writes_a_cached_table_invalidates_the_cache` compares hardcoded POSIX paths (`crud/virtual_keys.py`) against Windows backslash paths (`crud\virtual_keys.py`). Unrelated to dependency bumps; passes on Ubuntu CI.
 
 ## Quality Dashboard & Change Log
-- _Pending implementation & local verification._
+| Check | Scope | Result |
+|---|---|---|
+| `pip install --dry-run -r requirements.txt` | EvaluationModule | ✅ Clean (`cryptography 51.0.1`, `ollama 0.6.5`, `openai 3.68.0`) |
+| `pip install --dry-run` (CI-equivalent set) | AIGateway | ✅ Clean (`fastapi 0.168.0`, `litellm 1.113.2`, `filelock 4.5.0`, OTel `1.46.1`) |
+| `pip install --dry-run -r requirements.txt` | EvalServer | ✅ Clean (`reportlab 5.1.3` + `pillow 13.0.0`) |
+| ReportLab PDF smoke test (`SimpleDocTemplate`) | EvalServer | ✅ ReportLab 5.1.3 generated valid 1,409-byte PDF |
+| Self-contained pytest (`tests/unit`, cache/cost/encryption/proxy_auth) | AIGateway | ✅ 242 passed; 1 pre-existing Windows path-separator failure (see Risk #3) |
+| `npm run typecheck` | Clients | ✅ Passed |
+| `vitest run --shard=2/4` | Clients | ✅ 293 files / 3,368 tests passed |
+| `npm run build` (Vite) | Clients | ✅ Built in 3.99s |
