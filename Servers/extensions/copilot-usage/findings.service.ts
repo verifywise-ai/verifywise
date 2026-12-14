@@ -4,7 +4,7 @@ import { encrypt } from "../../utils/encryption.utils";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { lockConnection, write } from "./connection.service";
 import { UNCLEAR_TO_OPEN } from "./copilotUsage.constants";
-import { CopilotUsageError } from "./copilotUsage.errors";
+import { findingVersion } from "./hash";
 import type { ReasonCode } from "./outcome";
 import type { PurposeRule } from "./purposes.service";
 import { refuse, validateFields } from "./validation";
@@ -185,23 +185,39 @@ export interface DismissedFinding {
  * Closes an open finding with a reason. Its flagged prompts stay with it, so they never count
  * towards a new finding; a later prompt can open one. Takes lockConnection, as every step of the
  * sync does, so that no prompt joins the finding while it closes.
+ *
+ * `version` is the one the list gave. Prompts that joined since then are announced to nobody, so
+ * closing them unseen would hide them: the dismissal is refused instead.
  */
 export async function dismissFinding(
   orgId: number,
   id: number,
   input: unknown,
 ): Promise<DismissedFinding> {
-  const { reason } = validateFields<{ reason: DismissReason }>(
+  const { reason, version } = validateFields<{ reason: DismissReason; version: unknown }>(
     input,
     {
       reason: (value) =>
         DISMISS_REASONS.find((known) => known === value) ?? refuse("invalid_dismiss_reason"),
+      version: (value) => value,
     },
     "invalid_dismiss_reason",
   );
+  if (!reason) return refuse("invalid_dismiss_reason");
   return inOrganizationQueryScope(orgId, () =>
     sequelize.transaction(async (transaction) => {
       await lockConnection(orgId, transaction);
+      const [finding] = await write<{ status: string; prompt_count: number }>(
+        `SELECT status, prompt_count FROM copilot_usage_findings
+          WHERE organization_id = :orgId AND id = :id;`,
+        { orgId, id },
+        transaction,
+      );
+      if (!finding) return refuse("finding_not_found");
+      if (finding.status !== "open") return refuse("finding_closed");
+      if (version !== findingVersion(orgId, id, finding.prompt_count)) {
+        return refuse("finding_changed");
+      }
       const [dismissed] = await write<DismissedFinding>(
         `UPDATE copilot_usage_findings
             SET status = 'closed', outcome = :outcome, closed_at = now(), updated_at = now()
@@ -210,13 +226,7 @@ export async function dismissFinding(
         { orgId, id, outcome: `dismissed_${reason}` },
         transaction,
       );
-      if (dismissed) return dismissed;
-      const [closed] = await write<{ id: number }>(
-        `SELECT id FROM copilot_usage_findings WHERE organization_id = :orgId AND id = :id;`,
-        { orgId, id },
-        transaction,
-      );
-      throw new CopilotUsageError(closed ? "finding_closed" : "finding_not_found");
+      return dismissed ?? refuse("finding_closed");
     }),
   );
 }

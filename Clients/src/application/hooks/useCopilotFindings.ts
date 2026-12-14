@@ -4,6 +4,7 @@ import {
   getCopilotUsageFinding,
   getCopilotUsageFindings,
   type CopilotUsageDismissReason,
+  type CopilotUsageFinding,
 } from "../repository/copilotUsage.repository";
 import { useAuth } from "./useAuth";
 import { COPILOT_COVERAGE_QUERY_KEY } from "./useCopilotCoverage";
@@ -34,13 +35,18 @@ export function useCopilotFinding(id: number) {
 
 /**
  * Closes a finding as a false alarm or an acceptable use. Done once the list is read again, after
- * a refusal too: somebody else may have closed it.
+ * a refusal too: somebody else may have closed it, or prompts joined it.
  */
 export function useDismissCopilotFinding() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, reason }: { id: number; reason: CopilotUsageDismissReason }) =>
-      dismissCopilotUsageFinding(id, reason),
+    mutationFn: ({
+      finding,
+      reason,
+    }: {
+      finding: CopilotUsageFinding;
+      reason: CopilotUsageDismissReason;
+    }) => dismissCopilotUsageFinding(finding, reason),
     onSettled: () => {
       // The Overview counts the open findings.
       void queryClient.invalidateQueries({ queryKey: COPILOT_COVERAGE_QUERY_KEY });

@@ -13,6 +13,7 @@ import {
   storeOccurrences,
   type NewOccurrence,
 } from "../../extensions/copilot-usage/findings.service";
+import { listFindings } from "../../extensions/copilot-usage/findingsList.service";
 import { createPurpose, deletePurpose } from "../../extensions/copilot-usage/purposes.service";
 import {
   addApproved,
@@ -24,6 +25,7 @@ import {
 import { decrypt } from "../../utils/encryption.utils";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { createTestProject } from "../factories";
+import { setCopilotEnvironment } from "./copilotUsage.syncFixtures";
 import { cleanupDatabase, seedTwoOrgsAndUsers, type TwoOrgsSeed } from "./helpers";
 
 jest.setTimeout(60_000);
@@ -107,8 +109,14 @@ describe("copilot usage findings and statistics", () => {
     rows(`SELECT * FROM copilot_usage_occurrences WHERE organization_id = :orgId ORDER BY id`, {
       orgId,
     });
-  const close = (id: number) => dismissFinding(org, id, { reason: "other" });
+  /** Dismisses it as the list shows it now. */
+  const dismiss = async (id: number, reason = "other") => {
+    const { version } = (await listFindings(org)).findings.find((f) => f.id === id)!;
+    return dismissFinding(org, id, { reason, version });
+  };
+  const close = (id: number) => dismiss(id);
 
+  beforeAll(setCopilotEnvironment);
   beforeAll(cleanupDatabase);
 
   beforeEach(async () => {
@@ -422,7 +430,7 @@ describe("copilot usage findings and statistics", () => {
         await store([likely(), likely({ groupId: G2, teamName: "Two" })]);
         const [before, other] = await findings();
         const outcome = `dismissed_${reason}`;
-        expect(await dismissFinding(org, before.id, { reason })).toEqual({
+        expect(await dismiss(before.id, reason)).toEqual({
           id: before.id,
           outcome,
         });
@@ -440,22 +448,27 @@ describe("copilot usage findings and statistics", () => {
       },
     );
 
-    it.each([undefined, {}, [], { reason: "bored" }, { reason: null }, { reason: "other", x: 1 }])(
-      "refuses %j",
-      async (input) => {
-        await store([likely()]);
-        const before = await findings();
-        await expect(dismissFinding(org, before[0].id, input)).rejects.toMatchObject({
-          code: "invalid_dismiss_reason",
-        });
-        expect(await findings()).toEqual(before);
-      },
-    );
+    it.each([
+      undefined,
+      {},
+      [],
+      { version: "x" },
+      { reason: "bored" },
+      { reason: null },
+      { reason: "other", x: 1 },
+    ])("refuses %j", async (input) => {
+      await store([likely()]);
+      const before = await findings();
+      await expect(dismissFinding(org, before[0].id, input)).rejects.toMatchObject({
+        code: "invalid_dismiss_reason",
+      });
+      expect(await findings()).toEqual(before);
+    });
 
     it("refuses one that is closed already and keeps its first reason", async () => {
       await store([likely()]);
       const [{ id }] = await findings();
-      await dismissFinding(org, id, { reason: "wrong_use" });
+      await dismiss(id, "wrong_use");
       const closed = await findings();
       await expect(dismissFinding(org, id, { reason: "other" })).rejects.toMatchObject({
         code: "finding_closed",
@@ -477,20 +490,39 @@ describe("copilot usage findings and statistics", () => {
       expect(await findings()).toEqual(before);
     });
 
-    it("waits for a save that is adding prompts to it", async () => {
+    it("refuses one that prompts joined since the list was read, until it is read again", async () => {
       await store([likely()]);
       const [{ id }] = await findings();
+      const [{ version }] = (await listFindings(org)).findings;
+      await store([likely()]);
+      const before = await findings();
+      for (const input of [{ reason: "other", version }, { reason: "other" }]) {
+        await expect(dismissFinding(org, id, input)).rejects.toMatchObject({
+          code: "finding_changed",
+        });
+      }
+      expect(await findings()).toEqual(before);
+      await dismiss(id);
+      expect((await findings())[0].status).toBe("closed");
+    });
+
+    it("waits for a save that is adding prompts to it, and then refuses", async () => {
+      await store([likely()]);
+      const [{ id }] = await findings();
+      const [{ version }] = (await listFindings(org)).findings;
       let dismissal: Promise<unknown> = Promise.resolve();
       let done = false;
       await inStep(org, async (t) => {
-        dismissal = dismissFinding(org, id, { reason: "other" }).then(() => (done = true));
+        dismissal = dismissFinding(org, id, { reason: "other", version })
+          .catch((error) => error)
+          .finally(() => (done = true));
         await new Promise((resolve) => setTimeout(resolve, 300));
         expect(done).toBe(false);
         await storeOccurrences(org, [likely()], t);
       });
-      await dismissal;
+      expect(await dismissal).toMatchObject({ code: "finding_changed" });
       expect(await findings()).toEqual([
-        expect.objectContaining({ id, status: "closed", prompt_count: 2 }),
+        expect.objectContaining({ id, status: "open", prompt_count: 2 }),
       ]);
     });
   });

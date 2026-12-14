@@ -286,7 +286,7 @@ export function CopilotFindings() {
       {dismissing && (
         <DismissFindingModal
           name={`${dismissing.use}, ${teamOf(dismissing)}`}
-          onDismiss={(reason) => dismiss.mutateAsync({ id: dismissing.id, reason })}
+          onDismiss={(reason) => dismiss.mutateAsync({ finding: dismissing, reason })}
           onDismissed={() => {
             setFeedback({ variant: "success", text: t("The finding was dismissed.") });
             focusNext(FEEDBACK);

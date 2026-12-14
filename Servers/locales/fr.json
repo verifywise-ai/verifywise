@@ -1757,6 +1757,7 @@
   "This sensitive use does not exist": "Cet usage sensible n'existe pas",
   "This finding does not exist": "Ce constat n'existe pas",
   "This finding is already closed": "Ce constat est déjà clos",
+  "More prompts were added to this finding. Check it again before you dismiss it.": "D'autres prompts ont été ajoutés à ce constat. Vérifiez-le à nouveau avant de l'écarter.",
   "Choose a reason for dismissing the finding": "Choisissez un motif pour écarter le constat",
   "Approve this use case before marking it as live": "Approuvez ce cas d'usage avant de le marquer comme en service",
   "Invalid parameter": "Paramètre non valide",

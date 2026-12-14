@@ -198,7 +198,7 @@ export const copilotUsageContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The finding closes and can\'t be opened again. Set **Status** to **Closed** to see it with its reason. VerifyWise keeps checking the sensitive use, so later prompts can open a new finding. If that keeps happening, add an approval or change the sensitive use.',
+      text: 'The finding closes and can\'t be opened again. Set **Status** to **Closed** to see it with its reason. If more prompts were added after you opened the list, the finding stays open and you are asked to check it again. VerifyWise keeps checking the sensitive use, so later prompts can open a new finding. If that keeps happening, add an approval or change the sensitive use.',
     },
     {
       type: 'heading',

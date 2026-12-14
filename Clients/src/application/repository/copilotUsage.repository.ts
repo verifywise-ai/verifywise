@@ -265,6 +265,8 @@ export interface CopilotUsageFinding {
   closed_at: string | null;
   owner: CopilotUsagePurposeOwner | null;
   policy: { id: number; title: string } | null;
+  /** Changes when a prompt joins. A dismissal sends it back. */
+  version: string;
 }
 
 export type CopilotUsageDismissReason = "wrong_use" | "fictional_data" | "acceptable_use" | "other";
@@ -320,8 +322,11 @@ export async function getCopilotUsageFinding(id: number): Promise<CopilotUsageFi
   return payload(await apiServices.get(`${BASE}/findings/${id}`, QUIET));
 }
 
-export const dismissCopilotUsageFinding = (id: number, reason: CopilotUsageDismissReason) =>
-  post<{ id: number; outcome: string }>(`/findings/${id}/dismiss`, { reason });
+/** Refused when prompts joined the finding after this version of it was read. */
+export const dismissCopilotUsageFinding = (
+  { id, version }: Pick<CopilotUsageFinding, "id" | "version">,
+  reason: CopilotUsageDismissReason,
+) => post<{ id: number; outcome: string }>(`/findings/${id}/dismiss`, { reason, version });
 
 export async function getCopilotUsage(): Promise<CopilotUsageOverview> {
   return payload(await apiServices.get(`${BASE}/settings`, QUIET));

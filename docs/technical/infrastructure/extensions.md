@@ -1224,7 +1224,7 @@ and no list lets a person in without the permission. A new route must name its o
 | GET | `/coverage` | | `{ status, last_finished_at, last_run_code, last_check_failed, automatic_checks, days, prompts, by_day, apps, by_team, people, people_hidden, people_rounded, teams_not_found, open_findings, earlier_days, earlier_left, earlier_read, earlier_cut }` (`getCoverage` in `stats.service.ts`); see Coverage below and [Checks](#checks) |
 | GET | `/findings` | | `{ findings, total }`: open ones first, then by the latest prompt, at most 1000 (`listFindings` in `findingsList.service.ts`); see [Findings tab](#findings-tab) |
 | GET | `/findings/:id` | | `{ id, stored_prompts, apps, people }`, `no-store`; 404 `finding_not_found` |
-| POST | `/findings/:id/dismiss` | `{ reason }`: `wrong_use`, `fictional_data`, `acceptable_use` or `other`; no other field | `{ id, outcome }`; 400 `invalid_dismiss_reason`, 404 `finding_not_found`, 409 `finding_closed` |
+| POST | `/findings/:id/dismiss` | `{ reason, version }`: `wrong_use`, `fictional_data`, `acceptable_use` or `other`, and the `version` the list gave; no other field | `{ id, outcome }`; 400 `invalid_dismiss_reason`, 404 `finding_not_found`, 409 `finding_closed` or `finding_changed` |
 | GET | `/settings` | | `{ connection, teams, settings, admins, prompt_preview }`; `admins` are the people who can be notified: `{ id, name, surname, email }` |
 | PUT | `/settings` | any of `ai_app_id`, `llm_key_id` (an id of the organization, or `null`), `daily_limit`, `retention_days`, `show_employee_names`, `earlier_days`, `notify_owner`, `notify_user_ids` (ids of current Admins, `[]` for nobody or `null` for every Admin); no other field, except `confirm_earlier_prompts: true`, which `earlier_days` 7 or 30 needs | `settings` |
 | PUT | `/teams` | array of `{ group_id, name }`; replaces the list | `teams` |
@@ -1831,7 +1831,10 @@ holds prompt text.
 A finding closes when its sensitive use is deleted (`outcome` is `purpose_deleted`)
 or when an Admin dismisses it with a reason (`dismissFinding` in `findings.service.ts`,
 `outcome` is `dismissed_<reason>`). The dismissal takes `lockConnection`, so no prompt
-joins the finding while it closes. Its flagged prompts stay with it and never count
+joins the finding while it closes. Prompts that joined after the Admin read the list
+are not closed unseen: `version`, a keyed hash of the finding and its number of
+prompts (`findingVersion` in `hash.ts`), must still match, or the answer is 409
+`finding_changed`. It is a hash because the number is hidden for a small group. Its flagged prompts stay with it and never count
 towards a new finding, but later prompts can open one, which is announced like any
 other. The activity log gets the id and the outcome, not the sensitive use or the team.
 

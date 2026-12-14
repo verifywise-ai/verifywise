@@ -1750,6 +1750,7 @@
   "This sensitive use does not exist": "This sensitive use does not exist",
   "This finding does not exist": "This finding does not exist",
   "This finding is already closed": "This finding is already closed",
+  "More prompts were added to this finding. Check it again before you dismiss it.": "More prompts were added to this finding. Check it again before you dismiss it.",
   "Choose a reason for dismissing the finding": "Choose a reason for dismissing the finding",
   "Approve this use case before marking it as live": "Approve this use case before marking it as live",
   "Invalid parameter": "Invalid parameter",

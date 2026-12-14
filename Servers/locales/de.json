@@ -1757,6 +1757,7 @@
   "This sensitive use does not exist": "Diese sensible Nutzung gibt es nicht",
   "This finding does not exist": "Diese Feststellung gibt es nicht",
   "This finding is already closed": "Diese Feststellung ist bereits geschlossen",
+  "More prompts were added to this finding. Check it again before you dismiss it.": "Zu dieser Feststellung sind weitere Prompts hinzugekommen. Prüfen Sie sie erneut, bevor Sie sie verwerfen.",
   "Choose a reason for dismissing the finding": "Wählen Sie einen Grund für das Verwerfen der Feststellung",
   "Approve this use case before marking it as live": "Geben Sie diesen Anwendungsfall frei, bevor Sie ihn als live markieren",
   "Invalid parameter": "Ungültiger Parameter",

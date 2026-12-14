@@ -31,6 +31,7 @@ const finding = (id: number, changes: Partial<CopilotUsageFinding> = {}): Copilo
   closed_at: null,
   owner: { id: 1, name: "Ada", surname: "Lee" },
   policy: { id: 4, title: "Copilot policy" },
+  version: `version-${id}`,
   ...changes,
 });
 const CLOSED = finding(2, {
@@ -211,6 +212,7 @@ describe("CopilotFindings", () => {
       const message = await screen.findByText("The finding was dismissed.");
       expect(calls.find(({ route }) => route.startsWith("POST"))?.body).toEqual({
         reason: "fictional_data",
+        version: "version-1",
       });
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       expect(document.activeElement).toContainElement(message);

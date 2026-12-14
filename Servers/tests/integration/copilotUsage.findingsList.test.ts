@@ -139,6 +139,7 @@ describe("copilot usage findings list", () => {
         closed_at: null,
         owner: { id: userId, name: expect.any(String), surname: expect.any(String) },
         policy: { id: policy, title: "Copilot policy" },
+        version: expect.stringMatching(/^[0-9a-f]{64}$/),
       },
     ]);
   });

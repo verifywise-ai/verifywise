@@ -13799,6 +13799,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
     ],
     requestBody: {
       "reason": "wrong_use | fictional_data | acceptable_use | other (required)",
+      "version": "string - The version of the finding as the list gave it (required)",
     },
     responses: [
       { status: 200, description: "Success" },
@@ -13806,7 +13807,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - requires the organization.admin permission (Admin by default) (data is { message, code } with code results_not_allowed), and the extension enabled" },
       { status: 404, description: "Copilot usage is not available to the organization, or data is { message, code } with code finding_not_found" },
-      { status: 409, description: "The finding is already closed: data is { message, code } with code finding_closed" },
+      { status: 409, description: "data is { message, code } with code finding_closed when it is closed already, or finding_changed when version is missing or prompts joined since the list was read" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: V1/Copilot Usage",
