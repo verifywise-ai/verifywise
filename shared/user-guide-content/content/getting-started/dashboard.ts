@@ -57,6 +57,30 @@ export const dashboardContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'walkthrough',
+      level: 2,
+      text: 'Hearing the dashboard explained',
+    },
+    {
+      type: 'paragraph',
+      text: 'Click the round speaker button at the bottom right of the dashboard to have it explained to you. A small panel opens and goes through the widgets on your dashboard one by one, in the order you see them: it reads out what each card shows, outlines that card and scrolls it into view. The same sentence is shown in the panel as a caption. Nothing plays until you click the button.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Controls', text: 'Go to the previous or next widget, pause and resume, turn the sound off to read the captions only, and change the speed (1x, 1.25x, 1.5x or 0.75x). Close the panel with the X or the Escape key.' },
+        { bold: 'What it covers', text: 'Only the widgets shown in your current view. A widget you hid with "Edit layout" is skipped. Switching between the operations and executive view closes the walkthrough.' },
+        { bold: 'Your settings', text: 'Speed and sound are remembered in the browser you are using.' },
+      ],
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'Your data stays in your browser',
+      text: 'The walkthrough is spoken by a voice built into your device, and the text is put together in your browser from the numbers already on the page. Nothing is sent to a speech or AI service. If your device has no built-in voice for your language, which is common on Linux, the walkthrough still plays as captions without sound.',
+    },
+    {
+      type: 'heading',
       id: 'governance-score',
       level: 2,
       text: 'AI governance score',

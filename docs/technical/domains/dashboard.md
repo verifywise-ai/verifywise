@@ -11,6 +11,7 @@ The Dashboard domain provides centralized metrics, visualizations, and analytics
 - Interactive charts (line, pie/donut)
 - Executive and operations views (selection remembered per browser)
 - Per-user layout: show, hide and reorder widgets, saved to the account
+- Spoken walkthrough of the widgets, with captions, using on-device voices only
 - Client-side caching with localStorage
 - Organization-wide and project-specific views
 - Framework compliance progress tracking
@@ -255,6 +256,29 @@ Each person can show, hide and reorder the widgets of the overview page with the
 
 **Rows** (`groupWidgetRows`). Consecutive widgets of the same width share a grid; a change of width starts a new row. The default order therefore gives the same rows as the fixed layout did. `organizational-frameworks` and `quantitative-portfolio` only exist when their data does: they are left out of the page and of the edit list otherwise, but keep their saved place.
 
+## Spoken walkthrough (#5626)
+
+A button at the bottom right of the overview page opens a panel that explains the widgets one by one, aloud and as captions, and outlines the widget being described. It is client only: no endpoint, no table, no network call.
+
+**Offline by design.** The text comes from templates filled with the data the page already loaded, not from a language model, so every number said is the number on the screen. Speech uses the browser's `speechSynthesis` with on-device voices only (`voice.localService === true`). A browser may also list voices that send the text to a server to be spoken (Chrome's "Google" voices do); `pickLocalVoice` never returns one, even when it is the default. Do not relax this: the text is an organization's data.
+
+**Script** (`narration/buildNarration.ts`). `buildNarration(view, keys, data, t)` returns an opening segment and one segment per widget, each `{ widgetKey, title, sentences }`. `keys` is the page's own list of shown widgets, so a hidden or unavailable widget is never described. `WIDGET_NARRATORS` is a `Record` over the widget keys: a widget added to the registry without a narrator is a compile error. A narrator restates what its card shows, including the empty state, and reads a chart as its legend ("By status: Open 2, Closed 1") using the label helpers in `constants.ts`. `use-case-lifecycle` and `quantitative-portfolio` only name what their cards hold.
+
+**Speech** (`application/hooks/useSpeechNarrator.ts`).
+
+- One utterance per sentence, since Chrome cuts off long ones.
+- Without an on-device voice for the language, without speech support, when muted, or when a sentence fails to speak, the sentence is shown for a time based on its length and the rate instead (captions only).
+- Pause cancels the current sentence and resume says it again from its start; the browsers' own pause and resume are unreliable.
+- A change of speed or sound re-says the current sentence. A cancelled utterance still fires its end event, so each sentence has a run number and events of earlier runs are ignored.
+- The metrics refetch rebuilds the segments while a walkthrough plays; the hook reads them through a ref and keeps its place.
+- Unmounting stops the voice.
+
+**Panel** (`narration/DashboardNarrator.tsx`). Nothing plays until the button is pressed. The panel reports the described widget to the page, which passes `highlighted` to `DashboardWidget`; every widget wrapper carries `data-widget-key`, scrolls itself into view when highlighted (instantly under `prefers-reduced-motion`) and draws the outline. The caption is `aria-live` only when no voice is speaking, so a screen reader does not say each sentence twice. The narrator is keyed by view, so a change of view closes it. Speed and sound are kept in `localStorage` (`dashboard_narrator_settings`), per browser because the voices are the device's.
+
+**Translations.** All sentences and labels are in `i18n/modules/dashboard.ts`, with separate singular and plural keys chosen by `pluralKey`. `narration/__tests__/narration.translations.test.ts` collects every string the builder and the panel pass to `t()` and fails when one is missing from the dictionaries the dashboard route loads, or has different placeholders. The voice is picked by the interface language.
+
+**Adding a widget.** Add its narrator to `WIDGET_NARRATORS` (the compiler asks for it), its sentences to the three dictionaries, and a case to `buildNarration.test.ts`.
+
 ## Custom Hooks
 
 ### useDashboard
@@ -436,6 +460,7 @@ verifywise_dashboard_metrics_cache   # metrics cache
 dashboard_view_preference            # "executive" | "operations"
 dashboard_active_tabs                # enabled dashboard tabs (tab bar currently hidden behind SHOW_AI_AGENT_DASHBOARD_TABS)
 dashboard_selected_tab               # last selected dashboard tab
+dashboard_narrator_settings          # walkthrough speed and sound, { rate, muted }
 ```
 
 ## Error Handling
@@ -493,6 +518,9 @@ const results = await Promise.allSettled([
 | `pages/DashboardOverview/DashboardWidgets.tsx` | What each widget renders |
 | `pages/DashboardOverview/EditLayoutModal.tsx` | Show, hide and reorder |
 | `hooks/useDashboardPreferences.ts` | Saved layout query and mutation |
+| `pages/DashboardOverview/narration/buildNarration.ts` | Walkthrough script, one narrator per widget |
+| `pages/DashboardOverview/narration/DashboardNarrator.tsx` | Walkthrough button and panel |
+| `hooks/useSpeechNarrator.ts` | Speech with on-device voices, captions-only fallback |
 | `pages/Framework/Dashboard/` | Framework analytics |
 | `hooks/useDashboard.ts` | Dashboard data hook |
 | `hooks/useDashboardMetrics.ts` | Metrics aggregation |
