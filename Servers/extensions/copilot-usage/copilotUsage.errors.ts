@@ -25,6 +25,14 @@ export const COPILOT_USAGE_ERRORS = {
     "The retention period must be a whole number of days from 30 to 365",
   ],
   invalid_show_employee_names: [400, "Turn employee names either on or off"],
+  invalid_earlier_days: [
+    400,
+    "Choose whether earlier prompts are checked: none, the last 7 days or the last 30 days",
+  ],
+  earlier_prompts_not_confirmed: [
+    400,
+    "Confirm that earlier prompts are sent to the LLM provider and that employees were told",
+  ],
   invalid_reviewers: [400, "Send the reviewers as a list of members and what they can view"],
   invalid_reviewer: [400, "Each reviewer must be a member of this organization"],
   duplicate_reviewer: [400, "Each reviewer can be added only once"],

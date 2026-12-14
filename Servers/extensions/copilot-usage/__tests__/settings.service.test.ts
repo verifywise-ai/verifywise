@@ -21,6 +21,7 @@ const DEFAULTS = {
   daily_limit: 5000,
   retention_days: 90,
   show_employee_names: true,
+  earlier_days: 0,
 };
 const ROW = {
   ai_app_id: 3,
@@ -31,6 +32,7 @@ const ROW = {
   daily_limit: 700,
   retention_days: 45,
   show_employee_names: false,
+  earlier_days: 7,
 };
 
 /** The database answers: the settings row, owned apps and keys, and the members asked for. */
@@ -89,6 +91,7 @@ describe("getOverview", () => {
       daily_limit: 700,
       retention_days: 45,
       show_employee_names: false,
+      earlier_days: 7,
     });
     for (const [sql] of mockQuery.mock.calls) expect(sql).not.toMatch(/\bk\.(key|\*)/);
   });
@@ -113,6 +116,13 @@ describe("saveSettings validation", () => {
     [{ show_employee_names: "true" }, "invalid_show_employee_names"],
     [{ show_employee_names: 1 }, "invalid_show_employee_names"],
     [{ show_employee_names: null }, "invalid_show_employee_names"],
+    [{ earlier_days: 14, confirm_earlier_prompts: true }, "invalid_earlier_days"],
+    [{ earlier_days: "7", confirm_earlier_prompts: true }, "invalid_earlier_days"],
+    [{ earlier_days: null }, "invalid_earlier_days"],
+    [{ earlier_days: 7 }, "earlier_prompts_not_confirmed"],
+    [{ earlier_days: 30, confirm_earlier_prompts: false }, "earlier_prompts_not_confirmed"],
+    [{ earlier_days: 30, confirm_earlier_prompts: "true" }, "earlier_prompts_not_confirmed"],
+    [{ confirm_earlier_prompts: true }, "invalid_settings"],
     [{ ai_app_id: "3" }, "invalid_ai_app"],
     [{ ai_app_id: 0 }, "invalid_ai_app"],
     [{ ai_app_id: 2 ** 31 }, "invalid_ai_app"],
@@ -136,6 +146,9 @@ describe("saveSettings validation", () => {
     { retention_days: 30 },
     { retention_days: 365 },
     { show_employee_names: false },
+    { earlier_days: 0 },
+    { earlier_days: 7, confirm_earlier_prompts: true },
+    { earlier_days: 30, confirm_earlier_prompts: true },
   ])("accepts %j", async (input) => {
     await expect(saveSettings(1, input)).resolves.toBeDefined();
   });
@@ -157,6 +170,13 @@ describe("saveSettings", () => {
     expect(sql).toMatch(/SET daily_limit = :daily_limit, updated_at = now\(\)/);
     expect(sql).toMatch(/WHERE organization_id = :orgId/);
     expect(replacements).toEqual({ orgId: 7, daily_limit: 900 });
+  });
+
+  it("does not store the confirmation of earlier prompts", async () => {
+    await saveSettings(7, { earlier_days: 30, confirm_earlier_prompts: true });
+    const [[sql, replacements]] = writes(/^UPDATE/);
+    expect(sql).toMatch(/SET earlier_days = :earlier_days, updated_at = now\(\)/);
+    expect(replacements).toEqual({ orgId: 7, earlier_days: 30 });
   });
 
   it("clears the app and the key with null, without looking them up", async () => {

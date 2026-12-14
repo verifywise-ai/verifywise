@@ -32,6 +32,8 @@ export interface NewOccurrence {
   appClass: string;
   certainty: "likely" | "unclear";
   reasonCode: ReasonCode;
+  /** Where its retention begins, if not with the prompt itself. */
+  keptFrom?: Date | null;
 }
 
 /** Oldest first, so that "stored last" does not depend on the order of the list. */
@@ -63,18 +65,21 @@ export async function storeOccurrences(
       app_class: occurrence.appClass,
       certainty: occurrence.certainty,
       reason_code: occurrence.reasonCode,
+      kept_from: occurrence.keptFrom,
     })),
   );
   await write(
     `INSERT INTO copilot_usage_occurrences
        (organization_id, purpose_id, purpose_name, rule, person_id, group_id, team_name,
-        interaction_id_encrypted, occurred_at, app_class, certainty, reason_code)
+        interaction_id_encrypted, occurred_at, app_class, certainty, reason_code, kept_from)
      SELECT :orgId, n.purpose_id, n.purpose_name, n.rule, n.person_id, n.group_id, n.team_name,
-            n.interaction_id_encrypted, n.occurred_at, n.app_class, n.certainty, n.reason_code
+            n.interaction_id_encrypted, n.occurred_at, n.app_class, n.certainty, n.reason_code,
+            n.kept_from
        FROM jsonb_to_recordset(CAST(:payload AS jsonb))
             AS n(position int, purpose_id int, purpose_name text, rule text, person_id int,
                  group_id uuid, team_name text, interaction_id_encrypted text,
-                 occurred_at timestamptz, app_class text, certainty text, reason_code text)
+                 occurred_at timestamptz, app_class text, certainty text, reason_code text,
+                 kept_from timestamptz)
       ORDER BY n.position;`,
     { orgId, payload },
     transaction,

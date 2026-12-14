@@ -265,7 +265,7 @@ export function ConnectionSection({
         }}
         title={t("Disconnect Microsoft 365?")}
         description={t(
-          "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay.",
+          "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay. If checks already ran and you connect again, prompts from before that are not checked.",
         )}
         onSubmit={handleDisconnect}
         submitButtonText={t("Disconnect")}

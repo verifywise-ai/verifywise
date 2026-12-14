@@ -16,7 +16,7 @@ vi.mock("../../../../application/hooks/useFormattedDate", () => ({
 const FAILED = "The latest check failed, so the newest prompts may not be checked yet.";
 const BY_HAND = "Automatic checks are off: checks run only when somebody starts them.";
 const OLD =
-  "The last finished check was more than 7 days ago. Prompts older than 7 days are skipped, so some may never be checked.";
+  "The last finished check was more than 7 days ago. New prompts that wait longer than 7 days are skipped, so some may never be checked.";
 const STALE = /latest check failed|Automatic checks are off|more than 7 days ago/;
 const PEOPLE = { covered: 40, read: 20, no_activity: 8, not_readable: 6, failed: 4, waiting: 2 };
 const ALL_WELL = /all (?:prompts|people|is|was)|everything|no problem|complete(?:ly)? covered/i;
@@ -127,6 +127,44 @@ describe("prompts", () => {
     expect(alert).toHaveTextContent("More prompts may be waiting.");
     expect(alert).not.toHaveTextContent("something_new");
     expect(document.body.textContent).not.toMatch(ALL_WELL);
+  });
+
+  it.each([
+    ["is off", {}, "Prompts sent before that are never checked."],
+    [
+      "was on before",
+      { earlier_read: true },
+      "Prompts sent before that are checked only while the settings include them.",
+    ],
+    [
+      "is on",
+      { earlier_days: 30, earlier_read: true },
+      "Prompts sent in the 30 days before that are checked too. People who left a team and came back can be left out.",
+    ],
+    [
+      "is on and goes on",
+      { earlier_days: 7, earlier_left: true },
+      "Prompts sent in the 7 days before that are checked too. People who left a team and came back can be left out. Not all of these were checked yet: this starts 24 hours after a person's first check, and new prompts go first.",
+    ],
+    [
+      "is on, with fewer days for some",
+      { earlier_days: 30, earlier_cut: true },
+      "Prompts sent in the 30 days before that are checked too. People who left a team and came back can be left out. For some people the time before is shorter: it does not go back beyond the moment Copilot usage was turned on or connected again.",
+    ],
+  ] as const)("says where checking begins when the setting %s", async (_name, changes, end) => {
+    await ready(changes);
+    expect(
+      screen.getByText(
+        `Checking starts with the first check that finds a person in a chosen team. ${end}`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the earlier prompts apart when the extension was turned off", async () => {
+    await ready({ last_run_code: "turned_off", earlier_days: 7, earlier_left: true });
+    expect(screen.getByText(/ended early\. Copilot usage was turned off/)).toHaveTextContent(
+      "are never checked. Prompts from before checking began still are, because the settings include them.",
+    );
   });
 
   it("says that prompts are lost, not waiting, after the extension was turned off", async () => {

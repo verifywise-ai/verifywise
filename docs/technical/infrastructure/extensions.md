@@ -1195,7 +1195,7 @@ and are in the tenant-isolation registry (`copilotUsage.isolation.test.ts`).
 
 | Table | Holds |
 |-------|-------|
-| `copilot_usage_connections` | One row per organization: `tenant_id` (unique across organizations), `tenant_admin_email`, `status`, `status_reason`, `ai_app_id`, `llm_key_id`, `daily_limit` (100 to 50000, default 5000), `retention_days` (30 to 365, default 90), `show_employee_names` (default true), the notice confirmation (`notice_confirmed_at`, `_by`) and `connected_at`. The row is created by the first notice confirmation, settings save or reviewers save (`lockSettings`). |
+| `copilot_usage_connections` | One row per organization: `tenant_id` (unique across organizations), `tenant_admin_email`, `status`, `status_reason`, `ai_app_id`, `llm_key_id`, `daily_limit` (100 to 50000, default 5000), `retention_days` (30 to 365, default 90), `show_employee_names` (default true), `earlier_days` (0, 7 or 30, default 0), the notice confirmation (`notice_confirmed_at`, `_by`) and `connected_at`. The row is created by the first notice confirmation, settings save or reviewers save (`lockSettings`). |
 | `copilot_usage_connect_attempts` | One row per sign-in or consent step, keyed by the SHA-256 of the OAuth `state` (unique). Holds the PKCE verifier and nonce encrypted (sign-in step), or the verified tenant and admin email (consent step), `expires_at` (10 minutes) and `used_at`. |
 | `copilot_usage_teams` | The Microsoft 365 groups covered: `group_id` (UUID, unique per organization), `name`, `position`. At most 20. |
 | `copilot_usage_reviewers` | Who may open the Overview tab without `organization.admin`: `user_id`, `can_view_prompts`, `can_view_employees` (both default false, stored but not used yet). Unique per organization and user. |
@@ -1222,9 +1222,9 @@ only that group of routes. A new route must name its own permission. Success is 
 | Method | Path | Body | `data` |
 |--------|------|------|--------|
 | GET | `/access` | | `{ settings, purposes, results, prompt_preview }`, four booleans |
-| GET | `/coverage` | | `{ status, last_finished_at, last_run_code, last_check_failed, automatic_checks, days, prompts, by_day, apps, by_team, people, people_hidden, people_rounded, teams_not_found, open_findings }` (`getCoverage` in `stats.service.ts`); see Coverage below and [Checks](#checks) |
+| GET | `/coverage` | | `{ status, last_finished_at, last_run_code, last_check_failed, automatic_checks, days, prompts, by_day, apps, by_team, people, people_hidden, people_rounded, teams_not_found, open_findings, earlier_days, earlier_left, earlier_read, earlier_cut }` (`getCoverage` in `stats.service.ts`); see Coverage below and [Checks](#checks) |
 | GET | `/settings` | | `{ connection, teams, settings, reviewers, prompt_preview }` |
-| PUT | `/settings` | any of `ai_app_id`, `llm_key_id` (an id of the organization, or `null`), `daily_limit`, `retention_days`, `show_employee_names`; no other field | `settings` |
+| PUT | `/settings` | any of `ai_app_id`, `llm_key_id` (an id of the organization, or `null`), `daily_limit`, `retention_days`, `show_employee_names`, `earlier_days`; no other field, except `confirm_earlier_prompts: true`, which `earlier_days` 7 or 30 needs | `settings` |
 | PUT | `/reviewers` | array of `{ user_id, can_view_prompts?, can_view_employees? }`; replaces the list | `reviewers` |
 | PUT | `/teams` | array of `{ group_id, name }`; replaces the list | `teams` |
 | POST | `/teams/check` | `{ group_id }` | `{ members }` |
@@ -1248,7 +1248,8 @@ only that group of routes. A new route must name its own permission. Success is 
 connected_at, notice_confirmed_at }`. An error is `{ message, data: { message,
 code } }` for a 4xx and `{ message, error: { message, code } }` for a 502, with
 a stable `code` the screen reacts to (`copilotUsage.errors.ts`): 400 for bad
-input or a refused sign-in (for the new routes `invalid_purpose`,
+input or a refused sign-in (`invalid_earlier_days` and
+`earlier_prompts_not_confirmed` for the settings; for the new routes `invalid_purpose`,
 `invalid_owner`, `owner_required`, `invalid_policy`, `too_many_purposes`,
 `invalid_approval`, `invalid_use_case` and `too_many_approvals`), 403
 `not_a_member`, 404 `group_not_found`, `prompt_preview_off`,
@@ -1386,8 +1387,8 @@ is a code, not text. The client turns it into a sentence.
 - **Disconnect** (`DELETE /connection`) runs under the sync engine's claim
   (kind `disconnect`), so a live run answers 409 `sync_in_progress`. It removes
   the tenant, the admin email, the teams and any sign-in or consent attempt under
-  way, the covered people with their flagged prompts, and the hashes of handled
-  prompts, and forgets the cached app token (in this process only). Findings and
+  way, the covered people with their flagged prompts and reading progress, the
+  hashes of former people and of handled prompts, and forgets the cached app token (in this process only). Findings and
   daily counts stay. It keeps the
   settings, the reviewers and the notice confirmation. It does not remove the
   permission in Microsoft 365: the connect screen links to Microsoft's
@@ -1695,17 +1696,19 @@ needs the same `COPILOT_USAGE_*` values as the backend.
 
 - **What is read.** Each person is read from a day before their watermark,
   because Microsoft can deliver a prompt late, but never from before they were
-  covered or the extension was last turned on. Prompts handled before are
+  covered (but see [Earlier prompts](#earlier-prompts)) or the extension was last
+  turned on. Prompts handled before are
   recognized by their keyed hash and skipped. A prompt that waited more than 7
   days is counted as not checked and not sent. The same holds back nothing else:
   what the daily limit or the 30 minutes of a run leave over waits for the next
   run (`syncPerson.ts`, `syncLimit.ts`).
-- **What is sent.** The text of the new prompts, up to 5 earlier prompts of the
+- **What is sent.** The text of the prompts to check, up to 5 prompts before them in the
   same conversation, and the name, description and examples of the sensitive
   uses. No name, email or team is added. Opening a page sends nothing.
 - **What is stored** (`saveStep.ts`, one transaction per step of up to 100
   prompts): the hashes of the handled prompts, the flagged ones, counts per day,
-  team and app, counts per approval, and the watermark. Never a prompt's text,
+  team and app, counts per approval, and the watermark or the progress in the
+  earlier prompts. Never a prompt's text,
   the model's output or a provider's error text.
 - **Findings** (`findings.service.ts`). A sensitive use has at most one open
   finding per team. One `likely` prompt opens it, or three `unclear` ones; later
@@ -1732,6 +1735,53 @@ needs the same `COPILOT_USAGE_*` values as the backend.
 | `copilot_usage_occurrences` | Each flagged prompt: person, team, time, app, reason code and the encrypted id of the interaction |
 | `copilot_usage_daily_stats` | Counts per day and team |
 | `copilot_usage_approved_daily` | Counts of approved prompts per day, approval and team |
+| `copilot_usage_former_people` (migration `20261214102617-copilot-usage-earlier-prompts.js`) | The keyed hash of each person the daily cleanup deleted, and nothing else, kept 38 days |
+
+##### Earlier prompts
+
+By default nothing from before a person's coverage (`covered_since`) is checked.
+`earlier_days` 7 or 30 adds that many days before it, for people covered already
+and for those added later. The Admin confirms that these prompts go to the LLM
+provider and that employees were told; the event log names the confirmation.
+The code is `syncEarlier.ts`.
+
+- **Start.** 24 hours after `covered_since` (`SYNC_OVERLAP_HOURS`), because
+  Microsoft can deliver a prompt late. Until then `earlier_left` is true.
+- **Order.** They are read after all new prompts of the run, and only while less
+  than half of the daily limit is used, so that new prompts of the same day still
+  find room. While new prompts are left over, none is read. If new prompts use half of the limit every
+  day, none is ever read until the limit is raised. Each person is read
+  from the newest to the oldest. A backlog may take several days; that gives a
+  run no code.
+- **Progress.** `copilot_usage_people.earlier_before`: everything from there to
+  `covered_since` is done. It only moves back, in the transaction that stores
+  the results, and is separate from the watermark. It does not rest on the hashes
+  in `copilot_usage_processed`, which are gone after 8 days. Prompts handled out
+  of order when the time ran out are kept in `earlier_handled` until the progress
+  passes them.
+- **The 7 days** after which a waiting prompt is not sent do not apply to them.
+- **A change of the setting** counts from the next step. None and fewer days stop
+  the reading; results stay. More days read only what is missing.
+- **Who has none.** Somebody who was in a team before (`earlier_before` is null
+  after they leave, and `copilot_usage_former_people` remembers those whose row
+  the cleanup deleted, for 38 days: whoever returns after that is new, and the days they were
+  away can be read). For somebody new, nothing is read from before the
+  extension was last turned on or Microsoft 365 last connected, if checks ran
+  before that (`earlier_from`): they may have counted the same prompts already.
+- **A model that is down.** What failed after the last call that worked is held,
+  also the end of a step. A later call that works releases it, and it is stored
+  as not checked. If something is still held at the end, the model gets one
+  harmless question of ours (`TEST_QUESTION`): an answer shows that it refuses
+  those prompts, so they are stored as not checked and not asked about in every
+  run. Without an answer they are dropped and the next run asks again. The run
+  itself ends as completed.
+- **Errors.** Somebody who cannot be read is left for the next run, and the run
+  does not fail. Their latest result stays that of their new prompts.
+- **Coverage.** `earlier_left` is true while part of the days is not read for
+  somebody, `earlier_read` once earlier prompts of somebody were read, `earlier_cut` while
+  `earlier_from` shortens the days of somebody.
+- **Limits.** An earlier prompt that Microsoft delivers more than 24 hours late can be missed. A changed `COPILOT_USAGE_HASH_KEY` makes everybody
+  new, so their earlier prompts are read again.
 
 **Code map.** `Servers/extensions/copilot-usage/`: `connection.service.ts`,
 `teams.service.ts`, `settings.service.ts` (settings and reviewers),

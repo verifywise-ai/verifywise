@@ -1,19 +1,17 @@
 import { SYNC_MAX_HELD_STEPS } from "./copilotUsage.constants";
 import type { PersonToRead } from "./people.service";
-import type { HandledPrompt } from "./saveStep";
+import type { HandledPrompt, StepProgress } from "./saveStep";
 import { CopilotSyncError } from "./syncErrors";
 
 /** A step that is ready to be saved. It holds no prompt text. */
-export interface FinishedStep {
+export type FinishedStep = StepProgress & {
   person: PersonToRead;
   handled: HandledPrompt[];
-  watermark: Date;
-  lastResult: "read" | "no_activity";
   /** When its prompts were taken from the daily limit; they count for that day. */
   now: Date;
   /** Whether nothing of the person's period is left after it. */
   last: boolean;
-}
+};
 
 /**
  * Tells a model that is down from one that refuses a prompt. A step in which every call failed
@@ -43,6 +41,11 @@ export class HeldSteps {
 
   nextReleased(): FinishedStep | undefined {
     return this.released.shift();
+  }
+
+  /** Whether a step still waits for a call that works. */
+  get waiting(): boolean {
+    return this.held.length > 0;
   }
 
   /** The steps that were not saved, when the run ends without saving them. */

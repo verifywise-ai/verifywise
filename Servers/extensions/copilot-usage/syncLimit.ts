@@ -1,3 +1,4 @@
+import { EARLIER_LIMIT_SHARE } from "./copilotUsage.constants";
 import { sentOn } from "./stats.service";
 
 /**
@@ -21,6 +22,25 @@ export class DailyLimit {
     const taken = Math.min(wanted, left.prompts);
     left.prompts -= taken;
     return taken;
+  }
+
+  /**
+   * Like `take`, for prompts from before checking began: the rest of the limit is kept for the
+   * new prompts of the day, since those may come after this run.
+   */
+  async takeForEarlier(wanted: number, now: Date): Promise<number> {
+    const left = await this.leftOn(now);
+    const taken = Math.min(wanted, this.forEarlier(left));
+    left.prompts -= taken;
+    return taken;
+  }
+
+  async hasRoomForEarlier(now: Date): Promise<boolean> {
+    return this.forEarlier(await this.leftOn(now)) > 0;
+  }
+
+  private forEarlier({ prompts }: { prompts: number }): number {
+    return Math.max(0, prompts - Math.ceil(this.limit * (1 - EARLIER_LIMIT_SHARE)));
   }
 
   /** Returns prompts that were taken at `at` and not sent. Another day's count stays as it is. */

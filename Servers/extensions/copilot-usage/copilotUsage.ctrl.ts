@@ -133,6 +133,7 @@ function describeChanges(before: CopilotUsageSettings, after: CopilotUsageSettin
     "daily limit": settings.daily_limit,
     "retention days": settings.retention_days,
     "show employee names": settings.show_employee_names,
+    "days of earlier prompts": settings.earlier_days,
   });
   return describeDifferences(values(before), values(after));
 }
@@ -171,11 +172,16 @@ export const updateCopilotUsageSettings = handle("updateCopilotUsageSettings", a
   const { before, after } = await saveSettings(orgId(req), req.body);
   const changes = describeChanges(before, after);
   if (changes) {
+    // Without the confirmation the service saves no 7 or 30 days.
+    const confirmed = before.earlier_days !== after.earlier_days && after.earlier_days > 0;
     await logChange(
       req,
       "Update",
       "updateCopilotUsageSettings",
-      `Updated Copilot usage settings: ${changes}`,
+      `Updated Copilot usage settings: ${changes}` +
+        (confirmed
+          ? ". Confirmed that earlier prompts are sent to the LLM provider and that employees were told"
+          : ""),
     );
   }
   // Here, so that the settings page and the Data retention tab both leave exactly one entry of

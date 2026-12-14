@@ -42,12 +42,15 @@ jest.mock("../teams.service", () => ({ listTeams: () => mockTeams() }));
 const mockPurposes = jest.fn();
 jest.mock("../purposes.service", () => ({ listPurposes: () => mockPurposes() }));
 const mockPeople = jest.fn();
+const mockEarlier = jest.fn();
 const mockNameless = jest.fn();
 const mockStoreName = jest.fn();
 jest.mock("../people.service", () => ({
   periodOf: jest.requireActual("../people.service").periodOf,
   refreshPeople: jest.fn(),
+  earlierStart: jest.requireActual("../people.service").earlierStart,
   listPeopleToRead: () => mockPeople(),
+  listPeopleWithEarlier: (...a: unknown[]) => mockEarlier(...a),
   listPeopleWithoutName: () => mockNameless(),
   storePersonName: (...a: unknown[]) => mockStoreName(...a),
 }));
@@ -298,6 +301,17 @@ describe("DailyLimit", () => {
     await limit.take(100, DAY_2);
     await limit.giveBack(30, DAY_1);
     expect(await limit.isUsedUp(DAY_2)).toBe(true);
+  });
+
+  it("keeps half of the limit for new prompts", async () => {
+    mockSentOn.mockResolvedValue(20);
+    const limit = new DailyLimit(7, 101);
+    expect(await limit.takeForEarlier(100, DAY_1)).toBe(30);
+    expect(await limit.hasRoomForEarlier(DAY_1)).toBe(false);
+    expect(await limit.takeForEarlier(100, DAY_1)).toBe(0);
+    await limit.giveBack(5, DAY_1);
+    expect(await limit.takeForEarlier(100, DAY_1)).toBe(5);
+    expect(await limit.take(100, DAY_1)).toBe(51);
   });
 
   it("asks again after it could not read what was sent", async () => {
@@ -665,5 +679,338 @@ describe("a run", () => {
       expect(await failure(run())).toBeInstanceOf(RunSupersededError);
       expect(mockPeopleStats).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("earlier prompts", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const COVERED = new Date("2026-03-10T08:00:00Z");
+  const daysBefore = (days: number, ms = 0) => new Date(COVERED.getTime() - days * DAY + ms);
+
+  /** What the database would hold of each person's earlier time. */
+  let progress: Map<number, { before: Date; from: Date | null; handled: string[] }>;
+  let store: Map<string, CopilotPrompt[]>;
+  let settings: { llm_key: object; daily_limit: number; earlier_days: number };
+  let hashes: Set<string>;
+  let clock: Date;
+  let asked: string[];
+
+  const covered = (id: number) => ({ ...person(id), coveredSince: COVERED, watermark: COVERED });
+  const typed = (id: string, at: Date, sessionId: string | null = null): CopilotPrompt => ({
+    ...prompt(id),
+    createdAt: at.toISOString(),
+    sessionId,
+    text: `<${id}>`,
+  });
+  const start = () =>
+    runCopilotUsageSync(context(), { graph, generate, now: () => new Date(clock) });
+  const steps = () => mockSaveStep.mock.calls.map(([, step]) => step).filter((s) => s.earlier);
+
+  beforeEach(() => {
+    clock = new Date(NOW);
+    asked = [];
+    hashes = new Set();
+    settings = { llm_key: { id: 1 }, daily_limit: 1000, earlier_days: 30 };
+    progress = new Map([[1, { before: COVERED, from: null, handled: [] }]]);
+    store = new Map();
+    mockSettings.mockImplementation(async () => settings);
+    mockPeople.mockImplementation(async () => [...progress.keys()].map(covered));
+    mockEarlier.mockImplementation(async (_org, days: number) =>
+      [...progress]
+        .filter(([, { before }]) => before.getTime() > daysBefore(days).getTime())
+        .map(([id, earlier]) => ({ ...covered(id), earlier })),
+    );
+    graph.getUserPrompts.mockImplementation(async (userId: string, { from, to }) =>
+      (store.get(userId) ?? []).filter(
+        ({ createdAt }) => Date.parse(createdAt) > +from && Date.parse(createdAt) < +to,
+      ),
+    );
+    mockSaveStep.mockImplementation(async (_ctx, step) => {
+      if (step.earlier) Object.assign(progress.get(step.person.id)!, step.earlier);
+      const read = step.handled.length;
+      return { saved: true, counts: { read, checked: read, notChecked: 0 } };
+    });
+    generate.mockImplementation(async (params) => {
+      const [, block] = /"prompts":(\[.*\])/.exec(params.prompt)!;
+      asked.push(...[...block.matchAll(/<([\w-]+)>/g)].map(([, id]) => id));
+      return answerAll(params);
+    });
+  });
+
+  it("are not read without the setting", async () => {
+    settings.earlier_days = 0;
+    store.set("user-1", [typed("old", daysBefore(1))]);
+    await start();
+    expect(mockEarlier).not.toHaveBeenCalled();
+    expect(asked).toEqual([]);
+    expect(steps()).toEqual([]);
+  });
+
+  it("come after the new ones of everybody, and are sent however old they are", async () => {
+    progress.set(2, { before: COVERED, from: null, handled: [] });
+    store.set("user-1", [
+      typed("old-1", daysBefore(29)),
+      typed("too-old", daysBefore(31)),
+      typed("new-1", daysBefore(0, 1000)),
+    ]);
+    store.set("user-2", [typed("old-2", daysBefore(2)), typed("new-2", daysBefore(0, 1000))]);
+    expect(await start()).toMatchObject({ code: null, counts: { prompts_read: 4 } });
+    expect(asked.slice(0, 2).sort()).toEqual(["new-1", "new-2"]);
+    expect(asked.slice(2).sort()).toEqual(["old-1", "old-2"]);
+    expect(steps().flatMap((step) => step.handled.map((one: any) => one.sent))).toEqual([
+      true,
+      true,
+    ]);
+    for (const { before } of progress.values()) expect(before).toEqual(daysBefore(30));
+
+    await start();
+    expect(asked.filter((id) => id.startsWith("old"))).toHaveLength(2);
+    expect(steps()).toHaveLength(2);
+  });
+
+  it("are read from the newest to the oldest, until half of the limit is used", async () => {
+    settings.daily_limit = 100;
+    const all = Array.from({ length: 120 }, (_, i) =>
+      typed(`p${i}`, daysBefore(20, i * 60_000), "one"),
+    );
+    store.set("user-1", all);
+    let sent = 0;
+    mockSentOn.mockImplementation(async () => sent);
+    const runOn = async (day: number) => {
+      clock = new Date(NOW.getTime() + day * DAY);
+      asked = [];
+      sent = 0;
+      expect(await start()).toMatchObject({ code: null });
+      sent = asked.length;
+      return asked;
+    };
+    const ids = (from: number, to: number) => all.slice(from, to).map(({ id }) => id);
+    expect(await runOn(0)).toEqual(ids(70, 120));
+    expect(progress.get(1)?.before.getTime()).toBe(Date.parse(all[69].createdAt) + 1);
+    // The same day again: nothing is asked, and Microsoft is asked only for new ones.
+    graph.getUserPrompts.mockClear();
+    asked = [];
+    await start();
+    expect(asked).toEqual([]);
+    expect(graph.getUserPrompts).toHaveBeenCalledTimes(1);
+    // Longer than hashes are kept: none is left, and none is needed.
+    expect(await runOn(20)).toEqual(ids(20, 70));
+    expect(await runOn(40)).toEqual(ids(0, 20));
+    expect(progress.get(1)).toMatchObject({ before: daysBefore(30), handled: [] });
+  });
+
+  it("gives the older ones of a conversation as context", async () => {
+    settings.daily_limit = 4;
+    store.set(
+      "user-1",
+      [1, 2, 3, 4].map((n) => typed(`c${n}`, daysBefore(1, n * 1000), "one")),
+    );
+    await start();
+    expect(asked).toEqual(["c3", "c4"]);
+    expect(generate.mock.calls[0][0].prompt).toMatch(/"context":\[[^\]]*c1[^\]]*c2/);
+  });
+
+  it("remembers those that were done out of order when the time is up", async () => {
+    // Two conversations. The time is up after the first, which holds the oldest and the newest.
+    store.set("user-1", [
+      typed("a1", daysBefore(3), "a"),
+      typed("b1", daysBefore(2), "b"),
+      typed("a2", daysBefore(1), "a"),
+    ]);
+    generate.mockImplementationOnce(async (params) => {
+      asked.push("a1", "a2");
+      clock = new Date(NOW.getTime() + SYNC_DEADLINE_MS - 2 * 60_000);
+      return answerAll(params);
+    });
+    expect(await start()).toMatchObject({ code: null, counts: { prompts_read: 2 } });
+    const stored = progress.get(1)!;
+    expect(stored.before).toEqual(daysBefore(2, 1));
+    expect(stored.handled).toHaveLength(1);
+    expect(stored.handled[0]).toMatch(/^[0-9a-f]{64}$/);
+
+    clock = new Date(NOW.getTime() + 20 * DAY);
+    await start();
+    expect(asked).toEqual(["a1", "a2", "b1"]);
+    expect(progress.get(1)).toMatchObject({ before: daysBefore(30), handled: [] });
+  });
+
+  it("reads only the missing part when 7 days become 30, and nothing more when they go down", async () => {
+    store.set("user-1", [typed("far", daysBefore(20)), typed("near", daysBefore(3))]);
+    settings.earlier_days = 7;
+    await start();
+    expect(asked).toEqual(["near"]);
+    expect(progress.get(1)?.before).toEqual(daysBefore(7));
+
+    settings.earlier_days = 30;
+    graph.getUserPrompts.mockClear();
+    await start();
+    expect(asked).toEqual(["near", "far"]);
+    expect(graph.getUserPrompts.mock.calls[1][1]).toEqual({
+      from: daysBefore(30, -1),
+      to: daysBefore(7),
+    });
+
+    settings.earlier_days = 7;
+    await start();
+    expect(asked).toHaveLength(2);
+    expect(progress.get(1)?.before).toEqual(daysBefore(30));
+  });
+
+  it("stop with the step under way when the setting is turned off", async () => {
+    store.set(
+      "user-1",
+      Array.from({ length: 150 }, (_, i) => typed(`p${i}`, daysBefore(2, i * 1000), "one")),
+    );
+    const save = mockSaveStep.getMockImplementation()!;
+    mockSaveStep.mockImplementation(async (ctx, step) => {
+      if (step.earlier) settings = { ...settings, earlier_days: 0 };
+      return save(ctx, step);
+    });
+    expect(await start()).toMatchObject({ code: null, counts: { prompts_read: 100 } });
+    expect(asked).toHaveLength(100);
+  });
+
+  it("skips what was handled before and never reads before the person's own limit", async () => {
+    progress.get(1)!.from = daysBefore(5);
+    store.set("user-1", [typed("off", daysBefore(6)), typed("known", daysBefore(1))]);
+    const { interactionHash } = jest.requireActual("../hash");
+    hashes.add(interactionHash("tenant", "user-1", "known"));
+    const query = mockQuery.getMockImplementation()!;
+    mockQuery.mockImplementation(async (sql: string, options: unknown) =>
+      sql.includes("copilot_usage_processed")
+        ? [...hashes].map((interaction_hash) => ({ interaction_hash }))
+        : query(sql, options),
+    );
+    await start();
+    expect(asked).toEqual([]);
+    expect(progress.get(1)?.before).toEqual(daysBefore(5));
+  });
+
+  it("a person who cannot be read does not fail the run, and keeps their place", async () => {
+    progress.set(2, { before: COVERED, from: null, handled: [] });
+    store.set("user-2", [typed("old", daysBefore(1))]);
+    const read = graph.getUserPrompts.getMockImplementation()!;
+    graph.getUserPrompts.mockImplementation(async (userId: string, period: any) => {
+      if (userId === "user-1" && +period.to <= +COVERED) throw new GraphError("unavailable");
+      return read(userId, period);
+    });
+    expect(await start()).toMatchObject({ code: null, counts: { prompts_read: 1 } });
+    expect(progress.get(1)?.before).toEqual(COVERED);
+    expect(mockSaveAttempt).not.toHaveBeenCalled();
+  });
+
+  describe("with a model that is down", () => {
+    const TEST_QUESTION = "recipe for tomato soup";
+    /** The model answers while this says so for the call's text. */
+    const answersWhile = (works: (text: string) => boolean) =>
+      generate.mockImplementation(async (params) => {
+        if (!works(params.prompt)) throw new Error(PHRASE);
+        return answerAll(params);
+      });
+    const questions = () =>
+      generate.mock.calls.filter(([{ prompt: text }]) => text.includes(TEST_QUESTION)).length;
+
+    it("all along, the run ends as usual and nothing is taken for done", async () => {
+      store.set("user-1", [typed("old", daysBefore(1))]);
+      answersWhile(() => false);
+      expect(await start()).toMatchObject({ code: null, counts: { prompts_read: 0 } });
+      expect(steps()).toEqual([]);
+      expect(progress.get(1)?.before).toEqual(COVERED);
+      expect(questions()).toBe(2);
+      expect(mockNameless).toHaveBeenCalled();
+      expect(mockPeopleStats).toHaveBeenCalledTimes(1);
+      expect(inspect(mockLogged, { showHidden: true, depth: 5 })).not.toContain(PHRASE);
+    });
+
+    it("after the new prompts worked, nothing is taken for done", async () => {
+      store.set("user-1", [typed("old", daysBefore(1)), typed("new", daysBefore(0, 1000))]);
+      answersWhile((text) => text.includes("<new>"));
+      expect(await start()).toMatchObject({ code: null, counts: { prompts_read: 1 } });
+      expect(steps()).toEqual([]);
+
+      answersWhile(() => true);
+      expect(await start()).toMatchObject({ counts: { prompts_read: 2 } });
+      expect(progress.get(1)?.before).toEqual(daysBefore(30));
+    });
+
+    it("from the middle of a step on, only what came before is done", async () => {
+      store.set(
+        "user-1",
+        [1, 2, 3].map((n) => typed(`p${n}`, daysBefore(n), `session-${n}`)),
+      );
+      // Conversations are asked about from the oldest, so p3 comes first.
+      answersWhile((text) => text.includes("<p3>"));
+      expect(await start()).toMatchObject({ counts: { prompts_read: 1, prompts_checked: 1 } });
+      expect(progress.get(1)).toMatchObject({ before: daysBefore(1, 1) });
+      expect(progress.get(1)?.handled).toHaveLength(1);
+
+      answersWhile(() => true);
+      generate.mockClear();
+      await start();
+      const again = generate.mock.calls.map(([{ prompt: text }]) => text).join();
+      expect(again).toContain("<p1>");
+      expect(steps().flatMap((step) => step.handled.map(({ id }: any) => id))).toEqual([
+        "p3",
+        "p2",
+        "p1",
+      ]);
+      expect(progress.get(1)).toMatchObject({ before: daysBefore(30), handled: [] });
+    });
+
+    it("for five steps, it goes on to nobody else", async () => {
+      for (let id = 1; id <= 20; id++) {
+        progress.set(id, { before: COVERED, from: null, handled: [] });
+        store.set(`user-${id}`, [typed(`p${id}`, daysBefore(1))]);
+      }
+      answersWhile(() => false);
+      expect(await start()).toMatchObject({ code: null });
+      // Two calls each, for at most two steps under way beside the fifth, and the question.
+      expect(generate.mock.calls.length).toBeLessThanOrEqual(16);
+      expect(steps()).toEqual([]);
+    });
+
+    it("only for one prompt, that one counts as not checked and is not asked again", async () => {
+      store.set("user-1", [typed("refused", daysBefore(1))]);
+      answersWhile((text) => !text.includes("<refused>"));
+      expect(await start()).toMatchObject({ code: null });
+      expect(questions()).toBe(1);
+      expect(steps()).toMatchObject([{ handled: [{ id: "refused", result: { checked: false } }] }]);
+      expect(progress.get(1)?.before).toEqual(daysBefore(30));
+      generate.mockClear();
+      await start();
+      expect(generate).not.toHaveBeenCalled();
+    });
+
+    it("asks no question once the extension is off", async () => {
+      store.set("user-1", [typed("old", daysBefore(1))]);
+      generate.mockImplementation(async () => {
+        mockEnabled.mockResolvedValue(false);
+        throw new Error(PHRASE);
+      });
+      expect(await start()).toMatchObject({ code: "turned_off" });
+      expect(questions()).toBe(0);
+      expect(steps()).toEqual([]);
+    });
+  });
+
+  it("wait while new prompts are left at the daily limit", async () => {
+    settings.daily_limit = 2;
+    store.set("user-1", [
+      typed("old", daysBefore(1)),
+      ...[1, 2, 3].map((n) => typed(`new${n}`, daysBefore(0, n * 1000))),
+    ]);
+    expect(await start()).toMatchObject({ code: "daily_limit" });
+    expect(asked).toEqual(["new1", "new2"]);
+    expect(mockEarlier).not.toHaveBeenCalled();
+  });
+
+  it("stop at a lost claim", async () => {
+    store.set("user-1", [typed("old", daysBefore(1))]);
+    mockSaveStep.mockImplementation(async (_ctx, step) => {
+      if (step.earlier) throw new RunSupersededError(1);
+      return { saved: true, counts: { read: 0, checked: 0, notChecked: 0 } };
+    });
+    expect(await failure(start())).toBeInstanceOf(RunSupersededError);
+    expect(mockPeopleStats).not.toHaveBeenCalled();
   });
 });

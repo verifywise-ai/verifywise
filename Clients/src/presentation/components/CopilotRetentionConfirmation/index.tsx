@@ -10,13 +10,18 @@ export const MAX_COPILOT_RETENTION_DAYS = 365;
 export function CopilotRetentionWarning({ days }: { days: number }) {
   const { t } = useTranslation();
   return (
-    <Typography sx={{ fontSize: "13px" }}>
-      {fill(
-        t(
-          "Flagged prompts older than {period} will be deleted permanently at the next daily cleanup. Findings keep their numbers. Deleted records cannot be restored.",
-        ),
-        { period: fill(t("{count} days"), { count: days }) },
-      )}
-    </Typography>
+    <>
+      <Typography sx={{ fontSize: "13px" }}>
+        {fill(
+          t(
+            "Flagged prompts older than {period} will be deleted permanently at the next daily cleanup. Findings keep their numbers. Deleted records cannot be restored.",
+          ),
+          { period: fill(t("{count} days"), { count: days }) },
+        )}
+      </Typography>
+      <Typography sx={{ fontSize: "13px", mt: "8px" }}>
+        {t("For prompts from before checking began, the period starts with their check.")}
+      </Typography>
+    </>
   );
 }

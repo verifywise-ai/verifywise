@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Box, Stack, Typography } from "@mui/material";
 import {
   copilotUsageErrorMessage,
+  type CopilotEarlierDays,
   type CopilotUsageSettings,
   type CopilotUsageSettingsInput,
 } from "../../../../application/repository/copilotUsage.repository";
@@ -33,7 +34,11 @@ interface Form {
   dailyLimit: string;
   retentionDays: string;
   showNames: boolean;
+  earlierDays: CopilotEarlierDays;
 }
+
+/** What is asked before a save: the two changes that cannot be taken back. */
+type Question = "retention" | "earlier";
 
 interface Option {
   _id: number | "";
@@ -63,8 +68,8 @@ export function SettingsSection({ settings }: { settings: CopilotUsageSettings }
   const [edits, setEdits] = useState<Partial<Form>>({});
   const [errors, setErrors] = useState<{ dailyLimit?: string; retentionDays?: string }>({});
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  // Set while a shorter retention waits for the go-ahead.
-  const [shorterDays, setShorterDays] = useState<number | null>(null);
+  // Set while a save waits for the go-ahead.
+  const [question, setQuestion] = useState<Question | null>(null);
 
   const stored: Form = {
     aiApp: settings.ai_app?.id ?? "",
@@ -72,10 +77,12 @@ export function SettingsSection({ settings }: { settings: CopilotUsageSettings }
     dailyLimit: String(settings.daily_limit),
     retentionDays: String(settings.retention_days),
     showNames: settings.show_employee_names,
+    earlierDays: settings.earlier_days,
   };
   const form: Form = { ...stored, ...edits };
   const isChanged = (field: keyof Form) => form[field] !== stored[field];
   const changed = (Object.keys(form) as Array<keyof Form>).some(isChanged);
+  const asksEarlier = isChanged("earlierDays") && form.earlierDays > 0;
 
   const notSelected: Option = { _id: "", name: t("Not selected") };
   const appOptions = useMemo(
@@ -118,8 +125,11 @@ export function SettingsSection({ settings }: { settings: CopilotUsageSettings }
     setFeedback(null);
   };
 
-  /** Saves what changed; a shorter retention deletes records, so it is confirmed first. */
-  const handleSave = async (confirmed = false) => {
+  /**
+   * Saves what changed. A shorter retention deletes records and earlier prompts leave for the
+   * LLM provider, so each is confirmed first, one after the other.
+   */
+  const handleSave = async (confirmed: Question[] = []) => {
     const dailyLimit = wholeNumber(form.dailyLimit, 100, 50000);
     const retentionDays = wholeNumber(
       form.retentionDays,
@@ -141,9 +151,15 @@ export function SettingsSection({ settings }: { settings: CopilotUsageSettings }
       ...(isChanged("dailyLimit") && { daily_limit: dailyLimit }),
       ...(isChanged("retentionDays") && { retention_days: retentionDays }),
       ...(isChanged("showNames") && { show_employee_names: form.showNames }),
+      ...(isChanged("earlierDays") && { earlier_days: form.earlierDays }),
+      ...(asksEarlier && { confirm_earlier_prompts: true }),
     };
-    if (!confirmed && retentionDays < settings.retention_days) {
-      setShorterDays(retentionDays);
+    if (retentionDays < settings.retention_days && !confirmed.includes("retention")) {
+      setQuestion("retention");
+      return;
+    }
+    if (asksEarlier && !confirmed.includes("earlier")) {
+      setQuestion("earlier");
       return;
     }
     try {
@@ -156,7 +172,7 @@ export function SettingsSection({ settings }: { settings: CopilotUsageSettings }
         text: copilotUsageErrorMessage(error) ?? t("Could not save the settings. Try again."),
       });
     }
-    setShorterDays(null);
+    setQuestion(null);
   };
 
   const toId = (value: unknown) => (value === "" ? "" : Number(value));
@@ -223,6 +239,40 @@ export function SettingsSection({ settings }: { settings: CopilotUsageSettings }
         error={errors.retentionDays}
       />
 
+      <Stack sx={{ gap: "4px", width: "100%" }}>
+        <Select
+          id="copilot-earlier-days"
+          dataTestId="select-copilot-earlier-days"
+          label={t("Also check earlier prompts")}
+          value={form.earlierDays}
+          items={[
+            { _id: 0, name: t("None") },
+            { _id: 7, name: t("Last 7 days") },
+            { _id: 30, name: t("Last 30 days") },
+          ]}
+          disabled={save.isPending}
+          onChange={(event) =>
+            edit({ earlierDays: Number(event.target.value) as CopilotEarlierDays })
+          }
+        />
+        {form.earlierDays > 0 ? (
+          <>
+            <Note>
+              {t(
+                "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.",
+              )}
+            </Note>
+            <Note>
+              {t(
+                "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.",
+              )}
+            </Note>
+          </>
+        ) : (
+          <Note>{t("Prompts sent before checking began for a person are not checked.")}</Note>
+        )}
+      </Stack>
+
       <Stack direction="row" sx={{ gap: "12px", alignItems: "flex-start" }}>
         <Toggle
           data-testid="toggle-copilot-employee-names"
@@ -259,17 +309,49 @@ export function SettingsSection({ settings }: { settings: CopilotUsageSettings }
         loading={save.isPending}
         isDisabled={save.isPending || !changed}
       />
-      {shorterDays !== null && (
+      {question === "retention" && (
         <ConfirmationModal
           title={t("Shorten the retention?")}
-          body={<CopilotRetentionWarning days={shorterDays} />}
+          body={<CopilotRetentionWarning days={Number(form.retentionDays)} />}
           cancelText={t("Cancel")}
           proceedText={t("Delete records")}
           proceedButtonColor="error"
           proceedButtonVariant="contained"
           isLoading={save.isPending}
-          onCancel={() => setShorterDays(null)}
-          onProceed={() => void handleSave(true)}
+          onCancel={() => setQuestion(null)}
+          onProceed={() => void handleSave(["retention"])}
+        />
+      )}
+      {question === "earlier" && (
+        <ConfirmationModal
+          title={t("Check earlier prompts?")}
+          body={
+            <Stack sx={{ gap: "8px" }}>
+              <Typography sx={{ fontSize: "13px" }}>
+                {fill(
+                  provider && provider !== "Custom"
+                    ? t(
+                        "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to {provider}. This also goes for people who join these teams later.",
+                      )
+                    : t(
+                        "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to the provider of your LLM key. This also goes for people who join these teams later.",
+                      ),
+                  { days: form.earlierDays, provider: provider ?? "" },
+                )}
+              </Typography>
+              <Typography sx={{ fontSize: "13px" }}>
+                {t(
+                  "Continue only if you have told your employees that earlier prompts are checked too.",
+                )}
+              </Typography>
+            </Stack>
+          }
+          cancelText={t("Cancel")}
+          proceedText={t("We told them, check earlier prompts")}
+          proceedButtonVariant="contained"
+          isLoading={save.isPending}
+          onCancel={() => setQuestion(null)}
+          onProceed={() => void handleSave(["retention", "earlier"])}
         />
       )}
     </Section>

@@ -37,7 +37,11 @@ export interface CopilotUsageSettings {
   daily_limit: number;
   retention_days: number;
   show_employee_names: boolean;
+  /** Prompts from this many days before a person is covered are checked too. 0: none. */
+  earlier_days: CopilotEarlierDays;
 }
+
+export type CopilotEarlierDays = 0 | 7 | 30;
 
 /** Only the fields sent are changed; null clears the app or the key. */
 export interface CopilotUsageSettingsInput {
@@ -46,6 +50,9 @@ export interface CopilotUsageSettingsInput {
   daily_limit?: number;
   retention_days?: number;
   show_employee_names?: boolean;
+  earlier_days?: CopilotEarlierDays;
+  /** The server refuses 7 and 30 days without it. */
+  confirm_earlier_prompts?: true;
 }
 
 export interface CopilotUsageReviewerInput {
@@ -227,6 +234,14 @@ export interface CopilotUsageCoverage {
   teams_not_found: string[];
   /** Always 0 while `waiting`, whatever there is from before. */
   open_findings: number;
+  /** The setting. A server before this field and the next three sends none of them. */
+  earlier_days?: CopilotEarlierDays;
+  /** Part of these days was not read yet. */
+  earlier_left?: boolean;
+  /** Earlier prompts were read, with the setting on or before it was turned off. */
+  earlier_read?: boolean;
+  /** For somebody fewer days are checked: the extension was turned on or connected again. */
+  earlier_cut?: boolean;
 }
 
 const payload = <T>(response: { data: unknown }): T => (response.data as { data: T }).data;

@@ -201,6 +201,62 @@ describe("copilot usage retention", () => {
     ]);
   });
 
+  it("keeps an occurrence of an earlier prompt for the whole period after its check", async () => {
+    const one = await addPerson(org, { group: G1 });
+    const expired = await addOccurrence(org, one, ago(120));
+    const kept = await addOccurrence(org, one, ago(119));
+    const keepFrom = (id: number, at: Date) =>
+      exec(`UPDATE copilot_usage_occurrences SET kept_from = :at WHERE id = :id`, { id, at });
+    await keepFrom(expired, ago(90, 1));
+    await keepFrom(kept, ago(90));
+    expect(await runCopilotUsageRetention(org, NOW)).toEqual({ occurrences: 1, people: 0 });
+    expect(await ids("occurrences", org)).toEqual([kept]);
+  });
+
+  it("remembers the hash of a person it deletes, and nothing else", async () => {
+    await addPerson(org);
+    const [{ person_hash: hash }] = await rows(`SELECT person_hash FROM copilot_usage_people`);
+    expect(await runCopilotUsageRetention(org, NOW)).toEqual({ occurrences: 0, people: 1 });
+    expect(await rows(`SELECT * FROM copilot_usage_former_people`)).toEqual([
+      {
+        id: expect.any(Number),
+        organization_id: org,
+        person_hash: hash,
+        created_at: expect.any(Date),
+        updated_at: NOW,
+      },
+    ]);
+  });
+
+  it("forgets that hash 38 days after it was last stored", async () => {
+    const add = (name: string, at: Date) =>
+      exec(
+        `INSERT INTO copilot_usage_former_people (organization_id, person_hash, updated_at)
+         VALUES (:org, rpad(:name, 64, '0'), :at)`,
+        { org, name, at },
+      );
+    await add("a", ago(38, 1));
+    await add("b", ago(38));
+    // Back in a team and gone again: the time starts anew.
+    const again = await addPerson(org);
+    const [{ person_hash: hash }] = await rows(
+      `SELECT person_hash FROM copilot_usage_people WHERE id = :again`,
+      { again },
+    );
+    await exec(
+      `INSERT INTO copilot_usage_former_people (organization_id, person_hash, updated_at)
+       VALUES (:org, :hash, :at)`,
+      { org, hash, at: ago(37) },
+    );
+    expect(await runCopilotUsageRetention(org, NOW)).toEqual({ occurrences: 0, people: 1 });
+    expect(
+      await rows(`SELECT person_hash, updated_at FROM copilot_usage_former_people ORDER BY id`),
+    ).toEqual([
+      { person_hash: "b".padEnd(64, "0"), updated_at: ago(38) },
+      { person_hash: hash, updated_at: NOW },
+    ]);
+  });
+
   it("uses the period of the organization", async () => {
     const one = await addPerson(org, { group: G1 });
     await addOccurrence(org, one, ago(31));

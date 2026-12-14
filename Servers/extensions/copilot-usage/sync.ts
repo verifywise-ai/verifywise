@@ -30,6 +30,7 @@ import { saveAttempt } from "./saveStep";
 import { readSettings } from "./settings.service";
 import { setPeopleStats } from "./stats.service";
 import { RunControl, type EarlyStop } from "./syncControl";
+import { readEarlierPrompts } from "./syncEarlier";
 import { CopilotSyncError, during, isRunEnding, toSyncError } from "./syncErrors";
 import { HeldSteps } from "./syncHeld";
 import { DailyLimit } from "./syncLimit";
@@ -37,8 +38,9 @@ import { isOn, readPerson, saveFinished, type PersonOutcome, type SyncRun } from
 import { listTeams } from "./teams.service";
 
 /**
- * One run of the sync: who is in the chosen teams, then each person's prompts, a few people at
- * a time, then names and the statistics of the day.
+ * One run of the sync: who is in the chosen teams, then each person's new prompts, a few people
+ * at a time, then their earlier ones if the settings ask for them (syncEarlier.ts), then names
+ * and the statistics of the day.
  *
  * Employees' prompts pass through here in memory. No text of theirs, of the model or of a
  * provider's error may be stored, logged or thrown. So a run throws only what syncErrors.ts
@@ -162,13 +164,15 @@ async function updatePeople(run: SyncRun): Promise<{ groupMissing: boolean }> {
 /**
  * Reads the people, a few at a time, until all are done or the run stops. One person's error
  * is noted with them. It throws only what ends the run: a lost claim, a model or Microsoft that
- * is down, or that somebody could not be read and no step of anybody was saved.
+ * is down, or that somebody could not be read and no step of anybody was saved. Answers whether
+ * new prompts may be left of somebody whose step was held.
  */
-async function readEverybody(run: SyncRun, people: PersonToRead[]): Promise<void> {
+async function readEverybody(run: SyncRun, people: PersonToRead[]): Promise<{ newLeft: boolean }> {
   const { ctx, control, held } = run;
   const queue = [...people];
   let failuresInARow = 0;
   let lastFailure: CopilotSyncError | null = null;
+  let newLeft = false;
   /** People whose prompts were read or asked about, and then thrown away. */
   const dropped: PersonToRead[] = [];
 
@@ -215,7 +219,8 @@ async function readEverybody(run: SyncRun, people: PersonToRead[]): Promise<void
       const finished = step;
       await attempt(person, async () => {
         if (!(await during("saving", () => saveFinished(run, finished)))) return "ended";
-        if (goOn && !last) {
+        if (!goOn && !last) newLeft = true;
+        if (goOn && !last && watermark) {
           const latest = Math.max(watermark.getTime(), person.watermark.getTime());
           queue.push({ ...person, watermark: new Date(latest) });
         }
@@ -259,6 +264,7 @@ async function readEverybody(run: SyncRun, people: PersonToRead[]): Promise<void
   }
   control.throwIfFailed();
   if (lastFailure && run.saved.size === 0) throw lastFailure;
+  return { newLeft };
 }
 
 /** Whether an error about one name would come for every other one too. */
@@ -335,7 +341,10 @@ async function sync(ctx: RunContext, control: RunControl, deps: SyncDeps): Promi
   try {
     await during("access", () => checkConsent(run));
     ({ groupMissing } = await during("groups", () => updatePeople(run)));
-    await during("reading", async () => readEverybody(run, await listPeopleToRead(ctx.orgId)));
+    const { newLeft } = await during("reading", async () =>
+      readEverybody(run, await listPeopleToRead(ctx.orgId)),
+    );
+    if (!newLeft && !control.stopped) await during("reading", () => readEarlierPrompts(run));
   } catch (error) {
     control.throwIfFailed();
     // The deadline can also come while Microsoft is asked for access or groups.

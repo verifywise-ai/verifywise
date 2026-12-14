@@ -43,6 +43,7 @@ export function overview(changes: Partial<CopilotUsageOverview> = {}): CopilotUs
       daily_limit: 5000,
       retention_days: 90,
       show_employee_names: true,
+      earlier_days: 0,
     },
     reviewers: [],
     prompt_preview: false,
@@ -71,6 +72,10 @@ export function coverage(changes: Partial<CopilotUsageCoverage> = {}): CopilotUs
     people_rounded: false,
     teams_not_found: [],
     open_findings: 0,
+    earlier_days: 0,
+    earlier_left: false,
+    earlier_read: false,
+    earlier_cut: false,
     ...changes,
   };
 }

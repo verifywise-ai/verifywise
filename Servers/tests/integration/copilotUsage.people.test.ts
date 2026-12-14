@@ -11,6 +11,7 @@ import { disconnect } from "../../extensions/copilot-usage/connection.service";
 import type { GraphPerson } from "../../extensions/copilot-usage/graphClient";
 import {
   listPeopleToRead,
+  listPeopleWithEarlier,
   listPeopleWithoutName,
   refreshPeople,
   storePersonName,
@@ -310,6 +311,86 @@ describe("copilot usage people", () => {
       await refresh(org, {}, DAY_30);
       await saveTeams(org, []);
       expect(await people(seed.orgB)).toEqual(other);
+    });
+  });
+
+  describe("earlier prompts", () => {
+    const read = (result = "no_activity") =>
+      exec(`UPDATE copilot_usage_people SET last_result = :result`, { result });
+    const NEXT_DAY = new Date(DAY_30.getTime() + 24 * 60 * 60 * 1000);
+    const listed = async (days: number, now = NEXT_DAY) =>
+      (await listPeopleWithEarlier(org, days, now)).map(({ userId }) => userId).sort();
+
+    it("start at the coverage of somebody new, stay with a move and end with leaving", async () => {
+      await saveTeams(org, bothTeams);
+      await refresh(org, { [G1]: [U1] }, DAY_1);
+      expect((await people(org))[U1]).toMatchObject({
+        earlier_before: DAY_1,
+        earlier_from: null,
+        earlier_handled: [],
+      });
+      await refresh(org, { [G2]: [U1] }, DAY_2);
+      expect((await people(org))[U1].earlier_before).toEqual(DAY_1);
+      await refresh(org, {}, DAY_2);
+      expect((await people(org))[U1].earlier_before).toBeNull();
+      await refresh(org, { [G1]: [U1] }, DAY_30);
+      expect((await people(org))[U1]).toMatchObject({
+        covered_since: DAY_30,
+        earlier_before: null,
+      });
+    });
+
+    it("end too when the team is removed and added again before the next check", async () => {
+      await saveTeams(org, bothTeams);
+      await refresh(org, { [G1]: [U1] }, DAY_1);
+      await saveTeams(org, [bothTeams[1]]);
+      await saveTeams(org, bothTeams);
+      await refresh(org, { [G1]: [U1] }, DAY_2);
+      expect((await people(org))[U1].earlier_before).toBeNull();
+    });
+
+    it("are none for somebody the cleanup deleted, in this organization only", async () => {
+      await connect(seed.orgB, TENANT_B);
+      for (const orgId of [org, seed.orgB]) {
+        await saveTeams(orgId, bothTeams);
+        await refresh(orgId, { [G1]: [U1] }, DAY_1);
+      }
+      const { person_hash: hash } = (await people(org))[U1];
+      await exec(`DELETE FROM copilot_usage_people`);
+      await exec(
+        `INSERT INTO copilot_usage_former_people (organization_id, person_hash)
+         VALUES (:org, :hash)`,
+        { org, hash },
+      );
+      for (const orgId of [org, seed.orgB]) {
+        await refresh(orgId, { [G1]: [U1, U2] }, DAY_2);
+      }
+      expect((await people(org))[U1].earlier_before).toBeNull();
+      expect((await people(org))[U2].earlier_before).toEqual(DAY_2);
+      expect((await people(seed.orgB))[U1].earlier_before).toEqual(DAY_2);
+    });
+
+    it("are listed until the days are done, if the new ones could be read", async () => {
+      await saveTeams(org, bothTeams);
+      await refresh(org, { [G1]: [U1, U2], [G2]: [U3] }, DAY_30);
+      expect(await listed(30)).toEqual([]);
+      await read("not_readable");
+      expect(await listed(30)).toEqual([]);
+      await read();
+      expect(await listed(30)).toEqual([U1, U2, U3]);
+      expect(await listed(0)).toEqual([]);
+      expect(await listed(30, new Date(NEXT_DAY.getTime() - 1))).toEqual([]);
+
+      const stored = await people(org);
+      const set = (id: string, sql: string) =>
+        exec(`UPDATE copilot_usage_people SET ${sql} WHERE id = :id`, { id: stored[id].id });
+      await set(U1, "earlier_before = covered_since - interval '168 hours'");
+      await set(U2, "earlier_from = covered_since");
+      expect(await listed(7)).toEqual([U3]);
+      expect(await listed(30)).toEqual([U1, U3]);
+
+      await refresh(org, { [G1]: [U1], [G2]: null }, DAY_30);
+      expect(await listed(30)).toEqual([U1]);
     });
   });
 

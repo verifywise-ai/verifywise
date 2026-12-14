@@ -25,7 +25,7 @@ export const DISABLE_EFFECT: Record<string, string> = {
   "framework-import":
     "Import from Excel is hidden in Frameworks, and imported frameworks can no longer be added to use cases. Imported frameworks already added to a use case can still be assessed.",
   "copilot-usage":
-    "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.",
+    "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.",
 };
 
 export const DISABLE_EFFECT_FALLBACK =

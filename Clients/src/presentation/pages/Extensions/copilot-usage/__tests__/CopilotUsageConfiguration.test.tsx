@@ -534,6 +534,7 @@ describe("settings", () => {
           daily_limit: 5000,
           retention_days: 60,
           show_employee_names: false,
+          earlier_days: 0,
         }),
       },
     );
@@ -584,6 +585,79 @@ describe("settings", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Delete records" }));
     expect(await screen.findByText("Settings saved.")).toBeInTheDocument();
     expect(writes(calls)).toEqual([{ route: "PUT /settings", body: { retention_days: 30 } }]);
+  });
+
+  it.each([
+    [null, "the provider of your LLM key"],
+    [{ id: 3, provider: "OpenAI", model: "gpt-4o" }, "OpenAI"],
+  ])("asks before it has earlier prompts checked, with the key %j", async (key, provider) => {
+    const settings = { ...overview().settings, llm_key: key };
+    const calls = mount(
+      { settings },
+      { "PUT /settings": () => ({ ...settings, earlier_days: 30 }) },
+    );
+    await connection();
+    expect(
+      screen.getByText("Prompts sent before checking began for a person are not checked."),
+    ).toBeInTheDocument();
+    await choose("select-copilot-earlier-days", /Last 30 days/);
+    for (const note of [
+      "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.",
+      "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.",
+    ]) {
+      expect(screen.getByText(note)).toBeInTheDocument();
+    }
+    fireEvent.click(button("Save settings"));
+    const sent = `Prompts that the people in your chosen teams sent in the 30 days before checking began will be sent to ${provider}. This also goes for people who join these teams later.`;
+    expect(await screen.findByText(sent)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Continue only if you have told your employees that earlier prompts are checked too.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(button("Cancel"));
+    await waitFor(() => expect(screen.queryByText(sent)).not.toBeInTheDocument());
+    expect(writes(calls)).toEqual([]);
+
+    fireEvent.click(button("Save settings"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "We told them, check earlier prompts" }),
+    );
+    expect(await screen.findByText("Settings saved.")).toBeInTheDocument();
+    expect(writes(calls)).toEqual([
+      { route: "PUT /settings", body: { earlier_days: 30, confirm_earlier_prompts: true } },
+    ]);
+  });
+
+  it("asks twice when the retention gets shorter too, and not at all for None", async () => {
+    const settings = { ...overview().settings, earlier_days: 7 as const };
+    const calls = mount(
+      { settings },
+      {
+        "PUT /settings": (body: object) => ({
+          ...settings,
+          ...body,
+          confirm_earlier_prompts: undefined,
+        }),
+      },
+    );
+    await connection();
+    await choose("select-copilot-earlier-days", /Last 30 days/);
+    set("copilot-retention-days", "30");
+    fireEvent.click(button("Save settings"));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete records" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "We told them, check earlier prompts" }),
+    );
+    expect(await screen.findByText("Settings saved.")).toBeInTheDocument();
+
+    await choose("select-copilot-earlier-days", /None/);
+    fireEvent.click(button("Save settings"));
+    await waitFor(() => expect(writes(calls)).toHaveLength(2));
+    expect(writes(calls).map(({ body }) => body)).toEqual([
+      { retention_days: 30, earlier_days: 30, confirm_earlier_prompts: true },
+      { earlier_days: 0 },
+    ]);
   });
 
   it("does not ask for a longer retention", async () => {

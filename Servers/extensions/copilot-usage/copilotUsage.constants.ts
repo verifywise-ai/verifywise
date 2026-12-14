@@ -96,8 +96,13 @@ export const SYNC_STEP_MS = 5 * 60_000;
 export const SYNC_CLOSING_MS = 2 * RECOGNITION_TIMEOUT_MS + 60_000;
 /** A read starts this long before the watermark, so a prompt that arrived late is not missed. */
 export const SYNC_OVERLAP_HOURS = 24;
-/** A prompt older than this is counted as not checked, not read. */
+/** A prompt older than this is counted as not checked, not read. Earlier prompts are exempt. */
 export const SYNC_MAX_AGE_DAYS = 7;
+/** Days before a person's coverage an organization can have checked too. 0: none. */
+export const EARLIER_DAYS = [0, 7, 30] as const;
+export type EarlierDays = (typeof EARLIER_DAYS)[number];
+/** Earlier prompts are checked only until this part of the daily limit is used. */
+export const EARLIER_LIMIT_SHARE = 0.5;
 /** People in a row Microsoft refuses before the run gives up. */
 export const SYNC_MAX_FAILURES_IN_A_ROW = 5;
 /** Steps in which every model call failed before the run takes the model for down. */
@@ -110,6 +115,12 @@ export const SYNC_MAX_NAMES = 200;
  * during a read cannot make a prompt look new.
  */
 export const PROCESSED_DAYS = SYNC_MAX_AGE_DAYS + 1;
+/**
+ * How long the hash of a person the cleanup deleted is kept: the longest time that can be read
+ * before somebody's coverage, and the hash period. By then none of that time is from before they
+ * left, so nothing can be counted twice when they return as somebody new.
+ */
+export const FORMER_PEOPLE_DAYS = Math.max(...EARLIER_DAYS) + PROCESSED_DAYS;
 /** How long the daily statistics are kept. */
 export const STATS_DAYS = 365;
 

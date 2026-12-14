@@ -2,6 +2,7 @@ import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { getConnection, lockConnection, write, type ConnectionView } from "./connection.service";
+import { EARLIER_DAYS, type EarlierDays } from "./copilotUsage.constants";
 import { CopilotUsageError, type CopilotUsageErrorCode } from "./copilotUsage.errors";
 import { listTeams, type Team } from "./teams.service";
 import { isPlainObject } from "./validation";
@@ -19,6 +20,8 @@ export interface CopilotUsageSettings {
   daily_limit: number;
   retention_days: number;
   show_employee_names: boolean;
+  /** Prompts from this many days before a person's coverage are checked too. 0: none. */
+  earlier_days: EarlierDays;
 }
 
 export interface Reviewer {
@@ -47,6 +50,7 @@ const DEFAULT_SETTINGS: CopilotUsageSettings = {
   daily_limit: 5000,
   retention_days: 90,
   show_employee_names: true,
+  earlier_days: 0,
 };
 
 const MAX_ID = 2 ** 31 - 1;
@@ -60,7 +64,11 @@ interface SettingsInput {
   daily_limit?: number;
   retention_days?: number;
   show_employee_names?: boolean;
+  earlier_days?: EarlierDays;
 }
+
+/** Sent as true with 7 or 30 earlier days. It is no setting, so it is not stored. */
+const CONFIRMATION = "confirm_earlier_prompts";
 
 /** The fields a save accepts (also the column names), each with its check and refusal. */
 const FIELDS: Record<
@@ -75,21 +83,29 @@ const FIELDS: Record<
     valid: (v) => typeof v === "boolean",
     refusal: "invalid_show_employee_names",
   },
+  earlier_days: {
+    valid: (v) => (EARLIER_DAYS as readonly unknown[]).includes(v),
+    refusal: "invalid_earlier_days",
+  },
 };
 const FIELD_NAMES = Object.keys(FIELDS) as Array<keyof SettingsInput>;
 
 function validateSettings(input: unknown): SettingsInput {
   if (!isPlainObject(input)) throw new CopilotUsageError("invalid_settings");
-  const sent = Object.keys(input);
+  const { [CONFIRMATION]: confirmed, ...settings } = input;
+  const sent = Object.keys(settings);
   if (sent.length === 0 || sent.some((name) => !(FIELD_NAMES as string[]).includes(name))) {
     throw new CopilotUsageError("invalid_settings");
   }
   for (const name of FIELD_NAMES) {
-    if (sent.includes(name) && !FIELDS[name].valid(input[name])) {
+    if (sent.includes(name) && !FIELDS[name].valid(settings[name])) {
       throw new CopilotUsageError(FIELDS[name].refusal);
     }
   }
-  return input as SettingsInput;
+  if (settings.earlier_days && confirmed !== true) {
+    throw new CopilotUsageError("earlier_prompts_not_confirmed");
+  }
+  return settings as SettingsInput;
 }
 
 interface SettingsRow {
@@ -101,6 +117,7 @@ interface SettingsRow {
   daily_limit: number;
   retention_days: number;
   show_employee_names: boolean;
+  earlier_days: EarlierDays;
 }
 
 export async function readSettings(
@@ -110,7 +127,7 @@ export async function readSettings(
   const [row] = await sequelize.query<SettingsRow>(
     `SELECT a.id AS ai_app_id, a.name AS ai_app_name,
             k.id AS llm_key_id, k.name AS llm_key_provider, k.model AS llm_key_model,
-            c.daily_limit, c.retention_days, c.show_employee_names
+            c.daily_limit, c.retention_days, c.show_employee_names, c.earlier_days
        FROM copilot_usage_connections c
        LEFT JOIN ai_apps a ON a.id = c.ai_app_id AND a.organization_id = c.organization_id
        LEFT JOIN llm_keys k ON k.id = c.llm_key_id AND k.organization_id = c.organization_id
@@ -131,6 +148,7 @@ export async function readSettings(
     daily_limit: row.daily_limit,
     retention_days: row.retention_days,
     show_employee_names: row.show_employee_names,
+    earlier_days: row.earlier_days,
   };
 }
 
@@ -226,8 +244,9 @@ export async function assertOwned(
 
 /**
  * Saves the fields sent and leaves the others, and everything about the connection, as they
- * are. Turning the employee names off deletes the stored ones in the same save. Answers the
- * settings before and after, for the event log.
+ * are. Turning the employee names off deletes the stored ones in the same save. Having earlier
+ * prompts checked needs the Admin's confirmation. Answers the settings before and after, for
+ * the event log.
  */
 export async function saveSettings(
   orgId: number,

@@ -485,7 +485,11 @@ describe("recognizePrompts", () => {
     const onCall = jest.fn();
     const { generate } = fakeModel(new Error("down"), []);
     const results = await recognize(prompts(1), generate, { onCall });
-    expect(onCall.mock.calls).toEqual([[false], [true]]);
+    const ids = prompts(1).map(({ id }) => id);
+    expect(onCall.mock.calls).toEqual([
+      [false, ids],
+      [true, ids],
+    ]);
     expect([...results.values()]).toEqual([{ checked: false }]);
   });
 

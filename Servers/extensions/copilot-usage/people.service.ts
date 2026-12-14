@@ -3,8 +3,10 @@ import { sequelize } from "../../database/db";
 import { decrypt, encrypt } from "../../utils/encryption.utils";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { lockConnection, write } from "./connection.service";
+import { COPILOT_USAGE_KEY, SYNC_OVERLAP_HOURS } from "./copilotUsage.constants";
 import type { GraphPerson } from "./graphClient";
 import { personHash } from "./hash";
+import type { EarlierProgress } from "./saveStep";
 import { readSettings } from "./settings.service";
 import { readTeams, type Team } from "./teams.service";
 
@@ -13,6 +15,12 @@ import { readTeams, type Team } from "./teams.service";
  * hash; their Microsoft id, name and email are stored encrypted and never logged. Somebody
  * who leaves every team keeps the row, for their occurrences, but loses the dates and the
  * result of the last attempt, so reading starts again from the day they return.
+ *
+ * Earlier prompts are those from before a person's coverage began, as many days back as the
+ * settings say. Only somebody who was never in a team before has any: for all others part of
+ * that time was read already, or was a time in which they were in no team. Once the cleanup has
+ * deleted somebody, copilot_usage_former_people still knows their hash, and nothing else, for
+ * FORMER_PEOPLE_DAYS. Who returns after that is new.
  *
  * The functions that write take the caller's transaction and lock the connection row first,
  * like every other save here: so they cannot cross a save of the teams or the names setting.
@@ -28,6 +36,14 @@ export interface PersonToRead {
   watermark: Date;
 }
 
+/** Somebody with earlier prompts that were not checked yet. */
+export interface PersonWithEarlier extends PersonToRead {
+  earlier: EarlierProgress & {
+    /** Never read before this, whatever the settings say. */
+    from: Date | null;
+  };
+}
+
 /** A team and the Microsoft user ids of its group, or null when the group was not found. */
 export interface TeamMembers {
   team: Team;
@@ -37,7 +53,8 @@ export interface TeamMembers {
 /** How many people one statement writes. */
 const WRITE_BATCH = 500;
 /** Read again before the watermark, because Microsoft may deliver a prompt late. */
-const OVERLAP_MS = 24 * 60 * 60 * 1000;
+const OVERLAP_MS = SYNC_OVERLAP_HOURS * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Gives each person the first team that lists them. The ids in `teamOf` are lower case. A
@@ -70,6 +87,29 @@ async function inBatches<T>(items: T[], work: (payload: string) => Promise<unkno
   for (let start = 0; start < items.length; start += WRITE_BATCH) {
     await work(JSON.stringify(items.slice(start, start + WRITE_BATCH)));
   }
+}
+
+/**
+ * The moment before which no earlier prompt of somebody new may be read, or null. Checks that
+ * ran before the extension was last turned on, or before Microsoft 365 was last connected, may
+ * have read such a prompt, and it may be from the time in between. Both moments and the rows
+ * have the database's clock.
+ */
+async function readEarlierFloor(orgId: number, transaction: Transaction): Promise<Date | null> {
+  const [{ at }] = await sequelize.query<{ at: Date | null }>(
+    `SELECT max(m.at) AS at
+       FROM (SELECT ee.enabled_at::timestamptz AS at
+               FROM extension_enablements ee JOIN extensions e ON e.id = ee.extension_id
+              WHERE ee.organization_id = :orgId AND e.key = :key
+              UNION ALL
+             SELECT connected_at FROM copilot_usage_connections
+              WHERE organization_id = :orgId) m
+      WHERE EXISTS (SELECT 1 FROM copilot_usage_daily_stats s
+                     WHERE s.organization_id = :orgId AND s.created_at < m.at);`,
+    { replacements: { orgId, key: COPILOT_USAGE_KEY }, type: QueryTypes.SELECT, transaction },
+  );
+  // A Date drops the microseconds, so the next millisecond is the first one after it.
+  return at && new Date(at.getTime() + 1);
 }
 
 /**
@@ -130,19 +170,25 @@ export async function refreshPeople(p: {
     .filter((person) => person.group_id !== person.before)
     .map(({ id, group_id }) => ({ id, group_id }));
 
+  const floor = added.length > 0 ? await readEarlierFloor(orgId, transaction) : null;
   await inBatches(added, (payload) =>
     write(
       `INSERT INTO copilot_usage_people
-         (organization_id, person_hash, user_id_encrypted, group_id, covered_since, watermark)
-       SELECT :orgId, n.person_hash, n.user_id_encrypted, n.group_id, :now, :now
+         (organization_id, person_hash, user_id_encrypted, group_id, covered_since, watermark,
+          earlier_before, earlier_from)
+       SELECT :orgId, n.person_hash, n.user_id_encrypted, n.group_id, :now, :now,
+              CASE WHEN f.id IS NULL THEN CAST(:now AS timestamptz) END,
+              CAST(:floor AS timestamptz)
          FROM jsonb_to_recordset(CAST(:payload AS jsonb))
-              AS n(person_hash text, user_id_encrypted text, group_id uuid);`,
-      { orgId, now, payload },
+              AS n(person_hash text, user_id_encrypted text, group_id uuid)
+         LEFT JOIN copilot_usage_former_people f
+           ON f.organization_id = :orgId AND f.person_hash = n.person_hash;`,
+      { orgId, now, floor, payload },
       transaction,
     ),
   );
   // In no team now: both dates and the last attempt go. In one again: both dates start at now.
-  // Moved: all stay.
+  // Either way there are no earlier prompts any more. Moved: all stay.
   await inBatches(changed, (payload) =>
     write(
       `UPDATE copilot_usage_people p
@@ -151,6 +197,10 @@ export async function refreshPeople(p: {
                                    WHEN p.group_id IS NULL THEN :now ELSE p.covered_since END,
               watermark = CASE WHEN n.group_id IS NULL THEN NULL
                                WHEN p.group_id IS NULL THEN :now ELSE p.watermark END,
+              earlier_before = CASE WHEN n.group_id IS NOT NULL AND p.group_id IS NOT NULL
+                                    THEN p.earlier_before END,
+              earlier_handled = CASE WHEN n.group_id IS NOT NULL AND p.group_id IS NOT NULL
+                                     THEN p.earlier_handled ELSE '[]' END,
               last_tried_at = CASE WHEN n.group_id IS NOT NULL THEN p.last_tried_at END,
               last_result = CASE WHEN n.group_id IS NOT NULL THEN p.last_result END,
               updated_at = now()
@@ -185,14 +235,7 @@ export async function refreshPeople(p: {
  */
 export function listPeopleToRead(orgId: number): Promise<PersonToRead[]> {
   return inOrganizationQueryScope(orgId, async () => {
-    const people = await sequelize.query<{
-      id: number;
-      user_id_encrypted: string;
-      group_id: string;
-      team_name: string;
-      covered_since: Date;
-      watermark: Date;
-    }>(
+    const people = await sequelize.query<PersonRow>(
       `SELECT p.id, p.user_id_encrypted, p.group_id, t.name AS team_name, p.covered_since,
               p.watermark
          FROM copilot_usage_people p
@@ -202,13 +245,80 @@ export function listPeopleToRead(orgId: number): Promise<PersonToRead[]> {
         ORDER BY p.last_tried_at NULLS FIRST, p.id;`,
       { replacements: { orgId }, type: QueryTypes.SELECT },
     );
-    return people.map((person) => ({
-      id: person.id,
-      userId: decrypt(person.user_id_encrypted),
-      groupId: person.group_id,
-      teamName: person.team_name,
-      coveredSince: person.covered_since,
-      watermark: person.watermark,
+    return people.map(toPerson);
+  });
+}
+
+interface PersonRow {
+  id: number;
+  user_id_encrypted: string;
+  group_id: string;
+  team_name: string;
+  covered_since: Date;
+  watermark: Date;
+}
+
+const toPerson = (row: PersonRow): PersonToRead => ({
+  id: row.id,
+  userId: decrypt(row.user_id_encrypted),
+  groupId: row.group_id,
+  teamName: row.team_name,
+  coveredSince: row.covered_since,
+  watermark: row.watermark,
+});
+
+/**
+ * In SQL: whether person `p` has earlier time that was not read yet, with `days` of it to read.
+ * NULL dates make it NULL, which is no. earlierStart says the same to the sync.
+ */
+export const hasEarlierLeft = (days: string) =>
+  `p.earlier_before > GREATEST(p.covered_since - make_interval(hours => 24 * ${days}),
+                               p.earlier_from)`;
+
+/** Where a person's earlier time begins with this many days of it. */
+export function earlierStart(
+  { coveredSince, earlier }: Pick<PersonWithEarlier, "coveredSince" | "earlier">,
+  days: number,
+): Date {
+  const start = coveredSince.getTime() - days * DAY_MS;
+  return new Date(Math.max(start, earlier.from?.getTime() ?? start));
+}
+
+/**
+ * Everybody with earlier prompts left, if the latest read of their new ones worked: somebody
+ * Microsoft does not give is not asked for twice. Nobody in the first day of their coverage:
+ * Microsoft can deliver a prompt late, and one that comes after its time was read is missed.
+ */
+export function listPeopleWithEarlier(
+  orgId: number,
+  days: number,
+  now: Date,
+): Promise<PersonWithEarlier[]> {
+  return inOrganizationQueryScope(orgId, async () => {
+    const people = await sequelize.query<
+      PersonRow & { earlier_before: Date; earlier_from: Date | null; earlier_handled: string[] }
+    >(
+      `SELECT p.id, p.user_id_encrypted, p.group_id, t.name AS team_name, p.covered_since,
+              p.watermark, p.earlier_before, p.earlier_from, p.earlier_handled
+         FROM copilot_usage_people p
+         JOIN copilot_usage_teams t
+           ON t.organization_id = p.organization_id AND t.group_id = p.group_id
+        WHERE p.organization_id = :orgId AND NOT t.not_found
+          AND p.last_result IN ('read', 'no_activity') AND ${hasEarlierLeft(":days")}
+          AND p.covered_since <= :readyUntil
+        ORDER BY p.id;`,
+      {
+        replacements: { orgId, days, readyUntil: new Date(now.getTime() - OVERLAP_MS) },
+        type: QueryTypes.SELECT,
+      },
+    );
+    return people.map((row) => ({
+      ...toPerson(row),
+      earlier: {
+        before: row.earlier_before,
+        from: row.earlier_from,
+        handled: row.earlier_handled,
+      },
     }));
   });
 }

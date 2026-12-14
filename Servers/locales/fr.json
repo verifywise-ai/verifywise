@@ -1,5 +1,7 @@
 {
   "\"{title}\" has not been confirmed as live since {since}. Confirm it, or retire it if it is no longer in use.": "« {title} » n'a pas été confirmé comme en service depuis {since}. Confirmez-le ou retirez-le s'il n'est plus utilisé.",
+  "Choose whether earlier prompts are checked: none, the last 7 days or the last 30 days": "Choisissez si les prompts antérieurs sont vérifiés : aucun, les 7 derniers jours ou les 30 derniers jours",
+  "Confirm that earlier prompts are sent to the LLM provider and that employees were told": "Confirmez que les prompts antérieurs sont envoyés au fournisseur LLM et que les employés ont été informés",
   "No evidence fields to update": "Aucun champ de preuve à mettre à jour",
   "The dataset was not found in this organization.": "Le jeu de données est introuvable dans cette organisation.",
   "Your role does not allow changing this evidence": "Votre rôle ne permet pas de modifier cette preuve",

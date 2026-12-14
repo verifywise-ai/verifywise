@@ -39,6 +39,7 @@ const STEPS = [
   "DELETE copilot_usage_processed",
   "DELETE copilot_usage_daily_stats",
   "DELETE copilot_usage_approved_daily",
+  "DELETE copilot_usage_former_people",
   "DELETE copilot_usage_people",
   "UPDATE copilot_usage_people",
 ];
@@ -63,7 +64,7 @@ beforeEach(() => {
   });
   mockQuery.mockImplementation(async (sql: string, options: { transaction?: unknown }) => {
     expect(options.transaction).toBe("transaction");
-    const change = /^\s*(DELETE FROM|UPDATE) (\w+)/.exec(sql);
+    const change = /^\s*(?:WITH gone AS \(\s*)?(DELETE FROM|UPDATE) (\w+)/.exec(sql);
     if (!change) {
       log.push("read");
       return period.shift() ?? [{ cutoff: CUTOFF }];
@@ -80,7 +81,12 @@ const changes = () => log.filter((entry) => !["begin", "lock", "read"].includes(
 
 describe("runCopilotUsageRetention", () => {
   it("runs every batch in its own transaction that locks the connection, then reads the period", async () => {
-    counts = { [STEPS[0]]: [RETENTION_BATCH_SIZE, 3], [STEPS[4]]: [2], [STEPS[5]]: [5] };
+    counts = {
+      [STEPS[0]]: [RETENTION_BATCH_SIZE, 3],
+      [STEPS[4]]: [4],
+      [STEPS[5]]: [2],
+      [STEPS[6]]: [5],
+    };
     expect(await runCopilotUsageRetention(1, NOW)).toEqual({
       occurrences: RETENTION_BATCH_SIZE + 3,
       people: 2,

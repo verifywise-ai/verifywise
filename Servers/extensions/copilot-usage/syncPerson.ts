@@ -79,7 +79,7 @@ export const isOn = ({ ctx }: SyncRun): Promise<boolean> =>
  * Whether this person may still be read. Stops the run when the extension is off. Somebody who
  * is no longer in the team they were listed with, or whose team was removed, is left alone.
  */
-async function mayRead(run: SyncRun, person: PersonToRead): Promise<boolean> {
+export async function mayRead(run: SyncRun, person: PersonToRead): Promise<boolean> {
   const { ctx, control } = run;
   if (!(await isOn(run))) {
     control.stop("turned_off");
@@ -99,7 +99,7 @@ async function mayRead(run: SyncRun, person: PersonToRead): Promise<boolean> {
 }
 
 /** Which of these hashes belong to prompts that were handled before. */
-async function readHandled(orgId: number, hashes: string[]): Promise<Set<string>> {
+export async function readHandled(orgId: number, hashes: string[]): Promise<Set<string>> {
   if (hashes.length === 0) return new Set();
   const rows = await sequelize.query<{ interaction_hash: string }>(
     `SELECT interaction_hash FROM copilot_usage_processed
@@ -175,34 +175,42 @@ function watermarkBefore(rest: WaitingPrompt[], handled: WaitingPrompt[]): Date 
 }
 
 /**
- * Asks the model about a step, as far as the time allows. `down` is true when it was asked and
- * no call worked. Null when the run stopped meanwhile: a call under way cannot be stopped, so it
- * ends on its own.
+ * Asks the model about the prompts of a step, as far as the time allows. `down` is true when it
+ * was asked and no call worked. `unanswered` are the prompts of the calls that failed after the
+ * last one that worked. Null when the run stopped meanwhile: a call under way cannot be
+ * stopped, so it ends on its own.
  */
-async function recognizeStep(run: SyncRun, step: WaitingPrompt[], earlier: CopilotPrompt[]) {
+export async function recognizeStep(
+  run: SyncRun,
+  prompts: CopilotPrompt[],
+  earlier: CopilotPrompt[],
+) {
   const { control, held, model, generate, purposes, closingAt, now } = run;
   const { signal } = control;
   const timeUpAt = Math.min(now().getTime() + SYNC_STEP_MS, closingAt.getTime());
   let asked = false;
   let answered = false;
+  const unanswered = new Set<string>();
   const recognition = recognizePrompts({
     model,
     generate,
     purposes,
-    prompts: step.filter((prompt) => prompt.send),
+    prompts,
     earlier,
     signal,
     isTimeUp: () => now().getTime() >= timeUpAt,
-    onCall: (ok) => {
+    onCall: (ok, ids) => {
       if (signal.aborted) return;
       asked = true;
       answered ||= ok;
+      if (ok) unanswered.clear();
+      else for (const id of ids) unanswered.add(id);
       held.onCall(ok);
     },
   });
   try {
     const results = await raceAbort(recognition, signal);
-    return signal.aborted ? null : { results, down: asked && !answered };
+    return signal.aborted ? null : { results, down: asked && !answered, unanswered };
   } catch (error) {
     if (signal.aborted) return null;
     throw error;
@@ -248,7 +256,10 @@ export async function readPerson(run: SyncRun, person: PersonToRead): Promise<Pe
         return "ended";
       }
     }
-    const recognized = await during("recognition", () => recognizeStep(run, step, earlier));
+    const recognized = await during("recognition", () => {
+      const toSend = step.filter((prompt) => prompt.send);
+      return recognizeStep(run, toSend, earlier);
+    });
     if (!recognized) return "dropped";
 
     // One the model was not asked about, because the time was up, stays for the next step.

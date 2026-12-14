@@ -134,6 +134,10 @@ const NONE = {
   people_hidden: false,
   people_rounded: false,
   open_findings: 0,
+  earlier_days: 0,
+  earlier_left: false,
+  earlier_read: false,
+  earlier_cut: false,
 };
 
 /** The 30 UTC days up to NOW, with these prompts and none on the others. */
@@ -658,6 +662,10 @@ describe("copilot usage coverage", () => {
       people_rounded: false,
       teams_not_found: ["Gone"],
       open_findings: (await rows(`SELECT id FROM copilot_usage_findings`)).length,
+      earlier_days: 0,
+      earlier_left: false,
+      earlier_read: false,
+      earlier_cut: false,
     });
 
     await disconnect(org, ready.userId);

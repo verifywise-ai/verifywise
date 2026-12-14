@@ -2,7 +2,7 @@
  * Copilot usage tables: copilot_usage_connections, copilot_usage_connect_attempts,
  * copilot_usage_teams, copilot_usage_reviewers, copilot_usage_purposes,
  * copilot_usage_approvals and the six tables of the sync: copilot_usage_people,
- * copilot_usage_processed, copilot_usage_findings, copilot_usage_occurrences,
+ * copilot_usage_former_people, copilot_usage_processed, copilot_usage_findings, copilot_usage_occurrences,
  * copilot_usage_daily_stats and copilot_usage_approved_daily.
  *
  * The first part checks the policies themselves. Like mcp-call-logs-rls-policies.test.ts, it
@@ -48,6 +48,7 @@ const TABLES = [
   "copilot_usage_purposes",
   "copilot_usage_approvals",
   "copilot_usage_people",
+  "copilot_usage_former_people",
   "copilot_usage_processed",
   "copilot_usage_findings",
   "copilot_usage_occurrences",
@@ -68,6 +69,10 @@ async function addSyncRows(orgId: number, purposeId: number, hex: string) {
     `INSERT INTO copilot_usage_people (organization_id, person_hash, user_id_encrypted)
      VALUES (:orgId, :hash, 'encrypted')`,
     { orgId, hash: HASH(hex) },
+  );
+  await sequelize.query(
+    `INSERT INTO copilot_usage_former_people (organization_id, person_hash) VALUES (:orgId, :hash)`,
+    { replacements: { orgId, hash: HASH(hex) } },
   );
   await sequelize.query(
     `INSERT INTO copilot_usage_processed (organization_id, interaction_hash) VALUES (:orgId, :hash)`,
@@ -222,6 +227,8 @@ describe("copilot usage tenant isolation", () => {
     for (const sql of [
       `INSERT INTO copilot_usage_people (organization_id, person_hash, user_id_encrypted)
        VALUES (:orgB, repeat('c', 64), 'x')`,
+      `INSERT INTO copilot_usage_former_people (organization_id, person_hash)
+       VALUES (:orgB, repeat('c', 64))`,
       `INSERT INTO copilot_usage_processed (organization_id, interaction_hash)
        VALUES (:orgB, repeat('c', 64))`,
       `INSERT INTO copilot_usage_findings
@@ -552,6 +559,7 @@ describe("copilot usage routes", () => {
     daily_limit: 5000,
     retention_days: 90,
     show_employee_names: true,
+    earlier_days: 0,
   };
   type Row = Record<string, any>;
 
@@ -800,6 +808,22 @@ describe("copilot usage routes", () => {
         `Updated Copilot usage settings: AI app from none to ${app}`,
         `Updated Copilot usage settings: LLM key from none to ${key}, retention days from 90 to 30`,
         `Updated Copilot usage settings: AI app from ${app} to none, LLM key from ${key} to none`,
+      ]);
+    });
+
+    it("check earlier prompts only with the confirmation, which the event log names", async () => {
+      const refused = await put(a, "/settings", { earlier_days: 7 }).expect(400);
+      expect(JSON.stringify(refused.body)).toContain("Confirm that earlier prompts are sent");
+      expect((await overview(a)).settings).toEqual(DEFAULTS);
+      const saved = await put(a, "/settings", {
+        earlier_days: 7,
+        confirm_earlier_prompts: true,
+      }).expect(200);
+      expect(saved.body.data).toEqual({ ...DEFAULTS, earlier_days: 7 });
+      await put(a, "/settings", { earlier_days: 0 }).expect(200);
+      expect(await events(a.orgId)).toEqual([
+        "Updated Copilot usage settings: days of earlier prompts from 0 to 7. Confirmed that earlier prompts are sent to the LLM provider and that employees were told",
+        "Updated Copilot usage settings: days of earlier prompts from 7 to 0",
       ]);
     });
 
