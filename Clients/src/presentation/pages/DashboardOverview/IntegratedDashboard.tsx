@@ -34,6 +34,7 @@ import { useOrgPortfolio, usePortfolioTrend } from "../../../application/hooks/u
 import { getRiskLevelData, getVendorRiskData, getModelRiskData } from "./constants";
 import { DashboardWidget, type DashboardWidgetData } from "./DashboardWidgets";
 import EditLayoutModal from "./EditLayoutModal";
+import DashboardNarrator from "./narration/DashboardNarrator";
 import {
   buildLayoutForSave,
   defaultViewLayout,
@@ -153,6 +154,8 @@ const IntegratedDashboard: React.FC = () => {
   const { data: preferences, isLoading: layoutLoading } = useDashboardPreferences();
   const { mutateAsync: saveLayout } = useUpdateDashboardPreferences();
   const [isEditingLayout, setIsEditingLayout] = useState(false);
+  // The widget the walkthrough is describing, outlined on the page.
+  const [narratedWidget, setNarratedWidget] = useState<DashboardWidgetKey | null>(null);
   const savedLayout = preferences?.layout;
 
   const loading = dashboardLoading || metricsLoading;
@@ -274,9 +277,10 @@ const IntegratedDashboard: React.FC = () => {
   const isAvailable = (key: DashboardWidgetKey) => isWidgetAvailable(key, availability);
 
   const viewLayout = resolveViewLayout(savedLayout, dashboardView);
-  const widgetRows = groupWidgetRows(
-    viewLayout.filter((w) => w.visible && isAvailable(w.key)).map((w) => w.key),
-  );
+  const shownWidgetKeys = viewLayout
+    .filter((w) => w.visible && isAvailable(w.key))
+    .map((w) => w.key);
+  const widgetRows = groupWidgetRows(shownWidgetKeys);
 
   const widgetData: DashboardWidgetData = {
     dashboard,
@@ -400,7 +404,12 @@ const IntegratedDashboard: React.FC = () => {
           ) : (
             widgetRows.map((row) =>
               row.width === "full" ? (
-                <DashboardWidget key={row.keys[0]} widgetKey={row.keys[0]} data={widgetData} />
+                <DashboardWidget
+                  key={row.keys[0]}
+                  widgetKey={row.keys[0]}
+                  data={widgetData}
+                  highlighted={narratedWidget === row.keys[0]}
+                />
               ) : (
                 <Box
                   key={row.keys[0]}
@@ -412,12 +421,28 @@ const IntegratedDashboard: React.FC = () => {
                   }}
                 >
                   {row.keys.map((key) => (
-                    <DashboardWidget key={key} widgetKey={key} data={widgetData} />
+                    <DashboardWidget
+                      key={key}
+                      widgetKey={key}
+                      data={widgetData}
+                      highlighted={narratedWidget === key}
+                    />
                   ))}
                 </Box>
               ),
             )
           ))}
+
+        {/* A change of view starts a fresh walkthrough: the widgets differ. */}
+        {dashboardTab === "overview" && !layoutLoading && widgetRows.length > 0 && (
+          <DashboardNarrator
+            key={dashboardView}
+            view={dashboardView}
+            widgetKeys={shownWidgetKeys}
+            data={widgetData}
+            onActiveWidgetChange={setNarratedWidget}
+          />
+        )}
 
         {isEditingLayout && (
           <EditLayoutModal
