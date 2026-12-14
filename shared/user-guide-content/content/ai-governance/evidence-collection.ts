@@ -135,6 +135,10 @@ export const evidenceCollectionContent: ArticleContent = {
       ],
     },
     {
+      type: 'paragraph',
+      text: 'Evidence & documents shows only the files you can open. Files that don\'t belong to a use case are visible to everyone in your organization. A use case\'s files are visible to the person who uploaded them, the use case\'s owner, its members and groups, and Admins. Folder counts follow the same rule, so two people can see different numbers for one folder.',
+    },
+    {
       type: 'callout',
       variant: 'tip',
       title: 'Best practice',

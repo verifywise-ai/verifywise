@@ -1211,8 +1211,19 @@ describe("fileManager.ctrl", () => {
       expect(res.status).toHaveBeenCalledWith(404);
     });
 
+    it("should return 403 when the caller cannot open the file", async () => {
+      mockGetFileMeta.mockResolvedValue(makeDbFile({ file_group_id: null }) as any);
+      mockCanAccess.mockResolvedValue(false);
+      const req = createReq({ params: { id: "1" } });
+      const res = createRes();
+      await getFileVersionHistory(req, res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(mockGetVersions).not.toHaveBeenCalled();
+    });
+
     it("should return 200 with single file when no file_group_id", async () => {
       mockGetFileMeta.mockResolvedValue(makeDbFile({ file_group_id: null }) as any);
+      mockCanAccess.mockResolvedValue(true);
       const req = createReq({ params: { id: "1" } });
       const res = createRes();
       await getFileVersionHistory(req, res);
@@ -1221,6 +1232,7 @@ describe("fileManager.ctrl", () => {
 
     it("should return 200 with versions when file_group_id exists", async () => {
       mockGetFileMeta.mockResolvedValue(makeDbFile({ file_group_id: 10 }) as any);
+      mockCanAccess.mockResolvedValue(true);
       mockGetVersions.mockResolvedValue({ versions: [makeDbFile()], total: 1 } as any);
       const req = createReq({ params: { id: "1" } });
       const res = createRes();

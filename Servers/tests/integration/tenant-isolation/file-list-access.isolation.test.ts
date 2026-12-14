@@ -155,6 +155,79 @@ describe("file list access", () => {
     expect(await statuses(await user("Admin"), "Admin")).toEqual([200, 200]);
   });
 
+  it("limits the File Manager lists, folders and counts to files the caller can open", async () => {
+    const shared = await createTestFile(orgId, ownerId);
+    const filed = await createTestFile(orgId, ownerId, { project_id: projectId });
+    const [folder] = (await sequelize.query(
+      `INSERT INTO virtual_folders (organization_id, name, created_by)
+       VALUES (:orgId, 'Evidence', :ownerId) RETURNING id`,
+      { replacements: { orgId, ownerId }, type: QueryTypes.SELECT },
+    )) as unknown as { id: number }[];
+    await sequelize.query(
+      `INSERT INTO file_folder_mappings (organization_id, file_id, folder_id, assigned_by)
+       VALUES (:orgId, :filed, :folderId, :ownerId)`,
+      { replacements: { orgId, filed, folderId: folder.id, ownerId } },
+    );
+
+    const ids = (files: { id: number }[]) => files.map((f) => f.id).sort((a, b) => a - b);
+    const seen = async (userId: number, role: RoleName) => {
+      const api = await apiFor(userId, role);
+      const get = async (url: string) => {
+        const res = await api.get(url);
+        expect(res.status).toBe(200);
+        return res.body.data;
+      };
+      const lists: number[][] = [];
+      for (const url of ["/api/file-manager", "/api/file-manager/with-metadata"]) {
+        const { files, pagination } = await get(url);
+        expect(pagination.total).toBe(files.length);
+        lists.push(ids(files));
+      }
+      expect(lists[1]).toEqual(lists[0]);
+      const inFolder = ids(await get(`/api/virtual-folders/${folder.id}/files`));
+      const [flat] = await get("/api/virtual-folders");
+      const [node] = await get("/api/virtual-folders/tree");
+      const one = await get(`/api/virtual-folders/${folder.id}`);
+      for (const f of [flat, node, one]) expect(f.file_count).toBe(inFolder.length);
+      const loose = ids(await get("/api/virtual-folders/uncategorized"));
+      return { all: lists[0], inFolder, loose };
+    };
+
+    const everything = {
+      all: [fileId, shared, filed],
+      inFolder: [filed],
+      loose: [fileId, shared],
+    };
+    const groupMember = await user("Editor");
+    await joinThroughGroup(groupMember);
+    expect(await seen(await user("Editor"), "Editor")).toEqual({
+      all: [shared],
+      inFolder: [],
+      loose: [shared],
+    });
+    expect(await seen(groupMember, "Editor")).toEqual(everything);
+    expect(await seen(await user("Auditor", projectId), "Auditor")).toEqual(everything);
+    expect(await seen(await user("Admin"), "Admin")).toEqual(everything);
+  });
+
+  it("shows only the versions the caller can open", async () => {
+    const shared = await createTestFile(orgId, ownerId);
+    await sequelize.query(
+      `UPDATE files SET file_group_id = '6f1c2f0a-3a55-4d0e-9a53-0c8f5b7a1d11' WHERE id IN (:ids)`,
+      { replacements: { ids: [fileId, shared] } },
+    );
+    const versions = async (userId: number, role: RoleName, id: number) => {
+      const res = await (await apiFor(userId, role)).get(`/api/file-manager/${id}/versions`);
+      if (res.status !== 200) return res.status;
+      expect(res.body.data.pagination.total).toBe(res.body.data.versions.length);
+      return res.body.data.versions.map((v: { id: number }) => v.id).sort();
+    };
+    const outsider = await user("Editor");
+    expect(await versions(outsider, "Editor", fileId)).toBe(403);
+    expect(await versions(outsider, "Editor", shared)).toEqual([shared]);
+    expect(await versions(ownerId, "Editor", fileId)).toEqual([fileId, shared]);
+  });
+
   it("lists a FRIA's files only to people who can read its use case", async () => {
     const [fria] = (await sequelize.query(
       `INSERT INTO fria_assessments (organization_id, project_id, version, status, created_by)

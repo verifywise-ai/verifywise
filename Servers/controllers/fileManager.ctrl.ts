@@ -505,7 +505,7 @@ export const listFiles = async (req: Request, res: Response): Promise<any> => {
   const auth = validateAndParseAuth(req, res);
   if (!auth) return; // Response already sent
 
-  const { orgId } = auth;
+  const { userId, orgId } = auth;
 
   // Parse pagination parameters
   const page = req.query.page
@@ -532,6 +532,7 @@ export const listFiles = async (req: Request, res: Response): Promise<any> => {
 
   try {
     const { files, total } = await getOrganizationFiles(req.organizationId!, {
+      onlyReadableBy: { userId, role: req.role! },
       limit: validPageSize,
       offset,
     });
@@ -1294,7 +1295,7 @@ export const listFilesWithMetadata = async (req: Request, res: Response): Promis
   const auth = validateAndParseAuth(req, res);
   if (!auth) return;
 
-  const { orgId } = auth;
+  const { userId, orgId } = auth;
 
   const page = req.query.page
     ? Number(Array.isArray(req.query.page) ? req.query.page[0] : req.query.page)
@@ -1330,6 +1331,7 @@ export const listFilesWithMetadata = async (req: Request, res: Response): Promis
 
   try {
     const { files, total } = await getOrganizationFilesWithMetadata(req.organizationId!, {
+      onlyReadableBy: { userId, role: req.role! },
       limit: validPageSize,
       offset,
       daysUntilExpiry,
@@ -1574,6 +1576,10 @@ export const getFileVersionHistory = async (req: Request, res: Response): Promis
       return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
     }
 
+    if (!(await canUserAccessFile(fileId, userId, req.role!, orgId))) {
+      return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
+    }
+
     if (!file.file_group_id) {
       // No group ID means no version history — return just this file as a
       // single-row page so the response shape stays consistent.
@@ -1586,6 +1592,7 @@ export const getFileVersionHistory = async (req: Request, res: Response): Promis
     }
 
     const { versions, total } = await getFileVersionHistoryRepo(file.file_group_id, orgId, {
+      onlyReadableBy: { userId, role: req.role! },
       limit: validPageSize,
       offset,
     });
