@@ -1104,8 +1104,8 @@ export const de: Record<string, string> = {
   "Also check earlier prompts": "Auch frühere Prompts prüfen",
   "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.":
     "Beginnt 24 Stunden nach der ersten Prüfung einer Person. Frühere Prompts nutzen höchstens die Hälfte des Tageslimits, abzüglich dessen, was neue Prompts an diesem Tag verbraucht haben. Wenn neue Prompts täglich die Hälfte verbrauchen, erhöhen Sie das Limit.",
-  "When the daily limit is reached, new prompts wait until the next day, so a busy day can need a higher limit.":
-    "Ist das Tageslimit erreicht, warten neue Prompts bis zum nächsten Tag. An Tagen mit vielen Prompts kann daher ein höheres Limit nötig sein.",
+  "Earlier prompts count toward the daily limit. Once it is reached, new prompts wait until the next day, so a busy day can need a higher limit.":
+    "Frühere Prompts zählen zum Tageslimit. Ist es erreicht, warten neue Prompts bis zum nächsten Tag. An Tagen mit vielen Prompts kann daher ein höheres Limit nötig sein.",
   "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.":
     "Personen, die ein Team verlassen haben und zurückgekehrt sind, können ausgenommen sein. Bei Personen, die nach dem erneuten Einschalten oder Verbinden von Copilot-Nutzung hinzukommen, sind Prompts aus der Zeit davor ausgenommen.",
   "Prompts sent before checking began for a person are not checked.":
@@ -2334,8 +2334,8 @@ export const fr: Record<string, string> = {
   "Also check earlier prompts": "Vérifier aussi les prompts antérieurs",
   "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.":
     "Commence 24 heures après la première vérification d'une personne. Les prompts antérieurs utilisent au plus la moitié de la limite quotidienne, moins ce que les nouveaux prompts ont utilisé ce jour-là. Si les nouveaux prompts en utilisent la moitié chaque jour, augmentez la limite.",
-  "When the daily limit is reached, new prompts wait until the next day, so a busy day can need a higher limit.":
-    "Une fois la limite quotidienne atteinte, les nouveaux prompts attendent le lendemain. Une journée chargée peut donc nécessiter une limite plus élevée.",
+  "Earlier prompts count toward the daily limit. Once it is reached, new prompts wait until the next day, so a busy day can need a higher limit.":
+    "Les prompts antérieurs comptent dans la limite quotidienne. Une fois celle-ci atteinte, les nouveaux prompts attendent le lendemain. Une journée chargée peut donc nécessiter une limite plus élevée.",
   "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.":
     "Les personnes qui ont quitté une équipe puis sont revenues peuvent être exclues. Pour les personnes ajoutées après une réactivation ou une reconnexion de l'utilisation de Copilot, les prompts antérieurs à ce moment sont exclus.",
   "Prompts sent before checking began for a person are not checked.":
@@ -3556,8 +3556,8 @@ export const es: Record<string, string> = {
   "Also check earlier prompts": "Comprobar también los prompts anteriores",
   "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.":
     "Empieza 24 horas después de la primera comprobación de una persona. Los prompts anteriores usan como máximo la mitad del límite diario, menos lo que hayan usado los prompts nuevos ese día. Si los prompts nuevos usan la mitad cada día, aumenta el límite.",
-  "When the daily limit is reached, new prompts wait until the next day, so a busy day can need a higher limit.":
-    "Cuando se alcanza el límite diario, los prompts nuevos esperan hasta el día siguiente, así que un día con mucha actividad puede necesitar un límite más alto.",
+  "Earlier prompts count toward the daily limit. Once it is reached, new prompts wait until the next day, so a busy day can need a higher limit.":
+    "Los prompts anteriores cuentan para el límite diario. Cuando se alcanza, los prompts nuevos esperan hasta el día siguiente, así que un día con mucha actividad puede necesitar un límite más alto.",
   "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.":
     "Las personas que dejaron un equipo y volvieron pueden quedar excluidas. Para las personas añadidas después de volver a activar o conectar el uso de Copilot, se excluyen los prompts anteriores a ese momento.",
   "Prompts sent before checking began for a person are not checked.":

@@ -217,6 +217,11 @@ describe("failure", () => {
     ["a request that is too large", "provider_rejected", { model: throwing(apiError(413)) }],
     ["a request that makes no sense", "provider_rejected", { model: throwing(apiError(422)) }],
     ["a rate limit", "provider_error", { model: throwing(apiError(429)) }],
+    [
+      "a rate limit inside a 200 answer",
+      "provider_error",
+      { model: throwing(Object.assign(apiError(200), { cause: zodError() })) },
+    ],
     ["a provider error", "provider_error", { model: throwing(apiError(500)) }],
     [
       "a provider error with validation issues",

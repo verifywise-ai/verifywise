@@ -23,6 +23,7 @@ export class HeldSteps {
   private held: FinishedStep[] = [];
   private released: FinishedStep[] = [];
   private answered = false;
+  private answerCount = 0;
   private failed = false;
 
   onCall(ok: boolean): void {
@@ -31,6 +32,7 @@ export class HeldSteps {
       return;
     }
     this.answered = true;
+    this.answerCount += 1;
     this.released.push(...this.held.splice(0));
   }
 
@@ -46,6 +48,11 @@ export class HeldSteps {
   /** Whether any call worked so far. */
   get anyAnswer(): boolean {
     return this.answered;
+  }
+
+  /** How many calls worked so far. */
+  get answers(): number {
+    return this.answerCount;
   }
 
   /** Whether a step still waits for a call that works. */

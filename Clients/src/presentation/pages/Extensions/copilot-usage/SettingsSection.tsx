@@ -264,7 +264,7 @@ export function SettingsSection({ settings }: { settings: CopilotUsageSettings }
             </Note>
             <Note>
               {t(
-                "When the daily limit is reached, new prompts wait until the next day, so a busy day can need a higher limit.",
+                "Earlier prompts count toward the daily limit. Once it is reached, new prompts wait until the next day, so a busy day can need a higher limit.",
               )}
             </Note>
             <Note>

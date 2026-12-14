@@ -1107,9 +1107,35 @@ describe("earlier prompts", () => {
         }
         expect(steps()).toEqual([]);
         expect(await start()).toMatchObject({ code: null });
-        expect(steps()).toMatchObject([{ handled: [{ id: "large", result: { checked: false } }] }]);
+        // Not sent: the daily limit got it back.
+        expect(steps()).toMatchObject([
+          { handled: [{ id: "large", result: { checked: false }, sent: false }] },
+        ]);
         expect(progress.get(1)).toMatchObject({ before: daysBefore(30), failedRuns: 0 });
         expect(mockSaveEarlierFailure).toHaveBeenCalledTimes(4);
+      });
+
+      it("people without earlier prompts do not hide that the model is down", async () => {
+        for (let id = 1; id <= 40; id++) {
+          progress.set(id, { before: COVERED, from: null, handled: [] });
+          if (id % 2) store.set(`user-${id}`, [typed(`p${id}`, daysBefore(1))]);
+        }
+        answersWhile(() => false, busy);
+        expect(await start()).toMatchObject({ code: null });
+        expect(generate.mock.calls.length).toBeLessThanOrEqual(16);
+      });
+
+      it("nothing is passed over once the setting is off", async () => {
+        progress.get(1)!.failedRuns = 4;
+        store.set("user-1", [typed("large", daysBefore(1))]);
+        answersWhile((text) => {
+          if (text.includes(TEST_QUESTION)) settings = { ...settings, earlier_days: 0 };
+          return !text.includes("<large>");
+        }, busy);
+        await start();
+        expect(questions()).toBe(1);
+        expect(steps()).toEqual([]);
+        expect(progress.get(1)).toMatchObject({ before: COVERED, failedRuns: 4 });
       });
 
       it("a run in which nothing worked does not count, not even as the fifth", async () => {

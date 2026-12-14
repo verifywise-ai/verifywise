@@ -35,8 +35,9 @@ function privateFailure(err: unknown): PrivateFailure {
   const { name, statusCode } = (err ?? {}) as { name?: unknown; statusCode?: unknown };
   if (ABORT_NAMES.includes(name)) return "timeout";
   if (REJECTED_STATUSES.includes(statusCode)) return "provider_rejected";
-  // Before the output is looked at: the body of such an answer is not the model's.
-  if (typeof statusCode === "number" && statusCode >= 400) return "provider_error";
+  // Before the output is looked at: the body of such an answer is not the model's. Some providers
+  // send a rate limit or an outage with status 200, so a success counts here too.
+  if (typeof statusCode === "number") return "provider_error";
   return NoObjectGeneratedError.isInstance(err) || extractValidationIssues(err)
     ? "invalid_output"
     : "provider_error";

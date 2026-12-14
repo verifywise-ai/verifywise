@@ -207,17 +207,22 @@ export async function readEarlierPrompts(wholeRun: SyncRun): Promise<void> {
   const queue = [...all.slice(first), ...all.slice(0, first)];
   let failures = 0;
   let failuresInARow = 0;
+  /** Turns the model ended by failing since the last call that worked. */
+  let modelFailures = 0;
+  let answersSeen = 0;
   let givenUp = false;
 
-  const noteFailure = (): void => {
+  /** Somebody without prompts in the period says nothing about the model, so only a call does. */
+  const noteModelFailure = (): void => {
     failures += 1;
-    failuresInARow += 1;
-    givenUp ||= failuresInARow >= SYNC_MAX_FAILURES_IN_A_ROW;
+    modelFailures = held.answers > answersSeen ? 1 : modelFailures + 1;
+    answersSeen = held.answers;
+    givenUp ||= modelFailures >= SYNC_MAX_FAILURES_IN_A_ROW;
   };
   const attempt = async (work: () => Promise<unknown>): Promise<void> => {
     try {
-      if ((await work()) === "failed") noteFailure();
-      else failuresInARow = 0;
+      if ((await work()) === "failed") noteModelFailure();
+      failuresInARow = 0;
     } catch (error) {
       // Too many steps are held.
       if (error instanceof CopilotSyncError && error.code === "model_unavailable") {
@@ -226,8 +231,11 @@ export async function readEarlierPrompts(wholeRun: SyncRun): Promise<void> {
       }
       if (isRunEnding(error)) return control.fail(error);
       if (control.signal.aborted) return;
-      noteFailure();
-      givenUp ||= error instanceof GraphError && error.code === "unauthorized";
+      failures += 1;
+      failuresInARow += 1;
+      givenUp ||=
+        failuresInARow >= SYNC_MAX_FAILURES_IN_A_ROW ||
+        (error instanceof GraphError && error.code === "unauthorized");
     }
   };
   const saveReleased = async (): Promise<void> => {
@@ -255,7 +263,8 @@ export async function readEarlierPrompts(wholeRun: SyncRun): Promise<void> {
   }
   await saveReleased();
   for (const step of run.failed) {
-    if (control.stopped) break;
+    // Asked again: an Admin may have turned it off since, and giving up cannot be undone.
+    if (control.stopped || !(await isOn(run)) || !(await readDays(run))) break;
     await attempt(() => during("saving", () => endFailed(run, step)));
   }
   control.throwIfFailed();
