@@ -76,7 +76,7 @@ python-multipart==0.0.32
 pytz==2026.5
 PyYAML==6.0.3
 questionary==2.1.1
-redis==8.1.0
+redis==8.2.0
 regex==2026.7.19
 reportlab==4.4.10
 requests==2.33.0
