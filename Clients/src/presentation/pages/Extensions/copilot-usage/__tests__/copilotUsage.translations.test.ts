@@ -26,9 +26,9 @@ function sourceTexts(files: string[]): string[] {
       }
     }
   }
-  // Product names, a provider and the icon of a tab.
+  // Product names and a provider.
   return [...texts].filter(
-    (text) => !["Custom", "Microsoft 365 Copilot", "Microsoft Teams", "Radar"].includes(text),
+    (text) => !["Custom", "Microsoft 365 Copilot", "Microsoft Teams"].includes(text),
   );
 }
 

@@ -1,23 +1,19 @@
-import { Box, Stack, Typography } from "@mui/material";
-import { MessageSquare, UserX, Users, UsersRound } from "lucide-react";
-import type {
-  CopilotUsageOverview,
-  CopilotUsagePromptPreview,
-} from "../../../application/repository/copilotUsage.repository";
+import type { ReactNode } from "react";
+import { Box, CircularProgress, Stack, Typography } from "@mui/material";
+import { CircleDashed, MessageSquare } from "lucide-react";
+import type { CopilotUsageCoverage } from "../../../application/repository/copilotUsage.repository";
+import { useCopilotCoverage } from "../../../application/hooks/useCopilotCoverage";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../application/hooks/useTranslation";
-import { fill } from "../../../i18n/fill";
+import { fill, pluralKey } from "../../../i18n/fill";
+import { CustomizableButton } from "../../components/button/customizable-button";
 import { DashboardCard } from "../../components/Cards/DashboardCard";
 import { StatCard } from "../../components/Cards/StatCard";
 import { VWBarChart } from "../../components/Charts/VWCharts";
 import { palette } from "../../themes/palette";
-import {
-  COPILOT_PERIODS,
-  copilotAppName,
-  countByTime,
-  countNames,
-  type Count,
-} from "./copilotReport";
+import { FeedbackAlert, Note } from "../Extensions/copilot-usage/parts";
+import { runReason } from "../Extensions/copilot-usage/syncMessages";
+import { addUp, copilotAppName, type Count } from "./copilotReport";
 
 const CHART_HEIGHT = 220;
 /** Room for one horizontal bar with its name; the chart drops names that do not fit. */
@@ -26,141 +22,287 @@ const BAR_HEIGHT = 28;
 /** Small counts would otherwise get ticks such as 0.5. */
 const wholeNumber = (value: number) => (Number.isInteger(value) ? String(value) : "");
 
-interface CopilotOverviewProps {
-  overview: CopilotUsageOverview;
-  report: CopilotUsagePromptPreview;
-}
+const TWO_COLUMNS = {
+  display: "grid",
+  gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
+  gap: "16px",
+};
 
-/** A name for each bar. The hour that a clock going back repeats gets its time zone too. */
-function barNames(dates: Date[], lang: string, label: Intl.DateTimeFormatOptions): string[] {
-  const names = dates.map((date) => date.toLocaleString(lang, label));
-  return names.map((name, i) =>
-    names.indexOf(name) === names.lastIndexOf(name)
-      ? name
-      : dates[i].toLocaleString(lang, { ...label, timeZoneName: "short" }),
-  );
-}
+/**
+ * How much Copilot was used, what the checks covered and what they did not, from the numbers
+ * the checks stored: opening it asks Microsoft for nothing. It never says that all is well: some
+ * use is never covered, and a number of 0 says nothing about that.
+ *
+ * `canOpenPrompts`: whether the viewer has the Prompts tab, which shows the result of each prompt.
+ */
+export function CopilotOverview({ canOpenPrompts = false }: { canOpenPrompts?: boolean }) {
+  const { t } = useTranslation();
+  const { data, isFetching, refetch } = useCopilotCoverage();
 
-export function CopilotOverview({ overview, report }: CopilotOverviewProps) {
-  const { t, lang } = useTranslation();
-  const formatDate = useFormattedDate();
-  const { teams, settings } = overview;
-  const { activity } = report;
+  if (!data) {
+    return isFetching ? (
+      <Box sx={{ display: "flex", justifyContent: "center", p: "16px" }}>
+        <CircularProgress size={24} aria-label={t("Loading")} />
+      </Box>
+    ) : (
+      <Stack sx={{ gap: "16px", alignItems: "flex-start" }}>
+        <FeedbackAlert feedback={{ variant: "error", text: t("Could not load the overview.") }} />
+        <CustomizableButton
+          variant="outlined"
+          text={t("Try again")}
+          testId="button-copilot-coverage-reload"
+          onClick={() => void refetch()}
+        />
+      </Stack>
+    );
+  }
 
-  const { name: periodName, unit, label } = COPILOT_PERIODS[report.period];
-  const bars = countByTime(report);
-  const names = barNames(
-    bars.map(({ date }) => date),
-    lang,
-    label,
-  );
-  const byTime = bars.map(({ count }, i) => ({ name: names[i], count }));
-  const timeTitle = {
-    hour: t("Prompts per hour"),
-    day: t("Prompts per day"),
-    month: t("Prompts per month"),
-  }[unit];
-  const byApp = countNames(activity.map(({ app_class }) => copilotAppName(app_class, t)));
-  const byTeam = countNames(
-    activity.map(({ team }) => team ?? t("Team not shown")),
-    // With names off, a small team's name must not show up here either.
-    settings.show_employee_names ? teams.map(({ name }) => name) : [],
-  );
-  const { people_left_out: leftOut, people_read: peopleRead } = report;
+  const { status, prompts, last_finished_at: lastFinishedAt, open_findings: openFindings } = data;
+  // Disconnecting, or switching off every sensitive use, leaves the earlier results in place.
+  const hasResults =
+    status === "ready" ||
+    (status === "not_set_up" &&
+      (lastFinishedAt !== null || prompts.checked + prompts.not_checked + openFindings > 0));
 
   return (
     <Stack sx={{ gap: "16px" }}>
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: { xs: "repeat(2, 1fr)", md: "repeat(4, 1fr)" },
-          gap: "16px",
-        }}
-      >
-        <StatCard
-          title={t("Prompts")}
-          value={report.total}
-          Icon={MessageSquare}
-          subtitle={t(periodName)}
+      {status === "not_set_up" && (
+        <FeedbackAlert
+          feedback={{
+            variant: "info",
+            text: t(
+              "Prompts are not being checked. This needs a Microsoft 365 connection, the confirmed employee notice, at least one team, an LLM key and at least one sensitive use that is switched on.",
+            ),
+          }}
         />
-        <StatCard
-          title={t("People using Copilot")}
-          value={report.people_active ?? t("Fewer than 5")}
-          Icon={Users}
-          subtitle={fill(t("People read: {count}"), { count: peopleRead ?? t("Fewer than 5") })}
+      )}
+      {status === "waiting" && (
+        <FeedbackAlert
+          feedback={{
+            variant: "info",
+            text: t(
+              "No check has finished since Microsoft 365 was connected, so there are no numbers yet. Checks are started in Copilot settings, by hand or on a schedule.",
+            ),
+          }}
         />
-        <StatCard
-          title={t("Teams")}
-          value={teams.length}
-          Icon={UsersRound}
-          subtitle={fill(t("People in these teams: {count}"), { count: report.people_covered })}
+      )}
+      {status !== "not_set_up" && <HowCurrent coverage={data} />}
+      {hasResults && data.last_run_code && <EndedEarly code={data.last_run_code} />}
+      {data.teams_not_found.length > 0 && (
+        <FeedbackAlert
+          feedback={{
+            variant: "info",
+            text: fill(t("Microsoft 365 no longer has the groups of these teams: {names}."), {
+              names: data.teams_not_found.join(", "),
+            }),
+          }}
         />
-        <StatCard
-          title={t("People not readable")}
-          value={report.people_not_readable ?? t("Not shown")}
-          Icon={UserX}
-          subtitle={
-            report.people_not_readable === null
-              ? t("Fewer than 5 people were read")
-              : t("They may not have a Copilot licence")
-          }
-        />
-      </Box>
-
-      <ChartCard title={timeTitle} data={byTime} isEmpty={activity.length === 0} />
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
-          gap: "16px",
-        }}
-      >
-        <ChartCard title={t("Prompts by app")} data={byApp} isEmpty={byApp.length === 0} bars />
-        <ChartCard
-          title={t("Prompts by team")}
-          data={byTeam}
-          isEmpty={activity.length === 0}
-          bars
-        />
-      </Box>
-
-      <Typography sx={{ fontSize: "13px", color: palette.text.tertiary }}>
-        {fill(t("Read from Microsoft on {date}."), {
-          date: formatDate(report.to, { includeTime: true }),
-        })}{" "}
-        {leftOut > 0 &&
-          `${fill(t("People left out, because a report reads up to 50 people: {count}."), { count: leftOut })} `}
-        {t("People outside the chosen teams and personal Copilot accounts are never included.")}
-      </Typography>
+      )}
+      {hasResults && <Results coverage={data} canOpenPrompts={canOpenPrompts} />}
+      <Note>
+        {t(
+          "Never covered: people outside the chosen teams, Copilot Studio agents, personal Copilot accounts, and Copilot experiences that do not save history. People without a Microsoft 365 Copilot licence may be missing.",
+        )}
+      </Note>
     </Stack>
+  );
+}
+
+/** The server skips a prompt that is older than this (SYNC_MAX_AGE_DAYS). */
+const SKIPPED_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+const isOlderThanSkipped = (date: string) => Date.now() - Date.parse(date) > SKIPPED_AFTER_MS;
+
+/** Why newer prompts may be missing from the numbers; nothing when no reason is known. */
+function HowCurrent({ coverage }: { coverage: CopilotUsageCoverage }) {
+  const { t } = useTranslation();
+  const { last_finished_at: lastFinishedAt } = coverage;
+  const reasons = [
+    coverage.last_check_failed &&
+      t("The latest check failed, so the newest prompts may not be checked yet."),
+    // Missing from an older server, which is not the same as off.
+    coverage.automatic_checks === false &&
+      t("Automatic checks are off: checks run only when somebody starts them."),
+    lastFinishedAt &&
+      isOlderThanSkipped(lastFinishedAt) &&
+      t(
+        "The last finished check was more than 7 days ago. Prompts older than 7 days are skipped, so some may never be checked.",
+      ),
+  ].filter(Boolean);
+  if (reasons.length === 0) return null;
+  return <FeedbackAlert feedback={{ variant: "warning", text: reasons.join(" ") }} />;
+}
+
+function EndedEarly({ code }: { code: string }) {
+  const { t } = useTranslation();
+  // With a missing group the others were still read to the end.
+  const result =
+    code === "group_not_found"
+      ? t("The last finished check was not complete.")
+      : t("The last finished check ended early.");
+  // Turned on again, the extension reads nothing from before that moment.
+  const rest =
+    code === "turned_off"
+      ? t("Prompts not checked by then, and those sent while it was off, are never checked.")
+      : t("More prompts may be waiting.");
+  const text = `${result} ${runReason(code, t)} ${rest}`;
+  return <FeedbackAlert feedback={{ variant: "info", text }} />;
+}
+
+function Results({
+  coverage,
+  canOpenPrompts,
+}: {
+  coverage: CopilotUsageCoverage;
+  canOpenPrompts: boolean;
+}) {
+  const { t, lang } = useTranslation();
+  const formatDate = useFormattedDate();
+  const { prompts, days, last_finished_at: lastFinishedAt } = coverage;
+  const { open_findings: openFindings } = coverage;
+
+  return (
+    <>
+      <Typography sx={{ fontSize: "13px", color: palette.text.primary }}>
+        {fill(
+          t(
+            pluralKey(
+              lang,
+              prompts.checked,
+              "Last {days} days: {checked} prompt checked, {notChecked} not checked.",
+              "Last {days} days: {checked} prompts checked, {notChecked} not checked.",
+            ),
+          ),
+          { days, checked: prompts.checked, notChecked: prompts.not_checked },
+        )}
+      </Typography>
+      {lastFinishedAt && (
+        <Note>
+          {fill(t("Last finished check: {date}"), {
+            date: formatDate(lastFinishedAt, { includeTime: true }),
+          })}
+        </Note>
+      )}
+      <Box
+        data-testid="copilot-coverage-prompts"
+        sx={{ ...TWO_COLUMNS, gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}
+      >
+        <StatCard title={t("Prompts checked")} value={prompts.checked} Icon={MessageSquare} />
+        <StatCard
+          title={t("Prompts not checked")}
+          value={prompts.not_checked}
+          Icon={CircleDashed}
+        />
+      </Box>
+      <Note>
+        {t(
+          "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are never checked.",
+        )}
+      </Note>
+      <Note>
+        {t(
+          "“Not checked” counts only prompts that were read. Prompts not read yet, and those of people who are not readable, are in neither number.",
+        )}
+      </Note>
+      {prompts.not_checked > 0 && (
+        <Note>
+          {t(
+            "Possible reasons: a prompt waited more than 7 days, for example because of the daily limit, the language model gave no usable answer, or a sensitive use was changed during the check.",
+          )}
+        </Note>
+      )}
+      <Box>
+        <Typography sx={{ fontSize: "13px", fontWeight: 500, color: palette.text.primary }}>
+          {fill(
+            canOpenPrompts && openFindings > 0
+              ? t("Open findings: {count}. See the Prompts tab for the prompts behind them.")
+              : t("Open findings: {count}"),
+            { count: openFindings },
+          )}
+        </Typography>
+        {openFindings === 0 && (
+          <Note>
+            {t("This does not mean that there was no sensitive use: some use is never checked.")}
+          </Note>
+        )}
+      </Box>
+      <Usage coverage={coverage} />
+      <Box sx={TWO_COLUMNS}>
+        <DashboardCard title={t("People, by their latest check")}>
+          <People coverage={coverage} />
+        </DashboardCard>
+      </Box>
+    </>
+  );
+}
+
+/** Every chart counts the prompts that were read, so checked and not checked together. */
+function Usage({ coverage }: { coverage: CopilotUsageCoverage }) {
+  const { t, lang } = useTranslation();
+  const { apps, by_day: days, by_team: teams } = coverage;
+  const byDay =
+    days &&
+    days.map(({ day, prompts }) => ({
+      // A UTC day, not a moment: the reader's time zone must not move it.
+      name: new Date(day).toLocaleDateString(lang, {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }),
+      count: prompts,
+    }));
+  const byApp = addUp(
+    apps.map(({ app_class, prompts }) => ({ name: copilotAppName(app_class, t), count: prompts })),
+  );
+  const byTeam =
+    teams &&
+    teams.map(({ name, prompts }) => ({
+      name: name ?? t("Other teams"),
+      count: prompts,
+    }));
+
+  return (
+    <>
+      {byDay !== undefined && (
+        <Stack sx={{ gap: "8px" }}>
+          <ChartCard title={t("Prompts read per day")} data={byDay} />
+          <Note>
+            {t(
+              "Each prompt counts on the day a check read it (UTC), which can be later than the day it was sent.",
+            )}
+          </Note>
+        </Stack>
+      )}
+      <Box sx={TWO_COLUMNS}>
+        {byTeam !== undefined && <ChartCard title={t("Prompts by team")} data={byTeam} bars />}
+        <ChartCard title={t("Prompts by app")} data={byApp} bars />
+      </Box>
+      {teams?.some(({ name }) => name === null) && (
+        <Note>
+          {t(
+            "“Other teams” are teams that are no longer covered and, with employee names off, teams of fewer than 5 people.",
+          )}
+        </Note>
+      )}
+    </>
   );
 }
 
 interface ChartCardProps {
   title: string;
-  data: Count[];
-  isEmpty: boolean;
-  /** One horizontal bar per name instead of one column per hour, day or month. */
+  /** Null when it is hidden for a small group. */
+  data: Count[] | null;
+  /** One horizontal bar per name instead of one column per day. */
   bars?: boolean;
 }
 
-function ChartCard({ title, data, isEmpty, bars = false }: ChartCardProps) {
+function ChartCard({ title, data, bars = false }: ChartCardProps) {
   const { t } = useTranslation();
   return (
     <DashboardCard title={title}>
-      {isEmpty ? (
-        <Box
-          sx={{
-            height: CHART_HEIGHT,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Typography sx={{ fontSize: "13px", color: palette.text.tertiary }}>
-            {t("No prompts in this period")}
-          </Typography>
-        </Box>
+      {!data ? (
+        <Note>{t("Not shown for small groups")}</Note>
+      ) : data.every(({ count }) => count === 0) ? (
+        <Note>{t("No prompts in this period")}</Note>
       ) : (
         <Box
           role="img"
@@ -182,5 +324,79 @@ function ChartCard({ title, data, isEmpty, bars = false }: ChartCardProps) {
         </Box>
       )}
     </DashboardCard>
+  );
+}
+
+function People({ coverage }: { coverage: CopilotUsageCoverage }) {
+  const { t } = useTranslation();
+  const { people, people_rounded: rounded = false } = coverage;
+
+  if (coverage.people_hidden) return <Note>{t("Not shown for small groups")}</Note>;
+  if (!people) return <Note>{t("No numbers yet")}</Note>;
+
+  // With names off the server hides everything as soon as a number is 1 to 4, so a 0 is exact.
+  const number = (count: number) =>
+    rounded && count > 0 ? fill(t("about {count}"), { count }) : count;
+  return (
+    <Rows>
+      <Row label={t("In the chosen teams")} value={number(people.covered)} />
+      <Row label={t("New prompts read")} value={number(people.read)} />
+      <Row label={t("No new prompts")} value={number(people.no_activity)} />
+      <Row
+        label={t("Not readable")}
+        note={t("Microsoft did not give their prompts.")}
+        value={number(people.not_readable)}
+      />
+      {people.failed > 0 && (
+        <Row
+          label={t("Check not finished")}
+          note={t("They are tried again at the next check.")}
+          value={number(people.failed)}
+        />
+      )}
+      {people.waiting > 0 && (
+        <Row
+          label={t("Waiting")}
+          note={t("They wait for the next check.")}
+          value={number(people.waiting)}
+        />
+      )}
+    </Rows>
+  );
+}
+
+function Rows({ children }: { children: ReactNode }) {
+  return (
+    <Stack component="dl" data-vw-no-translate="true" sx={{ gap: "8px", m: 0 }}>
+      {children}
+    </Stack>
+  );
+}
+
+function Row({ label, value, note }: { label: string; value: ReactNode; note?: string }) {
+  return (
+    <Box sx={{ display: "flex", justifyContent: "space-between", gap: "16px", fontSize: "13px" }}>
+      <Box
+        component="dt"
+        sx={{
+          display: "flex",
+          flexWrap: "wrap",
+          columnGap: "8px",
+          minWidth: 0,
+          overflowWrap: "anywhere",
+        }}
+      >
+        <Box component="span" sx={{ color: palette.text.secondary }}>
+          {label}
+        </Box>
+        {note && <Note>{note}</Note>}
+      </Box>
+      <Box
+        component="dd"
+        sx={{ m: 0, fontWeight: 500, color: palette.text.primary, whiteSpace: "nowrap" }}
+      >
+        {value}
+      </Box>
+    </Box>
   );
 }

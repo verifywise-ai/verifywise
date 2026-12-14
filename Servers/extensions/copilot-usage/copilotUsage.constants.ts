@@ -116,6 +116,6 @@ export const STATS_DAYS = 365;
 /** Prompts the model was unsure about, of one team and use, before a finding is opened. */
 export const UNCLEAR_TO_OPEN = 3;
 
-/** The Coverage tab: the UTC days it sums, today included, and how many apps it names. */
+/** The Overview tab: the UTC days it sums, today included, and how many apps it names. */
 export const COVERAGE_DAYS = 30;
 export const COVERAGE_MAX_APPS = 20;

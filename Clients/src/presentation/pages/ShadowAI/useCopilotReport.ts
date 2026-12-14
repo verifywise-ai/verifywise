@@ -35,13 +35,13 @@ interface CopilotReportOptions {
   overview: CopilotUsageOverview | undefined;
   /** Loaded, connected and with teams. */
   ready: boolean;
-  /** A tab that shows the report is open. */
+  /** The Prompts tab is open. */
   visible: boolean;
   refetchOverview: () => Promise<CopilotUsageOverview | undefined>;
 }
 
 /**
- * The report, read from Microsoft when a tab first shows it, on Refresh and for another
+ * The report, read from Microsoft when the Prompts tab first shows it, on Refresh and for another
  * period. It stays in this state only: never in the query cache or browser storage, and it
  * is gone when the page closes. Each read is recorded in the audit log, so changing tabs
  * must not read again.

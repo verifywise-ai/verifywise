@@ -661,7 +661,7 @@ describe("reviewers", () => {
     await connection();
     expect(
       screen.getByText(
-        "Reviewers can open the Coverage tab and see the results. Admins can always do this and do not need to be added.",
+        "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Can view prompts: Bo Lind" })).toBeChecked();

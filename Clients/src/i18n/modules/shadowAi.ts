@@ -284,11 +284,10 @@ export const de: Record<string, string> = {
     '"blocked", wenn der Proxy die Anfrage abgelehnt hat. Jeder andere Wert wird als "allowed" gespeichert',
   'Every line must start or end with vw_source=<key>, using its syslog source\'s key. A Netskope JSON object can carry it as a top-level "vw_source" member instead. An RFC 3164 or RFC 5424 header is removed before parsing. One example line per parser:':
     'Jede Zeile muss mit vw_source=<key> beginnen oder enden, mit dem Schlüssel ihrer Syslog-Quelle. Ein Netskope-JSON-Objekt kann ihn stattdessen als Mitglied "vw_source" auf oberster Ebene enthalten. Ein RFC-3164- oder RFC-5424-Header wird vor dem Parsen entfernt. Eine Beispielzeile pro Parser:',
-  "Coverage": "Abdeckung",
   "Could not load this page.": "Diese Seite konnte nicht geladen werden.",
   "You can change the Copilot settings. To see results here, you need to be chosen as a reviewer there.":
     "Sie können die Copilot-Einstellungen ändern. Um hier Ergebnisse zu sehen, müssen Sie dort als Prüfer ausgewählt sein.",
-  "Could not load the coverage.": "Die Abdeckung konnte nicht geladen werden.",
+  "Could not load the overview.": "Die Übersicht konnte nicht geladen werden.",
   "No check has finished since Microsoft 365 was connected, so there are no numbers yet. Checks are started in Copilot settings, by hand or on a schedule.":
     "Seit der Verbindung mit Microsoft 365 wurde noch keine Prüfung abgeschlossen, daher gibt es noch keine Zahlen. Prüfungen werden in den Copilot-Einstellungen gestartet, von Hand oder nach Zeitplan.",
   "Microsoft 365 no longer has the groups of these teams: {names}.":
@@ -302,9 +301,19 @@ export const de: Record<string, string> = {
   "Prompts not checked": "Nicht geprüfte Prompts",
   "Possible reasons: a prompt waited more than 7 days, for example because of the daily limit, the language model gave no usable answer, or a sensitive use was changed during the check.":
     "Mögliche Gründe: Ein Prompt hat mehr als 7 Tage gewartet, zum Beispiel wegen des Tageslimits, das Sprachmodell gab keine brauchbare Antwort, oder eine sensible Nutzung wurde während der Prüfung geändert.",
+  "Prompts read per day": "Gelesene Prompts pro Tag",
+  "Other teams": "Andere Teams",
+  "Each prompt counts on the day a check read it (UTC), which can be later than the day it was sent.":
+    "Jeder Prompt zählt an dem Tag, an dem eine Prüfung ihn gelesen hat (UTC). Das kann später sein als der Tag, an dem er gesendet wurde.",
+  "“Other teams” are teams that are no longer covered and, with employee names off, teams of fewer than 5 people.":
+    "„Andere Teams“ sind Teams, die nicht mehr erfasst werden, und bei ausgeblendeten Namen der Mitarbeitenden auch Teams mit weniger als 5 Personen.",
+  "People whose prompts Microsoft did not give: {count}.":
+    "Personen, deren Prompts Microsoft nicht geliefert hat: {count}.",
   "Open findings: {count}": "Offene Feststellungen: {count}",
   "Open findings: {count}. See the Prompts tab for the prompts behind them.":
     "Offene Feststellungen: {count}. Die zugehörigen Prompts finden Sie im Tab „Prompts“.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are never checked.":
+    "Die Prüfung beginnt mit dem ersten Prüflauf, der eine Person in einem ausgewählten Team findet. Früher gesendete Prompts werden nie geprüft.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Das bedeutet nicht, dass es keine sensible Nutzung gab: Ein Teil der Nutzung wird nie geprüft.",
   "People, by their latest check": "Personen, nach ihrer letzten Prüfung",
@@ -324,8 +333,8 @@ export const de: Record<string, string> = {
     "Nie erfasst: Personen außerhalb der ausgewählten Teams, Copilot-Studio-Agenten, private Copilot-Konten und Copilot-Funktionen, die keinen Verlauf speichern. Personen ohne Microsoft-365-Copilot-Lizenz können fehlen.",
   "Prompts are not being checked. This needs a Microsoft 365 connection, the confirmed employee notice, at least one team, an LLM key and at least one sensitive use that is switched on.":
     "Prompts werden derzeit nicht geprüft. Dafür braucht es eine Microsoft-365-Verbindung, die bestätigte Information der Mitarbeitenden, mindestens ein Team, einen LLM-Schlüssel und mindestens eine eingeschaltete sensible Nutzung.",
-  "Choose Prompts or Activity to read recent prompts from Microsoft 365. Each view is recorded in the audit log.":
-    "Wählen Sie Prompts oder Aktivität, um aktuelle Prompts aus Microsoft 365 zu lesen. Jede Ansicht wird im Audit-Protokoll festgehalten.",
+  "Choose Prompts to read recent prompts from Microsoft 365. Each view is recorded in the audit log.":
+    "Wählen Sie Prompts, um aktuelle Prompts aus Microsoft 365 zu lesen. Jede Ansicht wird im Audit-Protokoll festgehalten.",
   "The last finished check was not complete.":
     "Die letzte abgeschlossene Prüfung war nicht vollständig.",
   "The last finished check ended early.": "Die letzte abgeschlossene Prüfung endete vorzeitig.",
@@ -617,11 +626,10 @@ export const fr: Record<string, string> = {
     '"blocked" si le proxy a refusé la requête. Toute autre valeur est enregistrée comme "allowed"',
   'Every line must start or end with vw_source=<key>, using its syslog source\'s key. A Netskope JSON object can carry it as a top-level "vw_source" member instead. An RFC 3164 or RFC 5424 header is removed before parsing. One example line per parser:':
     "Chaque ligne doit commencer ou se terminer par vw_source=<key>, avec la clé de sa source syslog. Un objet JSON Netskope peut à la place la porter comme membre \"vw_source\" de premier niveau. Un en-tête RFC 3164 ou RFC 5424 est supprimé avant l'analyse. Une ligne d'exemple par parseur :",
-  "Coverage": "Couverture",
   "Could not load this page.": "Impossible de charger cette page.",
   "You can change the Copilot settings. To see results here, you need to be chosen as a reviewer there.":
     "Vous pouvez modifier les paramètres de Copilot. Pour voir les résultats ici, vous devez y être désigné comme évaluateur.",
-  "Could not load the coverage.": "Impossible de charger la couverture.",
+  "Could not load the overview.": "Impossible de charger la vue d'ensemble.",
   "No check has finished since Microsoft 365 was connected, so there are no numbers yet. Checks are started in Copilot settings, by hand or on a schedule.":
     "Aucune vérification ne s'est terminée depuis la connexion de Microsoft 365, il n'y a donc pas encore de chiffres. Les vérifications se lancent dans les paramètres de Copilot, à la main ou selon un calendrier.",
   "Microsoft 365 no longer has the groups of these teams: {names}.":
@@ -635,9 +643,19 @@ export const fr: Record<string, string> = {
   "Prompts not checked": "Prompts non vérifiés",
   "Possible reasons: a prompt waited more than 7 days, for example because of the daily limit, the language model gave no usable answer, or a sensitive use was changed during the check.":
     "Raisons possibles : un prompt a attendu plus de 7 jours, par exemple à cause de la limite quotidienne, le modèle de langage n'a pas donné de réponse exploitable, ou un usage sensible a été modifié pendant la vérification.",
+  "Prompts read per day": "Prompts lus par jour",
+  "Other teams": "Autres équipes",
+  "Each prompt counts on the day a check read it (UTC), which can be later than the day it was sent.":
+    "Chaque prompt compte le jour où une vérification l'a lu (UTC), qui peut être postérieur au jour de son envoi.",
+  "“Other teams” are teams that are no longer covered and, with employee names off, teams of fewer than 5 people.":
+    "« Autres équipes » désigne les équipes qui ne sont plus couvertes et, si les noms des employés sont masqués, les équipes de moins de 5 personnes.",
+  "People whose prompts Microsoft did not give: {count}.":
+    "Personnes dont Microsoft n'a pas fourni les prompts : {count}.",
   "Open findings: {count}": "Constats ouverts : {count}",
   "Open findings: {count}. See the Prompts tab for the prompts behind them.":
     "Constats ouverts : {count}. Consultez l'onglet « Prompts » pour voir les prompts concernés.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are never checked.":
+    "La vérification commence avec le premier contrôle qui trouve une personne dans une équipe choisie. Les prompts envoyés avant ne sont jamais vérifiés.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Cela ne signifie pas qu'il n'y a eu aucun usage sensible : une partie de l'utilisation n'est jamais vérifiée.",
   "People, by their latest check": "Personnes, selon leur dernière vérification",
@@ -658,8 +676,8 @@ export const fr: Record<string, string> = {
     "Jamais couverts : les personnes hors des équipes choisies, les agents Copilot Studio, les comptes Copilot personnels et les expériences Copilot qui n'enregistrent pas d'historique. Les personnes sans licence Microsoft 365 Copilot peuvent manquer.",
   "Prompts are not being checked. This needs a Microsoft 365 connection, the confirmed employee notice, at least one team, an LLM key and at least one sensitive use that is switched on.":
     "Les prompts ne sont pas vérifiés. Il faut une connexion Microsoft 365, l'information des employés confirmée, au moins une équipe, une clé LLM et au moins un usage sensible activé.",
-  "Choose Prompts or Activity to read recent prompts from Microsoft 365. Each view is recorded in the audit log.":
-    "Choisissez Prompts ou Activité pour lire les prompts récents depuis Microsoft 365. Chaque consultation est consignée dans le journal d'audit.",
+  "Choose Prompts to read recent prompts from Microsoft 365. Each view is recorded in the audit log.":
+    "Choisissez Prompts pour lire les prompts récents depuis Microsoft 365. Chaque consultation est consignée dans le journal d'audit.",
   "The last finished check was not complete.":
     "La dernière vérification terminée était incomplète.",
   "The last finished check ended early.":
@@ -951,11 +969,10 @@ export const es: Record<string, string> = {
     '"blocked" si el proxy rechazó la solicitud. Cualquier otro valor se guarda como "allowed"',
   'Every line must start or end with vw_source=<key>, using its syslog source\'s key. A Netskope JSON object can carry it as a top-level "vw_source" member instead. An RFC 3164 or RFC 5424 header is removed before parsing. One example line per parser:':
     'Cada línea debe empezar o terminar con vw_source=<key>, con la clave de su fuente de syslog. Un objeto JSON de Netskope puede llevarla en su lugar como miembro "vw_source" de nivel superior. Un encabezado RFC 3164 o RFC 5424 se elimina antes del análisis. Una línea de ejemplo por parser:',
-  "Coverage": "Cobertura",
   "Could not load this page.": "No se pudo cargar esta página.",
   "You can change the Copilot settings. To see results here, you need to be chosen as a reviewer there.":
     "Puede cambiar la configuración de Copilot. Para ver los resultados aquí, debe estar elegido allí como revisor.",
-  "Could not load the coverage.": "No se pudo cargar la cobertura.",
+  "Could not load the overview.": "No se pudo cargar el resumen.",
   "No check has finished since Microsoft 365 was connected, so there are no numbers yet. Checks are started in Copilot settings, by hand or on a schedule.":
     "No ha terminado ninguna comprobación desde que se conectó Microsoft 365, así que aún no hay cifras. Las comprobaciones se inician en la configuración de Copilot, a mano o de forma programada.",
   "Microsoft 365 no longer has the groups of these teams: {names}.":
@@ -969,9 +986,19 @@ export const es: Record<string, string> = {
   "Prompts not checked": "Prompts sin comprobar",
   "Possible reasons: a prompt waited more than 7 days, for example because of the daily limit, the language model gave no usable answer, or a sensitive use was changed during the check.":
     "Posibles motivos: un prompt esperó más de 7 días, por ejemplo por el límite diario, el modelo de lenguaje no dio una respuesta útil o se modificó un uso sensible durante la comprobación.",
+  "Prompts read per day": "Prompts leídos por día",
+  "Other teams": "Otros equipos",
+  "Each prompt counts on the day a check read it (UTC), which can be later than the day it was sent.":
+    "Cada prompt cuenta el día en que una comprobación lo leyó (UTC), que puede ser posterior al día en que se envió.",
+  "“Other teams” are teams that are no longer covered and, with employee names off, teams of fewer than 5 people.":
+    "«Otros equipos» son los equipos que ya no se cubren y, si los nombres de los empleados están ocultos, los equipos de menos de 5 personas.",
+  "People whose prompts Microsoft did not give: {count}.":
+    "Personas cuyos prompts Microsoft no entregó: {count}.",
   "Open findings: {count}": "Hallazgos abiertos: {count}",
   "Open findings: {count}. See the Prompts tab for the prompts behind them.":
     "Hallazgos abiertos: {count}. Consulte la pestaña «Prompts» para ver los prompts correspondientes.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are never checked.":
+    "La comprobación empieza con la primera revisión que encuentra a una persona en un equipo elegido. Los prompts enviados antes nunca se comprueban.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Esto no significa que no haya habido ningún uso sensible: una parte del uso nunca se comprueba.",
   "People, by their latest check": "Personas, según su última comprobación",
@@ -991,8 +1018,8 @@ export const es: Record<string, string> = {
     "Nunca se cubren: las personas fuera de los equipos elegidos, los agentes de Copilot Studio, las cuentas personales de Copilot y las experiencias de Copilot que no guardan historial. Pueden faltar personas sin licencia de Microsoft 365 Copilot.",
   "Prompts are not being checked. This needs a Microsoft 365 connection, the confirmed employee notice, at least one team, an LLM key and at least one sensitive use that is switched on.":
     "Los prompts no se están comprobando. Se necesita una conexión de Microsoft 365, el aviso a los empleados confirmado, al menos un equipo, una clave LLM y al menos un uso sensible activado.",
-  "Choose Prompts or Activity to read recent prompts from Microsoft 365. Each view is recorded in the audit log.":
-    "Elija Prompts o Actividad para leer los prompts recientes de Microsoft 365. Cada consulta queda registrada en el registro de auditoría.",
+  "Choose Prompts to read recent prompts from Microsoft 365. Each view is recorded in the audit log.":
+    "Elija Prompts para leer los prompts recientes de Microsoft 365. Cada consulta queda registrada en el registro de auditoría.",
   "The last finished check was not complete.": "La última comprobación terminada no fue completa.",
   "The last finished check ended early.": "La última comprobación terminada acabó antes de tiempo.",
   "Prompts not checked by then, and those sent while it was off, are never checked.":

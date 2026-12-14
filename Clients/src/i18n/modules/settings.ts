@@ -1074,8 +1074,8 @@ export const de: Record<string, string> = {
   "Reviewers saved.": "Prüfer gespeichert.",
   "Could not save the reviewers. Try again.":
     "Die Prüfer konnten nicht gespeichert werden. Versuchen Sie es erneut.",
-  "Reviewers can open the Coverage tab and see the results. Admins can always do this and do not need to be added.":
-    "Prüfer können den Tab „Abdeckung“ öffnen und die Ergebnisse sehen. Admins können das immer und müssen nicht hinzugefügt werden.",
+  "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.":
+    "Prüfer können den Tab „Übersicht“ öffnen und die Ergebnisse sehen. Admins können das immer und müssen nicht hinzugefügt werden.",
   "No reviewers yet.": "Noch keine Prüfer.",
   "Add a reviewer": "Prüfer hinzufügen",
   "Choose a member": "Mitglied auswählen",
@@ -1116,23 +1116,12 @@ export const de: Record<string, string> = {
   "Period": "Zeitraum",
   "Last 24 hours": "Letzte 24 Stunden",
   "All time": "Gesamter Zeitraum",
-  "People using Copilot": "Personen, die Copilot nutzen",
-  "Fewer than 5": "Weniger als 5",
-  "People read: {count}": "Gelesene Personen: {count}",
-  "People in these teams: {count}": "Personen in diesen Teams: {count}",
-  "People not readable": "Nicht lesbare Personen",
-  "They may not have a Copilot licence": "Möglicherweise ohne Copilot-Lizenz",
-  "Prompts per hour": "Prompts pro Stunde",
-  "Prompts per day": "Prompts pro Tag",
-  "Prompts per month": "Prompts pro Monat",
   "Prompts by app": "Prompts nach App",
   "Prompts by team": "Prompts nach Team",
   "No prompts in this period": "Keine Prompts in diesem Zeitraum",
   "Read from Microsoft on {date}.": "Von Microsoft gelesen am {date}.",
   "People left out, because a report reads up to 50 people: {count}.":
     "Ausgelassene Personen, da ein Bericht bis zu 50 Personen liest: {count}.",
-  "People outside the chosen teams and personal Copilot accounts are never included.":
-    "Personen außerhalb der ausgewählten Teams und private Copilot-Konten sind nie enthalten.",
   "Employee": "Mitarbeiter",
   "App": "App",
   "Search prompts or people": "Prompts oder Personen suchen",
@@ -1141,8 +1130,6 @@ export const de: Record<string, string> = {
   "All teams": "Alle Teams",
   "No prompts match these filters": "Keine Prompts entsprechen diesen Filtern",
   "Refresh": "Aktualisieren",
-  "Not shown": "Nicht angezeigt",
-  "Fewer than 5 people were read": "Weniger als 5 Personen wurden gelesen",
   "Open Microsoft 365 Copilot": "Microsoft 365 Copilot öffnen",
   "See how the teams you chose use Microsoft 365 Copilot.":
     "Sehen Sie, wie die ausgewählten Teams Microsoft 365 Copilot nutzen.",
@@ -2299,8 +2286,8 @@ export const fr: Record<string, string> = {
   "Reviewers saved.": "Évaluateurs enregistrés.",
   "Could not save the reviewers. Try again.":
     "Impossible d'enregistrer les évaluateurs. Réessayez.",
-  "Reviewers can open the Coverage tab and see the results. Admins can always do this and do not need to be added.":
-    "Les évaluateurs peuvent ouvrir l'onglet « Couverture » et voir les résultats. Les administrateurs le peuvent toujours et n'ont pas besoin d'être ajoutés.",
+  "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.":
+    "Les évaluateurs peuvent ouvrir l'onglet « Vue d'ensemble » et voir les résultats. Les administrateurs le peuvent toujours et n'ont pas besoin d'être ajoutés.",
   "No reviewers yet.": "Aucun évaluateur pour le moment.",
   "Add a reviewer": "Ajouter un évaluateur",
   "Choose a member": "Choisir un membre",
@@ -2340,23 +2327,12 @@ export const fr: Record<string, string> = {
   "Period": "Période",
   "Last 24 hours": "Dernières 24 heures",
   "All time": "Depuis le début",
-  "People using Copilot": "Personnes utilisant Copilot",
-  "Fewer than 5": "Moins de 5",
-  "People read: {count}": "Personnes lues : {count}",
-  "People in these teams: {count}": "Personnes dans ces équipes : {count}",
-  "People not readable": "Personnes non lisibles",
-  "They may not have a Copilot licence": "Elles n'ont peut-être pas de licence Copilot",
-  "Prompts per hour": "Prompts par heure",
-  "Prompts per day": "Prompts par jour",
-  "Prompts per month": "Prompts par mois",
   "Prompts by app": "Prompts par application",
   "Prompts by team": "Prompts par équipe",
   "No prompts in this period": "Aucun prompt sur cette période",
   "Read from Microsoft on {date}.": "Lu depuis Microsoft le {date}.",
   "People left out, because a report reads up to 50 people: {count}.":
     "Personnes laissées de côté, car un rapport lit jusqu'à 50 personnes : {count}.",
-  "People outside the chosen teams and personal Copilot accounts are never included.":
-    "Les personnes hors des équipes choisies et les comptes Copilot personnels ne sont jamais inclus.",
   "Employee": "Employé",
   "App": "Application",
   "Search prompts or people": "Rechercher des prompts ou des personnes",
@@ -2365,8 +2341,6 @@ export const fr: Record<string, string> = {
   "All teams": "Toutes les équipes",
   "No prompts match these filters": "Aucun prompt ne correspond à ces filtres",
   "Refresh": "Actualiser",
-  "Not shown": "Non affiché",
-  "Fewer than 5 people were read": "Moins de 5 personnes ont été lues",
   "Open Microsoft 365 Copilot": "Ouvrir Microsoft 365 Copilot",
   "See how the teams you chose use Microsoft 365 Copilot.":
     "Voyez comment les équipes choisies utilisent Microsoft 365 Copilot.",
@@ -3514,8 +3488,8 @@ export const es: Record<string, string> = {
   "Reviewers saved.": "Revisores guardados.",
   "Could not save the reviewers. Try again.":
     "No se pudieron guardar los revisores. Inténtalo de nuevo.",
-  "Reviewers can open the Coverage tab and see the results. Admins can always do this and do not need to be added.":
-    "Los revisores pueden abrir la pestaña «Cobertura» y ver los resultados. Los administradores siempre pueden hacerlo y no es necesario añadirlos.",
+  "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.":
+    "Los revisores pueden abrir la pestaña «Resumen» y ver los resultados. Los administradores siempre pueden hacerlo y no es necesario añadirlos.",
   "No reviewers yet.": "Aún no hay revisores.",
   "Add a reviewer": "Añadir un revisor",
   "Choose a member": "Elige un miembro",
@@ -3555,23 +3529,12 @@ export const es: Record<string, string> = {
   "Period": "Periodo",
   "Last 24 hours": "Últimas 24 horas",
   "All time": "Todo el tiempo",
-  "People using Copilot": "Personas que usan Copilot",
-  "Fewer than 5": "Menos de 5",
-  "People read: {count}": "Personas leídas: {count}",
-  "People in these teams: {count}": "Personas en estos equipos: {count}",
-  "People not readable": "Personas no legibles",
-  "They may not have a Copilot licence": "Es posible que no tengan licencia de Copilot",
-  "Prompts per hour": "Prompts por hora",
-  "Prompts per day": "Prompts por día",
-  "Prompts per month": "Prompts por mes",
   "Prompts by app": "Prompts por aplicación",
   "Prompts by team": "Prompts por equipo",
   "No prompts in this period": "No hay prompts en este periodo",
   "Read from Microsoft on {date}.": "Leído de Microsoft el {date}.",
   "People left out, because a report reads up to 50 people: {count}.":
     "Personas omitidas, porque un informe lee hasta 50 personas: {count}.",
-  "People outside the chosen teams and personal Copilot accounts are never included.":
-    "Nunca se incluyen las personas ajenas a los equipos elegidos ni las cuentas personales de Copilot.",
   "Employee": "Empleado",
   "App": "Aplicación",
   "Search prompts or people": "Buscar prompts o personas",
@@ -3580,8 +3543,6 @@ export const es: Record<string, string> = {
   "All teams": "Todos los equipos",
   "No prompts match these filters": "Ningún prompt coincide con estos filtros",
   "Refresh": "Actualizar",
-  "Not shown": "No se muestra",
-  "Fewer than 5 people were read": "Se leyeron menos de 5 personas",
   "Open Microsoft 365 Copilot": "Abrir Microsoft 365 Copilot",
   "See how the teams you chose use Microsoft 365 Copilot.":
     "Vea cómo usan Microsoft 365 Copilot los equipos elegidos.",

@@ -7,7 +7,7 @@ import {
   fakeCopilotUsageApi,
   refusal,
 } from "../../Extensions/copilot-usage/__tests__/fakeApi";
-import { CopilotCoverage } from "../CopilotCoverage";
+import { CopilotOverview } from "../CopilotOverview";
 
 vi.mock("../../../../application/hooks/useFormattedDate", () => ({
   default: () => (date: string | Date) => `on-${new Date(date).toISOString().slice(0, 10)}`,
@@ -31,7 +31,7 @@ afterEach(() => {
 
 const show = (answer: () => object) => {
   fakeCopilotUsageApi({ "GET /coverage": answer });
-  return renderWithProviders(<CopilotCoverage />, { preloadedAuth: { authToken: ADMIN_TOKEN } });
+  return renderWithProviders(<CopilotOverview />, { preloadedAuth: { authToken: ADMIN_TOKEN } });
 };
 const ready = async (changes: Partial<CopilotUsageCoverage> = {}) => {
   const view = show(() => coverage(changes));
@@ -57,6 +57,7 @@ describe("the state", () => {
     }
     expect(screen.queryByText("Prompts checked")).not.toBeInTheDocument();
     expect(screen.queryByText(/Open findings/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Prompts read per day")).not.toBeInTheDocument();
     expect(screen.getByText(/^Never covered:/)).toBeInTheDocument();
   });
 
@@ -80,13 +81,14 @@ describe("the state", () => {
     expect(await screen.findByText(/^No check has finished/)).toBeInTheDocument();
     expect(screen.queryByText("Prompts checked")).not.toBeInTheDocument();
     expect(screen.queryByText(/Open findings/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Prompts read per day")).not.toBeInTheDocument();
     expect(screen.getByText(/Legal/)).toBeInTheDocument();
   });
 
   it("offers another try after a failed load", async () => {
     let failing = true;
     show(() => (failing ? refusal(403, "results_not_allowed", "No access") : coverage()));
-    expect(await screen.findByText("Could not load the coverage.")).toBeInTheDocument();
+    expect(await screen.findByText("Could not load the overview.")).toBeInTheDocument();
     failing = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Prompts checked")).toBeInTheDocument();
@@ -157,20 +159,79 @@ describe("prompts", () => {
     expect(screen.queryByText(STALE)).not.toBeInTheDocument();
     expect(valueOf("In the chosen teams")).toHaveTextContent(/^40$/);
   });
+});
 
-  it("names the apps, the rest as Other", async () => {
-    await ready({
-      apps: [
-        { app_class: "IPM.SkypeTeams.Message.Copilot.BizChat", prompts: 60 },
-        { app_class: "IPM.SkypeTeams.Message.Copilot.Teams", prompts: 30 },
-        { app_class: "IPM.SkypeTeams.Message.Copilot.Newcomer", prompts: 20 },
-        { app_class: "", prompts: 10 },
-      ],
+describe("usage", () => {
+  const charts = () =>
+    screen.queryAllByRole("img").map((chart) => chart.getAttribute("aria-label"));
+
+  it("is drawn per day, team and app, from the stored numbers alone", async () => {
+    const calls = fakeCopilotUsageApi({
+      "GET /coverage": () =>
+        coverage({
+          by_day: [
+            { day: "2026-12-10", prompts: 0 },
+            { day: "2026-12-11", prompts: 120 },
+          ],
+          by_team: [
+            { name: "Finance", prompts: 100 },
+            { name: "Legal", prompts: 0 },
+            { name: null, prompts: 20 },
+          ],
+          apps: [
+            { app_class: "IPM.SkypeTeams.Message.Copilot.BizChat", prompts: 60 },
+            { app_class: "IPM.SkypeTeams.Message.Copilot.Teams", prompts: 30 },
+            { app_class: "IPM.SkypeTeams.Message.Copilot.Newcomer", prompts: 15 },
+            { app_class: "Newcomer", prompts: 5 },
+            { app_class: "", prompts: 10 },
+          ],
+        }),
     });
-    expect(valueOf("Copilot Chat")).toHaveTextContent("60");
-    expect(valueOf("Microsoft Teams")).toHaveTextContent("30");
-    expect(valueOf("Newcomer")).toHaveTextContent("20");
-    expect(valueOf("Other")).toHaveTextContent("10");
+    renderWithProviders(<CopilotOverview canOpenPrompts />, {
+      preloadedAuth: { authToken: ADMIN_TOKEN },
+    });
+    await screen.findByText("Prompts checked");
+    expect(charts()).toEqual([
+      "Prompts read per day: Dec 10 0, Dec 11 120",
+      "Prompts by team: Finance 100, Legal 0, Other teams 20",
+      "Prompts by app: Copilot Chat 60, Microsoft Teams 30, Newcomer 20, Other 10",
+    ]);
+    expect(screen.getByText(/^Each prompt counts on the day a check read it/)).toBeInTheDocument();
+    expect(screen.getByText(/^“Other teams” are teams/)).toBeInTheDocument();
+    expect(calls.map(({ route }) => route)).toEqual(["GET /coverage"]);
+  });
+
+  it("explains other teams only when there are some", async () => {
+    await ready();
+    expect(screen.queryByText(/^“Other teams” are teams/)).not.toBeInTheDocument();
+  });
+
+  it("says so when nothing was read, instead of empty charts", async () => {
+    await ready({
+      prompts: { read: 0, checked: 0, not_checked: 0 },
+      by_day: [{ day: "2026-12-12", prompts: 0 }],
+      by_team: [{ name: "Finance", prompts: 0 }],
+      apps: [],
+    });
+    expect(screen.getAllByText("No prompts in this period")).toHaveLength(3);
+    expect(charts()).toEqual([]);
+  });
+
+  it("says so when days and teams are hidden for a small group", async () => {
+    await ready({ by_day: null, by_team: null });
+    expect(screen.getByText("Prompts read per day")).toBeInTheDocument();
+    expect(screen.getByText("Prompts by team")).toBeInTheDocument();
+    expect(screen.getAllByText("Not shown for small groups")).toHaveLength(2);
+    expect(charts()).toEqual([]);
+  });
+
+  it("leaves out the charts an older server sends no numbers for", async () => {
+    const { by_day: _days, by_team: _teams, ...older } = coverage();
+    show(() => older);
+    await screen.findByText("Prompts checked");
+    expect(screen.getByText("Prompts by app")).toBeInTheDocument();
+    expect(screen.queryByText("Prompts read per day")).not.toBeInTheDocument();
+    expect(screen.queryByText("Prompts by team")).not.toBeInTheDocument();
   });
 });
 
@@ -279,7 +340,7 @@ it.each([
   [false, 3, "Open findings: 3"],
 ])("points to the Prompts tab only where there is one (%s, %i)", async (tab, count, text) => {
   fakeCopilotUsageApi({ "GET /coverage": () => coverage({ open_findings: count }) });
-  renderWithProviders(<CopilotCoverage canOpenPrompts={tab} />, {
+  renderWithProviders(<CopilotOverview canOpenPrompts={tab} />, {
     preloadedAuth: { authToken: ADMIN_TOKEN },
   });
   expect(await screen.findByText(text)).toBeInTheDocument();

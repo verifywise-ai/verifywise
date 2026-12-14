@@ -13756,7 +13756,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/v1/copilot-usage/coverage',
     summary: "Get what Copilot usage did and did not check",
-    description: "The prompts of the last 30 UTC days, the people of the current teams by the latest check of each person, read live, and the number of open findings. While the status is waiting, every number is 0 and people is null. With employee names off, the numbers of people are rounded to the nearest 5, or left out when one of them is from 1 to 4.",
+    description: "The prompts of the last 30 UTC days, in all and per day, app and team, the people of the current teams by the latest check of each person, read live, and the number of open findings. All of it comes from what the checks stored; Microsoft is not asked. While the status is waiting, every number is 0, the lists by day, app and team are empty and people is null. With employee names off, the numbers of people are rounded to the nearest 5, or left out when one of them is from 1 to 4.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },

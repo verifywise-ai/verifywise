@@ -1172,7 +1172,7 @@ prompts of the teams an Admin chooses against the organization's list of
 sensitive uses. A prompt that matches one without an approval opens a finding.
 Prompt text is read, sent to the provider of the chosen LLM key and dropped: it
 is never stored. See [Checks](#checks). Findings have no list of their own:
-Coverage counts them, and the [prompt report](#live-prompt-preview) shows the
+The Overview tab counts them, and the [prompt report](#live-prompt-preview) shows the
 result beside each prompt.
 
 **Availability.** Copilot usage is open only to pilot organizations
@@ -1198,7 +1198,7 @@ and are in the tenant-isolation registry (`copilotUsage.isolation.test.ts`).
 | `copilot_usage_connections` | One row per organization: `tenant_id` (unique across organizations), `tenant_admin_email`, `status`, `status_reason`, `ai_app_id`, `llm_key_id`, `daily_limit` (100 to 50000, default 5000), `retention_days` (30 to 365, default 90), `show_employee_names` (default true), the notice confirmation (`notice_confirmed_at`, `_by`) and `connected_at`. The row is created by the first notice confirmation, settings save or reviewers save (`lockSettings`). |
 | `copilot_usage_connect_attempts` | One row per sign-in or consent step, keyed by the SHA-256 of the OAuth `state` (unique). Holds the PKCE verifier and nonce encrypted (sign-in step), or the verified tenant and admin email (consent step), `expires_at` (10 minutes) and `used_at`. |
 | `copilot_usage_teams` | The Microsoft 365 groups covered: `group_id` (UUID, unique per organization), `name`, `position`. At most 20. |
-| `copilot_usage_reviewers` | Who may open Coverage without `organization.admin`: `user_id`, `can_view_prompts`, `can_view_employees` (both default false, stored but not used yet). Unique per organization and user. |
+| `copilot_usage_reviewers` | Who may open the Overview tab without `organization.admin`: `user_id`, `can_view_prompts`, `can_view_employees` (both default false, stored but not used yet). Unique per organization and user. |
 | `copilot_usage_purposes` | The sensitive uses of Copilot an organization lists (migration `20261213112555-copilot-usage-purposes.js`): `name` (unique per organization, ignoring case), `description`, `examples` (at most 5), `rule` (`prohibited` or `needs_approval`, default `needs_approval`), `owner_id` and `policy_id` (set to null when the user or policy is deleted), `enabled` (default false) and `starter_key`, set on one added from the starter list so that it is added only once (unique per organization). |
 | `copilot_usage_approvals` | Which use case approves a purpose: `purpose_id`, `project_id` (the use case), `group_ids` (null means every team; an empty list is refused by a check constraint, so that removing groups can never turn into "every team"), `starts_on`, `ends_on` (null means no end, never before `starts_on`) and `created_by` (set to null when that user is deleted, and not shown). Deleting the purpose or the use case deletes the approval. |
 
@@ -1222,7 +1222,7 @@ only that group of routes. A new route must name its own permission. Success is 
 | Method | Path | Body | `data` |
 |--------|------|------|--------|
 | GET | `/access` | | `{ settings, purposes, results, prompt_preview }`, four booleans |
-| GET | `/coverage` | | `{ status, last_finished_at, last_run_code, last_check_failed, automatic_checks, days, prompts, apps, people, people_hidden, people_rounded, teams_not_found, open_findings }` (`getCoverage` in `stats.service.ts`); see Coverage below |
+| GET | `/coverage` | | `{ status, last_finished_at, last_run_code, last_check_failed, automatic_checks, days, prompts, by_day, apps, by_team, people, people_hidden, people_rounded, teams_not_found, open_findings }` (`getCoverage` in `stats.service.ts`); see Coverage below and [Checks](#checks) |
 | GET | `/settings` | | `{ connection, teams, settings, reviewers, prompt_preview }` |
 | PUT | `/settings` | any of `ai_app_id`, `llm_key_id` (an id of the organization, or `null`), `daily_limit`, `retention_days`, `show_employee_names`; no other field | `settings` |
 | PUT | `/reviewers` | array of `{ user_id, can_view_prompts?, can_view_employees? }`; replaces the list | `reviewers` |
@@ -1422,19 +1422,18 @@ that go with it. The log says "sensitive use" and shows the stored rule value
 (`prohibited`).
 
 **Where it is.** Setup is on the extension's settings page. The results are at
-`/shadow-ai/copilot` ("Microsoft 365 Copilot" under Enforce > User controls; in the classic look,
-under Shadow AI; tabs Coverage,
-Prompts, Activity and Sensitive uses). The page and its sidebar entry ask
+`/shadow-ai/copilot` ("Microsoft 365 Copilot" under Enforce > User controls; in
+the classic look, under Shadow AI), with the tabs Overview, Prompts and
+Sensitive uses. The page and its sidebar entry ask
 `GET /access` and show the tabs the viewer may open; anybody who may open none
 is told so or sent to Insights. Shadow AI settings (Data sources) links to the
-setup for organizations the extension is available to. Coverage and Sensitive
-uses read only VerifyWise. Prompts and Activity (`?tab=overview`) read from Microsoft when they
-are opened and
-on Refresh, and when another period is chosen: last 24 hours, 7 days (the
+setup for organizations the extension is available to. Overview opens first,
+also for the older links `?tab=coverage` and for a tab the viewer may not open.
+Overview and Sensitive uses read only VerifyWise. Prompts reads from Microsoft
+when it is opened, on Refresh, and when another period is chosen: last 24 hours, 7 days (the
 default), 30 days or all time, remembered in `localStorage`
 (`copilotUsagePeriod`). Each of these is one read, since every read is written
-to the audit ledger, and an answer for an earlier choice is dropped. The chart
-counts per hour, day or month in the reader's time zone (`copilotReport.ts`).
+to the audit ledger, and an answer for an earlier choice is dropped.
 
 #### Sensitive uses and approvals
 
@@ -1452,8 +1451,7 @@ the code and these docs call it the starter list.
 
 **Permissions.** The page and its sidebar entry open for whoever `GET /access`
 gives at least one part of it: `organization.admin` for Sensitive uses,
-`mayOpenResults` for Coverage, `extension.admin` for the settings and the prompt
-report.
+`mayOpenResults` for Overview, `extension.admin` for the settings and Prompts.
 
 **A sensitive use** has a name (up to 120 characters, unique per organization
 ignoring case), a description (up to 1000), up to 5 examples (up to 500
@@ -1647,10 +1645,8 @@ has `COPILOT_USAGE_PROMPT_PREVIEW=true` (exactly). Off, the route answers 404
 
 `POST /prompts/preview` reads the members of the saved teams, then each
 person's prompts of the chosen period, and answers the newest 200 as
-`{ prompts, activity, total, period, from, to, people_active, people_covered,
-people_left_out, people_read, people_not_readable }`. `activity` has the time, app and team of every prompt
-found, for the charts.
-`from` and `to` are the bounds Microsoft was asked for; `all` starts on
+`{ prompts, total, period, to, people_left_out, people_not_readable }`. `to` is
+the time of the read, where the period ends; `all` starts on
 2023-01-01 (`FIRST_COPILOT_PROMPTS_AT`), so it holds whatever Microsoft still
 keeps. Any other period or field is 400 `invalid_period`, before anything is
 read or recorded.
@@ -1679,8 +1675,8 @@ only counted per day, so it reads `checked`. The hashes are kept
 - Each view is written to the audit ledger with the viewer, the period, the
   group ids and the number of prompts, never the text. Without that entry there is no answer:
   an organization that turned its ledger off gets 409 `audit_ledger_off`.
-- With "Show employee names" off, no name is asked for or returned, counts of
-  fewer than 5 people active or read are `null`, and a team
+- With "Show employee names" off, no name is asked for or returned,
+  `people_not_readable` is `null` when fewer than 5 people were read, and a team
   has no name when fewer than 5 people count in it (somebody in several teams
   counts in the first one).
 
@@ -1714,9 +1710,18 @@ needs the same `COPILOT_USAGE_*` values as the backend.
 - **Findings** (`findings.service.ts`). A sensitive use has at most one open
   finding per team. One `likely` prompt opens it, or three `unclear` ones; later
   prompts join it.
-- **Coverage** (`stats.service.ts`, `GET /coverage`) says what was checked in the
+- **Overview** (`stats.service.ts`, `GET /coverage`) says what was checked in the
   last 30 days, what was not, and whose prompts Microsoft did not give. A failed
   or abandoned run after the last finished one shows as `last_check_failed`.
+  Opening it asks Microsoft for nothing and writes no audit entry. Its charts
+  come from `copilot_usage_daily_stats`: `by_day` and `by_team` add up
+  `prompts_read` (checked and not checked), `apps` adds up the counts per app.
+  `day` is the UTC day of the check, not the day a prompt was sent, and a day
+  without any is 0. The last row of `by_team` has no name: it holds the teams
+  that were removed, of which only the group id is left, and, with employee
+  names off, the teams of fewer than 5 covered people. With names off `by_team`
+  is `null` when those small teams have fewer than 5 people together, and both
+  lists are when fewer than 5 people are covered in all (`hideSmallGroups`).
 - **Retention.** See [Data retention](../domains/data-retention.md#copilot-usage).
 
 | Table (migration `20261213174319-copilot-usage-sync-tables.js`) | Holds |
@@ -1738,8 +1743,8 @@ needs the same `COPILOT_USAGE_*` values as the backend.
 `copilotUsage.syncProvider.ts`, `sync*.ts`, `saveStep.ts`, `findings.service.ts`,
 `people.service.ts`, `results.service.ts`, `stats.service.ts`, `access.service.ts`. Client: `Extensions/copilot-usage/`
 (`CopilotUsageConfiguration` is the settings panel; `ConnectCallback` is the
-route `/extensions/copilot-usage/callback`), `pages/ShadowAI/CopilotPage.tsx`
-and `CopilotPurposes.tsx`, and
+route `/extensions/copilot-usage/callback`), `pages/ShadowAI/CopilotPage.tsx`,
+`CopilotOverview.tsx`, `CopilotPrompts.tsx` and `CopilotPurposes.tsx`, and
 `application/repository/copilotUsage.repository.ts`.
 
 ## Slack connections and delivery

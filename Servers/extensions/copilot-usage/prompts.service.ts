@@ -42,22 +42,17 @@ export interface PreviewPrompt {
 
 export interface PromptPreview {
   prompts: PreviewPrompt[];
-  /** When, where and in which team every prompt found was typed, for the charts: no text, nobody's name. */
-  activity: Array<Pick<PreviewPrompt, "created_at" | "app_class" | "team">>;
-  /** People with at least one prompt. Null for fewer than 5 while employee names are off. */
-  people_active: number | null;
   /** Prompts found, of which `prompts` holds the newest. */
   total: number;
   period: PromptPreviewPeriod;
-  /** The span that was read, as ISO times. */
-  from: string;
+  /** When it was read, as an ISO time: the end of the period. */
   to: string;
-  people_covered: number;
   /** Beyond the limit of one preview. */
   people_left_out: number;
-  /** Null for fewer than 5 while employee names are off, as is the next one, which tells it. */
-  people_read: number | null;
-  /** Microsoft refused or did not know these people. */
+  /**
+   * Microsoft refused or did not know these people. Null while employee names are off and fewer
+   * than 5 were read, which this number would tell.
+   */
   people_not_readable: number | null;
 }
 
@@ -180,25 +175,15 @@ async function readPreview(
     });
     for (const { person, prompt } of shown) prompt.employee = names.get(person) ?? null;
   }
-  const active = new Set(found.map(({ person }) => person)).size;
   const read = people.length - unreadable;
-  const canCount = (count: number) => showNames || count === 0 || count >= SMALL_TEAM_SIZE;
+  const canCount = showNames || read === 0 || read >= SMALL_TEAM_SIZE;
   const preview: PromptPreview = {
-    activity: found.map(({ prompt: { created_at, app_class, team } }) => ({
-      created_at,
-      app_class,
-      team,
-    })),
-    people_active: canCount(active) ? active : null,
     prompts: shown.map(({ prompt }) => prompt),
     total: found.length,
     period,
-    from: from.toISOString(),
     to: to.toISOString(),
-    people_covered: teamOf.size,
     people_left_out: teamOf.size - people.length,
-    people_read: canCount(read) ? read : null,
-    people_not_readable: canCount(read) ? unreadable : null,
+    people_not_readable: canCount ? unreadable : null,
   };
   return { preview, typedBy: shown.map(({ person }) => person) };
 }
