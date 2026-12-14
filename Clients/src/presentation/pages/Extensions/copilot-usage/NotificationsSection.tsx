@@ -56,7 +56,8 @@ export function NotificationsSection({
     people: settings.notify_user_ids?.filter(isAdmin) ?? null,
     owner: settings.notify_owner,
   };
-  const form = draft ?? stored;
+  // The same goes for somebody in the draft: the list is read again after a refused save.
+  const form: Form = draft ? { ...draft, people: draft.people?.filter(isAdmin) ?? null } : stored;
   const chosen = form.people && admins.filter(({ id }) => form.people?.includes(id));
   const { register, focusNext } = useFocusAfterChange(form.people);
 

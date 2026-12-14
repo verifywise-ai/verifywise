@@ -1802,14 +1802,16 @@ throws, so it cannot change the result of the check.
   all findings that check opened. Prompts that join an open finding later send
   nothing. It names the sensitive use and the team, never an employee, a number
   of people or anything from a prompt. With employee names off, a team with
-  fewer than 5 covered people is not named.
+  fewer than 5 covered people is not named, and no team is when those small teams
+  have fewer than 5 people together, as on the Overview tab.
 - **Who.** `notify_user_ids` of the settings (null: every Admin), and with
   `notify_owner` the owner of the sensitive use, who hears only about their own.
   Only a current member whose role holds `organization.admin` is told, whatever
   is stored, since nobody else can open the link.
 - **Once.** One `UPDATE ... RETURNING` sets `notified_at` on the open findings
   without one before anything is sent. Two checks cannot send the same finding,
-  and a crash right after it can lose a message. Findings opened while nobody is
+  and a crash right after it can lose a message. The settings and the Admins are
+  read before it, so a failed read leaves the findings for the next check. Findings opened while nobody is
   chosen are not sent later. While the extension is off nothing is taken, so the
   next check sends it.
 - **Emails** (`copilot-usage-finding.mjml`) are started and not waited for, so a

@@ -766,6 +766,39 @@ describe("notifications", () => {
     expect(screen.getByText("Nobody is chosen.")).toBeInTheDocument();
   });
 
+  it("can be saved after somebody in the unsaved list stopped being an Admin", async () => {
+    const cy = { id: 3, name: "Cy", surname: "Ray", email: "cy@contoso.example" };
+    const base = overview();
+    let current = [...admins, cy];
+    const calls = mount(
+      {},
+      {
+        "GET /settings": () => ({ ...base, admins: current }),
+        "PUT /settings": (body: { notify_user_ids: number[] }) => {
+          if (body.notify_user_ids.includes(3)) {
+            current = admins;
+            return refusal(400, "invalid_notify_users", "Choose from the Admins");
+          }
+          return { ...settings, notify_user_ids: [2] };
+        },
+      },
+    );
+    await connection();
+    await choose("select-copilot-notify-mode", /Only the Admins you choose/);
+    fireEvent.click(button("Remove Ada Byron"));
+    fireEvent.click(button("Save notifications"));
+    expect(await screen.findByText("Choose from the Admins")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Remove Cy Ray" })).not.toBeInTheDocument(),
+    );
+    fireEvent.click(button("Save notifications"));
+    expect(await screen.findByText("Notifications saved.")).toBeInTheDocument();
+    expect(writes(calls).map(({ body }) => body)).toEqual([
+      { notify_user_ids: [2, 3], notify_owner: true },
+      { notify_user_ids: [2], notify_owner: true },
+    ]);
+  });
+
   it("go to all Admins again", async () => {
     const calls = mount(
       { admins, settings: { ...settings, notify_user_ids: [2] } },

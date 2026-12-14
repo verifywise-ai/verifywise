@@ -21,8 +21,9 @@ import { readSettings } from "./settings.service";
  * that join it later are not.
  *
  * A message holds the names of the sensitive use and the team, never an employee, a number of
- * people or anything from a prompt. A team too small to be named on the pages while employee
- * names are off is not named here either.
+ * people or anything from a prompt. While employee names are off, teams are named by the rule
+ * of hideSmallGroups in stats.service: not a small one, and none at all when the small ones have
+ * fewer than 5 people together, because the missing name would then point to them.
  */
 
 const fileName = "findingNotifications.service.ts";
@@ -44,17 +45,22 @@ interface NewFinding {
  */
 const takeNewFindings = (orgId: number): Promise<NewFinding[]> =>
   sequelize.query<NewFinding>(
-    `WITH taken AS (
+    `WITH sizes AS (
+       SELECT group_id, count(*) AS people FROM copilot_usage_people
+        WHERE organization_id = :orgId GROUP BY group_id),
+     small AS (
+       SELECT COALESCE(sum(people), 0) AS people FROM sizes WHERE people < :smallTeam),
+     taken AS (
        UPDATE copilot_usage_findings SET notified_at = now()
         WHERE organization_id = :orgId AND status = 'open' AND notified_at IS NULL
        RETURNING id, organization_id, purpose_id, purpose_name, group_id, team_name)
      SELECT f.id, f.purpose_name AS use, p.owner_id,
             CASE WHEN c.show_employee_names
-                   OR (SELECT count(*) FROM copilot_usage_people m
-                        WHERE m.organization_id = f.organization_id
-                          AND m.group_id = f.group_id) >= :smallTeam
+                   OR (s.people >= :smallTeam AND (small.people = 0 OR small.people >= :smallTeam))
                  THEN f.team_name END AS team
        FROM taken f
+       CROSS JOIN small
+       LEFT JOIN sizes s ON s.group_id = f.group_id
        LEFT JOIN copilot_usage_connections c ON c.organization_id = f.organization_id
        LEFT JOIN copilot_usage_purposes p
          ON p.id = f.purpose_id AND p.organization_id = f.organization_id
@@ -140,10 +146,11 @@ export async function notifyNewFindings(orgId: number): Promise<void> {
     await inOrganizationQueryScope(orgId, async () => {
       // Left for the next check, if the extension is turned on again: the link leads nowhere now.
       if (!(await isExtensionEnabledForOrganization(COPILOT_USAGE_KEY, orgId))) return;
-      const taken = await takeNewFindings(orgId);
-      if (taken.length === 0) return;
+      // Read before the findings are taken: if this fails, the next check sends them.
       const { notify_owner: notifyOwner, notify_user_ids: chosen } = await readSettings(orgId);
-      for (const admin of await listAdmins(orgId)) {
+      const admins = await listAdmins(orgId);
+      const taken = await takeNewFindings(orgId);
+      for (const admin of admins) {
         const findings =
           chosen === null || chosen.includes(admin.id)
             ? taken

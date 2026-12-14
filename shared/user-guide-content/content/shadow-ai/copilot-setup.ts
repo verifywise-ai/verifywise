@@ -185,7 +185,7 @@ export const copilotSetupContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Only Admins can be chosen, because nobody else can open the Copilot page. Each person gets one message per check, however many findings it opened. It names the sensitive use and the team, never an employee or what was typed. If employee names are off, teams with fewer than 5 people are not named.',
+      text: 'Only Admins can be chosen, because nobody else can open the Copilot page. Each person gets one message per check, however many findings it opened. It names the sensitive use and the team, never an employee or what was typed. If employee names are off, the team is left out when its name could point to a group of fewer than 5 people.',
     },
     {
       type: 'heading',

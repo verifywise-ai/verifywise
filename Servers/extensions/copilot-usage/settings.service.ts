@@ -217,7 +217,10 @@ export async function assertOwned(
   if (rows.length === 0) throw new CopilotUsageError(refusal);
 }
 
-/** Refuses the list if anybody on it is not an Admin now. */
+/**
+ * Refuses the list if anybody on it is not an Admin now. Their memberships are locked, so that
+ * somebody who is being removed cannot be put back on the list.
+ */
 async function assertAdmins(
   orgId: number,
   userIds: number[],
@@ -227,7 +230,8 @@ async function assertAdmins(
   if (userIds.length === 0) return;
   const found = await sequelize.query(
     `SELECT m.user_id FROM organization_members m
-      WHERE m.organization_id = :orgId AND m.user_id IN (:userIds) AND ${IS_ADMIN};`,
+      WHERE m.organization_id = :orgId AND m.user_id IN (:userIds) AND ${IS_ADMIN}
+      ORDER BY m.user_id FOR KEY SHARE OF m;`,
     { replacements: { orgId, userIds, adminRoleIds }, type: QueryTypes.SELECT, transaction },
   );
   if (found.length !== userIds.length) throw new CopilotUsageError("invalid_notify_users");

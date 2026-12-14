@@ -15,6 +15,8 @@ jest.mock("../../services/notificationService", () => ({
 
 import { readFile } from "fs/promises";
 import path from "path";
+import { sequelize } from "../../database/db";
+import * as admins from "../../extensions/copilot-usage/admins.service";
 import { notifyNewFindings } from "../../extensions/copilot-usage/findingNotifications.service";
 import { createPurpose } from "../../extensions/copilot-usage/purposes.service";
 import { saveSettings } from "../../extensions/copilot-usage/settings.service";
@@ -28,6 +30,7 @@ import {
   setCopilotEnvironment,
   type Row,
 } from "./copilotUsage.syncFixtures";
+import { removeUserFromOrganizationQuery } from "../../utils/user.utils";
 import { cleanupDatabase, createTestUser } from "./helpers";
 
 jest.setTimeout(60_000);
@@ -62,11 +65,11 @@ describe("copilot usage finding notifications", () => {
       { org },
     );
   const toldInApp = async () => (await sent()).map((row) => row.user_id);
-  const addPeople = (count: number) =>
+  const addPeople = (count: number, group = G1) =>
     exec(
       `INSERT INTO copilot_usage_people (organization_id, person_hash, user_id_encrypted, group_id)
-       SELECT :org, lpad(n::text, 64, '0'), 'x', :group FROM generate_series(1, :count) n`,
-      { org, group: G1, count },
+       SELECT :org, md5(:group || n) || md5(n::text), 'x', :group FROM generate_series(1, :count) n`,
+      { org, group, count },
     );
 
   beforeAll(setCopilotEnvironment);
@@ -173,6 +176,40 @@ describe("copilot usage finding notifications", () => {
     await notifyNewFindings(org);
     expect((await sent())[0].message).toBe(message);
     expect(mockEmail.mock.calls[0][3].findings_html.includes("One")).toBe(count === 5);
+  });
+
+  it("with names off, name no team while a missing name points to a small one", async () => {
+    await saveSettings(org, { show_employee_names: false });
+    await addPeople(6);
+    await addPeople(2, G2);
+    await addFinding();
+    await notifyNewFindings(org);
+    expect((await sent())[0].message).toBe('Prompts matched the sensitive use "Emotion reading".');
+    expect(mockEmail.mock.calls[0][3].findings_html).not.toContain("One");
+  });
+
+  it("are left for the next check when the Admins cannot be read", async () => {
+    await addFinding();
+    const failing = jest
+      .spyOn(admins, "listAdmins")
+      .mockRejectedValueOnce(new Error("connection timeout"));
+    await notifyNewFindings(org);
+    expect(await sent()).toEqual([]);
+    failing.mockRestore();
+    await notifyNewFindings(org);
+    expect(await toldInApp()).toEqual([admin]);
+  });
+
+  it("do not go to somebody who was removed while the list was saved", async () => {
+    const leaving = await addUser(ADMIN);
+    let saving: Promise<unknown> = Promise.resolve();
+    await sequelize.transaction(async (transaction) => {
+      await removeUserFromOrganizationQuery(leaving, org, transaction);
+      saving = saveSettings(org, { notify_user_ids: [leaving] }).catch((error) => error);
+      // Long enough for the save to reach the membership, which this transaction holds.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    });
+    expect(await saving).toMatchObject({ code: "invalid_notify_users" });
   });
 
   it("wait while the extension is off, and leave out a finding that was closed", async () => {
