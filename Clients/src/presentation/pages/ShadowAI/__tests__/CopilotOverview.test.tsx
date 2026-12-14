@@ -155,7 +155,7 @@ describe("prompts", () => {
     await ready(changes);
     expect(
       screen.getByText(
-        `Checking starts with the first check after a person's team is added. ${end}`,
+        `Checking starts with the first check that finds a person in a chosen team. ${end}`,
       ),
     ).toBeInTheDocument();
   });
@@ -252,6 +252,14 @@ describe("usage", () => {
       apps: [],
     });
     expect(screen.getAllByText("No prompts in this period")).toHaveLength(3);
+    expect(charts()).toEqual([]);
+  });
+
+  it("says so when days and teams are hidden for a small group", async () => {
+    await ready({ by_day: null, by_team: null });
+    expect(screen.getByText("Prompts read per day")).toBeInTheDocument();
+    expect(screen.getByText("Prompts by team")).toBeInTheDocument();
+    expect(screen.getAllByText("Not shown for small groups")).toHaveLength(2);
     expect(charts()).toEqual([]);
   });
 

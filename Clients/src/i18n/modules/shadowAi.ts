@@ -312,12 +312,12 @@ export const de: Record<string, string> = {
   "Open findings: {count}": "Offene Feststellungen: {count}",
   "Open findings: {count}. See the Prompts tab for the prompts behind them.":
     "Offene Feststellungen: {count}. Die zugehörigen Prompts finden Sie im Tab „Prompts“.",
-  "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
-    "Die Prüfung beginnt mit dem ersten Prüflauf, nachdem das Team einer Person hinzugefügt wurde. Früher gesendete Prompts werden nie geprüft.",
-  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too. People who left a team and came back can be left out.":
-    "Die Prüfung beginnt mit dem ersten Prüflauf, nachdem das Team einer Person hinzugefügt wurde. Prompts aus den {days} Tagen davor werden ebenfalls geprüft. Personen, die ein Team verlassen haben und zurückgekehrt sind, können ausgenommen sein.",
-  "Checking starts with the first check after a person's team is added. Prompts sent before that are checked only while the settings include them.":
-    "Die Prüfung beginnt mit dem ersten Prüflauf, nachdem das Team einer Person hinzugefügt wurde. Früher gesendete Prompts werden nur geprüft, solange die Einstellungen sie einschließen.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are never checked.":
+    "Die Prüfung beginnt mit dem ersten Prüflauf, der eine Person in einem ausgewählten Team findet. Früher gesendete Prompts werden nie geprüft.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent in the {days} days before that are checked too. People who left a team and came back can be left out.":
+    "Die Prüfung beginnt mit dem ersten Prüflauf, der eine Person in einem ausgewählten Team findet. Prompts aus den {days} Tagen davor werden ebenfalls geprüft. Personen, die ein Team verlassen haben und zurückgekehrt sind, können ausgenommen sein.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are checked only while the settings include them.":
+    "Die Prüfung beginnt mit dem ersten Prüflauf, der eine Person in einem ausgewählten Team findet. Früher gesendete Prompts werden nur geprüft, solange die Einstellungen sie einschließen.",
   "Not all of these were checked yet: this starts 24 hours after a person's first check, and new prompts go first.":
     "Noch nicht alle davon wurden geprüft: Dies beginnt 24 Stunden nach der ersten Prüfung einer Person, und neue Prompts gehen vor.",
   "For some people the time before is shorter: it does not go back beyond the moment Copilot usage was turned on or connected again.":
@@ -664,12 +664,12 @@ export const fr: Record<string, string> = {
   "Open findings: {count}": "Constats ouverts : {count}",
   "Open findings: {count}. See the Prompts tab for the prompts behind them.":
     "Constats ouverts : {count}. Consultez l'onglet « Prompts » pour voir les prompts concernés.",
-  "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
-    "La vérification commence avec le premier contrôle effectué après l'ajout de l'équipe d'une personne. Les prompts envoyés avant ne sont jamais vérifiés.",
-  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too. People who left a team and came back can be left out.":
-    "La vérification commence avec le premier contrôle effectué après l'ajout de l'équipe d'une personne. Les prompts envoyés dans les {days} jours précédents sont aussi vérifiés. Les personnes qui ont quitté une équipe puis sont revenues peuvent être exclues.",
-  "Checking starts with the first check after a person's team is added. Prompts sent before that are checked only while the settings include them.":
-    "La vérification commence avec le premier contrôle effectué après l'ajout de l'équipe d'une personne. Les prompts envoyés avant ne sont vérifiés que tant que les paramètres les incluent.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are never checked.":
+    "La vérification commence avec le premier contrôle qui trouve une personne dans une équipe choisie. Les prompts envoyés avant ne sont jamais vérifiés.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent in the {days} days before that are checked too. People who left a team and came back can be left out.":
+    "La vérification commence avec le premier contrôle qui trouve une personne dans une équipe choisie. Les prompts envoyés dans les {days} jours précédents sont aussi vérifiés. Les personnes qui ont quitté une équipe puis sont revenues peuvent être exclues.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are checked only while the settings include them.":
+    "La vérification commence avec le premier contrôle qui trouve une personne dans une équipe choisie. Les prompts envoyés avant ne sont vérifiés que tant que les paramètres les incluent.",
   "Not all of these were checked yet: this starts 24 hours after a person's first check, and new prompts go first.":
     "Ils n'ont pas encore tous été vérifiés : cela commence 24 heures après la première vérification d'une personne, et les nouveaux prompts passent en premier.",
   "For some people the time before is shorter: it does not go back beyond the moment Copilot usage was turned on or connected again.":
@@ -1017,12 +1017,12 @@ export const es: Record<string, string> = {
   "Open findings: {count}": "Hallazgos abiertos: {count}",
   "Open findings: {count}. See the Prompts tab for the prompts behind them.":
     "Hallazgos abiertos: {count}. Consulte la pestaña «Prompts» para ver los prompts correspondientes.",
-  "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
-    "La comprobación empieza con la primera revisión después de añadir el equipo de una persona. Los prompts enviados antes nunca se comprueban.",
-  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too. People who left a team and came back can be left out.":
-    "La comprobación empieza con la primera revisión después de añadir el equipo de una persona. Los prompts enviados en los {days} días anteriores también se comprueban. Las personas que dejaron un equipo y volvieron pueden quedar excluidas.",
-  "Checking starts with the first check after a person's team is added. Prompts sent before that are checked only while the settings include them.":
-    "La comprobación empieza con la primera revisión después de añadir el equipo de una persona. Los prompts enviados antes solo se comprueban mientras la configuración los incluya.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are never checked.":
+    "La comprobación empieza con la primera revisión que encuentra a una persona en un equipo elegido. Los prompts enviados antes nunca se comprueban.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent in the {days} days before that are checked too. People who left a team and came back can be left out.":
+    "La comprobación empieza con la primera revisión que encuentra a una persona en un equipo elegido. Los prompts enviados en los {days} días anteriores también se comprueban. Las personas que dejaron un equipo y volvieron pueden quedar excluidas.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are checked only while the settings include them.":
+    "La comprobación empieza con la primera revisión que encuentra a una persona en un equipo elegido. Los prompts enviados antes solo se comprueban mientras la configuración los incluya.",
   "Not all of these were checked yet: this starts 24 hours after a person's first check, and new prompts go first.":
     "Todavía no se han comprobado todos: esto empieza 24 horas después de la primera comprobación de una persona, y los prompts nuevos van primero.",
   "For some people the time before is shorter: it does not go back beyond the moment Copilot usage was turned on or connected again.":

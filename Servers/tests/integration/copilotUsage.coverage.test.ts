@@ -41,6 +41,7 @@ jest.setTimeout(60_000);
 const NOW = new Date("2026-04-28T02:00:00Z");
 const CONNECTED = "2026-04-01T00:00:00Z";
 const FORMER = "cccccccc-0000-4000-8000-000000000009";
+const G3 = "cccccccc-0000-4000-8000-000000000003";
 
 let made = 0;
 
@@ -421,11 +422,13 @@ describe("copilot usage coverage", () => {
       ]);
     });
 
-    it("have no name with names off and fewer than 5 people", async () => {
+    it("are summed without a name with names off and fewer than 5 people each", async () => {
       await hideNames(org);
       await addTeam(org, G2, "Two");
+      await addTeam(org, G3, "Three");
       await addPeople(org, 5, "read");
       await addPeople(org, 4, "read", { group: G2 });
+      await addPeople(org, 1, "read", { group: G3 });
       await addStats(org, "2026-04-28", { read: 1 });
       await addStats(org, "2026-04-28", { group: G2, read: 7 });
       await addStats(org, "2026-04-28", { group: FORMER, read: 2 });
@@ -434,11 +437,34 @@ describe("copilot usage coverage", () => {
         { name: null, prompts: 9 },
       ]);
       await addPeople(org, 1, null, { group: G2 });
+      await addPeople(org, 4, null, { group: G3 });
       expect(await byTeam()).toEqual([
         { name: "Two", prompts: 7 },
         { name: "One", prompts: 1 },
+        { name: "Three", prompts: 0 },
         { name: null, prompts: 2 },
       ]);
+    });
+
+    it("are hidden with names off when those without a name have fewer than 5 people", async () => {
+      await hideNames(org);
+      await addTeam(org, G2, "Two");
+      await addPeople(org, 5, "read");
+      await addPeople(org, 1, "read", { group: G2 });
+      await addStats(org, "2026-04-28", { read: 3 });
+      await addStats(org, "2026-04-28", { group: G2, read: 7 });
+      expect(await getCoverage(org, NOW)).toMatchObject({
+        by_team: null,
+        by_day: days({ "2026-04-28": 10 }),
+      });
+    });
+
+    it("are hidden with the days when names are off and fewer than 5 are covered", async () => {
+      await addPeople(org, 4, "read");
+      await addStats(org, "2026-04-28", { read: 3 });
+      expect((await getCoverage(org, NOW)).by_day).toEqual(days({ "2026-04-28": 3 }));
+      await hideNames(org);
+      expect(await getCoverage(org, NOW)).toMatchObject({ by_team: null, by_day: null });
     });
   });
 
