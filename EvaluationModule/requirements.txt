@@ -42,7 +42,7 @@ python-dotenv>=1.2.4
 # self-hosted and custom OpenAI-compatible endpoints, ollama for local models
 httpx>=0.29.0
 openai>=3.63.0
-ollama>=0.6.3
+ollama>=0.6.5
 
 # DeepEval for comprehensive LLM evaluation
 deepeval>=4.3.7,<4.4
