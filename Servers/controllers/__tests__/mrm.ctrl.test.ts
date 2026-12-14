@@ -55,19 +55,33 @@ jest.mock("../../database/db", () => ({
   },
 }));
 
-import { assignModelTier, createValidation, getFleetTiering, getValidations } from "../mrm.ctrl";
+import {
+  assignModelTier,
+  createValidation,
+  getFleetTiering,
+  getValidations,
+  signoffValidation,
+  updateValidation,
+} from "../mrm.ctrl";
 import {
   assignModelTierQuery,
   createValidationQuery,
   getFleetTieringQuery,
   getModelTierQuery,
+  getValidationByIdQuery,
   getValidationsQuery,
   modelExistsForOrgQuery,
+  signoffValidationQuery,
+  updateValidationQuery,
 } from "../../utils/mrm.utils";
 import { ConflictException } from "../../domain.layer/exceptions/custom.exception";
 import { triggerRevalidation } from "../../utils/mrmRevalidation.utils";
 import { MrmRevalidationTriggerSource } from "../../domain.layer/enums/mrmMonitoring.enum";
-import { MrmTier } from "../../domain.layer/enums/mrm.enum";
+import {
+  MrmTier,
+  MrmValidationOutcome,
+  MrmValidationStage,
+} from "../../domain.layer/enums/mrm.enum";
 import { sequelize } from "../../database/db";
 
 const mockFleet = getFleetTieringQuery as jest.MockedFunction<typeof getFleetTieringQuery>;
@@ -80,6 +94,13 @@ const mockModelExists = modelExistsForOrgQuery as jest.MockedFunction<
 const mockCreateValidation = createValidationQuery as jest.MockedFunction<
   typeof createValidationQuery
 >;
+const mockGetValidation = getValidationByIdQuery as jest.MockedFunction<
+  typeof getValidationByIdQuery
+>;
+const mockUpdateValidation = updateValidationQuery as jest.MockedFunction<
+  typeof updateValidationQuery
+>;
+const mockSignoff = signoffValidationQuery as jest.MockedFunction<typeof signoffValidationQuery>;
 const mockTrigger = triggerRevalidation as jest.MockedFunction<typeof triggerRevalidation>;
 const mockTransaction = sequelize.transaction as unknown as jest.Mock;
 
@@ -377,6 +398,168 @@ describe("mrm.ctrl", () => {
       expect(res.json).toHaveBeenCalledWith({
         message: "Conflict",
         data: "a validation is already open",
+      });
+    });
+  });
+
+  describe("updateValidation", () => {
+    const updated = { id: 9, stage: MrmValidationStage.IN_VALIDATION };
+
+    it("returns 200 and forwards organizationId 1", async () => {
+      mockGetValidation.mockResolvedValue({ id: 9 } as never);
+      mockUpdateValidation.mockResolvedValue(updated as never);
+      const req = createReq({
+        params: { id: "9" },
+        body: { stage: MrmValidationStage.IN_VALIDATION },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await updateValidation(req, res);
+
+      expect(mockGetValidation).toHaveBeenCalledWith(9, 1);
+      expect(mockUpdateValidation).toHaveBeenCalledWith(9, 1, {
+        stage: MrmValidationStage.IN_VALIDATION,
+        trigger: undefined,
+        validator_id: undefined,
+        outcome: undefined,
+        report_version: undefined,
+        report: undefined,
+        next_due: undefined,
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: updated });
+    });
+
+    it("returns 400 when the id is not a number", async () => {
+      const req = createReq({ params: { id: "abc" } } as Partial<Request>);
+      const res = createRes();
+
+      await updateValidation(req, res);
+
+      expect(mockGetValidation).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid validation id",
+      });
+    });
+
+    it("returns 400 when stage is VALIDATED", async () => {
+      const req = createReq({
+        params: { id: "9" },
+        body: { stage: MrmValidationStage.VALIDATED },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await updateValidation(req, res);
+
+      expect(mockGetValidation).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Use the sign-off endpoint to complete a validation",
+      });
+    });
+
+    it("returns 404 when the validation is not found", async () => {
+      mockGetValidation.mockResolvedValue(null);
+      const req = createReq({
+        params: { id: "9" },
+        body: { stage: MrmValidationStage.IN_VALIDATION },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await updateValidation(req, res);
+
+      expect(mockUpdateValidation).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Not Found",
+        data: "Validation not found",
+      });
+    });
+  });
+
+  describe("signoffValidation", () => {
+    const signed = { id: 9, stage: MrmValidationStage.VALIDATED };
+
+    it("returns 200 and signs off as req.userId", async () => {
+      mockGetValidation.mockResolvedValue({
+        id: 9,
+        stage: MrmValidationStage.IN_VALIDATION,
+      } as never);
+      mockSignoff.mockResolvedValue(signed as never);
+      const req = createReq({
+        params: { id: "9" },
+        body: { outcome: MrmValidationOutcome.VALIDATED },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await signoffValidation(req, res);
+
+      expect(mockGetValidation).toHaveBeenCalledWith(9, 1);
+      expect(mockSignoff).toHaveBeenCalledWith(9, 1, {
+        outcome: MrmValidationOutcome.VALIDATED,
+        report_version: null,
+        signed_off_by: 1,
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: signed });
+    });
+
+    it("returns 400 when outcome is not an MrmValidationOutcome", async () => {
+      const req = createReq({
+        params: { id: "9" },
+        body: { outcome: "nope" },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await signoffValidation(req, res);
+
+      expect(mockGetValidation).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "A valid outcome is required to sign off a validation",
+      });
+    });
+
+    it("returns 409 when the validation is already signed off", async () => {
+      mockGetValidation.mockResolvedValue({
+        id: 9,
+        stage: MrmValidationStage.VALIDATED,
+      } as never);
+      const req = createReq({
+        params: { id: "9" },
+        body: { outcome: MrmValidationOutcome.VALIDATED },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await signoffValidation(req, res);
+
+      expect(mockSignoff).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Conflict",
+        data: "This validation is already signed off",
+      });
+    });
+
+    it("returns 404 when the pre-fetch is null", async () => {
+      mockGetValidation.mockResolvedValue(null);
+      const req = createReq({
+        params: { id: "9" },
+        body: { outcome: MrmValidationOutcome.VALIDATED },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await signoffValidation(req, res);
+
+      expect(mockSignoff).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Not Found",
+        data: "Validation not found",
       });
     });
   });
