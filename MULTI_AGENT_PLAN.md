@@ -1,93 +1,61 @@
-# Password Reset Reliability — Multi-Agent Plan
+# Multi-Agent Plan: Dependabot PR Consolidation
 
-## Opportunity Brief
+## Summary
+Consolidate the 18 open Dependabot PRs (`label:dependencies`) targeting `develop` into a single, coherent, CI-verified PR on branch `chore/dependabot-consolidation`.
 
-- **Problem:** The reset page omits the server's lowercase-letter rule, and the server consumes reset tokens before password validation.
-- **Impact:** Users can lose a valid recovery link after a correctable form error without changing their password.
-- **Priority / size:** High / Medium.
-- **Scope:** Existing `/set-new-password` page and legacy `POST /api/users/reset-password`, regression tests, and validation.
-- **Out of scope:** Password-policy redesign, API contract changes, immediate access-JWT revocation, and unrelated auth refactors.
+## Roster & Roles Engaged
+- **Leadership & Strategy:** CTO, Director of Engineering (scope & risk alignment)
+- **Engineering:** Technical Lead, Software Architect, Senior Backend Developers (Python), Senior Frontend Developer, Full-Stack Developer
+- **Platform & Operations:** DevOps Engineer, DevSecOps Engineer, Release Manager
+- **Security & Compliance:** Application Security Engineer (CVE & breaking-change audit)
+- **Quality & Testing:** QA Engineer, Test Automation Engineer (shard & pytest validation)
 
-## Acceptance Criteria
+## PR Analysis Matrix (18 PRs)
 
-1. A password satisfying every displayed reset-page rule also satisfies the server-domain policy.
-2. An invalid password returns the existing validation error without consuming the token or changing password/session state.
-3. The same unexpired token can be corrected and retried successfully.
-4. A successful reset atomically consumes the token, updates the password, and revokes refresh tokens.
-5. Replaying a used token is rejected without another password change.
-6. Existing legacy paths and response contracts remain unchanged.
-
-## Discovery Synthesis
-
-- `Clients/.../SetNewPassword/index.tsx` checks length, special character, uppercase, and number, but not lowercase.
-- `Servers/domain.layer/validations/password.valid.ts` requires length, lowercase, uppercase, and number.
-- `Servers/middleware/resetPassword.middleware.ts` consumes the token before controller password validation.
-- Token consumption and refresh-token revocation currently occur outside the controller transaction.
-- Reproduction: `PASSWORD1!` passes the page but fails server validation; a corrected retry reports the link as used.
-
-## Architecture Brief
-
-- Keep JWT verification, expiry, and email binding in middleware, but make middleware non-mutating.
-- Move conditional single-use token consumption into the controller transaction after domain password validation.
-- Pass that transaction to token consumption, password update, and refresh-token revocation.
-- Preserve conditional `UPDATE ... WHERE consumed_at IS NULL ... RETURNING` for replay/concurrency safety.
-- Add the missing lowercase rule to the existing reset-form validator without changing other password policies.
-- No migration, route change, generated API document change, or response-schema change is expected.
+| PR | Package / Ecosystem | Update | Decision | Rationale |
+|---|---|---|---|---|
+| #5706 | Clients / Docker | `nginx` 1.31.10-alpine → 1.31.11-alpine | ✅ Include | Patch release; sole nginx stage in `Clients/Dockerfile` |
+| #5712 | EvaluationModule / pip | `transformers` >=5.27.0 | ⏸️ Hold (blocked upstream) | Requires `huggingface-hub>=2.4.0`, which requires `click>=8.4.2`; conflicts with `deepeval 4.3.7` (`click<8.4.0`) |
+| #5713 | EvaluationModule / pip | `cryptography` >=51.0.1 | ✅ Include | Compatible with all pins |
+| #5714 | EvaluationModule / pip | `ollama` >=0.6.5 | ✅ Include | API unchanged (`Client`, `generate`) |
+| #5715 | EvaluationModule / pip | `huggingface-hub` >=2.7.0,<2.7.1 | ⏸️ Hold (blocked upstream) | Requires `click>=8.4.2,<9.0.0`; conflicts with `deepeval 4.3.7` (`click<8.4.0`). Pin comment updated to re-validated state |
+| #5716 | EvaluationModule / pip | `openai` >=3.66.0 | ✅ Include | API unchanged (`OpenAI`, `DefaultHttpxClient`) |
+| #5717 | EvalServer / pip | `setuptools` 84.1.0 → 84.2.1 | ✅ Include | Clean resolution |
+| #5718 | EvalServer / pip | `redis` 8.1.0 → 8.2.0 | ✅ Include | Clean resolution; `redis.asyncio` API unchanged |
+| #5719 | EvalServer / pip | `reportlab` 4.4.10 → 5.1.3 | ✅ Include | Major bump; breaking changes (remote image trust, `_renderPM` removal) do not affect EvalServer's local Platypus PDF generation |
+| #5720 | AIGateway / pip | `litellm` 1.111.0 → 1.113.2 | ✅ Include | Allows `filelock>=3.16.1,<5` |
+| #5721 | AIGateway / pip | `opentelemetry-api` >=1.46.1,<1.47 | ✅ Include (combined) | Must be bumped in lockstep with sdk/exporter |
+| #5722 | AIGateway / pip | `filelock` >=4.5.0,<4.5.1 | ✅ Include | Allowed by `litellm 1.113.2` |
+| #5723 | AIGateway / pip | `opentelemetry-sdk` >=1.46.1,<1.47 | ✅ Include (combined) | Pins exact `opentelemetry-api==1.46.1` |
+| #5724 | AIGateway / pip | `opentelemetry-exporter-otlp-proto-http` >=1.46.1,<1.47 | ✅ Include (combined) | Resolves individual-bump `ResolutionImpossible` |
+| — | AIGateway / pip | `fastapi` >=0.165.0 → >=0.165.2 | 🔧 Guard bump | FastAPI 0.165.2 (PR #16881) fixes positional `get_logger()` call that breaks with OpenTelemetry 1.46 |
+| #5727 | Clients / npm | `frontend-minor-patch` group (37 updates) | ✅ Include | Minor/patch group; CI green |
+| #5728 | Clients / npm | `dotenv-webpack` ^9.0.0 → ^10.0.0 | ✅ Include | Node >=20 satisfied (repo requires >=22); shard 2/4 failure was an unreported transient flake |
+| All 18 | GitHub PR closure | Auto-close superseded PRs | ✅ Include | `Closes #...` keywords for all 18 PRs in PR body |
 
 ## Task Board
-
-| ID | Owner | Wave | Task | Status | Expected files |
-|---|---|---|---|---|---|
-| T1 | Technical Lead + Product Manager | 6A | Record root causes, scope, and acceptance criteria | Complete | `MULTI_AGENT_PLAN.md` |
-| T2 | Senior Backend Developer | 6A/6B | Make token consumption and session revocation transactional | Complete | Reset middleware/controller, token utilities, backend tests |
-| T3 | Senior Frontend Developer | 6B | Align reset-page checks and messages with server policy | Complete | Reset page, validation, frontend tests |
-| T4 | QA + Test Automation | 6C | Prove retry, rollback, success, and replay behavior | Complete | Backend/frontend regression tests |
-| T5 | AppSec + Technical Lead | 7/8 | Review security invariants and implementation | Complete | Approved; QA retry gap addressed |
-| T6 | DevOps / Orchestrator | 9 | Run local checks, open PR, and monitor CI | Complete | PR #5414; all checks passed |
-
-## API Contracts
-
-No contract changes. The existing endpoint, bearer token, request body, and success/error status behavior remain intact.
-
-## Design Decisions
-
-- Do not fix only validation ordering; all post-validation failures must roll back token consumption.
-- Do not wire in the unused request schema because it would introduce additional password rules.
-- Do not relax backend lowercase validation to match the incomplete UI.
-- Keep the fix limited to the existing legacy endpoint and reset page.
+- [x] Phase 0–3: Fetch PRs, CI logs, and convene Python, Backend, and Frontend/DevOps specialist analysis
+- [x] Phase 5: Create branch `chore/dependabot-consolidation` from `origin/develop` and publish plan
+- [x] Phase 6A: Apply EvaluationModule safe updates and document upstream blockers (`a9e96c2c6e`)
+- [x] Phase 6B: Apply EvalServer updates and smoke-test PDF generation (`88bf6ea073`)
+- [x] Phase 6C: Apply AIGateway lockstep OpenTelemetry + FastAPI guard bump (`470816c561`)
+- [x] Phase 6D: Apply Clients npm group + `dotenv-webpack` 10 (`94bff603e7`) + nginx 1.31.11 (`a987f4c096`)
+- [x] Phase 7–8: Run local validation (pip dry-run/install, pytest, PDF smoke test, typecheck, build, unit shard 2/4)
+- [x] Phase 9–10: Create consolidated PR [#5739](https://github.com/verifywise-ai/verifywise/pull/5739), verify all CI checks pass, and deliver mandatory review analysis
 
 ## Risk & Blocker Log
+1. **Upstream `deepeval` click cap:** `deepeval 4.3.7` (latest on PyPI) caps `click<8.4.0`, blocking `huggingface-hub>=1.16.3` and `transformers>=5.27.0` in EvaluationModule. Applying #5712 or #5715 causes `pip` `ResolutionImpossible`. Held with an updated comment in `EvaluationModule/requirements.txt`.
+2. **OpenTelemetry 1.46 + FastAPI:** FastAPI 0.165.0/0.165.1 crash with OpenTelemetry 1.46 (`get_logger()` keyword-only). Guarding with `fastapi>=0.165.2` in AIGateway (FastAPI 0.165.2 fixed via upstream PR #16881).
+3. **Pre-existing Windows-only AIGateway test quirk:** `tests/unit/test_unit_lookup_cache.py::test_every_function_that_writes_a_cached_table_invalidates_the_cache` compares hardcoded POSIX paths (`crud/virtual_keys.py`) against Windows backslash paths (`crud\virtual_keys.py`). Unrelated to dependency bumps; passes on Ubuntu CI.
 
-- **Replay/concurrency:** Token consumption must remain one conditional SQL statement inside the transaction.
-- **Policy drift:** Use the policies actually enforced by the domain and reset UI, not another historical schema.
-- **Test environment:** If real-database tests are unavailable locally, unit/orchestration tests and CI must prove the invariant.
-
-## Quality Dashboard
-
-| Check | Status |
-|---|---|
-| Backend regression tests | Passed — 127/127 targeted tests |
-| Frontend regression tests | Passed — 18/18 targeted tests |
-| Servers build | Passed |
-| Clients typecheck | Passed |
-| Clients build | Passed |
-| Security review | Approved; no blocking findings |
-| Pull-request CI | Passed — all checks on PR #5414 |
-
-## Change Log
-
-- Loaded all 62 roster agents across 10 categories, workflow, coding standards, and UI/UX standards.
-- Confirmed both defects through cross-layer source investigation.
-- Created `fix/password-reset-retry-policy` and recorded the implementation plan.
-- Moved token consumption into the password-reset transaction and included refresh-token revocation.
-- Added the missing lowercase rule to the reset-page validation and checklist.
-- Added direct invalid → corrected retry → replay coverage with the same token.
-- AppSec/Technical Lead approved the implementation; QA's requested cross-layer retry test was added.
-- Opened PR #5414: https://github.com/verifywise-ai/verifywise/pull/5414
-- Fixed initial CI findings (missing translations and CodeQL token naming); all final checks passed.
-
-## Retrospective Notes
-
-- Token consumption belongs in the same transaction as the state change it authorizes, not in pre-validation middleware.
-- Cross-layer reproduction tests should cover the full failed-attempt → corrected-retry → replay sequence.
-- New user-facing strings require all client translations before pushing; security-focused variable naming can avoid misleading CodeQL data-flow classifications.
+## Quality Dashboard & Change Log
+| Check | Scope | Result |
+|---|---|---|
+| `pip install --dry-run -r requirements.txt` | EvaluationModule | ✅ Clean (`cryptography 51.0.1`, `ollama 0.6.5`, `openai 3.68.0`) |
+| `pip install --dry-run` (CI-equivalent set) | AIGateway | ✅ Clean (`fastapi 0.168.0`, `litellm 1.113.2`, `filelock 4.5.0`, OTel `1.46.1`) |
+| `pip install --dry-run -r requirements.txt` | EvalServer | ✅ Clean (`reportlab 5.1.3` + `pillow 13.0.0`) |
+| ReportLab PDF smoke test (`SimpleDocTemplate`) | EvalServer | ✅ ReportLab 5.1.3 generated valid 1,409-byte PDF |
+| Self-contained pytest (`tests/unit`, cache/cost/encryption/proxy_auth) | AIGateway | ✅ 242 passed; 1 pre-existing Windows path-separator failure (see Risk #3) |
+| `npm run typecheck` | Clients | ✅ Passed |
+| `vitest run --shard=2/4` | Clients | ✅ 293 files / 3,368 tests passed |
+| `npm run build` (Vite) | Clients | ✅ Built in 3.99s |
