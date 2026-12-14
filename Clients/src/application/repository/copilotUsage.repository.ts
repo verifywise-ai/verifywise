@@ -4,7 +4,7 @@ import { getApiErrorReason } from "../utils/apiErrorReason";
 /**
  * The Copilot usage extension's routes (Servers/routes/v1/copilotUsage.route.ts). Every one
  * needs the extension enabled for the organization, and organization.admin for the purposes,
- * the approvals and the coverage, or extension.admin for the rest; only the access needs nothing
+ * the approvals, the coverage and the findings, or extension.admin for the rest; only the access needs nothing
  * more. The screens show failures themselves, so none raises the global error toast.
  */
 
@@ -245,6 +245,48 @@ export interface CopilotUsageCoverage {
   earlier_cut?: boolean;
 }
 
+export interface CopilotUsageFinding {
+  id: number;
+  /** The sensitive use, as it was named when the last prompt joined. */
+  use: string;
+  rule: CopilotUsagePurposeRule;
+  /** Null for a team that must not be named while employee names are off. */
+  team: string | null;
+  status: "open" | "closed";
+  /** Why it was closed, such as purpose_deleted. */
+  outcome: string | null;
+  prompts: number;
+  /** Null: fewer than 5, while employee names are off. */
+  people: number | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  closed_at: string | null;
+  owner: CopilotUsagePurposeOwner | null;
+  policy: { id: number; title: string } | null;
+}
+
+export interface CopilotUsageFindings {
+  /** Open ones first, then by the latest prompt. */
+  findings: CopilotUsageFinding[];
+  /** Can be more than the list holds. */
+  total: number;
+}
+
+export interface CopilotUsageFindingDetails {
+  id: number;
+  /** Flagged prompts not deleted yet. The numbers below count only these. */
+  stored_prompts: number;
+  apps: Array<{ app_class: string; prompts: number }>;
+  /** Null while employee names are off. */
+  people: Array<{
+    name: string | null;
+    email: string | null;
+    prompts: number;
+    first_seen_at: string;
+    last_seen_at: string;
+  }> | null;
+}
+
 const payload = <T>(response: { data: unknown }): T => (response.data as { data: T }).data;
 
 async function post<T>(path: string, body: unknown = {}, config = {}): Promise<T> {
@@ -261,6 +303,14 @@ export async function getCopilotUsageAccess(): Promise<CopilotUsageAccess> {
 
 export async function getCopilotUsageCoverage(): Promise<CopilotUsageCoverage> {
   return payload(await apiServices.get(`${BASE}/coverage`, QUIET));
+}
+
+export async function getCopilotUsageFindings(): Promise<CopilotUsageFindings> {
+  return payload(await apiServices.get(`${BASE}/findings`, QUIET));
+}
+
+export async function getCopilotUsageFinding(id: number): Promise<CopilotUsageFindingDetails> {
+  return payload(await apiServices.get(`${BASE}/findings/${id}`, QUIET));
 }
 
 export async function getCopilotUsage(): Promise<CopilotUsageOverview> {

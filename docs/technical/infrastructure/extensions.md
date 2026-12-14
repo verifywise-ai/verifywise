@@ -508,7 +508,7 @@ enabled can call the route.
 | `/api/extensions/jira-incidents` | `GET/PUT /config`, `GET /jira/projects`, `GET /jira/issue-types?project=`, `GET /jira/statuses?project=&issue_type=` (with `default_map_in` / `default_map_out`), `GET /jira/priorities` (with `default_severity_map`), `GET /jira/labels?query=`, `GET /events?limit=` (1–200, default 50), `GET /links?incident_ids=` (at most 500) | `extension.admin` (Admin) on every route, reads included, **except `GET /links`**: it is registered before the extension gate, open to any member, and returns `[]` when the extension is disabled. Errors: 400 bad input or "Connect to Jira first" on the pickers, 502 Jira's answer (401 from Jira included) or a network failure. |
 | `/api/extensions/dataset-bulk-upload` | `POST /upload` (multipart, one file per request, 30 MB, CSV/XLS/XLSX; 413/415 on error; 400 when the metadata links a model or use case outside the organization, checked in `dataset.utils.ts` for the core dataset routes too) | Admin, Editor |
 | `/api/v1/framework-import` (the first extension router under `/api/v1`; it is not mounted under `/api/extensions`) | `GET /template`, `POST /import`, `GET /imported`, `PATCH /imported/:id`, `DELETE /imported/:id` | `ext.frameworkImport.edit` (Admin, Editor) on everything except `GET /imported`. `POST /import` takes at most 5000 rows and answers 400 with the full result, per-row `errors` included, under `data` when validation fails; nothing is written then. 400 for an id that is not a positive integer or a PATCH field of the wrong type, 404 for another organization's id. A re-import updates the framework in place and reports `added` / `updated` / `retired` / `removed`. `DELETE /imported/:id` answers 409 with `use_cases` while a use case uses it. |
-| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET/PUT /settings`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` for `/coverage`, the purposes and the approvals, `extension.admin` for the rest, reads included; both are held by Admin. 404 for an organization that is not on the pilot list, 403 when the extension is off. See [Copilot usage](#copilot-usage). |
+| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET /findings`, `GET /findings/:id`, `GET/PUT /settings`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` for `/coverage`, the findings, the purposes and the approvals, `extension.admin` for the rest, reads included; both are held by Admin. 404 for an organization that is not on the pilot list, 403 when the extension is off. See [Copilot usage](#copilot-usage). |
 | `/api/v1/imported-framework-assessments` (the extension gate applies to `POST /projects/:projectId` only, so attached frameworks stay readable and assessable when the extension is turned off) | `GET/POST /projects/:projectId`, `DELETE /projects/:projectId/:linkId`, `GET /links/:linkId/tree`, `GET /links/:linkId/dashboard`, `GET/PATCH /links/:linkId/impl/:level/:implId`, `GET/PUT /links/:linkId/impl/:level/:implId/risks` | `useCase.edit` (Admin, Editor) on attach and detach; every route also needs access to the use case (403). See [Imported frameworks](../domains/compliance-frameworks.md#imported-frameworks). |
 
 The full list is in `Servers/swagger.yaml` under `/extensions/...`.
@@ -1222,6 +1222,8 @@ and no list lets a person in without the permission. A new route must name its o
 |--------|------|------|--------|
 | GET | `/access` | | `{ settings, purposes, results, prompt_preview }`, four booleans |
 | GET | `/coverage` | | `{ status, last_finished_at, last_run_code, last_check_failed, automatic_checks, days, prompts, by_day, apps, by_team, people, people_hidden, people_rounded, teams_not_found, open_findings, earlier_days, earlier_left, earlier_read, earlier_cut }` (`getCoverage` in `stats.service.ts`); see Coverage below and [Checks](#checks) |
+| GET | `/findings` | | `{ findings, total }`: open ones first, then by the latest prompt, at most 1000 (`listFindings` in `findingsList.service.ts`); see [Findings tab](#findings-tab) |
+| GET | `/findings/:id` | | `{ id, stored_prompts, apps, people }`, `no-store`; 404 `finding_not_found` |
 | GET | `/settings` | | `{ connection, teams, settings, admins, prompt_preview }`; `admins` are the people who can be notified: `{ id, name, surname, email }` |
 | PUT | `/settings` | any of `ai_app_id`, `llm_key_id` (an id of the organization, or `null`), `daily_limit`, `retention_days`, `show_employee_names`, `earlier_days`, `notify_owner`, `notify_user_ids` (ids of current Admins, `[]` for nobody or `null` for every Admin); no other field, except `confirm_earlier_prompts: true`, which `earlier_days` 7 or 30 needs | `settings` |
 | PUT | `/teams` | array of `{ group_id, name }`; replaces the list | `teams` |
@@ -1418,13 +1420,13 @@ that go with it. The log says "sensitive use" and shows the stored rule value
 
 **Where it is.** Setup is on the extension's settings page. The results are at
 `/shadow-ai/copilot` ("Microsoft 365 Copilot" under Enforce > User controls; in
-the classic look, under Shadow AI), with the tabs Overview, Prompts and
-Sensitive uses. The page and its sidebar entry ask
+the classic look, under Shadow AI), with the tabs Overview, Findings,
+Prompts and Sensitive uses. The page and its sidebar entry ask
 `GET /access` and show the tabs the viewer may open; anybody who may open none
 is told so or sent to Insights. Shadow AI settings (Data sources) links to the
 setup for organizations the extension is available to. Overview opens first,
 also for the older links `?tab=coverage` and for a tab the viewer may not open.
-Overview and Sensitive uses read only VerifyWise. Prompts reads from Microsoft
+Overview, Findings and Sensitive uses read only VerifyWise. Prompts reads from Microsoft
 when it is opened, on Refresh, and when another period is chosen: last 24 hours, 7 days (the
 default), 30 days or all time, remembered in `localStorage`
 (`copilotUsagePeriod`). Each of these is one read, since every read is written
@@ -1818,10 +1820,26 @@ throws, so it cannot change the result of the check.
   slow mail server does not use up the time of a check. A failed one is logged
   without the address.
 
+#### Findings tab
+
+`/shadow-ai/copilot?tab=findings` (`CopilotFindings.tsx`, also the link of the
+notifications) lists the findings and, per finding, the apps and the employees
+behind it. Both come from `findingsList.service.ts` and only read: today a finding
+closes only when its sensitive use is deleted. Neither answer holds prompt text.
+
+- The list takes its numbers from the finding, the details count the flagged
+  prompts that are still stored. Retention and disconnecting delete those, so the
+  details can be lower, and the page says so.
+- With employee names off, the details do not read the people at all (`people` is
+  null), a number of people from 1 to 4 is null in the list, and teams are named by
+  `TEAM_NAME`, which the notifications share.
+- An empty list repeats how many prompts were and were not checked, because no
+  findings does not mean no sensitive use.
+
 **Code map.** `Servers/extensions/copilot-usage/`: `connection.service.ts`,
 `teams.service.ts`, `settings.service.ts`, `admins.service.ts` (who may open the pages, own a
 sensitive use and be notified), `findingNotifications.service.ts`,
-`prompts.service.ts` (live prompt preview), `purposes.service.ts`,
+`findingsList.service.ts` (Findings tab), `prompts.service.ts` (live prompt preview), `purposes.service.ts`,
 `approvals.service.ts`, `starterPurposes.ts`, `outcome.ts`, `recognition.ts`,
 `recognitionPrompt.ts`, `eval/` (the measurement), `microsoftAuth.ts`, `graphClient.ts`, `microsoftLimit.ts`,
 `copilotUsage.ctrl.ts`,
@@ -1830,7 +1848,7 @@ sensitive use and be notified), `findingNotifications.service.ts`,
 `people.service.ts`, `results.service.ts`, `stats.service.ts`, `access.service.ts`. Client: `Extensions/copilot-usage/`
 (`CopilotUsageConfiguration` is the settings panel; `ConnectCallback` is the
 route `/extensions/copilot-usage/callback`), `pages/ShadowAI/CopilotPage.tsx`,
-`CopilotOverview.tsx`, `CopilotPrompts.tsx` and `CopilotPurposes.tsx`, and
+`CopilotOverview.tsx`, `CopilotFindings.tsx`, `CopilotPrompts.tsx` and `CopilotPurposes.tsx`, and
 `application/repository/copilotUsage.repository.ts`.
 
 ## Slack connections and delivery

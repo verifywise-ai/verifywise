@@ -1755,6 +1755,7 @@
   "EU AI Act was enabled on \"{useCase}\", so EU AI Act (organization) was added to \"{project}\". Fill in its organization-level controls on the Frameworks page.": "EU AI Act a été activé sur « {useCase} », EU AI Act (organisation) a donc été ajouté à « {project} ». Renseignez ses contrôles au niveau de l'organisation sur la page Frameworks.",
   "This project holds EU AI Act (organization) and can't be deleted while a use case has EU AI Act": "Ce projet contient EU AI Act (organisation) et ne peut pas être supprimé tant qu'un cas d'usage a l'EU AI Act",
   "This sensitive use does not exist": "Cet usage sensible n'existe pas",
+  "This finding does not exist": "Ce constat n'existe pas",
   "Approve this use case before marking it as live": "Approuvez ce cas d'usage avant de le marquer comme en service",
   "Invalid parameter": "Paramètre non valide",
   "The approver must be a member of this organization.": "L'approbateur doit être membre de cette organisation.",

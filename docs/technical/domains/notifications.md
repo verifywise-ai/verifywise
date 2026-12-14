@@ -175,7 +175,7 @@ A scan is announced once: the notifier claims it by setting `ai_detection_scans.
 |------|---------|----------|------------|
 | `copilot_usage_finding` | A check of Microsoft 365 Copilot prompts opened one or more findings | In-app + Email | The Admins chosen in the extension's settings (all by default), plus the owner of the sensitive use for their own findings |
 
-One message per person and check, dedup by `copilot_usage_findings.notified_at`. Rules in [Extensions](../infrastructure/extensions.md#finding-notifications). Link: `/shadow-ai/copilot`. `metadata`: `{ finding_ids }`.
+One message per person and check, dedup by `copilot_usage_findings.notified_at`. Rules in [Extensions](../infrastructure/extensions.md#finding-notifications). Link: `/shadow-ai/copilot?tab=findings`. `metadata`: `{ finding_ids }`.
 
 #### Deadline escalation dedup
 

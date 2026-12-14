@@ -27,6 +27,8 @@ import {
   disconnectCopilotUsage,
   getCopilotUsageAccess,
   getCopilotUsageCoverage,
+  getCopilotUsageFinding,
+  getCopilotUsageFindings,
   getCopilotUsagePurposes,
   getCopilotUsageSettings,
   previewCopilotUsagePrompts,
@@ -48,6 +50,8 @@ const organizationAdmin = authorize("organization.admin");
 
 router.get("/access", getCopilotUsageAccess);
 router.get("/coverage", requireCopilotResults, getCopilotUsageCoverage);
+router.get("/findings", requireCopilotResults, getCopilotUsageFindings);
+router.get("/findings/:id", requireCopilotResults, getCopilotUsageFinding);
 
 router.get("/settings", extensionAdmin, getCopilotUsageSettings);
 router.put("/settings", extensionAdmin, updateCopilotUsageSettings);

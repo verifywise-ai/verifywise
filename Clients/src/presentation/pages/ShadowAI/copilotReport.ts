@@ -1,4 +1,8 @@
-import type { CopilotUsagePeriod } from "../../../application/repository/copilotUsage.repository";
+import type {
+  CopilotUsageCoverage,
+  CopilotUsagePeriod,
+} from "../../../application/repository/copilotUsage.repository";
+import { fill, pluralKey } from "../../../i18n/fill";
 
 /** In the order of the select. The texts are English keys for t(). */
 export const COPILOT_PERIODS: Record<CopilotUsagePeriod, { name: string; note: string }> = {
@@ -47,3 +51,21 @@ export function addUp(counts: Count[]): Count[] {
   for (const { name, count } of counts) sums.set(name, (sums.get(name) ?? 0) + count);
   return [...sums].map(([name, count]) => ({ name, count }));
 }
+
+/** How many prompts of the period were checked and how many were not, as one sentence. */
+export const checkedText = (
+  { prompts, days }: Pick<CopilotUsageCoverage, "prompts" | "days">,
+  t: (key: string) => string,
+  lang: string,
+): string =>
+  fill(
+    t(
+      pluralKey(
+        lang,
+        prompts.checked,
+        "Last {days} days: {checked} prompt checked, {notChecked} not checked.",
+        "Last {days} days: {checked} prompts checked, {notChecked} not checked.",
+      ),
+    ),
+    { days, checked: prompts.checked, notChecked: prompts.not_checked },
+  );

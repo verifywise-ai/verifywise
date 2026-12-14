@@ -11,6 +11,7 @@ import {
 } from "../repository/copilotUsage.repository";
 import { useAuth } from "./useAuth";
 import { COPILOT_COVERAGE_QUERY_KEY } from "./useCopilotCoverage";
+import { COPILOT_FINDINGS_QUERY_KEY } from "./useCopilotFindings";
 
 export const COPILOT_USAGE_QUERY_KEY = ["copilot-usage"] as const;
 
@@ -60,10 +61,11 @@ const asConnection = (connection: CopilotUsageConnection) => ({ connection });
 
 export const useSaveCopilotUsageTeams = () =>
   useOverviewWrite(saveCopilotUsageTeams, (teams) => ({ teams }));
-/** The Overview tab says whether names are shown and earlier prompts checked. */
+/** The results tabs depend on whether names are shown and earlier prompts checked. */
 export const useSaveCopilotUsageSettings = () =>
   useOverviewWrite(saveCopilotUsageSettings, (settings) => ({ settings }), [
     COPILOT_COVERAGE_QUERY_KEY,
+    COPILOT_FINDINGS_QUERY_KEY,
   ]);
 export const useConfirmCopilotUsageNotice = () =>
   useOverviewWrite<void, CopilotUsageConnection>(confirmCopilotUsageNotice, asConnection);

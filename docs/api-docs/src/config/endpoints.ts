@@ -13755,6 +13755,39 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
     ],
     tag: "v1: V1/Copilot Usage",
   },
+  {
+    method: 'GET',
+    path: '/v1/copilot-usage/findings',
+    summary: "List the Copilot usage findings",
+    description: "Open findings first, then by the latest prompt, at most 1000. All of it comes from what the checks stored; Microsoft is not asked, and prompt text is never stored. With employee names off, people is null when it is from 1 to 4, and team is null for one that is not covered any more or is too small to be named.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - requires the organization.admin permission (Admin by default) (data is { message, code } with code results_not_allowed), and the extension enabled" },
+      { status: 404, description: "Copilot usage is not available to the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Copilot Usage",
+  },
+  {
+    method: 'GET',
+    path: '/v1/copilot-usage/findings/{id}',
+    summary: "Get the apps and the employees behind a Copilot usage finding",
+    description: "Counted from the flagged prompts that are still stored: the retention period and disconnecting Microsoft 365 delete them, so the numbers can be lower than those of the finding. Never holds prompt text.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - requires the organization.admin permission (Admin by default) (data is { message, code } with code results_not_allowed), and the extension enabled" },
+      { status: 404, description: "Copilot usage is not available to the organization, or data is { message, code } with code finding_not_found" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Copilot Usage",
+  },
 ];
 
 // v1: V1/Dashboard endpoints

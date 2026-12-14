@@ -70,6 +70,10 @@ jest.mock("../../../extensions/copilot-usage/settings.service", () => ({
   saveSettings: jest.fn(),
 }));
 jest.mock("../../../extensions/copilot-usage/stats.service", () => ({ getCoverage: jest.fn() }));
+jest.mock("../../../extensions/copilot-usage/findingsList.service", () => ({
+  listFindings: jest.fn(),
+  getFindingDetails: jest.fn(),
+}));
 
 jest.mock("../../../extensions/copilot-usage/prompts.service", () => ({
   previewPrompts: jest.fn(),
@@ -92,6 +96,7 @@ import { requireCopilotResults } from "../../../extensions/copilot-usage/copilot
 import * as approvals from "../../../extensions/copilot-usage/approvals.service";
 import * as connection from "../../../extensions/copilot-usage/connection.service";
 import * as teams from "../../../extensions/copilot-usage/teams.service";
+import * as findings from "../../../extensions/copilot-usage/findingsList.service";
 import * as prompts from "../../../extensions/copilot-usage/prompts.service";
 import * as purposes from "../../../extensions/copilot-usage/purposes.service";
 import * as settings from "../../../extensions/copilot-usage/settings.service";
@@ -192,6 +197,8 @@ const COVERAGE = {
 const CODE = "code-value-secret";
 const STATE = "state-value-secret";
 
+const FINDINGS = { findings: [{ id: 8 }], total: 1 };
+const FINDING = { id: 8, stored_prompts: 1, apps: [], people: [{ name: "Private Person" }] };
 const m = {
   ...connection,
   ...teams,
@@ -199,6 +206,7 @@ const m = {
   ...prompts,
   ...purposes,
   ...approvals,
+  ...findings,
   getCoverage: stats.getCoverage,
 } as unknown as Record<string, jest.Mock>;
 
@@ -213,6 +221,8 @@ type Case = [
 ];
 const CASES: Case[] = [
   ["GET /coverage", "get", "/coverage", undefined, "getCoverage", [42], COVERAGE],
+  ["GET /findings", "get", "/findings", undefined, "listFindings", [42], FINDINGS],
+  ["GET /findings/:id", "get", "/findings/8", undefined, "getFindingDetails", [42, 8], FINDING],
   [
     "GET /settings",
     "get",
@@ -346,7 +356,7 @@ const CASES: Case[] = [
   ],
 ];
 const permissionOf = (label: string) =>
-  /\/(purposes|approvals|coverage)/.test(label) ? "organization.admin" : "extension.admin";
+  /\/(purposes|approvals|coverage|findings)/.test(label) ? "organization.admin" : "extension.admin";
 
 const anonymous = ([, method, path, body]: Case) => {
   const req = request(app)[method](`${ROUTE}${path}`);
@@ -361,7 +371,7 @@ const withBody = (label: string, body: unknown): Case => {
 };
 const noServiceCalled = () => {
   const mocks = Object.values(m).filter((value) => jest.isMockFunction(value));
-  expect(mocks).toHaveLength(21);
+  expect(mocks).toHaveLength(23);
   for (const mock of mocks) expect(mock).not.toHaveBeenCalled();
 };
 
@@ -381,6 +391,8 @@ beforeEach(() => {
   ExtensionModel.findByKey.mockResolvedValue({ id: 90 });
   mockEnablement.mockResolvedValue({ enabled: true });
   m.getCoverage.mockResolvedValue(COVERAGE);
+  m.listFindings.mockResolvedValue(FINDINGS);
+  m.getFindingDetails.mockResolvedValue(FINDING);
   m.getOverview.mockResolvedValue(OVERVIEW);
   m.saveSettings.mockResolvedValue({ before: SETTINGS, after: SETTINGS });
   m.saveTeams.mockResolvedValue({ before: [TEAM], after: [TEAM] });
@@ -423,11 +435,15 @@ it("has a case for every registered route but the one that needs no permission",
   );
 });
 
-it("guards every other route before its handler, and the coverage with requireCopilotResults", () => {
+it("guards every other route before its handler, and the results with requireCopilotResults", () => {
   const unguarded = registered.filter(({ handlers }) => handlers.length < 2);
   expect(unguarded.map(({ label }) => label)).toEqual([WITHOUT_PERMISSION]);
   const behindResults = registered.filter(({ handlers }) => handlers[0] === requireCopilotResults);
-  expect(behindResults.map(({ label }) => label)).toEqual(["GET /coverage"]);
+  expect(behindResults.map(({ label }) => label)).toEqual([
+    "GET /coverage",
+    "GET /findings",
+    "GET /findings/:id",
+  ]);
 });
 
 describe.each(CASES)("%s", (...c) => {
@@ -503,7 +519,7 @@ describe.each(CASES)("%s", (...c) => {
 });
 
 describe("access", () => {
-  const ask = (path: "/access" | "/coverage", role: string) =>
+  const ask = (path: "/access" | "/coverage" | "/findings" | "/findings/8", role: string) =>
     request(app).get(`${ROUTE}${path}`).set("authorization", "Bearer t").set("x-role", role);
   const NOTHING = { settings: false, purposes: false, results: false, prompt_preview: false };
   afterEach(() => {
@@ -524,8 +540,10 @@ describe("access", () => {
     const res = await ask("/access", role);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ message: "OK", data: access });
-    // The coverage opens for exactly those who are told so.
-    expect((await ask("/coverage", role)).status).toBe(access.results ? 200 : 403);
+    // The results open for exactly those who are told so.
+    for (const path of ["/coverage", "/findings", "/findings/8"] as const) {
+      expect((await ask(path, role)).status).toBe(access.results ? 200 : 403);
+    }
   });
 
   it("has no preview while the deployment does not offer it", async () => {
@@ -542,6 +560,10 @@ describe("access", () => {
     expect((await ask("/access", "Admin").set("x-org", "43")).status).toBe(404);
     mockEnablement.mockResolvedValue({ enabled: false });
     expect((await ask("/access", "Admin")).status).toBe(403);
+  });
+
+  it("keeps the employees of a finding out of every cache", async () => {
+    expect((await ask("/findings/8", "Admin")).headers["cache-control"]).toBe("no-store");
   });
 
   it("refuses the coverage with a code and a translated message", async () => {
