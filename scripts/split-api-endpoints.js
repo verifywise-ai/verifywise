@@ -121,7 +121,11 @@ const CATEGORIES = {
   search: ['searchEndpoints'],
   'post-market-monitoring': ['postMarketMonitoringEndpoints'],
   integrations: ['integrationEndpoints'],
-  extensions: ['extensionEndpoints', 'extensionsjiraIncidentsEndpoints'],
+  extensions: [
+    'extensionEndpoints',
+    'extensionsjiraIncidentsEndpoints',
+    'v1V1copilotUsageEndpoints',
+  ],
   webhooks: ['webhookEndpoints'],
 
   // Advanced
