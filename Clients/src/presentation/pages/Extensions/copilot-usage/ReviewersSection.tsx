@@ -106,7 +106,7 @@ export function ReviewersSection({ reviewers: stored }: { reviewers: CopilotUsag
     <Section title={t("Reviewers")}>
       <Note>
         {t(
-          "Reviewers can open the Coverage tab and see the results. Admins can always do this and do not need to be added.",
+          "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.",
         )}
       </Note>
 

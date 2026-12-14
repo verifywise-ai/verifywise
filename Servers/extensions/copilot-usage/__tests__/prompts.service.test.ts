@@ -96,24 +96,9 @@ it("answers newest first, with each person once in their first team", async () =
   ]);
   expect(preview).toMatchObject({
     total: 3,
-    people_covered: 3,
-    people_read: 3,
     people_not_readable: 0,
   });
   expect(graph.getUserPrompts).toHaveBeenCalledTimes(3);
-});
-
-it("describes every prompt found for the charts, with no text and no person", async () => {
-  const many = Array.from({ length: PROMPT_PREVIEW_MAX_PROMPTS + 5 }, (_, i) => prompt(`x${i}`));
-  microsoft({ g1: ["ann"], g2: [] }, { ann: many });
-  const preview = await previewPrompts(1, 9);
-  expect(preview.activity).toHaveLength(PROMPT_PREVIEW_MAX_PROMPTS + 5);
-  expect(preview.activity[0]).toEqual({
-    created_at: many[0].createdAt,
-    app_class: "X.Word",
-    team: "Team 1",
-  });
-  expect(preview.people_active).toBe(1);
 });
 
 it("adds the results in the order of the prompts, for a viewer who may open them", async () => {
@@ -146,32 +131,19 @@ it("does not pass on which conversation a prompt belongs to", async () => {
 });
 
 it.each([
-  [0, 0],
+  [0, 6],
+  [1, null],
   [4, null],
-  [5, 5],
-])("with names off, %j active people read as %j", async (count, shown) => {
+  [5, 1],
+])("with names off and %j of 6 people read, %j are not readable", async (count, shown) => {
   mockSettings.mockResolvedValue({ show_employee_names: false });
-  const people = ["a", "b", "c", "d", "e"];
-  microsoft(
-    { g1: people, g2: [] },
-    Object.fromEntries(people.slice(0, count).map((person) => [person, [prompt(person)]])),
-  );
-  await expect(previewPrompts(1, 9)).resolves.toMatchObject({ people_active: shown });
-});
-
-it("with names off, does not tell that fewer than five people were read", async () => {
-  mockSettings.mockResolvedValue({ show_employee_names: false });
+  const people = ["a", "b", "c", "d", "e", "f"];
+  microsoft({ g1: people, g2: [] }, {});
   graph.getUserPrompts.mockImplementation(async (id: string) => {
-    if (id !== "ann") throw new GraphError("forbidden", 403);
-    return [prompt("a")];
+    if (people.indexOf(id) >= count) throw new GraphError("forbidden", 403);
+    return [];
   });
-  await expect(previewPrompts(1, 9)).resolves.toMatchObject({
-    people_covered: 3,
-    people_left_out: 0,
-    people_active: null,
-    people_read: null,
-    people_not_readable: null,
-  });
+  await expect(previewPrompts(1, 9)).resolves.toMatchObject({ people_not_readable: shown });
 });
 
 it("records the view without any prompt text, and gives no answer when it cannot", async () => {
@@ -212,7 +184,6 @@ it("counts a person Microsoft refuses and reads the others", async () => {
   });
   await expect(previewPrompts(1, 9)).resolves.toMatchObject({
     total: 1,
-    people_read: 1,
     people_not_readable: 2,
   });
 });
@@ -263,9 +234,7 @@ it("stops at the limits and says how much there is", async () => {
   expect(preview.prompts).toHaveLength(PROMPT_PREVIEW_MAX_PROMPTS);
   expect(preview).toMatchObject({
     total: PROMPT_PREVIEW_MAX_PROMPTS + 10,
-    people_covered: PROMPT_PREVIEW_MAX_PEOPLE + 3,
     people_left_out: 3,
-    people_read: PROMPT_PREVIEW_MAX_PEOPLE,
   });
 });
 
@@ -311,8 +280,7 @@ describe("the period", () => {
     for (const [, asked] of graph.getUserPrompts.mock.calls) {
       expect(asked).toEqual({ from, to: NOW });
     }
-    expect(preview).toMatchObject({ period, from: from.toISOString(), to: NOW.toISOString() });
-    expect(preview).not.toHaveProperty("days");
+    expect(preview).toMatchObject({ period, to: NOW.toISOString() });
     expect(mockAudit.mock.calls[0][0].description).toBe(
       `Viewed 3 Copilot prompts in the preview (period: ${recorded}, teams: g1, g2)`,
     );
@@ -409,21 +377,6 @@ describe("the period", () => {
       await jest.advanceTimersByTimeAsync(MICROSOFT_INTERACTIVE_LIMIT_MS - 1);
       await failed;
       expect(fetch).toHaveBeenCalledTimes(5);
-    });
-  });
-
-  it("hides counts of fewer than five people for the chosen period alone", async () => {
-    mockSettings.mockResolvedValue({ show_employee_names: false });
-    const people = ["a", "b", "c", "d", "e"];
-    microsoft({ g1: people, g2: [] }, {});
-    graph.getUserPrompts.mockImplementation(async (id: string, { from }: { from: Date }) =>
-      id === "a" || from.getTime() < NOW.getTime() - 24 * HOUR ? [prompt(id)] : [],
-    );
-    await expect(previewPrompts(1, 9, { period: "24h" })).resolves.toMatchObject({
-      people_active: null,
-    });
-    await expect(previewPrompts(1, 9, { period: "30d" })).resolves.toMatchObject({
-      people_active: 5,
     });
   });
 });

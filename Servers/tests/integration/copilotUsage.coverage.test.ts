@@ -1,5 +1,5 @@
 /**
- * What the Coverage tab is told, and who may open it, against a real database. Run with
+ * What the Overview tab is told, and who may open it, against a real database. Run with
  * RLS_ENFORCEMENT_ENABLED=true and DB_APP_USER set to check the row-level security policies too.
  */
 
@@ -126,12 +126,21 @@ const hideNames = (org: number) =>
 
 const NONE = {
   prompts: { read: 0, checked: 0, not_checked: 0 },
+  by_day: [] as unknown[],
   apps: [] as unknown[],
+  by_team: [] as unknown[],
   people: null as null,
   people_hidden: false,
   people_rounded: false,
   open_findings: 0,
 };
+
+/** The 30 UTC days up to NOW, with these prompts and none on the others. */
+const days = (prompts: Record<string, number> = {}, now = NOW) =>
+  Array.from({ length: 30 }, (_, i) => {
+    const day = new Date(now.getTime() - (29 - i) * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    return { day, prompts: prompts[day] ?? 0 };
+  });
 
 describe("copilot usage coverage", () => {
   let ready: ReadyOrganization;
@@ -164,6 +173,7 @@ describe("copilot usage coverage", () => {
         automatic_checks: false,
         days: 30,
         ...NONE,
+        by_day: days(),
         teams_not_found: [],
       });
     });
@@ -346,6 +356,12 @@ describe("copilot usage coverage", () => {
           { app_class: "Teams", prompts: 300 },
           { app_class: "Word", prompts: 21 },
         ],
+        // Read, so those that were not checked count too, as they do per app and team.
+        by_day: days({ "2026-03-30": 1, "2026-04-28": 320 }),
+        by_team: [
+          { name: "One", prompts: 21 },
+          { name: null, prompts: 300 },
+        ],
         open_findings: 2,
       });
     });
@@ -368,6 +384,56 @@ describe("copilot usage coverage", () => {
         "B",
         "a",
         "b",
+      ]);
+    });
+  });
+
+  describe("teams", () => {
+    const byTeam = async () => (await getCoverage(org, NOW)).by_team;
+    beforeEach(() => addRun(org));
+
+    it("are listed at 0 too, most prompts first, without one for former teams", async () => {
+      await addTeam(org, G2, "Two");
+      expect(await byTeam()).toEqual([
+        { name: "One", prompts: 0 },
+        { name: "Two", prompts: 0 },
+      ]);
+      await addStats(org, "2026-04-27", { group: G2, read: 2 });
+      await addStats(org, "2026-04-28", { group: G2, read: 3 });
+      expect(await byTeam()).toEqual([
+        { name: "Two", prompts: 5 },
+        { name: "One", prompts: 0 },
+      ]);
+    });
+
+    it("sum all former teams, and are of this organization only", async () => {
+      await addStats(org, "2026-04-28", { group: FORMER, read: 2 });
+      await addStats(org, "2026-04-28", { group: G2, read: 3 });
+      await addTeam(otherOrg, G2, "Elsewhere");
+      await addStats(otherOrg, "2026-04-28", { group: G2, read: 900 });
+      expect(await byTeam()).toEqual([
+        { name: "One", prompts: 0 },
+        { name: null, prompts: 5 },
+      ]);
+    });
+
+    it("have no name with names off and fewer than 5 people", async () => {
+      await hideNames(org);
+      await addTeam(org, G2, "Two");
+      await addPeople(org, 5, "read");
+      await addPeople(org, 4, "read", { group: G2 });
+      await addStats(org, "2026-04-28", { read: 1 });
+      await addStats(org, "2026-04-28", { group: G2, read: 7 });
+      await addStats(org, "2026-04-28", { group: FORMER, read: 2 });
+      expect(await byTeam()).toEqual([
+        { name: "One", prompts: 1 },
+        { name: null, prompts: 9 },
+      ]);
+      await addPeople(org, 1, null, { group: G2 });
+      expect(await byTeam()).toEqual([
+        { name: "Two", prompts: 7 },
+        { name: "One", prompts: 1 },
+        { name: null, prompts: 2 },
       ]);
     });
   });
@@ -555,7 +621,12 @@ describe("copilot usage coverage", () => {
       automatic_checks: false,
       days: 30,
       prompts: { read: 1, checked: 1, not_checked: 0 },
+      by_day: days({ "2026-03-11": 1 }, clock.now()),
       apps: [{ app_class: "Word", prompts: 1 }],
+      by_team: [
+        { name: "One", prompts: 1 },
+        { name: "Gone", prompts: 0 },
+      ],
       people: { covered: 3, read: 1, no_activity: 1, not_readable: 1, failed: 0, waiting: 0 },
       people_hidden: false,
       people_rounded: false,

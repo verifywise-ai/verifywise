@@ -62,16 +62,11 @@ const prompt = (id: string, text: string, app: string, name: string | null) => (
 });
 const report = (prompts: ReturnType<typeof prompt>[], changes = {}) => ({
   prompts,
-  activity: prompts.map(({ created_at, app_class, team }) => ({ created_at, app_class, team })),
-  people_active: 1,
   total: prompts.length,
   period: "7d" as CopilotUsagePeriod,
-  from: "2023-01-01T00:00:00.000Z",
   to: now,
-  people_covered: 4,
   people_left_out: 0,
-  people_read: 1,
-  people_not_readable: 3,
+  people_not_readable: 0,
   ...changes,
 });
 const TWO = report([
@@ -87,7 +82,7 @@ const Location = () => {
 function mount(
   state: Partial<CopilotUsageOverview>,
   answer: (body: any) => object = () => TWO,
-  tab = "?tab=overview",
+  tab = "?tab=prompts",
   access: object | (() => object) = ALL,
 ) {
   const calls = fakeCopilotUsageApi({
@@ -114,10 +109,7 @@ const periodsRead = (calls: ReturnType<typeof mount>) =>
     .map(({ body }) => (body as { period: string }).period);
 /** A report of one prompt, named after the period that was asked for. */
 const answerFor = ({ period }: { period: CopilotUsagePeriod }) =>
-  report([prompt("1", `Typed in ${period}`, "Word", "Olivia")], {
-    period,
-    from: new Date(Date.parse(now) - 24 * 60 * 60 * 1000).toISOString(),
-  });
+  report([prompt("1", `Typed in ${period}`, "Word", "Olivia")], { period });
 const periodSelect = () => screen.getByRole("combobox", { name: "Period" });
 const choose = async (name: string) => {
   fireEvent.mouseDown(periodSelect());
@@ -159,18 +151,18 @@ describe("who may open the page", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/shadow-ai/copilot");
   });
 
-  it("shows a reviewer Coverage only, without a call that answers 403", async () => {
+  it("shows a reviewer Overview only, without a call that answers 403", async () => {
     const calls = mount(READY, undefined, "", REVIEWER);
     await screen.findByText("Prompts checked");
-    expect(tabs()).toEqual(["Coverage"]);
+    expect(tabs()).toEqual(["Overview"]);
     expect(screen.queryByRole("button", { name: "Copilot settings" })).not.toBeInTheDocument();
     expect(routesOf(calls)).toEqual(["GET /access", "GET /coverage"]);
   });
 
-  it("shows organization.admin alone Coverage and Sensitive uses, without GET /settings", async () => {
+  it("shows organization.admin alone Overview and Sensitive uses, without GET /settings", async () => {
     const calls = mount(READY, undefined, "", { ...REVIEWER, purposes: true });
     await screen.findByText("Prompts checked");
-    expect(tabs()).toEqual(["Coverage", "Sensitive uses"]);
+    expect(tabs()).toEqual(["Overview", "Sensitive uses"]);
     fireEvent.click(screen.getByRole("tab", { name: /Sensitive uses/ }));
     await screen.findByText(/^No sensitive uses yet/);
     expect(screen.queryByRole("button", { name: "Copilot settings" })).not.toBeInTheDocument();
@@ -198,35 +190,43 @@ describe("who may open the page", () => {
 });
 
 describe("the tabs", () => {
-  it("start with Coverage, so that opening the page reads nothing from Microsoft", async () => {
+  it("start with Overview, so that opening the page reads nothing from Microsoft", async () => {
     const calls = mount(READY, undefined, "");
     await screen.findByText("Prompts checked");
-    expect(tabs()).toEqual(["Coverage", "Prompts", "Activity", "Sensitive uses"]);
-    expect(selectedTab()).toBe("Coverage");
+    expect(tabs()).toEqual(["Overview", "Prompts", "Sensitive uses"]);
+    expect(selectedTab()).toBe("Overview");
     expect(reads(calls)).toBe(0);
     expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Period" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/recorded in the audit log/)).not.toBeInTheDocument();
   });
 
-  it("have no Prompts and Activity without the preview", async () => {
+  it("have no Prompts without the preview", async () => {
     const calls = mount(READY, undefined, "", { ...ALL, prompt_preview: false });
     await screen.findByText("Prompts checked");
-    expect(tabs()).toEqual(["Coverage", "Sensitive uses"]);
+    expect(tabs()).toEqual(["Overview", "Sensitive uses"]);
     expect(routesOf(calls)).not.toContain("GET /settings");
   });
 
   it.each([
     ["?tab=prompts", ALL, "Prompts"],
     ["?tab=purposes", ALL, "Sensitive uses"],
-    ["?tab=prompts", { ...ALL, prompt_preview: false }, "Coverage"],
-    ["?tab=purposes", REVIEWER, "Coverage"],
-    ["?tab=nonsense", ALL, "Coverage"],
+    ["?tab=coverage", ALL, "Overview"],
+    ["?tab=overview", ALL, "Overview"],
+    ["?tab=prompts", { ...ALL, prompt_preview: false }, "Overview"],
+    ["?tab=purposes", REVIEWER, "Overview"],
+    ["?tab=nonsense", ALL, "Overview"],
   ])("open for an old link with %s", async (link, access, name) => {
-    mount(READY, undefined, link, access);
+    const calls = mount(READY, undefined, link, access);
     await screen.findAllByRole("tab");
     expect(selectedTab()).toMatch(new RegExp(`^${name}`));
+    if (name === "Overview") {
+      await screen.findByText("Prompts checked");
+      expect(reads(calls)).toBe(0);
+    }
   });
 
-  it.each(["", "?tab=coverage", "?tab=purposes", "?tab=nonsense"])(
+  it.each(["", "?tab=coverage", "?tab=overview", "?tab=purposes", "?tab=nonsense"])(
     "read no prompts before one is chosen, for somebody with only the preview: %s",
     async (link) => {
       const calls = mount(READY, undefined, link, {
@@ -234,23 +234,23 @@ describe("the tabs", () => {
         settings: true,
         prompt_preview: true,
       });
-      expect(await screen.findByText(/^Choose Prompts or Activity/)).toBeInTheDocument();
-      expect(tabs()).toEqual(["Prompts", "Activity"]);
+      expect(await screen.findByText(/^Choose Prompts to read/)).toBeInTheDocument();
+      expect(tabs()).toEqual(["Prompts"]);
       expect(screen.queryByRole("tab", { selected: true })).not.toBeInTheDocument();
       // Reachable by keyboard although none is selected.
       expect(screen.getAllByRole("tab")[0]).toHaveAttribute("tabindex", "0");
       await waitFor(() => expect(routesOf(calls)).toContain("GET /settings"));
       expect(reads(calls)).toBe(0);
 
-      fireEvent.click(screen.getByRole("tab", { name: /Activity/ }));
+      fireEvent.click(screen.getByRole("tab", { name: /Prompts/ }));
       await waitFor(() => expect(reads(calls)).toBe(1));
-      expect(selectedTab()).toBe("Activity");
-      expect(screen.getByTestId("location")).toHaveTextContent("?tab=overview");
-      expect(screen.queryByText(/^Choose Prompts or Activity/)).not.toBeInTheDocument();
+      expect(selectedTab()).toMatch(/^Prompts/);
+      expect(screen.getByTestId("location")).toHaveTextContent("?tab=prompts");
+      expect(screen.queryByText(/^Choose Prompts to read/)).not.toBeInTheDocument();
     },
   );
 
-  it("keep Coverage usable when the settings cannot be read", async () => {
+  it("keep Overview usable when the settings cannot be read", async () => {
     fakeCopilotUsageApi({
       "GET /access": () => ALL,
       "GET /coverage": () => coverage(),
@@ -260,7 +260,7 @@ describe("the tabs", () => {
       preloadedAuth: { authToken: ADMIN_TOKEN },
     });
     await screen.findByText("Prompts checked");
-    fireEvent.click(screen.getByRole("tab", { name: /Activity/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Prompts/ }));
     expect(
       await screen.findByText("Could not load the Copilot usage settings."),
     ).toBeInTheDocument();
@@ -278,12 +278,8 @@ it.each([
 
 it("reads once on opening, and again on Refresh", async () => {
   const calls = mount(READY);
-  expect(
-    await screen.findByRole("img", { name: "Prompts by app: Copilot Chat 1, Word 1" }),
-  ).toBeInTheDocument();
-  expect(screen.getByRole("img", { name: "Prompts by team: Finance 2" })).toBeInTheDocument();
-  expect(screen.getByText("People read: 1")).toBeInTheDocument();
-  expect(screen.queryByText("Explain an invoice")).not.toBeInTheDocument();
+  expect(await screen.findByText("Explain an invoice")).toBeInTheDocument();
+  expect(routesOf(calls)).not.toContain("GET /coverage");
   expect(reads(calls)).toBe(1);
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   await waitFor(() => expect(reads(calls)).toBe(2));
@@ -297,16 +293,38 @@ it("takes over changed teams on Refresh, with a single new read", async () => {
     "POST /prompts/preview": () => TWO,
   });
   renderWithProviders(<CopilotPage />, {
-    route: "/shadow-ai/copilot?tab=overview",
+    route: "/shadow-ai/copilot?tab=prompts",
     preloadedAuth: { authToken: ADMIN_TOKEN },
   });
-  await screen.findByRole("img", { name: "Prompts by team: Finance 2" });
+  await screen.findByText("Explain an invoice");
   state.teams = [...TEAMS, { ...TEAMS[0], id: 2, name: "Legal", position: 1 }];
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  expect(
-    await screen.findByRole("img", { name: "Prompts by team: Finance 2, Legal 0" }),
-  ).toBeInTheDocument();
+  await waitFor(() => expect(reads(calls)).toBe(2));
+  expect(await screen.findByText("Explain an invoice")).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 50));
   expect(reads(calls)).toBe(2);
+});
+
+it.each([
+  ["nobody", {}, `Read from Microsoft on on-${now.slice(0, 10)}.`],
+  [
+    "some people",
+    { people_left_out: 7, people_not_readable: 3 },
+    `Read from Microsoft on on-${now.slice(0, 10)}. People left out, because a report reads up to 50 people: 7. People whose prompts Microsoft did not give: 3.`,
+  ],
+  // Names are off and fewer than 5 people were read.
+  [
+    "an unknown number",
+    { people_not_readable: null },
+    `Read from Microsoft on on-${now.slice(0, 10)}.`,
+  ],
+])("says under the prompts, or without any, when %s is missing", async (_case, changes, text) => {
+  mount(READY, () => ({ ...TWO, ...changes }));
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  cleanup();
+  mount(READY, () => report([], changes));
+  expect(await screen.findByText("No prompts in this period")).toBeInTheDocument();
+  expect(screen.getByText(text)).toBeInTheDocument();
 });
 
 it("lists prompts as plain text, and filters them by search and app", async () => {
@@ -364,20 +382,10 @@ it("has no result column without results, as for a viewer who may not open them"
 it("names nobody and no small team when names are off", async () => {
   const settings = { ...overview().settings, show_employee_names: false };
   mount({ ...READY, settings }, () =>
-    report([prompt("1", "Hello", "Word", null)], {
-      people_active: null,
-      people_read: null,
-      people_not_readable: null,
-    }),
+    report([prompt("1", "Hello", "Word", null)], { people_not_readable: null }),
   );
-  expect(await screen.findByText("Fewer than 5")).toBeInTheDocument();
-  expect(screen.getByText("People read: Fewer than 5")).toBeInTheDocument();
-  expect(screen.getByText("Not shown")).toBeInTheDocument();
-  expect(
-    screen.getByRole("img", { name: "Prompts by team: Team not shown 1" }),
-  ).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("tab", { name: /Prompts/ }));
   await screen.findByRole("table");
+  expect(screen.getByText("Team not shown")).toBeInTheDocument();
   expect(screen.queryByText("Employee")).not.toBeInTheDocument();
   expect(screen.queryByText("Finance")).not.toBeInTheDocument();
 });
@@ -390,7 +398,7 @@ it("shows the server's reason for a refusal", async () => {
 describe("the period", () => {
   it("is the last 7 days at first, and offers four", async () => {
     const calls = mount(READY, answerFor);
-    await screen.findByRole("img", { name: /^Prompts per day: / });
+    await screen.findByText("Typed in 7d");
     expect(periodsRead(calls)).toEqual(["7d"]);
     expect(screen.getByText(/Reads the last 7 days from Microsoft\./)).toBeInTheDocument();
     fireEvent.mouseDown(periodSelect());
@@ -400,40 +408,29 @@ describe("the period", () => {
   });
 
   it.each([
-    ["Last 24 hours", "24h", /^Prompts per hour: /, /Reads the last 24 hours from Microsoft\./],
-    ["Last 30 days", "30d", /^Prompts per day: /, /Reads the last 30 days from Microsoft\./],
-    ["All time", "all", /^Prompts per month: /, /as far back as Microsoft still keeps prompts\./],
-  ])("reads once for %s, and names it everywhere", async (name, period, chart, note) => {
+    ["Last 24 hours", "24h", /Reads the last 24 hours from Microsoft\./],
+    ["Last 30 days", "30d", /Reads the last 30 days from Microsoft\./],
+    ["All time", "all", /as far back as Microsoft still keeps prompts\./],
+  ])("reads once for %s, and names it everywhere", async (name, period, note) => {
     const calls = mount(READY, answerFor);
-    await screen.findByRole("img", { name: /^Prompts per day: / });
+    await screen.findByText("Typed in 7d");
     await choose(name);
-    expect(await screen.findByRole("img", { name: chart })).toBeInTheDocument();
+    expect(await screen.findByText(`Typed in ${period}`)).toBeInTheDocument();
     expect(screen.getByText(note)).toBeInTheDocument();
-    // In the select and under the number of prompts.
-    expect(screen.getAllByText(name)).toHaveLength(2);
+    expect(periodSelect()).toHaveTextContent(name);
     expect(periodsRead(calls)).toEqual(["7d", period]);
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(periodsRead(calls)).toEqual(["7d", period, period]));
   });
 
-  it("applies to both tabs without another read", async () => {
-    const calls = mount(READY, answerFor, "?tab=prompts");
-    await screen.findByText("Typed in 7d");
-    await choose("Last 30 days");
-    expect(await screen.findByText("Typed in 30d")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: /Activity/ }));
-    await screen.findByRole("img", { name: /^Prompts per day: / });
-    expect(periodsRead(calls)).toEqual(["7d", "30d"]);
-  });
-
   it("is remembered, and read once when the page opens again", async () => {
     mount(READY, answerFor);
-    await screen.findByRole("img", { name: /^Prompts per day: / });
+    await screen.findByText("Typed in 7d");
     await choose("All time");
-    await screen.findByRole("img", { name: /^Prompts per month: / });
+    await screen.findByText("Typed in all");
     cleanup();
     const calls = mount(READY, answerFor);
-    await screen.findByRole("img", { name: /^Prompts per month: / });
+    await screen.findByText("Typed in all");
     expect(periodsRead(calls)).toEqual(["all"]);
   });
 
@@ -442,7 +439,7 @@ describe("the period", () => {
     async (stored) => {
       localStorage.setItem("verifywise_copilot_usage_period", stored);
       const calls = mount(READY, answerFor);
-      await screen.findByRole("img", { name: /^Prompts per day: / });
+      await screen.findByText("Typed in 7d");
       expect(periodsRead(calls)).toEqual(["7d"]);
     },
   );
@@ -485,15 +482,15 @@ describe("the period", () => {
       "POST /prompts/preview": answerFor,
     });
     renderWithProviders(<CopilotPage />, {
-      route: "/shadow-ai/copilot?tab=overview",
+      route: "/shadow-ai/copilot?tab=prompts",
       preloadedAuth: { authToken: ADMIN_TOKEN },
     });
-    await screen.findByRole("img", { name: /^Prompts per day: / });
+    await screen.findByText("Typed in 7d");
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(release).toBeDefined());
     await choose("All time");
     release?.();
-    await screen.findByRole("img", { name: /^Prompts per month: / });
+    await screen.findByText("Typed in all");
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(periodsRead(calls)).toEqual(["7d", "all"]);
   });
@@ -504,12 +501,12 @@ describe("the period", () => {
         ? refusal(502, "period_too_long", "That took too long")
         : answerFor(body),
     );
-    await screen.findByRole("img", { name: /^Prompts per day: / });
+    await screen.findByText("Typed in 7d");
     await choose("All time");
     expect(await screen.findByText("That took too long")).toBeInTheDocument();
     expect(periodSelect()).toHaveTextContent("All time");
     await choose("Last 24 hours");
-    await screen.findByRole("img", { name: /^Prompts per hour: / });
+    await screen.findByText("Typed in 24h");
     expect(screen.queryByText("That took too long")).not.toBeInTheDocument();
     expect(periodsRead(calls)).toEqual(["7d", "all", "24h"]);
   });
@@ -520,7 +517,7 @@ describe("the period", () => {
   ])("takes an answer with %s for a failed read", async (_case, period) => {
     const calls = mount(READY, () => ({ ...answerFor({ period: "7d" }), period }));
     expect(await screen.findByText("Could not read the prompts. Try again.")).toBeInTheDocument();
-    expect(screen.queryByRole("img", { name: /^Prompts per / })).not.toBeInTheDocument();
+    expect(screen.queryByText("Typed in 7d")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
     expect(periodsRead(calls)).toEqual(["7d"]);
   });
@@ -537,7 +534,7 @@ describe("the Sensitive uses tab", () => {
   const EMPTY = /^No sensitive uses yet/;
   const open = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
 
-  it("reads no prompts, and Activity then reads once however often the tab changes", async () => {
+  it("reads no prompts, and Prompts then reads once however often the tab changes", async () => {
     const calls = mount(READY, undefined, "?tab=purposes");
     expect(await screen.findByText(EMPTY)).toBeInTheDocument();
     expect(reads(calls)).toBe(0);
@@ -546,15 +543,15 @@ describe("the Sensitive uses tab", () => {
     expect(screen.queryByText(/recorded in the audit log/)).not.toBeInTheDocument();
     expect(screen.queryByText(/not checked yet|does not check/)).not.toBeInTheDocument();
 
-    open(/Activity/);
-    await screen.findByRole("img", { name: "Prompts by team: Finance 2" });
+    open(/Prompts/);
+    await screen.findByText("Explain an invoice");
     expect(screen.getByText(/recorded in the audit log/)).not.toHaveTextContent("not checked yet");
     open(/Sensitive uses/);
     await screen.findByText(EMPTY);
+    open(/Overview/);
+    await screen.findByText("Prompts checked");
     open(/Prompts/);
     await screen.findByText("Explain an invoice");
-    open(/Activity/);
-    await screen.findByRole("img", { name: "Prompts by team: Finance 2" });
     expect(reads(calls)).toBe(1);
   });
 
@@ -565,19 +562,19 @@ describe("the Sensitive uses tab", () => {
     open(/Sensitive uses/);
     await screen.findByText(EMPTY);
     finish(TWO);
-    open(/Activity/);
-    await screen.findByRole("img", { name: "Prompts by team: Finance 2" });
+    open(/Prompts/);
+    await screen.findByText("Explain an invoice");
     expect(reads(calls)).toBe(1);
   });
 
-  it("works without a connection, where Activity says what is missing", async () => {
+  it("works without a connection, where Prompts says what is missing", async () => {
     const calls = mount(
       { ...READY, connection: overview().connection },
       undefined,
       "?tab=purposes",
     );
     expect(await screen.findByText(EMPTY)).toBeInTheDocument();
-    open(/Activity/);
+    open(/Prompts/);
     expect(await screen.findByText(/is not connected/)).toBeInTheDocument();
     expect(reads(calls)).toBe(0);
   });

@@ -20,7 +20,6 @@ import TabBar from "../../components/TabBar";
 import { radiusPx } from "../../themes/palette";
 import { COPILOT_USAGE_SETTINGS_PATH } from "../Extensions/copilot-usage/microsoftConnect";
 import { FeedbackAlert, Note } from "../Extensions/copilot-usage/parts";
-import { CopilotCoverage } from "./CopilotCoverage";
 import { CopilotOverview } from "./CopilotOverview";
 import { CopilotPrompts } from "./CopilotPrompts";
 import { CopilotPurposes } from "./CopilotPurposes";
@@ -28,8 +27,8 @@ import { COPILOT_PERIODS } from "./copilotReport";
 import { useCopilotReport } from "./useCopilotReport";
 
 /**
- * What was checked of the chosen teams' use of Microsoft 365 Copilot, the sensitive uses the
- * organization lists and, on a deployment with the prompt preview, a report of recent prompts.
+ * An overview of the chosen teams' use of Microsoft 365 Copilot and of what was checked, the
+ * sensitive uses the organization lists and, on a deployment with the prompt preview, recent prompts.
  * GET /access says who may open what. The setup stays on the extension's settings page.
  */
 export default function CopilotPage() {
@@ -127,7 +126,7 @@ function Page({ canOpenSettings = false, action, children }: PageProps) {
   );
 }
 
-/** Why there is no report, as a key for t(). */
+/** Why there are no prompts to read, as a key for t(). */
 function missingReason({ connection, teams }: CopilotUsageOverview) {
   if (connection.status !== "active") {
     return "Microsoft 365 is not connected. Connect it in Copilot settings.";
@@ -136,24 +135,23 @@ function missingReason({ connection, teams }: CopilotUsageOverview) {
   return null;
 }
 
-type Tab = "coverage" | "purposes" | "overview" | "prompts";
+type Tab = "overview" | "prompts" | "purposes";
 
 function CopilotTabs({ access }: { access: CopilotUsageAccess }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const tabs: Tab[] = [
-    ...(access.results ? (["coverage"] as const) : []),
-    // The address keeps "overview" for Activity, so that older links still work.
-    ...(access.prompt_preview ? (["prompts", "overview"] as const) : []),
+    ...(access.results ? (["overview"] as const) : []),
+    ...(access.prompt_preview ? (["prompts"] as const) : []),
     ...(access.purposes ? (["purposes"] as const) : []),
   ];
-  // Prompts and Activity read prompts from Microsoft, so they open only when they are chosen, and
-  // never instead of a tab that is not there. With only those two, no tab is open at first.
-  const defaultTab = tabs.find((name) => name === "coverage" || name === "purposes");
+  // Prompts reads from Microsoft, so it opens only when it is chosen, and never instead of a tab
+  // that is not there, such as "coverage" in an older link. With only Prompts, no tab is open at first.
+  const defaultTab = tabs.find((name) => name !== "prompts");
   const tab = tabs.find((name) => name === params.get("tab")) ?? defaultTab;
-  const isReport = tab === "overview" || tab === "prompts";
+  const isPrompts = tab === "prompts";
 
-  // Only the report needs the settings, and only with the preview may they be read.
+  // Only Prompts needs the settings, and only with the preview may they be read.
   const {
     data: overview,
     isFetching,
@@ -165,20 +163,19 @@ function CopilotTabs({ access }: { access: CopilotUsageAccess }) {
   const { period, report, error, loading, refresh, changePeriod } = useCopilotReport({
     overview,
     ready,
-    visible: isReport,
+    visible: isPrompts,
     refetchOverview: async () => (await refetch()).data,
   });
-  const showReport = isReport && ready;
+  const showPrompts = isPrompts && ready;
   const tabItems = {
-    coverage: { label: t("Coverage"), value: "coverage", icon: "Radar" as const },
     purposes: { label: t("Sensitive uses"), value: "purposes", icon: "ClipboardCheck" as const },
-    overview: { label: t("Activity"), value: "overview", icon: "ChartColumn" as const },
+    overview: { label: t("Overview"), value: "overview", icon: "ChartColumn" as const },
     prompts: {
       label: t("Prompts"),
       value: "prompts",
       icon: "MessageSquare" as const,
       count: report?.total,
-      isLoading: showReport && loading,
+      isLoading: showPrompts && loading,
     },
   };
 
@@ -199,7 +196,7 @@ function CopilotTabs({ access }: { access: CopilotUsageAccess }) {
     <Page
       canOpenSettings={access.settings}
       action={
-        showReport && (
+        showPrompts && (
           <>
             <Select
               id="copilot-period"
@@ -238,13 +235,13 @@ function CopilotTabs({ access }: { access: CopilotUsageAccess }) {
           <EmptyState
             icon={MessageSquare}
             message={t(
-              "Choose Prompts or Activity to read recent prompts from Microsoft 365. Each view is recorded in the audit log.",
+              "Choose Prompts to read recent prompts from Microsoft 365. Each view is recorded in the audit log.",
             )}
           />
         )}
-        {tab === "coverage" && <CopilotCoverage canOpenPrompts={access.prompt_preview} />}
+        {tab === "overview" && <CopilotOverview canOpenPrompts={access.prompt_preview} />}
         {tab === "purposes" && <CopilotPurposes canOpenSettings={access.settings} />}
-        {isReport &&
+        {isPrompts &&
           !overview &&
           (isFetching ? (
             <Loading />
@@ -255,8 +252,8 @@ function CopilotTabs({ access }: { access: CopilotUsageAccess }) {
               onRetry={() => void refetch()}
             />
           ))}
-        {isReport && missing && <EmptyState icon={MessageSquare} message={t(missing)} />}
-        {showReport && (
+        {isPrompts && missing && <EmptyState icon={MessageSquare} message={t(missing)} />}
+        {showPrompts && (
           <>
             <Note>
               {t(COPILOT_PERIODS[period].note)}{" "}
@@ -271,12 +268,7 @@ function CopilotTabs({ access }: { access: CopilotUsageAccess }) {
                 <Skeleton variant="rectangular" height={260} sx={{ borderRadius: radiusPx.sm }} />
               </Stack>
             )}
-            {report &&
-              (tab === "prompts" ? (
-                <CopilotPrompts report={report} />
-              ) : (
-                <CopilotOverview overview={overview} report={report} />
-              ))}
+            {report && <CopilotPrompts report={report} />}
           </>
         )}
       </TabContext>

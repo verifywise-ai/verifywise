@@ -165,11 +165,21 @@ export interface Coverage {
   last_check_failed: boolean;
   /** The schedule is on. */
   automatic_checks: boolean;
-  /** The length of the period of `prompts` and `apps`. */
+  /** The length of the period of `prompts`, `by_day`, `apps` and `by_team`. */
   days: number;
   prompts: { read: number; checked: number; not_checked: number };
+  /**
+   * Prompts read on each UTC day of the period, oldest first, days without any included. It is
+   * the day of the check, not the day a prompt was sent. Empty while `waiting`.
+   */
+  by_day: Array<{ day: string; prompts: number }>;
   /** Most prompts first. Last, with an empty class, those of all other apps and of none. */
   apps: Array<{ app_class: string; prompts: number }>;
+  /**
+   * Prompts read per team, most first, current teams without any included. Last, without a
+   * name, those of teams that are no longer covered and of small teams while names are off.
+   */
+  by_team: Array<{ name: string | null; prompts: number }>;
   people: CoveragePeople | null;
   people_hidden: boolean;
   /** The numbers of people are given to the nearest 5. */
@@ -234,6 +244,44 @@ async function readPrompts(select: Select): Promise<Coverage["prompts"]> {
   );
   return prompts;
 }
+
+/** A day on which nothing was read has no row, so the days come from the period itself. */
+const readDays = (select: Select) =>
+  select<Coverage["by_day"][number]>(
+    `SELECT to_char(CAST(:today AS date) - ago, 'YYYY-MM-DD') AS day,
+            COALESCE(sum(s.prompts_read), 0)::int AS prompts
+       FROM generate_series(0, :days - 1) AS ago
+       LEFT JOIN copilot_usage_daily_stats s
+         ON s.organization_id = :orgId AND s.day = CAST(:today AS date) - ago
+      GROUP BY ago ORDER BY ago DESC;`,
+  );
+
+/**
+ * A team that was removed left only its Microsoft id, so it has no name here. With names off
+ * neither has a team of fewer than 5 covered people, as in the prompt preview. All of these are
+ * one number. The setting is read in the same statement, as in readPeople.
+ */
+const readTeams = (select: Select) =>
+  select<Coverage["by_team"][number]>(
+    `WITH counted AS (
+       SELECT s.group_id, sum(s.prompts_read) AS prompts
+         FROM copilot_usage_daily_stats s WHERE ${PERIOD}
+        GROUP BY s.group_id),
+     named AS (
+       SELECT t.group_id, t.name
+         FROM copilot_usage_teams t
+         JOIN copilot_usage_connections c ON c.organization_id = t.organization_id
+        WHERE t.organization_id = :orgId
+          AND (c.show_employee_names
+               OR (SELECT count(*) FROM copilot_usage_people p
+                    WHERE p.organization_id = t.organization_id
+                      AND p.group_id = t.group_id) >= :smallTeam))
+     SELECT named.name, COALESCE(sum(counted.prompts), 0)::int AS prompts
+       FROM named FULL JOIN counted ON counted.group_id = named.group_id
+      GROUP BY named.name
+     HAVING named.name IS NOT NULL OR sum(counted.prompts) > 0
+      ORDER BY named.name IS NULL, prompts DESC, named.name COLLATE "C";`,
+  );
 
 async function readApps(select: Select): Promise<Coverage["apps"]> {
   const apps = await select<Coverage["apps"][number]>(
@@ -309,7 +357,8 @@ async function readPeople(
 
 /**
  * What was and was not checked. While the first run has not completed there are no numbers,
- * only the teams that were not found. Holds no person, Microsoft id or sensitive use.
+ * only the teams that were not found. Read from what the checks stored: Microsoft is not asked.
+ * Holds no person, Microsoft id or sensitive use.
  */
 export function getCoverage(orgId: number, now: Date = new Date()): Promise<Coverage> {
   return inOrganizationQueryScope(orgId, async () => {
@@ -318,6 +367,7 @@ export function getCoverage(orgId: number, now: Date = new Date()): Promise<Cove
       key: COPILOT_USAGE_KEY,
       today: now.toISOString().slice(0, 10),
       days: COVERAGE_DAYS,
+      smallTeam: SMALL_TEAM_SIZE,
     });
     const { isSetUp, lastFinishedAt, lastRunCode, lastCheckFailed } = await readSetup(select);
     const teams = await select<{ name: string }>(
@@ -332,7 +382,9 @@ export function getCoverage(orgId: number, now: Date = new Date()): Promise<Cove
       automatic_checks: (await getSchedule(COPILOT_USAGE_KEY, orgId))?.enabled ?? false,
       days: COVERAGE_DAYS,
       prompts: { read: 0, checked: 0, not_checked: 0 },
+      by_day: [],
       apps: [],
+      by_team: [],
       people: null,
       people_hidden: false,
       people_rounded: false,
@@ -347,7 +399,9 @@ export function getCoverage(orgId: number, now: Date = new Date()): Promise<Cove
     return {
       ...coverage,
       prompts: await readPrompts(select),
+      by_day: await readDays(select),
       apps: await readApps(select),
+      by_team: await readTeams(select),
       // Counts of an earlier connection say nothing about the people of this one.
       ...(lastFinishedAt ? await readPeople(select) : {}),
       open_findings: open,

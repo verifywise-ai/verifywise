@@ -60,7 +60,12 @@ export function coverage(changes: Partial<CopilotUsageCoverage> = {}): CopilotUs
     automatic_checks: true,
     days: 30,
     prompts: { read: 120, checked: 120, not_checked: 0 },
+    by_day: [
+      { day: "2026-12-11", prompts: 120 },
+      { day: "2026-12-12", prompts: 0 },
+    ],
     apps: [],
+    by_team: [{ name: "Finance", prompts: 120 }],
     people: { covered: 40, read: 30, no_activity: 10, not_readable: 0, failed: 0, waiting: 0 },
     people_hidden: false,
     people_rounded: false,

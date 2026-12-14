@@ -89,20 +89,15 @@ export interface CopilotUsagePrompt {
 export type CopilotUsagePeriod = "24h" | "7d" | "30d" | "all";
 
 export interface CopilotUsagePromptPreview {
-  /** The newest prompts; `activity` describes all of them, without text or names. */
+  /** The newest of the `total` prompts found. */
   prompts: CopilotUsagePrompt[];
-  activity: Pick<CopilotUsagePrompt, "created_at" | "app_class" | "team">[];
-  /** Null for fewer than 5 people while employee names are off. */
-  people_active: number | null;
   total: number;
   period: CopilotUsagePeriod;
-  /** The span that was read, as ISO times. */
-  from: string;
+  /** When it was read, as an ISO time. */
   to: string;
-  people_covered: number;
+  /** Beyond the number of people one read takes. */
   people_left_out: number;
-  /** Both null when fewer than 5 people were read while employee names are off. */
-  people_read: number | null;
+  /** Null when fewer than 5 people were read while employee names are off. */
   people_not_readable: number | null;
 }
 
@@ -197,11 +192,21 @@ export interface CopilotUsageCoverage {
   last_check_failed?: boolean;
   /** Checks run on a schedule. */
   automatic_checks?: boolean;
-  /** The length of the period of `prompts` and `apps`. */
+  /** The length of the period of `prompts`, `by_day`, `apps` and `by_team`. */
   days: number;
   prompts: { read: number; checked: number; not_checked: number };
+  /**
+   * Prompts read by the checks of each UTC day (YYYY-MM-DD), oldest first, days without any
+   * included. Not the day a prompt was sent. A server before this field and by_team sends neither.
+   */
+  by_day?: Array<{ day: string; prompts: number }>;
   /** Most prompts first; last, with an empty class, those of all other apps. */
   apps: Array<{ app_class: string; prompts: number }>;
+  /**
+   * Prompts read per team, most first, current teams without any included. Last, without a
+   * name, those of teams no longer covered and of small teams while names are off.
+   */
+  by_team?: Array<{ name: string | null; prompts: number }>;
   /**
    * Each person by their latest check. Rounded numbers may not add up to `covered`. Null when there are no numbers or they are hidden.
    */

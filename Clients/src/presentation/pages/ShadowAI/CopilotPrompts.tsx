@@ -84,7 +84,12 @@ export function CopilotPrompts({ report }: { report: CopilotUsagePromptPreview }
   };
 
   if (prompts.length === 0) {
-    return <EmptyState icon={MessageSquare} message={t("No prompts in this period")} />;
+    return (
+      <Stack sx={{ gap: "16px" }}>
+        <EmptyState icon={MessageSquare} message={t("No prompts in this period")} />
+        <HowRead report={report} />
+      </Stack>
+    );
   }
 
   const columns = [
@@ -227,6 +232,29 @@ export function CopilotPrompts({ report }: { report: CopilotUsagePromptPreview }
           )}
         </Box>
       )}
+      <HowRead report={report} />
     </Stack>
+  );
+}
+
+/** When the prompts were read, and whose are missing. */
+function HowRead({ report }: { report: CopilotUsagePromptPreview }) {
+  const { t } = useTranslation();
+  const formatDate = useFormattedDate();
+  const { to, people_left_out: leftOut, people_not_readable: notReadable } = report;
+  return (
+    <Typography sx={{ fontSize: "13px", color: palette.text.tertiary }}>
+      {[
+        fill(t("Read from Microsoft on {date}."), { date: formatDate(to, { includeTime: true }) }),
+        leftOut > 0 &&
+          fill(t("People left out, because a report reads up to 50 people: {count}."), {
+            count: leftOut,
+          }),
+        !!notReadable &&
+          fill(t("People whose prompts Microsoft did not give: {count}."), { count: notReadable }),
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    </Typography>
   );
 }
