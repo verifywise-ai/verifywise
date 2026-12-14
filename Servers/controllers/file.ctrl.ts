@@ -682,7 +682,15 @@ export async function getEntityFiles(req: Request, res: Response): Promise<any> 
       entity_type as EntityType,
       parseInt(entityIdStr, 10),
       req.organizationId!,
-      { limit: pageSize, offset },
+      {
+        limit: pageSize,
+        offset,
+        // No use case was checked (requireEntityFilesAccess): only files the caller can open.
+        onlyReadableBy:
+          checkedUseCaseId(res) === undefined
+            ? { userId: req.userId, role: req.role ?? "" }
+            : undefined,
+      },
     );
 
     await logSuccess({

@@ -222,6 +222,23 @@ describe("EvidenceAnalysisPanel", () => {
     ]);
   });
 
+  it("lists every link Apply all would add, and blocks a second click", () => {
+    const links = Array.from({ length: 10 }, (_, i) => ({
+      ...mockAnalysis.suggested_control_links[0],
+      control_id: i + 1,
+      control_title: `Control number ${i + 1}`,
+    }));
+    renderWithProviders(
+      <EvidenceAnalysisPanel
+        analysis={{ ...mockAnalysis, suggested_control_links: links }}
+        onApplySuggestions={vi.fn()}
+        isApplyingSuggestions
+      />,
+    );
+    expect(screen.getAllByText(/^Control number/)).toHaveLength(10);
+    expect(screen.getByRole("button", { name: "Apply all" })).toBeDisabled();
+  });
+
   it("hides suggested links section when empty", () => {
     renderWithProviders(
       <EvidenceAnalysisPanel analysis={{ ...mockAnalysis, suggested_control_links: [] }} />,

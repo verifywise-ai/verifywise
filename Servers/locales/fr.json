@@ -1245,6 +1245,7 @@
   "Suggested risk not found": "Risque suggéré introuvable",
   "Suggested risks:": "Risques suggérés :",
   "suggestion_name is required and must be at most 500 characters": "suggestion_name est obligatoire et ne doit pas dépasser 500 caractères",
+  "Invalid suggestion": "Suggestion non valide",
   "Suggestions array is required": "Le tableau de suggestions est requis",
   "Super-admin user cannot be deleted": "L'utilisateur super-admin ne peut pas être supprimé",
   "Super-admin user cannot be modified": "L'utilisateur super-admin ne peut pas être modifié",

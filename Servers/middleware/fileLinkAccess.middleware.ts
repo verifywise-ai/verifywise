@@ -16,7 +16,8 @@ import {
   useCaseOfFileLinkTarget,
 } from "../utils/fileLinkTarget.utils";
 import { toPositiveId } from "../utils/modelReferences.utils";
-import { requireUseCaseAccessVia } from "./projectAccess.middleware";
+import { useCaseOfFria } from "../utils/useCaseOfChild.utils";
+import { requireUseCaseAccessVia, type UseCaseOfChild } from "./projectAccess.middleware";
 
 const hasFeedbackFiles = ({ body }: Request): boolean =>
   String(body.framework_type) === "eu_ai_act" && String(body.entity_type) === "subcontrol";
@@ -57,7 +58,7 @@ const requireLinkPermission =
 
 export const requireFileAttachAccess: RequestHandler[] = [
   requireLinkPermission(requestedLinkType),
-  requireUseCaseAccessVia(useCaseOfFileLinkTarget, { param: "entity_id", source: "body" }),
+  requireUseCaseAccessVia(useCaseOfFileLinkTarget("body"), { param: "entity_id", source: "body" }),
 ];
 
 /** FRIA, evidence hub and model links are only changed through their own routes. */
@@ -73,9 +74,30 @@ const requireFrameworkLink = (req: Request, res: Response, next: NextFunction) =
 export const requireFileDetachAccess: RequestHandler[] = [
   requireLinkPermission(storedLinkType),
   requireFrameworkLink,
-  requireUseCaseAccessVia(useCaseOfFileLinkTarget, {
+  requireUseCaseAccessVia(useCaseOfFileLinkTarget("body"), {
     param: "entity_id",
     source: "body",
     missing: "seesAll",
   }),
 ];
+
+const entityFilesTarget = useCaseOfFileLinkTarget("params");
+
+/** A FRIA is not a FILE_LINK_TARGETS row: only its own routes change its links. */
+const useCaseOfListedEntity: UseCaseOfChild = (id, organizationId, req) =>
+  (req.params.framework_type === "fria" ? useCaseOfFria : entityFilesTarget)(
+    id,
+    organizationId,
+    req,
+  );
+
+/**
+ * Listing a requirement's or a FRIA's files takes read access to its use case.
+ * A link that names no use case row (a model, a template control) is passed on
+ * without checkedUseCaseId: the handler then lists only the files the caller
+ * can open.
+ */
+export const requireEntityFilesAccess = requireUseCaseAccessVia(useCaseOfListedEntity, {
+  param: "entity_id",
+  missing: "pass",
+});

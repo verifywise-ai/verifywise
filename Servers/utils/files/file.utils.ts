@@ -26,6 +26,7 @@ import {
   ValidationException,
 } from "../../domain.layer/exceptions/custom.exception";
 import { FILE_GROUP_LABEL_CASE_SQL } from "./fileGroupLabel.sql";
+import { buildFileAccessFilter } from "../fileUpload.utils";
 import { attachLinkProjections, FileEntityLinkProjection } from "./attachLinkProjections";
 import sanitizeFilename from "sanitize-filename";
 import { buildStorageKey, getFileStorage, resolveFileContent } from "../../services/storage";
@@ -1450,12 +1451,16 @@ export async function getFilesWithMetadataForEntity(
   entityType: EntityType,
   entityId: number,
   organizationId: number,
-  options: PaginationOptions = {},
+  options: PaginationOptions & { onlyReadableBy?: { userId: number; role: string } } = {},
 ): Promise<{ files: OrganizationFileMetadata[]; total: number }> {
   validateOrganizationId(organizationId);
 
-  const { limit, offset } = options;
+  const { limit, offset, onlyReadableBy } = options;
+  const access = onlyReadableBy
+    ? buildFileAccessFilter("f", onlyReadableBy.userId, onlyReadableBy.role)
+    : { clause: "", replacements: {} };
   const replacements: Record<string, unknown> = {
+    ...access.replacements,
     organizationId,
     frameworkType,
     entityType,
@@ -1486,6 +1491,7 @@ export async function getFilesWithMetadataForEntity(
       AND fel.framework_type = :frameworkType
       AND fel.entity_type = :entityType
       AND fel.entity_id = :entityId
+      ${access.clause}
     ORDER BY fel.created_at DESC, fel.id DESC
     LIMIT :limit`;
 
@@ -1498,13 +1504,21 @@ export async function getFilesWithMetadataForEntity(
     sequelize.query(query, { replacements, type: QueryTypes.SELECT }),
     sequelize.query(
       `SELECT COUNT(*) as count
-       FROM file_entity_links
-       WHERE organization_id = :organizationId
-         AND framework_type = :frameworkType
-         AND entity_type = :entityType
-         AND entity_id = :entityId`,
+       FROM file_entity_links fel
+       JOIN files f ON f.organization_id = fel.organization_id AND fel.file_id = f.id
+       WHERE fel.organization_id = :organizationId
+         AND fel.framework_type = :frameworkType
+         AND fel.entity_type = :entityType
+         AND fel.entity_id = :entityId
+         ${access.clause}`,
       {
-        replacements: { organizationId, frameworkType, entityType, entityId },
+        replacements: {
+          ...access.replacements,
+          organizationId,
+          frameworkType,
+          entityType,
+          entityId,
+        },
         type: QueryTypes.SELECT,
       },
     ),

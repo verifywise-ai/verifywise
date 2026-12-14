@@ -165,6 +165,20 @@ export const evidenceCollectionContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'analyzing-files',
+      level: 2,
+      text: 'Analyzing files with AI',
+    },
+    {
+      type: 'paragraph',
+      text: 'On the Evidence & documents page, click **Analyze with AI** on a file to get a summary, a quality grade and suggested links to EU AI Act and ISO 42001 controls. Click the grade to open the analysis. Your organization needs an LLM key, and your role needs the File manager\'s "Manage files and folders" permission.',
+    },
+    {
+      type: 'paragraph',
+      text: 'If your role can edit framework controls, the suggested links are added when the analysis finishes. Otherwise the suggestions are only saved, and someone who can edit controls and analyze files can open the analysis and click **Apply all** to add them.',
+    },
+    {
+      type: 'heading',
       id: 'audit-preparation',
       level: 2,
       text: 'Preparing for audits',

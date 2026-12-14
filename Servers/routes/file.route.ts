@@ -12,7 +12,9 @@ import {
 } from "../controllers/file.ctrl";
 import authenticateJWT from "../middleware/auth.middleware";
 import authorize from "../middleware/accessControl.middleware";
+import { requireProjectAccess } from "../middleware/projectAccess.middleware";
 import {
+  requireEntityFilesAccess,
   requireFileAttachAccess,
   requireFileDetachAccess,
 } from "../middleware/fileLinkAccess.middleware";
@@ -26,10 +28,15 @@ const upload = createMemoryUpload();
 const router = express.Router();
 
 router.get("/", authenticateJWT, getUserFilesMetaData);
-router.get("/by-projid/:id", authenticateJWT, getFileMetaByProjectId);
+router.get("/by-projid/:id", authenticateJWT, requireProjectAccess("id"), getFileMetaByProjectId);
 
 // File entity linking endpoints (framework-agnostic)
-router.get("/entity/:framework_type/:entity_type/:entity_id", authenticateJWT, getEntityFiles);
+router.get(
+  "/entity/:framework_type/:entity_type/:entity_id",
+  authenticateJWT,
+  requireEntityFilesAccess,
+  getEntityFiles,
+);
 router.post("/attach", authenticateJWT, requireFileAttachAccess, attachFileToEntity);
 router.post("/attach-bulk", authenticateJWT, requireFileAttachAccess, attachFilesToEntity);
 router.delete("/detach", authenticateJWT, requireFileDetachAccess, detachFileFromEntity);
