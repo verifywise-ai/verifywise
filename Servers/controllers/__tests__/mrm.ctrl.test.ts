@@ -1,0 +1,258 @@
+import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
+import { Request } from "express";
+
+jest.mock("../../utils/mrm.utils", () => ({
+  assignModelTierQuery: jest.fn(),
+  rescheduleNextReviewForTierQuery: jest.fn(),
+  createFindingQuery: jest.fn(),
+  createValidationQuery: jest.fn(),
+  getFindingByIdQuery: jest.fn(),
+  getFindingsQuery: jest.fn(),
+  getFleetTieringQuery: jest.fn(),
+  getModelRolesQuery: jest.fn(),
+  getModelTierQuery: jest.fn(),
+  getValidationByIdQuery: jest.fn(),
+  getValidationModelIdQuery: jest.fn(),
+  getValidationsQuery: jest.fn(),
+  modelExistsForOrgQuery: jest.fn(),
+  setModelRolesQuery: jest.fn(),
+  signoffValidationQuery: jest.fn(),
+  updateFindingQuery: jest.fn(),
+  updateValidationQuery: jest.fn(),
+}));
+
+jest.mock("../../utils/mrmRevalidation.utils", () => ({
+  triggerRevalidation: jest.fn(),
+}));
+
+jest.mock("../../utils/logger/fileLogger", () => ({
+  __esModule: true,
+  default: { debug: jest.fn(), error: jest.fn(), info: jest.fn() },
+  logStructured: jest.fn(),
+}));
+
+jest.mock("../../utils/statusCode.utils", () => ({
+  STATUS_CODE: {
+    200: (data: any) => ({ message: "OK", data }),
+    201: (data: any) => ({ message: "Created", data }),
+    400: (data: any) => ({ message: "Bad Request", data }),
+    404: (data: any) => ({ message: "Not Found", data }),
+    409: (data: any) => ({ message: "Conflict", data }),
+    500: (data: any) => ({ message: "Internal Server Error", data }),
+  },
+}));
+
+jest.mock("../../utils/i18n.utils", () => ({
+  translateError: jest.fn((_req: any, error: any) => (error as Error).message),
+}));
+
+jest.mock("../../database/db", () => ({
+  sequelize: {
+    transaction: jest.fn().mockResolvedValue({
+      commit: jest.fn().mockResolvedValue(undefined),
+      rollback: jest.fn().mockResolvedValue(undefined),
+    }),
+  },
+}));
+
+import { assignModelTier, getFleetTiering } from "../mrm.ctrl";
+import {
+  assignModelTierQuery,
+  getFleetTieringQuery,
+  getModelTierQuery,
+} from "../../utils/mrm.utils";
+import { triggerRevalidation } from "../../utils/mrmRevalidation.utils";
+import { MrmRevalidationTriggerSource } from "../../domain.layer/enums/mrmMonitoring.enum";
+import { MrmTier } from "../../domain.layer/enums/mrm.enum";
+import { sequelize } from "../../database/db";
+
+const mockFleet = getFleetTieringQuery as jest.MockedFunction<typeof getFleetTieringQuery>;
+const mockGetTier = getModelTierQuery as jest.MockedFunction<typeof getModelTierQuery>;
+const mockAssign = assignModelTierQuery as jest.MockedFunction<typeof assignModelTierQuery>;
+const mockTrigger = triggerRevalidation as jest.MockedFunction<typeof triggerRevalidation>;
+const mockTransaction = sequelize.transaction as unknown as jest.Mock;
+
+async function lastTransaction(): Promise<{ commit: jest.Mock; rollback: jest.Mock }> {
+  return mockTransaction.mock.results[0].value;
+}
+
+const fleetRow = { id: 4, mrm_tier: MrmTier.TIER_2 };
+const assigned = { id: 4, mrm_tier: MrmTier.TIER_2 };
+
+function createReq(overrides?: Partial<Request>): any {
+  return {
+    userId: 1,
+    organizationId: 1,
+    role: "Admin",
+    t: (k: string) => k,
+    body: {},
+    params: {},
+    query: {},
+    ...overrides,
+  };
+}
+
+function createRes(): any {
+  const res: any = {};
+  res.status = jest.fn().mockReturnValue(res);
+  res.json = jest.fn().mockReturnValue(res);
+  return res;
+}
+
+describe("mrm.ctrl", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockTrigger.mockResolvedValue(undefined as never);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  describe("getFleetTiering", () => {
+    it("returns 200 and queries with organizationId 1", async () => {
+      mockFleet.mockResolvedValue([fleetRow] as never);
+      const req = createReq();
+      const res = createRes();
+
+      await getFleetTiering(req, res);
+
+      expect(mockFleet).toHaveBeenCalledWith(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: [fleetRow] });
+    });
+
+    it("returns 500 when the query throws", async () => {
+      mockFleet.mockRejectedValue(new Error("db down"));
+      const req = createReq();
+      const res = createRes();
+
+      await getFleetTiering(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "db down",
+      });
+    });
+  });
+
+  describe("assignModelTier", () => {
+    it("returns 200 and commits", async () => {
+      mockGetTier.mockResolvedValue(null);
+      mockAssign.mockResolvedValue(assigned as never);
+      const req = createReq({
+        params: { modelId: "4" },
+        body: { tier: MrmTier.TIER_2 },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await assignModelTier(req, res);
+
+      const tx = await lastTransaction();
+      expect(mockAssign).toHaveBeenCalledWith(4, 1, MrmTier.TIER_2, null, 1, tx);
+      expect(tx.commit).toHaveBeenCalled();
+      expect(tx.rollback).not.toHaveBeenCalled();
+      expect(mockTrigger).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: assigned });
+    });
+
+    it("returns 400 when modelId is not a number", async () => {
+      const req = createReq({ params: { modelId: "abc" } } as Partial<Request>);
+      const res = createRes();
+
+      await assignModelTier(req, res);
+
+      expect(mockTransaction).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid model id",
+      });
+    });
+
+    it("returns 400 when tier is not an MrmTier", async () => {
+      const req = createReq({
+        params: { modelId: "4" },
+        body: { tier: "9" },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await assignModelTier(req, res);
+
+      expect(mockTransaction).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Tier must be one of 1, 2 or 3",
+      });
+    });
+
+    it("returns 500 and rolls back when the assign query throws", async () => {
+      mockGetTier.mockResolvedValue(MrmTier.TIER_3);
+      mockAssign.mockRejectedValue(new Error("write failed"));
+      const req = createReq({
+        params: { modelId: "4" },
+        body: { tier: MrmTier.TIER_2 },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await assignModelTier(req, res);
+
+      const tx = await lastTransaction();
+      expect(tx.rollback).toHaveBeenCalled();
+      expect(tx.commit).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "write failed",
+      });
+    });
+
+    it("calls triggerRevalidation after commit when the new tier is numerically lower", async () => {
+      mockGetTier.mockResolvedValue(MrmTier.TIER_2);
+      mockAssign.mockResolvedValue({ id: 4, mrm_tier: MrmTier.TIER_1 } as never);
+      const req = createReq({
+        params: { modelId: "4" },
+        body: { tier: MrmTier.TIER_1 },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await assignModelTier(req, res);
+
+      const tx = await lastTransaction();
+      expect(tx.commit).toHaveBeenCalled();
+      expect(mockTrigger).toHaveBeenCalledWith(
+        1,
+        4,
+        MrmRevalidationTriggerSource.TIER_INCREASE,
+        "re-tiered from 2 to 1",
+        { old_tier: MrmTier.TIER_2, new_tier: MrmTier.TIER_1 },
+      );
+      expect(tx.commit.mock.invocationCallOrder[0]).toBeLessThan(
+        mockTrigger.mock.invocationCallOrder[0],
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it("returns 200 when triggerRevalidation throws", async () => {
+      mockGetTier.mockResolvedValue(MrmTier.TIER_2);
+      mockAssign.mockResolvedValue({ id: 4, mrm_tier: MrmTier.TIER_1 } as never);
+      mockTrigger.mockRejectedValue(new Error("trigger failed"));
+      const req = createReq({
+        params: { modelId: "4" },
+        body: { tier: MrmTier.TIER_1 },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await assignModelTier(req, res);
+
+      const tx = await lastTransaction();
+      expect(tx.commit).toHaveBeenCalled();
+      expect(tx.rollback).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "OK",
+        data: { id: 4, mrm_tier: MrmTier.TIER_1 },
+      });
+    });
+  });
+});
