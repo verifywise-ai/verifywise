@@ -1422,8 +1422,9 @@ that go with it. The log says "sensitive use" and shows the stored rule value
 (`prohibited`).
 
 **Where it is.** Setup is on the extension's settings page. The results are at
-`/shadow-ai/copilot` ("Microsoft 365 Copilot" under Shadow AI, tabs Overview,
-Prompts and Sensitive uses). The page and its sidebar entry ask
+`/shadow-ai/copilot` ("Microsoft 365 Copilot" under Enforce > User controls; in
+the classic look, under Shadow AI), with the tabs Overview, Prompts and
+Sensitive uses. The page and its sidebar entry ask
 `GET /access` and show the tabs the viewer may open; anybody who may open none
 is told so or sent to Insights. Shadow AI settings (Data sources) links to the
 setup for organizations the extension is available to. Overview opens first,
