@@ -669,7 +669,10 @@ const FileManager: React.FC = (): JSX.Element => {
 
       setIsSubmittingAssignment(true);
       try {
-        await handleUpdateFileFolders(selectedFileForAssign.id, folderIds);
+        // The hook answers null when the server refused or could not save.
+        if (!(await handleUpdateFileFolders(selectedFileForAssign.id, folderIds))) {
+          throw new Error("Failed to update folder assignments");
+        }
         handleCloseAssignFolder();
         // Refresh folders to update file counts
         refreshFolders();

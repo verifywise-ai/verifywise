@@ -6,8 +6,8 @@ import { QueryTypes } from "sequelize";
 import { seedTwoTenantContexts, TenantContext } from "./tenantIsolation.harness";
 import { createTestFile, createTestModelInventory, createTestProject } from "../../factories";
 import { writeToolExecutors } from "../../../advisor/confirmation/createWriteTool";
-// Importing the module registers the file write tools with the executor map.
-import "../../../advisor/functions/fileManagementFunctions";
+// Importing the module also registers the file write tools with the executor map.
+import { availableFileManagementTools } from "../../../advisor/functions/fileManagementFunctions";
 import { assignFilesToFolderQuery } from "../../../utils/virtualFolder.utils";
 
 async function createFolder(ctx: TenantContext, name: string): Promise<number> {
@@ -124,6 +124,46 @@ describe("Files in folders tenant isolation", () => {
       { replacements: { fileId }, type: QueryTypes.SELECT },
     );
     expect(files).toEqual([{ project_id: projectId, org_id: attacker.orgId, model_id: null }]);
+  });
+
+  it("the advisor files and unfiles only files the user can open", async () => {
+    // Role 3 is Editor: an Admin may open every file of the organization.
+    const { owner, attacker } = await seedTwoTenantContexts(3);
+    const otherUser = await createTestUser(owner.orgId, 3, "other-member@test.com", "Password123!");
+    const project_id = await createTestProject(owner.orgId, otherUser);
+    const auditor = await createTestUser(owner.orgId, 4, "auditor@test.com", "Password123!");
+    const closed = await createTestFile(owner.orgId, otherUser, { project_id });
+    const open = await createTestFile(owner.orgId, otherUser);
+    const folder_id = await createFolder(owner, "Evidence");
+    const run = (tool: string, file_id: number, userId = owner.userId) =>
+      writeToolExecutors.get(tool)!({ file_id, folder_id, _userId: userId }, owner.orgId);
+    const ASSIGN = "agent_assign_file_to_folder";
+    const REMOVE = "agent_remove_file_from_folder";
+
+    await run(ASSIGN, closed, otherUser);
+    expect(await mappings()).toHaveLength(1);
+    const message = `File #${closed} not found.`;
+    for (const tool of [ASSIGN, REMOVE]) {
+      // Refused when asked for, and again when an approved call runs.
+      expect(
+        await (availableFileManagementTools as Record<string, Function>)[tool](
+          { file_id: closed, folder_id, _userId: owner.userId },
+          owner.orgId,
+        ),
+      ).toEqual({ success: false, message });
+      await expect(run(tool, closed)).rejects.toThrow(message);
+      // An Auditor (role 4) and a non-member may not change files at all.
+      for (const userId of [auditor, attacker.userId]) {
+        await expect(run(tool, open, userId)).rejects.toThrow("does not allow changing files");
+      }
+    }
+    expect(await mappings()).toHaveLength(1);
+
+    await run(ASSIGN, open);
+    expect(await mappings()).toHaveLength(2);
+    await run(REMOVE, open);
+    await run(REMOVE, closed, otherUser);
+    expect(await mappings()).toEqual([]);
   });
 
   it("the advisor moves files only between use cases the user can change", async () => {

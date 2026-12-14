@@ -10,6 +10,11 @@ vi.mock("../../../../application/hooks/useAuth", () => ({
   }),
 }));
 
+vi.mock("../../../../application/hooks/useCan", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useCan: () => true,
+}));
+
 vi.mock("../../../../application/hooks/useMultipleOnScreen", () => ({
   default: () => ({
     refs: [{ current: null }],
@@ -48,13 +53,14 @@ vi.mock("../../../../application/hooks/useVirtualFolders", () => ({
   }),
 }));
 
+const handleUpdateFileFolders = vi.hoisted(() => vi.fn());
 vi.mock("../../../../application/hooks/useFolderFiles", () => ({
   useFolderFiles: () => ({
     files: [],
     loading: false,
     refreshFiles: vi.fn(),
     getFileCurrentFolders: vi.fn().mockResolvedValue([]),
-    handleUpdateFileFolders: vi.fn(),
+    handleUpdateFileFolders,
   }),
 }));
 
@@ -70,9 +76,10 @@ vi.mock("../../../../application/hooks/useFileColumnVisibility", () => ({
 }));
 
 // Mock repositories
+const getFilesWithMetadata = vi.hoisted(() => vi.fn());
 vi.mock("../../../../application/repository/file.repository", () => ({
   getUserFilesMetaData: vi.fn().mockResolvedValue([]),
-  getFilesWithMetadata: vi.fn().mockResolvedValue({ files: [] }),
+  getFilesWithMetadata,
   getFileMetadata: vi.fn().mockResolvedValue({}),
   updateFileMetadata: vi.fn().mockResolvedValue({}),
 }));
@@ -114,7 +121,21 @@ vi.mock("../../../components/Skeletons", () => ({
 }));
 
 vi.mock("../../../components/Table/FileTable/FileTable", () => ({
-  default: () => <div data-testid="file-table" />,
+  default: ({
+    files,
+    onAssignToFolder,
+  }: {
+    files: { id: string; fileName: string }[];
+    onAssignToFolder?: (id: number) => void;
+  }) => (
+    <div data-testid="file-table">
+      {files.map((file) => (
+        <button key={file.id} onClick={() => onAssignToFolder?.(Number(file.id))}>
+          {file.fileName}
+        </button>
+      ))}
+    </div>
+  ),
 }));
 
 vi.mock("../../../components/Modals/FileManagerUpload", () => ({
@@ -162,7 +183,8 @@ vi.mock("../components/CreateFolderModal", () => ({
 }));
 
 vi.mock("../components/AssignToFolderModal", () => ({
-  default: () => <div data-testid="assign-to-folder-modal" />,
+  default: ({ isOpen, onSubmit }: { isOpen: boolean; onSubmit: (ids: number[]) => void }) =>
+    isOpen ? <button data-testid="assign-to-folder-modal" onClick={() => onSubmit([7])} /> : null,
 }));
 
 vi.mock("../components/ColumnSelector", () => ({
@@ -186,6 +208,7 @@ import FileManager from "../index";
 describe("FileManager", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getFilesWithMetadata.mockResolvedValue({ files: [] });
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
@@ -211,4 +234,21 @@ describe("FileManager", () => {
     expect(handleDeleteFolder).toHaveBeenCalledWith(7);
     expect(screen.queryAllByText(/deleted successfully/)).toHaveLength(messages);
   });
+
+  it.each([
+    [[{ id: 7 }], "File folder assignments updated", 0],
+    [null, "Failed to update folder assignments", 1],
+  ])(
+    "says a file's folders changed only when they did (%j)",
+    async (saved, message, openModals) => {
+      getFilesWithMetadata.mockResolvedValue({ files: [{ id: "5", fileName: "Report.pdf" }] });
+      handleUpdateFileFolders.mockResolvedValue(saved);
+      renderWithProviders(<FileManager />);
+      fireEvent.click(await screen.findByText("Report.pdf"));
+      fireEvent.click(await screen.findByTestId("assign-to-folder-modal"));
+      expect((await screen.findByTestId("alert")).textContent).toBe(message);
+      expect(handleUpdateFileFolders).toHaveBeenCalledWith(5, [7]);
+      expect(screen.queryAllByTestId("assign-to-folder-modal")).toHaveLength(openModals);
+    },
+  );
 });

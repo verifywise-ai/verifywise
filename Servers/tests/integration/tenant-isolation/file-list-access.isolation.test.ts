@@ -14,6 +14,7 @@ import { availableModelInventoryTools } from "../../../advisor/functions/modelIn
 import { availableVirtualFolderTools } from "../../../advisor/functions/virtualFolderFunctions";
 import {
   createTestFile,
+  createTestFileChangeHistory,
   createTestFileEntityLink,
   createTestIsoSubclauseTarget,
   createTestModelInventory,
@@ -352,6 +353,76 @@ describe("file list access", () => {
     expect(await seen(await user("Auditor", projectId))).toEqual(everything);
     expect(await seen(await user("Admin"))).toEqual(everything);
     expect(await seen()).toEqual(nothing);
+  });
+
+  it("files, unfiles and shows the folders and history of only files the caller can open", async () => {
+    const folderIds: number[] = [];
+    for (const name of ["One", "Two"]) {
+      const [folder] = (await sequelize.query(
+        `INSERT INTO virtual_folders (organization_id, name, created_by)
+         VALUES (:orgId, :name, :ownerId) RETURNING id`,
+        { replacements: { orgId, name, ownerId }, type: QueryTypes.SELECT },
+      )) as unknown as { id: number }[];
+      folderIds.push(folder.id);
+    }
+    const [one, two] = folderIds;
+    const shared = await createTestFile(orgId, ownerId);
+    await createTestFileChangeHistory(orgId, { file_id: fileId, changed_by_user_id: ownerId });
+    const foldersOf = async (id: number) =>
+      (
+        (await sequelize.query(
+          `SELECT folder_id FROM file_folder_mappings WHERE file_id = :id ORDER BY folder_id`,
+          { replacements: { id }, type: QueryTypes.SELECT },
+        )) as { folder_id: number }[]
+      ).map((row) => row.folder_id);
+
+    const owner = await apiFor(ownerId, "Editor");
+    const outsider = await apiFor(await user("Editor"), "Editor");
+    const assign = (api: typeof owner, ids: number[]) =>
+      api.post(`/api/virtual-folders/${one}/files`).send({ file_ids: ids });
+
+    // One closed file refuses the whole request.
+    expect((await assign(outsider, [shared, fileId])).status).toBe(404);
+    expect(await foldersOf(shared)).toEqual([]);
+    expect((await assign(owner, [fileId])).status).toBe(200);
+
+    for (const res of [
+      await outsider.delete(`/api/virtual-folders/${one}/files/${fileId}`),
+      await outsider.patch(`/api/files/${fileId}/folders`).send({ folder_ids: [two] }),
+      await outsider.get(`/api/files/${fileId}/folders`),
+      await outsider.get(`/api/file-change-history/${fileId}`),
+    ]) {
+      expect(res.status).toBe(404);
+      expect(res.body.data).toBe("File not found");
+    }
+    expect(await foldersOf(fileId)).toEqual([one]);
+    expect((await assign(outsider, [shared])).status).toBe(200);
+
+    const groupMember = await user("Editor");
+    await joinThroughGroup(groupMember);
+    for (const [userId, role] of [
+      [groupMember, "Editor"],
+      [await user("Admin"), "Admin"],
+    ] as [number, RoleName][]) {
+      const api = await apiFor(userId, role);
+      const history = await api.get(`/api/file-change-history/${fileId}`);
+      expect(history.status).toBe(200);
+      expect(history.body.data.data).toHaveLength(1);
+      const moved = await api.patch(`/api/files/${fileId}/folders`).send({ folder_ids: [two] });
+      expect(moved.status).toBe(200);
+      expect((await api.get(`/api/files/${fileId}/folders`)).body.data).toHaveLength(1);
+      expect(await foldersOf(fileId)).toEqual([two]);
+      const removed = await api.delete(`/api/virtual-folders/${two}/files/${fileId}`);
+      expect(removed.status).toBe(200);
+      expect(await foldersOf(fileId)).toEqual([]);
+    }
+
+    // The history outlives the file; only an Admin can still read it.
+    await sequelize.query(`DELETE FROM files WHERE id = :fileId`, { replacements: { fileId } });
+    const historyUrl = `/api/file-change-history/${fileId}`;
+    expect((await owner.get(historyUrl)).status).toBe(404);
+    const kept = await (await apiFor(await user("Admin"), "Admin")).get(historyUrl);
+    expect(kept.body.data.data).toHaveLength(1);
   });
 
   it("shows only the versions the caller can open", async () => {

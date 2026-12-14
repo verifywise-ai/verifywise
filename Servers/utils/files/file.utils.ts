@@ -1299,13 +1299,16 @@ export async function getOrganizationFileIds(
   fileIds: number[],
   organizationId: number,
   transaction?: Transaction,
+  onlyReadableBy?: FileReader,
 ): Promise<Set<number>> {
   validateOrganizationId(organizationId);
   if (fileIds.length === 0) return new Set();
+  const access = readableByFilter("f", onlyReadableBy);
   const rows = (await sequelize.query(
-    `SELECT id FROM files WHERE organization_id = :organizationId AND id IN (:fileIds)`,
+    `SELECT f.id FROM files f
+      WHERE f.organization_id = :organizationId AND f.id IN (:fileIds) ${access.clause}`,
     {
-      replacements: { organizationId, fileIds },
+      replacements: { ...access.replacements, organizationId, fileIds },
       type: QueryTypes.SELECT,
       ...(transaction && { transaction }),
     },

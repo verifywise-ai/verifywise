@@ -35,5 +35,5 @@ const modelEditTool =
 /** A tool that changes a dataset or which models it is linked to. */
 export const createDatasetEditToolFn = modelEditTool(DATASET_WRITE_REFUSED);
 
-/** A tool that changes which files a model has. */
-export const createModelFileToolFn = modelEditTool(MODEL_WRITE_REFUSED);
+/** A tool that changes a model's files, frameworks or use cases. */
+export const createModelEditToolFn = modelEditTool(MODEL_WRITE_REFUSED);

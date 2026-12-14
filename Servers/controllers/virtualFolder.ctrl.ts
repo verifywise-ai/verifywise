@@ -14,7 +14,9 @@
  *   delete cascades to both mapping tables. Refused when one of the files is
  *   a file the caller cannot open.
  * - Putting files into folders and taking them out: file.edit, checked by
- *   authorize() on the routes.
+ *   authorize() on the routes, and only files the caller can open.
+ * - Reading which folders a file is in: only for a file the caller can open.
+ *   A file they cannot open reads as missing (404).
  * Both keys are held by Admin and Editor by default, as the old role-name
  * list allowed; a pure super admin (no organization) is refused, as before.
  *
@@ -22,6 +24,7 @@
  */
 
 import { Request, Response } from "express";
+import { Transaction } from "sequelize";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import {
   getAllFoldersQuery,
@@ -88,6 +91,15 @@ const parseParamId = (param: string | string[] | undefined): number => {
 
 /** Folder lists and counts hold only the files the caller can open. */
 const fileReader = (req: Request): FileReader => ({ userId: req.userId!, role: req.role! });
+
+/** Whether the caller can open every file; a missing or foreign file counts as no. */
+const canOpenFiles = async (
+  req: Request,
+  fileIds: number[],
+  transaction?: Transaction,
+): Promise<boolean> =>
+  (await getOrganizationFileIds(fileIds, req.organizationId!, transaction, fileReader(req)))
+    .size === fileIds.length;
 
 // ============================================================================
 // FOLDER ENDPOINTS
@@ -494,13 +506,8 @@ export const assignFilesToFolder = async (req: Request, res: Response): Promise<
       return res.status(404).json(STATUS_CODE[404](req.t!("Folder not found")));
     }
 
-    // Another organization's file reads as missing.
     const fileIds = toDistinctIds(file_ids);
-    if (
-      !fileIds ||
-      (await getOrganizationFileIds(fileIds, req.organizationId!, transaction)).size !==
-        fileIds.length
-    ) {
+    if (!fileIds || !(await canOpenFiles(req, fileIds, transaction))) {
       await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
     }
@@ -536,6 +543,11 @@ export const removeFileFromFolder = async (req: Request, res: Response): Promise
       return res.status(400).json(STATUS_CODE[400](req.t!("Invalid folder or file ID")));
     }
 
+    if (!(await canOpenFiles(req, [fileId], transaction))) {
+      await transaction.rollback();
+      return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
+    }
+
     const removed = await removeFileFromFolderQuery(
       req.organizationId!,
       folderId,
@@ -561,6 +573,10 @@ export const getFileFolders = async (req: Request, res: Response): Promise<Respo
     const fileId = parseParamId(req.params.id);
     if (isNaN(fileId)) {
       return res.status(400).json(STATUS_CODE[400](req.t!("Invalid file ID")));
+    }
+
+    if (!(await canOpenFiles(req, [fileId]))) {
+      return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
     }
 
     const folders = await getFileFoldersQuery(req.organizationId!, fileId);
@@ -591,7 +607,7 @@ export const updateFileFolders = async (req: Request, res: Response): Promise<Re
     }
 
     // Another organization's file or folder reads as missing.
-    if (!(await getOrganizationFileIds([fileId], req.organizationId!, transaction)).has(fileId)) {
+    if (!(await canOpenFiles(req, [fileId], transaction))) {
       await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
     }

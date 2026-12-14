@@ -356,10 +356,26 @@ const getFileExecutiveSummary = async (params: ToolParams, organizationId: numbe
 
 // The foreign keys accept any organization's row, so ids are checked here.
 
-async function assertOwnFile(fileId: number, organizationId: number): Promise<void> {
-  if (!(await getOrganizationFileIds([fileId], organizationId)).has(fileId)) {
-    throw new Error(`File #${fileId} not found.`);
+const FILE_WRITE_REFUSED = "Your role does not allow changing files";
+
+/**
+ * Why the acting user may not move the file between folders; null when they
+ * may. As on the folder routes, it takes file.edit, and a file they cannot
+ * open reads as missing.
+ */
+async function folderMoveRefusal(
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> {
+  if (!(await userHasPermission(organizationId, actingUserId(params), "file.edit"))) {
+    return FILE_WRITE_REFUSED;
   }
+  const fileId = params.file_id as number;
+  const reader = await actingFileReader(params, organizationId);
+  const mayOpen =
+    reader !== null &&
+    (await getOrganizationFileIds([fileId], organizationId, undefined, reader)).has(fileId);
+  return mayOpen ? null : `File #${fileId} not found.`;
 }
 
 async function assertOwnFolder(folderId: number, organizationId: number): Promise<void> {
@@ -540,12 +556,14 @@ const agentCreateVirtualFolder = createWriteToolFn({
 const agentAssignFileToFolder = createWriteToolFn({
   toolName: "agent_assign_file_to_folder",
   warningLevel: "warning",
+  precheckFn: folderMoveRefusal,
   descriptionFn: (params) => `Assign file #${params.file_id} to folder #${params.folder_id}`,
   executeFn: async (params, organizationId) => {
     const fileId = params.file_id as number;
     const folderId = params.folder_id as number;
 
-    await assertOwnFile(fileId, organizationId);
+    const refusal = await folderMoveRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
     await assertOwnFolder(folderId, organizationId);
 
     const count = await assignFilesToFolderQuery(
@@ -566,10 +584,14 @@ const agentAssignFileToFolder = createWriteToolFn({
 const agentRemoveFileFromFolder = createWriteToolFn({
   toolName: "agent_remove_file_from_folder",
   warningLevel: "warning",
+  precheckFn: folderMoveRefusal,
   descriptionFn: (params) => `Remove file #${params.file_id} from folder #${params.folder_id}`,
   executeFn: async (params, organizationId) => {
     const fileId = params.file_id as number;
     const folderId = params.folder_id as number;
+
+    const refusal = await folderMoveRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
 
     const removed = await removeFileFromFolderQuery(organizationId, folderId, fileId);
     return {

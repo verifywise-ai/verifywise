@@ -17,7 +17,7 @@ import {
 } from "../../services/modelInventory.service";
 import { isRefusal, modelWriteContext, refusalFrom, refusalMessageOf } from "./modelWriteScope";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
-import { createDatasetEditToolFn, createModelFileToolFn } from "./modelEditTool";
+import { createDatasetEditToolFn, createModelEditToolFn } from "./modelEditTool";
 import { canUserAccessFile, readableByFilter } from "../../utils/fileUpload.utils";
 import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
 import { sequelize } from "../../database/db";
@@ -587,7 +587,7 @@ const listUseCasesForModel = async (
   }
 };
 
-const agentUnlinkModelFromUseCase = createWriteToolFn({
+const agentUnlinkModelFromUseCase = createModelEditToolFn({
   toolName: "agent_unlink_model_from_use_case",
   warningLevel: "warning",
   descriptionFn: (params) => `Unlink model #${params.model_id} from use case #${params.project_id}`,
@@ -669,7 +669,7 @@ const listFrameworksForModel = async (
   }
 };
 
-const agentLinkModelToFramework = createWriteToolFn({
+const agentLinkModelToFramework = createModelEditToolFn({
   toolName: "agent_link_model_to_framework",
   warningLevel: "warning",
   descriptionFn: (params) => `Link model #${params.model_id} to framework #${params.framework_id}`,
@@ -696,7 +696,7 @@ const agentLinkModelToFramework = createWriteToolFn({
   },
 });
 
-const agentUnlinkModelFromFramework = createWriteToolFn({
+const agentUnlinkModelFromFramework = createModelEditToolFn({
   toolName: "agent_unlink_model_from_framework",
   warningLevel: "warning",
   descriptionFn: (params) =>
@@ -784,9 +784,8 @@ const listFilesForModel = async (
   }
 };
 
-/** The organization's own model, and a file the acting user can open. */
-const checkedFileLink = async (params: Record<string, unknown>, organizationId: number) => {
-  const modelId = await assertModelInOrganization(params.model_id, organizationId, null);
+/** The id of a file the acting user can open. */
+const checkedFileId = async (params: Record<string, unknown>, organizationId: number) => {
   const fileId = toPositiveId(params.file_id);
   const { userId, role } = await actingProjectViewer(params, organizationId);
   if (fileId === null || !(await canUserAccessFile(fileId, userId, role, organizationId))) {
@@ -796,10 +795,16 @@ const checkedFileLink = async (params: Record<string, unknown>, organizationId: 
       params.file_id as number,
     );
   }
-  return { modelId, fileId };
+  return fileId;
 };
 
-const agentAttachFileToModel = createModelFileToolFn({
+/** The organization's own model, and a file the acting user can open. */
+const checkedFileLink = async (params: Record<string, unknown>, organizationId: number) => ({
+  modelId: await assertModelInOrganization(params.model_id, organizationId, null),
+  fileId: await checkedFileId(params, organizationId),
+});
+
+const agentAttachFileToModel = createModelEditToolFn({
   toolName: "agent_attach_file_to_model",
   warningLevel: "warning",
   descriptionFn: (params) =>
@@ -838,13 +843,20 @@ const agentAttachFileToModel = createModelFileToolFn({
   },
 });
 
-const agentDetachFileFromModel = createModelFileToolFn({
+const agentDetachFileFromModel = createModelEditToolFn({
   toolName: "agent_detach_file_from_model",
   warningLevel: "warning",
   descriptionFn: (params) => `Detach file #${params.file_id} from model #${params.model_id}`,
+  precheckFn: (params, organizationId) =>
+    refusalMessageOf(() => checkedFileId(params, organizationId)),
   executeFn: async (params, organizationId) => {
     const modelId = params.model_id as number;
-    const fileId = params.file_id as number;
+    let fileId: number;
+    try {
+      fileId = await checkedFileId(params, organizationId);
+    } catch (error) {
+      return refusalFrom(error);
+    }
     const [, rowCount] = (await sequelize.query(
       `DELETE FROM file_entity_links
        WHERE entity_type = 'model_inventory'

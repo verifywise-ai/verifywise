@@ -194,6 +194,13 @@ The AI Advisor's file tools follow the same rule for the person chatting: `fetch
 open answers "File not found.", and without a known user the tools return nothing (`actingFileReader` in
 `advisor/functions/useCaseScope.ts`).
 
+**Folders and history of one file:** putting files in a folder (`POST /virtual-folders/:id/files`), taking
+one out (`DELETE /virtual-folders/:id/files/:fileId`), `GET` and `PATCH /files/:id/folders` and
+`GET /file-change-history/:id` answer 404 "File not found" for a file the caller cannot open, as for a
+missing one. One such file refuses the whole `POST`. The history outlives the file, and an Admin can still
+read a deleted file's. The advisor's `agent_assign_file_to_folder` and `agent_remove_file_from_folder`
+follow the folder routes' rules: `file.edit`, and a file the acting user can open.
+
 ### Files
 
 | Method | Endpoint     | Description                |
