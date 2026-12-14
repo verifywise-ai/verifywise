@@ -65,10 +65,10 @@ describe("copilot usage finding notifications", () => {
       { org },
     );
   const toldInApp = async () => (await sent()).map((row) => row.user_id);
-  const addPeople = (count: number, group = G1) =>
+  const addPeople = (count: number, group: string | null = G1) =>
     exec(
       `INSERT INTO copilot_usage_people (organization_id, person_hash, user_id_encrypted, group_id)
-       SELECT :org, md5(:group || n) || md5(n::text), 'x', :group FROM generate_series(1, :count) n`,
+       SELECT :org, md5(COALESCE(:group, 'none') || n) || md5(n::text), 'x', :group FROM generate_series(1, :count) n`,
       { org, group, count },
     );
 
@@ -180,8 +180,15 @@ describe("copilot usage finding notifications", () => {
 
   it("with names off, name no team while a missing name points to a small one", async () => {
     await saveSettings(org, { show_employee_names: false });
+    await exec(
+      `INSERT INTO copilot_usage_teams (organization_id, group_id, name, position)
+       VALUES (:org, :group, 'Two', 1)`,
+      { org, group: G2 },
+    );
     await addPeople(6);
     await addPeople(2, G2);
+    // In no team any more: they do not make the small ones look bigger.
+    await addPeople(3, null);
     await addFinding();
     await notifyNewFindings(org);
     expect((await sent())[0].message).toBe('Prompts matched the sensitive use "Emotion reading".');

@@ -46,8 +46,11 @@ interface NewFinding {
 const takeNewFindings = (orgId: number): Promise<NewFinding[]> =>
   sequelize.query<NewFinding>(
     `WITH sizes AS (
-       SELECT group_id, count(*) AS people FROM copilot_usage_people
-        WHERE organization_id = :orgId GROUP BY group_id),
+       SELECT t.group_id, count(*) AS people
+         FROM copilot_usage_teams t
+         JOIN copilot_usage_people p
+           ON p.organization_id = t.organization_id AND p.group_id = t.group_id
+        WHERE t.organization_id = :orgId GROUP BY t.group_id),
      small AS (
        SELECT COALESCE(sum(people), 0) AS people FROM sizes WHERE people < :smallTeam),
      taken AS (
