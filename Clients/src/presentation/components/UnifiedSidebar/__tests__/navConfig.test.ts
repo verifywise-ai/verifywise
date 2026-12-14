@@ -174,7 +174,7 @@ describe("NAV_GROUPS: item map", () => {
       {
         id: "enforce",
         heading: "Enforce",
-        items: ["Policy", "LLM Evals", "AI Gateway", "Agent controls"],
+        items: ["Policy", "User controls", "LLM Evals", "AI Gateway", "Agent controls"],
       },
       { id: "workspace", heading: "Workspace", items: ["Settings"] },
     ]);
@@ -215,7 +215,6 @@ describe("NAV_GROUPS: item map", () => {
       "Shadow AI: User activity /shadow-ai/user-activity/users",
       "Shadow AI: AI tools /shadow-ai/tools",
       "Shadow AI: Rules & alerts /shadow-ai/rules",
-      "Shadow AI: Microsoft 365 Copilot /shadow-ai/copilot",
       "Shadow AI: Shadow AI settings /shadow-ai/settings",
       "Code: Scan /ai-detection/scan",
       "Code: Repositories /ai-detection/repositories",
@@ -228,6 +227,7 @@ describe("NAV_GROUPS: item map", () => {
       "AI trust center /ai-trust-center",
     ]);
     expect(subs("policy")).toEqual(["Policy manager /policies", "Training registry /training"]);
+    expect(subs("user-controls")).toEqual(["Microsoft 365 Copilot /shadow-ai/copilot"]);
     expect(subs("llm-evals")).toEqual([
       "Overview /evals#overview",
       "Experiments /evals#experiments",
@@ -282,7 +282,7 @@ describe("NAV_GROUPS: item map", () => {
       whenDenied: "disable",
       deniedTooltip: "Admin access required.",
     });
-    expect(findSub("ai-detection", "copilot").gate).toEqual({ copilotAccess: true });
+    expect(findItem("user-controls").gate).toEqual({ copilotAccess: true });
     expect(findSub("settings", "super-admin").gate).toEqual({ superAdmin: true });
   });
 
@@ -347,7 +347,7 @@ describe("resolveActive", () => {
     ["/shadow-ai/tools", "", "ai-detection", "ai-tools"],
     ["/shadow-ai/tools/12", "", "ai-detection", "ai-tools"],
     ["/shadow-ai/rules/alerts", "", "ai-detection", "rules"],
-    ["/shadow-ai/copilot", "", "ai-detection", "copilot"],
+    ["/shadow-ai/copilot", "", "user-controls", "copilot"],
     ["/shadow-ai/settings", "", "ai-detection", "shadow-ai-settings"],
     ["/ai-detection/scan", "", "ai-detection", "scan"],
     ["/ai-detection/repositories", "", "ai-detection", "repositories"],

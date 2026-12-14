@@ -125,13 +125,6 @@ export const NAV_GROUPS: NavGroup[] = [
             countKey: "shadowAiAlerts",
           },
           {
-            id: "copilot",
-            label: "Microsoft 365 Copilot",
-            path: "/shadow-ai/copilot",
-            section: "Shadow AI",
-            gate: { copilotAccess: true },
-          },
-          {
             id: "shadow-ai-settings",
             label: "Shadow AI settings",
             path: "/shadow-ai/settings",
@@ -207,6 +200,17 @@ export const NAV_GROUPS: NavGroup[] = [
         children: [
           { id: "policy-manager", label: "Policy manager", path: "/policies" },
           { id: "training-registry", label: "Training registry", path: "/training" },
+        ],
+      },
+      {
+        id: "user-controls",
+        label: "User controls",
+        icon: "guardrails",
+        // On the item, not the sub-item: without the Copilot page it would be empty.
+        gate: { copilotAccess: true },
+        children: [
+          // The longer path wins over Insights, which owns /shadow-ai.
+          { id: "copilot", label: "Microsoft 365 Copilot", path: "/shadow-ai/copilot" },
         ],
       },
       {
