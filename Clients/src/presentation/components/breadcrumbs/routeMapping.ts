@@ -585,3 +585,14 @@ export const getAllRouteMappings = () => {
     totalDynamicPatterns: dynamicRoutePatterns.length,
   };
 };
+
+/** Pages that the sidebar shows under another item than the first part of their URL. */
+const SIDEBAR_PARENTS: Record<string, { label: string; icon: React.ReactNode }> = {
+  "/shadow-ai/copilot": {
+    label: "User controls",
+    icon: React.createElement(ShieldCheck, { size: 14, strokeWidth: 1.5 }),
+  },
+};
+
+/** That sidebar item, or undefined when the URL says it right. */
+export const getSidebarParent = (pathname: string) => SIDEBAR_PARENTS[pathname.replace(/\/+$/, "")];

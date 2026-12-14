@@ -898,7 +898,9 @@ describe("UnifiedSidebar: Microsoft 365 Copilot", () => {
     // Neither of these decides by itself.
     extensions.add("copilot-usage");
     permissions.add("extension.admin");
-    renderAt("/shadow-ai/insights");
-    expect(querySub("ai-detection", "copilot") !== null).toBe(canOpen);
+    renderAt("/shadow-ai/copilot");
+    expect(screen.queryByTestId("nav-item-user-controls") !== null).toBe(canOpen);
+    expect(querySub("user-controls", "copilot") !== null).toBe(canOpen);
+    expect(querySub("ai-detection", "copilot")).toBeNull();
   });
 });
