@@ -508,6 +508,8 @@ export const de: Record<string, string> = {
     "Markierte Prompts ohne ihren Text; Feststellungen behalten ihre Zahlen",
   "Flagged prompts older than {period} will be deleted permanently at the next daily cleanup. Findings keep their numbers. Deleted records cannot be restored.":
     "Markierte Prompts, die älter als {period} sind, werden bei der nächsten täglichen Bereinigung dauerhaft gelöscht. Feststellungen behalten ihre Zahlen. Gelöschte Datensätze können nicht wiederhergestellt werden.",
+  "For prompts from before checking began, the period starts with their check.":
+    "Bei Prompts aus der Zeit vor Beginn der Prüfung zählt die Frist ab ihrer Prüfung.",
   "Read-only": "Schreibgeschützt",
   "Server logs": "Serverprotokolle",
   "Self-hosted application logs": "Protokolle selbst gehosteter Anwendungen",
@@ -1065,8 +1067,8 @@ export const de: Record<string, string> = {
   "How to remove the permission in Microsoft 365":
     "So entfernen Sie die Berechtigung in Microsoft 365",
   "Disconnect Microsoft 365?": "Microsoft 365 trennen?",
-  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay.":
-    "Dadurch werden die Verbindung, die Teams und die Aufzeichnungen zu geprüften und markierten Prompts entfernt. Einstellungen und Prüfer bleiben erhalten.",
+  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay. If checks already ran and you connect again, prompts from before that are not checked.":
+    "Dadurch werden die Verbindung, die Teams und die Aufzeichnungen zu geprüften und markierten Prompts entfernt. Einstellungen und Prüfer bleiben erhalten. Wenn bereits Prüfungen liefen und Sie sich erneut verbinden, werden Prompts aus der Zeit davor nicht geprüft.",
   "Could not load the Copilot usage settings.":
     "Die Einstellungen der Copilot-Nutzung konnten nicht geladen werden.",
   "Can view prompts": "Darf Prompts ansehen",
@@ -1099,6 +1101,19 @@ export const de: Record<string, string> = {
   "Daily limit (prompts)": "Tageslimit (Prompts)",
   "Retention (days)": "Aufbewahrung (Tage)",
   "Show employee names": "Namen der Mitarbeitenden anzeigen",
+  "Also check earlier prompts": "Auch frühere Prompts prüfen",
+  "The days before checking began for a person. Their new prompts go first, so this can take several days. People who were in a team before are left out.":
+    "Die Tage, bevor die Prüfung für eine Person begann. Neue Prompts gehen vor, daher kann dies mehrere Tage dauern. Personen, die schon früher in einem Team waren, sind ausgenommen.",
+  "Prompts sent before checking began for a person are not checked.":
+    "Prompts, die vor Beginn der Prüfung für eine Person gesendet wurden, werden nicht geprüft.",
+  "Check earlier prompts?": "Frühere Prompts prüfen?",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to {provider}. This also goes for people who join these teams later.":
+    "Prompts, die die Personen in Ihren ausgewählten Teams in den {days} Tagen vor Beginn der Prüfung gesendet haben, werden an {provider} gesendet. Das gilt auch für Personen, die diesen Teams später beitreten.",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to the provider of your LLM key. This also goes for people who join these teams later.":
+    "Prompts, die die Personen in Ihren ausgewählten Teams in den {days} Tagen vor Beginn der Prüfung gesendet haben, werden an den Anbieter Ihres LLM-Schlüssels gesendet. Das gilt auch für Personen, die diesen Teams später beitreten.",
+  "Continue only if you have told your employees that earlier prompts are checked too.":
+    "Fahren Sie nur fort, wenn Sie Ihre Mitarbeitenden darüber informiert haben, dass auch frühere Prompts geprüft werden.",
+  "We told them, check earlier prompts": "Wir haben informiert, frühere Prompts prüfen",
   "Findings show who was involved. Check whether you need to agree this with a works council first.":
     "Feststellungen zeigen, wer beteiligt war. Prüfen Sie, ob Sie dies zuerst mit einem Betriebsrat abstimmen müssen.",
   "Save settings": "Einstellungen speichern",
@@ -1173,8 +1188,8 @@ export const de: Record<string, string> = {
   "This report saves nothing in VerifyWise, and each view is recorded in the audit log. Prompts can contain personal information.":
     "Dieser Bericht speichert nichts in VerifyWise, und jede Ansicht wird im Audit-Protokoll festgehalten. Prompts können personenbezogene Daten enthalten.",
   "Automatic checks": "Automatische Prüfung",
-  "A sync reads the new prompts of your teams and sends them to the provider of your LLM key to check them, up to the daily limit.":
-    "Eine Synchronisierung liest die neuen Prompts Ihrer Teams und sendet sie zur Prüfung an den Anbieter Ihres LLM-Schlüssels, bis zum Tageslimit.",
+  "A sync reads the new prompts of your teams, and earlier ones if the settings include them. It sends them to the provider of your LLM key to check them, up to the daily limit.":
+    "Eine Synchronisierung liest die neuen Prompts Ihrer Teams und, falls in den Einstellungen gewählt, auch frühere. Sie sendet sie zur Prüfung an den Anbieter Ihres LLM-Schlüssels, bis zum Tageslimit.",
   "Shorten the retention?": "Aufbewahrung verkürzen?",
   "You can change the period while the Copilot usage extension is on.":
     "Sie können den Zeitraum ändern, solange die Erweiterung „Copilot-Nutzung“ aktiviert ist.",
@@ -1214,8 +1229,8 @@ export const de: Record<string, string> = {
   "{count} prompt not checked": "{count} Prompt nicht geprüft",
   "{count} prompts not checked": "{count} Prompts nicht geprüft",
   "Delete records": "Datensätze löschen",
-  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
-    "Die Prüfung der Prompts stoppt, und die Copilot-Seite und die Einstellungen werden ausgeblendet. Noch nicht geprüfte Prompts und solche, die in dieser Zeit gesendet werden, werden nie geprüft, auch nicht nach dem erneuten Einschalten. Die Microsoft-365-Verbindung, Teams, Einstellungen, sensiblen Nutzungen und Feststellungen bleiben erhalten.",
+  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. Only prompts from before checking began still are, if the settings include them. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
+    "Die Prüfung der Prompts stoppt, und die Copilot-Seite und die Einstellungen werden ausgeblendet. Noch nicht geprüfte Prompts und solche, die in dieser Zeit gesendet werden, werden nie geprüft, auch nicht nach dem erneuten Einschalten. Nur Prompts aus der Zeit vor Beginn der Prüfung werden dann noch geprüft, falls die Einstellungen sie einschließen. Die Microsoft-365-Verbindung, Teams, Einstellungen, sensiblen Nutzungen und Feststellungen bleiben erhalten.",
 };
 
 export const fr: Record<string, string> = {
@@ -1725,6 +1740,8 @@ export const fr: Record<string, string> = {
     "Prompts signalés, sans leur texte ; les constats conservent leurs chiffres",
   "Flagged prompts older than {period} will be deleted permanently at the next daily cleanup. Findings keep their numbers. Deleted records cannot be restored.":
     "Les prompts signalés de plus de {period} seront définitivement supprimés lors du prochain nettoyage quotidien. Les constats conservent leurs chiffres. Les enregistrements supprimés ne peuvent pas être restaurés.",
+  "For prompts from before checking began, the period starts with their check.":
+    "Pour les prompts antérieurs au début des vérifications, la période commence à leur vérification.",
   "Read-only": "Lecture seule",
   "Server logs": "Journaux du serveur",
   "Self-hosted application logs": "Journaux d'application auto-hébergée",
@@ -2277,8 +2294,8 @@ export const fr: Record<string, string> = {
   "How to remove the permission in Microsoft 365":
     "Comment supprimer l'autorisation dans Microsoft 365",
   "Disconnect Microsoft 365?": "Déconnecter Microsoft 365 ?",
-  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay.":
-    "Cela supprime la connexion, les équipes et les enregistrements des prompts vérifiés et signalés. Les paramètres et les évaluateurs sont conservés.",
+  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay. If checks already ran and you connect again, prompts from before that are not checked.":
+    "Cela supprime la connexion, les équipes et les enregistrements des prompts vérifiés et signalés. Les paramètres et les évaluateurs sont conservés. Si des vérifications ont déjà eu lieu et que vous vous reconnectez, les prompts antérieurs à cette reconnexion ne sont pas vérifiés.",
   "Could not load the Copilot usage settings.":
     "Impossible de charger les paramètres de l'utilisation de Copilot.",
   "Can view prompts": "Peut voir les prompts",
@@ -2310,6 +2327,19 @@ export const fr: Record<string, string> = {
   "Daily limit (prompts)": "Limite quotidienne (prompts)",
   "Retention (days)": "Conservation (jours)",
   "Show employee names": "Afficher les noms des employés",
+  "Also check earlier prompts": "Vérifier aussi les prompts antérieurs",
+  "The days before checking began for a person. Their new prompts go first, so this can take several days. People who were in a team before are left out.":
+    "Les jours précédant le début des vérifications pour une personne. Les nouveaux prompts passent en premier, cela peut donc prendre plusieurs jours. Les personnes qui ont déjà fait partie d'une équipe sont exclues.",
+  "Prompts sent before checking began for a person are not checked.":
+    "Les prompts envoyés avant le début des vérifications pour une personne ne sont pas vérifiés.",
+  "Check earlier prompts?": "Vérifier les prompts antérieurs ?",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to {provider}. This also goes for people who join these teams later.":
+    "Les prompts que les personnes de vos équipes choisies ont envoyés dans les {days} jours précédant le début des vérifications seront envoyés à {provider}. Cela vaut aussi pour les personnes qui rejoindront ces équipes plus tard.",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to the provider of your LLM key. This also goes for people who join these teams later.":
+    "Les prompts que les personnes de vos équipes choisies ont envoyés dans les {days} jours précédant le début des vérifications seront envoyés au fournisseur de votre clé LLM. Cela vaut aussi pour les personnes qui rejoindront ces équipes plus tard.",
+  "Continue only if you have told your employees that earlier prompts are checked too.":
+    "Continuez uniquement si vous avez informé vos employés que les prompts antérieurs sont aussi vérifiés.",
+  "We told them, check earlier prompts": "Ils sont informés, vérifier les prompts antérieurs",
   "Findings show who was involved. Check whether you need to agree this with a works council first.":
     "Les constats indiquent qui était impliqué. Vérifiez si vous devez d'abord obtenir l'accord d'un comité d'entreprise.",
   "Save settings": "Enregistrer les paramètres",
@@ -2381,8 +2411,8 @@ export const fr: Record<string, string> = {
   "This report saves nothing in VerifyWise, and each view is recorded in the audit log. Prompts can contain personal information.":
     "Ce rapport n'enregistre rien dans VerifyWise, et chaque consultation est consignée dans le journal d'audit. Les prompts peuvent contenir des données personnelles.",
   "Automatic checks": "Vérification automatique",
-  "A sync reads the new prompts of your teams and sends them to the provider of your LLM key to check them, up to the daily limit.":
-    "Une synchronisation lit les nouveaux prompts de vos équipes et les envoie au fournisseur de votre clé LLM pour les vérifier, dans la limite quotidienne.",
+  "A sync reads the new prompts of your teams, and earlier ones if the settings include them. It sends them to the provider of your LLM key to check them, up to the daily limit.":
+    "Une synchronisation lit les nouveaux prompts de vos équipes, ainsi que les prompts antérieurs si les paramètres les incluent. Elle les envoie au fournisseur de votre clé LLM pour les vérifier, dans la limite quotidienne.",
   "Shorten the retention?": "Raccourcir la conservation ?",
   "You can change the period while the Copilot usage extension is on.":
     "Vous pouvez modifier la durée tant que l'extension Utilisation de Copilot est activée.",
@@ -2421,8 +2451,8 @@ export const fr: Record<string, string> = {
   "{count} prompt not checked": "{count} prompt non vérifié",
   "{count} prompts not checked": "{count} prompts non vérifiés",
   "Delete records": "Supprimer les enregistrements",
-  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
-    "La vérification des prompts s'arrête, et la page et les paramètres de Copilot sont masqués. Les prompts pas encore vérifiés et ceux envoyés pendant la désactivation ne sont jamais vérifiés, même après une réactivation. La connexion Microsoft 365, les équipes, les paramètres, les usages sensibles et les constats sont conservés.",
+  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. Only prompts from before checking began still are, if the settings include them. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
+    "La vérification des prompts s'arrête, et la page et les paramètres de Copilot sont masqués. Les prompts pas encore vérifiés et ceux envoyés pendant la désactivation ne sont jamais vérifiés, même après une réactivation. Seuls les prompts antérieurs au début des vérifications le sont encore, si les paramètres les incluent. La connexion Microsoft 365, les équipes, les paramètres, les usages sensibles et les constats sont conservés.",
 };
 
 export const es: Record<string, string> = {
@@ -2930,6 +2960,8 @@ export const es: Record<string, string> = {
     "Prompts marcados, sin su texto; los hallazgos conservan sus cifras",
   "Flagged prompts older than {period} will be deleted permanently at the next daily cleanup. Findings keep their numbers. Deleted records cannot be restored.":
     "Los prompts marcados de más de {period} se eliminarán de forma permanente en la próxima limpieza diaria. Los hallazgos conservan sus cifras. Los registros eliminados no se pueden restaurar.",
+  "For prompts from before checking began, the period starts with their check.":
+    "Para los prompts anteriores al inicio de las comprobaciones, el plazo empieza con su comprobación.",
   "Read-only": "Solo lectura",
   "Server logs": "Registros del servidor",
   "Self-hosted application logs": "Registros de la aplicación autoalojada",
@@ -3479,8 +3511,8 @@ export const es: Record<string, string> = {
     "Desconectar aquí no elimina el permiso que concediste en Microsoft 365.",
   "How to remove the permission in Microsoft 365": "Cómo eliminar el permiso en Microsoft 365",
   "Disconnect Microsoft 365?": "¿Desconectar Microsoft 365?",
-  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay.":
-    "Esto elimina la conexión, los equipos y los registros de los prompts comprobados y marcados. La configuración y los revisores se conservan.",
+  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay. If checks already ran and you connect again, prompts from before that are not checked.":
+    "Esto elimina la conexión, los equipos y los registros de los prompts comprobados y marcados. La configuración y los revisores se conservan. Si ya hubo comprobaciones y vuelves a conectar, los prompts anteriores a ese momento no se comprueban.",
   "Could not load the Copilot usage settings.":
     "No se pudo cargar la configuración del uso de Copilot.",
   "Can view prompts": "Puede ver los prompts",
@@ -3513,6 +3545,19 @@ export const es: Record<string, string> = {
   "Daily limit (prompts)": "Límite diario (prompts)",
   "Retention (days)": "Conservación (días)",
   "Show employee names": "Mostrar los nombres de los empleados",
+  "Also check earlier prompts": "Comprobar también los prompts anteriores",
+  "The days before checking began for a person. Their new prompts go first, so this can take several days. People who were in a team before are left out.":
+    "Los días anteriores al inicio de las comprobaciones de una persona. Los prompts nuevos van primero, así que puede tardar varios días. No se incluye a quienes ya estuvieron antes en un equipo.",
+  "Prompts sent before checking began for a person are not checked.":
+    "Los prompts enviados antes del inicio de las comprobaciones de una persona no se comprueban.",
+  "Check earlier prompts?": "¿Comprobar los prompts anteriores?",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to {provider}. This also goes for people who join these teams later.":
+    "Los prompts que las personas de los equipos elegidos enviaron en los {days} días anteriores al inicio de las comprobaciones se enviarán a {provider}. Esto también se aplica a quienes se unan a esos equipos más adelante.",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to the provider of your LLM key. This also goes for people who join these teams later.":
+    "Los prompts que las personas de los equipos elegidos enviaron en los {days} días anteriores al inicio de las comprobaciones se enviarán al proveedor de tu clave LLM. Esto también se aplica a quienes se unan a esos equipos más adelante.",
+  "Continue only if you have told your employees that earlier prompts are checked too.":
+    "Continúa solo si has informado a tus empleados de que también se comprueban los prompts anteriores.",
+  "We told them, check earlier prompts": "Les hemos informado, comprobar los anteriores",
   "Findings show who was involved. Check whether you need to agree this with a works council first.":
     "Los hallazgos muestran quién estuvo implicado. Comprueba si antes debes acordarlo con un comité de empresa.",
   "Save settings": "Guardar configuración",
@@ -3583,8 +3628,8 @@ export const es: Record<string, string> = {
   "This report saves nothing in VerifyWise, and each view is recorded in the audit log. Prompts can contain personal information.":
     "Este informe no guarda nada en VerifyWise, y cada consulta queda registrada en el registro de auditoría. Los prompts pueden contener datos personales.",
   "Automatic checks": "Comprobación automática",
-  "A sync reads the new prompts of your teams and sends them to the provider of your LLM key to check them, up to the daily limit.":
-    "Una sincronización lee los prompts nuevos de tus equipos y los envía al proveedor de tu clave LLM para comprobarlos, hasta el límite diario.",
+  "A sync reads the new prompts of your teams, and earlier ones if the settings include them. It sends them to the provider of your LLM key to check them, up to the daily limit.":
+    "Una sincronización lee los prompts nuevos de tus equipos y también los anteriores si la configuración los incluye. Los envía al proveedor de tu clave LLM para comprobarlos, hasta el límite diario.",
   "Shorten the retention?": "¿Acortar la conservación?",
   "You can change the period while the Copilot usage extension is on.":
     "Puedes cambiar el período mientras la extensión Uso de Copilot esté activada.",
@@ -3623,6 +3668,6 @@ export const es: Record<string, string> = {
   "{count} prompt not checked": "{count} prompt sin comprobar",
   "{count} prompts not checked": "{count} prompts sin comprobar",
   "Delete records": "Eliminar registros",
-  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
-    "La comprobación de los prompts se detiene, y la página y la configuración de Copilot se ocultan. Los prompts aún sin comprobar y los enviados mientras está desactivada nunca se comprueban, ni siquiera al volver a activarla. La conexión de Microsoft 365, los equipos, la configuración, los usos sensibles y los hallazgos se conservan.",
+  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. Only prompts from before checking began still are, if the settings include them. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
+    "La comprobación de los prompts se detiene, y la página y la configuración de Copilot se ocultan. Los prompts aún sin comprobar y los enviados mientras está desactivada nunca se comprueban, ni siquiera al volver a activarla. Solo los prompts anteriores al inicio de las comprobaciones se siguen comprobando, si la configuración los incluye. La conexión de Microsoft 365, los equipos, la configuración, los usos sensibles y los hallazgos se conservan.",
 };

@@ -13,7 +13,7 @@ import { addApproved, addStats } from "./stats.service";
 
 /**
  * Saves what a sync did for one person, all of it or nothing: which prompts were handled, what
- * was flagged, the counts and the watermark. Outcomes are decided here, with the sensitive
+ * was flagged, the counts and how far the person is read. Outcomes are decided here, with the sensitive
  * uses, approvals and team of this moment, because they may have changed since the model was
  * asked.
  *
@@ -41,6 +41,19 @@ export interface SavedStep {
   saved: boolean;
   /** The prompts not handled before. `read` is the sum of the other two. */
   counts: { read: number; checked: number; notChecked: number };
+}
+
+/** How far a person is read after a step: of their new prompts, or of their earlier ones. */
+export type StepProgress =
+  | { watermark: Date; lastResult: "read" | "no_activity"; earlier?: undefined }
+  | { earlier: EarlierProgress; watermark?: undefined; lastResult?: undefined };
+
+/** Earlier prompts are read from the newest to the oldest. */
+export interface EarlierProgress {
+  /** Everything from here up to the start of the coverage is done. */
+  before: Date;
+  /** The hashes of prompts before that moment that are done all the same. */
+  handled: string[];
 }
 
 type StepContext = Pick<RunContext, "orgId" | "assertOwned">;
@@ -151,10 +164,8 @@ export async function saveStep(
     tenantId: string;
     person: PersonToRead;
     handled: HandledPrompt[];
-    watermark: Date;
-    lastResult: "read" | "no_activity";
     now: Date;
-  },
+  } & StepProgress,
 ): Promise<SavedStep> {
   const { orgId } = ctx;
   const prompts = new Map<string, HandledPrompt>();
@@ -220,6 +231,8 @@ export async function saveStep(
             appClass,
             certainty: outcome,
             reasonCode: result.reason,
+            // Such a prompt may be older than the retention: it is kept from its check on.
+            keptFrom: p.earlier ? p.now : null,
           });
         }
       }
@@ -244,22 +257,42 @@ export async function saveStep(
           transaction,
         );
       }
-      await write(
-        `UPDATE copilot_usage_people
-            SET watermark = GREATEST(watermark, :watermark), last_tried_at = :now,
-                last_result = :lastResult, updated_at = now()
-          WHERE organization_id = :orgId AND id = :personId;`,
-        {
-          orgId,
-          personId: p.person.id,
-          watermark: p.watermark,
-          now: p.now,
-          lastResult: p.lastResult,
-        },
-        transaction,
-      );
+      await saveProgress(orgId, p.person.id, p, p.now, transaction);
       return { saved: true, counts };
     }),
+  );
+}
+
+/**
+ * In the transaction that stores the results, so the two cannot differ. Earlier prompts leave
+ * the latest result alone: it says whether there were new ones.
+ */
+async function saveProgress(
+  orgId: number,
+  personId: number,
+  progress: StepProgress,
+  now: Date,
+  transaction: Transaction,
+): Promise<void> {
+  if (progress.earlier) {
+    const { before, handled } = progress.earlier;
+    await write(
+      `UPDATE copilot_usage_people
+          SET earlier_before = LEAST(earlier_before, :before),
+              earlier_handled = CAST(:handled AS jsonb), updated_at = now()
+        WHERE organization_id = :orgId AND id = :personId AND earlier_before IS NOT NULL;`,
+      { orgId, personId, before, handled: JSON.stringify(handled) },
+      transaction,
+    );
+    return;
+  }
+  await write(
+    `UPDATE copilot_usage_people
+        SET watermark = GREATEST(watermark, :watermark), last_tried_at = :now,
+            last_result = :lastResult, updated_at = now()
+      WHERE organization_id = :orgId AND id = :personId;`,
+    { orgId, personId, watermark: progress.watermark, now, lastResult: progress.lastResult },
+    transaction,
   );
 }
 

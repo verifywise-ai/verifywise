@@ -201,6 +201,33 @@ describe("copilot usage retention", () => {
     ]);
   });
 
+  it("keeps an occurrence of an earlier prompt for the whole period after its check", async () => {
+    const one = await addPerson(org, { group: G1 });
+    const expired = await addOccurrence(org, one, ago(120));
+    const kept = await addOccurrence(org, one, ago(119));
+    const keepFrom = (id: number, at: Date) =>
+      exec(`UPDATE copilot_usage_occurrences SET kept_from = :at WHERE id = :id`, { id, at });
+    await keepFrom(expired, ago(90, 1));
+    await keepFrom(kept, ago(90));
+    expect(await runCopilotUsageRetention(org, NOW)).toEqual({ occurrences: 1, people: 0 });
+    expect(await ids("occurrences", org)).toEqual([kept]);
+  });
+
+  it("remembers the hash of a person it deletes, and nothing else", async () => {
+    await addPerson(org);
+    const [{ person_hash: hash }] = await rows(`SELECT person_hash FROM copilot_usage_people`);
+    expect(await runCopilotUsageRetention(org, NOW)).toEqual({ occurrences: 0, people: 1 });
+    expect(await rows(`SELECT * FROM copilot_usage_former_people`)).toEqual([
+      {
+        id: expect.any(Number),
+        organization_id: org,
+        person_hash: hash,
+        created_at: expect.any(Date),
+        updated_at: expect.any(Date),
+      },
+    ]);
+  });
+
   it("uses the period of the organization", async () => {
     const one = await addPerson(org, { group: G1 });
     await addOccurrence(org, one, ago(31));

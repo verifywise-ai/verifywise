@@ -8,15 +8,18 @@
 import { sequelize } from "../../database/db";
 import { ExtensionEnablementModel } from "../../domain.layer/models/extension/extensionEnablement.model";
 import {
+  disconnect,
   lockConnection,
   markNeedsAttention,
 } from "../../extensions/copilot-usage/connection.service";
 import { listPeopleToRead } from "../../extensions/copilot-usage/people.service";
+import { getCoverage } from "../../extensions/copilot-usage/stats.service";
 import * as saving from "../../extensions/copilot-usage/saveStep";
 import { saveSettings } from "../../extensions/copilot-usage/settings.service";
 import { readEnabledAt } from "../../extensions/copilot-usage/syncPerson";
 import { saveTeams } from "../../extensions/copilot-usage/teams.service";
 import { registerAllSyncProviders } from "../../extensions/sync-engine/providers";
+import { runCopilotUsageRetention } from "../../services/automations/actions/copilotUsageRetention";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import {
   Clock,
@@ -376,7 +379,9 @@ describe("copilot usage sync", () => {
       ]);
       expect(saves.mock.calls.map(([, step]) => step.handled.length)).toEqual([4, 3]);
       // Before prompt 4, which was not asked about yet.
-      expect(saves.mock.calls[0][1].watermark.getTime()).toBeLessThan(after(HOUR + 3000).getTime());
+      expect(saves.mock.calls[0][1].watermark!.getTime()).toBeLessThan(
+        after(HOUR + 3000).getTime(),
+      );
       expect((await people(org))[U1].watermark).toEqual(after(2 * HOUR));
     });
 
@@ -774,6 +779,228 @@ describe("copilot usage sync", () => {
       expect(await running).toMatchObject({ status: "completed", code: null });
       expect(interval).toHaveBeenCalled();
       expect((await people(org))[U1].watermark).toEqual(after(2 * HOUR));
+    });
+  });
+
+  describe("earlier prompts", () => {
+    const setDays = (days: 0 | 7 | 30) =>
+      saveSettings(
+        org,
+        days ? { earlier_days: days, confirm_earlier_prompts: true } : { earlier_days: 0 },
+      );
+    const left = async () => (await getCoverage(org, clock.now())).earlier_left;
+
+    it("of somebody covered since yesterday are checked once the setting is on", async () => {
+      graph.prompts[U1] = [
+        copilotPrompt(after(-31 * DAY), "too old"),
+        copilotPrompt(after(-29 * DAY), "month"),
+        copilotPrompt(after(-2 * DAY), "days"),
+        copilotPrompt(after(-HOUR), "hour"),
+      ];
+      await cover(U1);
+      clock.set(after(DAY));
+      await run();
+      expect(model.texts).toEqual([]);
+      expect(await getCoverage(org, clock.now())).toMatchObject({
+        earlier_days: 0,
+        earlier_left: false,
+        earlier_read: false,
+      });
+
+      await setDays(30);
+      expect(await left()).toBe(true);
+      graph.prompts[U1].push(copilotPrompt(after(DAY + HOUR), "new"));
+      model.answer = (text) => (text === "month" ? serves(purpose) : {});
+      clock.set(after(DAY + 2 * HOUR));
+      expect(await run()).toMatchObject({
+        status: "completed",
+        code: null,
+        counts: { prompts_read: 4, prompts_checked: 4, prompts_not_checked: 0 },
+      });
+      expect(model.texts[0]).toBe("new");
+      expect(model.texts.slice(1)).toEqual(["month", "days", "hour"]);
+      // They count under the day of the check, like all others.
+      const counted = await stats(org);
+      expect(counted[counted.length - 1]).toMatchObject({ prompts_read: 4, prompts_sent: 4 });
+      expect(await occurrences()).toEqual([
+        expect.objectContaining({
+          occurred_at: after(-29 * DAY),
+          kept_from: after(DAY + 2 * HOUR),
+        }),
+      ]);
+      expect((await people(org))[U1]).toMatchObject({
+        covered_since: START,
+        earlier_before: after(-30 * DAY),
+        earlier_handled: [],
+      });
+      expect(await getCoverage(org, clock.now())).toMatchObject({
+        earlier_days: 30,
+        earlier_left: false,
+        earlier_read: true,
+      });
+
+      // With every hash gone, as after some days, nothing is asked again.
+      await exec(`DELETE FROM copilot_usage_processed`);
+      clock.set(after(20 * DAY));
+      expect((await run()).counts.prompts_read).toBe(0);
+      expect(model.texts).toHaveLength(4);
+    });
+
+    it("take several days within half of the limit, newest first, without the old hashes", async () => {
+      await saveSettings(org, { daily_limit: 100 });
+      graph.prompts[U1] = series(120, after(-10 * DAY), "old");
+      await cover(U1);
+      await setDays(30);
+      const asked: string[][] = [];
+      for (const day of [1, 12, 24]) {
+        const before = model.texts.length;
+        clock.set(after(day * DAY));
+        expect(await run()).toMatchObject({ status: "completed", code: null });
+        // A second run of the day finds no room for more.
+        clock.set(after(day * DAY + HOUR));
+        await run();
+        asked.push(model.texts.slice(before));
+        await exec(`DELETE FROM copilot_usage_processed`);
+      }
+      const names = (from: number, to: number) =>
+        Array.from({ length: to - from + 1 }, (_, i) => `old ${from + i}`);
+      expect(asked).toEqual([names(71, 120), names(21, 70), names(1, 20)]);
+      expect((await stats(org)).reduce((sum, day) => sum + day.prompts_read, 0)).toBe(120);
+    });
+
+    it("stop when the setting is turned off, and 30 days read only what 7 did not", async () => {
+      graph.prompts[U1] = [
+        copilotPrompt(after(-20 * DAY), "far"),
+        copilotPrompt(after(-3 * DAY), "near"),
+      ];
+      await cover(U1);
+      await setDays(7);
+      clock.set(after(HOUR));
+      await run();
+      expect(model.texts).toEqual(["near"]);
+      await setDays(0);
+      clock.set(after(2 * HOUR));
+      await run();
+      await setDays(30);
+      graph.reads = [];
+      clock.set(after(3 * HOUR));
+      await run();
+      expect(model.texts).toEqual(["near", "far"]);
+      expect(graph.reads[1]).toEqual({
+        userId: U1,
+        from: new Date(after(-30 * DAY).getTime() - 1).toISOString(),
+        to: after(-7 * DAY).toISOString(),
+      });
+      // Results that exist stay when it goes down again.
+      await setDays(0);
+      clock.set(after(4 * HOUR));
+      await run();
+      expect((await people(org))[U1].earlier_before).toEqual(after(-30 * DAY));
+    });
+
+    it("are those before the own coverage of somebody who joins a team later", async () => {
+      await cover(U1);
+      await setDays(7);
+      graph.groups[G1] = [U1, U2];
+      graph.prompts[U2] = [
+        copilotPrompt(after(2 * DAY), "too old"),
+        copilotPrompt(after(4 * DAY), "before joining"),
+      ];
+      clock.set(after(10 * DAY));
+      await run();
+      expect(model.texts).toEqual(["before joining"]);
+    });
+
+    it.each([
+      ["right away", false],
+      ["after the cleanup deleted them", true],
+    ])("are none for somebody who left and returns %s", async (_name, cleaned) => {
+      graph.prompts[U1] = [
+        copilotPrompt(after(-HOUR), "earlier"),
+        copilotPrompt(after(5 * DAY), "away"),
+      ];
+      await cover(U1);
+      graph.groups[G1] = [];
+      clock.set(after(DAY));
+      await run();
+      await setDays(30);
+      if (cleaned) {
+        expect((await runCopilotUsageRetention(org, after(2 * DAY))).people).toBe(1);
+        expect(await people(org)).toEqual({});
+      }
+      graph.groups[G1] = [U1];
+      clock.set(after(6 * DAY));
+      await run();
+      clock.set(after(7 * DAY));
+      await run();
+      expect(model.texts).toEqual([]);
+      expect(await left()).toBe(false);
+      expect((await people(org))[U1].earlier_before).toBeNull();
+    });
+
+    it("are not read from before the extension was turned on again", async () => {
+      // enabled_at comes from the database's clock, so this test uses the real time.
+      const real = new Date();
+      const at = (ms: number) => new Date(real.getTime() + ms);
+      graph.groups[G1] = [U1];
+      clock.set(at(-5 * DAY));
+      await run();
+      await exec(`UPDATE copilot_usage_daily_stats SET created_at = now() - interval '5 days'`);
+      await turnOff();
+      await ExtensionEnablementModel.enable(extensionId, org, userId, {});
+      await setDays(30);
+      graph.groups[G1] = [U1, U2];
+      graph.prompts[U2] = [
+        copilotPrompt(at(-2 * HOUR), "while off"),
+        copilotPrompt(at(HOUR), "after"),
+      ];
+      clock.set(at(2 * HOUR));
+      await run();
+      expect(model.texts).toEqual(["after"]);
+    });
+
+    it("are not read twice after a disconnect, which clears all progress", async () => {
+      graph.prompts[U1] = [copilotPrompt(new Date(Date.now() - 2 * DAY), "once")];
+      graph.groups[G1] = [U1];
+      await setDays(30);
+      clock.set(new Date());
+      await run();
+      expect(model.texts).toEqual(["once"]);
+      await disconnect(org, userId);
+      expect(await people(org)).toEqual({});
+      expect(await rows(`SELECT id FROM copilot_usage_former_people`)).toEqual([]);
+
+      await exec(
+        `UPDATE copilot_usage_connections
+            SET status = 'active', tenant_id = :TENANT, connected_at = now()`,
+        { TENANT },
+      );
+      await saveTeams(org, [{ group_id: G1, name: "One" }]);
+      clock.set(new Date(Date.now() + HOUR));
+      await run();
+      expect(model.texts).toEqual(["once"]);
+      expect(await left()).toBe(false);
+    });
+
+    it("stay for the next run when they cannot be read, without failing this one", async () => {
+      graph.prompts[U1] = [copilotPrompt(after(-HOUR), "old")];
+      await cover(U1);
+      await setDays(7);
+      const read = graph.getUserPrompts.bind(graph);
+      graph.getUserPrompts = async (userIdOf, period) => {
+        if (period.to.getTime() <= START.getTime()) throw graphError("unavailable");
+        return read(userIdOf, period);
+      };
+      clock.set(after(HOUR));
+      expect(await run()).toMatchObject({ status: "completed", code: null });
+      expect((await people(org))[U1]).toMatchObject({
+        earlier_before: START,
+        last_result: "no_activity",
+      });
+      graph.getUserPrompts = read;
+      clock.set(after(2 * HOUR));
+      await run();
+      expect(model.texts).toEqual(["old"]);
     });
   });
 

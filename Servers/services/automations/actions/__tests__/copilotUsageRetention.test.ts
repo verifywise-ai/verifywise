@@ -63,7 +63,7 @@ beforeEach(() => {
   });
   mockQuery.mockImplementation(async (sql: string, options: { transaction?: unknown }) => {
     expect(options.transaction).toBe("transaction");
-    const change = /^\s*(DELETE FROM|UPDATE) (\w+)/.exec(sql);
+    const change = /^\s*(?:WITH gone AS \(\s*)?(DELETE FROM|UPDATE) (\w+)/.exec(sql);
     if (!change) {
       log.push("read");
       return period.shift() ?? [{ cutoff: CUTOFF }];

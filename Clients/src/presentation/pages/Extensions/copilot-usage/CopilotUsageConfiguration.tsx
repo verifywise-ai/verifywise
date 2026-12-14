@@ -94,7 +94,7 @@ function ChecksSection() {
     <Section title={t("Automatic checks")}>
       <Note>
         {t(
-          "A sync reads the new prompts of your teams and sends them to the provider of your LLM key to check them, up to the daily limit.",
+          "A sync reads the new prompts of your teams, and earlier ones if the settings include them. It sends them to the provider of your LLM key to check them, up to the daily limit.",
         )}
       </Note>
       {/* Whoever loaded this page holds extension.admin, which the panel's writes need too. */}

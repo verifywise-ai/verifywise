@@ -3,12 +3,14 @@ import { sequelize } from "../../database/db";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { getSchedule } from "../sync-engine/schedule";
 import { write } from "./connection.service";
+import { hasEarlierLeft } from "./people.service";
 import {
   COPILOT_USAGE_KEY,
   COVERAGE_DAYS,
   COVERAGE_MAX_APPS,
   PEOPLE_STEP,
   SMALL_TEAM_SIZE,
+  type EarlierDays,
 } from "./copilotUsage.constants";
 
 /**
@@ -186,6 +188,12 @@ export interface Coverage {
   people_rounded: boolean;
   teams_not_found: string[];
   open_findings: number;
+  /** The setting: how many days before a person's coverage are checked too. 0: none. */
+  earlier_days: EarlierDays;
+  /** Part of these days was not read yet, of at least one person. */
+  earlier_left: boolean;
+  /** Earlier prompts of somebody were read, with the setting as it is or was. */
+  earlier_read: boolean;
 }
 
 const selectFor =
@@ -355,6 +363,28 @@ async function readPeople(
   return { people: rounded, people_hidden: false, people_rounded: true };
 }
 
+/** Two yes or no answers about all people together, so names being off changes nothing. */
+async function readEarlier(
+  select: Select,
+): Promise<Pick<Coverage, "earlier_days" | "earlier_left" | "earlier_read">> {
+  const [row] = await select<Pick<Coverage, "earlier_days" | "earlier_left" | "earlier_read">>(
+    `SELECT c.earlier_days, COALESCE(n."left", false) AS earlier_left,
+            COALESCE(n.read, false) AS earlier_read
+       FROM copilot_usage_connections c
+      CROSS JOIN LATERAL (
+        SELECT bool_or(c.earlier_days > 0 AND NOT t.not_found
+                       AND p.last_result IS DISTINCT FROM 'not_readable'
+                       AND ${hasEarlierLeft("c.earlier_days")}) AS "left",
+               bool_or(p.earlier_before < p.covered_since) AS read
+          FROM copilot_usage_people p
+          JOIN copilot_usage_teams t
+            ON t.organization_id = p.organization_id AND t.group_id = p.group_id
+         WHERE p.organization_id = c.organization_id) n
+      WHERE c.organization_id = :orgId;`,
+  );
+  return row ?? { earlier_days: 0, earlier_left: false, earlier_read: false };
+}
+
 /**
  * What was and was not checked. While the first run has not completed there are no numbers,
  * only the teams that were not found. Read from what the checks stored: Microsoft is not asked.
@@ -390,6 +420,7 @@ export function getCoverage(orgId: number, now: Date = new Date()): Promise<Cove
       people_rounded: false,
       teams_not_found: teams.map((team) => team.name),
       open_findings: 0,
+      ...(await readEarlier(select)),
     };
     if (coverage.status === "waiting") return coverage;
     const [{ open }] = await select<{ open: number }>(

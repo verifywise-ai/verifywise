@@ -113,8 +113,14 @@ describe("copilot usage sync privacy", () => {
     const [, userId] = /\/users\/([0-9a-f-]{36})/.exec(pathname) as RegExpExecArray;
     if (pathname.includes("/interactionHistory/")) {
       // The first run covers people from its own time on, so it finds nothing.
-      const nothing = !searchParams.get("$filter")?.includes("createdDateTime lt 2026-03-10T12");
-      return refuse(userId) ?? json(nothing ? { value: [] } : interactions(userId));
+      const [, from, to] = /gt (\S+) and createdDateTime lt (\S+)/.exec(
+        searchParams.get("$filter") ?? "",
+      ) as RegExpExecArray;
+      const value = interactions(userId).value.filter(
+        ({ createdDateTime: at }) =>
+          Date.parse(at) > Date.parse(from) && Date.parse(at) < Date.parse(to),
+      );
+      return refuse(userId) ?? json({ value });
     }
     return (
       refuseName() ?? json({ displayName: "Sample Person", mail: "sample.person@contoso.test" })
@@ -287,6 +293,24 @@ describe("copilot usage sync privacy", () => {
     expect((await rows(`SELECT name_encrypted FROM copilot_usage_people`))[0]).toEqual({
       name_encrypted: expect.any(String),
     });
+    await expectNoLeak();
+  });
+
+  it.each([
+    ["works", async () => flagsAll()],
+    ["fails", () => Promise.reject(providerError())],
+  ])("keeps the text of earlier prompts out when the model %s", async (_name, provider) => {
+    mockProvider.mockImplementation(provider);
+    // As if everybody had been covered only after their prompts.
+    await exec(`UPDATE copilot_usage_connections SET earlier_days = 30`);
+    await exec(
+      `UPDATE copilot_usage_people
+          SET covered_since = :at, watermark = :at, earlier_before = :at`,
+      { at: "2026-03-10T11:30:00Z" },
+    );
+    const { status } = await run();
+    expect(status).toBe(_name === "works" ? "completed" : "failed");
+    expect(JSON.stringify(mockProvider.mock.calls)).toContain(PHRASE);
     await expectNoLeak();
   });
 

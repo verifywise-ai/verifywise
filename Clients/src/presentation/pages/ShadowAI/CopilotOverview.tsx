@@ -87,7 +87,9 @@ export function CopilotOverview({ canOpenPrompts = false }: { canOpenPrompts?: b
         />
       )}
       {status !== "not_set_up" && <HowCurrent coverage={data} />}
-      {hasResults && data.last_run_code && <EndedEarly code={data.last_run_code} />}
+      {hasResults && data.last_run_code && (
+        <EndedEarly code={data.last_run_code} earlierLeft={data.earlier_left ?? false} />
+      )}
       {data.teams_not_found.length > 0 && (
         <FeedbackAlert
           feedback={{
@@ -125,14 +127,14 @@ function HowCurrent({ coverage }: { coverage: CopilotUsageCoverage }) {
     lastFinishedAt &&
       isOlderThanSkipped(lastFinishedAt) &&
       t(
-        "The last finished check was more than 7 days ago. Prompts older than 7 days are skipped, so some may never be checked.",
+        "The last finished check was more than 7 days ago. New prompts that wait longer than 7 days are skipped, so some may never be checked.",
       ),
   ].filter(Boolean);
   if (reasons.length === 0) return null;
   return <FeedbackAlert feedback={{ variant: "warning", text: reasons.join(" ") }} />;
 }
 
-function EndedEarly({ code }: { code: string }) {
+function EndedEarly({ code, earlierLeft }: { code: string; earlierLeft: boolean }) {
   const { t } = useTranslation();
   // With a missing group the others were still read to the end.
   const result =
@@ -144,8 +146,42 @@ function EndedEarly({ code }: { code: string }) {
     code === "turned_off"
       ? t("Prompts not checked by then, and those sent while it was off, are never checked.")
       : t("More prompts may be waiting.");
-  const text = `${result} ${runReason(code, t)} ${rest}`;
+  const earlier =
+    code === "turned_off" && earlierLeft
+      ? ` ${t("Prompts from before checking began still are, because the settings include them.")}`
+      : "";
+  const text = `${result} ${runReason(code, t)} ${rest}${earlier}`;
   return <FeedbackAlert feedback={{ variant: "info", text }} />;
+}
+
+/** Where checking begins, and what of the time before it is checked too. */
+function Beginning({ coverage }: { coverage: CopilotUsageCoverage }) {
+  const { t } = useTranslation();
+  const { earlier_days: days = 0, earlier_left: left, earlier_read: read } = coverage;
+  if (days === 0) {
+    return (
+      <Note>
+        {read
+          ? t(
+              "Checking starts with the first check after a person's team is added. Prompts sent before that are checked only while the settings include them.",
+            )
+          : t(
+              "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.",
+            )}
+      </Note>
+    );
+  }
+  return (
+    <Note>
+      {fill(
+        t(
+          "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too, unless the person was in a team before.",
+        ),
+        { days },
+      )}
+      {left && ` ${t("Not all of these were checked yet.")}`}
+    </Note>
+  );
 }
 
 function Results({
@@ -193,11 +229,7 @@ function Results({
           Icon={CircleDashed}
         />
       </Box>
-      <Note>
-        {t(
-          "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.",
-        )}
-      </Note>
+      <Beginning coverage={coverage} />
       <Note>
         {t(
           "“Not checked” counts only prompts that were read. Prompts not read yet, and those of people who are not readable, are in neither number.",

@@ -61,10 +61,10 @@ Every retention change leaves a ledger entry (`entity_type` `data_retention`, `e
 
 In this order, per organization:
 
-1. `copilot_usage_occurrences` whose prompt (`occurred_at`) is older than `retention_days`, whether or not they belong to a finding.
-2. `copilot_usage_processed` (hashes of handled prompts) older than 8 days: one day more than the oldest prompt a sync reads (`SYNC_MAX_AGE_DAYS`), so a cleanup during a read cannot make a prompt look new.
+1. `copilot_usage_occurrences` whose prompt (`occurred_at`) is older than `retention_days`, whether or not they belong to a finding. For a prompt from before checking began (the `earlier_days` setting) the period counts from its check (`kept_from`), since it can be older than the period when it is flagged.
+2. `copilot_usage_processed` (hashes of handled prompts) older than 8 days: one day more than the oldest prompt a sync reads (`SYNC_MAX_AGE_DAYS`), so a cleanup during a read cannot make a prompt look new. Earlier prompts can be older, and do not rest on these hashes.
 3. `copilot_usage_daily_stats` and `copilot_usage_approved_daily` more than 365 days old, by UTC day.
-4. `copilot_usage_people` in no current team and without an occurrence. Somebody still in a team but without an occurrence keeps the row and loses only the name and email. A team whose Microsoft group was not found is still a team.
+4. `copilot_usage_people` in no current team and without an occurrence. Somebody still in a team but without an occurrence keeps the row and loses only the name and email. A team whose Microsoft group was not found is still a team. The keyed hash of a deleted person goes to `copilot_usage_former_people`, so that nobody who returns is taken for new; it stays until a disconnect.
 
 Findings are never changed or deleted, so they keep their prompt and people counts. Ages are computed in SQL from one `now`, in hours and UTC days, independent of the session's time zone.
 

@@ -1,5 +1,7 @@
 {
   "\"{title}\" has not been confirmed as live since {since}. Confirm it, or retire it if it is no longer in use.": "\"{title}\" has not been confirmed as live since {since}. Confirm it, or retire it if it is no longer in use.",
+  "Choose whether earlier prompts are checked: none, the last 7 days or the last 30 days": "Choose whether earlier prompts are checked: none, the last 7 days or the last 30 days",
+  "Confirm that earlier prompts are sent to the LLM provider and that employees were told": "Confirm that earlier prompts are sent to the LLM provider and that employees were told",
   "No evidence fields to update": "No evidence fields to update",
   "The dataset was not found in this organization.": "The dataset was not found in this organization.",
   "Your role does not allow changing this evidence": "Your role does not allow changing this evidence",

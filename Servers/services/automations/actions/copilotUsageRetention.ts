@@ -17,8 +17,11 @@ import { inOrganizationQueryScope } from "../../../utils/rlsScope.utils";
 
 /**
  * Copilot usage: the daily deletion of expired results. Occurrences go after the organization's
- * own period, the hashes of handled prompts and the daily counts after a fixed one, and people
- * once nothing needs them. Findings are never changed, so they keep their numbers.
+ * own period, counted from the prompt, or from its check if it was sent before checking began
+ * (kept_from): such a prompt can be older than the period when it is flagged. The hashes of
+ * handled prompts and the daily counts go after a fixed one, and people once nothing needs
+ * them; of those only the hash stays, until a disconnect. Findings are never changed, so they
+ * keep their numbers.
  *
  * It runs for every organization with a connection row, whether the extension is on, off or no
  * longer part of the deployment: what was stored before still has to go.
@@ -39,7 +42,7 @@ const TODAY = `CAST(CAST(:now AS timestamptz) AT TIME ZONE 'UTC' AS date)`;
 const deleteWhere = (table: string, expired: string) =>
   `DELETE FROM ${table} WHERE organization_id = :orgId AND id IN (
      SELECT x.id FROM ${table} x WHERE x.organization_id = :orgId AND ${expired}
-      LIMIT :batchSize);`;
+      LIMIT :batchSize)`;
 
 /** A team whose group was not found is still a team. */
 const IN_A_TEAM = `EXISTS (SELECT 1 FROM copilot_usage_teams t
@@ -51,14 +54,23 @@ const FLAGGED = `EXISTS (SELECT 1 FROM copilot_usage_occurrences o
 const STEPS: Array<{ counts?: "occurrences" | "people"; sql: string }> = [
   {
     counts: "occurrences",
-    sql: deleteWhere("copilot_usage_occurrences", `x.occurred_at < CAST(:cutoff AS timestamptz)`),
+    sql: deleteWhere(
+      "copilot_usage_occurrences",
+      `COALESCE(x.kept_from, x.occurred_at) < CAST(:cutoff AS timestamptz)`,
+    ),
   },
   { sql: deleteWhere("copilot_usage_processed", `x.handled_at < ${before(PROCESSED_DAYS)}`) },
   { sql: deleteWhere("copilot_usage_daily_stats", `x.day < ${TODAY} - ${STATS_DAYS}`) },
   { sql: deleteWhere("copilot_usage_approved_daily", `x.day < ${TODAY} - ${STATS_DAYS}`) },
   {
     counts: "people",
-    sql: deleteWhere("copilot_usage_people", `NOT ${IN_A_TEAM} AND NOT ${FLAGGED}`),
+    // The hash keeps somebody who comes back from being taken for new (people.service.ts).
+    sql: `WITH gone AS (
+       ${deleteWhere("copilot_usage_people", `NOT ${IN_A_TEAM} AND NOT ${FLAGGED}`)}
+       RETURNING organization_id, person_hash)
+     INSERT INTO copilot_usage_former_people (organization_id, person_hash)
+     SELECT organization_id, person_hash FROM gone
+     ON CONFLICT (organization_id, person_hash) DO UPDATE SET updated_at = now();`,
   },
   {
     sql: `UPDATE copilot_usage_people

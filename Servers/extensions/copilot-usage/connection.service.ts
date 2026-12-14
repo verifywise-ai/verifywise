@@ -497,9 +497,11 @@ export function checkConnection(orgId: number): Promise<ConnectionView> {
 }
 
 /**
- * Forgets the tenant, its teams, its people with their occurrences, the hashes of handled
- * prompts and any sign-in under way, under the sync engine's claim so a running sync cannot
- * write data back. Settings, reviewers, the notice, findings and statistics stay.
+ * Forgets the tenant, its teams, its people with their occurrences and progress, the hashes of
+ * former people and of handled prompts and any sign-in under way, under the sync engine's claim so a running sync cannot
+ * write data back. Settings, reviewers, the notice, findings and statistics stay. Since the
+ * last two would count a prompt twice, people new after the next connection have no earlier
+ * prompts from before it (readEarlierFloor in people.service).
  */
 export function disconnect(orgId: number, userId: number): Promise<void> {
   return inOrganizationQueryScope(orgId, async () => {
@@ -517,6 +519,11 @@ export function disconnect(orgId: number, userId: number): Promise<void> {
           // Their occurrences go with them.
           await write(
             `DELETE FROM copilot_usage_people WHERE organization_id = :orgId;`,
+            { orgId },
+            transaction,
+          );
+          await write(
+            `DELETE FROM copilot_usage_former_people WHERE organization_id = :orgId;`,
             { orgId },
             transaction,
           );

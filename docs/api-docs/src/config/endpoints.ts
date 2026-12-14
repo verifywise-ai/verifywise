@@ -13369,10 +13369,12 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
       "daily_limit": "integer (optional)",
       "retention_days": "integer (optional)",
       "show_employee_names": "boolean (optional)",
+      "earlier_days": "0 | 7 | 30 (optional)",
+      "confirm_earlier_prompts": "boolean (optional)",
     },
     responses: [
       { status: 200, description: "Success" },
-      { status: 400, description: "data is { message, code } with code invalid_settings, invalid_ai_app, invalid_llm_key, invalid_daily_limit, invalid_retention_days or invalid_show_employee_names" },
+      { status: 400, description: "data is { message, code } with code invalid_settings, invalid_ai_app, invalid_llm_key, invalid_daily_limit, invalid_retention_days, invalid_show_employee_names, invalid_earlier_days or earlier_prompts_not_confirmed" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
       { status: 404, description: "Copilot usage is not available to the organization" },

@@ -12,6 +12,7 @@ import {
 } from "../repository/copilotUsage.repository";
 import { useAuth } from "./useAuth";
 import { COPILOT_ACCESS_QUERY_KEY } from "./useCopilotAccess";
+import { COPILOT_COVERAGE_QUERY_KEY } from "./useCopilotCoverage";
 
 export const COPILOT_USAGE_QUERY_KEY = ["copilot-usage"] as const;
 
@@ -61,8 +62,11 @@ const asConnection = (connection: CopilotUsageConnection) => ({ connection });
 
 export const useSaveCopilotUsageTeams = () =>
   useOverviewWrite(saveCopilotUsageTeams, (teams) => ({ teams }));
+/** The Overview tab says whether names are shown and earlier prompts checked. */
 export const useSaveCopilotUsageSettings = () =>
-  useOverviewWrite(saveCopilotUsageSettings, (settings) => ({ settings }));
+  useOverviewWrite(saveCopilotUsageSettings, (settings) => ({ settings }), [
+    COPILOT_COVERAGE_QUERY_KEY,
+  ]);
 /** Reviewers may open the results, so saving them can change the user's own access. */
 export const useSaveCopilotUsageReviewers = () =>
   useOverviewWrite(saveCopilotUsageReviewers, (reviewers) => ({ reviewers }), [

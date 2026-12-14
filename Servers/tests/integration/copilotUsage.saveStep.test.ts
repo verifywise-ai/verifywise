@@ -122,7 +122,7 @@ describe("copilot usage: saving a step", () => {
       lastResult: "read",
       now: NOW,
       ...values,
-    });
+    } as Parameters<typeof saveStep>[1]);
 
   const table = (name: string) => rows(`SELECT * FROM copilot_usage_${name} ORDER BY id`);
   const person = async (index = 0) =>
@@ -214,6 +214,55 @@ describe("copilot usage: saving a step", () => {
     ctx.dispose();
   });
   afterAll(cleanupDatabase);
+
+  describe("earlier prompts", () => {
+    const saveEarlier = (given: HandledPrompt[], before: Date, handled: string[] = []) =>
+      saveStep(ctx, {
+        tenantId: TENANT,
+        person: people[0],
+        handled: given,
+        earlier: { before, handled },
+        now: NOW,
+      });
+    const FAR = new Date("2026-02-01T08:00:00Z");
+    const NEAR = new Date("2026-02-20T08:00:00Z");
+
+    it("move only their own progress, and only back", async () => {
+      const start = await person();
+      expect(start.earlier_before).toEqual(COVERED);
+      await saveEarlier([prompt(names(null))], NEAR, ["a".repeat(64)]);
+      const saved = await person();
+      expect(saved).toMatchObject({ earlier_before: NEAR, earlier_handled: ["a".repeat(64)] });
+      for (const column of ["watermark", "covered_since", "last_tried_at", "last_result"]) {
+        expect([column, saved[column]]).toEqual([column, start[column]]);
+      }
+      await saveEarlier([], FAR);
+      await saveEarlier([], NEAR);
+      expect(await person()).toMatchObject({ earlier_before: FAR, earlier_handled: [] });
+    });
+
+    it("give a person without earlier time none", async () => {
+      await exec(`UPDATE copilot_usage_people SET earlier_before = NULL`);
+      await saveEarlier([], FAR);
+      expect((await person()).earlier_before).toBeNull();
+    });
+
+    it("are kept from their check on, and others from the prompt on", async () => {
+      await saveEarlier([likely()], FAR);
+      await save([likely()]);
+      const { occurrences } = await everything();
+      expect(occurrences.map((row) => row.kept_from)).toEqual([NOW, null]);
+    });
+
+    it("are counted once, also when a step is saved twice", async () => {
+      const given = [prompt(names(null)), prompt(names(null))];
+      expect(await saveEarlier(given, FAR)).toMatchObject({ counts: { read: 2 } });
+      expect(await saveEarlier(given, FAR)).toMatchObject({ counts: { read: 0 } });
+      expect((await everything()).stats).toEqual([
+        expect.objectContaining({ day: TODAY, prompts_read: 2 }),
+      ]);
+    });
+  });
 
   describe("outcomes", () => {
     it.each([

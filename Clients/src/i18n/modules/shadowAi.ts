@@ -314,6 +314,11 @@ export const de: Record<string, string> = {
     "Offene Feststellungen: {count}. Die zugehörigen Prompts finden Sie im Tab „Prompts“.",
   "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
     "Die Prüfung beginnt mit dem ersten Prüflauf, nachdem das Team einer Person hinzugefügt wurde. Früher gesendete Prompts werden nie geprüft.",
+  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too, unless the person was in a team before.":
+    "Die Prüfung beginnt mit dem ersten Prüflauf, nachdem das Team einer Person hinzugefügt wurde. Prompts aus den {days} Tagen davor werden ebenfalls geprüft, außer die Person war schon früher in einem Team.",
+  "Checking starts with the first check after a person's team is added. Prompts sent before that are checked only while the settings include them.":
+    "Die Prüfung beginnt mit dem ersten Prüflauf, nachdem das Team einer Person hinzugefügt wurde. Früher gesendete Prompts werden nur geprüft, solange die Einstellungen sie einschließen.",
+  "Not all of these were checked yet.": "Noch nicht alle davon wurden geprüft.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Das bedeutet nicht, dass es keine sensible Nutzung gab: Ein Teil der Nutzung wird nie geprüft.",
   "People, by their latest check": "Personen, nach ihrer letzten Prüfung",
@@ -340,12 +345,14 @@ export const de: Record<string, string> = {
   "The last finished check ended early.": "Die letzte abgeschlossene Prüfung endete vorzeitig.",
   "Prompts not checked by then, and those sent while it was off, are never checked.":
     "Bis dahin nicht geprüfte Prompts und solche, die während der Abschaltung gesendet wurden, werden nie geprüft.",
+  "Prompts from before checking began still are, because the settings include them.":
+    "Prompts aus der Zeit vor Beginn der Prüfung werden weiterhin geprüft, weil die Einstellungen sie einschließen.",
   "The latest check failed, so the newest prompts may not be checked yet.":
     "Die neueste Prüfung ist fehlgeschlagen, daher sind die neuesten Prompts möglicherweise noch nicht geprüft.",
   "Automatic checks are off: checks run only when somebody starts them.":
     "Die automatische Prüfung ist ausgeschaltet: Geprüft wird nur, wenn jemand eine Prüfung startet.",
-  "The last finished check was more than 7 days ago. Prompts older than 7 days are skipped, so some may never be checked.":
-    "Die letzte abgeschlossene Prüfung liegt mehr als 7 Tage zurück. Prompts, die älter als 7 Tage sind, werden übersprungen, daher werden manche möglicherweise nie geprüft.",
+  "The last finished check was more than 7 days ago. New prompts that wait longer than 7 days are skipped, so some may never be checked.":
+    "Die letzte abgeschlossene Prüfung liegt mehr als 7 Tage zurück. Neue Prompts, die länger als 7 Tage warten, werden übersprungen, daher werden manche möglicherweise nie geprüft.",
   "“Not checked” counts only prompts that were read. Prompts not read yet, and those of people who are not readable, are in neither number.":
     "„Nicht geprüft“ zählt nur Prompts, die gelesen wurden. Noch nicht gelesene Prompts und die von nicht lesbaren Personen sind in keiner der beiden Zahlen enthalten.",
 };
@@ -656,6 +663,11 @@ export const fr: Record<string, string> = {
     "Constats ouverts : {count}. Consultez l'onglet « Prompts » pour voir les prompts concernés.",
   "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
     "La vérification commence avec le premier contrôle effectué après l'ajout de l'équipe d'une personne. Les prompts envoyés avant ne sont jamais vérifiés.",
+  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too, unless the person was in a team before.":
+    "La vérification commence avec le premier contrôle effectué après l'ajout de l'équipe d'une personne. Les prompts envoyés dans les {days} jours précédents sont aussi vérifiés, sauf si la personne a déjà fait partie d'une équipe.",
+  "Checking starts with the first check after a person's team is added. Prompts sent before that are checked only while the settings include them.":
+    "La vérification commence avec le premier contrôle effectué après l'ajout de l'équipe d'une personne. Les prompts envoyés avant ne sont vérifiés que tant que les paramètres les incluent.",
+  "Not all of these were checked yet.": "Ils n'ont pas encore tous été vérifiés.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Cela ne signifie pas qu'il n'y a eu aucun usage sensible : une partie de l'utilisation n'est jamais vérifiée.",
   "People, by their latest check": "Personnes, selon leur dernière vérification",
@@ -684,12 +696,14 @@ export const fr: Record<string, string> = {
     "La dernière vérification terminée s'est arrêtée prématurément.",
   "Prompts not checked by then, and those sent while it was off, are never checked.":
     "Les prompts non vérifiés à ce moment-là et ceux envoyés pendant la désactivation ne sont jamais vérifiés.",
+  "Prompts from before checking began still are, because the settings include them.":
+    "Les prompts antérieurs au début des vérifications le sont encore, car les paramètres les incluent.",
   "The latest check failed, so the newest prompts may not be checked yet.":
     "La vérification la plus récente a échoué, les prompts les plus récents ne sont donc peut-être pas encore vérifiés.",
   "Automatic checks are off: checks run only when somebody starts them.":
     "La vérification automatique est désactivée : les vérifications n'ont lieu que si quelqu'un les lance.",
-  "The last finished check was more than 7 days ago. Prompts older than 7 days are skipped, so some may never be checked.":
-    "La dernière vérification terminée date de plus de 7 jours. Les prompts de plus de 7 jours sont ignorés, certains ne seront donc peut-être jamais vérifiés.",
+  "The last finished check was more than 7 days ago. New prompts that wait longer than 7 days are skipped, so some may never be checked.":
+    "La dernière vérification terminée date de plus de 7 jours. Les nouveaux prompts qui attendent plus de 7 jours sont ignorés, certains ne seront donc peut-être jamais vérifiés.",
   "“Not checked” counts only prompts that were read. Prompts not read yet, and those of people who are not readable, are in neither number.":
     "« Non vérifiés » ne compte que les prompts qui ont été lus. Les prompts pas encore lus et ceux des personnes non lisibles ne figurent dans aucun des deux chiffres.",
 };
@@ -999,6 +1013,11 @@ export const es: Record<string, string> = {
     "Hallazgos abiertos: {count}. Consulte la pestaña «Prompts» para ver los prompts correspondientes.",
   "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
     "La comprobación empieza con la primera revisión después de añadir el equipo de una persona. Los prompts enviados antes nunca se comprueban.",
+  "Checking starts with the first check after a person's team is added. Prompts sent in the {days} days before that are checked too, unless the person was in a team before.":
+    "La comprobación empieza con la primera revisión después de añadir el equipo de una persona. Los prompts enviados en los {days} días anteriores también se comprueban, salvo que la persona ya hubiera estado en un equipo.",
+  "Checking starts with the first check after a person's team is added. Prompts sent before that are checked only while the settings include them.":
+    "La comprobación empieza con la primera revisión después de añadir el equipo de una persona. Los prompts enviados antes solo se comprueban mientras la configuración los incluya.",
+  "Not all of these were checked yet.": "Todavía no se han comprobado todos.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Esto no significa que no haya habido ningún uso sensible: una parte del uso nunca se comprueba.",
   "People, by their latest check": "Personas, según su última comprobación",
@@ -1024,12 +1043,14 @@ export const es: Record<string, string> = {
   "The last finished check ended early.": "La última comprobación terminada acabó antes de tiempo.",
   "Prompts not checked by then, and those sent while it was off, are never checked.":
     "Los prompts que no se habían comprobado hasta entonces y los enviados mientras estuvo desactivada nunca se comprueban.",
+  "Prompts from before checking began still are, because the settings include them.":
+    "Los prompts anteriores al inicio de las comprobaciones sí se comprueban, porque la configuración los incluye.",
   "The latest check failed, so the newest prompts may not be checked yet.":
     "La comprobación más reciente falló, así que es posible que los prompts más recientes aún no se hayan comprobado.",
   "Automatic checks are off: checks run only when somebody starts them.":
     "La comprobación automática está desactivada: solo se comprueba cuando alguien lo inicia.",
-  "The last finished check was more than 7 days ago. Prompts older than 7 days are skipped, so some may never be checked.":
-    "La última comprobación terminada fue hace más de 7 días. Los prompts de más de 7 días se omiten, así que es posible que algunos nunca se comprueben.",
+  "The last finished check was more than 7 days ago. New prompts that wait longer than 7 days are skipped, so some may never be checked.":
+    "La última comprobación terminada fue hace más de 7 días. Los prompts nuevos que esperan más de 7 días se omiten, así que es posible que algunos nunca se comprueben.",
   "“Not checked” counts only prompts that were read. Prompts not read yet, and those of people who are not readable, are in neither number.":
     "«Sin comprobar» solo cuenta los prompts que se leyeron. Los prompts aún no leídos y los de las personas no legibles no están en ninguna de las dos cifras.",
 };
