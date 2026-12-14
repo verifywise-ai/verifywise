@@ -1,5 +1,8 @@
 {
   "\"{title}\" has not been confirmed as live since {since}. Confirm it, or retire it if it is no longer in use.": "„{title}“ wurde seit {since} nicht als aktiv bestätigt. Bestätigen Sie es oder setzen Sie es außer Betrieb, wenn es nicht mehr verwendet wird.",
+  "No evidence fields to update": "Keine Nachweisfelder zum Aktualisieren",
+  "The dataset was not found in this organization.": "Der Datensatz wurde in dieser Organisation nicht gefunden.",
+  "Your role does not allow changing this evidence": "Ihre Rolle erlaubt es nicht, diesen Nachweis zu ändern",
   "{assigner} assigned you as Risk Owner for {count} risks: {names}": "{assigner} hat Sie als Risikoverantwortlichen für {count} Risiken zugewiesen: {names}",
   "{assigner} assigned you as Risk Owner for {count} risks: {names} and {more} more": "{assigner} hat Sie als Risikoverantwortlichen für {count} Risiken zugewiesen: {names} und {more} weitere",
   "{count} new exposed secrets": "{count} neue offengelegte Geheimnisse",

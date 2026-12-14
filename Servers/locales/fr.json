@@ -1,5 +1,8 @@
 {
   "\"{title}\" has not been confirmed as live since {since}. Confirm it, or retire it if it is no longer in use.": "« {title} » n'a pas été confirmé comme en service depuis {since}. Confirmez-le ou retirez-le s'il n'est plus utilisé.",
+  "No evidence fields to update": "Aucun champ de preuve à mettre à jour",
+  "The dataset was not found in this organization.": "Le jeu de données est introuvable dans cette organisation.",
+  "Your role does not allow changing this evidence": "Votre rôle ne permet pas de modifier cette preuve",
   "{assigner} assigned you as Risk Owner for {count} risks: {names}": "{assigner} vous a désigné responsable de {count} risques : {names}",
   "{assigner} assigned you as Risk Owner for {count} risks: {names} and {more} more": "{assigner} vous a désigné responsable de {count} risques : {names} et {more} autres",
   "{count} new exposed secrets": "{count} nouveaux secrets exposés",

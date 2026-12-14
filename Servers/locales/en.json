@@ -1,5 +1,8 @@
 {
   "\"{title}\" has not been confirmed as live since {since}. Confirm it, or retire it if it is no longer in use.": "\"{title}\" has not been confirmed as live since {since}. Confirm it, or retire it if it is no longer in use.",
+  "No evidence fields to update": "No evidence fields to update",
+  "The dataset was not found in this organization.": "The dataset was not found in this organization.",
+  "Your role does not allow changing this evidence": "Your role does not allow changing this evidence",
   "{assigner} assigned you as Risk Owner for {count} risks: {names}": "{assigner} assigned you as Risk Owner for {count} risks: {names}",
   "{assigner} assigned you as Risk Owner for {count} risks: {names} and {more} more": "{assigner} assigned you as Risk Owner for {count} risks: {names} and {more} more",
   "{count} new exposed secrets": "{count} new exposed secrets",
