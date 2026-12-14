@@ -12,7 +12,8 @@
 export interface NavCard {
   description: string;
   examples: readonly [string, string];
-  guidePath: string;
+  /** Left out when there is no article about the area. */
+  guidePath?: string;
 }
 
 export const NAV_CARDS: Record<string, NavCard> = {
@@ -139,6 +140,14 @@ export const NAV_CARDS: Record<string, NavCard> = {
       "Record who has completed AI literacy training.",
     ],
     guidePath: "policies/policy-management",
+  },
+  "user-controls": {
+    description:
+      "Check how the teams you chose use Microsoft 365 Copilot. Their prompts are compared with your list of sensitive uses.",
+    examples: [
+      "Find out that a team uses Copilot to rank job applicants.",
+      "Approve a sensitive use for one team and link it to a use case.",
+    ],
   },
   "llm-evals": {
     description:
