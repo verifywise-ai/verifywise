@@ -18,7 +18,8 @@ sentence-transformers>=6.3.0
 # which conflicts with deepeval's click>=8.0.0,<8.4.0 constraint (re-validated against
 # deepeval 4.3.7, the latest release, on 2026-12-14). Stay below 1.16.3 until deepeval
 # supports click>=8.4.2. Every huggingface-hub 2.x release requires click>=8.4.2,
-# which also blocks transformers 5.27+ (they need huggingface-hub>=2.4.0), so
+# which also blocks datasets 5.1+ and transformers 5.19+ (5.19 needs
+# huggingface-hub>=1.31.0, 5.26 and later need >=2.4.0), so
 # dependabot PRs #5712 and #5715 are held until deepeval ships a
 # click>=8.4.2-compatible release.
 huggingface-hub>=1.16.1,<1.16.3

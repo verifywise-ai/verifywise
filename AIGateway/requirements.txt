@@ -53,3 +53,6 @@ filelock>=4.5.0,<4.5.1
 opentelemetry-api>=1.46.1,<1.47
 opentelemetry-sdk>=1.46.1,<1.47
 opentelemetry-exporter-otlp-proto-http>=1.46.1,<1.47
+# LoggingHandler lives here since 1.46 removed it from the SDK. 0.67b is the
+# release line that goes with 1.46.
+opentelemetry-instrumentation-logging>=0.67b1,<0.68b0
