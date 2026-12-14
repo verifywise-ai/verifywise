@@ -113,7 +113,7 @@ export const rulesContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'For a detailed breakdown of how risk scores are calculated, visit the Settings page and see the "Risk score calculation" section.',
+      text: 'For a detailed breakdown of how risk scores are calculated, open the **Risk score** tab on the Settings page.',
     },
     {
       type: 'heading',

@@ -65,6 +65,8 @@ export const de: Record<string, string> = {
   "Give each tool a status, such as approved, under review or blocked, or start governance to add it to the model inventory.":
     "Geben Sie jedem Tool einen Status, etwa genehmigt, in Prüfung oder blockiert, oder starten Sie die Governance, um es in das Modellinventar aufzunehmen.",
   "Data formats": "Datenformate",
+  "Data sources": "Datenquellen",
+  "Limits and retention": "Limits und Aufbewahrung",
   "Manage API keys for the REST API and syslog sources for proxy and firewall logs, and set the rate limit and data retention for Shadow AI.":
     "API-Schlüssel für die REST-API und Syslog-Quellen für Proxy- und Firewall-Protokolle verwalten sowie Ratenbegrenzung und Datenaufbewahrung für Schatten-KI festlegen.",
   "Overview of Shadow AI activity across your organization. See summary metrics, top tools by usage, risk rankings, and department breakdown at a glance.":
@@ -261,6 +263,8 @@ export const fr: Record<string, string> = {
   "Give each tool a status, such as approved, under review or blocked, or start governance to add it to the model inventory.":
     "Attribuez un statut à chaque outil, par exemple approuvé, en cours d'examen ou bloqué, ou lancez la gouvernance pour l'ajouter à l'inventaire des modèles.",
   "Data formats": "Formats de données",
+  "Data sources": "Sources de données",
+  "Limits and retention": "Limites et rétention",
   "Manage API keys for the REST API and syslog sources for proxy and firewall logs, and set the rate limit and data retention for Shadow AI.":
     "Gérez les clés API pour l'API REST et les sources syslog pour les journaux de proxy et de pare-feu, et définissez la limite de débit et la conservation des données pour l'IA fantôme.",
   "Overview of Shadow AI activity across your organization. See summary metrics, top tools by usage, risk rankings, and department breakdown at a glance.":
@@ -452,6 +456,8 @@ export const es: Record<string, string> = {
   "Give each tool a status, such as approved, under review or blocked, or start governance to add it to the model inventory.":
     "Asigne un estado a cada herramienta, como aprobada, en revisión o bloqueada, o inicie la gobernanza para añadirla al inventario de modelos.",
   "Data formats": "Formatos de datos",
+  "Data sources": "Fuentes de datos",
+  "Limits and retention": "Límites y retención",
   "Manage API keys for the REST API and syslog sources for proxy and firewall logs, and set the rate limit and data retention for Shadow AI.":
     "Gestione las claves de API para la API REST y las fuentes de syslog para los registros de proxy y firewall, y defina el límite de tasa y la retención de datos de Shadow AI.",
   "Overview of Shadow AI activity across your organization. See summary metrics, top tools by usage, risk rankings, and department breakdown at a glance.":
