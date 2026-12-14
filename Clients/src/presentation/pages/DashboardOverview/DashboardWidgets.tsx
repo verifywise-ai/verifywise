@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Box, IconButton, Stack, Typography } from "@mui/material";
 import {
   AlertCircle,
@@ -37,11 +37,11 @@ import {
 import useNavigateSearch from "../../../application/hooks/useNavigateSearch";
 import { useOrgPortfolio, usePortfolioTrend } from "../../../application/hooks/useQuantitativeRisk";
 import { formatRelativeDate } from "../../../application/utils/dateFormatter";
-import { text } from "../../themes/palette";
+import { brand, radiusPx, text } from "../../themes/palette";
 import { getCompletionData, getNistStatusData, navIconButtonSx } from "./constants";
 import { buildRecentActivities } from "./recentActivity";
 import UseCaseLifecycleWidgets from "./UseCaseLifecycleWidgets";
-import type { DashboardWidgetKey } from "./widgetRegistry";
+import { DASHBOARD_WIDGETS, type DashboardWidgetKey } from "./widgetRegistry";
 
 type RiskDonutData = React.ComponentProps<typeof RiskDonutWithLegend>["data"];
 
@@ -460,11 +460,56 @@ const WIDGET_RENDERERS: Record<DashboardWidgetKey, WidgetRenderer> = {
     ),
 };
 
-/** One dashboard widget. Its place in the layout comes from widgetRegistry.ts. */
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" &&
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * One dashboard widget. Its place in the layout comes from widgetRegistry.ts.
+ *
+ * `highlighted` marks the widget the walkthrough is describing (#5626): it is
+ * scrolled into view and outlined. The wrapper carries `data-widget-key` so
+ * the widget can be found on the page by its registry key.
+ */
 export const DashboardWidget = ({
   widgetKey,
   data,
+  highlighted = false,
 }: {
   widgetKey: DashboardWidgetKey;
   data: DashboardWidgetData;
-}) => <>{WIDGET_RENDERERS[widgetKey](data)}</>;
+  highlighted?: boolean;
+}) => {
+  const ref = useRef<HTMLDivElement>(null);
+  const isFullWidth = DASHBOARD_WIDGETS[widgetKey].width === "full";
+
+  useEffect(() => {
+    if (!highlighted) return;
+    // Optional call: not every environment implements it.
+    ref.current?.scrollIntoView?.({
+      block: "center",
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+    });
+  }, [highlighted]);
+
+  return (
+    <Box
+      ref={ref}
+      data-widget-key={widgetKey}
+      data-highlighted={highlighted ? "true" : undefined}
+      sx={{
+        // A grid cell: the card inside keeps filling the row's height.
+        minWidth: 0,
+        borderRadius: radiusPx.sm,
+        outline: highlighted ? `2px solid ${brand.primary}` : "none",
+        outlineOffset: "2px",
+        // A full-width widget spaces itself from the next row. The wrapper
+        // takes that space over, so the outline fits the widget.
+        ...(isFullWidth && { "mb": "16px", "&& > *": { mb: 0 } }),
+      }}
+    >
+      {WIDGET_RENDERERS[widgetKey](data)}
+    </Box>
+  );
+};

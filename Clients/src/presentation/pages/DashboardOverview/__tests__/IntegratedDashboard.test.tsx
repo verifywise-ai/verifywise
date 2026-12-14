@@ -272,6 +272,7 @@ let mockHasCache = true;
 
 // Import the component under test
 import IntegratedDashboard from "../IntegratedDashboard";
+import { DashboardWidget, type DashboardWidgetData } from "../DashboardWidgets";
 
 describe("IntegratedDashboard", () => {
   beforeEach(() => {
@@ -508,5 +509,50 @@ describe("IntegratedDashboard", () => {
   it("should render Dashboard heading text", () => {
     renderWithProviders(<IntegratedDashboard />);
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
+  });
+
+  describe("widget markers for the walkthrough", () => {
+    const markedKeys = () =>
+      Array.from(document.querySelectorAll("[data-widget-key]")).map((el) =>
+        el.getAttribute("data-widget-key"),
+      );
+
+    it("marks each widget on the page with its registry key, in page order", () => {
+      mockPreferences = {
+        data: {
+          layout: [
+            { widgetKey: "operations.model-risks", visible: true, position: 0 },
+            { widgetKey: "operations.task-radar", visible: false, position: 1 },
+            { widgetKey: "operations.quick-stats", visible: true, position: 2 },
+          ],
+        },
+        isLoading: false,
+      };
+      renderWithProviders(<IntegratedDashboard />);
+      const keys = markedKeys();
+      // Widgets the saved layout does not name follow their default neighbour.
+      expect(keys[0]).toBe("model-risks");
+      expect(keys.indexOf("quick-stats")).toBeGreaterThan(0);
+      expect(new Set(keys).size).toBe(keys.length);
+      expect(keys).not.toContain("task-radar");
+      expect(document.querySelector("[data-highlighted]")).toBeNull();
+    });
+
+    it("scrolls to the highlighted widget and marks it", () => {
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      const data = { dashboard: null } as unknown as DashboardWidgetData;
+
+      const { rerender } = renderWithProviders(
+        <DashboardWidget widgetKey="task-radar" data={data} />,
+      );
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      rerender(<DashboardWidget widgetKey="task-radar" data={data} highlighted />);
+      const marked = document.querySelector('[data-widget-key="task-radar"]');
+      expect(marked).toHaveAttribute("data-highlighted", "true");
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView.mock.contexts[0]).toBe(marked);
+    });
   });
 });
