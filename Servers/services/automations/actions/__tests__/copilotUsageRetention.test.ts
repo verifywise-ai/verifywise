@@ -81,7 +81,12 @@ const changes = () => log.filter((entry) => !["begin", "lock", "read"].includes(
 
 describe("runCopilotUsageRetention", () => {
   it("runs every batch in its own transaction that locks the connection, then reads the period", async () => {
-    counts = { [STEPS[0]]: [RETENTION_BATCH_SIZE, 3], [STEPS[4]]: [4], [STEPS[5]]: [2], [STEPS[6]]: [5] };
+    counts = {
+      [STEPS[0]]: [RETENTION_BATCH_SIZE, 3],
+      [STEPS[4]]: [4],
+      [STEPS[5]]: [2],
+      [STEPS[6]]: [5],
+    };
     expect(await runCopilotUsageRetention(1, NOW)).toEqual({
       occurrences: RETENTION_BATCH_SIZE + 3,
       people: 2,
