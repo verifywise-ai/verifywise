@@ -10,6 +10,7 @@ import { availableFileManagementTools } from "../../../advisor/functions/fileMan
 import { availableModelInventoryTools } from "../../../advisor/functions/modelInventoryFunctions";
 import { writeToolExecutors } from "../../../advisor/confirmation/createWriteTool";
 import { approveAction } from "../../../advisor/approval/approvalGateway";
+import { inOrganizationQueryScope } from "../../../utils/rlsScope.utils";
 import { invalidateRoleMapCache } from "../../../utils/roleMap";
 import { invalidateRolePermissionsCache } from "../../../utils/rolePermissions.utils";
 import {
@@ -372,33 +373,41 @@ describe("advisor evidence and dataset writes", () => {
     );
     const model_id = await createTestModelInventory(owner.orgId);
     const project_id = await createTestProject(owner.orgId, editorId);
-    await run("agent_link_model_to_project", { model_id, project_id });
+    // The organization scope a request runs in.
+    const scoped = <T>(work: () => Promise<T>) => inOrganizationQueryScope(owner.orgId, work);
+    await scoped(() => run("agent_link_model_to_project", { model_id, project_id }));
     const links = () => count("model_inventories_projects_frameworks");
     const request = async () => {
       const before = await select<{ id: string }>(`SELECT id FROM ai_action_approvals`);
-      await tools.agent_unlink_model_from_use_case(
-        { model_id, project_id, _userId: editorId },
-        owner.orgId,
+      await scoped(() =>
+        tools.agent_unlink_model_from_use_case(
+          { model_id, project_id, _userId: editorId },
+          owner.orgId,
+        ),
       );
+
       const known = new Set(before.map((row) => row.id));
       const rows = await select<{ id: string }>(`SELECT id FROM ai_action_approvals`);
       return rows.find((row) => !known.has(row.id))!.id;
     };
     const setOwner = (userId: number) =>
-      sequelize.query(`UPDATE projects SET owner = :userId WHERE id = :project_id`, {
-        replacements: { userId, project_id },
-      });
+      scoped(() =>
+        sequelize.query(`UPDATE projects SET owner = :userId WHERE id = :project_id`, {
+          replacements: { userId, project_id },
+        }),
+      );
 
     const approval = await request();
     await setOwner(owner.userId);
-    expect(await approveAction(owner.orgId, approval, owner.userId)).toEqual({
+    const approve = (id: string) => scoped(() => approveAction(owner.orgId, id, owner.userId));
+    expect(await approve(approval)).toEqual({
       success: false,
       error: `You do not have access to use case ${project_id}`,
     });
     expect(await links()).toBe(1);
 
     await setOwner(editorId);
-    expect(await approveAction(owner.orgId, await request(), owner.userId)).toMatchObject({
+    expect(await approve(await request())).toMatchObject({
       success: true,
     });
     expect(await links()).toBe(0);

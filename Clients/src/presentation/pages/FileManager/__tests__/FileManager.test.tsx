@@ -243,7 +243,7 @@ describe("FileManager", () => {
     renderWithProviders(<FileManager />);
     fireEvent.click(await screen.findByText("Report.pdf"));
     expect((await screen.findByTestId("alert")).textContent).toBe(
-      "Failed to load the file's folders",
+      "Failed to load the folders of this file",
     );
     expect(screen.queryByTestId("assign-to-folder-modal")).toBeNull();
   });

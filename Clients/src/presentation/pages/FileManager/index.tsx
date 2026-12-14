@@ -649,7 +649,11 @@ const FileManager: React.FC = (): JSX.Element => {
         setIsAssignFolderModalOpen(true);
       } catch (err) {
         console.error("Error fetching file folders:", err);
-        setAlert({ variant: "error", body: "Failed to load the file's folders", isToast: true });
+        setAlert({
+          variant: "error",
+          body: "Failed to load the folders of this file",
+          isToast: true,
+        });
       }
     },
     [activeFilesData, getFileCurrentFolders],

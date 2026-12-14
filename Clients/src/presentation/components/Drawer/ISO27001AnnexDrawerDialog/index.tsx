@@ -37,9 +37,9 @@ import {
   getEntityById,
   updateEntityById,
 } from "../../../../application/repository/entity.repository";
-import { attachFilesToEntity } from "../../../../application/repository/file.repository";
 import { GetAnnexControlISO27001ById } from "../../../../application/repository/annex_struct_iso.repository";
 import { useCanCheck } from "../../../../application/hooks/useCan";
+import { attachPendingEvidence, EVIDENCE_ATTACH_FAILED } from "../shared/attachPendingEvidence";
 
 const FRAMEWORK_TYPE = "iso_27001";
 const ENTITY_TYPE = "annex_control";
@@ -308,27 +308,27 @@ const VWISO27001AnnexDrawerDialog = ({
       });
 
       if (response && response.status === 200) {
-        if (evidence.pendingAttachFiles.length > 0 && fetchedAnnex?.id) {
-          try {
-            const fileIds = evidence.pendingAttachFiles.map((f) => parseInt(String(f.id)));
-            await attachFilesToEntity({
-              file_ids: fileIds,
-              framework_type: FRAMEWORK_TYPE,
-              entity_type: ENTITY_TYPE,
-              entity_id: fetchedAnnex.id,
-              project_id: project_id,
-              link_type: "evidence",
-            });
-          } catch (attachError) {
-            console.error("Failed to attach files:", attachError);
-          }
-        }
+        const allAttached =
+          !fetchedAnnex?.id ||
+          (await attachPendingEvidence(evidence.pendingAttachFiles, {
+            framework_type: FRAMEWORK_TYPE,
+            entity_type: ENTITY_TYPE,
+            entity_id: fetchedAnnex.id,
+            project_id: project_id,
+          }));
 
         evidence.resetPending();
         risks.resetPending();
-        handleAlert({ variant: "success", body: "Annex control saved successfully" });
-        onSaveSuccess?.(true, "Annex control saved successfully");
-        onClose();
+        handleAlert({
+          variant: allAttached ? "success" : "error",
+          body: allAttached ? "Annex control saved successfully" : EVIDENCE_ATTACH_FAILED,
+        });
+        onSaveSuccess?.(
+          true,
+          allAttached ? "Annex control saved successfully" : EVIDENCE_ATTACH_FAILED,
+        );
+        // Stays open so the message about the files is seen.
+        if (allAttached) onClose();
       } else {
         throw new Error(`Failed to save annex control. Status: ${response?.status || "unknown"}`);
       }
