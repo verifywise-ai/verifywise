@@ -9,6 +9,9 @@ import { availableEvidenceTools } from "../../../advisor/functions/evidenceFunct
 import { availableFileManagementTools } from "../../../advisor/functions/fileManagementFunctions";
 import { availableModelInventoryTools } from "../../../advisor/functions/modelInventoryFunctions";
 import { writeToolExecutors } from "../../../advisor/confirmation/createWriteTool";
+import { approveAction } from "../../../advisor/approval/approvalGateway";
+import { invalidateRoleMapCache } from "../../../utils/roleMap";
+import { invalidateRolePermissionsCache } from "../../../utils/rolePermissions.utils";
 import {
   createTestEvidenceHub,
   createTestFile,
@@ -291,6 +294,114 @@ describe("advisor evidence and dataset writes", () => {
     expect(await count("file_entity_links")).toBe(1);
     await run("agent_detach_file_from_model", detach);
     expect(await count("file_entity_links")).toBe(0);
+  });
+
+  it("detaches a file uploaded to the model as well as one linked to it", async () => {
+    const model_id = await createTestModelInventory(owner.orgId);
+    const otherModel = await createTestModelInventory(owner.orgId);
+    const file_id = await createTestFile(owner.orgId, owner.userId);
+    const list = () =>
+      availableModelInventoryTools.list_files_for_model(
+        { model_id, _userId: owner.userId },
+        owner.orgId,
+      );
+    await sequelize.query(`UPDATE files SET model_id = :model_id WHERE id = :file_id`, {
+      replacements: { model_id, file_id },
+    });
+    await run("agent_attach_file_to_model", { file_id, model_id });
+    expect(await list()).toHaveLength(2);
+
+    expect(
+      await run("agent_detach_file_from_model", { file_id, model_id: otherModel }),
+    ).toMatchObject({ removed: 0 });
+    expect(await list()).toHaveLength(2);
+    expect(await run("agent_detach_file_from_model", { file_id, model_id })).toMatchObject({
+      removed: 2,
+    });
+    expect(await list()).toEqual([]);
+    expect(await count("files")).toBe(1);
+  });
+
+  it("needs file.edit to detach a file uploaded to the model, not one linked to it", async () => {
+    const [{ id: roleId }] = await select<{ id: number }>(
+      `INSERT INTO roles (name, description, organization_id, created_at)
+       VALUES ('Model editor', 'Test role', :orgId, NOW()) RETURNING id`,
+      { orgId: owner.orgId },
+    );
+    await sequelize.query(
+      `INSERT INTO role_permissions (organization_id, role_id, permission_key, allowed)
+       VALUES (:orgId, :roleId, 'model.edit', true)`,
+      { replacements: { orgId: owner.orgId, roleId } },
+    );
+    invalidateRoleMapCache();
+    invalidateRolePermissionsCache();
+    const modelEditor = await createTestUser(
+      owner.orgId,
+      roleId,
+      `advisor-model-editor-${Date.now()}@test.com`,
+      "Pw1!x",
+    );
+    const model_id = await createTestModelInventory(owner.orgId);
+    const uploaded = await createTestFile(owner.orgId, owner.userId);
+    const linked = await createTestFile(owner.orgId, owner.userId);
+    await sequelize.query(`UPDATE files SET model_id = :model_id WHERE id = :uploaded`, {
+      replacements: { model_id, uploaded },
+    });
+    await run("agent_attach_file_to_model", { file_id: linked, model_id });
+
+    await expectRefused(
+      "agent_detach_file_from_model",
+      { file_id: uploaded, model_id },
+      "Your role does not allow changing files",
+      modelEditor,
+    );
+    expect(await select(`SELECT model_id FROM files WHERE id = :uploaded`, { uploaded })).toEqual([
+      { model_id },
+    ]);
+    expect(
+      await run("agent_detach_file_from_model", { file_id: linked, model_id }, modelEditor),
+    ).toMatchObject({ removed: 1 });
+  });
+
+  it("refuses an approved action when the requester has lost the use case", async () => {
+    const editorId = await createTestUser(
+      owner.orgId,
+      EDITOR,
+      `advisor-editor-${Date.now()}@test.com`,
+      "Pw1!x",
+    );
+    const model_id = await createTestModelInventory(owner.orgId);
+    const project_id = await createTestProject(owner.orgId, editorId);
+    await run("agent_link_model_to_project", { model_id, project_id });
+    const links = () => count("model_inventories_projects_frameworks");
+    const request = async () => {
+      const before = await select<{ id: string }>(`SELECT id FROM ai_action_approvals`);
+      await tools.agent_unlink_model_from_use_case(
+        { model_id, project_id, _userId: editorId },
+        owner.orgId,
+      );
+      const known = new Set(before.map((row) => row.id));
+      const rows = await select<{ id: string }>(`SELECT id FROM ai_action_approvals`);
+      return rows.find((row) => !known.has(row.id))!.id;
+    };
+    const setOwner = (userId: number) =>
+      sequelize.query(`UPDATE projects SET owner = :userId WHERE id = :project_id`, {
+        replacements: { userId, project_id },
+      });
+
+    const approval = await request();
+    await setOwner(owner.userId);
+    expect(await approveAction(owner.orgId, approval, owner.userId)).toEqual({
+      success: false,
+      error: `You do not have access to use case ${project_id}`,
+    });
+    expect(await links()).toBe(1);
+
+    await setOwner(editorId);
+    expect(await approveAction(owner.orgId, await request(), owner.userId)).toMatchObject({
+      success: true,
+    });
+    expect(await links()).toBe(0);
   });
 
   it("changes a model's frameworks and use cases only for a role that can edit models", async () => {

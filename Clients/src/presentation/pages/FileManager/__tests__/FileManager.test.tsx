@@ -54,12 +54,13 @@ vi.mock("../../../../application/hooks/useVirtualFolders", () => ({
 }));
 
 const handleUpdateFileFolders = vi.hoisted(() => vi.fn());
+const getFileCurrentFolders = vi.hoisted(() => vi.fn());
 vi.mock("../../../../application/hooks/useFolderFiles", () => ({
   useFolderFiles: () => ({
     files: [],
     loading: false,
     refreshFiles: vi.fn(),
-    getFileCurrentFolders: vi.fn().mockResolvedValue([]),
+    getFileCurrentFolders,
     handleUpdateFileFolders,
   }),
 }));
@@ -209,6 +210,7 @@ describe("FileManager", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getFilesWithMetadata.mockResolvedValue({ files: [] });
+    getFileCurrentFolders.mockResolvedValue([]);
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
@@ -233,6 +235,17 @@ describe("FileManager", () => {
     await waitFor(() => expect(screen.queryByTestId("confirmation-modal")).toBeNull());
     expect(handleDeleteFolder).toHaveBeenCalledWith(7);
     expect(screen.queryAllByText(/deleted successfully/)).toHaveLength(messages);
+  });
+
+  it("does not open the folder dialog when the file's folders cannot be loaded", async () => {
+    getFilesWithMetadata.mockResolvedValue({ files: [{ id: "5", fileName: "Report.pdf" }] });
+    getFileCurrentFolders.mockRejectedValue(new Error("offline"));
+    renderWithProviders(<FileManager />);
+    fireEvent.click(await screen.findByText("Report.pdf"));
+    expect((await screen.findByTestId("alert")).textContent).toBe(
+      "Failed to load the file's folders",
+    );
+    expect(screen.queryByTestId("assign-to-folder-modal")).toBeNull();
   });
 
   it.each([

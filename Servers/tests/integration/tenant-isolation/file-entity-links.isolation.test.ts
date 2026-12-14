@@ -162,20 +162,30 @@ describe("File entity links tenant isolation", () => {
     ]);
   });
 
-  it("lets a member attach a file of a use case they are not in", async () => {
-    // The file manager offers every file of the organization, so attach
-    // checks the organization only.
+  it("attaches only files the caller can open", async () => {
+    // Role 3 is Editor: an Admin may open every file of the organization.
     const { owner } = await seedTwoTenantContexts(3);
     const ownProject = await createTestProject(owner.orgId, owner.userId);
     const colleague = await createTestUser(owner.orgId, 3, "colleague@test.com", "Password123!");
     const otherProject = await createTestProject(owner.orgId, colleague);
     const fileId = await createTestFile(owner.orgId, colleague, { project_id: otherProject });
 
-    const res = await owner.request.post("/api/files/attach").send({
-      file_id: String(fileId),
-      ...(await createTestIsoSubclauseTarget(owner.orgId, ownProject)),
-    });
-    expect(res.status).toBe(201);
+    const ownFile = await createTestFile(owner.orgId, colleague, { project_id: ownProject });
+    const sharedFile = await createTestFile(owner.orgId, colleague);
+    const target = await createTestIsoSubclauseTarget(owner.orgId, ownProject);
+
+    const attach = (file_id: string) =>
+      owner.request.post("/api/files/attach").send({ file_id, ...target });
+    expect((await attach(String(fileId))).status).toBe(404);
+    const bulk = await owner.request
+      .post("/api/files/attach-bulk")
+      .send({ file_ids: [fileId, ownFile], ...target });
+    expect(bulk.body.results).toEqual([
+      { file_id: fileId, success: false, message: "File not found" },
+      { file_id: ownFile, success: true, message: "Attached" },
+    ]);
+    expect(await linksOf(fileId)).toEqual([]);
+    expect((await attach(String(sharedFile))).status).toBe(201);
   });
 
   it("the shared link helpers never store a link across organizations", async () => {
