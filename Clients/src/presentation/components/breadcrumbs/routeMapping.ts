@@ -190,6 +190,7 @@ export const routeMapping: Record<string, string> = {
   "/shadow-ai/tools": "AI tools",
   "/shadow-ai/rules": "Rules",
   "/shadow-ai/rules/alerts": "Alert history",
+  "/shadow-ai/copilot": "Microsoft 365 Copilot",
   "/shadow-ai/settings": "Settings",
 
   // AI apps
@@ -388,6 +389,7 @@ export const routeIconMapping: Record<string, () => React.ReactNode> = {
   "/shadow-ai/tools": () => React.createElement(Bot, { size: 14, strokeWidth: 1.5 }),
   "/shadow-ai/rules": () => React.createElement(ShieldAlert, { size: 14, strokeWidth: 1.5 }),
   "/shadow-ai/rules/alerts": () => React.createElement(ShieldAlert, { size: 14, strokeWidth: 1.5 }),
+  "/shadow-ai/copilot": () => React.createElement(Sparkles, { size: 14, strokeWidth: 1.5 }),
   "/shadow-ai/settings": () => React.createElement(Settings, { size: 14, strokeWidth: 1.5 }),
 
   // AI apps
@@ -583,3 +585,14 @@ export const getAllRouteMappings = () => {
     totalDynamicPatterns: dynamicRoutePatterns.length,
   };
 };
+
+/** Pages that the sidebar shows under another item than the first part of their URL. */
+const SIDEBAR_PARENTS: Record<string, { label: string; icon: React.ReactNode }> = {
+  "/shadow-ai/copilot": {
+    label: "User controls",
+    icon: React.createElement(ShieldCheck, { size: 14, strokeWidth: 1.5 }),
+  },
+};
+
+/** That sidebar item, or undefined when the URL says it right. */
+export const getSidebarParent = (pathname: string) => SIDEBAR_PARENTS[pathname.replace(/\/+$/, "")];

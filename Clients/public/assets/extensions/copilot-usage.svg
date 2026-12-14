@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="40" fill="#14715B"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Speech bubble with a pulse line -->
+    <path d="M56 72h144a8 8 0 0 1 8 8v80a8 8 0 0 1-8 8h-88l-36 28v-28H56a8 8 0 0 1-8-8V80a8 8 0 0 1 8-8z"/>
+    <polyline points="80 128 104 128 116 104 136 152 148 128 176 128"/>
+  </g>
+</svg>

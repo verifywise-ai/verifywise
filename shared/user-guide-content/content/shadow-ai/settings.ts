@@ -10,7 +10,16 @@ export const settingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Settings page is where you configure data sources, access controls and operational parameters for Shadow AI detection. It\'s divided into six sections: API keys, syslog sources, data formats, rate limiting, data retention and risk score calculation. Only Admins can manage API keys, syslog sources and the rate limit.',
+      text: 'The Settings page is where you configure data sources, access controls and operational parameters for Shadow AI detection. Only Admins can manage API keys, syslog sources and the rate limit. The page has four tabs:',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Data sources', text: 'API keys and syslog sources' },
+        { bold: 'Data formats', text: 'The REST API event schema, syslog format examples and field mapping' },
+        { bold: 'Limits and retention', text: 'Rate limiting and data retention' },
+        { bold: 'Risk score', text: 'How the risk score is calculated' },
+      ],
     },
     {
       type: 'heading',
@@ -151,7 +160,7 @@ export const settingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'This section documents the exact data formats VerifyWise expects when ingesting Shadow AI events, whether through the REST API or via syslog forwarding.',
+      text: 'The **Data formats** tab documents the exact data formats VerifyWise expects when ingesting Shadow AI events, whether through the REST API or via syslog forwarding.',
     },
 
     // REST API event schema
@@ -207,7 +216,7 @@ export const settingsContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Authentication',
-      text: 'All requests must include the `X-API-Key` header with a valid API key created from the API keys section above. Requests without a valid key receive a 401 response. The Integration guide lists every error response.',
+      text: 'All requests must include the `X-API-Key` header with a valid API key created on the **Data sources** tab. Requests without a valid key receive a 401 response. The Integration guide lists every error response.',
     },
 
     // Syslog format examples
@@ -361,7 +370,7 @@ export const settingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The bottom of the Settings page explains how the risk score is calculated. Each AI tool receives a score from 0 to 100, recalculated nightly using four weighted factors:',
+      text: 'The **Risk score** tab explains how the risk score is calculated. Each AI tool receives a score from 0 to 100, recalculated nightly using four weighted factors:',
     },
     {
       type: 'table',

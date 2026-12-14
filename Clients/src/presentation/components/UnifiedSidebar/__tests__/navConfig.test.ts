@@ -174,7 +174,7 @@ describe("NAV_GROUPS: item map", () => {
       {
         id: "enforce",
         heading: "Enforce",
-        items: ["Policy", "LLM Evals", "AI Gateway", "Agent controls"],
+        items: ["Policy", "User controls", "LLM Evals", "AI Gateway", "Agent controls"],
       },
       { id: "workspace", heading: "Workspace", items: ["Settings"] },
     ]);
@@ -227,6 +227,7 @@ describe("NAV_GROUPS: item map", () => {
       "AI trust center /ai-trust-center",
     ]);
     expect(subs("policy")).toEqual(["Policy manager /policies", "Training registry /training"]);
+    expect(subs("user-controls")).toEqual(["Microsoft 365 Copilot /shadow-ai/copilot"]);
     expect(subs("llm-evals")).toEqual([
       "Overview /evals#overview",
       "Experiments /evals#experiments",
@@ -281,6 +282,7 @@ describe("NAV_GROUPS: item map", () => {
       whenDenied: "disable",
       deniedTooltip: "Admin access required.",
     });
+    expect(findItem("user-controls").gate).toEqual({ copilotAccess: true });
     expect(findSub("settings", "super-admin").gate).toEqual({ superAdmin: true });
   });
 
@@ -345,6 +347,7 @@ describe("resolveActive", () => {
     ["/shadow-ai/tools", "", "ai-detection", "ai-tools"],
     ["/shadow-ai/tools/12", "", "ai-detection", "ai-tools"],
     ["/shadow-ai/rules/alerts", "", "ai-detection", "rules"],
+    ["/shadow-ai/copilot", "", "user-controls", "copilot"],
     ["/shadow-ai/settings", "", "ai-detection", "shadow-ai-settings"],
     ["/ai-detection/scan", "", "ai-detection", "scan"],
     ["/ai-detection/repositories", "", "ai-detection", "repositories"],

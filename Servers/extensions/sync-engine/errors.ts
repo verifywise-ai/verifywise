@@ -28,6 +28,7 @@ export class SyncNotReadyError extends Error {
   constructor(
     public readonly status: 400 | 404,
     reason: string,
+    public readonly code?: string,
   ) {
     super(reason);
     this.name = "SyncNotReadyError";

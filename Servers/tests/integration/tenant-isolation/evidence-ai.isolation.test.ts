@@ -9,7 +9,16 @@ import { getAnalysisAuthorQuery, upsertAnalysisQuery } from "../../../utils/evid
 
 /** A suggestion as applySuggestionsQuery reads it, so an allowed apply writes a link. */
 const APPLY_BODY = {
-  suggestions: [{ control_id: 1, framework_type: "eu_ai_act" }],
+  suggestions: [{ control_id: 0, framework_type: "eu_ai_act" }],
+};
+
+/** A control template still in the EU AI Act, or one moved to EU AI Act (organization). */
+const euControlTemplate = async (moved: boolean): Promise<number> => {
+  const [rows] = await sequelize.query(
+    `SELECT MIN(id) AS id FROM controls_struct_eu
+      WHERE moved_to_framework_id IS ${moved ? "NOT NULL" : "NULL"}`,
+  );
+  return (rows as { id: number }[])[0].id;
 };
 
 /** A user in the organization with the given role, optionally a project member. */
@@ -51,7 +60,10 @@ async function fileRouteStatuses(request: ReturnType<typeof testRequest>, fileId
 const clearAnalyses = () => sequelize.query(`TRUNCATE TABLE evidence_ai_analysis`);
 
 describe("Evidence AI file access", () => {
-  beforeAll(clearAnalyses);
+  beforeAll(async () => {
+    await clearAnalyses();
+    APPLY_BODY.suggestions[0].control_id = await euControlTemplate(false);
+  });
 
   afterEach(async () => {
     await clearAnalyses();
@@ -89,6 +101,40 @@ describe("Evidence AI file access", () => {
       (await auditor.request.post(`/api/evidence-ai/suggestions/${fileId}/apply`).send(APPLY_BODY))
         .status,
     ).toBe(403);
+  });
+
+  it("lets an Editor but not a Reviewer on the project apply suggestions", async () => {
+    const { owner, project, fileId } = await projectFile();
+    const apply = async (roleId: number, role: string, body: object = APPLY_BODY) =>
+      (await orgUser(owner.orgId, roleId, role, project)).request
+        .post(`/api/evidence-ai/suggestions/${fileId}/apply`)
+        .send(body);
+
+    expect((await apply(2, "Reviewer")).status).toBe(403);
+    const applied = await apply(3, "Editor");
+    expect([applied.status, applied.body?.data?.applied_count]).toEqual([200, 1]);
+  });
+
+  it("links only to controls the framework has", async () => {
+    const { owner, fileId } = await projectFile();
+    const apply = (suggestion: object) =>
+      owner.request
+        .post(`/api/evidence-ai/suggestions/${fileId}/apply`)
+        .send({ suggestions: [suggestion] });
+
+    for (const bad of [
+      { control_id: 1, framework_type: "fria" },
+      { control_id: "1 OR 1", framework_type: "eu_ai_act" },
+      { control_id: 0, framework_type: "eu_ai_act" },
+      { framework_type: "eu_ai_act" },
+      null,
+    ]) {
+      expect((await apply(bad as object)).status).toBe(400);
+    }
+    for (const control_id of [999999, await euControlTemplate(true)]) {
+      const skipped = await apply({ control_id, framework_type: "eu_ai_act" });
+      expect([skipped.status, skipped.body?.data?.applied_count]).toEqual([200, 0]);
+    }
   });
 
   it("still serves the project's people", async () => {

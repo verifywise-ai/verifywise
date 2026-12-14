@@ -40,6 +40,19 @@ export function onlySyncProviderKeys(req: Request, _res: Response, next: NextFun
   else next("route");
 }
 
+/** Refuses callers whom the provider does not let read its runs. */
+export async function mayReadRuns(req: Request, res: Response, next: NextFunction): Promise<any> {
+  try {
+    const provider = findSyncProvider(keyParam(req));
+    if (provider?.mayReadRuns && !(await provider.mayReadRuns(req))) {
+      return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
+    }
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
 function isExpectedError(err: unknown): boolean {
   return (
     err instanceof SyncNotReadyError ||
@@ -49,7 +62,8 @@ function isExpectedError(err: unknown): boolean {
 }
 
 /**
- * - SyncNotReadyError → its status (400 or 404) with the provider's reason
+ * - SyncNotReadyError → its status (400 or 404) with the provider's reason, as
+ *   { message, code } when the provider gives a code
  * - SyncValidationError → 400
  * - SyncInProgressError → 409
  * - BackgroundJobsUnavailableError → 503
@@ -57,7 +71,8 @@ function isExpectedError(err: unknown): boolean {
  */
 function sendSyncError(req: Request, res: Response, err: unknown, functionName: string) {
   if (err instanceof SyncNotReadyError) {
-    return res.status(err.status).json(STATUS_CODE[err.status](err.message));
+    const data = err.code ? { message: err.message, code: err.code } : err.message;
+    return res.status(err.status).json(STATUS_CODE[err.status](data));
   }
   if (err instanceof SyncValidationError) {
     return res.status(400).json(STATUS_CODE[400](err.message));
@@ -110,7 +125,7 @@ export async function getRunsCtrl(req: Request, res: Response): Promise<any> {
   }
 }
 
-/** PATCH /:key/schedule — `{ enabled?, interval_hours? }`; the provider may refuse. Event-logged. */
+/** PATCH /:key/schedule — `{ enabled?, interval_hours? }`; the provider may refuse, except to turn it off. Event-logged. */
 export async function patchScheduleCtrl(req: Request, res: Response): Promise<any> {
   const key = keyParam(req);
   // onlySyncProviderKeys guarantees a provider; its displayName keeps the
@@ -126,9 +141,12 @@ export async function patchScheduleCtrl(req: Request, res: Response): Promise<an
   logProcessing({ ...ctx, description: `updating ${name} sync settings` });
   try {
     const patch = parseSchedulePatch(req.body);
-    if (provider.canSchedule) {
+    // Turning it off is never refused: a missing setup step must not keep it on.
+    if (provider.canSchedule && patch.enabled !== false) {
       const allowed = await provider.canSchedule(orgId(req));
-      if (!allowed.ready) throw new SyncNotReadyError(allowed.status, allowed.reason);
+      if (!allowed.ready) {
+        throw new SyncNotReadyError(allowed.status, allowed.reason, allowed.code);
+      }
     }
     const schedule = await saveSchedule(key, orgId(req), patch, { userId: uid(req) });
     await logSuccess({

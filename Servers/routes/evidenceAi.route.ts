@@ -37,10 +37,13 @@ router.get("/gaps", authenticateJWT, getGaps);
 router.get("/suggestions/:fileId", authenticateJWT, requireFileAccess("fileId"), getSuggestions);
 
 // POST apply suggested control links
+// Links count as evidence for the control, so this also takes the permission
+// that attaching evidence takes.
 router.post(
   "/suggestions/:fileId/apply",
   authenticateJWT,
   authorize("fileManager.contribute"),
+  authorize("framework.edit"),
   requireFileAccess("fileId"),
   applySuggestions,
 );

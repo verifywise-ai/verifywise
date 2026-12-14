@@ -58,7 +58,8 @@ export function computeEntryHash(payload: AuditLedgerHashPayload): string {
 const enabledCache = new Map<number, { enabled: boolean; expiry: number }>();
 const CACHE_TTL_MS = 30_000;
 
-async function isAuditLedgerEnabled(organizationId: number): Promise<boolean> {
+/** Whether the organization keeps an audit ledger; a change applies within 30 seconds. */
+export async function isAuditLedgerEnabled(organizationId: number): Promise<boolean> {
   const now = Date.now();
   const cached = enabledCache.get(organizationId);
   if (cached && cached.expiry > now) return cached.enabled;
@@ -98,12 +99,15 @@ async function isAuditLedgerEnabled(organizationId: number): Promise<boolean> {
  * the same last-row hash and try to insert behind it — Postgres aborts
  * one of them under SERIALIZABLE, and retrying the loser is the standard
  * fix. Max 5 attempts so a pathological hot org can't spin forever.
+ *
+ * Answers whether an entry was written: false when the organization turned its
+ * ledger off. A caller that must not act without a record has to check it.
  */
-export async function appendToAuditLedger(entry: AuditLedgerEntry): Promise<void> {
+export async function appendToAuditLedger(entry: AuditLedgerEntry): Promise<boolean> {
   const organizationId = entry.organizationId;
 
   // Skip if audit ledger is disabled for this organization
-  if (!(await isAuditLedgerEnabled(organizationId))) return;
+  if (!(await isAuditLedgerEnabled(organizationId))) return false;
 
   // Redact before hashing, so the chain covers the stored text. Custom
   // field and retention audits append descriptions directly, not through
@@ -200,6 +204,7 @@ export async function appendToAuditLedger(entry: AuditLedgerEntry): Promise<void
     );
 
     await txn.commit();
+    return true;
   } catch (error) {
     // If the failure happened during commit itself, the transaction is
     // already marked finished and Sequelize will throw "cannot be rolled

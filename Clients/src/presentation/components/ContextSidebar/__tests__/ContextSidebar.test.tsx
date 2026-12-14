@@ -51,8 +51,12 @@ vi.mock("../../../pages/AIDetection/AIDetectionSidebar", () => ({
   default: () => <div data-testid="ai-detection-sidebar" />,
 }));
 vi.mock("../../../pages/ShadowAI/ShadowAISidebar", () => ({
-  default: (props: { activeTab: string }) => (
-    <div data-testid="shadow-ai-sidebar" data-active={props.activeTab} />
+  default: (props: { activeTab: string; showCopilot?: boolean }) => (
+    <div
+      data-testid="shadow-ai-sidebar"
+      data-active={props.activeTab}
+      data-copilot={String(props.showCopilot)}
+    />
   ),
 }));
 vi.mock("../../../pages/AIGateway/AIGatewaySidebar", () => ({
@@ -174,6 +178,24 @@ describe("ContextSidebar in the classic look", () => {
     renderWithProviders(<ContextSidebar activeModule="super-admin" />);
     expect(screen.getByTestId("main-sidebar")).toBeInTheDocument();
     expect(screen.queryByTestId("super-admin-sidebar")).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("links the Copilot page when it may be opened: %s", async (canOpen) => {
+    vi.doMock("../../../../application/hooks/useCopilotAccess", () => ({
+      useCopilotAccess: () => ({ canOpen }),
+    }));
+    try {
+      const { renderWithProviders, ContextSidebar } = await load("classic");
+      renderWithProviders(<ContextSidebar activeModule="shadow-ai" />, {
+        route: "/shadow-ai/insights",
+      });
+      expect(screen.getByTestId("shadow-ai-sidebar")).toHaveAttribute(
+        "data-copilot",
+        String(canOpen),
+      );
+    } finally {
+      vi.doUnmock("../../../../application/hooks/useCopilotAccess");
+    }
   });
 
   describe("on a global page (Settings, Event tracker)", () => {

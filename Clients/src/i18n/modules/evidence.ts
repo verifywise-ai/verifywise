@@ -66,6 +66,10 @@ export const de: Record<string, string> = {
   "Retention policy": "Aufbewahrungsrichtlinie",
   "{failed} of {total} files could not be analyzed":
     "{failed} von {total} Dateien konnten nicht analysiert werden",
+  "Control links added: {count}": "Hinzugefügte Kontrollverknüpfungen: {count}",
+  "No new control links to add": "Keine neuen Kontrollverknüpfungen hinzuzufügen",
+  "The control links could not be added":
+    "Die Kontrollverknüpfungen konnten nicht hinzugefügt werden",
   "This file could not be analyzed": "Diese Datei konnte nicht analysiert werden",
 };
 
@@ -133,6 +137,9 @@ export const fr: Record<string, string> = {
   "Retention policy": "Politique de rétention",
   "{failed} of {total} files could not be analyzed":
     "{failed} fichiers sur {total} n'ont pas pu être analysés",
+  "Control links added: {count}": "Liens de contrôle ajoutés : {count}",
+  "No new control links to add": "Aucun nouveau lien de contrôle à ajouter",
+  "The control links could not be added": "Les liens de contrôle n'ont pas pu être ajoutés",
   "This file could not be analyzed": "Ce fichier n'a pas pu être analysé",
 };
 
@@ -200,5 +207,8 @@ export const es: Record<string, string> = {
   "Retention policy": "Política de retención",
   "{failed} of {total} files could not be analyzed":
     "No se pudieron analizar {failed} de {total} archivos",
+  "Control links added: {count}": "Vínculos de control añadidos: {count}",
+  "No new control links to add": "No hay nuevos vínculos de control que añadir",
+  "The control links could not be added": "No se pudieron añadir los vínculos de control",
   "This file could not be analyzed": "No se pudo analizar este archivo",
 };

@@ -51,17 +51,24 @@ export async function getExtensionSyncStatus(
   return (response.data as { data: ExtensionSyncStatus }).data;
 }
 
+/** For a panel that shows the failure itself, in its own words. */
+export interface SyncRequestOptions {
+  suppressGlobalErrorToast?: boolean;
+}
+
 export async function startExtensionRun(
   key: string,
+  options: SyncRequestOptions = {},
 ): Promise<{ jobId: string; previousRunId: number | null }> {
-  const response = await apiServices.post(`${base(key)}/runs`, {});
+  const response = await apiServices.post(`${base(key)}/runs`, {}, { ...options });
   return (response.data as { data: { jobId: string; previousRunId: number | null } }).data;
 }
 
 export async function updateExtensionSchedule(
   key: string,
   patch: SchedulePatch,
+  options: SyncRequestOptions = {},
 ): Promise<ExtensionSchedule> {
-  const response = await apiServices.patch(`${base(key)}/schedule`, patch);
+  const response = await apiServices.patch(`${base(key)}/schedule`, patch, { ...options });
   return (response.data as { data: ExtensionSchedule }).data;
 }

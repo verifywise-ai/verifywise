@@ -14,6 +14,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { NoObjectGeneratedError } from "ai";
 import { z, ZodError } from "zod";
+import logger from "../../utils/logger/fileLogger";
 import {
   generateObjectWithSelfCorrection,
   buildCorrectionDirective,
@@ -1239,5 +1240,90 @@ describe("llmSelfCorrect / prose-wrapped object salvage", () => {
         impl,
       ),
     ).rejects.toBe(err);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* quiet                                                              */
+/* ------------------------------------------------------------------ */
+
+describe("llmSelfCorrect / quiet", () => {
+  const noObject = (text: string) =>
+    new NoObjectGeneratedError({
+      message: "No object generated.",
+      text,
+      response: { id: "r", timestamp: new Date(0), modelId: "m" },
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } as never,
+      finishReason: "stop",
+    });
+  const ok = { object: { name: "valid", count: 1 } };
+
+  // Each row reaches one of the helper's log lines.
+  const rows: Array<[string, unknown[], Record<string, unknown>]> = [
+    ["a salvaged object", [noObject('We {"name":"valid","count":1}')], {}],
+    ["a truncation retry", [noObject("{"), ok], { extendedRecovery: true }],
+    [
+      "an output token cap",
+      [new Error("max_tokens is too large"), ok],
+      { extendedRecovery: true, extra: { maxOutputTokens: 9000 } },
+    ],
+    ["a switch to JSON-object mode", [new Error("response_format unavailable"), ok], {}],
+    ["a corrective retry", [makeZodError("name", "too short"), ok], {}],
+    ["a spent budget", [makeZodError("name", "too short")], { maxSelfCorrectionAttempts: 0 }],
+  ];
+
+  it.each(rows)("logs %s by default, and nothing when quiet", async (_, answers, extra) => {
+    const spies = (["error", "warn", "info", "debug"] as const).map((method) =>
+      jest.spyOn(logger, method).mockImplementation((() => logger) as never),
+    );
+    const logged = () => spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+    const run = (quiet?: boolean) => {
+      const left = [...answers];
+      const gen = async () => {
+        const next = left.shift();
+        if (next !== ok) throw next;
+        return next;
+      };
+      return generateObjectWithSelfCorrection(
+        { model: fakeModel, schema: sampleSchema, system: "s", prompt: "p", quiet, ...extra },
+        gen as unknown as GenerateObjectImpl,
+      ).catch(() => undefined);
+    };
+    try {
+      await run(true);
+      expect(logged()).toBe(0);
+      await run();
+      expect(logged()).toBe(1);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+});
+
+describe("llmSelfCorrect / noSalvage", () => {
+  it("throws the provider's error instead of taking an object out of its prose", async () => {
+    const err = new NoObjectGeneratedError({
+      message: "No object generated.",
+      text: 'They wrote {"name":"valid","count":1}',
+      response: { id: "r", timestamp: new Date(0), modelId: "m" },
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } as never,
+      finishReason: "stop",
+    });
+    const run = (noSalvage?: boolean) =>
+      generateObjectWithSelfCorrection(
+        {
+          model: fakeModel,
+          schema: sampleSchema,
+          system: "s",
+          prompt: "p",
+          quiet: true,
+          noSalvage,
+        },
+        (async () => {
+          throw err;
+        }) as unknown as GenerateObjectImpl,
+      );
+    await expect(run(true)).rejects.toBe(err);
+    await expect(run()).resolves.toMatchObject({ object: { name: "valid", count: 1 } });
   });
 });

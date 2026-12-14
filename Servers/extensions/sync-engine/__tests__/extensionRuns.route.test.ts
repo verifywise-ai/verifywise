@@ -71,6 +71,7 @@ import { saveSchedule } from "../schedule";
 import { getRunStatus, listRuns } from "../status";
 
 const mockCanSchedule = jest.fn();
+const mockMayReadRuns = jest.fn();
 const mockStart = startManualRun as jest.Mock;
 const mockSave = saveSchedule as jest.Mock;
 
@@ -97,6 +98,7 @@ beforeAll(() => {
     scheduledKind: "scheduled",
     readiness: async () => ({ ready: true }),
     canSchedule: (orgId) => mockCanSchedule(orgId),
+    mayReadRuns: (caller) => mockMayReadRuns(caller),
     run: async () => ({ counts: {} }),
   });
 });
@@ -104,6 +106,7 @@ beforeAll(() => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockCanSchedule.mockResolvedValue({ ready: true });
+  mockMayReadRuns.mockResolvedValue(true);
   mockSave.mockResolvedValue(SCHEDULE);
 });
 
@@ -137,6 +140,13 @@ describe("POST /:key/runs", () => {
     const res = await request(app).post("/api/extensions/demo-ext/runs");
     expect(res.status).toBe(status);
     expect(res.body.data).toBe(reason);
+  });
+
+  it("sends the code of a missing step along, when the provider gives one", async () => {
+    mockStart.mockRejectedValue(new SyncNotReadyError(400, "Add a team first", "team_missing"));
+    const res = await request(app).post("/api/extensions/demo-ext/runs");
+    expect(res.status).toBe(400);
+    expect(res.body.data).toEqual({ message: "Add a team first", code: "team_missing" });
   });
 
   it("is 503 when the queue does not answer", async () => {
@@ -183,6 +193,19 @@ describe("GET /:key/runs/status", () => {
     (hasPendingExtensionSyncJob as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
     res = await request(app).get("/api/extensions/demo-ext/runs/status");
     expect(res.body.data.queued).toBeNull();
+  });
+});
+
+describe("a provider that limits who reads its runs", () => {
+  it.each(["/runs", "/runs/status"])("refuses %s to anybody else", async (path) => {
+    mockMayReadRuns.mockResolvedValue(false);
+    const res = await request(app)
+      .get(`/api/extensions/demo-ext${path}`)
+      .set("x-test-role", "Auditor");
+    expect(res.status).toBe(403);
+    expect(mockMayReadRuns.mock.calls[0][0]).toMatchObject({ organizationId: 42, userId: 9 });
+    expect(listRuns).not.toHaveBeenCalled();
+    expect(getRunStatus).not.toHaveBeenCalled();
   });
 });
 
@@ -244,6 +267,32 @@ describe("PATCH /:key/schedule", () => {
     expect(res.status).toBe(404);
     expect(res.body.data).toBe("Not configured");
     expect(mockSave).not.toHaveBeenCalled();
+  });
+
+  it("sends the code of a missing step along", async () => {
+    mockCanSchedule.mockResolvedValue({
+      ready: false,
+      status: 400,
+      reason: "Add a team first",
+      code: "team_missing",
+    });
+    const res = await request(app)
+      .patch("/api/extensions/demo-ext/schedule")
+      .send({ enabled: true });
+    expect(res.status).toBe(400);
+    expect(res.body.data).toEqual({ message: "Add a team first", code: "team_missing" });
+  });
+
+  it.each([
+    [{ enabled: false }, 200],
+    [{ enabled: false, interval_hours: 6 }, 200],
+    [{ enabled: true }, 400],
+    [{ interval_hours: 6 }, 400],
+  ])("while a setup step is missing, %j is %s", async (body, status) => {
+    mockCanSchedule.mockResolvedValue({ ready: false, status: 400, reason: "Pick a type" });
+    const res = await request(app).patch("/api/extensions/demo-ext/schedule").send(body);
+    expect(res.status).toBe(status);
+    expect(mockSave).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
   });
 
   it("needs extension.admin", async () => {

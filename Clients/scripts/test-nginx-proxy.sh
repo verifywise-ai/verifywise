@@ -119,6 +119,21 @@ ROOT=$(request "$WEB" http://localhost/)
 check "/ is served by the frontend itself" "200 false" \
   "${ROOT%% *} $([[ "$ROOT" == *"backend GET"* ]] && echo true || echo false)"
 
+# The page Microsoft returns to carries one-time sign-in values in its query:
+# they must not reach the access log, neither on this request's own line nor as
+# the Referer of the page's next requests.
+CALLBACK=/extensions/copilot-usage/callback
+check "the Copilot usage callback page is the frontend itself" \
+  "$ROOT" "$(request "$WEB" "http://localhost$CALLBACK?code=vw-secret-code&state=s")"
+CALLBACK_HEADERS=$(docker exec "$WEB" curl -s -o /dev/null -D - "http://localhost$CALLBACK?state=s" | tr -d '\r')
+check "its Referer is the origin only" "Referrer-Policy: strict-origin" \
+  "$(grep -i '^referrer-policy:' <<<"$CALLBACK_HEADERS")"
+check "it keeps the other security headers" 3 \
+  "$(grep -ciE '^(x-content-type-options|x-frame-options|content-security-policy-report-only):' <<<"$CALLBACK_HEADERS")"
+check "other pages keep the default Referrer-Policy" "Referrer-Policy: strict-origin-when-cross-origin" \
+  "$(docker exec "$WEB" curl -s -o /dev/null -D - http://localhost/extensions | tr -d '\r' | grep -i '^referrer-policy:')"
+check "its query is not in the log" 0 "$(docker logs "$WEB" 2>&1 | grep -c vw-secret-code || true)"
+
 RENDERED=$(docker exec "$WEB" cat /etc/nginx/conf.d/default.conf)
 check "the rendered config has no unfilled template variables" "false" \
   "$([[ "$RENDERED" == *'${'* ]] && echo true || echo false)"

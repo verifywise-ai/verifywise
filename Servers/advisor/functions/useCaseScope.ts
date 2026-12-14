@@ -13,6 +13,7 @@ import {
   type ProjectAccess,
 } from "../../utils/project.utils";
 import { getUserRoleInOrganization, userHasPermission } from "../../utils/userPermission.utils";
+import type { FileReader } from "../../utils/fileUpload.utils";
 import type { UseCaseOfChild } from "../../middleware/projectAccess.middleware";
 import {
   useCaseOfEuAnswer,
@@ -34,6 +35,9 @@ export interface ProjectViewer {
   userId: number;
   role: string;
 }
+
+/** A tool's own parameters plus what the server injects (_userId, _requesterId). */
+export type ToolParams<T = unknown> = T & Record<string, unknown>;
 
 /** Matches no owner, member or group: sees no use case. */
 export const NO_PROJECT_VIEWER: ProjectViewer = Object.freeze({ userId: 0, role: "" });
@@ -60,6 +64,20 @@ export const actingProjectViewer = async (
   const userId = actingUserId(params);
   const role = userId ? await getUserRoleInOrganization(organizationId, userId) : undefined;
   return userId && role ? { userId, role: role.name } : NO_PROJECT_VIEWER;
+};
+
+/**
+ * The acting user as the reader of file lists, folder counts and file details
+ * (readableByFilter, canUserAccessFile), or null when there is none. A caller
+ * shows nothing for null: the file rule opens organization-level files to any
+ * member, so NO_PROJECT_VIEWER would still pass for those.
+ */
+export const actingFileReader = async (
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<FileReader | null> => {
+  const viewer = await actingProjectViewer(params, organizationId);
+  return viewer === NO_PROJECT_VIEWER ? null : viewer;
 };
 
 /** Tool parameters that name a use case directly. */
