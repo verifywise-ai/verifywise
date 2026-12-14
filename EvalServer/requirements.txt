@@ -112,6 +112,11 @@ yarl==1.25.1
 zipp==4.1.2
 
 # Observability — OpenTelemetry metrics + logs (pushed to central OTLP collector)
-opentelemetry-api>=1.27.0
-opentelemetry-sdk>=1.44.0
-opentelemetry-exporter-otlp-proto-http>=1.44.0
+# The packages pin each other, so move them together. Capped at the next minor:
+# 1.46 removed LoggingHandler from the SDK, and setup_observability() then turned
+# telemetry off with only a warning. The handler now lives in
+# opentelemetry-instrumentation-logging, whose 0.67b line goes with 1.46.
+opentelemetry-api>=1.46.1,<1.47
+opentelemetry-sdk>=1.46.1,<1.47
+opentelemetry-exporter-otlp-proto-http>=1.46.1,<1.47
+opentelemetry-instrumentation-logging>=0.67b1,<0.68b0
