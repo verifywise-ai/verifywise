@@ -264,6 +264,11 @@ export function SettingsSection({ settings }: { settings: CopilotUsageSettings }
             </Note>
             <Note>
               {t(
+                "Earlier prompts count toward the daily limit. Once it is reached, new prompts wait until the next day, so a busy day can need a higher limit.",
+              )}
+            </Note>
+            <Note>
+              {t(
                 "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.",
               )}
             </Note>

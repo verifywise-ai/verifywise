@@ -328,6 +328,7 @@ describe("copilot usage people", () => {
         earlier_before: DAY_1,
         earlier_from: null,
         earlier_handled: [],
+        earlier_failed_runs: 0,
       });
       await refresh(org, { [G2]: [U1] }, DAY_2);
       expect((await people(org))[U1].earlier_before).toEqual(DAY_1);

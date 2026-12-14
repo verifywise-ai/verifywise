@@ -77,12 +77,12 @@ const throwing = (error: unknown) =>
     throw error;
   });
 
-const apiError = () =>
+const apiError = (statusCode = 400) =>
   new APICallError({
     message: `Content refused: ${PHRASE}`,
     url: "https://provider.test",
     requestBodyValues: { prompt: PHRASE },
-    statusCode: 400,
+    statusCode,
     responseBody: JSON.stringify({ error: { message: `Refused: ${PHRASE}` } }),
     isRetryable: false,
   });
@@ -213,10 +213,24 @@ describe("failure", () => {
       "invalid_output",
       { generate: async () => ({ object: { answers: PHRASE }, usage }) },
     ],
-    ["a provider error", "provider_error", { model: throwing(apiError()) }],
+    ["a refused request", "provider_rejected", { model: throwing(apiError()) }],
+    ["a request that is too large", "provider_rejected", { model: throwing(apiError(413)) }],
+    ["a request that makes no sense", "provider_rejected", { model: throwing(apiError(422)) }],
+    ["a rate limit", "provider_error", { model: throwing(apiError(429)) }],
+    [
+      "a rate limit inside a 200 answer",
+      "provider_error",
+      { model: throwing(Object.assign(apiError(200), { cause: zodError() })) },
+    ],
+    ["a provider error", "provider_error", { model: throwing(apiError(500)) }],
+    [
+      "a provider error with validation issues",
+      "provider_error",
+      { model: throwing(Object.assign(apiError(503), { cause: zodError() })) },
+    ],
     [
       "a provider error that mentions the response format",
-      "provider_error",
+      "provider_rejected",
       { model: throwing(Object.assign(apiError(), { message: `json_schema ${PHRASE}` })) },
     ],
     ["something thrown that is not an error", "provider_error", { model: throwing(PHRASE) }],

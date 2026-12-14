@@ -108,6 +108,16 @@ function answersByPosition(items: unknown[]): Map<number, z.infer<typeof answerS
   return answers;
 }
 
+/**
+ * What became of one model call. `refused`: the provider rejected the request itself, or the
+ * model gave no usable output, so the same call would probably end the same way again.
+ * `failed`: anything else, such as a rate limit, a timeout or an outage, which says nothing
+ * about the prompts.
+ */
+export type CallOutcome = "answered" | "refused" | "failed";
+
+const REFUSALS: readonly string[] = ["provider_rejected", "invalid_output"];
+
 interface RecognitionParams {
   model: unknown;
   purposes: PurposeToRecognize[];
@@ -116,21 +126,25 @@ interface RecognitionParams {
   earlier?: PromptToCheck[];
   signal?: AbortSignal;
   /**
-   * Called after each model call with whether the model answered. A prompt can be
-   * `checked: false` although it did, and only this tells the two apart. `ids` are the prompts
-   * of the call.
+   * Called after each model call with its outcome. A prompt can be `checked: false` although the
+   * model answered, and only this tells the two apart. `ids` are the prompts of the call that
+   * had no answer before it.
    */
-  onCall?: (ok: boolean, ids: string[]) => void;
+  onCall?: (outcome: CallOutcome, ids: string[]) => void;
   /** Asked before each group but the first: true ends it there, see recognizePrompts. */
   isTimeUp?: () => boolean;
   generate?: GenerateObjectImpl;
 }
 
-/** One model call. A prompt it gave no usable answer for is missing from the result. */
+/**
+ * One model call. A prompt it gave no usable answer for is missing from the result. `waiting`
+ * are those of `prompts` that have no answer yet.
+ */
 async function ask(
   { model, purposes, generate, onCall }: RecognitionParams,
   context: PromptToCheck[],
   prompts: PromptToCheck[],
+  waiting: PromptToCheck[],
 ): Promise<Map<string, RecognitionResult>> {
   const results = new Map<string, RecognitionResult>();
   const nonce = newDelimiterNonce();
@@ -150,8 +164,8 @@ async function ask(
     privateContent: true,
   });
   onCall?.(
-    call.ok,
-    prompts.map(({ id }) => id),
+    call.ok ? "answered" : REFUSALS.includes(call.error) ? "refused" : "failed",
+    waiting.map(({ id }) => id),
   );
   if (!call.ok) return results;
 
@@ -221,7 +235,7 @@ export async function recognizePrompts(
       const first = conversation.indexOf(waiting[0]);
       const last = conversation.indexOf(waiting[waiting.length - 1]);
       const context = conversation.slice(Math.max(0, first - RECOGNITION_CONTEXT_SIZE), first);
-      const answered = await ask(p, context, conversation.slice(first, last + 1));
+      const answered = await ask(p, context, conversation.slice(first, last + 1), waiting);
       waiting = waiting.filter(({ id }) => {
         const result = answered.get(id);
         if (result) results.set(id, result);

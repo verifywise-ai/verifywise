@@ -23,13 +23,21 @@ export const MIN_EXCERPT_CHARS = 15;
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** All a caller with private content learns about a failure. */
-type PrivateFailure = "timeout" | "invalid_output" | "provider_error";
+type PrivateFailure = "timeout" | "invalid_output" | "provider_rejected" | "provider_error";
+
+/** HTTP statuses with which a provider rejects the request itself, however often it is sent. */
+const REJECTED_STATUSES: readonly unknown[] = [400, 413, 422];
 
 /** The names fetch and the AI SDK give a request stopped by its signal. */
 const ABORT_NAMES: readonly unknown[] = ["AbortError", "TimeoutError", "ResponseAborted"];
 
 function privateFailure(err: unknown): PrivateFailure {
-  if (ABORT_NAMES.includes((err as { name?: unknown } | null | undefined)?.name)) return "timeout";
+  const { name, statusCode } = (err ?? {}) as { name?: unknown; statusCode?: unknown };
+  if (ABORT_NAMES.includes(name)) return "timeout";
+  if (REJECTED_STATUSES.includes(statusCode)) return "provider_rejected";
+  // Before the output is looked at: the body of such an answer is not the model's. Some providers
+  // send a rate limit or an outage with status 200, so a success counts here too.
+  if (typeof statusCode === "number") return "provider_error";
   return NoObjectGeneratedError.isInstance(err) || extractValidationIssues(err)
     ? "invalid_output"
     : "provider_error";

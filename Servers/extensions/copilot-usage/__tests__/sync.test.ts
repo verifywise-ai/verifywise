@@ -56,9 +56,11 @@ jest.mock("../people.service", () => ({
 }));
 const mockSaveStep = jest.fn();
 const mockSaveAttempt = jest.fn();
+const mockSaveEarlierFailure = jest.fn();
 jest.mock("../saveStep", () => ({
   saveStep: (...a: unknown[]) => mockSaveStep(...a),
   saveAttempt: (...a: unknown[]) => mockSaveAttempt(...a),
+  saveEarlierFailure: (...a: unknown[]) => mockSaveEarlierFailure(...a),
 }));
 const mockSentOn = jest.fn();
 const mockPeopleStats = jest.fn();
@@ -72,6 +74,7 @@ jest.mock("../recognition", () => ({
   loadRecognitionModel: () => mockModel(),
 }));
 
+import { APICallError } from "ai";
 import crypto from "crypto";
 import { inspect } from "util";
 import { RunSupersededError } from "../../sync-engine/errors";
@@ -688,7 +691,10 @@ describe("earlier prompts", () => {
   const daysBefore = (days: number, ms = 0) => new Date(COVERED.getTime() - days * DAY + ms);
 
   /** What the database would hold of each person's earlier time. */
-  let progress: Map<number, { before: Date; from: Date | null; handled: string[] }>;
+  let progress: Map<
+    number,
+    { before: Date; from: Date | null; handled: string[]; failedRuns?: number }
+  >;
   let store: Map<string, CopilotPrompt[]>;
   let settings: { llm_key: object; daily_limit: number; earlier_days: number };
   let hashes: Set<string>;
@@ -718,7 +724,7 @@ describe("earlier prompts", () => {
     mockEarlier.mockImplementation(async (_org, days: number) =>
       [...progress]
         .filter(([, { before }]) => before.getTime() > daysBefore(days).getTime())
-        .map(([id, earlier]) => ({ ...covered(id), earlier })),
+        .map(([id, earlier]) => ({ ...covered(id), earlier: { failedRuns: 0, ...earlier } })),
     );
     graph.getUserPrompts.mockImplementation(async (userId: string, { from, to }) =>
       (store.get(userId) ?? []).filter(
@@ -726,9 +732,15 @@ describe("earlier prompts", () => {
       ),
     );
     mockSaveStep.mockImplementation(async (_ctx, step) => {
-      if (step.earlier) Object.assign(progress.get(step.person.id)!, step.earlier);
+      if (step.earlier) {
+        Object.assign(progress.get(step.person.id)!, step.earlier, { failedRuns: 0 });
+      }
       const read = step.handled.length;
       return { saved: true, counts: { read, checked: read, notChecked: 0 } };
+    });
+    mockSaveEarlierFailure.mockImplementation(async (_ctx, { person: { id } }) => {
+      const stored = progress.get(id)!;
+      stored.failedRuns = (stored.failedRuns ?? 0) + 1;
     });
     generate.mockImplementation(async (params) => {
       const [, block] = /"prompts":(\[.*\])/.exec(params.prompt)!;
@@ -902,11 +914,27 @@ describe("earlier prompts", () => {
   describe("with a model that is down", () => {
     const TEST_QUESTION = "recipe for tomato soup";
     /** The model answers while this says so for the call's text. */
-    const answersWhile = (works: (text: string) => boolean) =>
-      generate.mockImplementation(async (params) => {
-        if (!works(params.prompt)) throw new Error(PHRASE);
-        return answerAll(params);
+    const answersWhile = (
+      works: (text: string) => boolean,
+      fail: () => unknown = () => {
+        throw new Error(PHRASE);
+      },
+    ) =>
+      generate.mockImplementation(async (params) =>
+        works(params.prompt) ? answerAll(params) : fail(),
+      );
+    const httpError = (statusCode: number) => () => {
+      throw new APICallError({
+        message: PHRASE,
+        url: "https://provider.test",
+        requestBodyValues: { prompt: PHRASE },
+        statusCode,
+        responseBody: PHRASE,
       });
+    };
+    const refuse = httpError(400);
+    const busy = httpError(429);
+    const handledIds = () => steps().flatMap((step) => step.handled.map(({ id }: any) => id));
     const questions = () =>
       generate.mock.calls.filter(([{ prompt: text }]) => text.includes(TEST_QUESTION)).length;
 
@@ -969,9 +997,14 @@ describe("earlier prompts", () => {
       expect(steps()).toEqual([]);
     });
 
-    it("only for one prompt, that one counts as not checked and is not asked again", async () => {
+    it.each<[string, () => unknown]>([
+      ["HTTP 400", refuse],
+      ["HTTP 413", httpError(413)],
+      ["HTTP 422", httpError(422)],
+      ["an answer of no use", () => ({ object: { answers: PHRASE } })],
+    ])("only for one prompt, with %s, that one counts as not checked", async (_name, fail) => {
       store.set("user-1", [typed("refused", daysBefore(1))]);
-      answersWhile((text) => !text.includes("<refused>"));
+      answersWhile((text) => !text.includes("<refused>"), fail);
       expect(await start()).toMatchObject({ code: null });
       expect(questions()).toBe(1);
       expect(steps()).toMatchObject([{ handled: [{ id: "refused", result: { checked: false } }] }]);
@@ -979,6 +1012,190 @@ describe("earlier prompts", () => {
       generate.mockClear();
       await start();
       expect(generate).not.toHaveBeenCalled();
+    });
+
+    describe("for a moment", () => {
+      const timeout = () => {
+        throw Object.assign(new Error(PHRASE), { name: "TimeoutError" });
+      };
+
+      it.each<[string, () => unknown]>([
+        ["a rate limit", busy],
+        ["a server error", httpError(503)],
+        ["HTTP 408", httpError(408)],
+        ["HTTP 401", httpError(401)],
+        ["HTTP 403", httpError(403)],
+        ["HTTP 404", httpError(404)],
+        ["a timeout", timeout],
+        [
+          "no connection",
+          () => {
+            throw new TypeError(PHRASE);
+          },
+        ],
+      ])("%s is no refusal, although the question is answered", async (_name, fail) => {
+        const giveBack = jest.spyOn(DailyLimit.prototype, "giveBack");
+        store.set("user-1", [typed("large", daysBefore(1))]);
+        answersWhile((text) => !text.includes("<large>"), fail);
+        expect(await start()).toMatchObject({ code: null, counts: { prompts_read: 0 } });
+        expect(questions()).toBe(1);
+        expect(steps()).toEqual([]);
+        expect(progress.get(1)).toMatchObject({ before: COVERED, failedRuns: 1 });
+        expect(giveBack.mock.calls.filter(([count]) => count > 0)).toEqual([[1, NOW]]);
+        expect(inspect(mockLogged, { showHidden: true, depth: 5 })).not.toContain(PHRASE);
+        giveBack.mockRestore();
+
+        answersWhile(() => true);
+        expect(await start()).toMatchObject({ counts: { prompts_read: 1 } });
+        expect(progress.get(1)).toMatchObject({ before: daysBefore(30), failedRuns: 0 });
+      });
+
+      it("in the middle of a step, what got an answer is done and the rest waits", async () => {
+        store.set(
+          "user-1",
+          [1, 2, 3, 4].map((n) => typed(`p${n}`, daysBefore(n), `session-${n}`)),
+        );
+        answersWhile((text) => !/<p[23]>/.test(text), busy);
+        expect(await start()).toMatchObject({ code: null, counts: { prompts_read: 2 } });
+        expect(handledIds().sort()).toEqual(["p1", "p4"]);
+        expect(progress.get(1)).toMatchObject({ before: daysBefore(2, 1), failedRuns: 0 });
+        expect(progress.get(1)?.handled).toHaveLength(1);
+        expect(mockSaveEarlierFailure).not.toHaveBeenCalled();
+
+        answersWhile(() => true);
+        mockSaveStep.mockClear();
+        await start();
+        expect(handledIds().sort()).toEqual(["p2", "p3"]);
+        expect(progress.get(1)).toMatchObject({ before: daysBefore(30), handled: [] });
+      });
+
+      it("only the last call of a prompt counts", async () => {
+        store.set("user-1", [
+          typed("first", daysBefore(2), "a"),
+          typed("second", daysBefore(1), "b"),
+        ]);
+        const fails = [busy, refuse, refuse, busy];
+        answersWhile(
+          (text) => text.includes(TEST_QUESTION),
+          () => fails.shift()!(),
+        );
+        await start();
+        // Refused in the end, so done once the question was answered. The other one waits.
+        expect(handledIds()).toEqual(["first"]);
+        expect(progress.get(1)).toMatchObject({ before: daysBefore(1, 1), failedRuns: 0 });
+        expect(mockSaveEarlierFailure).not.toHaveBeenCalled();
+      });
+
+      it("ends the person's part, and after five in a row everybody's", async () => {
+        for (let id = 1; id <= 20; id++) {
+          progress.set(id, { before: COVERED, from: null, handled: [] });
+          store.set(`user-${id}`, [typed(`p${id}`, daysBefore(1))]);
+        }
+        answersWhile((text) => text.includes(TEST_QUESTION), busy);
+        expect(await start()).toMatchObject({ code: null });
+        // Two calls each, for at most two people under way beside the fifth, and the question.
+        expect(generate.mock.calls.length).toBeLessThanOrEqual(15);
+        expect(steps()).toEqual([]);
+      });
+
+      it("in the fifth run what fails counts as not checked, and the count starts anew", async () => {
+        store.set("user-1", [typed("large", daysBefore(1))]);
+        answersWhile((text) => !text.includes("<large>"), busy);
+        for (let failed = 1; failed <= 4; failed++) {
+          await start();
+          expect(progress.get(1)).toMatchObject({ before: COVERED, failedRuns: failed });
+        }
+        expect(steps()).toEqual([]);
+        expect(await start()).toMatchObject({ code: null });
+        // Not sent: the daily limit got it back.
+        expect(steps()).toMatchObject([
+          { handled: [{ id: "large", result: { checked: false }, sent: false }] },
+        ]);
+        expect(progress.get(1)).toMatchObject({ before: daysBefore(30), failedRuns: 0 });
+        expect(mockSaveEarlierFailure).toHaveBeenCalledTimes(4);
+      });
+
+      it("people without earlier prompts do not hide that the model is down", async () => {
+        for (let id = 1; id <= 40; id++) {
+          progress.set(id, { before: COVERED, from: null, handled: [] });
+          if (id % 2) store.set(`user-${id}`, [typed(`p${id}`, daysBefore(1))]);
+        }
+        answersWhile(() => false, busy);
+        expect(await start()).toMatchObject({ code: null });
+        expect(generate.mock.calls.length).toBeLessThanOrEqual(16);
+      });
+
+      it("nothing is passed over once the setting is off", async () => {
+        progress.get(1)!.failedRuns = 4;
+        store.set("user-1", [typed("large", daysBefore(1))]);
+        answersWhile((text) => {
+          if (text.includes(TEST_QUESTION)) settings = { ...settings, earlier_days: 0 };
+          return !text.includes("<large>");
+        }, busy);
+        await start();
+        expect(questions()).toBe(1);
+        expect(steps()).toEqual([]);
+        expect(progress.get(1)).toMatchObject({ before: COVERED, failedRuns: 4 });
+      });
+
+      it("a run in which nothing worked does not count, not even as the fifth", async () => {
+        progress.get(1)!.failedRuns = 4;
+        store.set("user-1", [typed("old", daysBefore(1)), typed("new", daysBefore(0, 1000))]);
+        answersWhile((text) => text.includes("<new>"), busy);
+        await start();
+        expect(questions()).toBe(2);
+        expect(steps()).toEqual([]);
+        expect(mockSaveEarlierFailure).not.toHaveBeenCalled();
+        expect(progress.get(1)).toMatchObject({ before: COVERED, failedRuns: 4 });
+      });
+
+      it("in the fifth run refused ones that are released are done, and the others wait", async () => {
+        progress.get(1)!.failedRuns = 4;
+        store.set("user-1", [typed("bad", daysBefore(2), "a"), typed("large", daysBefore(1), "b")]);
+        answersWhile(
+          (text) => text.includes(TEST_QUESTION),
+          () => (/<bad>/.test(generate.mock.lastCall![0].prompt) ? refuse() : busy()),
+        );
+        await start();
+        expect(handledIds()).toEqual(["bad"]);
+        expect(progress.get(1)).toMatchObject({ before: daysBefore(1, 1), failedRuns: 0 });
+      });
+
+      it("in the fifth run refused ones that are not released are not passed over", async () => {
+        progress.set(1, { before: COVERED, from: null, handled: [], failedRuns: 4 });
+        progress.set(2, { before: COVERED, from: null, handled: [] });
+        store.set("user-1", [typed("bad", daysBefore(2), "a"), typed("large", daysBefore(1), "b")]);
+        store.set("user-2", [typed("fine", daysBefore(1))]);
+        // The other person's call works before the refusal, and none does after it.
+        let answered!: () => void;
+        const fine = new Promise<void>((resolve) => (answered = resolve));
+        generate.mockImplementation(async (params) => {
+          if (params.prompt.includes("<fine>")) {
+            setTimeout(answered, 20);
+            return answerAll(params);
+          }
+          await fine;
+          return /<bad>/.test(params.prompt) ? refuse() : busy();
+        });
+        await start();
+        expect(handledIds().sort()).toEqual(["fine", "large"]);
+        expect(progress.get(1)).toMatchObject({ before: daysBefore(2, 1), failedRuns: 0 });
+      });
+
+      it("new prompts count as not checked once a later call works, as before", async () => {
+        settings.earlier_days = 0;
+        store.set("user-1", [
+          typed("new-1", daysBefore(0, 1000), "a"),
+          typed("new-2", daysBefore(0, 2000), "b"),
+        ]);
+        answersWhile((text) => !text.includes("<new-1>"), busy);
+        expect(await start()).toMatchObject({ code: null, counts: { prompts_read: 2 } });
+        expect(mockSaveStep.mock.calls[0][1].handled).toMatchObject([
+          { id: "new-1", result: { checked: false } },
+          { id: "new-2", result: { checked: true } },
+        ]);
+        expect(mockSaveEarlierFailure).not.toHaveBeenCalled();
+      });
     });
 
     it("asks no question once the extension is off", async () => {

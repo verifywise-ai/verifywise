@@ -176,8 +176,9 @@ function watermarkBefore(rest: WaitingPrompt[], handled: WaitingPrompt[]): Date 
 
 /**
  * Asks the model about the prompts of a step, as far as the time allows. `down` is true when it
- * was asked and no call worked. `unanswered` are the prompts of the calls that failed after the
- * last one that worked. Null when the run stopped meanwhile: a call under way cannot be
+ * was asked and no call worked. `refused` are the prompts whose last call was refused after the
+ * last one that worked, `failed` those whose last call failed for a reason of the moment, also
+ * when a later one worked. Null when the run stopped meanwhile: a call under way cannot be
  * stopped, so it ends on its own.
  */
 export async function recognizeStep(
@@ -190,7 +191,8 @@ export async function recognizeStep(
   const timeUpAt = Math.min(now().getTime() + SYNC_STEP_MS, closingAt.getTime());
   let asked = false;
   let answered = false;
-  const unanswered = new Set<string>();
+  const refused = new Set<string>();
+  const failed = new Set<string>();
   const recognition = recognizePrompts({
     model,
     generate,
@@ -199,18 +201,23 @@ export async function recognizeStep(
     earlier,
     signal,
     isTimeUp: () => now().getTime() >= timeUpAt,
-    onCall: (ok, ids) => {
+    onCall: (outcome, ids) => {
       if (signal.aborted) return;
+      const ok = outcome === "answered";
       asked = true;
       answered ||= ok;
-      if (ok) unanswered.clear();
-      else for (const id of ids) unanswered.add(id);
+      if (ok) refused.clear();
+      for (const id of ids) {
+        refused.delete(id);
+        failed.delete(id);
+        if (!ok) (outcome === "refused" ? refused : failed).add(id);
+      }
       held.onCall(ok);
     },
   });
   try {
     const results = await raceAbort(recognition, signal);
-    return signal.aborted ? null : { results, down: asked && !answered, unanswered };
+    return signal.aborted ? null : { results, down: asked && !answered, refused, failed };
   } catch (error) {
     if (signal.aborted) return null;
     throw error;
