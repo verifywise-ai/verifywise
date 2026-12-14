@@ -195,7 +195,7 @@ function Results({
       </Box>
       <Note>
         {t(
-          "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.",
+          "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are never checked.",
         )}
       </Note>
       <Note>
@@ -239,26 +239,30 @@ function Results({
 function Usage({ coverage }: { coverage: CopilotUsageCoverage }) {
   const { t, lang } = useTranslation();
   const { apps, by_day: days, by_team: teams } = coverage;
-  const byDay = days?.map(({ day, prompts }) => ({
-    // A UTC day, not a moment: the reader's time zone must not move it.
-    name: new Date(day).toLocaleDateString(lang, {
-      month: "short",
-      day: "numeric",
-      timeZone: "UTC",
-    }),
-    count: prompts,
-  }));
+  const byDay =
+    days &&
+    days.map(({ day, prompts }) => ({
+      // A UTC day, not a moment: the reader's time zone must not move it.
+      name: new Date(day).toLocaleDateString(lang, {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }),
+      count: prompts,
+    }));
   const byApp = addUp(
     apps.map(({ app_class, prompts }) => ({ name: copilotAppName(app_class, t), count: prompts })),
   );
-  const byTeam = teams?.map(({ name, prompts }) => ({
-    name: name ?? t("Other teams"),
-    count: prompts,
-  }));
+  const byTeam =
+    teams &&
+    teams.map(({ name, prompts }) => ({
+      name: name ?? t("Other teams"),
+      count: prompts,
+    }));
 
   return (
     <>
-      {byDay && (
+      {byDay !== undefined && (
         <Stack sx={{ gap: "8px" }}>
           <ChartCard title={t("Prompts read per day")} data={byDay} />
           <Note>
@@ -269,7 +273,7 @@ function Usage({ coverage }: { coverage: CopilotUsageCoverage }) {
         </Stack>
       )}
       <Box sx={TWO_COLUMNS}>
-        {byTeam && <ChartCard title={t("Prompts by team")} data={byTeam} bars />}
+        {byTeam !== undefined && <ChartCard title={t("Prompts by team")} data={byTeam} bars />}
         <ChartCard title={t("Prompts by app")} data={byApp} bars />
       </Box>
       {teams?.some(({ name }) => name === null) && (
@@ -285,7 +289,8 @@ function Usage({ coverage }: { coverage: CopilotUsageCoverage }) {
 
 interface ChartCardProps {
   title: string;
-  data: Count[];
+  /** Null when it is hidden for a small group. */
+  data: Count[] | null;
   /** One horizontal bar per name instead of one column per day. */
   bars?: boolean;
 }
@@ -294,7 +299,9 @@ function ChartCard({ title, data, bars = false }: ChartCardProps) {
   const { t } = useTranslation();
   return (
     <DashboardCard title={title}>
-      {data.every(({ count }) => count === 0) ? (
+      {!data ? (
+        <Note>{t("Not shown for small groups")}</Note>
+      ) : data.every(({ count }) => count === 0) ? (
         <Note>{t("No prompts in this period")}</Note>
       ) : (
         <Box

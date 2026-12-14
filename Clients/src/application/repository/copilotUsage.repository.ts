@@ -198,15 +198,16 @@ export interface CopilotUsageCoverage {
   /**
    * Prompts read by the checks of each UTC day (YYYY-MM-DD), oldest first, days without any
    * included. Not the day a prompt was sent. A server before this field and by_team sends neither.
+   * Null: hidden, because it would show the use of fewer than 5 people while names are off.
    */
-  by_day?: Array<{ day: string; prompts: number }>;
+  by_day?: Array<{ day: string; prompts: number }> | null;
   /** Most prompts first; last, with an empty class, those of all other apps. */
   apps: Array<{ app_class: string; prompts: number }>;
   /**
    * Prompts read per team, most first, current teams without any included. Last, without a
-   * name, those of teams no longer covered and of small teams while names are off.
+   * name, those of teams no longer covered and of small teams while names are off. Null as in by_day.
    */
-  by_team?: Array<{ name: string | null; prompts: number }>;
+  by_team?: Array<{ name: string | null; prompts: number }> | null;
   /**
    * Each person by their latest check. Rounded numbers may not add up to `covered`. Null when there are no numbers or they are hidden.
    */

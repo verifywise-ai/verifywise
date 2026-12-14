@@ -170,16 +170,17 @@ export interface Coverage {
   prompts: { read: number; checked: number; not_checked: number };
   /**
    * Prompts read on each UTC day of the period, oldest first, days without any included. It is
-   * the day of the check, not the day a prompt was sent. Empty while `waiting`.
+   * the day of the check, not the day a prompt was sent. Empty while `waiting`. Null when hidden,
+   * see hideSmallGroups.
    */
-  by_day: Array<{ day: string; prompts: number }>;
+  by_day: Array<{ day: string; prompts: number }> | null;
   /** Most prompts first. Last, with an empty class, those of all other apps and of none. */
   apps: Array<{ app_class: string; prompts: number }>;
   /**
    * Prompts read per team, most first, current teams without any included. Last, without a
-   * name, those of teams that are no longer covered and of small teams while names are off.
+   * name, those of teams that are no longer covered and of small teams while names are off. Null when hidden.
    */
-  by_team: Array<{ name: string | null; prompts: number }>;
+  by_team: Array<{ name: string | null; prompts: number }> | null;
   people: CoveragePeople | null;
   people_hidden: boolean;
   /** The numbers of people are given to the nearest 5. */
@@ -247,7 +248,7 @@ async function readPrompts(select: Select): Promise<Coverage["prompts"]> {
 
 /** A day on which nothing was read has no row, so the days come from the period itself. */
 const readDays = (select: Select) =>
-  select<Coverage["by_day"][number]>(
+  select<NonNullable<Coverage["by_day"]>[number]>(
     `SELECT to_char(CAST(:today AS date) - ago, 'YYYY-MM-DD') AS day,
             COALESCE(sum(s.prompts_read), 0)::int AS prompts
        FROM generate_series(0, :days - 1) AS ago
@@ -262,7 +263,7 @@ const readDays = (select: Select) =>
  * one number. The setting is read in the same statement, as in readPeople.
  */
 const readTeams = (select: Select) =>
-  select<Coverage["by_team"][number]>(
+  select<NonNullable<Coverage["by_team"]>[number]>(
     `WITH counted AS (
        SELECT s.group_id, sum(s.prompts_read) AS prompts
          FROM copilot_usage_daily_stats s WHERE ${PERIOD}
@@ -282,6 +283,36 @@ const readTeams = (select: Select) =>
      HAVING named.name IS NOT NULL OR sum(counted.prompts) > 0
       ORDER BY named.name IS NULL, prompts DESC, named.name COLLATE "C";`,
   );
+
+/**
+ * Takes out what would show the use of fewer than 5 people while names are off: both lists when
+ * no more are covered in all, and the teams when the ones without a name have no more together,
+ * because the total less the named teams gives theirs. Call it after the lists were read: names
+ * turned off in between then count.
+ */
+async function hideSmallGroups(
+  select: Select,
+  lists: Pick<Coverage, "by_day" | "by_team">,
+): Promise<Pick<Coverage, "by_day" | "by_team">> {
+  const [row] = await select<{ names: boolean; covered: number; unnamed: number }>(
+    `SELECT c.show_employee_names AS names, COALESCE(sum(team.people), 0)::int AS covered,
+            COALESCE(sum(team.people) FILTER (WHERE team.people < :smallTeam), 0)::int AS unnamed
+       FROM copilot_usage_connections c
+       LEFT JOIN (
+         SELECT t.organization_id, t.group_id, count(p.id) AS people
+           FROM copilot_usage_teams t
+           LEFT JOIN copilot_usage_people p
+             ON p.organization_id = t.organization_id AND p.group_id = t.group_id
+          GROUP BY t.organization_id, t.group_id) team
+         ON team.organization_id = c.organization_id
+      WHERE c.organization_id = :orgId
+      GROUP BY c.show_employee_names;`,
+  );
+  if (!row || row.names) return lists;
+  if (row.covered < SMALL_TEAM_SIZE) return { by_day: null, by_team: null };
+  const isSmall = row.unnamed > 0 && row.unnamed < SMALL_TEAM_SIZE;
+  return isSmall ? { ...lists, by_team: null } : lists;
+}
 
 async function readApps(select: Select): Promise<Coverage["apps"]> {
   const apps = await select<Coverage["apps"][number]>(
@@ -399,9 +430,11 @@ export function getCoverage(orgId: number, now: Date = new Date()): Promise<Cove
     return {
       ...coverage,
       prompts: await readPrompts(select),
-      by_day: await readDays(select),
       apps: await readApps(select),
-      by_team: await readTeams(select),
+      ...(await hideSmallGroups(select, {
+        by_day: await readDays(select),
+        by_team: await readTeams(select),
+      })),
       // Counts of an earlier connection say nothing about the people of this one.
       ...(lastFinishedAt ? await readPeople(select) : {}),
       open_findings: open,

@@ -312,8 +312,8 @@ export const de: Record<string, string> = {
   "Open findings: {count}": "Offene Feststellungen: {count}",
   "Open findings: {count}. See the Prompts tab for the prompts behind them.":
     "Offene Feststellungen: {count}. Die zugehörigen Prompts finden Sie im Tab „Prompts“.",
-  "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
-    "Die Prüfung beginnt mit dem ersten Prüflauf, nachdem das Team einer Person hinzugefügt wurde. Früher gesendete Prompts werden nie geprüft.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are never checked.":
+    "Die Prüfung beginnt mit dem ersten Prüflauf, der eine Person in einem ausgewählten Team findet. Früher gesendete Prompts werden nie geprüft.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Das bedeutet nicht, dass es keine sensible Nutzung gab: Ein Teil der Nutzung wird nie geprüft.",
   "People, by their latest check": "Personen, nach ihrer letzten Prüfung",
@@ -654,8 +654,8 @@ export const fr: Record<string, string> = {
   "Open findings: {count}": "Constats ouverts : {count}",
   "Open findings: {count}. See the Prompts tab for the prompts behind them.":
     "Constats ouverts : {count}. Consultez l'onglet « Prompts » pour voir les prompts concernés.",
-  "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
-    "La vérification commence avec le premier contrôle effectué après l'ajout de l'équipe d'une personne. Les prompts envoyés avant ne sont jamais vérifiés.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are never checked.":
+    "La vérification commence avec le premier contrôle qui trouve une personne dans une équipe choisie. Les prompts envoyés avant ne sont jamais vérifiés.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Cela ne signifie pas qu'il n'y a eu aucun usage sensible : une partie de l'utilisation n'est jamais vérifiée.",
   "People, by their latest check": "Personnes, selon leur dernière vérification",
@@ -997,8 +997,8 @@ export const es: Record<string, string> = {
   "Open findings: {count}": "Hallazgos abiertos: {count}",
   "Open findings: {count}. See the Prompts tab for the prompts behind them.":
     "Hallazgos abiertos: {count}. Consulte la pestaña «Prompts» para ver los prompts correspondientes.",
-  "Checking starts with the first check after a person's team is added. Prompts sent before that are never checked.":
-    "La comprobación empieza con la primera revisión después de añadir el equipo de una persona. Los prompts enviados antes nunca se comprueban.",
+  "Checking starts with the first check that finds a person in a chosen team. Prompts sent before that are never checked.":
+    "La comprobación empieza con la primera revisión que encuentra a una persona en un equipo elegido. Los prompts enviados antes nunca se comprueban.",
   "This does not mean that there was no sensitive use: some use is never checked.":
     "Esto no significa que no haya habido ningún uso sensible: una parte del uso nunca se comprueba.",
   "People, by their latest check": "Personas, según su última comprobación",

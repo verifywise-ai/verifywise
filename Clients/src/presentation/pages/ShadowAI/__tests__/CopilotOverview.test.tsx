@@ -217,6 +217,14 @@ describe("usage", () => {
     expect(charts()).toEqual([]);
   });
 
+  it("says so when days and teams are hidden for a small group", async () => {
+    await ready({ by_day: null, by_team: null });
+    expect(screen.getByText("Prompts read per day")).toBeInTheDocument();
+    expect(screen.getByText("Prompts by team")).toBeInTheDocument();
+    expect(screen.getAllByText("Not shown for small groups")).toHaveLength(2);
+    expect(charts()).toEqual([]);
+  });
+
   it("leaves out the charts an older server sends no numbers for", async () => {
     const { by_day: _days, by_team: _teams, ...older } = coverage();
     show(() => older);

@@ -1718,7 +1718,9 @@ needs the same `COPILOT_USAGE_*` values as the backend.
   `day` is the UTC day of the check, not the day a prompt was sent, and a day
   without any is 0. The last row of `by_team` has no name: it holds the teams
   that were removed, of which only the group id is left, and, with employee
-  names off, the teams of fewer than 5 covered people.
+  names off, the teams of fewer than 5 covered people. With names off `by_team`
+  is `null` when those small teams have fewer than 5 people together, and both
+  lists are when fewer than 5 people are covered in all (`hideSmallGroups`).
 - **Retention.** See [Data retention](../domains/data-retention.md#copilot-usage).
 
 | Table (migration `20261213174319-copilot-usage-sync-tables.js`) | Holds |
