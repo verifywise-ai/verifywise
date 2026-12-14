@@ -157,8 +157,8 @@ const TRANSLATED = [
 ];
 
 describe("extension catalog copy", () => {
-  it("lists the nine extensions with a sentence for each", () => {
-    expect(catalog).toHaveLength(9);
+  it("lists the ten extensions with a sentence for each", () => {
+    expect(catalog).toHaveLength(10);
     for (const [key] of catalog) {
       expect(EXTENSION_ENABLED_MESSAGE[key]).toBeTruthy();
       expect(EXTENSION_DISABLED_MESSAGE[key]).toBeTruthy();

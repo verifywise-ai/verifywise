@@ -33,6 +33,7 @@ export const EXTENSION_ENABLED_MESSAGE: Record<string, string> = {
   "dataset-bulk-upload": "Dataset bulk upload enabled.",
   "jira-incidents": "Jira incidents enabled.",
   "framework-import": "Framework import enabled.",
+  "copilot-usage": "Copilot usage enabled.",
 };
 
 export const EXTENSION_DISABLED_MESSAGE: Record<string, string> = {
@@ -45,4 +46,5 @@ export const EXTENSION_DISABLED_MESSAGE: Record<string, string> = {
   "dataset-bulk-upload": "Dataset bulk upload disabled.",
   "jira-incidents": "Jira incidents disabled.",
   "framework-import": "Framework import disabled.",
+  "copilot-usage": "Copilot usage disabled.",
 };

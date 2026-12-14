@@ -21,6 +21,7 @@ import SlackConfiguration from "../slack/SlackConfiguration";
 import ModelLifecycleConfig from "../model-lifecycle/ModelLifecycleConfig";
 import { JiraAssetsConfiguration } from "../jira-assets/JiraAssetsConfiguration";
 import { JiraIncidentsConfiguration } from "../jira-incidents/JiraIncidentsConfiguration";
+import CopilotUsageConfiguration from "../copilot-usage/CopilotUsageConfiguration";
 import { useCan, usePermissionsSettled } from "../../../../application/hooks/useCan";
 import { palette, radiusPx, status } from "../../../themes/palette";
 import ConfirmDisableModal from "../ConfirmDisableModal";
@@ -378,6 +379,7 @@ export default function ExtensionSettingsPage() {
           {extension.enabled && extension.key === "jira-incidents" && (
             <JiraIncidentsConfiguration />
           )}
+          {extension.enabled && extension.key === "copilot-usage" && <CopilotUsageConfiguration />}
 
           {/* Actions, with the connection test result right under them */}
           <Stack spacing="8px" data-testid="extension-actions">

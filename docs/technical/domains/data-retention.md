@@ -13,6 +13,7 @@ Admins see and set how long each kind of record is kept in **Settings → Data r
 | Model risk metrics | `mrm_org_settings.retention_months` | `mrm_retention_prune` |
 | Evidence files | org default in `file_org_settings`, per-file `retention_policy` | never deleted (archived) |
 | Shadow AI events, daily rollups, alert history | Shadow AI settings | `shadowAiAggregation.service.ts` |
+| Copilot usage findings (the flagged prompts, `copilot_usage_occurrences`; shown only to an organization with a connection row) | `copilot_usage_connections.retention_days` (30 to 365, default 90) | `copilot_usage_retention`, see [below](#copilot-usage) |
 | Super admin activity (`super_admin_activity`) | not configurable | never deleted (kept indefinitely), see below |
 | MCP call log (`mcp_call_logs`) | the audit records period (it is in `AUDIT_RECORD_TABLES`) | `data_retention_prune`; rows without an organization (a pure super admin's calls, and super admins' calls to the deployment tools) are deployment-wide and kept, like super admin activity |
 | MCP sign-in (`oauth_clients`, `oauth_authorization_codes`, `oauth_grants`, `oauth_refresh_tokens`) | not configurable: codes a day past expiry, refresh tokens at expiry, connections 30 days after revocation or once no live refresh token is left, clients 30 days old that no connection or code uses | daily job `mcp_oauth_cleanup` at 3:45 (`actions/mcpOAuthCleanup.ts`) |
@@ -30,7 +31,7 @@ API (all `authorize("organization.admin")`, `Servers/routes/dataRetention.route.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/data-retention` | every row of the tab in one response; AI Gateway rows show as unavailable if the gateway is unreachable |
+| GET | `/api/data-retention` | every row of the tab in one response; AI Gateway rows show as unavailable if the gateway is unreachable. The Copilot usage row carries `editable` |
 | GET | `/api/data-retention/audit-records/preview?months=N` | number of records a period would delete |
 | PUT | `/api/data-retention/audit-records` | set the audit period |
 
@@ -38,7 +39,7 @@ API (all `authorize("organization.admin")`, `Servers/routes/dataRetention.route.
 
 Only Admins change organization-wide periods, checked on the server. The `/api/data-retention` routes rely on `authorize("organization.admin")` alone (no role-name check in the handler), so a custom role granted that permission can use them. `PUT /api/mrm/settings` returns 403 "Only admins can change retention periods" when the body contains `retention_months` and the caller's role does not hold `organization.admin` (resolved by `roleHasPermission`, the same check `authorize()` uses, through `canChangeRetentionPeriods` in `utils/retentionAudit.utils.ts`; SuperAdmin keeps access); alert settings in the same endpoint are unchanged. `PATCH /api/shadow-ai/settings` stays Admin/SuperAdmin only, except that a save changing only retention periods is also allowed for a role holding `organization.admin`; the rate limit stays Admin only. AI Gateway settings use `require_admin` (role name `Admin`), so a custom role sees the gateway rows but the gateway rejects its save with "Admin access required". The file org default route is `authorize("organization.admin")`. On the client, the Data retention tab and the MRM retention section use `useHasPermission("organization.admin", { fallbackToAdmin: true })`. Per-file evidence retention (`retention_policy`, `expiry_date`) keeps today's permissions: project members and the file's owner.
 
-Every retention change leaves a ledger entry (`entity_type` `data_retention`, `event_type` `Update`, written by `appendRetentionChangeToLedger` in `utils/retentionAudit.utils.ts`): the audit period (`PUT /api/data-retention/audit-records`), the MRM metric period (`updateMrmSettingsHandler`, only when `retention_months` actually changes), the evidence default policy (`PUT` file org settings, only when `default_retention_policy` changes), the three Shadow AI periods (`updateSettings` in `shadowAi.ctrl.ts`, only for `retention_*` keys in the body that changed) and the AI Gateway periods. For the gateway, Express handles `PUT /api/ai-gateway/guardrails/settings` itself (`controllers/aiGatewaySettings.ctrl.ts`, registered before the proxy in `routes/aiGateway.route.ts`): it reads the current settings, forwards the PUT with the caller's org, user, role and request id (30 s timeout, as the proxy had), returns the gateway's status and body unchanged (errors included), and appends one entry describing the retention keys present in the request body that changed (`log_retention_days`, `spend_log_retention_days`, `auto_purge_enabled`, `mcp_audit_retention_days`). The Agent Control entry is labelled "Agent Control log retention" and describes null as "the deployment default". When the old settings could not be read, the entry says "set to X". A failed append is logged and never fails the request.
+Every retention change leaves a ledger entry (`entity_type` `data_retention`, `event_type` `Update`, written by `appendRetentionChangeToLedger` in `utils/retentionAudit.utils.ts`): the audit period (`PUT /api/data-retention/audit-records`), the MRM metric period (`updateMrmSettingsHandler`, only when `retention_months` actually changes), the evidence default policy (`PUT` file org settings, only when `default_retention_policy` changes), the three Shadow AI periods (`updateSettings` in `shadowAi.ctrl.ts`, only for `retention_*` keys in the body that changed), the Copilot usage period (`updateCopilotUsageSettings`, only when `retention_days` changes, whichever screen saved it) and the AI Gateway periods. For the gateway, Express handles `PUT /api/ai-gateway/guardrails/settings` itself (`controllers/aiGatewaySettings.ctrl.ts`, registered before the proxy in `routes/aiGateway.route.ts`): it reads the current settings, forwards the PUT with the caller's org, user, role and request id (30 s timeout, as the proxy had), returns the gateway's status and body unchanged (errors included), and appends one entry describing the retention keys present in the request body that changed (`log_retention_days`, `spend_log_retention_days`, `auto_purge_enabled`, `mcp_audit_retention_days`). The Agent Control entry is labelled "Agent Control log retention" and describes null as "the deployment default". When the old settings could not be read, the entry says "set to X". A failed append is logged and never fails the request.
 
 ## Daily job
 
@@ -53,6 +54,23 @@ Every retention change leaves a ledger entry (`entity_type` `data_retention`, `e
 - After the audit work the job calls the AI Gateway (below).
 - Last, it deletes `data_retention_runs` rows older than 13 months, keeping the latest row per (org, record type) so "Last cleanup" always has a value (`pruneRetentionRunHistory`, batched per org).
 - The MRM prune and the Shadow AI cleanup record a `failed` run when they fail (Shadow AI: per cleanup type whose period is above 0; the other types still run). When the Shadow AI settings cannot be read, a `failed` run with no cutoff is recorded for each of the three Shadow AI types, as the MRM prune does when its settings read fails.
+
+## Copilot usage
+
+`copilot_usage_retention`, cron `15 4 * * *`, action `services/automations/actions/copilotUsageRetention.ts`. It runs for every organization with a `copilot_usage_connections` row, also while the extension is off, the tenant is disconnected or the deployment no longer offers the feature: what was stored before still expires. One organization's failure does not stop the others.
+
+In this order, per organization:
+
+1. `copilot_usage_occurrences` whose prompt (`occurred_at`) is older than `retention_days`, whether or not they belong to a finding.
+2. `copilot_usage_processed` (hashes of handled prompts) older than 8 days: one day more than the oldest prompt a sync reads (`SYNC_MAX_AGE_DAYS`), so a cleanup during a read cannot make a prompt look new.
+3. `copilot_usage_daily_stats` and `copilot_usage_approved_daily` more than 365 days old, by UTC day.
+4. `copilot_usage_people` in no current team and without an occurrence. Somebody still in a team but without an occurrence keeps the row and loses only the name and email. A team whose Microsoft group was not found is still a team.
+
+Findings are never changed or deleted, so they keep their prompt and people counts. Ages are computed in SQL from one `now`, in hours and UTC days, independent of the session's time zone.
+
+Each batch of 10,000 rows is its own transaction. It locks the connection row first, as a sync's save does, and then reads `retention_days`, so a running save waits for one batch at most and a person who just got an occurrence is not deleted. At most 500 batches per organization per run, all steps together; then the run is `capped` and the next day goes on. The run is recorded as `copilot_usage_occurrences` and counts occurrences only. A failed run stores a fixed sentence, never the database error.
+
+The row is saved through `PUT /api/v1/copilot-usage/settings`. `editable` is true when that route would let the caller in: the extension is available and enabled, and the caller holds `extension.admin`. Otherwise the tab shows "Read-only". When the extension being off is the only reason, the row also carries `readOnlyReason: "extension_off"`, and the tab says that the period can be changed while the extension is on. The tab asks before a shorter period is saved.
 
 ## Audit ledger pruning and why verification still holds
 
@@ -104,4 +122,4 @@ The log of super admin actions (Super Admin → Activity, `GET /api/v1/super-adm
 
 ## Tests
 
-Real-DB: `Servers/tests/integration/audit-ledger-retention.test.ts` (prune then verify, trigger rejections, checkpoint immutability) and `tenant-isolation/data-retention.isolation.test.ts`. Unit tests sit beside the utils, controller and job; gateway tests are in `AIGateway/tests/test_retention.py`.
+Real-DB: `Servers/tests/integration/audit-ledger-retention.test.ts` (prune then verify, trigger rejections, checkpoint immutability) and `tenant-isolation/data-retention.isolation.test.ts`. Unit tests sit beside the utils, controller and job; gateway tests are in `AIGateway/tests/test_retention.py`. Copilot usage: `Servers/tests/integration/copilotUsage.retention.test.ts`.

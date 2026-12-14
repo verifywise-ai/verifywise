@@ -248,7 +248,12 @@ export const canUserAccessFile = async (
   return result.length > 0;
 };
 
-export const getFileMetadataByProjectId = async (project_id: number, organizationId: number) => {
+export const getFileMetadataByProjectId = async (
+  project_id: number,
+  organizationId: number,
+  onlyReadableBy?: FileReader,
+) => {
+  const access = readableByFilter("f", onlyReadableBy);
   const query = `SELECT
   f.id,
   f.filename,
@@ -259,10 +264,11 @@ export const getFileMetadataByProjectId = async (project_id: number, organizatio
   u.surname AS uploader_surname
     FROM files f
   JOIN users u ON f.uploaded_by = u.id
-    WHERE f.organization_id = :organizationId AND project_id = :project_id
+    WHERE f.organization_id = :organizationId AND f.project_id = :project_id
+      ${access.clause}
     ORDER BY uploaded_time DESC, id ASC`;
   const result = await sequelize.query(query, {
-    replacements: { organizationId, project_id },
+    replacements: { ...access.replacements, organizationId, project_id },
     mapToModel: true,
     model: FileModel,
   });

@@ -328,6 +328,18 @@ describe("startManualRun", () => {
     const err = await startManualRun("jira-assets", 5, 8).catch((e) => e);
     expect(err).toBeInstanceOf(SyncNotReadyError);
     expect(err).toMatchObject({ status: 404, message: "Not configured" });
+    expect(err.code).toBeUndefined();
+    mockReadiness.mockResolvedValue({
+      ready: false,
+      status: 400,
+      reason: "Add a team first",
+      code: "team_missing",
+    });
+    await expect(startManualRun("jira-assets", 5, 8)).rejects.toMatchObject({
+      status: 400,
+      message: "Add a team first",
+      code: "team_missing",
+    });
     expect(mockEnqueue).not.toHaveBeenCalled();
   });
 

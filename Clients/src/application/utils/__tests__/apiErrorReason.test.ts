@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  getApiErrorCode,
   getApiErrorReason,
   getApiValidationMessage,
   getClientErrorReason,
@@ -24,6 +25,19 @@ describe("getApiErrorReason", () => {
         response: { message: "Bad Request", data: "MLflow is not configured." },
       }),
     ).toBe("MLflow is not configured.");
+  });
+
+  it("reads the reason and the code of a 4xx that carries both", () => {
+    const error = { response: { data: { message: "Add a team first", code: "team_missing" } } };
+    expect(getApiErrorReason(error)).toBe("Add a team first");
+    expect(getApiErrorCode(error)).toBe("team_missing");
+  });
+
+  it("finds no code in a plain reason or without an answer", () => {
+    expect(getApiErrorCode({ response: { data: "Add a team first" } })).toBeNull();
+    expect(getApiErrorCode({ response: { data: { code: 7 } } })).toBeNull();
+    expect(getApiErrorCode(new Error("network down"))).toBeNull();
+    expect(getApiErrorCode(null)).toBeNull();
   });
 
   it("ignores the generic status text and non-string payloads", () => {

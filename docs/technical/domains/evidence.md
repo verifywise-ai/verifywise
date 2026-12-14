@@ -187,6 +187,13 @@ the caller cannot open. The folder routes (`/virtual-folders`, `/tree`, `/:id`, 
 subfolder, a file the caller cannot open answers 403. `/file-manager/search` covers
 organization-level files only.
 
+The AI Advisor's file tools follow the same rule for the person chatting: `fetch_files`, `get_file_detail`,
+`get_files_by_entity`, `get_file_change_history`, `get_file_analytics`, `get_file_executive_summary`,
+`list_files_for_model` and the folder tools (`fetch_virtual_folders`, `get_folder_tree`, `get_folder_files`,
+`get_uncategorized_files`). Totals, sizes and top uploaders cover only those files, a file the person cannot
+open answers "File not found.", and without a known user the tools return nothing (`actingFileReader` in
+`advisor/functions/useCaseScope.ts`).
+
 ### Files
 
 | Method | Endpoint     | Description                |

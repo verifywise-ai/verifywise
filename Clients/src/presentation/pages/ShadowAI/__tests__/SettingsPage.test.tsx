@@ -35,6 +35,13 @@ vi.mock("../../../../application/repository/shadowAi.repository", () => ({
   updateSettingsConfig: (...args: any[]) => mockUpdateSettingsConfig(...args),
 }));
 
+const copilot = { available: false, admin: true };
+vi.mock("../../../../application/contexts/Extensions.context", async (original) => ({
+  ...(await original<object>()),
+  useExtensions: () => ({ getByKey: () => (copilot.available ? { enabled: false } : undefined) }),
+}));
+vi.mock("../../../../application/hooks/useCan", () => ({ useCan: () => copilot.admin }));
+
 const mockOpenGuide = vi.fn();
 vi.mock("../../../components/UserGuide/UserGuideSidebarContext", () => ({
   useUserGuideSidebarContext: () => ({ open: mockOpenGuide }),
@@ -853,5 +860,21 @@ describe("ShadowAI - SettingsPage", () => {
       expect(consoleSpy).toHaveBeenCalled();
     });
     consoleSpy.mockRestore();
+  });
+
+  it("links to the Copilot setup only where it is available, for those who may manage it", async () => {
+    const shown = async () => {
+      const { unmount } = renderWithProviders(<SettingsPage />);
+      await screen.findByText("Approval status");
+      const found = screen.queryByRole("button", { name: "Copilot settings" }) !== null;
+      unmount();
+      return found;
+    };
+    expect(await shown()).toBe(false);
+    copilot.available = true;
+    expect(await shown()).toBe(true);
+    copilot.admin = false;
+    expect(await shown()).toBe(false);
+    Object.assign(copilot, { available: false, admin: true });
   });
 });

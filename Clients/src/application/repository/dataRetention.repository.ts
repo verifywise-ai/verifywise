@@ -10,6 +10,7 @@ export type RetentionRecordKey =
   | "shadow_ai_events"
   | "shadow_ai_daily_rollups"
   | "shadow_ai_alert_history"
+  | "copilot_usage_occurrences"
   | "server_logs";
 
 export type RetentionPeriod =
@@ -37,6 +38,10 @@ export interface RetentionRow {
   usesDeploymentDefault?: boolean;
   deploymentDefaultDays?: number;
   minDays?: number;
+  /** Copilot usage: whether this user may change the period now. Absent means yes. */
+  editable?: boolean;
+  /** Copilot usage: set when only the extension being off keeps this user from changing it. */
+  readOnlyReason?: "extension_off";
 }
 
 export interface DataRetentionOverview {

@@ -215,6 +215,7 @@ describe("NAV_GROUPS: item map", () => {
       "Shadow AI: User activity /shadow-ai/user-activity/users",
       "Shadow AI: AI tools /shadow-ai/tools",
       "Shadow AI: Rules & alerts /shadow-ai/rules",
+      "Shadow AI: Microsoft 365 Copilot /shadow-ai/copilot",
       "Shadow AI: Shadow AI settings /shadow-ai/settings",
       "Code: Scan /ai-detection/scan",
       "Code: Repositories /ai-detection/repositories",
@@ -281,6 +282,7 @@ describe("NAV_GROUPS: item map", () => {
       whenDenied: "disable",
       deniedTooltip: "Admin access required.",
     });
+    expect(findSub("ai-detection", "copilot").gate).toEqual({ copilotAccess: true });
     expect(findSub("settings", "super-admin").gate).toEqual({ superAdmin: true });
   });
 
@@ -345,6 +347,7 @@ describe("resolveActive", () => {
     ["/shadow-ai/tools", "", "ai-detection", "ai-tools"],
     ["/shadow-ai/tools/12", "", "ai-detection", "ai-tools"],
     ["/shadow-ai/rules/alerts", "", "ai-detection", "rules"],
+    ["/shadow-ai/copilot", "", "ai-detection", "copilot"],
     ["/shadow-ai/settings", "", "ai-detection", "shadow-ai-settings"],
     ["/ai-detection/scan", "", "ai-detection", "scan"],
     ["/ai-detection/repositories", "", "ai-detection", "repositories"],

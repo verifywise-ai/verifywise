@@ -1,5 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
-import { Route, Routes } from "react-router";
+import { Route, Routes, useLocation } from "react-router";
 import { http, HttpResponse } from "msw/http";
 import { server } from "../../../../test/mocks/server";
 import { queryClient } from "../../../../application/config/queryClient";
@@ -29,7 +29,9 @@ const TEST_AUTH_TOKEN = [
 
 // Dummy components for test routes
 const Dashboard = () => <div data-testid="dashboard">Dashboard</div>;
-const LoginPage = () => <div data-testid="login-page">Login</div>;
+const LoginPage = () => (
+  <div data-testid="login-page">Login {JSON.stringify(useLocation().state)}</div>
+);
 
 /** Helper that renders ProtectedRoute within a <Routes> so redirects work. */
 function renderProtected(options: { route?: string; authToken?: string }) {
@@ -91,6 +93,15 @@ describe("ProtectedRoute", () => {
     await waitFor(() => {
       expect(screen.getByTestId("login-page")).toBeInTheDocument();
     });
+  });
+
+  it("leaves the query out of the login redirect", async () => {
+    // A sign-in return (?code=...&state=...) must not be copied into the browser history.
+    renderProtected({ route: "/vendors?code=the-code&state=the-state#the-hash", authToken: "" });
+
+    const login = await screen.findByTestId("login-page");
+    expect(login).toHaveTextContent("/vendors");
+    expect(login).not.toHaveTextContent(/the-code|the-state|the-hash/);
   });
 
   it("renders the protected component when a valid auth token exists", async () => {

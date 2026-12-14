@@ -261,6 +261,88 @@ describe("ExtensionSyncPanel", () => {
     expect(onRunCompleted).toHaveBeenCalledWith(done);
   });
 
+  it.each([
+    ["as text", "Set it up first"],
+    ["with a code", { message: "Set it up first", code: "setup_missing" }],
+  ])("shows the server's reason for a refusal %s", async (_form, data) => {
+    const error = { status: 400, message: "Bad Request", response: { data } };
+    mockUseExtensionSync.mockReturnValue(
+      hookState({ syncNow: vi.fn().mockResolvedValue({ kind: "refused", error }) }),
+    );
+    renderPanel();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
+    });
+    expect(await screen.findByText("Set it up first")).toBeInTheDocument();
+  });
+
+  describe("with the extension's own words", () => {
+    const messages = {
+      run: (r: ExtensionRun) => (r.code ? `Text of ${r.code}` : null),
+      refusal: (error: unknown) => (error === "known" ? "Do this first" : null),
+    };
+    const raw = run({ status: "failed", code: "broken", message: "Raw server text" });
+    const clickSync = async (outcome: unknown) => {
+      mockUseExtensionSync.mockReturnValue(
+        hookState({ syncNow: vi.fn().mockResolvedValue(outcome) }),
+      );
+      renderPanel({ messages });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
+      });
+    };
+
+    it("asks for no error toasts", () => {
+      mockUseExtensionSync.mockReturnValue(hookState());
+      renderPanel({ messages });
+      expect(mockUseExtensionSync).toHaveBeenCalledWith("jira-assets", {
+        persistSchedule: true,
+        quiet: true,
+      });
+    });
+
+    it("describes the last run, completed early or failed", () => {
+      const early = run({ code: "early", message: "Raw server text" });
+      for (const last of [raw, early]) {
+        mockUseExtensionSync.mockReturnValue(
+          hookState({ status: status({ last_finished_run: last }) }),
+        );
+        const { unmount } = renderPanel({ messages });
+        expect(screen.getByRole("alert")).toHaveTextContent(`Text of ${last.code}`);
+        expect(screen.queryByText(/Raw server text/)).toBeNull();
+        unmount();
+      }
+    });
+
+    it.each([
+      ["a failed run", { kind: "done", run: raw }, "Text of broken"],
+      ["a known refusal", { kind: "refused", error: "known" }, "Do this first"],
+      [
+        "an unknown refusal",
+        { kind: "refused", error: { status: 400, message: "Raw server text" } },
+        "The sync did not start. Try again.",
+      ],
+      [
+        "a run in progress",
+        { kind: "refused", error: { status: 409 } },
+        "A sync is already running. Try again when it finishes.",
+      ],
+    ])("describes %s after Sync now", async (_name, outcome, text) => {
+      await clickSync(outcome);
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByText(/Raw server text/)).toBeNull();
+    });
+
+    it.each([
+      ["known", "Do this first"],
+      ["other", "Could not save the sync settings. Try again."],
+    ])("describes a refused schedule: %s", (scheduleFailure, text) => {
+      mockUseExtensionSync.mockReturnValue(hookState({ scheduleError: true, scheduleFailure }));
+      renderPanel({ messages });
+      expect(screen.getByText(text)).toBeInTheDocument();
+    });
+  });
+
   it("locks the schedule controls until the saved schedule has loaded", () => {
     mockUseExtensionSync.mockReturnValue(hookState({ isLoading: true, status: null }));
     renderPanel();

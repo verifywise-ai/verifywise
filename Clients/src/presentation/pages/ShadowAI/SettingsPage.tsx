@@ -7,7 +7,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import {
   Stack,
   Typography,
@@ -56,6 +56,9 @@ import Select from "../../components/Inputs/Select";
 import { PageHeaderExtended } from "../../components/Layout/PageHeaderExtended";
 import { useUserGuideSidebarContext } from "../../components/UserGuide/UserGuideSidebarContext";
 import { palette, radiusPx } from "../../themes/palette";
+import { useExtensions } from "../../../application/contexts/Extensions.context";
+import { useCan } from "../../../application/hooks/useCan";
+import { COPILOT_USAGE_SETTINGS_PATH } from "../Extensions/copilot-usage/microsoftConnect";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../application/hooks/useTranslation";
 import { formatRelativeDate } from "../../../application/utils/dateFormatter";
@@ -136,6 +139,7 @@ export default function SettingsPage() {
           <Stack gap="16px">
             <ApiKeysSection />
             <SyslogConfigSection />
+            <CopilotSection />
           </Stack>
         </TabPanel>
         <TabPanel value={DATA_FORMATS} sx={panelSx} keepMounted>
@@ -1655,6 +1659,34 @@ const RISK_WEIGHTS = [
       "Uses the highest sensitivity score among departments accessing the tool. Finance, Legal, and HR are rated highest (80).",
   },
 ];
+
+/** Only where the extension is available to the organization, and for those who may set it up. */
+function CopilotSection() {
+  const cardSx = useCardSx();
+  const navigate = useNavigate();
+  const { t } = useTranslation();
+  const available = useExtensions().getByKey("copilot-usage") !== undefined;
+  const canManage = useCan("extension.admin");
+  if (!available || !canManage) return null;
+  return (
+    <Box sx={cardSx}>
+      <Stack gap="12px" alignItems="flex-start">
+        <Typography sx={sectionTitleSx}>Microsoft 365 Copilot</Typography>
+        <Typography sx={{ fontSize: 13, color: palette.status.default.text }}>
+          {t(
+            "Connect Microsoft 365 and choose the teams to cover. This is set up under Extensions.",
+          )}
+        </Typography>
+        <CustomizableButton
+          variant="outlined"
+          text={t("Copilot settings")}
+          testId="button-shadow-ai-copilot-settings"
+          onClick={() => navigate(COPILOT_USAGE_SETTINGS_PATH)}
+        />
+      </Stack>
+    </Box>
+  );
+}
 
 function RiskScoreSection() {
   const cardSx = useCardSx();

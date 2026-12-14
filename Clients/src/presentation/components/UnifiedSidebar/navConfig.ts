@@ -125,6 +125,13 @@ export const NAV_GROUPS: NavGroup[] = [
             countKey: "shadowAiAlerts",
           },
           {
+            id: "copilot",
+            label: "Microsoft 365 Copilot",
+            path: "/shadow-ai/copilot",
+            section: "Shadow AI",
+            gate: { copilotAccess: true },
+          },
+          {
             id: "shadow-ai-settings",
             label: "Shadow AI settings",
             path: "/shadow-ai/settings",

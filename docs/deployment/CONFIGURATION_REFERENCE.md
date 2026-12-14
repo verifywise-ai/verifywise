@@ -334,6 +334,59 @@ MLflow, Azure AI Foundry, Jira Assets and Jira incidents call the address an Adm
 | `OUTBOUND_BLOCK_PRIVATE_NETWORKS` | `true` also refuses 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 and `fc00::/7`. Use it on hosted deployments where extensions should only reach the internet | off | No |
 | `OUTBOUND_ALLOW_LOOPBACK` | `true` allows loopback addresses (only loopback, never link-local or metadata) for local development and tests. Never set it on a shared deployment | off | No |
 
+### Copilot usage
+
+Connects an organization to its Microsoft 365 tenant. It is open only to pilot organizations and needs a Microsoft Entra app registration that you own. It sends the text of the prompts it checks to the provider of the LLM key the organization chooses, and does not store that text. Details: [Extensions, Copilot usage](../technical/infrastructure/extensions.md#copilot-usage).
+
+| Variable | Description | Required |
+|----------|-------------|----------|
+| `COPILOT_USAGE_CLIENT_ID` | Application (client) ID of the Entra app registration | For Copilot usage |
+| `COPILOT_USAGE_CERTIFICATE` | The app's public certificate, PEM | For Copilot usage |
+| `COPILOT_USAGE_PRIVATE_KEY` | The certificate's private key, PEM, without a passphrase | For Copilot usage |
+| `COPILOT_USAGE_HASH_KEY` | A random secret for the keyed hashes that stand for people and prompts. Keep it: after a change every person and prompt counts as new | For Copilot usage |
+| `COPILOT_USAGE_ORG_IDS` | Organization ids that may use it, comma separated (`3,7`), or `*` for all | For Copilot usage |
+| `COPILOT_USAGE_PROMPT_PREVIEW` | `true` lets Admins read recent prompts of the chosen teams live from Microsoft. Nothing is stored. Only for a test tenant; leave it unset for customers. It adds the Prompts and Activity tabs | No |
+
+- If any of the first four is missing or blank, Copilot usage is unavailable to every organization.
+- If `COPILOT_USAGE_ORG_IDS` is empty or does not list an organization, that organization does not see the extension in the catalog and its routes answer 404. The value is read on every request, but the backend only sees a changed environment after it restarts.
+- If the certificate or key is not valid PEM, or does not match the certificate registered in Entra, the connect step fails and nothing is stored.
+- Write a PEM value on one line, with a literal `\n` between its lines. The server turns each `\n` back into a line break.
+
+```bash
+COPILOT_USAGE_CLIENT_ID=00000000-0000-0000-0000-000000000000
+COPILOT_USAGE_CERTIFICATE="-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----"
+COPILOT_USAGE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----"
+COPILOT_USAGE_HASH_KEY=<output of: openssl rand -hex 32>
+COPILOT_USAGE_ORG_IDS=2
+```
+
+Set them on the backend and, with the same values, on the worker, which runs the syncs. `docker-compose.yml` passes only the variables it lists to each container, so uncomment the Copilot usage block of both, or use an env file as `docker-compose.prod.yml` does. The Ansible templates, the Kubernetes manifests and the Helm chart do not pass these variables yet.
+
+#### Entra app registration
+
+Create one app registration for the deployment, in your own Microsoft Entra tenant.
+
+1. **Supported account types:** accounts in any organizational directory (multi-tenant). Each customer organization consents to it in its own tenant.
+2. **Credential:** upload the public certificate under Certificates. Do not create a client secret: the app signs in with the certificate only.
+3. **Redirect URI** (Web): `<FRONTEND_URL>/extensions/copilot-usage/callback`, for example `https://app.example.com/extensions/copilot-usage/callback`. The same address is used for the administrator sign-in and for the consent step, so register it once. It must match `FRONTEND_URL` exactly.
+4. **API permissions**, all three as application permissions (not delegated) on Microsoft Graph:
+   - `AiEnterpriseInteraction.Read.All`
+   - `GroupMember.ReadBasic.All`
+   - `User.ReadBasic.All`
+
+   Do not grant them in your own tenant on the customers' behalf. Each customer's Global Administrator or Privileged Role Administrator grants them when connecting.
+5. **Administrator role claim** (required). The connect step reads the `wids` claim of the sign-in ID token to confirm that the person is a Global Administrator or Privileged Role Administrator. Set the app registration up to send it, in one of two ways:
+   - Portal: **Token configuration**, **Add groups claim**, select **Directory roles**, then **Save**.
+   - Manifest: set `"groupMembershipClaims": "DirectoryRole"`. `"All"` also works, but it adds security groups and distribution lists, which Copilot usage does not need.
+
+   Without the claim every sign-in is refused with the error `not_admin`, and even a Global Administrator reads "Sign in with a Global Administrator or Privileged Role Administrator account of your Microsoft 365 organization". If that happens to a real administrator, check this step first.
+
+   Microsoft documents that `groupMembershipClaims` controls `wids` in its [access token claims reference](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference), and the portal and manifest steps in [optional claims](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims). That the ID token then carries `wids` too has not been confirmed on a real tenant yet.
+
+#### Proxy logs
+
+Microsoft returns to the callback page with a one-time sign-in code and state in the query string. Any proxy in front of the app must not write the query of `/extensions/copilot-usage/callback` to its logs. The frontend container's `Clients/nginx.conf` already does this: the callback location has no access log, and the page's `Referrer-Policy` is `strict-origin` there so the address is not sent on as a referrer. A host proxy, the Ansible nginx template, the Kubernetes and Helm ingress and the sample configurations in the guides do not do this by themselves. Turn off access logging for that path, or strip the query from the logged address, and check that a load balancer or CDN does the same.
+
 ### AI Gateway
 
 The backend and the EvalServer call the AI Gateway's internal API with a shared key. Set the same value on the backend, the AI Gateway and the EvalServer, including any separate worker process or container (it runs the daily retention job). Both sides trim surrounding whitespace, and a whitespace-only value counts as not set.

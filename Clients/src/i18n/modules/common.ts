@@ -2,6 +2,7 @@
 // Spread into ../translations.ts alongside the domain modules.
 
 export const de: Record<string, string> = {
+  "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "Tage",
   "open": "offen",
   "prohibited": "verboten",
@@ -2974,7 +2975,7 @@ export const de: Record<string, string> = {
   "Find unassessed models": "Nicht bewertete Modelle finden",
   "Find unreviewed agents": "Nicht überprüfte Agenten finden",
   "Find unused frameworks": "Nicht verwendete Rahmenwerke finden",
-  "Finding": "Befund",
+  "Finding": "Feststellung",
   "Flags when today": "Markiert, wenn heute",
   "Folder assignment updated.": "Ordnerzuweisung aktualisiert.",
   "Form builder": "Formular-Builder",
@@ -4832,6 +4833,7 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "jours",
   "open": "ouvertes",
   "prohibited": "interdit",
@@ -7810,7 +7812,7 @@ export const fr: Record<string, string> = {
   "Find unassessed models": "Trouver les modèles non évalués",
   "Find unreviewed agents": "Trouver les agents non examinés",
   "Find unused frameworks": "Trouver les référentiels inutilisés",
-  "Finding": "Résultat",
+  "Finding": "Constat",
   "Flags when today": "Signale lorsque aujourd'hui",
   "Folder assignment updated.": "Attribution de dossier mise à jour.",
   "Form builder": "Constructeur de formulaire",
@@ -9667,6 +9669,7 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "días",
   "open": "abiertas",
   "prohibited": "prohibido",

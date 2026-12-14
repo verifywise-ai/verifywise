@@ -1,9 +1,10 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
+import { ApprovalRequestStatus } from "../domain.layer/enums/approval-workflow.enum";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 import { IAIAppDetail } from "../domain.layer/interfaces/i.aiApp";
 import { createAiAppQuery } from "./aiApp.utils";
-import { getApprovalStatusQuery } from "./approvalRequest.utils";
+import { latestApprovalStatusSql } from "./approvalState.utils";
 import { recordEntityChange } from "./changeHistory.base.utils";
 import { projectVisibilitySql } from "./projectVisibility.utils";
 
@@ -52,6 +53,17 @@ function useCaseLabel(project: Pick<VisibleProject, "id" | "uc_id">): string {
   return project.uc_id ?? `#${project.id}`;
 }
 
+/**
+ * SQL for why a use case may not serve an AI app yet: 'pending' or 'rejected' by its latest
+ * approval decision, NULL when neither. The arguments are SQL expressions for its
+ * organization and its id. Copilot usage approvals (extensions/copilot-usage) use it too.
+ */
+export const unapprovedUseCaseSql = (organizationIdSql: string, projectIdSql: string): string =>
+  `CASE ${latestApprovalStatusSql(organizationIdSql, "'use_case'", projectIdSql)}
+     WHEN '${ApprovalRequestStatus.PENDING}' THEN 'pending'
+     WHEN '${ApprovalRequestStatus.REJECTED}' THEN 'rejected'
+   END`;
+
 /** Organizational use cases, and ones not (or not yet) approved, cannot be linked. */
 async function refuseUnlinkable(
   project: VisibleProject,
@@ -61,13 +73,15 @@ async function refuseUnlinkable(
   if (project.is_organizational) {
     throw new ValidationException(ORGANIZATIONAL_REFUSAL, "project_id", project.id);
   }
-  const approval = await getApprovalStatusQuery(
-    project.id,
-    "use_case",
-    organizationId,
-    transaction,
+  const [{ unapproved }] = await sequelize.query<{ unapproved: string | null }>(
+    `SELECT ${unapprovedUseCaseSql(":organizationId", ":projectId")} AS unapproved`,
+    {
+      replacements: { organizationId, projectId: project.id },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
   );
-  if (approval) {
+  if (unapproved) {
     throw new ValidationException(UNAPPROVED_REFUSAL, "project_id", project.id);
   }
 }
