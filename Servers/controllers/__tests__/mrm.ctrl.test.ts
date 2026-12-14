@@ -61,28 +61,37 @@ import {
   createValidation,
   getFindings,
   getFleetTiering,
+  getModelRoles,
   getValidations,
+  setModelRoles,
   signoffValidation,
+  updateFinding,
   updateValidation,
 } from "../mrm.ctrl";
 import {
   assignModelTierQuery,
   createFindingQuery,
   createValidationQuery,
+  getFindingByIdQuery,
   getFindingsQuery,
   getFleetTieringQuery,
+  getModelRolesQuery,
   getModelTierQuery,
   getValidationByIdQuery,
   getValidationModelIdQuery,
   getValidationsQuery,
   modelExistsForOrgQuery,
+  setModelRolesQuery,
   signoffValidationQuery,
+  updateFindingQuery,
   updateValidationQuery,
 } from "../../utils/mrm.utils";
 import { ConflictException } from "../../domain.layer/exceptions/custom.exception";
 import { triggerRevalidation } from "../../utils/mrmRevalidation.utils";
 import { MrmRevalidationTriggerSource } from "../../domain.layer/enums/mrmMonitoring.enum";
 import {
+  MrmFindingStage,
+  MrmModelRole,
   MrmTier,
   MrmValidationOutcome,
   MrmValidationStage,
@@ -111,6 +120,10 @@ const mockValidationModelId = getValidationModelIdQuery as jest.MockedFunction<
   typeof getValidationModelIdQuery
 >;
 const mockCreateFinding = createFindingQuery as jest.MockedFunction<typeof createFindingQuery>;
+const mockGetFinding = getFindingByIdQuery as jest.MockedFunction<typeof getFindingByIdQuery>;
+const mockUpdateFinding = updateFindingQuery as jest.MockedFunction<typeof updateFindingQuery>;
+const mockGetRoles = getModelRolesQuery as jest.MockedFunction<typeof getModelRolesQuery>;
+const mockSetRoles = setModelRolesQuery as jest.MockedFunction<typeof setModelRolesQuery>;
 const mockTrigger = triggerRevalidation as jest.MockedFunction<typeof triggerRevalidation>;
 const mockTransaction = sequelize.transaction as unknown as jest.Mock;
 
@@ -691,6 +704,204 @@ describe("mrm.ctrl", () => {
       const res = createRes();
 
       await createFinding(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "write failed",
+      });
+    });
+  });
+
+  describe("updateFinding", () => {
+    const updated = { id: 3, stage: MrmFindingStage.IN_PROGRESS };
+
+    it("returns 200 and forwards organizationId 1", async () => {
+      mockGetFinding.mockResolvedValue({ id: 3 } as never);
+      mockUpdateFinding.mockResolvedValue(updated as never);
+      const req = createReq({
+        params: { id: "3" },
+        body: { stage: MrmFindingStage.IN_PROGRESS },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await updateFinding(req, res);
+
+      expect(mockGetFinding).toHaveBeenCalledWith(3, 1);
+      expect(mockUpdateFinding).toHaveBeenCalledWith(3, 1, {
+        stage: MrmFindingStage.IN_PROGRESS,
+        severity: undefined,
+        owner_id: undefined,
+        remediation_plan: undefined,
+        due_date: undefined,
+        closed_verified: undefined,
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: updated });
+    });
+
+    it("returns 400 when the id is not a number", async () => {
+      const req = createReq({ params: { id: "abc" } } as Partial<Request>);
+      const res = createRes();
+
+      await updateFinding(req, res);
+
+      expect(mockGetFinding).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid finding id",
+      });
+    });
+
+    it("returns 400 when stage is CLOSED and closed_verified is not true", async () => {
+      mockGetFinding.mockResolvedValue({ id: 3, closed_verified: false } as never);
+      const req = createReq({
+        params: { id: "3" },
+        body: { stage: MrmFindingStage.CLOSED, closed_verified: false },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await updateFinding(req, res);
+
+      expect(mockUpdateFinding).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "A finding must be verified before it can be closed",
+      });
+    });
+
+    it("returns 404 when the finding is not found", async () => {
+      mockGetFinding.mockResolvedValue(null);
+      const req = createReq({ params: { id: "3" } } as Partial<Request>);
+      const res = createRes();
+
+      await updateFinding(req, res);
+
+      expect(mockUpdateFinding).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Not Found",
+        data: "Finding not found",
+      });
+    });
+  });
+
+  describe("getModelRoles", () => {
+    const roleRow = { role: MrmModelRole.OWNER, user_id: 2 };
+
+    it("returns 200 and queries with organizationId 1", async () => {
+      mockGetRoles.mockResolvedValue([roleRow] as never);
+      const req = createReq({ params: { modelId: "4" } } as Partial<Request>);
+      const res = createRes();
+
+      await getModelRoles(req, res);
+
+      expect(mockGetRoles).toHaveBeenCalledWith(4, 1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: [roleRow] });
+    });
+
+    it("returns 400 when modelId is not a number", async () => {
+      const req = createReq({ params: { modelId: "abc" } } as Partial<Request>);
+      const res = createRes();
+
+      await getModelRoles(req, res);
+
+      expect(mockGetRoles).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid model id",
+      });
+    });
+
+    it("returns 500 when the query throws", async () => {
+      mockGetRoles.mockRejectedValueOnce(new Error("db down"));
+      const req = createReq({ params: { modelId: "4" } } as Partial<Request>);
+      const res = createRes();
+
+      await getModelRoles(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "db down",
+      });
+    });
+  });
+
+  describe("setModelRoles", () => {
+    const saved = [{ role: MrmModelRole.OWNER, user_id: 2 }];
+
+    it("returns 200 and forwards organizationId 1", async () => {
+      mockModelExists.mockResolvedValue(true as never);
+      mockSetRoles.mockResolvedValue(saved as never);
+      const req = createReq({
+        params: { modelId: "4" },
+        body: { assignments: [{ role: MrmModelRole.OWNER, user_id: 2 }] },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await setModelRoles(req, res);
+
+      expect(mockModelExists).toHaveBeenCalledWith(4, 1);
+      expect(mockSetRoles).toHaveBeenCalledWith(4, 1, [{ role: MrmModelRole.OWNER, user_id: 2 }]);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: saved });
+    });
+
+    it("returns 400 when a VALIDATOR user is also a DEVELOPER", async () => {
+      const req = createReq({
+        params: { modelId: "4" },
+        body: {
+          assignments: [
+            { role: MrmModelRole.DEVELOPER, user_id: 2 },
+            { role: MrmModelRole.VALIDATOR, user_id: 2 },
+          ],
+        },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await setModelRoles(req, res);
+
+      expect(mockModelExists).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "The validator must be independent — they cannot also be the developer",
+      });
+    });
+
+    it("returns 404 when the model is not in the organization", async () => {
+      mockModelExists.mockResolvedValue(false as never);
+      const req = createReq({
+        params: { modelId: "4" },
+        body: { assignments: [{ role: MrmModelRole.OWNER, user_id: 2 }] },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await setModelRoles(req, res);
+
+      expect(mockSetRoles).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Not Found",
+        data: "Model not found",
+      });
+    });
+
+    it("returns 500 when the write throws", async () => {
+      mockModelExists.mockResolvedValue(true as never);
+      mockSetRoles.mockRejectedValueOnce(new Error("write failed"));
+      const req = createReq({
+        params: { modelId: "4" },
+        body: { assignments: [{ role: MrmModelRole.OWNER, user_id: 2 }] },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await setModelRoles(req, res);
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({

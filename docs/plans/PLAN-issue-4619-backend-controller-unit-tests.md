@@ -143,7 +143,7 @@ New `mrm.ctrl.test.ts`. Utils from `../../utils/mrm.utils`. `assignModelTier` al
 | T16 ☒ | `getValidations`: 200, 400 when `modelId` is present but not a number, 500 on throw. `createValidation`: 201, 400 bad `modelId`, 404 when `modelExistsForOrgQuery` is false, 409 when `createValidationQuery` throws `ConflictException`. | same file | same command |
 | T17 ☒ | `updateValidation`: 200, 400 bad id, 400 when `stage` is `VALIDATED`, 404 when `getValidationByIdQuery` is null. `signoffValidation`: 200, 400 when `outcome` is not an `MrmValidationOutcome`, 409 when the row is already `VALIDATED`, 404 when the pre-fetch is null. `signed_off_by` is `req.userId`. | same file | same command |
 | T18 ☒ | `getFindings`: 200, 400 when `modelId` or `validationId` is present but not a number, 500 on throw. `createFinding`: 201, 400 empty `title`, 404 when `getValidationModelIdQuery` is null, 500 on throw. | same file | same command |
-| T19 | `updateFinding`: 200, 400 bad id, 400 when `stage` is `CLOSED` and `closed_verified` is not true, 404 when `getFindingByIdQuery` is null. `getModelRoles`: 200, 400 bad `modelId`, 500 on throw. `setModelRoles`: 200, 400 when a `VALIDATOR` user is also a `DEVELOPER`, 404 when the model is not in the org, 500 on throw. | same file | same command |
+| T19 ☒ | `updateFinding`: 200, 400 bad id, 400 when `stage` is `CLOSED` and `closed_verified` is not true, 404 when `getFindingByIdQuery` is null. `getModelRoles`: 200, 400 bad `modelId`, 500 on throw. `setModelRoles`: 200, 400 when a `VALIDATOR` user is also a `DEVELOPER`, 404 when the model is not in the org, 500 on throw. | same file | same command |
 
 ### Wave 6 — revalidation and settings
 
@@ -253,3 +253,4 @@ A PR that touches `Servers/**` runs `.github/workflows/backend-checks.yml`. Loca
 | T16 | pass — 15 tests in the file (7 new) | No deviation. getValidations is 200/400/500. createValidation is 201/400/404/409. The 201 forwards organizationId 1. |
 | T17 | pass — 23 tests in the file (8 new) | No deviation. updateValidation is 200/400 id/400 validated stage/404. signoffValidation is 200/400 bad outcome/409 already signed off/404. signed_off_by is userId 1. |
 | T18 | pass — 30 tests in the file (7 new) | No deviation. getFindings is 200/400/500. The 400 uses a non-numeric modelId; that is the same check as a non-numeric validationId. createFinding is 201/400 empty title/404/500. The 201 forwards organizationId 1. |
+| T19 | pass — 41 tests in the file (11 new) | No deviation. updateFinding is 200/400 id/400 close-without-verify/404. getModelRoles is 200/400/500. setModelRoles is 200/400 validator-developer clash/404/500. Each 200 forwards organizationId 1. |
