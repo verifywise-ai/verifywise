@@ -3,7 +3,7 @@
  *
  * One read-only overview of how long each kind of record is kept, plus the
  * Admin-only setting for audit record retention. Other retention periods are
- * edited where they already live (MRM, evidence, Shadow AI, AI Gateway).
+ * edited where they already live (MRM, evidence, Shadow AI, Copilot usage, AI Gateway).
  */
 
 import { Request, Response } from "express";
@@ -24,6 +24,10 @@ import { aiGatewayRequest } from "../utils/aiGatewayInternal.utils";
 import { getMrmOrgSettings } from "../utils/mrmSettings.utils";
 import { getFileOrgSettings } from "../utils/fileOrgSettings.utils";
 import { getSettingsQuery as getShadowAiSettings } from "../utils/shadowAiConfig.utils";
+import { COPILOT_USAGE_KEY } from "../extensions/copilot-usage/copilotUsage.constants";
+import { readRetentionDays } from "../extensions/copilot-usage/settings.service";
+import { isExtensionEnabledForOrganization } from "../middleware/requireExtensionEnabled.middleware";
+import { requestHasPermission } from "../utils/rolePermissions.utils";
 import { getServerLogRetentionDays } from "../utils/logger/logRetention";
 import logger from "../utils/logger/fileLogger";
 import {
@@ -44,6 +48,7 @@ export type RetentionRecordKey =
   | "shadow_ai_events"
   | "shadow_ai_daily_rollups"
   | "shadow_ai_alert_history"
+  | "copilot_usage_occurrences"
   | "server_logs";
 
 export interface RetentionRow {
@@ -70,6 +75,10 @@ export interface RetentionRow {
   deploymentDefaultDays?: number;
   /** Agent Control: the shortest period an organization may set. */
   minDays?: number;
+  /** Copilot usage: whether the caller may change the period now. Absent means yes. */
+  editable?: boolean;
+  /** Copilot usage: the caller may change the period, but not while the extension is off. */
+  readOnlyReason?: "extension_off";
 }
 
 function daysPeriod(days: number): RetentionRow["period"] {
@@ -103,6 +112,22 @@ async function softRead<T>(source: string, read: () => Promise<T>): Promise<T | 
   }
 }
 
+/**
+ * The Copilot usage period, or no days without a connection row. It is editable under the two
+ * conditions of PUT /api/v1/copilot-usage/settings, which saves it (copilotUsage.route.ts).
+ */
+async function readCopilotUsage(
+  req: Request,
+): Promise<{ days: number | null } & Pick<RetentionRow, "editable" | "readOnlyReason">> {
+  const days = await readRetentionDays(req.organizationId!);
+  if (days === null) return { days, editable: false };
+  if (!(await requestHasPermission(req, "extension.admin"))) return { days, editable: false };
+  if (!(await isExtensionEnabledForOrganization(COPILOT_USAGE_KEY, req.organizationId!))) {
+    return { days, editable: false, readOnlyReason: "extension_off" };
+  }
+  return { days, editable: true };
+}
+
 export async function getDataRetention(req: Request, res: Response): Promise<any> {
   const fn = "getDataRetention";
   const userId = req.userId!;
@@ -126,6 +151,7 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
       shadowAi,
       guardrailSettings,
       retentionConfig,
+      copilotUsage,
     ] = await Promise.all([
       getAuditRetentionMonths(organizationId),
       getLatestRetentionRuns(organizationId),
@@ -135,6 +161,7 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
       softRead("Shadow AI", () => getShadowAiSettings(organizationId)),
       safeGateway(req, "/internal/guardrails/settings"),
       safeGateway(req, "/internal/retention/config"),
+      softRead("Copilot usage", () => readCopilotUsage(req)),
     ]);
 
     const lastCleanup = (type: RetentionRecordType): RetentionRow["lastCleanup"] => {
@@ -211,6 +238,23 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
       };
     };
 
+    const copilotUsageRows = (): RetentionRow[] => {
+      const key = "copilot_usage_occurrences";
+      if (!copilotUsage) return [unavailableRow(key, key)];
+      if (copilotUsage.days === null) return [];
+      return [
+        {
+          key,
+          period: { unit: "days", value: copilotUsage.days },
+          automaticDeletion: "yes",
+          lastCleanup: lastCleanup(key),
+          source: "app",
+          editable: copilotUsage.editable,
+          ...(copilotUsage.readOnlyReason && { readOnlyReason: copilotUsage.readOnlyReason }),
+        },
+      ];
+    };
+
     const rows: RetentionRow[] = [
       {
         key: "audit_records",
@@ -268,6 +312,7 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
       shadowRow("shadow_ai_events", "retention_events_days"),
       shadowRow("shadow_ai_daily_rollups", "retention_daily_rollups_days"),
       shadowRow("shadow_ai_alert_history", "retention_alert_history_days"),
+      ...copilotUsageRows(),
       {
         key: "server_logs",
         period: { unit: "days", value: getServerLogRetentionDays() },

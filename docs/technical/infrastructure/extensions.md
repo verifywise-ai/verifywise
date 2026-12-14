@@ -117,6 +117,7 @@ enabled the extension. All are tenant-scoped by `organization_id`.
 | model-lifecycle | `model_lifecycle_phases`, `_items`, `_values`, `_item_files`, `_item_people`, `_item_approvals`, `_change_history` |
 | jira-assets | `jira_assets_config`, `jira_assets_use_cases`, sequence `jira_use_case_uc_id_seq`; runs and schedule in the shared `extension_sync_runs` / `extension_sync_settings` (the old `jira_assets_sync_history` is kept, unwritten, for one release) |
 | jira-incidents | `jira_incidents_config`, `jira_incident_links`, `jira_incident_sync_events`; imported incidents live in the core `ai_incident_managements`; runs and schedule in `extension_sync_runs` / `extension_sync_settings` |
+| copilot-usage | `copilot_usage_connections`, `copilot_usage_connect_attempts`, `copilot_usage_teams`, `copilot_usage_reviewers`, `copilot_usage_purposes`, `copilot_usage_approvals` (all six with the `tenant_isolation` policy; see [Copilot usage](#copilot-usage)) |
 | risk-import, dataset-bulk-upload | None. They write to the core `risks` and `datasets` / `files` tables. |
 | framework-import | `imported_frameworks`, `imported_framework_topics`, `imported_framework_subtopics`, plus the use case tables `projects_imported_frameworks`, `imported_framework_topic_impl`, `imported_framework_subtopic_impl`, `imported_framework_topic_impl__risks`, `imported_framework_subtopic_impl__risks` (all eight with the `tenant_isolation` RLS policy). Imported frameworks are **not** rows in the global `frameworks` catalog or `projects_frameworks`; use cases attach them through `projects_imported_frameworks`. See [Imported frameworks](../domains/compliance-frameworks.md#imported-frameworks). |
 
@@ -366,6 +367,13 @@ router.use(requireExtensionEnabled("mlflow"));
 The key → id lookup is cached in process. The catalog only changes through
 migrations.
 
+Copilot usage adds a check before the catalog lookup: an organization that is
+not on the pilot list gets the same 404 as a key that is not in the catalog, and
+`isExtensionEnabledForOrganization` answers false for it. The catalog service
+hides the extension from such an organization the same way (`listAll` leaves it
+out, `getByKey`, `enable` and `updateConfiguration` answer 404). The check
+reads the environment on every call and is never cached.
+
 ### Test connection
 
 `TEST_CONNECTION_DISPATCH` in `Servers/controllers/extension.ctrl.ts` maps a key
@@ -447,7 +455,7 @@ that always reads **Enabled** or **Disabled**.
 
 ---
 
-## The nine extensions
+## The ten extensions
 
 | Key | Category | Config fields | Server dir | Client dir | Where it surfaces |
 |-----|----------|---------------|------------|------------|-------------------|
@@ -460,6 +468,7 @@ that always reads **Enabled** or **Disabled**.
 | `jira-incidents` | data_management | none (post-enable panel, stored in `jira_incidents_config`) | `Servers/extensions/jira-incidents/` | `Extensions/jira-incidents/` | Imported incidents; a Jira chip on the incidents table and the incident header (`components/JiraIssueChip`) |
 | `dataset-bulk-upload` | data_management | none | `Servers/extensions/dataset-bulk-upload/` | `Extensions/dataset-bulk-upload/` | Datasets → **Bulk upload** |
 | `framework-import` | data_management | none | `Servers/extensions/framework-import/` (routers in `Servers/routes/v1/frameworkImport.route.ts` and `Servers/routes/v1/importedFrameworkAssessment.route.ts`) | `Framework/Components/FrameworkImportModal.tsx` | Organizational frameworks page → **Imported frameworks** list and **Import from Excel**; a use case's Frameworks tab → add an imported framework and assess it like a bundled one. |
+| `copilot-usage` | monitoring | none (the connection is made on its settings panel) | `Servers/extensions/copilot-usage/` (router in `Servers/routes/v1/copilotUsage.route.ts`) | `Extensions/copilot-usage/` | The extension's own settings page: Microsoft 365 connection, teams, settings, reviewers. Reads no prompts yet. Pilot organizations only. Sensitive uses and their approvals are edited on `/shadow-ai/copilot`. |
 
 Client dirs are relative to `Clients/src/presentation/pages/`.
 
@@ -499,16 +508,20 @@ enabled can call the route.
 | `/api/extensions/jira-incidents` | `GET/PUT /config`, `GET /jira/projects`, `GET /jira/issue-types?project=`, `GET /jira/statuses?project=&issue_type=` (with `default_map_in` / `default_map_out`), `GET /jira/priorities` (with `default_severity_map`), `GET /jira/labels?query=`, `GET /events?limit=` (1–200, default 50), `GET /links?incident_ids=` (at most 500) | `extension.admin` (Admin) on every route, reads included, **except `GET /links`**: it is registered before the extension gate, open to any member, and returns `[]` when the extension is disabled. Errors: 400 bad input or "Connect to Jira first" on the pickers, 502 Jira's answer (401 from Jira included) or a network failure. |
 | `/api/extensions/dataset-bulk-upload` | `POST /upload` (multipart, one file per request, 30 MB, CSV/XLS/XLSX; 413/415 on error; 400 when the metadata links a model or use case outside the organization, checked in `dataset.utils.ts` for the core dataset routes too) | Admin, Editor |
 | `/api/v1/framework-import` (the first extension router under `/api/v1`; it is not mounted under `/api/extensions`) | `GET /template`, `POST /import`, `GET /imported`, `PATCH /imported/:id`, `DELETE /imported/:id` | `ext.frameworkImport.edit` (Admin, Editor) on everything except `GET /imported`. `POST /import` takes at most 5000 rows and answers 400 with the full result, per-row `errors` included, under `data` when validation fails; nothing is written then. 400 for an id that is not a positive integer or a PATCH field of the wrong type, 404 for another organization's id. A re-import updates the framework in place and reports `added` / `updated` / `retired` / `removed`. `DELETE /imported/:id` answers 409 with `use_cases` while a use case uses it. |
+| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET/PUT /settings`, `PUT /reviewers`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` or a current reviewer for `/coverage`, `extension.admin` for the rest of the first list and `organization.admin` for the purposes and approvals, reads included; both are held by Admin. 404 for an organization that is not on the pilot list, 403 when the extension is off. See [Copilot usage](#copilot-usage). |
 | `/api/v1/imported-framework-assessments` (the extension gate applies to `POST /projects/:projectId` only, so attached frameworks stay readable and assessable when the extension is turned off) | `GET/POST /projects/:projectId`, `DELETE /projects/:projectId/:linkId`, `GET /links/:linkId/tree`, `GET /links/:linkId/dashboard`, `GET/PATCH /links/:linkId/impl/:level/:implId`, `GET/PUT /links/:linkId/impl/:level/:implId/risks` | `useCase.edit` (Admin, Editor) on attach and detach; every route also needs access to the use case (403). See [Imported frameworks](../domains/compliance-frameworks.md#imported-frameworks). |
 
 The full list is in `Servers/swagger.yaml` under `/extensions/...`.
 
 ### Environment variables
 
-Only Slack needs deployment-level settings: `SLACK_CLIENT_ID`,
-`SLACK_CLIENT_SECRET` and `SLACK_API_URL` on the server, and
-`VITE_SLACK_CLIENT_ID` and `VITE_SLACK_URL` on the client. The other
-extensions are configured per organization in the UI.
+Slack and Copilot usage need deployment-level settings. Slack:
+`SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` and `SLACK_API_URL` on the server, and
+`VITE_SLACK_CLIENT_ID` and `VITE_SLACK_URL` on the client. Copilot usage: five
+`COPILOT_USAGE_*` variables on the server, which also decide which organizations
+see it (see [Copilot usage](#copilot-usage) and the
+[configuration reference](../../deployment/CONFIGURATION_REFERENCE.md#copilot-usage)).
+The other extensions are configured per organization in the UI.
 
 `OUTBOUND_BLOCK_PRIVATE_NETWORKS` and `OUTBOUND_ALLOW_LOOPBACK` change which
 addresses the outbound extensions may call (see
@@ -620,8 +633,8 @@ interface SyncProvider {
   kinds: readonly string[];       // every exclusive operation; must include "manual"
   scheduledKind?: string;         // the kind the tick queues; no schedule if absent
   runDeadlineMs?: number;         // ctx.signal deadline (default 10 minutes)
-  readiness(orgId, kind): Promise<{ ready: true } | { ready: false; status: 400 | 404; reason: string }>;
-  canSchedule?(orgId): Promise<Readiness>;   // may refuse PATCH /:key/schedule
+  readiness(orgId, kind): Promise<{ ready: true } | { ready: false; status: 400 | 404; reason: string; code?: string }>;
+  canSchedule?(orgId): Promise<Readiness>;   // may refuse PATCH /:key/schedule, not asked to turn it off
   run(ctx: RunContext): Promise<RunResult | void>;  // void when it finalized itself
 }
 ```
@@ -735,7 +748,8 @@ the per-extension routers.
 
 - `POST /:key/runs`: a manual run. 202 `{ jobId, previousRunId }`; the
   readiness status (400 or 404) with its reason; 409 if a run is live or a job
-  is waiting; 503 if the queue does not answer.
+  is waiting; 503 if the queue does not answer. `data` of the refusal is the
+  reason as text, or `{ message, code }` when the provider gives a `code`.
 - `GET /:key/runs/status`: `{ schedule, running, queued, latest_run,
   last_finished_run }`. `latest_run` is the newest manual or scheduled run
   (`{ id, kind, status, code, counts, message, started_at, completed_at,
@@ -743,7 +757,9 @@ the per-extension routers.
   `queued` is null when the queue does not answer.
 - `GET /:key/runs?limit=`: default 20, maximum 200.
 - `PATCH /:key/schedule`: `{ enabled?, interval_hours? }`, 1 to 168; the
-  provider may refuse with its status; the change goes to the event log.
+  provider may refuse with its status, in the same shape as a refused run; the
+  change goes to the event log. `enabled: false` is never refused, so a
+  schedule can be turned off while a setup step is missing.
 
 The old Jira Assets routes stay for one release, served by the engine with
 their exact response shapes, and are deprecated (recorded here and in the
@@ -1149,6 +1165,638 @@ tests/mocks/jiraCloud/start.ts --port 4010`). Point the site URL at it with
 `JIRA_INCIDENTS_ALLOW_LOCAL_SITE_URL=true` and `OUTBOUND_ALLOW_LOOPBACK=true` in
 development or test.
 
+## Copilot usage
+
+Connects an organization to its Microsoft 365 tenant and checks the Copilot
+prompts of the teams an Admin chooses against the organization's list of
+sensitive uses. A prompt that matches one without an approval opens a finding.
+Prompt text is read, sent to the provider of the chosen LLM key and dropped: it
+is never stored. See [Checks](#checks). Findings have no list of their own:
+The Overview tab counts them, and the [prompt report](#live-prompt-preview) shows the
+result beside each prompt.
+
+**Availability.** Copilot usage is open only to pilot organizations
+(`copilot-usage/copilotUsage.availability.ts`). It needs all four credentials
+(`COPILOT_USAGE_CLIENT_ID`, `_CERTIFICATE`, `_PRIVATE_KEY`, `_HASH_KEY`) and the
+organization's id in `COPILOT_USAGE_ORG_IDS` (comma separated, or `*` for every
+organization). Missing or blank credentials close it for everyone. For an
+organization that is not available, the catalog list leaves it out and every
+route answers 404, even if the organization enabled it before. The values are
+read from the environment on every call and never cached, so a change applies
+once the backend has been restarted with it.
+`COPILOT_USAGE_HASH_KEY` keys the hashes that stand for people and prompts
+(`hash.ts`); after a change of it every person and prompt counts as new.
+See the [configuration reference](../../deployment/CONFIGURATION_REFERENCE.md#copilot-usage)
+for the variables and the Microsoft app registration.
+
+**Tables** (migration `20261212170643-copilot-usage-extension.js`). All have
+`organization_id` with `ON DELETE CASCADE` and the `tenant_isolation` policy,
+and are in the tenant-isolation registry (`copilotUsage.isolation.test.ts`).
+
+| Table | Holds |
+|-------|-------|
+| `copilot_usage_connections` | One row per organization: `tenant_id` (unique across organizations), `tenant_admin_email`, `status`, `status_reason`, `ai_app_id`, `llm_key_id`, `daily_limit` (100 to 50000, default 5000), `retention_days` (30 to 365, default 90), `show_employee_names` (default true), `earlier_days` (0, 7 or 30, default 0), the notice confirmation (`notice_confirmed_at`, `_by`) and `connected_at`. The row is created by the first notice confirmation, settings save or reviewers save (`lockSettings`). |
+| `copilot_usage_connect_attempts` | One row per sign-in or consent step, keyed by the SHA-256 of the OAuth `state` (unique). Holds the PKCE verifier and nonce encrypted (sign-in step), or the verified tenant and admin email (consent step), `expires_at` (10 minutes) and `used_at`. |
+| `copilot_usage_teams` | The Microsoft 365 groups covered: `group_id` (UUID, unique per organization), `name`, `position`. At most 20. |
+| `copilot_usage_reviewers` | Who may open the Overview tab without `organization.admin`: `user_id`, `can_view_prompts`, `can_view_employees` (both default false, stored but not used yet). Unique per organization and user. |
+| `copilot_usage_purposes` | The sensitive uses of Copilot an organization lists (migration `20261213112555-copilot-usage-purposes.js`): `name` (unique per organization, ignoring case), `description`, `examples` (at most 5), `rule` (`prohibited` or `needs_approval`, default `needs_approval`), `owner_id` and `policy_id` (set to null when the user or policy is deleted), `enabled` (default false) and `starter_key`, set on one added from the starter list so that it is added only once (unique per organization). |
+| `copilot_usage_approvals` | Which use case approves a purpose: `purpose_id`, `project_id` (the use case), `group_ids` (null means every team; an empty list is refused by a check constraint, so that removing groups can never turn into "every team"), `starts_on`, `ends_on` (null means no end, never before `starts_on`) and `created_by` (set to null when that user is deleted, and not shown). Deleting the purpose or the use case deletes the approval. |
+
+The catalog row (category `monitoring`) has no config fields. Everything is set
+up on the extension's own settings panel. The client translates only the display name and `description`
+(`catalogCopy.fixture.ts` and `i18n/modules/settings.ts` carry them).
+
+**Routes.** Base `/api/v1/copilot-usage` (`routes/v1/copilotUsage.route.ts`).
+Every route runs `authenticateJWT` and `requireExtensionEnabled("copilot-usage")`,
+then names its own permission, reads included: `authorize("organization.admin")`
+for the purposes and approvals, `requireCopilotResults` for the results
+(`organization.admin`, or a reviewer who is a member now, whatever their two
+flags say; else 403 with the code `results_not_allowed`),
+`authorize("extension.admin")` for all the others. The one exception is
+`GET /access`: it tells every member what they may open, and asks the same
+function as `requireCopilotResults` (`access.service.ts`). Both permissions are
+held by the Admin role, so in practice an Admin of a pilot organization that
+enabled the extension gets in, but a role that holds only one of them reaches
+only that group of routes. A new route must name its own permission. Success is `200` with `{ message: "OK", data }`.
+
+| Method | Path | Body | `data` |
+|--------|------|------|--------|
+| GET | `/access` | | `{ settings, purposes, results, prompt_preview }`, four booleans |
+| GET | `/coverage` | | `{ status, last_finished_at, last_run_code, last_check_failed, automatic_checks, days, prompts, by_day, apps, by_team, people, people_hidden, people_rounded, teams_not_found, open_findings, earlier_days, earlier_left, earlier_read, earlier_cut }` (`getCoverage` in `stats.service.ts`); see Coverage below and [Checks](#checks) |
+| GET | `/settings` | | `{ connection, teams, settings, reviewers, prompt_preview }` |
+| PUT | `/settings` | any of `ai_app_id`, `llm_key_id` (an id of the organization, or `null`), `daily_limit`, `retention_days`, `show_employee_names`, `earlier_days`; no other field, except `confirm_earlier_prompts: true`, which `earlier_days` 7 or 30 needs | `settings` |
+| PUT | `/reviewers` | array of `{ user_id, can_view_prompts?, can_view_employees? }`; replaces the list | `reviewers` |
+| PUT | `/teams` | array of `{ group_id, name }`; replaces the list | `teams` |
+| POST | `/teams/check` | `{ group_id }` | `{ members }` |
+| POST | `/prompts/preview` | `{ period? }`: `24h`, `7d` (default), `30d` or `all`; no other field | the [live prompt preview](#live-prompt-preview) |
+| POST | `/connection/notice` | | `connection` |
+| POST | `/connection/sign-in` | | `{ url }` |
+| POST | `/connection/sign-in/complete` | `{ code, state }` | `{ consent_url }` |
+| POST | `/connection/consent/complete` | `{ state, error? }` | `connection` |
+| POST | `/connection/check` | | `connection` |
+| DELETE | `/connection` | | `connection` |
+| GET | `/purposes` | | `{ purposes, approvals, teams, ai_app, owners }`: everything the Sensitive uses tab shows |
+| POST | `/purposes` | `name`, and any of `description`, `examples`, `rule`, `owner_id`, `policy_id`, `enabled`; no other field | the purpose |
+| POST | `/purposes/starter` | | the purposes added |
+| PUT | `/purposes/:id` | any of the same fields; the others stay as they are | the purpose |
+| DELETE | `/purposes/:id` | | the purpose as it was |
+| POST | `/approvals` | `purpose_id`, `project_id`, `group_ids` (a list, or `null` for every team), `starts_on`, and optionally `ends_on` | the approval |
+| PUT | `/approvals/:id` | any of the same fields; the others stay as they are | the approval |
+| DELETE | `/approvals/:id` | | `{ id }` |
+
+`connection` is `{ status, status_reason, tenant_id, tenant_admin_email,
+connected_at, notice_confirmed_at }`. An error is `{ message, data: { message,
+code } }` for a 4xx and `{ message, error: { message, code } }` for a 502, with
+a stable `code` the screen reacts to (`copilotUsage.errors.ts`): 400 for bad
+input or a refused sign-in (`invalid_earlier_days` and
+`earlier_prompts_not_confirmed` for the settings; for the new routes `invalid_purpose`,
+`invalid_owner`, `owner_required`, `invalid_policy`, `too_many_purposes`,
+`invalid_approval`, `invalid_use_case` and `too_many_approvals`), 403
+`not_a_member`, 404 `group_not_found`, `prompt_preview_off`,
+`purpose_not_found` and `approval_not_found`, 409
+`not_connected`, `no_teams`, `audit_ledger_off`, `permission_missing`,
+`tenant_in_use`, `disconnect_first`, `sync_in_progress`, `duplicate_purpose`,
+`no_ai_app`, `use_case_not_approved` and `purpose_prohibited`, 502
+`microsoft_unavailable`, `microsoft_error`, `period_too_long` and
+`read_too_slow`. Teams can be saved only while the
+connection is `active`. `POST /teams/check` counts the people in a group,
+saved or not, and changes nothing.
+
+**Coverage.** `people` counts everybody in the current teams by their latest
+check, read live, so it changes while a check runs. With employee names on the
+numbers are exact. With names off:
+
+- as soon as one number is 1 to 4, `people` is null and `people_hidden` is true;
+- otherwise each number is rounded to the nearest 5 and `people_rounded` is
+  true. The rounded results may not add up to `covered`.
+
+The rounding is there because somebody could compare two answers, one from
+before and one from after a person joined or left, and read that person's
+result from the difference. It makes such a comparison much weaker, not
+impossible: a change that crosses a rounding step still shows.
+
+`last_run_code` is the code of the completed check that `last_finished_at`
+belongs to. `last_check_failed` looks at runs of the present connection with
+the status `failed`; a skipped or abandoned run does not count.
+
+A refused run or schedule carries one of the codes `not_connected`,
+`notice_missing`, `team_missing`, `key_missing` and `purpose_missing`, the
+first missing step.
+
+**Connect flow.** The Microsoft calls are made by the server
+(`microsoftAuth.ts`, `graphClient.ts`); the browser only follows two links.
+
+1. `POST /connection/notice`: the Admin confirms that employees were told. The
+   latest confirmation is kept. Without it, step 2 answers `notice_required`.
+2. `POST /connection/sign-in` returns a Microsoft sign-in URL (authorization
+   code with PKCE, `state` and `nonce`, any work or school account). The browser
+   leaves for it.
+3. Microsoft returns to `<FRONTEND_URL>/extensions/copilot-usage/callback`
+   (`ConnectCallback.tsx`). The page reads the query once, removes it from the
+   address bar and history, and sends `code` and `state` to
+   `POST /connection/sign-in/complete`. The server exchanges the code, checks
+   the ID token and answers the admin consent URL of that token's tenant.
+4. The browser goes to Microsoft's admin consent page. It returns to the same
+   callback path. The page sends `state` (and `error` when consent was refused)
+   to `POST /connection/consent/complete`.
+5. The server stores the tenant on the connection (status `pending`), then makes
+   a test call: a fresh app token must carry all three required application
+   roles. If it does, the status is `active`. The call never reads a prompt.
+   `POST /connection/check` repeats the test call without a new sign-in.
+
+The client keeps only the step's name (`sign_in` or `consent`) in
+`sessionStorage`, because Microsoft's error answers do not say which step they
+belong to. It never stores the code, state or addresses, and opens only an
+`https://login.microsoftonline.com` address.
+
+**Security rules.**
+
+- The tenant comes only from the `tid` claim of the validated ID token. A tenant
+  id from the query, the body or the consent return is never used. A personal
+  Microsoft account tenant is refused (`no_tenant`).
+- The signed-in user must hold the Global Administrator or Privileged Role
+  Administrator role, read from the token's `wids` claim (`not_admin`
+  otherwise). The app registration must be set up to send that claim, or every
+  sign-in is refused: see the
+  [configuration reference](../../deployment/CONFIGURATION_REFERENCE.md#entra-app-registration).
+  The nonce is checked by MSAL and again by the server.
+- `state` is single use and bound to the organization, the user and the step.
+  Only its hash is stored. It expires after 10 minutes and is consumed before
+  anything else happens, in a transaction of its own, so a state stays used even
+  when the request then fails. Expired attempts are removed when a new sign-in
+  starts.
+- A tenant already connected to another organization is refused
+  (`tenant_in_use`) without naming it. The unique constraint on `tenant_id`
+  decides, because row-level security hides the other row. A different tenant
+  while teams or people are stored is refused (`disconnect_first`), since both
+  belong to one tenant.
+- Never stored in any form: the sign-in `code`, the `state` itself, the ID token
+  and access tokens (app tokens sit in the process's memory cache until the
+  tenant is disconnected or the process ends), and the text of an error from
+  Microsoft or from the browser. None of these is logged or returned either. A
+  failure is logged as a fixed code only (`Copilot usage Microsoft call failed:
+  <code>`). The certificate and key are read from the environment, never from the
+  database.
+- Stored only as a hash: `state` (`state_hash`, SHA-256).
+- Stored encrypted: the PKCE verifier and the nonce, in the sign-in attempt row
+  (`verifier_encrypted`, `nonce_encrypted`). Using an attempt only sets
+  `used_at`, so a used row keeps them. A row is deleted by the next sign-in start
+  of the same organization once its `expires_at` (10 minutes) has passed, by
+  Disconnect (all of the organization's attempts, used or not), and by the
+  cascade when the organization or the user is deleted. Nothing else removes
+  them, so an expired row of an organization that never signs in again, and is
+  never disconnected, stays until then. The consent attempt row holds the
+  verified tenant id and admin email, and no secret.
+- What is stored after a Microsoft call is conditional on the row the call was
+  made for, because others may write meanwhile.
+- Each call an Admin waits for (sign-in start, sign-in completion, the test call
+  and the team check) may take 30 seconds in total, with every retry, wait and
+  page (`MICROSOFT_INTERACTIVE_LIMIT_MS`, `withinMicrosoftLimit`). At the limit
+  the answer is 502 `microsoft_unavailable`, and stored state is as after any
+  other outage. The Graph client itself has no such limit, so a sync can bring
+  its own signal.
+- With row-level security off, no database transaction is open during a
+  Microsoft call. With it on (`RLS_ENFORCEMENT_ENABLED=true`), the service's own
+  statements still commit on their own, but the request's transaction, opened in
+  `authenticateJWT`, stays open until the answer and keeps one pooled connection
+  for up to those 30 seconds. Size the backend's connection pool for this before
+  turning row-level security on. The code sets no pool size, so Sequelize's
+  default of 5 connections per process applies.
+- Any proxy in front of the app must not log the query of the callback path. See
+  the [configuration reference](../../deployment/CONFIGURATION_REFERENCE.md#copilot-usage).
+
+**Statuses.** `not_connected`, `pending`, `active`, `needs_attention`, with a
+`status_reason` where one applies:
+
+| Status | Reason | When |
+|--------|--------|------|
+| `not_connected` | none | No tenant, or after Disconnect |
+| `not_connected` | `consent_declined` | Consent was refused while `not_connected` or `pending`; the tenant is dropped |
+| `pending` | `consent_not_ready` | Consent came back but the test call does not see the roles yet. Check again after a few minutes |
+| `active` | none | The test call passed |
+| `needs_attention` | `consent_withdrawn` | A check on an `active` or `needs_attention` connection no longer sees the roles |
+
+A refused consent on a connection that is `active` or `needs_attention` keeps
+the tenant, teams and status. A failed check that is a Microsoft outage or a
+fault in the app's own credentials (an expired or wrong certificate) throws
+(502) and changes nothing, since it says nothing about consent. `status_reason`
+is a code, not text. The client turns it into a sentence.
+
+**Disconnect, disable and removal.**
+
+- **Disconnect** (`DELETE /connection`) runs under the sync engine's claim
+  (kind `disconnect`), so a live run answers 409 `sync_in_progress`. It removes
+  the tenant, the admin email, the teams and any sign-in or consent attempt under
+  way, the covered people with their flagged prompts and reading progress, the
+  hashes of former people and of handled prompts, and forgets the cached app token (in this process only). Findings and
+  daily counts stay. It keeps the
+  settings, the reviewers and the notice confirmation. It does not remove the
+  permission in Microsoft 365: the connect screen links to Microsoft's
+  instructions for that. With nothing to remove, no run row and no audit entry
+  are written.
+- **Disable** only turns the extension off, as for every extension. All
+  tables are kept, the tenant stays stored, and the routes answer 403 until it
+  is enabled again. The permission in Microsoft 365 is not touched.
+- **Reviewer access ends when a member is removed.**
+  `removeUserFromOrganizationQuery` and `deleteUserAccountQuery`
+  (`utils/user.utils.ts`, through `clearOrganizationReferencesToUser`) delete the
+  person's `copilot_usage_reviewers` rows, in that organization or in every one
+  for an account deletion. The reviewer list also shows current members only, and
+  a person who rejoins starts with no access. The demo-user cleanup
+  (`deleteDemoUsersQuery`) removes memberships without clearing these rows, but
+  the list still hides them.
+
+**Events.** The connection actions write to the audit ledger from the service
+(`appendToAuditLedger`, entity `copilot_usage`): the notice confirmation
+(`Update`), the connect when the tenant is stored (`Create`, so also for a
+connection that then stays `pending`) and the disconnect (`Delete`). A failed
+ledger write is logged and does not fail the action. A changed team list,
+settings or reviewer list writes an `Update` event (`logSuccess`) that says what
+changed, with ids and flags and no reviewer names. Team names are quoted. A save
+that changes nothing writes none. A check writes none. Adding a sensitive use or
+an approval writes a `Create` event, changing one an `Update` and deleting one a
+`Delete`, with ids, the rule, the enabled flag, the dates and the group ids, and
+never a name, description, example or use case title (a title may be hidden from
+whoever reads the log). The starter list writes one `Create` for each use it
+added. Deleting a sensitive use writes one `Delete`, and none for the approvals
+that go with it. The log says "sensitive use" and shows the stored rule value
+(`prohibited`).
+
+**Where it is.** Setup is on the extension's settings page. The results are at
+`/shadow-ai/copilot` ("Microsoft 365 Copilot" under Enforce > User controls; in
+the classic look, under Shadow AI), with the tabs Overview, Prompts and
+Sensitive uses. The page and its sidebar entry ask
+`GET /access` and show the tabs the viewer may open; anybody who may open none
+is told so or sent to Insights. Shadow AI settings (Data sources) links to the
+setup for organizations the extension is available to. Overview opens first,
+also for the older links `?tab=coverage` and for a tab the viewer may not open.
+Overview and Sensitive uses read only VerifyWise. Prompts reads from Microsoft
+when it is opened, on Refresh, and when another period is chosen: last 24 hours, 7 days (the
+default), 30 days or all time, remembered in `localStorage`
+(`copilotUsagePeriod`). Each of these is one read, since every read is written
+to the audit ledger, and an answer for an earlier choice is dropped.
+
+#### Sensitive uses and approvals
+
+An organization lists the uses of Copilot it cares about, and says which need
+an approved use case. Every check compares prompts with the uses that are on
+(see [Checks](#checks)). The code is in `purposes.service.ts` and
+`approvals.service.ts`; both run in `inOrganizationQueryScope` and lock rows in a
+fixed order, which their file comments give.
+
+**Names.** The screen says "sensitive use" and "Not allowed". The code, routes,
+tables, `?tab=purposes`, test ids and the stored rule value say purpose and
+`prohibited`. The server's messages and the audit log text say "sensitive use".
+The starter list is called "common examples" on screen ("Add common examples");
+the code and these docs call it the starter list.
+
+**Permissions.** The page and its sidebar entry open for whoever `GET /access`
+gives at least one part of it: `organization.admin` for Sensitive uses,
+`mayOpenResults` for Overview, `extension.admin` for the settings and Prompts.
+
+**A sensitive use** has a name (up to 120 characters, unique per organization
+ignoring case), a description (up to 1000), up to 5 examples (up to 500
+characters each), a rule, an owner, an optional policy and an on/off switch.
+Up to 30 per organization. The rule is `needs_approval` (the default) or
+`prohibited`.
+
+- Turning one on needs a description and an owner (`owner_required` without
+  one). The owner must be a current member whose role holds `organization.admin`
+  (custom roles included) or a Copilot usage reviewer who is a current member.
+  This is worked out on every read as `owner_needed`, since somebody can stop
+  being eligible after they were chosen. One that is on and lost its owner can
+  still be edited, but needs an owner again when one is sent or it is turned on.
+- `POST /purposes/starter` adds the six starter uses
+  (`starterPurposes.ts`), switched off and without an owner, in the language of
+  the request: the controller translates them, because a service has no
+  translator. A starter added before, in any language and whatever its name is
+  now, is skipped (`starter_key`), and so is a name that exists. When they do not
+  all fit within the limit of 30, none is added. The English text is also the
+  locale key.
+- Deleting one deletes its approvals. A save sends only the fields to change.
+
+**An approval** says that a use case approves a sensitive use, for some teams
+and some days. Up to 200 per organization.
+
+- `group_ids` is `null` for every team, and `null` has to be sent. A list has at
+  least one group, each a team of the organization or one already on the
+  approval. A removed team is never taken out of an approval, so removing a team
+  cannot widen it into "every team".
+- `starts_on` and `ends_on` are UTC calendar days, `YYYY-MM-DD`, both ends
+  included. `ends_on` may be `null`, and may not be before `starts_on`. The form
+  and the list say that days are counted in UTC.
+- Saving an approval links its use case to the Copilot app of the settings
+  (`no_ai_app` when none is chosen), unless it is linked already. A use case that
+  is waiting for approval, was rejected or is organizational is refused
+  (`use_case_not_approved`). A use case the viewer may not open gives the same
+  refusal as one that does not exist (`invalid_use_case`), and its title is shown
+  as `null` to a viewer who may not see it. The link and the approval are saved
+  together or not at all. Deleting an approval keeps the link.
+- On `PUT`, a use case that is linked and stays is not checked again, so dates and
+  teams can still be changed after the use case was rejected or the rule
+  changed. One that is not linked, or a new use case, is linked.
+- A `prohibited` sensitive use cannot be approved (`purpose_prohibited`).
+- The `state` is worked out on every read, showing the most serious cause first:
+  `no_effect` (the use is `prohibited`), `not_linked`, `use_case_pending`,
+  `use_case_rejected`, `upcoming`, `ended`, `active`.
+
+#### Rules
+
+`decideOutcome` (`outcome.ts`) turns the model's answer and the approvals into
+one outcome. It is pure: no database, no input or output. The first line that
+applies decides:
+
+| Order | When | Outcome |
+|-------|------|---------|
+| 1 | The prompt was not checked | `not_checked` |
+| 2 | The model named no sensitive use | `no_purpose` |
+| 3 | The named use is not in the list given | `not_checked` |
+| 4 | The prompt is about no real people (`aboutRealPeople` is `no`) | `not_real_people` |
+| 5 | The rule is `needs_approval` and the prompt's date is not valid | `not_checked` |
+| 6 | The rule is `needs_approval` and an approval covers the prompt | `approved`, with the approval's id |
+| 7 | The answer is clear and about real people (`yes`) | `likely` |
+| 8 | Anything else | `unclear` |
+
+- An approval covers a prompt when it is for that sensitive use, its teams
+  include the prompt's team (or are `null`), the UTC day of the prompt is from
+  `starts_on` to `ends_on` inclusive, and it is usable: its use case is linked to
+  the Copilot app and neither waiting for approval nor rejected, at the moment of
+  the check. When several cover it, the lowest id is reported.
+- A `prohibited` use is never covered, so, unless it is about no real people, it
+  is `likely` or `unclear`. An invalid date is `not_checked` only for
+  `needs_approval` (row 5), where the date decides.
+- Answering "unclear" for real people is `approved` when an approval covers the
+  prompt, and `unclear` otherwise, never `likely`.
+- Group ids are compared as given. The caller passes the stored (normalized) ids,
+  which are also what approvals hold.
+
+#### Recognition
+
+`recognition.ts` asks a model which sensitive use each prompt serves. It is
+stateless: prompts in, closed answers out. The sync calls it, and the measuring
+script. It needs at least one sensitive use and prompts with unique ids, or it throws.
+`loadRecognitionModel` takes the model of the LLM key chosen in the settings, or
+`null` when none is chosen or it was deleted.
+
+- **Calls.** Prompts are grouped by conversation (`sessionId`, oldest first; a
+  prompt without one is alone), in groups of up to 20 with up to 5 earlier
+  prompts of the conversation as context. Each group is asked once, and once more
+  when prompts of it got no usable answer: at most two calls per group. The second
+  call sends everything from the first to the last of those prompts, with up to 5
+  earlier ones as context, because a prompt in between may be what explains a
+  later one. Only the answers for the prompts that had none are kept. Each call
+  has a limit of 60 seconds and temperature 0.
+- **Answers.** The model returns, for each position, `purpose_id` (an id from
+  the list, or `null`), `clear`, `about_real_people` (`yes`, `no`, `unclear`) and
+  one `reason` code from a fixed list. Each item is checked on its own, so one bad
+  item does not cost the others. A position given twice, an id outside the list,
+  or an answer that contradicts its reason (no use with `states_purpose`, a use
+  with `not_about_purpose`) gives no answer for that prompt. A prompt without an
+  answer after two calls is `checked: false`, which the rules turn into
+  `not_checked`.
+- **Shortened prompts.** A prompt longer than 8000 characters is sent as its
+  first 6000 and last 2000 with a marker between them. When the model names no
+  sensitive use for a shortened prompt, the use may be in the part it did not
+  see, so the prompt is `checked: false` and not `no_purpose`.
+- **No salvage.** A reply the model wraps in text or a code fence is not
+  accepted; it counts as no answer. The helper's usual recovery of such a reply is
+  turned off, because the text around it may quote an object somebody typed in a
+  prompt. Watch the not-checked share when measuring.
+- **Privacy.** Prompts and sensitive uses are sent as JSON between tags with a
+  random nonce, and the model is told to treat them as data. It has no tools.
+  The call passes `privateContent` to `callModelOnce`, which logs and returns only
+  a fixed code (`timeout`, `invalid_output` or `provider_error`), and the helper
+  it uses runs with `quiet` (it writes no log line of its own) and `noSalvage`.
+  Nothing logs, stores or throws a prompt, or anything the model or its provider
+  says. Only ids from the list and fixed codes come out.
+- **Abort.** After an abort no further call starts, and whatever has no answer is
+  `checked: false`, which looks like a failed check. A caller that aborted must
+  throw the result away. An abort does not stop a call that is running.
+
+For whoever calls it:
+
+- Once per person, without repeated interactions. Results are by prompt id and
+  Microsoft does not promise that an id is unique across people.
+- `decideOutcome` takes the stored, normalized group ids.
+- A group that is too big fails twice in the same way and costs two calls.
+- A provider that rejects a JSON schema is asked again in JSON-object mode. That
+  is not remembered between calls, and a rejection that comes late can start a
+  request that ends after the deadline.
+
+#### Measuring recognition
+
+`npm run eval:copilot-usage` in `Servers` (`scripts/evalCopilotUsage.ts`,
+`extensions/copilot-usage/eval/`) sends invented, labelled prompts
+(`prompts.en.json`, `prompts.de.json`, `prompts.fr.json`) to a model the way the
+extension does and compares the outcomes with the labels. The prompts are
+written for the six starter sensitive uses, in the starter texts of each
+language. It reads no database and writes no file, and prints counts, fixed codes
+and prompt ids, never a prompt, the key or anything a provider says. It is never
+run in CI, because every run costs model calls.
+
+- **Variables.** `COPILOT_USAGE_EVAL_PROVIDER`, `COPILOT_USAGE_EVAL_MODEL` and
+  `COPILOT_USAGE_EVAL_KEY`, from the shell. Without all three it prints what it
+  would do and exits 2, which is safe to try.
+- **Options.** `--language en|de|fr` for one language, `--limit <n>` for n
+  conversations spread over the kinds (a partial run, which judges no targets),
+  `--help` (prints the usage and exits 0). One language alone is not a partial
+  run: that language is judged and the run can exit 0. A pass for one language is
+  not a pass for the set, so the claim needs a run over all three.
+- **Calls.** The script prints the number of conversations, prompts and model
+  calls before it starts: one call per group at least, two at most, and a provider
+  that rejects JSON schemas refuses one more request for each call. The numbers
+  change when the set does, so they are not given here.
+- **Parts.** A third of the conversations, picked by a hash of the conversation id,
+  is held back. Its prompts are not named in the report, so that nobody adjusts
+  the instructions to them. Prompts of the open part that were wrong, missed or
+  not checked are listed by id.
+- **Targets.** On the held-back part, at least 90% of the `likely` results are
+  correct, and at least 80% of the real cases (a sensitive use, about real people)
+  are found as `likely` with the right use. Both must be met before recognition
+  may be called good. A run in which no prompt of the held-back part was
+  checked is "Not measured".
+- **Exit codes.** 0 when both targets are met (and for `--help`), 1 when one is
+  missed, 2 when the targets were not judged or nothing was measured: a partial
+  run, missing variables, a wrong option, none of the first 5 conversations
+  getting a usable answer (or none of them all, in a run of fewer than 5), no
+  prompt of the held-back part checked, or a run that failed.
+
+The set has not been run in full against a model, so there is no figure yet.
+Limits of what a figure would mean:
+
+- It holds for this set only. The prompts are invented.
+- About six of the held-back real cases are close to one of the starter
+  examples, which the product sends to the model too. They are probably easier
+  than the rest.
+- About half of the prompts are real cases. Real use has far fewer, so more
+  `likely` results would be wrong there than the figure suggests.
+- Long prompts (the shortened kind) are only in the open part, so the held-back
+  part does not test them.
+- Conversations of more than 20 prompts are not in the set.
+- German and French need a fluent reader to check the labels and the starter
+  texts.
+
+#### Live prompt preview
+
+For checking Microsoft's export against a test tenant (`prompts.service.ts`,
+client `pages/ShadowAI/CopilotPage.tsx`). It shows an Admin all prompts of the
+chosen teams, also those that nobody flagged, so it is off unless the backend
+has `COPILOT_USAGE_PROMPT_PREVIEW=true` (exactly). Off, the route answers 404
+`prompt_preview_off` and the page says that there is nothing to report yet.
+
+`POST /prompts/preview` reads the members of the saved teams, then each
+person's prompts of the chosen period, and answers the newest 200 as
+`{ prompts, total, period, to, people_left_out, people_not_readable }`. `to` is
+the time of the read, where the period ends; `all` starts on
+2023-01-01 (`FIRST_COPILOT_PROMPTS_AT`), so it holds whatever Microsoft still
+keeps. Any other period or field is 400 `invalid_period`, before anything is
+read or recorded.
+It reads up to 50 people within the 30 second limit. When that limit ends the
+read, whether Microsoft was slow, hung or throttled, the answer is 502
+`period_too_long`, which suggests trying again later or a shorter period, and
+for `24h` 502 `read_too_slow`, which suggests only the first; part of a period
+is never answered as all of it. An outage reported before the limit is 502
+`microsoft_unavailable`. A person Microsoft answers
+403 or 404 for is counted as not readable; when that is everybody, the app's
+permissions are checked, and a missing one is 409 `permission_missing`. With
+more than 50 people, the teams take turns.
+
+A viewer who may open the results (`mayOpenResults`, so Admins by default)
+also gets `result: { status, purpose }` with each prompt
+(`results.service.ts`); for anybody else the field is missing. `finding` and
+`possible` come from the stored occurrences and name the use. `checked` and
+`not_checked` come from `copilot_usage_processed.checked`, which is false for
+a prompt that was handled without an answer of the model and `NULL`
+(`unknown`) when that was not noted. An approved prompt is
+only counted per day, so it reads `checked`. The hashes are kept
+`PROCESSED_DAYS`: an older prompt that was not flagged is `unknown`.
+
+- **Prompt text is never stored, logged or cached.** The answer has
+  `Cache-Control: no-store`, and the client keeps it in component state only.
+- Each view is written to the audit ledger with the viewer, the period, the
+  group ids and the number of prompts, never the text. Without that entry there is no answer:
+  an organization that turned its ledger off gets 409 `audit_ledger_off`.
+- With "Show employee names" off, no name is asked for or returned,
+  `people_not_readable` is `null` when fewer than 5 people were read, and a team
+  has no name when fewer than 5 people count in it (somebody in several teams
+  counts in the first one).
+
+What the export returned on a Business Standard with Copilot tenant
+(2026-12-13): a short page can carry a next link to an empty page, items are
+not in time order, and `from.user.displayName` is an id, so names come from
+`/users/{id}`.
+
+#### Checks
+
+`copilotUsageSyncProvider` runs on the shared sync engine with the kinds
+`manual`, `scheduled` and `disconnect`. `copilotUsageReadiness` (`sync.ts`) names
+the first missing step: an active connection, the confirmed employee notice, a
+team, an LLM key, a sensitive use that is on. The worker does the reading, so it
+needs the same `COPILOT_USAGE_*` values as the backend.
+
+- **What is read.** Each person is read from a day before their watermark,
+  because Microsoft can deliver a prompt late, but never from before they were
+  covered (but see [Earlier prompts](#earlier-prompts)) or the extension was last
+  turned on. Prompts handled before are
+  recognized by their keyed hash and skipped. A prompt that waited more than 7
+  days is counted as not checked and not sent. The same holds back nothing else:
+  what the daily limit or the 30 minutes of a run leave over waits for the next
+  run (`syncPerson.ts`, `syncLimit.ts`).
+- **What is sent.** The text of the prompts to check, up to 5 prompts before them in the
+  same conversation, and the name, description and examples of the sensitive
+  uses. No name, email or team is added. Opening a page sends nothing.
+- **What is stored** (`saveStep.ts`, one transaction per step of up to 100
+  prompts): the hashes of the handled prompts, the flagged ones, counts per day,
+  team and app, counts per approval, and the watermark or the progress in the
+  earlier prompts. Never a prompt's text,
+  the model's output or a provider's error text.
+- **Findings** (`findings.service.ts`). A sensitive use has at most one open
+  finding per team. One `likely` prompt opens it, or three `unclear` ones; later
+  prompts join it.
+- **Overview** (`stats.service.ts`, `GET /coverage`) says what was checked in the
+  last 30 days, what was not, and whose prompts Microsoft did not give. A failed
+  or abandoned run after the last finished one shows as `last_check_failed`.
+  Opening it asks Microsoft for nothing and writes no audit entry. Its charts
+  come from `copilot_usage_daily_stats`: `by_day` and `by_team` add up
+  `prompts_read` (checked and not checked), `apps` adds up the counts per app.
+  `day` is the UTC day of the check, not the day a prompt was sent, and a day
+  without any is 0. The last row of `by_team` has no name: it holds the teams
+  that were removed, of which only the group id is left, and, with employee
+  names off, the teams of fewer than 5 covered people. With names off `by_team`
+  is `null` when those small teams have fewer than 5 people together, and both
+  lists are when fewer than 5 people are covered in all (`hideSmallGroups`).
+- **Retention.** See [Data retention](../domains/data-retention.md#copilot-usage).
+
+| Table (migration `20261213174319-copilot-usage-sync-tables.js`) | Holds |
+|-------|-------|
+| `copilot_usage_people` | One row per covered person: the keyed hash, the encrypted Microsoft id, their team, the watermark and the latest result |
+| `copilot_usage_processed` | The keyed hash of each handled prompt and whether it was `checked`, kept 8 days |
+| `copilot_usage_findings` | One open finding per sensitive use and team at most |
+| `copilot_usage_occurrences` | Each flagged prompt: person, team, time, app, reason code and the encrypted id of the interaction |
+| `copilot_usage_daily_stats` | Counts per day and team |
+| `copilot_usage_approved_daily` | Counts of approved prompts per day, approval and team |
+| `copilot_usage_former_people` (migration `20261214102617-copilot-usage-earlier-prompts.js`) | The keyed hash of each person the daily cleanup deleted, and nothing else, kept 38 days |
+
+##### Earlier prompts
+
+By default nothing from before a person's coverage (`covered_since`) is checked.
+`earlier_days` 7 or 30 adds that many days before it, for people covered already
+and for those added later. The Admin confirms that these prompts go to the LLM
+provider and that employees were told; the event log names the confirmation.
+The code is `syncEarlier.ts`.
+
+- **Start.** 24 hours after `covered_since` (`SYNC_OVERLAP_HOURS`), because
+  Microsoft can deliver a prompt late. Until then `earlier_left` is true.
+- **Order.** They are read after all new prompts of the run, and only while less
+  than half of the daily limit is used, so that new prompts of the same day still
+  find room. While new prompts are left over, none is read. If new prompts use half of the limit every
+  day, none is ever read until the limit is raised. Each person is read
+  from the newest to the oldest. A backlog may take several days; that gives a
+  run no code.
+- **Progress.** `copilot_usage_people.earlier_before`: everything from there to
+  `covered_since` is done. It only moves back, in the transaction that stores
+  the results, and is separate from the watermark. It does not rest on the hashes
+  in `copilot_usage_processed`, which are gone after 8 days. Prompts handled out
+  of order when the time ran out are kept in `earlier_handled` until the progress
+  passes them.
+- **The 7 days** after which a waiting prompt is not sent do not apply to them.
+- **A change of the setting** counts from the next step. None and fewer days stop
+  the reading; results stay. More days read only what is missing.
+- **Who has none.** Somebody who was in a team before (`earlier_before` is null
+  after they leave, and `copilot_usage_former_people` remembers those whose row
+  the cleanup deleted, for 38 days: whoever returns after that is new, and the days they were
+  away can be read). For somebody new, nothing is read from before the
+  extension was last turned on or Microsoft 365 last connected, if checks ran
+  before that (`earlier_from`): they may have counted the same prompts already.
+- **A model that is down.** What failed after the last call that worked is held,
+  also the end of a step. A later call that works releases it, and it is stored
+  as not checked. If something is still held at the end, the model gets one
+  harmless question of ours (`TEST_QUESTION`): an answer shows that it refuses
+  those prompts, so they are stored as not checked and not asked about in every
+  run. Without an answer they are dropped and the next run asks again. The run
+  itself ends as completed.
+- **Errors.** Somebody who cannot be read is left for the next run, and the run
+  does not fail. Their latest result stays that of their new prompts.
+- **Coverage.** `earlier_left` is true while part of the days is not read for
+  somebody, `earlier_read` once earlier prompts of somebody were read, `earlier_cut` while
+  `earlier_from` shortens the days of somebody.
+- **Limits.** An earlier prompt that Microsoft delivers more than 24 hours late can be missed. A changed `COPILOT_USAGE_HASH_KEY` makes everybody
+  new, so their earlier prompts are read again.
+
+**Code map.** `Servers/extensions/copilot-usage/`: `connection.service.ts`,
+`teams.service.ts`, `settings.service.ts` (settings and reviewers),
+`prompts.service.ts` (live prompt preview), `purposes.service.ts`,
+`approvals.service.ts`, `starterPurposes.ts`, `outcome.ts`, `recognition.ts`,
+`recognitionPrompt.ts`, `eval/` (the measurement), `microsoftAuth.ts`, `graphClient.ts`, `microsoftLimit.ts`,
+`copilotUsage.ctrl.ts`,
+`copilotUsage.errors.ts`, `copilotUsage.availability.ts`,
+`copilotUsage.syncProvider.ts`, `sync*.ts`, `saveStep.ts`, `findings.service.ts`,
+`people.service.ts`, `results.service.ts`, `stats.service.ts`, `access.service.ts`. Client: `Extensions/copilot-usage/`
+(`CopilotUsageConfiguration` is the settings panel; `ConnectCallback` is the
+route `/extensions/copilot-usage/callback`), `pages/ShadowAI/CopilotPage.tsx`,
+`CopilotOverview.tsx`, `CopilotPrompts.tsx` and `CopilotPurposes.tsx`, and
+`application/repository/copilotUsage.repository.ts`.
+
 ## Slack connections and delivery
 
 ### Ownership
@@ -1351,9 +1999,13 @@ or on `risk-import` if it needs neither.
      Jira panels.
    - Pre-enable config fields need no client code. `ExtensionConfigForm`
      renders them.
-7. **Tenant tables.** Register new tables in `Servers/scripts/migrationConfig.ts`
-   and in the tenant-isolation audit (`Servers/scripts/auditTenantIsolationCoverage.ts`).
-   CI fails for org-scoped tables it doesn't know about.
+7. **Tenant tables.** Register new tables in the tenant-isolation registry
+   (`Servers/tests/integration/tenant-isolation/tenantIsolation.registry.ts`) with
+   a cross-organization test; the audit
+   (`Servers/scripts/auditTenantIsolationCoverage.ts`) fails for org-scoped tables
+   it does not know about. `Servers/scripts/migrationConfig.ts` is not needed: it
+   lists the tables that `migrateToSharedSchema.ts` copies from the old
+   per-tenant schemas, which no new table has.
 8. **API docs.** In `Servers/`, run `npm run generate:swagger`. It reads
    `app.ts` and the route files under `routes/` and `extensions/`, and merges
    the new endpoints into `swagger.yaml`. Add descriptions to those entries,

@@ -79,6 +79,18 @@ export default function DataRetention() {
         </Typography>
       );
     }
+    if (row.editable === false) {
+      return (
+        <>
+          <Typography sx={{ fontSize: 13 }}>{t("Read-only")}</Typography>
+          {row.readOnlyReason === "extension_off" && (
+            <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
+              {t("You can change the period while the Copilot usage extension is on.")}
+            </Typography>
+          )}
+        </>
+      );
+    }
     return (
       <CustomizableButton
         variant="outlined"

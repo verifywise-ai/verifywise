@@ -102,6 +102,7 @@ interface EvidenceAnalysisPanelProps {
   isLoading?: boolean;
   onTriggerAnalysis?: () => void;
   onApplySuggestions?: (suggestions: Array<{ control_id: number; framework_type: string }>) => void;
+  isApplyingSuggestions?: boolean;
   isAnalyzing?: boolean;
   hasLLMKey?: boolean;
 }
@@ -214,6 +215,7 @@ export default function EvidenceAnalysisPanel({
   isLoading,
   onTriggerAnalysis,
   onApplySuggestions,
+  isApplyingSuggestions,
   isAnalyzing,
   hasLLMKey,
 }: EvidenceAnalysisPanelProps) {
@@ -439,6 +441,7 @@ export default function EvidenceAnalysisPanel({
                 size="small"
                 text="Apply all"
                 icon={<Check size={16} />}
+                isDisabled={isApplyingSuggestions}
                 onClick={() =>
                   onApplySuggestions(
                     suggestedLinks.map((s) => ({
@@ -465,7 +468,7 @@ export default function EvidenceAnalysisPanel({
                 </TableRow>
               </TableHead>
               <TableBody>
-                {suggestedLinks.slice(0, 6).map((link, i) => (
+                {suggestedLinks.map((link, i) => (
                   <TableRow key={i} sx={singleTheme.tableStyles.primary.body.row}>
                     <TableCell
                       sx={{

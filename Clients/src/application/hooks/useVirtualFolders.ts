@@ -168,7 +168,10 @@ export function useVirtualFolders(): UseVirtualFoldersReturn {
     async (id: number): Promise<boolean> => {
       try {
         setError(null);
-        await deleteFolder(id);
+        await deleteFolder(id).catch((err: unknown) => {
+          // Already gone (deleted by someone else): carry on and refresh.
+          if ((err as { status?: number })?.status !== 404) throw err;
+        });
         await refreshFolders();
 
         // Reset to all files if deleted folder was selected

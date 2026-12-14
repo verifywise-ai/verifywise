@@ -15,7 +15,8 @@ export type RetentionRecordType =
   | "mrm_metrics"
   | "shadow_ai_events"
   | "shadow_ai_daily_rollups"
-  | "shadow_ai_alert_history";
+  | "shadow_ai_alert_history"
+  | "copilot_usage_occurrences";
 
 export type RetentionRunStatus = "success" | "capped" | "failed";
 

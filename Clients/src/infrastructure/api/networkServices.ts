@@ -133,9 +133,10 @@ export const apiServices = {
     data: unknown = {},
     config: RequestParams = {},
   ): Promise<ApiResponse<T>> {
-    logRequest("post", endpoint, undefined, data);
+    const { omitBodyFromLog, ...requestConfig } = config;
+    logRequest("post", endpoint, undefined, omitBodyFromLog ? "(not logged)" : data);
     try {
-      const response = await CustomAxios.post(endpoint, data, toRequestConfig(config));
+      const response = await CustomAxios.post(endpoint, data, toRequestConfig(requestConfig));
       logResponse("post", endpoint, response);
       return {
         data: response.data,

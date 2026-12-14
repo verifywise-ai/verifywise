@@ -1,7 +1,8 @@
 /**
  * The framework requirement a file link names (framework_type, entity_type and
- * entity_id in the body of /files/attach, /files/attach-bulk and
- * /files/detach): which use case it belongs to, and how a stored link is typed.
+ * entity_id, in the body of /files/attach, /files/attach-bulk and
+ * /files/detach, in the path of /files/entity): which use case it belongs to,
+ * and how a stored link is typed.
  */
 import { Request } from "express";
 import { QueryTypes } from "sequelize";
@@ -73,12 +74,14 @@ const FRAMEWORK_TYPES: ReadonlySet<string> = new Set(
 export const isFrameworkLinkType = (frameworkType: unknown): boolean =>
   FRAMEWORK_TYPES.has(String(frameworkType));
 
-/** Null when the body names no requirement of the organization: the guard then answers 404. */
-export const useCaseOfFileLinkTarget: UseCaseOfChild = async (id, organizationId, req: Request) => {
-  const { framework_type, entity_type } = req.body;
-  const resolve = FILE_LINK_TARGETS.get(targetKey(String(framework_type), String(entity_type)));
-  return typeof resolve === "function" ? resolve(id, organizationId, req) : null;
-};
+/** Null when the request names no requirement of the organization; the guard decides what follows. */
+export const useCaseOfFileLinkTarget =
+  (source: "body" | "params"): UseCaseOfChild =>
+  async (id, organizationId, req: Request) => {
+    const { framework_type, entity_type } = req[source];
+    const resolve = FILE_LINK_TARGETS.get(targetKey(String(framework_type), String(entity_type)));
+    return typeof resolve === "function" ? resolve(id, organizationId, req) : null;
+  };
 
 /** The link_type of a stored link, or null when there is no such link. */
 export const getFileLinkTypeQuery = async (

@@ -8,6 +8,7 @@ import {
   getAdoptedEvidenceFrameworksQuery,
   getSuggestionsQuery,
   applySuggestionsQuery,
+  isControlSuggestion,
 } from "../utils/evidenceAi.utils";
 import { requestHasPermission } from "../utils/rolePermissions.utils";
 import {
@@ -57,6 +58,9 @@ export async function analyzeFile(req: Request, res: Response) {
       userId: req.userId ? Number(req.userId) : null,
       visibility,
       canOverride: await requestHasPermission(req, "file.admin"),
+      // The links are evidence: without framework.edit the file is analyzed
+      // and its suggestions stored, but nothing is linked.
+      applyControlLinks: await requestHasPermission(req, "framework.edit"),
     });
 
     switch (outcome.kind) {
@@ -272,6 +276,9 @@ export async function applySuggestions(req: Request, res: Response) {
 
     if (!suggestions || !Array.isArray(suggestions) || suggestions.length === 0) {
       return res.status(400).json(STATUS_CODE[400](req.t!("Suggestions array is required")));
+    }
+    if (!suggestions.every(isControlSuggestion)) {
+      return res.status(400).json(STATUS_CODE[400](req.t!("Invalid suggestion")));
     }
 
     const userId = req.userId ? Number(req.userId) : undefined;

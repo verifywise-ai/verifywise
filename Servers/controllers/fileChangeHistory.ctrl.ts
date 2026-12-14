@@ -1,11 +1,14 @@
 import { Request, Response } from "express";
 import { getEntityChangeHistory } from "../utils/changeHistory.base.utils";
+import { canUserAccessFile, isFileAdminRole } from "../utils/fileUpload.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 
 import { translateError } from "../utils/i18n.utils";
 /**
- * Get change history for a specific file with pagination support
+ * Get change history for a file the caller can open, with pagination support.
+ * A file they cannot open reads as missing. The history outlives the file, and
+ * an Admin can still read a deleted file's.
  */
 export async function getFileChangeHistoryById(req: Request, res: Response): Promise<any> {
   const fileId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
@@ -29,6 +32,13 @@ export async function getFileChangeHistoryById(req: Request, res: Response): Pro
   );
 
   try {
+    if (
+      !isFileAdminRole(req.role!) &&
+      !(await canUserAccessFile(fileId, req.userId!, req.role!, req.organizationId!))
+    ) {
+      return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
+    }
+
     const result = await getEntityChangeHistory("file", fileId, req.organizationId!, limit, offset);
 
     logStructured(

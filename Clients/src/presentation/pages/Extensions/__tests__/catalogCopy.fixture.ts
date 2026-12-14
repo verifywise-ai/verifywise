@@ -64,6 +64,11 @@ export const EXTENSION_CATALOG_COPY: Record<string, ExtensionCatalogCopy> = {
     description:
       "Import your own framework (topics and subtopics) from an Excel file, then add it to use cases and assess it.",
   },
+  "copilot-usage": {
+    displayName: "Copilot usage",
+    description:
+      "Reads the prompts of the teams you choose on a schedule and checks them against your sensitive uses. Prompt text is never stored.",
+  },
 };
 
 /** Configuration field text per extension (labels, option labels, help texts). */

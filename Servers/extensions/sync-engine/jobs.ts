@@ -245,7 +245,7 @@ export async function handleExtensionSyncJob(name: string, data: unknown): Promi
 }
 
 /**
- * "Sync now": readiness (the provider's status and reason), 409 if a run is
+ * "Sync now": readiness (the provider's status, reason and code), 409 if a run is
  * live or a job is already waiting, otherwise queue the run. `previousRunId`
  * is the newest status-kind run before this request; a client waits for a
  * newer one to finish.
@@ -257,7 +257,9 @@ export async function startManualRun(
 ): Promise<{ jobId: string; previousRunId: number | null }> {
   const provider = getSyncProvider(key);
   const readiness = await provider.readiness(orgId, "manual");
-  if (!readiness.ready) throw new SyncNotReadyError(readiness.status, readiness.reason);
+  if (!readiness.ready) {
+    throw new SyncNotReadyError(readiness.status, readiness.reason, readiness.code);
+  }
   if (await hasLiveRun(key, orgId)) throw new SyncInProgressError();
   const previousRunId = await latestStatusRunId(key, orgId);
   const { jobId, queued } = await enqueueExtensionSyncRun({

@@ -503,6 +503,14 @@ export const de: Record<string, string> = {
   "Shadow AI events": "Shadow-AI-Ereignisse",
   "Shadow AI daily rollups": "Shadow-AI-Tagesaggregate",
   "Shadow AI alert history": "Shadow-AI-Alarmverlauf",
+  "Copilot usage findings": "Feststellungen zur Copilot-Nutzung",
+  "Flagged prompts, without their text; findings keep their numbers":
+    "Markierte Prompts ohne ihren Text; Feststellungen behalten ihre Zahlen",
+  "Flagged prompts older than {period} will be deleted permanently at the next daily cleanup. Findings keep their numbers. Deleted records cannot be restored.":
+    "Markierte Prompts, die älter als {period} sind, werden bei der nächsten täglichen Bereinigung dauerhaft gelöscht. Feststellungen behalten ihre Zahlen. Gelöschte Datensätze können nicht wiederhergestellt werden.",
+  "For prompts from before checking began, the period starts with their check.":
+    "Bei Prompts aus der Zeit vor Beginn der Prüfung zählt die Frist ab ihrer Prüfung.",
+  "Read-only": "Schreibgeschützt",
   "Server logs": "Serverprotokolle",
   "Self-hosted application logs": "Protokolle selbst gehosteter Anwendungen",
   "How long each kind of record is kept": "Wie lange jede Art von Datensatz aufbewahrt wird",
@@ -1006,6 +1014,225 @@ export const de: Record<string, string> = {
     "SSO-Authentifizierung für diese Organisation aktivieren. Die Konfiguration muss vor dem Aktivieren gespeichert werden.",
   "Enable SSO": "SSO aktivieren",
   "Disable SSO": "SSO deaktivieren",
+  // Copilot usage extension
+  "Copilot usage": "Copilot-Nutzung",
+  "Reads the prompts of the teams you choose on a schedule and checks them against your sensitive uses. Prompt text is never stored.":
+    "Liest regelmäßig die Prompts der ausgewählten Teams und prüft sie anhand Ihrer sensiblen Nutzungen. Der Text der Prompts wird nie gespeichert.",
+  "Copilot usage enabled.": "Copilot-Nutzung aktiviert.",
+  "Copilot usage disabled.": "Copilot-Nutzung deaktiviert.",
+  "The Microsoft 365 connection did not finish. Try again.":
+    "Die Verbindung mit Microsoft 365 wurde nicht abgeschlossen. Versuchen Sie es erneut.",
+  "Microsoft sign-in was cancelled.": "Die Microsoft-Anmeldung wurde abgebrochen.",
+  "Microsoft sign-in did not finish. Try again.":
+    "Die Microsoft-Anmeldung wurde nicht abgeschlossen. Versuchen Sie es erneut.",
+  "The permission was declined. Your existing connection was kept.":
+    "Die Berechtigung wurde abgelehnt. Ihre bestehende Verbindung wurde beibehalten.",
+  "The page was not opened because its address is not a Microsoft sign-in address.":
+    "Die Seite wurde nicht geöffnet, weil ihre Adresse keine Microsoft-Anmeldeadresse ist.",
+  "Connecting to Microsoft 365...": "Verbindung mit Microsoft 365 wird hergestellt...",
+  "Microsoft 365 is connected.": "Microsoft 365 ist verbunden.",
+  "The permission is not active in Microsoft 365 yet. Wait a few minutes, then check again.":
+    "Die Berechtigung ist in Microsoft 365 noch nicht aktiv. Warten Sie einige Minuten und prüfen Sie dann erneut.",
+  "The connection has not been checked yet.": "Die Verbindung wurde noch nicht geprüft.",
+  "Microsoft 365 no longer allows VerifyWise to read the teams. Restore the permission there and check again, or connect again.":
+    "Microsoft 365 erlaubt VerifyWise nicht mehr, die Teams zu lesen. Stellen Sie die Berechtigung dort wieder her und prüfen Sie erneut, oder verbinden Sie sich erneut.",
+  "The connection needs attention. Check it again, or connect again.":
+    "Die Verbindung erfordert Ihre Aufmerksamkeit. Prüfen Sie sie erneut oder verbinden Sie sich erneut.",
+  "Microsoft 365 is not connected: the permission was declined.":
+    "Microsoft 365 ist nicht verbunden: Die Berechtigung wurde abgelehnt.",
+  "Microsoft 365 is not connected.": "Microsoft 365 ist nicht verbunden.",
+  "The connection status is not known. Reload the page.":
+    "Der Verbindungsstatus ist nicht bekannt. Laden Sie die Seite neu.",
+  "Could not start the Microsoft sign-in. Try again.":
+    "Die Microsoft-Anmeldung konnte nicht gestartet werden. Versuchen Sie es erneut.",
+  "Checked. Nothing has changed.": "Geprüft. Es hat sich nichts geändert.",
+  "Could not check the connection. Try again.":
+    "Die Verbindung konnte nicht geprüft werden. Versuchen Sie es erneut.",
+  "Could not disconnect Microsoft 365. Try again.":
+    "Microsoft 365 konnte nicht getrennt werden. Versuchen Sie es erneut.",
+  "Tenant ID": "Mandanten-ID",
+  "Connected by": "Verbunden von",
+  "Connected on": "Verbunden am",
+  "Microsoft's permission covers every user in your tenant. VerifyWise will read prompts only from the teams you choose below.":
+    "Die Berechtigung von Microsoft umfasst alle Benutzer Ihres Mandanten. VerifyWise wird Prompts nur von den Teams lesen, die Sie unten auswählen.",
+  "We have told our employees that their Copilot prompts will be checked.":
+    "Wir haben unsere Mitarbeitenden darüber informiert, dass ihre Copilot-Prompts geprüft werden.",
+  "Confirmed on {date}.": "Bestätigt am {date}.",
+  "Check again": "Erneut prüfen",
+  "Connect again": "Erneut verbinden",
+  "Connect Microsoft 365": "Microsoft 365 verbinden",
+  "Disconnect": "Trennen",
+  "Disconnecting here does not remove the permission you gave in Microsoft 365.":
+    "Durch das Trennen hier wird die in Microsoft 365 erteilte Berechtigung nicht entfernt.",
+  "How to remove the permission in Microsoft 365":
+    "So entfernen Sie die Berechtigung in Microsoft 365",
+  "Disconnect Microsoft 365?": "Microsoft 365 trennen?",
+  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay. If checks already ran and you connect again, prompts from before that are not checked.":
+    "Dadurch werden die Verbindung, die Teams und die Aufzeichnungen zu geprüften und markierten Prompts entfernt. Einstellungen und Prüfer bleiben erhalten. Wenn bereits Prüfungen liefen und Sie sich erneut verbinden, werden Prompts aus der Zeit davor nicht geprüft.",
+  "Could not load the Copilot usage settings.":
+    "Die Einstellungen der Copilot-Nutzung konnten nicht geladen werden.",
+  "Can view prompts": "Darf Prompts ansehen",
+  "Can view employee pages": "Darf Mitarbeiterseiten ansehen",
+  "Reviewers saved.": "Prüfer gespeichert.",
+  "Could not save the reviewers. Try again.":
+    "Die Prüfer konnten nicht gespeichert werden. Versuchen Sie es erneut.",
+  "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.":
+    "Prüfer können den Tab „Übersicht“ öffnen und die Ergebnisse sehen. Admins können das immer und müssen nicht hinzugefügt werden.",
+  "No reviewers yet.": "Noch keine Prüfer.",
+  "Add a reviewer": "Prüfer hinzufügen",
+  "Choose a member": "Mitglied auswählen",
+  "Could not load the members. Reload the page.":
+    "Die Mitglieder konnten nicht geladen werden. Laden Sie die Seite neu.",
+  "Save reviewers": "Prüfer speichern",
+  "AI app": "KI-App",
+  "LLM key": "LLM-Schlüssel",
+  "Not selected": "Nicht ausgewählt",
+  "Enter a whole number from 100 to 50,000": "Geben Sie eine ganze Zahl von 100 bis 50.000 ein",
+  "Enter a whole number from 30 to 365": "Geben Sie eine ganze Zahl von 30 bis 365 ein",
+  "Could not save the settings. Try again.":
+    "Die Einstellungen konnten nicht gespeichert werden. Versuchen Sie es erneut.",
+  "Could not load the AI apps. Reload the page.":
+    "Die KI-Apps konnten nicht geladen werden. Laden Sie die Seite neu.",
+  "Could not load the LLM keys. Reload the page.":
+    "Die LLM-Schlüssel konnten nicht geladen werden. Laden Sie die Seite neu.",
+  "Prompt text will be sent to {provider}.": "Der Text der Prompts wird an {provider} gesendet.",
+  "Prompt text will be sent to the provider of this key.":
+    "Der Text der Prompts wird an den Anbieter dieses Schlüssels gesendet.",
+  "Daily limit (prompts)": "Tageslimit (Prompts)",
+  "Retention (days)": "Aufbewahrung (Tage)",
+  "Show employee names": "Namen der Mitarbeitenden anzeigen",
+  "Also check earlier prompts": "Auch frühere Prompts prüfen",
+  "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.":
+    "Beginnt 24 Stunden nach der ersten Prüfung einer Person. Frühere Prompts nutzen höchstens die Hälfte des Tageslimits, abzüglich dessen, was neue Prompts an diesem Tag verbraucht haben. Wenn neue Prompts täglich die Hälfte verbrauchen, erhöhen Sie das Limit.",
+  "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.":
+    "Personen, die ein Team verlassen haben und zurückgekehrt sind, können ausgenommen sein. Bei Personen, die nach dem erneuten Einschalten oder Verbinden von Copilot-Nutzung hinzukommen, sind Prompts aus der Zeit davor ausgenommen.",
+  "Prompts sent before checking began for a person are not checked.":
+    "Prompts, die vor Beginn der Prüfung für eine Person gesendet wurden, werden nicht geprüft.",
+  "Check earlier prompts?": "Frühere Prompts prüfen?",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to {provider}. This also goes for people who join these teams later.":
+    "Prompts, die die Personen in Ihren ausgewählten Teams in den {days} Tagen vor Beginn der Prüfung gesendet haben, werden an {provider} gesendet. Das gilt auch für Personen, die diesen Teams später beitreten.",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to the provider of your LLM key. This also goes for people who join these teams later.":
+    "Prompts, die die Personen in Ihren ausgewählten Teams in den {days} Tagen vor Beginn der Prüfung gesendet haben, werden an den Anbieter Ihres LLM-Schlüssels gesendet. Das gilt auch für Personen, die diesen Teams später beitreten.",
+  "Continue only if you have told your employees that earlier prompts are checked too.":
+    "Fahren Sie nur fort, wenn Sie Ihre Mitarbeitenden darüber informiert haben, dass auch frühere Prompts geprüft werden.",
+  "We told them, check earlier prompts": "Wir haben informiert, frühere Prompts prüfen",
+  "Findings show who was involved. Check whether you need to agree this with a works council first.":
+    "Feststellungen zeigen, wer beteiligt war. Prüfen Sie, ob Sie dies zuerst mit einem Betriebsrat abstimmen müssen.",
+  "Save settings": "Einstellungen speichern",
+  "Enter the group's object id, a UUID from Microsoft Entra":
+    "Geben Sie die Objekt-ID der Gruppe ein, eine UUID aus Microsoft Entra",
+  "Each group can be added only once": "Jede Gruppe kann nur einmal hinzugefügt werden",
+  "Give each team a name of 1 to 120 characters":
+    "Geben Sie jedem Team einen Namen mit 1 bis 120 Zeichen",
+  "{name} added.": "{name} hinzugefügt.",
+  "{name} removed.": "{name} entfernt.",
+  "{name} is now team {position} of {total}.": "{name} ist jetzt Team {position} von {total}.",
+  "Could not check this team. Try again.":
+    "Dieses Team konnte nicht geprüft werden. Versuchen Sie es erneut.",
+  "Teams saved.": "Teams gespeichert.",
+  "Period": "Zeitraum",
+  "Last 24 hours": "Letzte 24 Stunden",
+  "All time": "Gesamter Zeitraum",
+  "Prompts by app": "Prompts nach App",
+  "Prompts by team": "Prompts nach Team",
+  "No prompts in this period": "Keine Prompts in diesem Zeitraum",
+  "Read from Microsoft on {date}.": "Von Microsoft gelesen am {date}.",
+  "People left out, because a report reads up to 50 people: {count}.":
+    "Ausgelassene Personen, da ein Bericht bis zu 50 Personen liest: {count}.",
+  "Employee": "Mitarbeiter",
+  "App": "App",
+  "Search prompts or people": "Prompts oder Personen suchen",
+  "Search prompts": "Prompts suchen",
+  "All apps": "Alle Apps",
+  "All teams": "Alle Teams",
+  "No prompts match these filters": "Keine Prompts entsprechen diesen Filtern",
+  "Refresh": "Aktualisieren",
+  "Open Microsoft 365 Copilot": "Microsoft 365 Copilot öffnen",
+  "See how the teams you chose use Microsoft 365 Copilot.":
+    "Sehen Sie, wie die ausgewählten Teams Microsoft 365 Copilot nutzen.",
+  "Copilot settings": "Copilot-Einstellungen",
+  "Microsoft 365 is not connected. Connect it in Copilot settings.":
+    "Microsoft 365 ist nicht verbunden. Verbinden Sie es in den Copilot-Einstellungen.",
+  "No teams yet. Add one in Copilot settings.":
+    "Noch keine Teams. Fügen Sie eines in den Copilot-Einstellungen hinzu.",
+  "Reads the last 24 hours from Microsoft.": "Liest die letzten 24 Stunden von Microsoft.",
+  "Reads the last 7 days from Microsoft.": "Liest die letzten 7 Tage von Microsoft.",
+  "Reads the last 30 days from Microsoft.": "Liest die letzten 30 Tage von Microsoft.",
+  "Reads all time, as far back as Microsoft still keeps prompts.":
+    "Liest den gesamten Zeitraum, soweit Microsoft die Prompts noch aufbewahrt.",
+  "Add and save a team first": "Fügen Sie zuerst ein Team hinzu und speichern Sie es",
+  "Could not read the prompts. Try again.":
+    "Die Prompts konnten nicht gelesen werden. Versuchen Sie es erneut.",
+  "Copilot Chat": "Copilot-Chat",
+  "Team not shown": "Team nicht angezeigt",
+  "This list holds only the newest prompts of this period: {count} of {total}.":
+    "Diese Liste enthält nur die neuesten Prompts dieses Zeitraums: {count} von {total}.",
+  "(no text)": "(kein Text)",
+  "Could not save the teams. Try again.":
+    "Die Teams konnten nicht gespeichert werden. Versuchen Sie es erneut.",
+  "Teams": "Teams",
+  "Connect Microsoft 365 to choose the teams.":
+    "Verbinden Sie Microsoft 365, um die Teams auszuwählen.",
+  "A person in several groups counts in the first one on this list.":
+    "Eine Person in mehreren Gruppen zählt in der ersten auf dieser Liste.",
+  "You can change the teams once Microsoft 365 is connected again.":
+    "Sie können die Teams ändern, sobald Microsoft 365 wieder verbunden ist.",
+  "No teams yet. Nobody is covered.": "Noch keine Teams. Niemand ist erfasst.",
+  "{count} member": "{count} Mitglied",
+  "{count} members": "{count} Mitglieder",
+  "Check members": "Mitglieder prüfen",
+  "Check members of {name}": "Mitglieder prüfen: {name}",
+  "Checking the members of {name}...": "Mitglieder werden geprüft: {name} ...",
+  "You can cover up to 20 teams.": "Sie können bis zu 20 Teams erfassen.",
+  "Group object ID": "Objekt-ID der Gruppe",
+  "Add team": "Team hinzufügen",
+  "Save teams": "Teams speichern",
+  "This report saves nothing in VerifyWise, and each view is recorded in the audit log. Prompts can contain personal information.":
+    "Dieser Bericht speichert nichts in VerifyWise, und jede Ansicht wird im Audit-Protokoll festgehalten. Prompts können personenbezogene Daten enthalten.",
+  "Automatic checks": "Automatische Prüfung",
+  "A sync reads the new prompts of your teams, and earlier ones if the settings include them. It sends them to the provider of your LLM key to check them, up to the daily limit.":
+    "Eine Synchronisierung liest die neuen Prompts Ihrer Teams und, falls in den Einstellungen gewählt, auch frühere. Sie sendet sie zur Prüfung an den Anbieter Ihres LLM-Schlüssels, bis zum Tageslimit.",
+  "Shorten the retention?": "Aufbewahrung verkürzen?",
+  "You can change the period while the Copilot usage extension is on.":
+    "Sie können den Zeitraum ändern, solange die Erweiterung „Copilot-Nutzung“ aktiviert ist.",
+  "Last sync:": "Letzte Synchronisierung:",
+  "The time limit was reached. The next sync goes on from there.":
+    "Das Zeitlimit wurde erreicht. Die nächste Synchronisierung macht dort weiter.",
+  "The daily limit was reached. The remaining prompts wait for the next day.":
+    "Das Tageslimit wurde erreicht. Die übrigen Prompts warten bis zum nächsten Tag.",
+  "Copilot usage was turned off during the sync.":
+    "Die Copilot-Nutzung wurde während der Synchronisierung ausgeschaltet.",
+  "Microsoft 365 no longer has the group of at least one team.":
+    "In Microsoft 365 gibt es die Gruppe mindestens eines Teams nicht mehr.",
+  "Microsoft 365 no longer gives VerifyWise the permissions it needs. Connect again to restore them.":
+    "Microsoft 365 gibt VerifyWise nicht mehr die nötigen Berechtigungen. Verbinden Sie es erneut, um sie wiederherzustellen.",
+  "Microsoft is temporarily unavailable. The next sync tries again.":
+    "Microsoft ist vorübergehend nicht erreichbar. Die nächste Synchronisierung versucht es erneut.",
+  "Microsoft did not complete the request.": "Microsoft hat die Anfrage nicht abgeschlossen.",
+  "The language model did not answer. Check the LLM key in the settings.":
+    "Das Sprachmodell hat nicht geantwortet. Prüfen Sie den LLM-Schlüssel in den Einstellungen.",
+  "Copilot usage is not set up completely. Check its settings.":
+    "Die Copilot-Nutzung ist nicht vollständig eingerichtet. Prüfen Sie die Einstellungen.",
+  "The sync stopped because of an unexpected error.":
+    "Die Synchronisierung wurde wegen eines unerwarteten Fehlers beendet.",
+  "Another sync was running, so this one did not start.":
+    "Eine andere Synchronisierung lief bereits, daher wurde diese nicht gestartet.",
+  "The sync reported a problem.": "Die Synchronisierung hat ein Problem gemeldet.",
+  "Microsoft 365 is not connected": "Microsoft 365 ist nicht verbunden",
+  "Confirm the employee notice first": "Bestätigen Sie zuerst die Information der Mitarbeitenden",
+  "Add a team first": "Fügen Sie zuerst ein Team hinzu",
+  "Choose an LLM key first": "Wählen Sie zuerst einen LLM-Schlüssel",
+  "Turn on at least one sensitive use first":
+    "Schalten Sie zuerst mindestens eine sensible Nutzung ein",
+  "Sync completed. No prompts were checked.":
+    "Synchronisierung abgeschlossen. Es wurden keine Prompts geprüft.",
+  "{count} prompt checked": "{count} Prompt geprüft",
+  "{count} prompts checked": "{count} Prompts geprüft",
+  "{count} prompt not checked": "{count} Prompt nicht geprüft",
+  "{count} prompts not checked": "{count} Prompts nicht geprüft",
+  "Delete records": "Datensätze löschen",
+  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
+    "Die Prüfung der Prompts stoppt, und die Copilot-Seite und die Einstellungen werden ausgeblendet. Noch nicht geprüfte Prompts und solche, die in dieser Zeit gesendet werden, werden nie geprüft, auch nicht nach dem erneuten Einschalten. Bei Personen, die bereits geprüft werden, werden Prompts aus der Zeit vor ihrer ersten Prüfung dann noch geprüft, falls die Einstellungen sie einschließen. Bei später hinzugefügten Personen wird nichts aus der Zeit vor dem erneuten Einschalten geprüft. Die Microsoft-365-Verbindung, Teams, Einstellungen, sensiblen Nutzungen und Feststellungen bleiben erhalten.",
 };
 
 export const fr: Record<string, string> = {
@@ -1510,6 +1737,14 @@ export const fr: Record<string, string> = {
   "Shadow AI events": "Événements Shadow AI",
   "Shadow AI daily rollups": "Agrégats quotidiens Shadow AI",
   "Shadow AI alert history": "Historique des alertes Shadow AI",
+  "Copilot usage findings": "Constats sur l'utilisation de Copilot",
+  "Flagged prompts, without their text; findings keep their numbers":
+    "Prompts signalés, sans leur texte ; les constats conservent leurs chiffres",
+  "Flagged prompts older than {period} will be deleted permanently at the next daily cleanup. Findings keep their numbers. Deleted records cannot be restored.":
+    "Les prompts signalés de plus de {period} seront définitivement supprimés lors du prochain nettoyage quotidien. Les constats conservent leurs chiffres. Les enregistrements supprimés ne peuvent pas être restaurés.",
+  "For prompts from before checking began, the period starts with their check.":
+    "Pour les prompts antérieurs au début des vérifications, la période commence à leur vérification.",
+  "Read-only": "Lecture seule",
   "Server logs": "Journaux du serveur",
   "Self-hosted application logs": "Journaux d'application auto-hébergée",
   "How long each kind of record is kept": "Durée de conservation de chaque type d'enregistrement",
@@ -2009,6 +2244,219 @@ export const fr: Record<string, string> = {
     "Activez l'authentification SSO pour cette organisation. La configuration doit être enregistrée avant l'activation.",
   "Enable SSO": "Activer le SSO",
   "Disable SSO": "Désactiver le SSO",
+  // Copilot usage extension
+  "Copilot usage": "Utilisation de Copilot",
+  "Reads the prompts of the teams you choose on a schedule and checks them against your sensitive uses. Prompt text is never stored.":
+    "Lit à intervalles réguliers les prompts des équipes que vous choisissez et les compare à vos usages sensibles. Le texte des prompts n'est jamais conservé.",
+  "Copilot usage enabled.": "Utilisation de Copilot activée.",
+  "Copilot usage disabled.": "Utilisation de Copilot désactivée.",
+  "The Microsoft 365 connection did not finish. Try again.":
+    "La connexion à Microsoft 365 n'a pas abouti. Réessayez.",
+  "Microsoft sign-in was cancelled.": "La connexion Microsoft a été annulée.",
+  "Microsoft sign-in did not finish. Try again.":
+    "La connexion Microsoft n'a pas abouti. Réessayez.",
+  "The permission was declined. Your existing connection was kept.":
+    "L'autorisation a été refusée. Votre connexion existante a été conservée.",
+  "The page was not opened because its address is not a Microsoft sign-in address.":
+    "La page n'a pas été ouverte, car son adresse n'est pas une adresse de connexion Microsoft.",
+  "Connecting to Microsoft 365...": "Connexion à Microsoft 365...",
+  "Microsoft 365 is connected.": "Microsoft 365 est connecté.",
+  "The permission is not active in Microsoft 365 yet. Wait a few minutes, then check again.":
+    "L'autorisation n'est pas encore active dans Microsoft 365. Attendez quelques minutes, puis vérifiez à nouveau.",
+  "The connection has not been checked yet.": "La connexion n'a pas encore été vérifiée.",
+  "Microsoft 365 no longer allows VerifyWise to read the teams. Restore the permission there and check again, or connect again.":
+    "Microsoft 365 n'autorise plus VerifyWise à lire les équipes. Rétablissez-y l'autorisation et vérifiez à nouveau, ou reconnectez-vous.",
+  "The connection needs attention. Check it again, or connect again.":
+    "La connexion nécessite votre attention. Vérifiez-la à nouveau ou reconnectez-vous.",
+  "Microsoft 365 is not connected: the permission was declined.":
+    "Microsoft 365 n'est pas connecté : l'autorisation a été refusée.",
+  "Microsoft 365 is not connected.": "Microsoft 365 n'est pas connecté.",
+  "The connection status is not known. Reload the page.":
+    "L'état de la connexion est inconnu. Rechargez la page.",
+  "Could not start the Microsoft sign-in. Try again.":
+    "Impossible de démarrer la connexion Microsoft. Réessayez.",
+  "Checked. Nothing has changed.": "Vérifié. Rien n'a changé.",
+  "Could not check the connection. Try again.": "Impossible de vérifier la connexion. Réessayez.",
+  "Could not disconnect Microsoft 365. Try again.":
+    "Impossible de déconnecter Microsoft 365. Réessayez.",
+  "Tenant ID": "ID du locataire",
+  "Connected by": "Connecté par",
+  "Connected on": "Connecté le",
+  "Microsoft's permission covers every user in your tenant. VerifyWise will read prompts only from the teams you choose below.":
+    "L'autorisation de Microsoft couvre tous les utilisateurs de votre locataire. VerifyWise ne lira que les prompts des équipes que vous choisissez ci-dessous.",
+  "We have told our employees that their Copilot prompts will be checked.":
+    "Nous avons informé nos employés que leurs prompts Copilot seront vérifiés.",
+  "Confirmed on {date}.": "Confirmé le {date}.",
+  "Check again": "Vérifier à nouveau",
+  "Connect again": "Se reconnecter",
+  "Connect Microsoft 365": "Connecter Microsoft 365",
+  "Disconnect": "Déconnecter",
+  "Disconnecting here does not remove the permission you gave in Microsoft 365.":
+    "La déconnexion ici ne supprime pas l'autorisation accordée dans Microsoft 365.",
+  "How to remove the permission in Microsoft 365":
+    "Comment supprimer l'autorisation dans Microsoft 365",
+  "Disconnect Microsoft 365?": "Déconnecter Microsoft 365 ?",
+  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay. If checks already ran and you connect again, prompts from before that are not checked.":
+    "Cela supprime la connexion, les équipes et les enregistrements des prompts vérifiés et signalés. Les paramètres et les évaluateurs sont conservés. Si des vérifications ont déjà eu lieu et que vous vous reconnectez, les prompts antérieurs à cette reconnexion ne sont pas vérifiés.",
+  "Could not load the Copilot usage settings.":
+    "Impossible de charger les paramètres de l'utilisation de Copilot.",
+  "Can view prompts": "Peut voir les prompts",
+  "Can view employee pages": "Peut voir les pages des employés",
+  "Reviewers saved.": "Évaluateurs enregistrés.",
+  "Could not save the reviewers. Try again.":
+    "Impossible d'enregistrer les évaluateurs. Réessayez.",
+  "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.":
+    "Les évaluateurs peuvent ouvrir l'onglet « Vue d'ensemble » et voir les résultats. Les administrateurs le peuvent toujours et n'ont pas besoin d'être ajoutés.",
+  "No reviewers yet.": "Aucun évaluateur pour le moment.",
+  "Add a reviewer": "Ajouter un évaluateur",
+  "Choose a member": "Choisir un membre",
+  "Could not load the members. Reload the page.":
+    "Impossible de charger les membres. Rechargez la page.",
+  "Save reviewers": "Enregistrer les évaluateurs",
+  "AI app": "Application IA",
+  "LLM key": "Clé LLM",
+  "Not selected": "Non sélectionné",
+  "Enter a whole number from 100 to 50,000": "Saisissez un nombre entier de 100 à 50 000",
+  "Enter a whole number from 30 to 365": "Saisissez un nombre entier de 30 à 365",
+  "Could not save the settings. Try again.": "Impossible d'enregistrer les paramètres. Réessayez.",
+  "Could not load the AI apps. Reload the page.":
+    "Impossible de charger les applications IA. Rechargez la page.",
+  "Could not load the LLM keys. Reload the page.":
+    "Impossible de charger les clés LLM. Rechargez la page.",
+  "Prompt text will be sent to {provider}.": "Le texte des prompts sera envoyé à {provider}.",
+  "Prompt text will be sent to the provider of this key.":
+    "Le texte des prompts sera envoyé au fournisseur de cette clé.",
+  "Daily limit (prompts)": "Limite quotidienne (prompts)",
+  "Retention (days)": "Conservation (jours)",
+  "Show employee names": "Afficher les noms des employés",
+  "Also check earlier prompts": "Vérifier aussi les prompts antérieurs",
+  "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.":
+    "Commence 24 heures après la première vérification d'une personne. Les prompts antérieurs utilisent au plus la moitié de la limite quotidienne, moins ce que les nouveaux prompts ont utilisé ce jour-là. Si les nouveaux prompts en utilisent la moitié chaque jour, augmentez la limite.",
+  "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.":
+    "Les personnes qui ont quitté une équipe puis sont revenues peuvent être exclues. Pour les personnes ajoutées après une réactivation ou une reconnexion de l'utilisation de Copilot, les prompts antérieurs à ce moment sont exclus.",
+  "Prompts sent before checking began for a person are not checked.":
+    "Les prompts envoyés avant le début des vérifications pour une personne ne sont pas vérifiés.",
+  "Check earlier prompts?": "Vérifier les prompts antérieurs ?",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to {provider}. This also goes for people who join these teams later.":
+    "Les prompts que les personnes de vos équipes choisies ont envoyés dans les {days} jours précédant le début des vérifications seront envoyés à {provider}. Cela vaut aussi pour les personnes qui rejoindront ces équipes plus tard.",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to the provider of your LLM key. This also goes for people who join these teams later.":
+    "Les prompts que les personnes de vos équipes choisies ont envoyés dans les {days} jours précédant le début des vérifications seront envoyés au fournisseur de votre clé LLM. Cela vaut aussi pour les personnes qui rejoindront ces équipes plus tard.",
+  "Continue only if you have told your employees that earlier prompts are checked too.":
+    "Continuez uniquement si vous avez informé vos employés que les prompts antérieurs sont aussi vérifiés.",
+  "We told them, check earlier prompts": "Ils sont informés, vérifier les prompts antérieurs",
+  "Findings show who was involved. Check whether you need to agree this with a works council first.":
+    "Les constats indiquent qui était impliqué. Vérifiez si vous devez d'abord obtenir l'accord d'un comité d'entreprise.",
+  "Save settings": "Enregistrer les paramètres",
+  "Enter the group's object id, a UUID from Microsoft Entra":
+    "Saisissez l'identifiant d'objet du groupe, un UUID issu de Microsoft Entra",
+  "Each group can be added only once": "Chaque groupe ne peut être ajouté qu'une seule fois",
+  "Give each team a name of 1 to 120 characters":
+    "Donnez à chaque équipe un nom de 1 à 120 caractères",
+  "{name} added.": "{name} : ajout effectué.",
+  "{name} removed.": "{name} : suppression effectuée.",
+  "{name} is now team {position} of {total}.":
+    "{name} est maintenant l'équipe {position} sur {total}.",
+  "Could not check this team. Try again.": "Impossible de vérifier cette équipe. Réessayez.",
+  "Teams saved.": "Équipes enregistrées.",
+  "Period": "Période",
+  "Last 24 hours": "Dernières 24 heures",
+  "All time": "Depuis le début",
+  "Prompts by app": "Prompts par application",
+  "Prompts by team": "Prompts par équipe",
+  "No prompts in this period": "Aucun prompt sur cette période",
+  "Read from Microsoft on {date}.": "Lu depuis Microsoft le {date}.",
+  "People left out, because a report reads up to 50 people: {count}.":
+    "Personnes laissées de côté, car un rapport lit jusqu'à 50 personnes : {count}.",
+  "Employee": "Employé",
+  "App": "Application",
+  "Search prompts or people": "Rechercher des prompts ou des personnes",
+  "Search prompts": "Rechercher des prompts",
+  "All apps": "Toutes les applications",
+  "All teams": "Toutes les équipes",
+  "No prompts match these filters": "Aucun prompt ne correspond à ces filtres",
+  "Refresh": "Actualiser",
+  "Open Microsoft 365 Copilot": "Ouvrir Microsoft 365 Copilot",
+  "See how the teams you chose use Microsoft 365 Copilot.":
+    "Voyez comment les équipes choisies utilisent Microsoft 365 Copilot.",
+  "Copilot settings": "Paramètres de Copilot",
+  "Microsoft 365 is not connected. Connect it in Copilot settings.":
+    "Microsoft 365 n'est pas connecté. Connectez-le dans les paramètres de Copilot.",
+  "No teams yet. Add one in Copilot settings.":
+    "Aucune équipe pour l'instant. Ajoutez-en une dans les paramètres de Copilot.",
+  "Reads the last 24 hours from Microsoft.": "Lit les dernières 24 heures depuis Microsoft.",
+  "Reads the last 7 days from Microsoft.": "Lit les 7 derniers jours depuis Microsoft.",
+  "Reads the last 30 days from Microsoft.": "Lit les 30 derniers jours depuis Microsoft.",
+  "Reads all time, as far back as Microsoft still keeps prompts.":
+    "Lit depuis le début, aussi loin que Microsoft conserve encore les prompts.",
+  "Add and save a team first": "Ajoutez et enregistrez d'abord une équipe",
+  "Could not read the prompts. Try again.": "Impossible de lire les prompts. Réessayez.",
+  "Copilot Chat": "Chat Copilot",
+  "Team not shown": "Équipe non affichée",
+  "This list holds only the newest prompts of this period: {count} of {total}.":
+    "Cette liste ne contient que les prompts les plus récents de cette période : {count} sur {total}.",
+  "(no text)": "(aucun texte)",
+  "Could not save the teams. Try again.": "Impossible d'enregistrer les équipes. Réessayez.",
+  "Teams": "Équipes",
+  "Connect Microsoft 365 to choose the teams.": "Connectez Microsoft 365 pour choisir les équipes.",
+  "A person in several groups counts in the first one on this list.":
+    "Une personne présente dans plusieurs groupes compte dans le premier de cette liste.",
+  "You can change the teams once Microsoft 365 is connected again.":
+    "Vous pourrez modifier les équipes une fois Microsoft 365 reconnecté.",
+  "No teams yet. Nobody is covered.": "Aucune équipe pour le moment. Personne n'est couvert.",
+  "{count} member": "{count} membre",
+  "{count} members": "{count} membres",
+  "Check members": "Vérifier les membres",
+  "Check members of {name}": "Vérifier les membres de {name}",
+  "Checking the members of {name}...": "Vérification des membres de {name}...",
+  "You can cover up to 20 teams.": "Vous pouvez couvrir jusqu'à 20 équipes.",
+  "Group object ID": "ID d'objet du groupe",
+  "Add team": "Ajouter une équipe",
+  "Save teams": "Enregistrer les équipes",
+  "This report saves nothing in VerifyWise, and each view is recorded in the audit log. Prompts can contain personal information.":
+    "Ce rapport n'enregistre rien dans VerifyWise, et chaque consultation est consignée dans le journal d'audit. Les prompts peuvent contenir des données personnelles.",
+  "Automatic checks": "Vérification automatique",
+  "A sync reads the new prompts of your teams, and earlier ones if the settings include them. It sends them to the provider of your LLM key to check them, up to the daily limit.":
+    "Une synchronisation lit les nouveaux prompts de vos équipes, ainsi que les prompts antérieurs si les paramètres les incluent. Elle les envoie au fournisseur de votre clé LLM pour les vérifier, dans la limite quotidienne.",
+  "Shorten the retention?": "Raccourcir la conservation ?",
+  "You can change the period while the Copilot usage extension is on.":
+    "Vous pouvez modifier la durée tant que l'extension Utilisation de Copilot est activée.",
+  "Last sync:": "Dernière synchronisation :",
+  "The time limit was reached. The next sync goes on from there.":
+    "La limite de temps a été atteinte. La prochaine synchronisation reprendra à cet endroit.",
+  "The daily limit was reached. The remaining prompts wait for the next day.":
+    "La limite quotidienne a été atteinte. Les prompts restants attendent le lendemain.",
+  "Copilot usage was turned off during the sync.":
+    "L'extension Utilisation de Copilot a été désactivée pendant la synchronisation.",
+  "Microsoft 365 no longer has the group of at least one team.":
+    "Microsoft 365 n'a plus le groupe d'au moins une équipe.",
+  "Microsoft 365 no longer gives VerifyWise the permissions it needs. Connect again to restore them.":
+    "Microsoft 365 n'accorde plus à VerifyWise les autorisations nécessaires. Reconnectez-vous pour les rétablir.",
+  "Microsoft is temporarily unavailable. The next sync tries again.":
+    "Microsoft est temporairement indisponible. La prochaine synchronisation réessaiera.",
+  "Microsoft did not complete the request.": "Microsoft n'a pas traité la demande.",
+  "The language model did not answer. Check the LLM key in the settings.":
+    "Le modèle de langage n'a pas répondu. Vérifiez la clé LLM dans les paramètres.",
+  "Copilot usage is not set up completely. Check its settings.":
+    "L'extension Utilisation de Copilot n'est pas entièrement configurée. Vérifiez ses paramètres.",
+  "The sync stopped because of an unexpected error.":
+    "La synchronisation s'est arrêtée à cause d'une erreur inattendue.",
+  "Another sync was running, so this one did not start.":
+    "Une autre synchronisation était en cours, celle-ci n'a donc pas démarré.",
+  "The sync reported a problem.": "La synchronisation a signalé un problème.",
+  "Microsoft 365 is not connected": "Microsoft 365 n'est pas connecté",
+  "Confirm the employee notice first": "Confirmez d'abord l'information des employés",
+  "Add a team first": "Ajoutez d'abord une équipe",
+  "Choose an LLM key first": "Choisissez d'abord une clé LLM",
+  "Turn on at least one sensitive use first": "Activez d'abord au moins un usage sensible",
+  "Sync completed. No prompts were checked.":
+    "Synchronisation terminée. Aucun prompt n'a été vérifié.",
+  "{count} prompt checked": "{count} prompt vérifié",
+  "{count} prompts checked": "{count} prompts vérifiés",
+  "{count} prompt not checked": "{count} prompt non vérifié",
+  "{count} prompts not checked": "{count} prompts non vérifiés",
+  "Delete records": "Supprimer les enregistrements",
+  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
+    "La vérification des prompts s'arrête, et la page et les paramètres de Copilot sont masqués. Les prompts pas encore vérifiés et ceux envoyés pendant la désactivation ne sont jamais vérifiés, même après une réactivation. Pour les personnes déjà vérifiées, les prompts antérieurs à leur première vérification le sont encore, si les paramètres les incluent. Pour les personnes ajoutées plus tard, rien d'antérieur à la réactivation n'est vérifié. La connexion Microsoft 365, les équipes, les paramètres, les usages sensibles et les constats sont conservés.",
 };
 
 export const es: Record<string, string> = {
@@ -2511,6 +2959,14 @@ export const es: Record<string, string> = {
   "Shadow AI events": "Eventos de Shadow AI",
   "Shadow AI daily rollups": "Resúmenes diarios de Shadow AI",
   "Shadow AI alert history": "Historial de alertas de Shadow AI",
+  "Copilot usage findings": "Hallazgos sobre el uso de Copilot",
+  "Flagged prompts, without their text; findings keep their numbers":
+    "Prompts marcados, sin su texto; los hallazgos conservan sus cifras",
+  "Flagged prompts older than {period} will be deleted permanently at the next daily cleanup. Findings keep their numbers. Deleted records cannot be restored.":
+    "Los prompts marcados de más de {period} se eliminarán de forma permanente en la próxima limpieza diaria. Los hallazgos conservan sus cifras. Los registros eliminados no se pueden restaurar.",
+  "For prompts from before checking began, the period starts with their check.":
+    "Para los prompts anteriores al inicio de las comprobaciones, el plazo empieza con su comprobación.",
+  "Read-only": "Solo lectura",
   "Server logs": "Registros del servidor",
   "Self-hosted application logs": "Registros de la aplicación autoalojada",
   "How long each kind of record is kept": "Cuánto tiempo se conserva cada tipo de registro",
@@ -3007,4 +3463,217 @@ export const es: Record<string, string> = {
     "Habilite la autenticación SSO para esta organización. La configuración debe guardarse antes de habilitarla.",
   "Enable SSO": "Habilitar SSO",
   "Disable SSO": "Deshabilitar SSO",
+  // Copilot usage extension
+  "Copilot usage": "Uso de Copilot",
+  "Reads the prompts of the teams you choose on a schedule and checks them against your sensitive uses. Prompt text is never stored.":
+    "Lee periódicamente los prompts de los equipos que elijas y los comprueba con tus usos sensibles. El texto de los prompts nunca se guarda.",
+  "Copilot usage enabled.": "Uso de Copilot activado.",
+  "Copilot usage disabled.": "Uso de Copilot desactivado.",
+  "The Microsoft 365 connection did not finish. Try again.":
+    "La conexión con Microsoft 365 no se completó. Inténtalo de nuevo.",
+  "Microsoft sign-in was cancelled.": "Se canceló el inicio de sesión de Microsoft.",
+  "Microsoft sign-in did not finish. Try again.":
+    "El inicio de sesión de Microsoft no se completó. Inténtalo de nuevo.",
+  "The permission was declined. Your existing connection was kept.":
+    "Se rechazó el permiso. Se mantuvo la conexión existente.",
+  "The page was not opened because its address is not a Microsoft sign-in address.":
+    "La página no se abrió porque su dirección no es una dirección de inicio de sesión de Microsoft.",
+  "Connecting to Microsoft 365...": "Conectando con Microsoft 365...",
+  "Microsoft 365 is connected.": "Microsoft 365 está conectado.",
+  "The permission is not active in Microsoft 365 yet. Wait a few minutes, then check again.":
+    "El permiso aún no está activo en Microsoft 365. Espera unos minutos y vuelve a comprobarlo.",
+  "The connection has not been checked yet.": "La conexión aún no se ha comprobado.",
+  "Microsoft 365 no longer allows VerifyWise to read the teams. Restore the permission there and check again, or connect again.":
+    "Microsoft 365 ya no permite que VerifyWise lea los equipos. Restablece allí el permiso y vuelve a comprobarlo, o conéctate de nuevo.",
+  "The connection needs attention. Check it again, or connect again.":
+    "La conexión requiere atención. Compruébala de nuevo o vuelve a conectarte.",
+  "Microsoft 365 is not connected: the permission was declined.":
+    "Microsoft 365 no está conectado: se rechazó el permiso.",
+  "Microsoft 365 is not connected.": "Microsoft 365 no está conectado.",
+  "The connection status is not known. Reload the page.":
+    "No se conoce el estado de la conexión. Recarga la página.",
+  "Could not start the Microsoft sign-in. Try again.":
+    "No se pudo iniciar el inicio de sesión de Microsoft. Inténtalo de nuevo.",
+  "Checked. Nothing has changed.": "Comprobado. No hay cambios.",
+  "Could not check the connection. Try again.":
+    "No se pudo comprobar la conexión. Inténtalo de nuevo.",
+  "Could not disconnect Microsoft 365. Try again.":
+    "No se pudo desconectar Microsoft 365. Inténtalo de nuevo.",
+  "Tenant ID": "ID del inquilino",
+  "Connected by": "Conectado por",
+  "Connected on": "Conectado el",
+  "Microsoft's permission covers every user in your tenant. VerifyWise will read prompts only from the teams you choose below.":
+    "El permiso de Microsoft abarca a todos los usuarios de tu inquilino. VerifyWise solo leerá los prompts de los equipos que elijas abajo.",
+  "We have told our employees that their Copilot prompts will be checked.":
+    "Hemos informado a nuestros empleados de que se revisarán sus prompts de Copilot.",
+  "Confirmed on {date}.": "Confirmado el {date}.",
+  "Check again": "Revisar de nuevo",
+  "Connect again": "Conectar de nuevo",
+  "Connect Microsoft 365": "Conectar Microsoft 365",
+  "Disconnect": "Desconectar",
+  "Disconnecting here does not remove the permission you gave in Microsoft 365.":
+    "Desconectar aquí no elimina el permiso que concediste en Microsoft 365.",
+  "How to remove the permission in Microsoft 365": "Cómo eliminar el permiso en Microsoft 365",
+  "Disconnect Microsoft 365?": "¿Desconectar Microsoft 365?",
+  "This removes the connection, the teams and the records of checked and flagged prompts. Settings and reviewers stay. If checks already ran and you connect again, prompts from before that are not checked.":
+    "Esto elimina la conexión, los equipos y los registros de los prompts comprobados y marcados. La configuración y los revisores se conservan. Si ya hubo comprobaciones y vuelves a conectar, los prompts anteriores a ese momento no se comprueban.",
+  "Could not load the Copilot usage settings.":
+    "No se pudo cargar la configuración del uso de Copilot.",
+  "Can view prompts": "Puede ver los prompts",
+  "Can view employee pages": "Puede ver las páginas de empleados",
+  "Reviewers saved.": "Revisores guardados.",
+  "Could not save the reviewers. Try again.":
+    "No se pudieron guardar los revisores. Inténtalo de nuevo.",
+  "Reviewers can open the Overview tab and see the results. Admins can always do this and do not need to be added.":
+    "Los revisores pueden abrir la pestaña «Resumen» y ver los resultados. Los administradores siempre pueden hacerlo y no es necesario añadirlos.",
+  "No reviewers yet.": "Aún no hay revisores.",
+  "Add a reviewer": "Añadir un revisor",
+  "Choose a member": "Elige un miembro",
+  "Could not load the members. Reload the page.":
+    "No se pudieron cargar los miembros. Recarga la página.",
+  "Save reviewers": "Guardar revisores",
+  "AI app": "Aplicación de IA",
+  "LLM key": "Clave de LLM",
+  "Not selected": "Sin seleccionar",
+  "Enter a whole number from 100 to 50,000": "Introduce un número entero de 100 a 50.000",
+  "Enter a whole number from 30 to 365": "Introduce un número entero de 30 a 365",
+  "Could not save the settings. Try again.":
+    "No se pudo guardar la configuración. Inténtalo de nuevo.",
+  "Could not load the AI apps. Reload the page.":
+    "No se pudieron cargar las aplicaciones de IA. Recarga la página.",
+  "Could not load the LLM keys. Reload the page.":
+    "No se pudieron cargar las claves de LLM. Recarga la página.",
+  "Prompt text will be sent to {provider}.": "El texto de los prompts se enviará a {provider}.",
+  "Prompt text will be sent to the provider of this key.":
+    "El texto de los prompts se enviará al proveedor de esta clave.",
+  "Daily limit (prompts)": "Límite diario (prompts)",
+  "Retention (days)": "Conservación (días)",
+  "Show employee names": "Mostrar los nombres de los empleados",
+  "Also check earlier prompts": "Comprobar también los prompts anteriores",
+  "Starts 24 hours after a person's first check. Earlier prompts use at most half of the daily limit, less what new prompts used that day. If new prompts use half every day, raise the limit.":
+    "Empieza 24 horas después de la primera comprobación de una persona. Los prompts anteriores usan como máximo la mitad del límite diario, menos lo que hayan usado los prompts nuevos ese día. Si los prompts nuevos usan la mitad cada día, aumenta el límite.",
+  "People who left a team and came back can be left out. For people added after Copilot usage was turned on or connected again, prompts from before that are left out.":
+    "Las personas que dejaron un equipo y volvieron pueden quedar excluidas. Para las personas añadidas después de volver a activar o conectar el uso de Copilot, se excluyen los prompts anteriores a ese momento.",
+  "Prompts sent before checking began for a person are not checked.":
+    "Los prompts enviados antes del inicio de las comprobaciones de una persona no se comprueban.",
+  "Check earlier prompts?": "¿Comprobar los prompts anteriores?",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to {provider}. This also goes for people who join these teams later.":
+    "Los prompts que las personas de los equipos elegidos enviaron en los {days} días anteriores al inicio de las comprobaciones se enviarán a {provider}. Esto también se aplica a quienes se unan a esos equipos más adelante.",
+  "Prompts that the people in your chosen teams sent in the {days} days before checking began will be sent to the provider of your LLM key. This also goes for people who join these teams later.":
+    "Los prompts que las personas de los equipos elegidos enviaron en los {days} días anteriores al inicio de las comprobaciones se enviarán al proveedor de tu clave LLM. Esto también se aplica a quienes se unan a esos equipos más adelante.",
+  "Continue only if you have told your employees that earlier prompts are checked too.":
+    "Continúa solo si has informado a tus empleados de que también se comprueban los prompts anteriores.",
+  "We told them, check earlier prompts": "Les hemos informado, comprobar los anteriores",
+  "Findings show who was involved. Check whether you need to agree this with a works council first.":
+    "Los hallazgos muestran quién estuvo implicado. Comprueba si antes debes acordarlo con un comité de empresa.",
+  "Save settings": "Guardar configuración",
+  "Enter the group's object id, a UUID from Microsoft Entra":
+    "Introduce el ID de objeto del grupo, un UUID de Microsoft Entra",
+  "Each group can be added only once": "Cada grupo solo se puede añadir una vez",
+  "Give each team a name of 1 to 120 characters":
+    "Asigna a cada equipo un nombre de 1 a 120 caracteres",
+  "{name} added.": "{name}: añadido.",
+  "{name} removed.": "{name}: eliminado.",
+  "{name} is now team {position} of {total}.": "{name} es ahora el equipo {position} de {total}.",
+  "Could not check this team. Try again.": "No se pudo comprobar este equipo. Inténtalo de nuevo.",
+  "Teams saved.": "Equipos guardados.",
+  "Period": "Periodo",
+  "Last 24 hours": "Últimas 24 horas",
+  "All time": "Todo el tiempo",
+  "Prompts by app": "Prompts por aplicación",
+  "Prompts by team": "Prompts por equipo",
+  "No prompts in this period": "No hay prompts en este periodo",
+  "Read from Microsoft on {date}.": "Leído de Microsoft el {date}.",
+  "People left out, because a report reads up to 50 people: {count}.":
+    "Personas omitidas, porque un informe lee hasta 50 personas: {count}.",
+  "Employee": "Empleado",
+  "App": "Aplicación",
+  "Search prompts or people": "Buscar prompts o personas",
+  "Search prompts": "Buscar prompts",
+  "All apps": "Todas las aplicaciones",
+  "All teams": "Todos los equipos",
+  "No prompts match these filters": "Ningún prompt coincide con estos filtros",
+  "Refresh": "Actualizar",
+  "Open Microsoft 365 Copilot": "Abrir Microsoft 365 Copilot",
+  "See how the teams you chose use Microsoft 365 Copilot.":
+    "Vea cómo usan Microsoft 365 Copilot los equipos elegidos.",
+  "Copilot settings": "Configuración de Copilot",
+  "Microsoft 365 is not connected. Connect it in Copilot settings.":
+    "Microsoft 365 no está conectado. Conéctelo en la configuración de Copilot.",
+  "No teams yet. Add one in Copilot settings.":
+    "Aún no hay equipos. Añada uno en la configuración de Copilot.",
+  "Reads the last 24 hours from Microsoft.": "Lee las últimas 24 horas desde Microsoft.",
+  "Reads the last 7 days from Microsoft.": "Lee los últimos 7 días desde Microsoft.",
+  "Reads the last 30 days from Microsoft.": "Lee los últimos 30 días desde Microsoft.",
+  "Reads all time, as far back as Microsoft still keeps prompts.":
+    "Lee todo el tiempo disponible, es decir, los prompts que Microsoft aún conserva.",
+  "Add and save a team first": "Primero añada y guarde un equipo",
+  "Could not read the prompts. Try again.": "No se pudieron leer los prompts. Inténtelo de nuevo.",
+  "Copilot Chat": "Chat de Copilot",
+  "Team not shown": "Equipo no mostrado",
+  "This list holds only the newest prompts of this period: {count} of {total}.":
+    "Esta lista contiene solo los prompts más recientes de este periodo: {count} de {total}.",
+  "(no text)": "(sin texto)",
+  "Could not save the teams. Try again.": "No se pudieron guardar los equipos. Inténtalo de nuevo.",
+  "Teams": "Equipos",
+  "Connect Microsoft 365 to choose the teams.": "Conecta Microsoft 365 para elegir los equipos.",
+  "A person in several groups counts in the first one on this list.":
+    "Una persona en varios grupos cuenta en el primero de esta lista.",
+  "You can change the teams once Microsoft 365 is connected again.":
+    "Podrás cambiar los equipos cuando Microsoft 365 vuelva a estar conectado.",
+  "No teams yet. Nobody is covered.": "Aún no hay equipos. Nadie está incluido.",
+  "{count} member": "{count} miembro",
+  "{count} members": "{count} miembros",
+  "Check members": "Comprobar miembros",
+  "Check members of {name}": "Comprobar miembros de {name}",
+  "Checking the members of {name}...": "Comprobando los miembros de {name}...",
+  "You can cover up to 20 teams.": "Puedes incluir hasta 20 equipos.",
+  "Group object ID": "ID de objeto del grupo",
+  "Add team": "Añadir equipo",
+  "Save teams": "Guardar equipos",
+  "This report saves nothing in VerifyWise, and each view is recorded in the audit log. Prompts can contain personal information.":
+    "Este informe no guarda nada en VerifyWise, y cada consulta queda registrada en el registro de auditoría. Los prompts pueden contener datos personales.",
+  "Automatic checks": "Comprobación automática",
+  "A sync reads the new prompts of your teams, and earlier ones if the settings include them. It sends them to the provider of your LLM key to check them, up to the daily limit.":
+    "Una sincronización lee los prompts nuevos de tus equipos y también los anteriores si la configuración los incluye. Los envía al proveedor de tu clave LLM para comprobarlos, hasta el límite diario.",
+  "Shorten the retention?": "¿Acortar la conservación?",
+  "You can change the period while the Copilot usage extension is on.":
+    "Puedes cambiar el período mientras la extensión Uso de Copilot esté activada.",
+  "Last sync:": "Última sincronización:",
+  "The time limit was reached. The next sync goes on from there.":
+    "Se alcanzó el límite de tiempo. La próxima sincronización continuará desde ahí.",
+  "The daily limit was reached. The remaining prompts wait for the next day.":
+    "Se alcanzó el límite diario. Los prompts restantes esperan al día siguiente.",
+  "Copilot usage was turned off during the sync.":
+    "La extensión Uso de Copilot se desactivó durante la sincronización.",
+  "Microsoft 365 no longer has the group of at least one team.":
+    "Microsoft 365 ya no tiene el grupo de al menos un equipo.",
+  "Microsoft 365 no longer gives VerifyWise the permissions it needs. Connect again to restore them.":
+    "Microsoft 365 ya no concede a VerifyWise los permisos necesarios. Vuelve a conectarlo para restablecerlos.",
+  "Microsoft is temporarily unavailable. The next sync tries again.":
+    "Microsoft no está disponible temporalmente. La próxima sincronización lo intentará de nuevo.",
+  "Microsoft did not complete the request.": "Microsoft no completó la solicitud.",
+  "The language model did not answer. Check the LLM key in the settings.":
+    "El modelo de lenguaje no respondió. Comprueba la clave LLM en la configuración.",
+  "Copilot usage is not set up completely. Check its settings.":
+    "La extensión Uso de Copilot no está configurada por completo. Comprueba su configuración.",
+  "The sync stopped because of an unexpected error.":
+    "La sincronización se detuvo por un error inesperado.",
+  "Another sync was running, so this one did not start.":
+    "Había otra sincronización en curso, así que esta no se inició.",
+  "The sync reported a problem.": "La sincronización notificó un problema.",
+  "Microsoft 365 is not connected": "Microsoft 365 no está conectado",
+  "Confirm the employee notice first": "Confirma primero el aviso a los empleados",
+  "Add a team first": "Añade primero un equipo",
+  "Choose an LLM key first": "Elige primero una clave LLM",
+  "Turn on at least one sensitive use first": "Activa primero al menos un uso sensible",
+  "Sync completed. No prompts were checked.":
+    "Sincronización completada. No se comprobó ningún prompt.",
+  "{count} prompt checked": "{count} prompt comprobado",
+  "{count} prompts checked": "{count} prompts comprobados",
+  "{count} prompt not checked": "{count} prompt sin comprobar",
+  "{count} prompts not checked": "{count} prompts sin comprobar",
+  "Delete records": "Eliminar registros",
+  "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
+    "La comprobación de los prompts se detiene, y la página y la configuración de Copilot se ocultan. Los prompts aún sin comprobar y los enviados mientras está desactivada nunca se comprueban, ni siquiera al volver a activarla. Para las personas que ya se comprueban, los prompts anteriores a su primera comprobación se siguen comprobando, si la configuración los incluye. Para las personas añadidas más tarde, no se comprueba nada anterior a la reactivación. La conexión de Microsoft 365, los equipos, la configuración, los usos sensibles y los hallazgos se conservan.",
 };

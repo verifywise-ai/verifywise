@@ -32,11 +32,20 @@ vi.mock("../../../../../application/repository/shadowAi.repository", () => ({
   updateSettingsConfig: (...args: unknown[]) => mockUpdateShadow(...args),
 }));
 
+const mockSaveCopilot = vi.fn();
+vi.mock("../../../../../application/repository/copilotUsage.repository", async (original) => ({
+  ...(await original<object>()),
+  saveCopilotUsageSettings: (input: unknown) => mockSaveCopilot(input),
+}));
+
 vi.mock("../../../../../application/hooks/useFormattedDate", () => ({
   default: () => (date: Date) => date.toISOString().slice(0, 10),
 }));
 
 import DataRetention from "../index";
+import { ROW_TITLES } from "../retentionLabels";
+import { modulesForPath } from "../../../../../i18n/routeModules";
+import { LANGS } from "../../../../../test/i18nHelpers";
 
 const buildRows = (overrides: Partial<Record<RetentionRow["key"], Partial<RetentionRow>>> = {}) => {
   const rows: RetentionRow[] = [
@@ -135,6 +144,7 @@ beforeEach(() => {
   mockUpdateMrm.mockResolvedValue({});
   mockUpdateShadow.mockResolvedValue({});
   mockUpdateFileOrg.mockResolvedValue({});
+  mockSaveCopilot.mockResolvedValue({});
 });
 
 describe("DataRetention table", () => {
@@ -256,6 +266,125 @@ describe("DataRetention table", () => {
       screen.queryByTestId("retention-edit-ai_gateway_guardrail_logs"),
     ).not.toBeInTheDocument();
     expect(screen.queryByTestId("retention-edit-ai_gateway_spend_logs")).not.toBeInTheDocument();
+  });
+});
+
+describe("Copilot usage row", () => {
+  const copilotRow = (values: Partial<RetentionRow> = {}): RetentionRow => ({
+    key: "copilot_usage_occurrences",
+    period: { unit: "days", value: 90 },
+    automaticDeletion: "yes",
+    lastCleanup: { ranAt: "2026-12-01T04:15:00Z", deletedCount: 8, status: "success" },
+    source: "app",
+    editable: true,
+    ...values,
+  });
+  const edit = async (days: string) => {
+    respond([copilotRow()]);
+    renderWithProviders(<DataRetention />);
+    fireEvent.click(await screen.findByTestId("retention-edit-copilot_usage_occurrences"));
+    fireEvent.change(screen.getByLabelText(/Keep for \(days\)/), { target: { value: days } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  };
+  const WARNING =
+    "Flagged prompts older than 30 days will be deleted permanently at the next daily cleanup. Findings keep their numbers. Deleted records cannot be restored.";
+
+  const EXTENSION_OFF = "You can change the period while the Copilot usage extension is on.";
+
+  it("shows the days and the last cleanup", async () => {
+    respond([copilotRow()]);
+    renderWithProviders(<DataRetention />);
+    const row = await screen.findByTestId("retention-row-copilot_usage_occurrences");
+    expect(within(row).getByText("Copilot usage findings")).toBeInTheDocument();
+    expect(within(row).getByText("90 days")).toBeInTheDocument();
+    expect(within(row).getByText("2026-12-01 · 8 removed")).toBeInTheDocument();
+  });
+
+  it("is read-only when the server says so", async () => {
+    respond([copilotRow({ editable: false })]);
+    renderWithProviders(<DataRetention />);
+    const row = await screen.findByTestId("retention-row-copilot_usage_occurrences");
+    expect(within(row).getByText("90 days")).toBeInTheDocument();
+    expect(within(row).getByText("Read-only")).toBeInTheDocument();
+    expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(row).queryByText(EXTENSION_OFF)).not.toBeInTheDocument();
+  });
+
+  it("says why when the extension is off", async () => {
+    respond([copilotRow({ editable: false, readOnlyReason: "extension_off" })]);
+    renderWithProviders(<DataRetention />);
+    const row = await screen.findByTestId("retention-row-copilot_usage_occurrences");
+    expect(within(row).getByText("Read-only")).toBeInTheDocument();
+    expect(within(row).getByText(EXTENSION_OFF)).toBeInTheDocument();
+  });
+
+  it("saves a longer period at once, through the extension's settings", async () => {
+    await edit("120");
+    await waitFor(() => expect(mockSaveCopilot).toHaveBeenCalledWith({ retention_days: 120 }));
+    await waitFor(() => expect(mockGetDataRetention).toHaveBeenCalledTimes(2));
+  });
+
+  it("asks before it shortens the period", async () => {
+    await edit("30");
+    expect(await screen.findByText(WARNING)).toBeInTheDocument();
+    expect(mockSaveCopilot).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Delete records" }));
+    await waitFor(() => expect(mockSaveCopilot).toHaveBeenCalledWith({ retention_days: 30 }));
+  });
+
+  it("saves nothing when the period stays the same", async () => {
+    await edit("90");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument(),
+    );
+    expect(mockSaveCopilot).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["29", "Enter a number of at least 30"],
+    ["366", "Enter a number no greater than 365"],
+    ["", "Enter a whole number"],
+  ])("refuses %s days", async (days, message) => {
+    await edit(days);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(mockSaveCopilot).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "the server's reason",
+      new CustomException("refused", 403, { message: "Forbidden", data: "Extension is off" }),
+      "Extension is off",
+    ],
+    ["a general message", new Error("network"), "Could not save the settings. Try again."],
+  ])("shows %s in the form when the save fails", async (_name, error, message) => {
+    mockSaveCopilot.mockRejectedValue(error);
+    await edit("30");
+    fireEvent.click(await screen.findByRole("button", { name: "Delete records" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+  });
+
+  it("has its texts in the dictionaries the settings page loads", async () => {
+    const modules = await Promise.all(
+      modulesForPath("/settings/data-retention").map(
+        (name) => import(`../../../../../i18n/modules/${name}.ts`),
+      ),
+    );
+    const { title, description } = ROW_TITLES.copilot_usage_occurrences;
+    const texts = [
+      title,
+      description as string,
+      WARNING.replace("30 days", "{period}"),
+      "Read-only",
+      EXTENSION_OFF,
+      "Could not save the settings. Try again.",
+      "From {min} to {max} days.",
+    ];
+    for (const lang of LANGS) {
+      const dictionary = Object.assign({}, ...modules.map((module) => module[lang]));
+      expect(texts.filter((text) => !dictionary[text])).toEqual([]);
+    }
   });
 });
 

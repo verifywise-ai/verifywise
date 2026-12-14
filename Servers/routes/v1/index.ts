@@ -60,6 +60,7 @@ import superAdminRoutes from "./super-admin.route";
 import mcpOAuthRoutes from "./mcpOAuth.route";
 import mcpCallsRoutes from "./mcp-calls.route";
 import frameworkEvidenceSuggestionsRoutes from "./frameworkEvidenceSuggestions.route";
+import copilotUsageRoutes from "./copilotUsage.route";
 
 const router = express.Router();
 
@@ -179,5 +180,8 @@ router.use("/super-admin", superAdminRoutes);
 router.use("/oauth", mcpOAuthRoutes);
 // The log of calls to the MCP server: an organization's, or the deployment's.
 router.use("/mcp-calls", mcpCallsRoutes);
+// Copilot usage extension: the Microsoft 365 connection, teams, settings and
+// reviewers. Gated per org with requireExtensionEnabled inside the router.
+router.use("/copilot-usage", copilotUsageRoutes);
 
 export default router;

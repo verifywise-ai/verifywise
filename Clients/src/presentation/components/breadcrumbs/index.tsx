@@ -1,7 +1,7 @@
 import React, { useMemo, useCallback } from "react";
 import { Breadcrumbs as MUIBreadcrumbs, Link, Typography, Stack, useTheme } from "@mui/material";
 import { useLocation, useNavigate } from "react-router";
-import { getRouteMapping, getRouteIcon } from "./routeMapping";
+import { getRouteMapping, getRouteIcon, getSidebarParent } from "./routeMapping";
 import { resolveBreadcrumbPath } from "./resolveBreadcrumbPath";
 
 import { ChevronRight as ChevronRightGreyIcon } from "lucide-react";
@@ -96,6 +96,13 @@ function Breadcrumbs({
       // Skip numeric-only intermediate segments (e.g., "38" in /policies/38/edit)
       // These create 404 breadcrumbs and are not meaningful navigation targets
       if (/^\d+$/.test(segment) && index < pathSegments.length - 1) {
+        return;
+      }
+
+      // A page whose place in the sidebar is not the one its URL says.
+      const sidebarParent = index === 0 ? getSidebarParent(location.pathname) : undefined;
+      if (sidebarParent) {
+        breadcrumbs.push({ ...sidebarParent, path: location.pathname });
         return;
       }
 

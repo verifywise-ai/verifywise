@@ -237,11 +237,19 @@ export const getAllEvidencesQuery = async (organizationId: number) => {
 };
 
 // Get evidence by ID
-export const getEvidenceByIdQuery = async (id: number, organizationId: number) => {
+export const getEvidenceByIdQuery = async (
+  id: number,
+  organizationId: number,
+  /** Locks the row until this transaction ends, for a caller about to write it. */
+  lockIn?: Transaction,
+) => {
   const evidences = await sequelize.query(
-    `SELECT * FROM evidence_hub WHERE organization_id = :organizationId AND id = :id`,
+    `SELECT * FROM evidence_hub WHERE organization_id = :organizationId AND id = :id${
+      lockIn ? " FOR UPDATE" : ""
+    }`,
     {
       replacements: { organizationId, id },
+      transaction: lockIn,
       mapToModel: true,
       model: EvidenceHubModel,
     },

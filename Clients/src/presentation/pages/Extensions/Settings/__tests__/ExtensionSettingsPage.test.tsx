@@ -51,6 +51,9 @@ vi.mock("../../jira-assets/JiraAssetsConfiguration", () => ({
 vi.mock("../../jira-incidents/JiraIncidentsConfiguration", () => ({
   JiraIncidentsConfiguration: () => <div>Jira incidents panel</div>,
 }));
+vi.mock("../../copilot-usage/CopilotUsageConfiguration", () => ({
+  default: () => <div>Copilot usage panel</div>,
+}));
 
 function field(overrides: Partial<ExtensionConfigField>): ExtensionConfigField {
   return {
@@ -270,7 +273,7 @@ describe("ExtensionSettingsPage", () => {
     expect(await screen.findByRole("button", { name: "Test connection" })).toBeInTheDocument();
   });
 
-  it.each(["jira-assets", "jira-incidents", "slack", "model-lifecycle"])(
+  it.each(["jira-assets", "jira-incidents", "slack", "model-lifecycle", "copilot-usage"])(
     "has no page-level Test connection for %s",
     async (key) => {
       mockGetExtensionByKey.mockResolvedValue(
@@ -282,6 +285,19 @@ describe("ExtensionSettingsPage", () => {
       expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
     },
   );
+
+  it("shows the Copilot usage panel only once the extension is enabled", async () => {
+    const copilot = { key: "copilot-usage", displayName: "Copilot usage", configFields: [] };
+    mockGetExtensionByKey.mockResolvedValueOnce(makeExtension(copilot));
+    const { unmount } = renderPage("copilot-usage");
+    expect(await screen.findByRole("button", { name: "Enable" })).toBeInTheDocument();
+    expect(screen.queryByText("Copilot usage panel")).not.toBeInTheDocument();
+    unmount();
+
+    mockGetExtensionByKey.mockResolvedValueOnce(makeExtension({ ...copilot, enabled: true }));
+    renderPage("copilot-usage");
+    expect(await screen.findByText("Copilot usage panel")).toBeInTheDocument();
+  });
 
   it("labels a disabled extension Disabled and an enabled one Enabled", async () => {
     mockGetExtensionByKey.mockResolvedValueOnce(makeExtension());

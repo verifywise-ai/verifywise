@@ -70,3 +70,16 @@ export function refusalFrom(error: unknown): Refusal {
   }
   throw error;
 }
+
+/**
+ * Runs the checks a write also makes when it runs, for a tool's precheckFn:
+ * the refusal's message, or null when the call may go ahead.
+ */
+export async function refusalMessageOf(check: () => Promise<unknown>): Promise<string | null> {
+  try {
+    await check();
+    return null;
+  } catch (error) {
+    return refusalFrom(error).message;
+  }
+}
