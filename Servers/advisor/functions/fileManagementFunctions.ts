@@ -1,5 +1,12 @@
 import { getFileById, getFileMetadataByProjectId } from "../../utils/fileUpload.utils";
-import { actingProjectViewer, NO_PROJECT_VIEWER, useCaseRefusalForTool } from "./useCaseScope";
+import {
+  actingProjectViewer,
+  actingUserId,
+  NO_PROJECT_VIEWER,
+  useCaseRefusalForTool,
+} from "./useCaseScope";
+import { MODEL_WRITE_REFUSED } from "./modelWriteScope";
+import { userHasPermission } from "../../utils/userPermission.utils";
 import {
   createFolderQuery,
   getFolderByIdQuery,
@@ -299,7 +306,8 @@ async function assertOwnFolder(folderId: number, organizationId: number): Promis
 /**
  * Why the acting user may not attach or detach the file; null when they may.
  * A file's use case decides who can open it, so a file in a use case takes
- * write access to that use case (the tool bridge's rule for a project_id).
+ * write access to that use case (the tool bridge's rule for a project_id). A
+ * model's files take model.edit as well.
  */
 async function fileMoveRefusal(
   toolName: string,
@@ -308,6 +316,12 @@ async function fileMoveRefusal(
 ): Promise<string | null> {
   const fileId = params.file_id as number;
   const notFound = `File #${fileId} not found.`;
+  if (
+    params.entity_type === "model" &&
+    !(await userHasPermission(organizationId, actingUserId(params), "model.edit"))
+  ) {
+    return MODEL_WRITE_REFUSED;
+  }
   if ((await actingProjectViewer(params, organizationId)) === NO_PROJECT_VIEWER) return notFound;
 
   const [file] = (await sequelize.query(

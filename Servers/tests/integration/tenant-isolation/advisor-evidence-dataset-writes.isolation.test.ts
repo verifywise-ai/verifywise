@@ -6,6 +6,7 @@ import { cleanupDatabase, createTestUser } from "../helpers";
 import { seedTwoTenantContexts, type TenantContext } from "./tenantIsolation.harness";
 import { availableDatasetTools } from "../../../advisor/functions/datasetFunctions";
 import { availableEvidenceTools } from "../../../advisor/functions/evidenceFunctions";
+import { availableFileManagementTools } from "../../../advisor/functions/fileManagementFunctions";
 import { availableModelInventoryTools } from "../../../advisor/functions/modelInventoryFunctions";
 import { writeToolExecutors } from "../../../advisor/confirmation/createWriteTool";
 import {
@@ -21,6 +22,7 @@ const tools: Record<string, Function> = {
   ...availableDatasetTools,
   ...availableEvidenceTools,
   ...availableModelInventoryTools,
+  ...availableFileManagementTools,
 };
 
 /** The advisor's evidence and dataset writes follow the rules of the matching screens. */
@@ -225,6 +227,41 @@ describe("advisor evidence and dataset writes", () => {
     expect(await select(`SELECT name FROM datasets`)).toEqual([{ name: "Dataset" }]);
     expect(await count("dataset_model_inventories")).toBe(1);
     expect(await count("file_entity_links")).toBe(1);
+  });
+
+  it("asks for model rights when the general file tools target a model", async () => {
+    const auditorId = await createTestUser(
+      owner.orgId,
+      AUDITOR,
+      `advisor-auditor-${Date.now()}@test.com`,
+      "Pw1!x",
+    );
+    const entity_id = await createTestModelInventory(owner.orgId);
+    const file_id = await createTestFile(owner.orgId, owner.userId);
+    const params = { file_id, entity_type: "model", entity_id };
+    const modelId = async () =>
+      (
+        await select<{ model_id: number | null }>(
+          `SELECT model_id FROM files WHERE id = :file_id`,
+          { file_id },
+        )
+      )[0].model_id;
+    const message = "Your role does not allow changing models";
+
+    const refused = async (tool: string) => {
+      expect(await tools[tool]({ ...params, _userId: auditorId }, owner.orgId)).toEqual({
+        success: false,
+        message,
+      });
+      await expect(run(tool, params, auditorId)).rejects.toThrow(message);
+    };
+    await refused("agent_attach_file_to_entity");
+    expect(await modelId()).toBeNull();
+    await run("agent_attach_file_to_entity", params);
+    expect(await modelId()).toBe(entity_id);
+    await refused("agent_detach_file_from_entity");
+    expect(await modelId()).toBe(entity_id);
+    expect(await count("ai_action_approvals")).toBe(0);
   });
 
   it("attaches to a model only files the acting user can open", async () => {

@@ -706,7 +706,8 @@ organization, a missing row, an MRM-protected model) is the tool's failure
 message `{ success: false, message }`, not a thrown error.
 
 The dataset tools and the tools that attach or detach a model's files need
-`model.edit` too (`advisor/functions/modelEditTool.ts`), checked when the action
+`model.edit` too (`advisor/functions/modelEditTool.ts`, and `fileMoveRefusal` for
+the general file tools when they target a model), checked when the action
 is requested and again when it runs. Models and datasets must be the
 organization's, and an attached file one the acting user can open
 (`canUserAccessFile`).
