@@ -12,7 +12,7 @@
       <mj-section>
         <mj-column width="100%">
           <mj-text>
-                <h2 class="email-heading">{{heading}}</h2><p class="email-body">{{greeting}}</p><p class="email-body">{{intro_text}}</p><table class="data-table">
+                <h2 class="email-heading">{{heading}}</h2><p class="email-body">{{greeting}}</p><p class="email-body">{{intro_text}}</p><table class="data-table" style="width: 100%;">
                 {{findings_html}}
                 </table><p style="margin: 28px 0 24px 0;"><a href="{{action_url}}" class="btn btn-primary">{{action_text}}</a></p>
           </mj-text>

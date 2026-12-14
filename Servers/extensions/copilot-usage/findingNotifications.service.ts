@@ -109,10 +109,11 @@ const sendEmail = (
         "Copilot prompts matched sensitive uses of your organization. Prompt text is never stored or sent by email.",
       ),
       // Inserted as it is, so every name is escaped here.
+      // The label column of the shared style is made for short words, not for a sensitive use.
       findings_html: findings
         .map(
           ({ use, team }) =>
-            `<tr><td class="data-label">${escapeHtml(use)}</td><td class="data-value">${escapeHtml(team ?? "")}</td></tr>`,
+            `<tr><td class="data-label" style="width: 60%; padding-right: 24px;">${escapeHtml(use)}</td><td class="data-value">${escapeHtml(team ?? "")}</td></tr>`,
         )
         .join(""),
       action_text: translate(lang, "Open Microsoft 365 Copilot"),
