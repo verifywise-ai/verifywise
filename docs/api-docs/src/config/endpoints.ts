@@ -13799,7 +13799,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
     ],
     requestBody: {
       "reason": "wrong_use | fictional_data | acceptable_use | other (required)",
-      "version": "string - The version of the finding as the list gave it (required)",
+      "version": "string (required)",
     },
     responses: [
       { status: 200, description: "Success" },
