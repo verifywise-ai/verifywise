@@ -40,12 +40,11 @@ _LATEST_LOCAL_SQL = """
     FROM ai_gateway_log_seals GROUP BY organization_id, log_type
 """
 
-_SEALS_AFTER_SQL = """
+_SEALS_BY_SEQ_SQL = """
     SELECT organization_id, log_type, seq, seal_hash, last_created_at
     FROM ai_gateway_log_seals
-    WHERE organization_id = :org_id AND log_type = :log_type AND seq > :after
+    WHERE organization_id = :org_id AND log_type = :log_type AND seq = ANY(:seqs)
     ORDER BY seq
-    LIMIT :limit
 """
 
 
@@ -64,9 +63,12 @@ async def _connect() -> asyncpg.Connection:
 async def anchor_all() -> dict:
     """Copy every seal not copied yet (at most ANCHOR_MAX_SEALS per run).
 
-    Called by the seal job after sealing. A seal already copied is never
-    overwritten (ON CONFLICT DO NOTHING), so a seal rewritten here keeps its
-    original copy and verification reports the difference.
+    Called by the seal job after sealing. Which seals still need a copy is
+    worked out from the seq numbers present, never from the highest one: a
+    stray copy with a high seq (the copies can never be cleaned) must not stop
+    later seals from being copied. A seal already copied is never overwritten
+    (ON CONFLICT DO NOTHING), so a seal rewritten here keeps its original copy
+    and verification reports the difference.
     """
     if not configured():
         return {"status": OFF, "anchored": 0}
@@ -76,38 +78,44 @@ async def anchor_all() -> dict:
         logger.error("Could not reach the log seal copy database: %s", type(error).__name__)
         return {"status": UNAVAILABLE, "anchored": 0}
     try:
-        copied = {
-            (r["organization_id"], r["log_type"]): r["seq"]
-            for r in await conn.fetch(
-                "SELECT organization_id, log_type, max(seq) AS seq "
-                "FROM log_seal_anchors GROUP BY organization_id, log_type"
-            )
-        }
         pending: list[tuple] = []
         async with get_db() as db:
             latest = (await db.execute(text(_LATEST_LOCAL_SQL))).mappings().all()
             for row in latest:
-                key = (row["organization_id"], row["log_type"])
-                after = copied.get(key, 0)
-                if row["seq"] <= after:
+                room = ANCHOR_MAX_SEALS - len(pending)
+                if room <= 0:
+                    break
+                org_id, log_type, local_max = row["organization_id"], row["log_type"], row["seq"]
+                have = await conn.fetchval(
+                    "SELECT count(*) FROM log_seal_anchors "
+                    "WHERE organization_id = $1 AND log_type = $2 AND seq BETWEEN 1 AND $3",
+                    org_id,
+                    log_type,
+                    local_max,
+                )
+                if have >= local_max:
                     continue
+                copied = {
+                    r["seq"]
+                    for r in await conn.fetch(
+                        "SELECT seq FROM log_seal_anchors "
+                        "WHERE organization_id = $1 AND log_type = $2 AND seq BETWEEN 1 AND $3",
+                        org_id,
+                        log_type,
+                        local_max,
+                    )
+                }
+                missing = [q for q in range(1, local_max + 1) if q not in copied][:room]
                 seals = (
                     await db.execute(
-                        text(_SEALS_AFTER_SQL),
-                        {
-                            "org_id": key[0],
-                            "log_type": key[1],
-                            "after": after,
-                            "limit": ANCHOR_MAX_SEALS - len(pending),
-                        },
+                        text(_SEALS_BY_SEQ_SQL),
+                        {"org_id": org_id, "log_type": log_type, "seqs": missing},
                     )
                 ).mappings().all()
                 pending.extend(
                     (s["organization_id"], s["log_type"], s["seq"], s["seal_hash"], s["last_created_at"])
                     for s in seals
                 )
-                if len(pending) >= ANCHOR_MAX_SEALS:
-                    break
         if pending:
             async with conn.transaction():
                 await conn.executemany(
@@ -152,8 +160,11 @@ async def fetch_hashes(org_id: int, log_type: str, from_seq: int) -> tuple[str, 
         await conn.close()
 
 
-async def get_status(org_id: int) -> dict:
-    """The copy's state and, per log type, the newest copied seal."""
+async def get_status(org_id: int, local_latest: dict[str, int]) -> dict:
+    """The copy's state and, per log type, how many of the seals here have a
+    copy and up to when. `local_latest` is the newest seq here per log type.
+    Copies past it ("beyond": seals deleted here, or a stray copy) are
+    counted apart, and verification reports them as seals_missing."""
     if not configured():
         return {"status": OFF, "by_type": {}}
     try:
@@ -162,24 +173,24 @@ async def get_status(org_id: int) -> dict:
         logger.error("Could not reach the log seal copy database: %s", type(error).__name__)
         return {"status": UNAVAILABLE, "by_type": {}}
     try:
-        rows = await conn.fetch(
-            "SELECT DISTINCT ON (log_type) log_type, seq, last_created_at, anchored_at "
-            "FROM log_seal_anchors WHERE organization_id = $1 "
-            "ORDER BY log_type, seq DESC",
-            org_id,
-        )
+        by_type = {}
+        for log_type, top in local_latest.items():
+            row = await conn.fetchrow(
+                "SELECT count(*) FILTER (WHERE seq <= $3) AS copied, "
+                "max(last_created_at) FILTER (WHERE seq <= $3) AS last_created_at, "
+                "count(*) FILTER (WHERE seq > $3) AS beyond "
+                "FROM log_seal_anchors WHERE organization_id = $1 AND log_type = $2",
+                org_id,
+                log_type,
+                top,
+            )
+            by_type[log_type] = {
+                "copied": int(row["copied"]),
+                "last_created_at": row["last_created_at"],
+                "beyond": int(row["beyond"]),
+            }
         status = WRITABLE if await _writable(conn) else OK
-        return {
-            "status": status,
-            "by_type": {
-                r["log_type"]: {
-                    "seq": r["seq"],
-                    "last_created_at": r["last_created_at"],
-                    "anchored_at": r["anchored_at"],
-                }
-                for r in rows
-            },
-        }
+        return {"status": status, "by_type": by_type}
     except Exception as error:
         logger.error("Reading log seal copies failed: %s", error)
         return {"status": UNAVAILABLE, "by_type": {}}

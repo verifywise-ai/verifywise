@@ -359,9 +359,25 @@ async def _latest_checkpoint(db, org_id: int, log_type: str):
 async def get_status(org_id: int) -> dict:
     """What is sealed per log type, without recomputing any hash, and how far
     the copy in the second database reaches (see crud/log_seal_anchor.py)."""
-    anchor = await log_seal_anchor.get_status(org_id)
     out = []
     async with get_db() as db:
+        local_latest = {
+            r["log_type"]: r["seq"]
+            for r in (
+                await db.execute(
+                    text(
+                        """
+                        SELECT log_type, max(seq) AS seq FROM ai_gateway_log_seals
+                        WHERE organization_id = :org_id GROUP BY log_type
+                        """
+                    ),
+                    {"org_id": org_id},
+                )
+            ).mappings().all()
+        }
+        anchor = await log_seal_anchor.get_status(
+            org_id, {t: local_latest.get(t, 0) for t in LOG_TYPES}
+        )
         for log_type in LOG_TYPES:
             last = (
                 await db.execute(
@@ -398,8 +414,9 @@ async def get_status(org_id: int) -> dict:
                     "unsealed_rows": int(unsealed),
                     "pruned_before": _iso(checkpoint["cutoff"]) if checkpoint else None,
                     "removed": removals,
-                    "copied_seals": copied["seq"] if copied else 0,
+                    "copied_seals": copied["copied"] if copied else 0,
                     "copied_through": _iso(copied["last_created_at"]) if copied else None,
+                    "copies_beyond": copied["beyond"] if copied else 0,
                 }
             )
     return {"log_types": out, "copy": anchor["status"]}

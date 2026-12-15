@@ -28,6 +28,12 @@ export const de: Record<string, string> = {
   "The second database that keeps copies of the seals cannot be reached.":
     "Die zweite Datenbank mit den Kopien der Siegel ist nicht erreichbar.",
   "Copied through {date}": "Kopiert bis {date}",
+  "{count} seals in the second database are missing here":
+    "{count} Siegel aus der zweiten Datenbank fehlen hier",
+  "Compared with a copy the gateway could change.":
+    "Mit einer Kopie verglichen, die das Gateway ändern könnte.",
+  "Not compared with the copy: the second database could not be reached.":
+    "Nicht mit der Kopie verglichen: Die zweite Datenbank war nicht erreichbar.",
   "Intact": "Unverändert",
   "{count} rows checked": "{count} Zeilen geprüft",
   "Sealed": "Versiegelt",
@@ -836,6 +842,12 @@ export const fr: Record<string, string> = {
   "The second database that keeps copies of the seals cannot be reached.":
     "La seconde base de données qui conserve les copies des sceaux est injoignable.",
   "Copied through {date}": "Copié jusqu'au {date}",
+  "{count} seals in the second database are missing here":
+    "{count} sceaux de la seconde base de données manquent ici",
+  "Compared with a copy the gateway could change.":
+    "Comparé à une copie que la passerelle pourrait modifier.",
+  "Not compared with the copy: the second database could not be reached.":
+    "Non comparé à la copie : la seconde base de données était injoignable.",
   "Intact": "Intact",
   "{count} rows checked": "{count} lignes vérifiées",
   "Sealed": "Scellé",
@@ -1651,6 +1663,12 @@ export const es: Record<string, string> = {
   "The second database that keeps copies of the seals cannot be reached.":
     "No se puede acceder a la segunda base de datos que guarda las copias de los sellos.",
   "Copied through {date}": "Copiado hasta {date}",
+  "{count} seals in the second database are missing here":
+    "Faltan aquí {count} sellos de la segunda base de datos",
+  "Compared with a copy the gateway could change.":
+    "Comparado con una copia que la pasarela podría modificar.",
+  "Not compared with the copy: the second database could not be reached.":
+    "No comparado con la copia: no se pudo acceder a la segunda base de datos.",
   "Intact": "Intacto",
   "{count} rows checked": "{count} filas comprobadas",
   "Sealed": "Sellado",

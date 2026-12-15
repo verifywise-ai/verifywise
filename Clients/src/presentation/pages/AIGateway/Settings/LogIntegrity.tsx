@@ -40,6 +40,7 @@ export interface LogTypeStatus {
   removed: { reason: string; count: number; last_removed_at: string | null }[];
   copied_seals: number;
   copied_through: string | null;
+  copies_beyond: number;
 }
 
 export type CopyStatus = "off" | "ok" | "writable" | "unavailable";
@@ -60,8 +61,18 @@ export interface VerifyResult {
 
 type VerifyState =
   | { state: "running"; rowsChecked: number }
-  | { state: "done"; result: VerifyResult; rowsChecked: number; sealsCompared: number }
+  | {
+      state: "done";
+      result: VerifyResult;
+      rowsChecked: number;
+      sealsCompared: number;
+      copyStatus: CopyStatus;
+    }
   | { state: "error"; message: string };
+
+// A verify run takes several calls; the card shows the worst copy status any
+// of them reported.
+const COPY_RANK: Record<CopyStatus, number> = { off: 0, ok: 1, writable: 2, unavailable: 3 };
 
 // Guards against a gateway that keeps answering "partial" without moving on.
 const MAX_VERIFY_CALLS = 200;
@@ -110,6 +121,7 @@ export default function LogIntegrity() {
     let fromSeq = 1;
     let rowsChecked = 0;
     let sealsCompared = 0;
+    let copyStatus: CopyStatus = "off";
     setResults((r) => ({ ...r, [logType]: { state: "running", rowsChecked: 0 } }));
     try {
       for (let call = 0; call < MAX_VERIFY_CALLS; call += 1) {
@@ -120,10 +132,12 @@ export default function LogIntegrity() {
         const result = res.data.data;
         rowsChecked += result.rows_checked ?? 0;
         sealsCompared += result.copy?.seals_compared ?? 0;
+        const callCopy = result.copy?.status ?? "off";
+        if (COPY_RANK[callCopy] > COPY_RANK[copyStatus]) copyStatus = callCopy;
         if (result.status !== "partial" || !result.next_seq) {
           setResults((r) => ({
             ...r,
-            [logType]: { state: "done", result, rowsChecked, sealsCompared },
+            [logType]: { state: "done", result, rowsChecked, sealsCompared, copyStatus },
           }));
           return;
         }
@@ -215,8 +229,18 @@ export default function LogIntegrity() {
         <Typography sx={subtleSx}>
           {fill(t("{count} rows checked"), { count: v.rowsChecked.toLocaleString() })}
         </Typography>
-        {v.sealsCompared > 0 && (
+        {v.copyStatus === "ok" && v.sealsCompared > 0 && (
           <Typography sx={subtleSx}>{t("Matches the copy in the second database")}</Typography>
+        )}
+        {v.copyStatus === "writable" && (
+          <Typography sx={{ ...lineSx, color: palette.status.warning.text }}>
+            {t("Compared with a copy the gateway could change.")}
+          </Typography>
+        )}
+        {v.copyStatus === "unavailable" && (
+          <Typography sx={{ ...lineSx, color: palette.status.warning.text }}>
+            {t("Not compared with the copy: the second database could not be reached.")}
+          </Typography>
         )}
       </Stack>
     );
@@ -306,6 +330,13 @@ export default function LogIntegrity() {
                     <Typography sx={subtleSx}>
                       {fill(t("Copied through {date}"), {
                         date: formatDate(row.copied_through, { includeTime: true }),
+                      })}
+                    </Typography>
+                  )}
+                  {copy !== "off" && row.copies_beyond > 0 && (
+                    <Typography sx={{ ...lineSx, color: palette.status.error.text }}>
+                      {fill(t("{count} seals in the second database are missing here"), {
+                        count: row.copies_beyond.toLocaleString(),
                       })}
                     </Typography>
                   )}

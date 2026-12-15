@@ -551,24 +551,30 @@ async def test_the_copy_is_off_without_a_second_database(monkeypatch):
     monkeypatch.setattr(log_seal_anchor, "_connect", connect)
     assert await log_seal_anchor.anchor_all() == {"status": "off", "anchored": 0}
     assert await log_seal_anchor.fetch_hashes(1, "spend", 1) == ("off", None)
-    assert await log_seal_anchor.get_status(1) == {"status": "off", "by_type": {}}
+    assert await log_seal_anchor.get_status(1, {"spend": 3}) == {"status": "off", "by_type": {}}
     connect.assert_not_awaited()
 
 
 class FakeAnchorConn:
-    """The second database: answers the queries log_seal_anchor sends."""
+    """The second database: answers the queries log_seal_anchor sends from
+    the copies it holds, {(org, log_type): {seq, ...}}."""
 
-    def __init__(self, copied, writable=False):
-        self.copied = copied
+    def __init__(self, copies, writable=False):
+        self.copies = copies
         self.writable = writable
         self.inserted = []
         self.closed = False
 
+    def _in_range(self, org, log_type, top):
+        return {q for q in self.copies.get((org, log_type), set()) if 1 <= q <= top}
+
     async def fetch(self, sql, *args):
-        assert "GROUP BY" in sql
-        return [{"organization_id": o, "log_type": t, "seq": q} for (o, t), q in self.copied.items()]
+        assert "BETWEEN 1 AND $3" in sql
+        return [{"seq": q} for q in sorted(self._in_range(*args))]
 
     async def fetchval(self, sql, *args):
+        if "count(*)" in sql:
+            return len(self._in_range(*args))
         return self.writable
 
     def transaction(self):
@@ -586,39 +592,81 @@ class FakeAnchorConn:
         self.closed = True
 
 
-async def test_anchor_all_copies_only_seals_not_copied_yet(monkeypatch):
+async def _anchor_run(monkeypatch, copies, local):
+    """Run anchor_all with `local` = {(org, log_type): newest seq here}."""
     monkeypatch.setattr(log_seal_anchor.settings, "log_seal_anchor_database_url", "postgresql://copy")
-    conn = FakeAnchorConn({(1, "spend"): 2, (2, "spend"): 5})
+    conn = FakeAnchorConn(copies)
     monkeypatch.setattr(log_seal_anchor, "_connect", AsyncMock(return_value=conn))
     at = datetime(2026, 12, 1, tzinfo=timezone.utc)
     asked = []
 
-    def seals_after(params):
-        asked.append((params["org_id"], params["log_type"], params["after"]))
+    def seals_by_seq(params):
+        asked.append((params["org_id"], params["log_type"], list(params["seqs"])))
         return _result(
             rows=[
                 {"organization_id": params["org_id"], "log_type": params["log_type"],
                  "seq": q, "seal_hash": H(str(q)), "last_created_at": at}
-                for q in (3, 4)
+                for q in params["seqs"]
             ]
         )
 
     db = FakeDB(
         [
             ("GROUP BY organization_id, log_type", _result(rows=[
-                {"organization_id": 1, "log_type": "spend", "seq": 4},
-                {"organization_id": 2, "log_type": "spend", "seq": 5},
+                {"organization_id": o, "log_type": t, "seq": q} for (o, t), q in local.items()
             ])),
-            ("seq > :after", seals_after),
+            ("seq = ANY(:seqs)", seals_by_seq),
         ]
     )
     monkeypatch.setattr(log_seal_anchor, "get_db", _db_cm(db))
     out = await log_seal_anchor.anchor_all()
+    return out, conn, asked
+
+
+async def test_anchor_all_copies_only_seals_not_copied_yet(monkeypatch):
+    out, conn, asked = await _anchor_run(
+        monkeypatch,
+        copies={(1, "spend"): {1, 2}, (2, "spend"): {1, 2, 3, 4, 5}},
+        local={(1, "spend"): 4, (2, "spend"): 5},
+    )
     # Org 2 is fully copied; org 1 gets seals 3 and 4.
-    assert asked == [(1, "spend", 2)]
+    assert asked == [(1, "spend", [3, 4])]
     assert out == {"status": "ok", "anchored": 2}
     assert [r[2] for r in conn.inserted] == [3, 4]
     assert conn.closed
+
+
+async def test_a_stray_high_copy_does_not_stop_copying(monkeypatch):
+    # A copy with a seq far past anything here (it can never be removed) must
+    # not make the newer seals look copied already; verify reports the stray
+    # copy as seals_missing.
+    out, conn, asked = await _anchor_run(
+        monkeypatch,
+        copies={(1, "spend"): {1, 2147483647}},
+        local={(1, "spend"): 3},
+    )
+    assert asked == [(1, "spend", [2, 3])]
+    assert out["anchored"] == 2
+
+
+async def test_anchor_all_fills_a_gap_in_the_copies(monkeypatch):
+    out, conn, asked = await _anchor_run(
+        monkeypatch,
+        copies={(1, "guardrail"): {1, 3}},
+        local={(1, "guardrail"): 3},
+    )
+    assert asked == [(1, "guardrail", [2])]
+
+
+async def test_anchor_all_copies_at_most_its_limit_per_run(monkeypatch):
+    monkeypatch.setattr(log_seal_anchor, "ANCHOR_MAX_SEALS", 3)
+    out, conn, asked = await _anchor_run(
+        monkeypatch,
+        copies={},
+        local={(1, "spend"): 2, (2, "spend"): 5, (3, "spend"): 1},
+    )
+    assert asked == [(1, "spend", [1, 2]), (2, "spend", [1])]
+    assert out["anchored"] == 3
 
 
 async def test_anchor_all_reports_an_unreachable_copy(monkeypatch):
