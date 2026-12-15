@@ -75,10 +75,10 @@ export async function generateRecoveryCodes(count = RECOVERY_CODE_COUNT): Promis
 }> {
   const plain: string[] = [];
   for (let i = 0; i < count; i++) {
-    const bytes = crypto.randomBytes(8);
     let raw = "";
     for (let j = 0; j < 8; j++) {
-      raw += RECOVERY_ALPHABET[bytes[j] % RECOVERY_ALPHABET.length];
+      // crypto.randomInt uses rejection sampling, avoiding modulo bias.
+      raw += RECOVERY_ALPHABET[crypto.randomInt(RECOVERY_ALPHABET.length)];
     }
     plain.push(formatRecoveryCode(raw));
   }
