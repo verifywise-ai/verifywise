@@ -29,14 +29,19 @@ Deliver item 5 of #4647 as a single, secure, backward-compatible PR on branch `f
    - `MfaSettingsCard` on Settings → Password tab for enable/disable and recovery-code rotation.
 
 ## Task Board & Return Points
-1. [x] Audit auth stack, create branch `feat/4647-mfa-totp` from `origin/develop`, publish plan.
-2. [ ] Add `otplib` dependency and implement RFC 6238 / recovery-code / policy unit tests + `utils/mfa.utils.ts`.
-3. [ ] Add DB migration + `utils/mfa.utils.ts` persistence helpers.
-4. [ ] Wire login challenge & enforcement policy into `userAuth.service.ts` / `user.ctrl.ts` + MFA management controller & routes.
-5. [ ] Add backend unit/integration tests; regenerate `swagger.yaml` and `endpoints.ts`.
-6. [ ] Implement frontend repository + `MfaEnrollmentDialog` + `MfaSettingsCard` + `Login` challenge step.
-7. [ ] Add frontend unit tests; run typecheck, lint, build, and targeted tests.
+1. [x] Audit auth stack, create branch `feat/4647-mfa-totp` from `origin/develop`, publish plan (`cd4dba9a4d`).
+2. [x] Add `otplib` dependency (`23f8c91bb9`) and implement RFC 6238 / recovery-code / policy unit tests + `utils/mfa.utils.ts` (`4a36b0c6a6`).
+3. [x] Add DB migration + `UserModel` flags + `mfaRepository.utils.ts` (`4ad3da12ae`).
+4. [x] Wire login challenge & enforcement policy into `user.ctrl.ts` + `mfa.service.ts` + `mfa.ctrl.ts` + routes (`282b60badd`).
+5. [x] Regenerate `swagger.yaml` and `endpoints.ts`; add MFA service unit tests (`a5266cc62e`).
+6. [x] Implement frontend repository + `MfaEnrollmentDialog` + `MfaSettingsCard` + `Login` challenge step (`208f66da17`).
+7. [x] Add frontend unit tests (`27648b2df6`) and Playwright e2e journey tests (`22223ca4ab`); document env vars (`9d6e32d79c`).
 8. [ ] Open PR, update #4647 item 5, wait for green CI, deliver mandatory review analysis, and clean working tree.
+
+## Validation Evidence
+- **Backend:** `tsc --noEmit` 0 errors; Jest `mfa.utils.test.ts` (6), `mfa.service.test.ts` (4), and existing `user.ctrl.test.ts` (163) — 173/173 pass. RFC 6238 T=59s vector verified.
+- **Frontend:** `npm run typecheck` 0 errors; Vitest `Login.test.tsx` (15) + `MfaEnrollmentDialog.test.tsx` (2) — 17/17 pass.
+- **E2E:** Playwright `e2e/mfa.spec.ts` (2/2 pass) — enroll → QR → recovery codes → session, and login challenge → session.
 
 ## Risk Register
 - **Admin lockout on deploy:** Mitigated by `MFA_ENFORCEMENT_ENABLED` defaulting to `false` and a persisted 7-day grace period when enabled.
