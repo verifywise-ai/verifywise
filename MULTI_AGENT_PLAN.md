@@ -36,7 +36,7 @@ Deliver item 5 of #4647 as a single, secure, backward-compatible PR on branch `f
 5. [x] Regenerate `swagger.yaml` and `endpoints.ts`; add MFA service unit tests (`a5266cc62e`).
 6. [x] Implement frontend repository + `MfaEnrollmentDialog` + `MfaSettingsCard` + `Login` challenge step (`208f66da17`).
 7. [x] Add frontend unit tests (`27648b2df6`) and Playwright e2e journey tests (`22223ca4ab`); document env vars (`9d6e32d79c`).
-8. [ ] Open PR, update #4647 item 5, wait for green CI, deliver mandatory review analysis, and clean working tree.
+8. [x] Open PR [#5750](https://github.com/verifywise-ai/verifywise/pull/5750), update #4647 item 5, resolve CI findings (strict i18n keys, route/component test mocks, CodeQL modulo-bias alert), wait for green CI, deliver mandatory review analysis, and leave working tree clean.
 
 ## Validation Evidence
 - **Backend:** `tsc --noEmit` 0 errors; Jest `mfa.utils.test.ts` (6), `mfa.service.test.ts` (4), and existing `user.ctrl.test.ts` (163) — 173/173 pass. RFC 6238 T=59s vector verified.
