@@ -1,7 +1,10 @@
+import logging
 from typing import Optional
 
 from sqlalchemy import text
 from database.db import get_db
+
+logger = logging.getLogger(__name__)
 
 # The proxy logs an open circuit breaker as "blocked" with this summary. It is
 # an upstream outage, not a policy denial, so per-agent "denied" counts skip it.
@@ -289,16 +292,61 @@ async def get_audit_log_by_id(org_id: int, log_id: int) -> dict | None:
         return dict(row) if row else None
 
 
+# Organizations with Agent Control logs and the period each is cut at: its
+# own value raised to the floor, or the deployment default. With a default of
+# 0 or less, organizations without their own period keep everything.
+_AUDIT_RETENTION_ORGS_SQL = """
+    SELECT o.id AS organization_id,
+           CASE WHEN s.mcp_audit_retention_days IS NULL THEN :default_days
+                ELSE GREATEST(s.mcp_audit_retention_days, :min_days) END AS days
+    FROM organizations o
+    LEFT JOIN ai_gateway_guardrail_settings s ON s.organization_id = o.id
+    WHERE (s.mcp_audit_retention_days IS NOT NULL OR :default_days > 0)
+      AND EXISTS (SELECT 1 FROM ai_gateway_mcp_audit_logs l WHERE l.organization_id = o.id)
+    ORDER BY o.id
+"""
+
+# Batches per organization in one cleanup run; a capped organization goes on
+# the next day.
+AUDIT_PRUNE_MAX_BATCHES = 500
+
+
 async def delete_expired_audit_logs(
     default_days: int, min_days: int, batch_size: int = 5000
 ) -> int:
-    """Delete audit logs older than each organization's retention period, in batches."""
-    from utils.batch_delete import batch_delete_expired_per_org
+    """Delete Agent Control logs older than each organization's retention
+    period: whole sealed batches only (crud.log_seals.prune_sealed_logs).
+    One organization's failure is logged and does not stop the others.
+    Returns the number of rows deleted."""
+    from crud.log_seals import prune_sealed_logs
+    from crud.purge import PartialPurgeError, retention_cutoff
 
-    return await batch_delete_expired_per_org(
-        table="ai_gateway_mcp_audit_logs",
-        where_clause="",
-        default_days=default_days,
-        min_days=min_days,
-        batch_size=batch_size,
-    )
+    async with get_db() as db:
+        orgs = (
+            await db.execute(
+                text(_AUDIT_RETENTION_ORGS_SQL),
+                {"default_days": int(default_days), "min_days": int(min_days)},
+            )
+        ).mappings().all()
+
+    total = 0
+    for org in orgs:
+        cutoff = retention_cutoff(int(org["days"]))
+        if cutoff is None:
+            continue
+        try:
+            out = await prune_sealed_logs(
+                org["organization_id"], "agent_control", cutoff,
+                max_batches=AUDIT_PRUNE_MAX_BATCHES, batch_size=batch_size,
+            )
+            total += out["deleted"]
+        except PartialPurgeError as error:
+            total += error.deleted
+            logger.error(
+                "Agent Control log cleanup failed for org %s: %s", org["organization_id"], error
+            )
+        except Exception as error:
+            logger.error(
+                "Agent Control log cleanup failed for org %s: %s", org["organization_id"], error
+            )
+    return total

@@ -115,6 +115,7 @@ jobs:
             tests/test_agent_policy_scope.py \
             tests/test_retention.py \
             tests/test_agent_control_retention.py \
+            tests/test_log_seals.py \
             tests/test_internal_key.py \
             tests/test_18_mcp_credentials.py \
             tests/test_19_mcp_discovery.py \
