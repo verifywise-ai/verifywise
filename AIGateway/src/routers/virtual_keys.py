@@ -321,7 +321,13 @@ async def reset_all_virtual_key_budgets(request: Request):
         # with a batch that holds one key and waits for another.
         await db.execute(text("SELECT id FROM ai_gateway_virtual_keys ORDER BY id FOR UPDATE"))
         await db.execute(
-            text("UPDATE ai_gateway_virtual_keys SET current_spend_usd = 0, updated_at = NOW()")
+            # budget_reset_at records when the reset ran: budget alerts wait
+            # for it on the 1st (services/budget_alerts.py). The time, not the
+            # month: the job runs on the Node clock, which may be in another
+            # time zone than the database.
+            text("""UPDATE ai_gateway_virtual_keys
+                SET current_spend_usd = 0, budget_reset_at = NOW(), updated_at = NOW()
+            """)
         )
         await db.commit()
     return {"data": {"reset": True}}

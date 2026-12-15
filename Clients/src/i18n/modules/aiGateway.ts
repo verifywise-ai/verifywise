@@ -2,6 +2,25 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "Tags": "Tags",
+  "Edit tags": "Tags bearbeiten",
+  "e.g., team=risk, project=chatbot (comma-separated)":
+    "z. B. team=risk, project=chatbot (durch Kommas getrennt)",
+  "Spend from this key carries these tags in spend reports. Apps cannot change them.":
+    "Die Ausgaben dieses Schlüssels tragen diese Tags in den Ausgabenberichten. Apps können sie nicht ändern.",
+  "Spend from this key carries these tags in spend reports. Apps cannot change them. New tags apply to calls made from now on.":
+    "Die Ausgaben dieses Schlüssels tragen diese Tags in den Ausgabenberichten. Apps können sie nicht ändern. Neue Tags gelten für Aufrufe ab jetzt.",
+  "Failed to save tags": "Tags konnten nicht gespeichert werden",
+  "Write each tag as name=value, for example team=risk":
+    "Schreiben Sie jedes Tag als Name=Wert, zum Beispiel team=risk",
+  "Tag names can use letters, digits, _ and -, up to 64 characters":
+    "Tag-Namen dürfen Buchstaben, Ziffern, _ und - enthalten, bis zu 64 Zeichen",
+  "Each tag needs a value, for example team=risk":
+    "Jedes Tag braucht einen Wert, zum Beispiel team=risk",
+  "Tag values can be up to 512 characters": "Tag-Werte dürfen bis zu 512 Zeichen lang sein",
+  "Each tag name can be used once": "Jeder Tag-Name darf nur einmal vorkommen",
+  "A key can have up to 16 tags": "Ein Schlüssel kann bis zu 16 Tags haben",
+  "Deleted user or key": "Gelöschter Benutzer oder Schlüssel",
   "Use monitor only mode?": "Modus „Nur überwachen“ verwenden?",
   "Use monitor only": "Nur überwachen verwenden",
   "Calls made with this key will no longer be blocked or paused for approval.":
@@ -660,6 +679,26 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Tags": "Étiquettes",
+  "Edit tags": "Modifier les étiquettes",
+  "e.g., team=risk, project=chatbot (comma-separated)":
+    "ex. team=risk, project=chatbot (séparées par des virgules)",
+  "Spend from this key carries these tags in spend reports. Apps cannot change them.":
+    "Les dépenses de cette clé portent ces étiquettes dans les rapports de dépenses. Les applications ne peuvent pas les modifier.",
+  "Spend from this key carries these tags in spend reports. Apps cannot change them. New tags apply to calls made from now on.":
+    "Les dépenses de cette clé portent ces étiquettes dans les rapports de dépenses. Les applications ne peuvent pas les modifier. Les nouvelles étiquettes s'appliquent aux appels effectués à partir de maintenant.",
+  "Failed to save tags": "Impossible d'enregistrer les étiquettes",
+  "Write each tag as name=value, for example team=risk":
+    "Écrivez chaque étiquette sous la forme nom=valeur, par exemple team=risk",
+  "Tag names can use letters, digits, _ and -, up to 64 characters":
+    "Les noms d'étiquette peuvent contenir des lettres, des chiffres, _ et -, jusqu'à 64 caractères",
+  "Each tag needs a value, for example team=risk":
+    "Chaque étiquette doit avoir une valeur, par exemple team=risk",
+  "Tag values can be up to 512 characters":
+    "Les valeurs d'étiquette peuvent compter jusqu'à 512 caractères",
+  "Each tag name can be used once": "Chaque nom d'étiquette ne peut être utilisé qu'une fois",
+  "A key can have up to 16 tags": "Une clé peut avoir jusqu'à 16 étiquettes",
+  "Deleted user or key": "Utilisateur ou clé supprimé",
   "Use monitor only mode?": "Utiliser le mode surveillance uniquement ?",
   "Use monitor only": "Utiliser la surveillance uniquement",
   "Calls made with this key will no longer be blocked or paused for approval.":
@@ -1322,6 +1361,26 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Tags": "Etiquetas",
+  "Edit tags": "Editar etiquetas",
+  "e.g., team=risk, project=chatbot (comma-separated)":
+    "p. ej., team=risk, project=chatbot (separadas por comas)",
+  "Spend from this key carries these tags in spend reports. Apps cannot change them.":
+    "El gasto de esta clave lleva estas etiquetas en los informes de gasto. Las aplicaciones no pueden cambiarlas.",
+  "Spend from this key carries these tags in spend reports. Apps cannot change them. New tags apply to calls made from now on.":
+    "El gasto de esta clave lleva estas etiquetas en los informes de gasto. Las aplicaciones no pueden cambiarlas. Las nuevas etiquetas se aplican a las llamadas realizadas a partir de ahora.",
+  "Failed to save tags": "No se pudieron guardar las etiquetas",
+  "Write each tag as name=value, for example team=risk":
+    "Escriba cada etiqueta como nombre=valor, por ejemplo team=risk",
+  "Tag names can use letters, digits, _ and -, up to 64 characters":
+    "Los nombres de etiqueta pueden usar letras, dígitos, _ y -, hasta 64 caracteres",
+  "Each tag needs a value, for example team=risk":
+    "Cada etiqueta necesita un valor, por ejemplo team=risk",
+  "Tag values can be up to 512 characters":
+    "Los valores de etiqueta pueden tener hasta 512 caracteres",
+  "Each tag name can be used once": "Cada nombre de etiqueta solo puede usarse una vez",
+  "A key can have up to 16 tags": "Una clave puede tener hasta 16 etiquetas",
+  "Deleted user or key": "Usuario o clave eliminados",
   "Use monitor only mode?": "¿Usar el modo solo supervisión?",
   "Use monitor only": "Usar solo supervisión",
   "Calls made with this key will no longer be blocked or paused for approval.":

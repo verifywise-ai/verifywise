@@ -37,7 +37,7 @@ from routers.mcp_proxy import router as mcp_proxy_router
 from routers.mcp_hook import router as mcp_hook_router
 from routers.tenant_chat import router as tenant_chat_router
 from middlewares.auth import include_internal_router
-from services import spend_writer
+from services import budget_alerts, spend_writer
 from services.guardrail_service import preload_pii_engine, shutdown_scan_executor
 from database.db import get_db
 from sqlalchemy import text
@@ -113,6 +113,9 @@ async def lifespan(_app: FastAPI):
             "The spend writer was still writing at shutdown: some spend rows "
             "or budget releases of the last calls may be missing"
         )
+    # After the writer: its last batches start alert checks.
+    if not await budget_alerts.flush(timeout=5):
+        logger.warning("Budget alert checks were still running at shutdown: an alert may be missing")
     shutdown_scan_executor()
 
 

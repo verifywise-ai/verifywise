@@ -56,7 +56,7 @@ async def _load_virtual_key(key_hash: str) -> dict:
                        allowed_models, blocked_models,
                        allowed_providers, blocked_providers,
                        max_budget_usd, current_spend_usd, rate_limit_rpm,
-                       is_active, revoked_at, expires_at
+                       is_active, revoked_at, expires_at, metadata
                 FROM ai_gateway_virtual_keys
                 WHERE key_hash = :key_hash
             """),
