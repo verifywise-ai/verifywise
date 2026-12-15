@@ -48,6 +48,24 @@ def require_admin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Admin access required")
 
 
+# Set by the backend's /api/ai-gateway proxy on every request it forwards for
+# a signed-in user (any client-supplied value is overwritten). The backend's
+# scheduled jobs call the gateway directly and never send it.
+PROXY_HEADER = "x-verifywise-proxy"
+
+
+def require_internal_job(request: Request) -> None:
+    """Raise 403 unless the request comes from the backend's scheduled jobs.
+
+    Every /internal route takes the internal key, and the backend proxy adds
+    that key to any /api/ai-gateway/* request of a signed-in user. Routes that
+    act across organizations (budget resets, purges, sealing) must therefore
+    refuse what came through the proxy.
+    """
+    if request.headers.get(PROXY_HEADER):
+        raise HTTPException(status_code=403, detail="Scheduled job route")
+
+
 def require_admin_or_editor(request: Request) -> None:
     """Raise 403 if the user is not an Admin or Editor."""
     role = get_role(request)

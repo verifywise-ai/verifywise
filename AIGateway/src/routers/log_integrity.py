@@ -5,9 +5,7 @@ POST /log-integrity/verify   recompute one log type's seals (Admin or Auditor);
                              stops after ~15 s with status "partial" and
                              next_seq, and the caller calls again from there
 POST /log-integrity/seal     seal settled rows of every organization; only for
-                             the backend's job, so a request carrying tenant
-                             headers (every browser request through the
-                             backend proxy does) is refused
+                             the backend's job (require_internal_job)
 """
 
 import logging
@@ -16,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from crud import log_seals
-from utils.auth import get_org_id, get_role
+from utils.auth import get_org_id, get_role, require_internal_job
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +58,5 @@ async def verify_log_integrity(request: Request, payload: VerifyRequest):
 
 @router.post("/seal")
 async def seal_logs(request: Request):
-    if request.headers.get("x-organization-id") or request.headers.get("x-user-id"):
-        raise HTTPException(status_code=403, detail="Sealing runs from the scheduled job only")
+    require_internal_job(request)
     return await log_seals.seal_all()

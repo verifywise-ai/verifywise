@@ -11,7 +11,7 @@ from crud.mcp_audit import (
     get_audit_stats_by_agent,
     get_audit_stats_by_tool,
 )
-from utils.auth import get_org_id
+from utils.auth import get_org_id, require_internal_job
 
 router = APIRouter(prefix="/mcp/audit", tags=["mcp-audit"])
 
@@ -122,6 +122,7 @@ async def agent_activity(agent_key_id: int, request: Request, days: int = 30):
 @router.post("/cleanup", status_code=status.HTTP_200_OK)
 async def cleanup_audit_logs(request: Request):
     """Delete audit logs older than retention period. Called by scheduled job."""
+    require_internal_job(request)
     from config import settings
 
     deleted = await delete_expired_audit_logs(
@@ -137,6 +138,7 @@ async def cleanup_audit_logs(request: Request):
 @router.post("/cleanup-approvals", status_code=status.HTTP_200_OK)
 async def cleanup_approval_requests(request: Request):
     """Delete decided/expired approval requests older than retention period."""
+    require_internal_job(request)
     from config import settings
     from crud.mcp_approvals import delete_expired_approval_requests
 
