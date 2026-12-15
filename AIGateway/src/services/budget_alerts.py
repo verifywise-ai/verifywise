@@ -60,6 +60,25 @@ def _monthly_alert_ttl() -> tuple[str, int]:
     return now.strftime("%Y-%m"), (days_in_month - now.day + 1) * 86400
 
 
+# awaiting_reset: on the 1st, until the monthly reset job has run (it records
+# it on the row: period_start, budget_reset_at), the spend is last month's.
+# An alert from it would be stale and would use up the new month's alert. A
+# row the job has never reset waits only that day.
+_ORG_BUDGET = text("""
+    SELECT monthly_limit_usd, current_spend_usd, alert_threshold_pct, is_hard_limit,
+           (NOW() < DATE_TRUNC('month', NOW()) + INTERVAL '1 day'
+            AND NOT COALESCE(period_start >= DATE_TRUNC('month', NOW()), false)) AS awaiting_reset
+    FROM ai_gateway_budgets WHERE organization_id = :org_id
+""")
+
+_KEY_BUDGET = text("""
+    SELECT organization_id, name, max_budget_usd, current_spend_usd,
+           (NOW() < DATE_TRUNC('month', NOW()) + INTERVAL '1 day'
+            AND NOT COALESCE(budget_reset_at > DATE_TRUNC('month', NOW()), false)) AS awaiting_reset
+    FROM ai_gateway_virtual_keys WHERE id = :vk_id
+""")
+
+
 def _plain(row: dict[str, Any]) -> dict[str, Any]:
     """A row the notification payload can carry: DECIMAL columns come back as
     Decimal, which JSON cannot encode."""
@@ -92,19 +111,12 @@ async def check_budget_alert(organization_id: int) -> None:
     has crossed the threshold. Failures are logged, never raised."""
     try:
         async with get_db() as db:
-            result = await db.execute(
-                text("""
-                    SELECT monthly_limit_usd, current_spend_usd,
-                           alert_threshold_pct, is_hard_limit
-                    FROM ai_gateway_budgets WHERE organization_id = :org_id
-                """),
-                {"org_id": organization_id},
-            )
+            result = await db.execute(_ORG_BUDGET, {"org_id": organization_id})
             row = result.mappings().fetchone()
 
-        if not row or not row["monthly_limit_usd"]:
+        if not row or not row["monthly_limit_usd"] or row["awaiting_reset"]:
             return
-        budget = _plain(dict(row))
+        budget = _plain({k: v for k, v in row.items() if k != "awaiting_reset"})
         limit = budget["monthly_limit_usd"]
         if limit <= 0:
             return
@@ -131,16 +143,10 @@ async def check_virtual_key_budget_alert(virtual_key_id: int) -> None:
     its budget. Failures are logged, never raised."""
     try:
         async with get_db() as db:
-            result = await db.execute(
-                text("""
-                    SELECT organization_id, name, max_budget_usd, current_spend_usd
-                    FROM ai_gateway_virtual_keys WHERE id = :vk_id
-                """),
-                {"vk_id": virtual_key_id},
-            )
+            result = await db.execute(_KEY_BUDGET, {"vk_id": virtual_key_id})
             row = result.mappings().fetchone()
 
-        if not row or row["max_budget_usd"] is None:
+        if not row or row["max_budget_usd"] is None or row["awaiting_reset"]:
             return
         key = _plain(dict(row))
         if key["current_spend_usd"] < key["max_budget_usd"]:

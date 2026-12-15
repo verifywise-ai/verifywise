@@ -321,7 +321,13 @@ async def reset_all_virtual_key_budgets(request: Request):
         # with a batch that holds one key and waits for another.
         await db.execute(text("SELECT id FROM ai_gateway_virtual_keys ORDER BY id FOR UPDATE"))
         await db.execute(
-            text("UPDATE ai_gateway_virtual_keys SET current_spend_usd = 0, updated_at = NOW()")
+            # budget_reset_at, the next reset, records that this month's ran:
+            # budget alerts wait for it on the 1st (services/budget_alerts.py).
+            text("""UPDATE ai_gateway_virtual_keys
+                SET current_spend_usd = 0,
+                    budget_reset_at = DATE_TRUNC('month', NOW()) + INTERVAL '1 month',
+                    updated_at = NOW()
+            """)
         )
         await db.commit()
     return {"data": {"reset": True}}

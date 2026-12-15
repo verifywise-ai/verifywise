@@ -21,6 +21,13 @@ _TIMEOUT = 5.0  # seconds
 _background: set[asyncio.Task] = set()
 
 
+# Errors raised once the request may have reached the backend.
+_NO_ANSWER = (
+    httpx.ReadTimeout, httpx.ReadError, httpx.WriteTimeout, httpx.WriteError,
+    httpx.RemoteProtocolError,
+)
+
+
 async def _send_notification(payload: dict[str, Any]) -> Optional[bool]:
     """POST a notification payload to Express. Never raises (failures are
     logged). True: the backend took it. False: it was not delivered (the
@@ -43,14 +50,12 @@ async def _send_notification(payload: dict[str, Any]) -> Optional[bool]:
                 )
                 return False
             return True
-    except (httpx.ConnectError, httpx.ConnectTimeout) as e:
-        logger.warning(f"Notification callback failed (fire-and-forget): {e}")
-        return False
-    except httpx.TransportError as e:
+    except _NO_ANSWER as e:
         logger.warning(f"Notification callback got no answer (fire-and-forget): {e}")
         return None
     except Exception as e:
-        # Raised before the request went out, such as a payload JSON cannot encode.
+        # Everything else fails before the backend has the request: it can't
+        # be reached, the URL or proxy is wrong, the payload can't be encoded.
         logger.warning(f"Notification callback failed (fire-and-forget): {e}")
         return False
 

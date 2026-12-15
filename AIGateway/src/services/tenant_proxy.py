@@ -38,7 +38,7 @@ from services.proxy_service import (
     reconcile_budget,
     run_guardrails,
 )
-from services.budget_alerts import check_budget_alert
+from services import budget_alerts
 
 logger = logging.getLogger("uvicorn")
 
@@ -379,7 +379,7 @@ async def _finalize_spend(
         logger.error(f"Failed to reconcile budget: {e}")
 
     # Budget alert (non-blocking)
-    await check_budget_alert(organization_id)
+    budget_alerts.after_spend(organization_id)
 
 
 # ─── Chat Completion ──────────────────────────────────────────────────────────

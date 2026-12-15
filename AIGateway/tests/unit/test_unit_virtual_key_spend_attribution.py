@@ -266,10 +266,10 @@ async def test_a_failed_send_is_tried_again_at_the_next_check(monkeypatch, notif
     assert len(notified.redis.keys) == 1
 
 
-def _budget_row(spend, limit="100.00", threshold=80, hard=False):
+def _budget_row(spend, limit="100.00", threshold=80, hard=False, awaiting_reset=False):
     return FakeResult(row={
         "monthly_limit_usd": Decimal(limit), "current_spend_usd": Decimal(spend),
-        "alert_threshold_pct": threshold, "is_hard_limit": hard,
+        "alert_threshold_pct": threshold, "is_hard_limit": hard, "awaiting_reset": awaiting_reset,
     })
 
 
@@ -314,9 +314,17 @@ async def test_a_send_cut_off_releases_the_claim(monkeypatch, notified):
     ("ok", True),
     ("http_500", False),
     ("http_401", False),
+    # Failed before the backend had the request: try again at the next check.
     ("connect_error", False),
     ("connect_timeout", False),
+    ("pool_timeout", False),
+    ("unsupported_protocol", False),
+    ("proxy_error", False),
+    # Sent, no answer: the backend may still deliver it.
     ("read_timeout", None),
+    ("read_error", None),
+    ("write_timeout", None),
+    ("remote_protocol_error", None),
 ])
 async def test_the_notification_reports_what_is_known(monkeypatch, outcome, expected):
     import httpx
@@ -330,7 +338,13 @@ async def test_the_notification_reports_what_is_known(monkeypatch, outcome, expe
         error = {
             "connect_error": httpx.ConnectError,
             "connect_timeout": httpx.ConnectTimeout,
+            "pool_timeout": httpx.PoolTimeout,
+            "unsupported_protocol": httpx.UnsupportedProtocol,
+            "proxy_error": httpx.ProxyError,
             "read_timeout": httpx.ReadTimeout,
+            "read_error": httpx.ReadError,
+            "write_timeout": httpx.WriteTimeout,
+            "remote_protocol_error": httpx.RemoteProtocolError,
         }[outcome]
         raise error("boom", request=request)
 
@@ -346,6 +360,40 @@ async def test_a_payload_json_cannot_encode_is_not_delivered():
     from utils import notifications
 
     assert await notifications._send_notification({"budget": Decimal("1")}) is False
+
+
+async def test_before_the_monthly_reset_nothing_is_sent(monkeypatch, notified):
+    # On the 1st, until the reset job ran, the spend is last month's: a
+    # warning from it would be stale and use up the new month's alert.
+    _db(monkeypatch, _budget_row("95", awaiting_reset=True), _key_row("11", awaiting_reset=True))
+    await budget_alerts.check_budget_alert(1)
+    await budget_alerts.check_virtual_key_budget_alert(3)
+    assert notified.sent == [] and notified.redis.keys == {}
+
+
+async def test_the_checks_ask_whether_the_reset_has_run(monkeypatch, notified):
+    session = _db(monkeypatch, _budget_row("10"), _key_row("1"))
+    await budget_alerts.check_budget_alert(1)
+    await budget_alerts.check_virtual_key_budget_alert(3)
+    org_sql, key_sql = (" ".join(sql.split()) for sql, _ in session.queries)
+    assert "NOT COALESCE(period_start >= DATE_TRUNC('month', NOW()), false)) AS awaiting_reset" in org_sql
+    assert "NOT COALESCE(budget_reset_at > DATE_TRUNC('month', NOW()), false)) AS awaiting_reset" in key_sql
+    assert "NOW() < DATE_TRUNC('month', NOW()) + INTERVAL '1 day'" in org_sql
+
+
+async def test_the_reset_jobs_record_that_they_ran(monkeypatch):
+    import routers.budget as budget_router
+    import database.db as db_module
+    import routers.virtual_keys as vk_router
+
+    session = FakeSession()
+    monkeypatch.setattr(budget_router, "get_db", make_get_db(session))
+    monkeypatch.setattr(db_module, "get_db", make_get_db(session))
+    await budget_router.reset_all_budgets(None)
+    await vk_router.reset_all_virtual_key_budgets(None)
+    updates = [" ".join(sql.split()) for sql, _ in session.queries if sql.strip().startswith("UPDATE")]
+    assert "period_start = DATE_TRUNC('month', NOW())" in updates[0]
+    assert "budget_reset_at = DATE_TRUNC('month', NOW()) + INTERVAL '1 month'" in updates[1]
 
 
 async def test_crossing_the_threshold_warns_once_a_month(monkeypatch, notified):
@@ -373,7 +421,8 @@ async def test_below_the_threshold_nothing_is_sent(monkeypatch, notified):
 
 
 @pytest.mark.parametrize("row", [None, {"monthly_limit_usd": Decimal("0"), "current_spend_usd": Decimal("5"),
-                                        "alert_threshold_pct": 80, "is_hard_limit": False}])
+                                        "alert_threshold_pct": 80, "is_hard_limit": False,
+                                        "awaiting_reset": False}])
 async def test_no_budget_sends_nothing(monkeypatch, notified, row):
     _db(monkeypatch, FakeResult(row=row))
     await budget_alerts.check_budget_alert(1)
@@ -397,18 +446,17 @@ async def test_alert_failures_are_not_raised(monkeypatch, notified):
         raise RuntimeError("redis down")
 
     monkeypatch.setattr(budget_alerts, "get_redis", broken)
-    _db(monkeypatch, _budget_row("90"), FakeResult(row={
-        "organization_id": 1, "name": "k", "max_budget_usd": Decimal("1"), "current_spend_usd": Decimal("2"),
-    }))
+    _db(monkeypatch, _budget_row("90"), _key_row("2", limit="1"))
     await budget_alerts.check_budget_alert(1)
     await budget_alerts.check_virtual_key_budget_alert(3)
     assert notified.sent == []
 
 
-def _key_row(spend, limit="10.0000"):
+def _key_row(spend, limit="10.0000", awaiting_reset=False):
     return FakeResult(row={
         "organization_id": 1, "name": "Analytics app",
         "max_budget_usd": None if limit is None else Decimal(limit), "current_spend_usd": Decimal(spend),
+        "awaiting_reset": awaiting_reset,
     })
 
 

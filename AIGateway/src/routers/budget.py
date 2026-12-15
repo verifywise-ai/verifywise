@@ -76,7 +76,11 @@ async def reset_all_budgets(request: Request):
         # updates them in, so the two cannot deadlock.
         await db.execute(text("SELECT id FROM ai_gateway_budgets ORDER BY organization_id FOR UPDATE"))
         await db.execute(
-            text("UPDATE ai_gateway_budgets SET current_spend_usd = 0, updated_at = NOW()")
+            # period_start records that this month's reset ran: budget alerts
+            # wait for it on the 1st (services/budget_alerts.py).
+            text("""UPDATE ai_gateway_budgets
+                SET current_spend_usd = 0, period_start = DATE_TRUNC('month', NOW()), updated_at = NOW()
+            """)
         )
         await db.commit()
     return {"data": {"reset": True}}
