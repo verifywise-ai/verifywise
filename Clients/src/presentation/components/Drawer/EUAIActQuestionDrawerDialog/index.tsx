@@ -45,10 +45,10 @@ import { useAuth } from "../../../../application/hooks/useAuth";
 import useUsers from "../../../../application/hooks/useUsers";
 import { updateEUAIActAnswerById } from "../../../../application/repository/question.repository";
 import { getEntityById } from "../../../../application/repository/entity.repository";
-import { attachFilesToEntity } from "../../../../application/repository/file.repository";
 import { getAssessmentTopicById } from "../../../../application/repository/assessment.repository";
 import { useCanCheck } from "../../../../application/hooks/useCan";
 import { palette, radiusPx } from "../../../themes/palette";
+import { attachPendingEvidence, EVIDENCE_ATTACH_FAILED } from "../shared/attachPendingEvidence";
 
 const FRAMEWORK_TYPE = "eu_ai_act";
 const ENTITY_TYPE = "assessment";
@@ -307,27 +307,27 @@ const EUAIActQuestionDrawerDialog: React.FC<EUAIActQuestionDrawerProps> = ({
       });
 
       if (response.status === 202) {
-        if (evidence.pendingAttachFiles.length > 0 && questionProp?.answer_id) {
-          try {
-            const fileIds = evidence.pendingAttachFiles.map((f) => parseInt(String(f.id)));
-            await attachFilesToEntity({
-              file_ids: fileIds,
-              framework_type: FRAMEWORK_TYPE,
-              entity_type: ENTITY_TYPE,
-              entity_id: questionProp.answer_id,
-              project_id: currentProjectId,
-              link_type: "evidence",
-            });
-          } catch (attachError) {
-            console.error("Failed to attach files:", attachError);
-          }
-        }
+        const allAttached =
+          !questionProp?.answer_id ||
+          (await attachPendingEvidence(evidence.pendingAttachFiles, {
+            framework_type: FRAMEWORK_TYPE,
+            entity_type: ENTITY_TYPE,
+            entity_id: questionProp.answer_id,
+            project_id: currentProjectId,
+          }));
 
-        handleAlert({ variant: "success", body: "Question updated successfully" });
+        handleAlert({
+          variant: allAttached ? "success" : "error",
+          body: allAttached ? "Question updated successfully" : EVIDENCE_ATTACH_FAILED,
+        });
         await refreshFromServer();
         evidence.resetPending();
         risks.resetPending();
-        onSaveSuccess?.(true, "Question updated successfully", questionProp.question_id);
+        onSaveSuccess?.(
+          true,
+          allAttached ? "Question updated successfully" : EVIDENCE_ATTACH_FAILED,
+          questionProp.question_id,
+        );
       } else {
         throw new Error(response.data?.message || "Failed to update question");
       }

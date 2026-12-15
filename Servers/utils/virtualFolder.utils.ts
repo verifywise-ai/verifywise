@@ -480,6 +480,7 @@ export const getUncategorizedFilesQuery = async (
 export const getFileFoldersQuery = async (
   organizationId: number,
   fileId: number,
+  transaction?: Transaction,
 ): Promise<IVirtualFolder[]> => {
   const result = await sequelize.query(
     `SELECT vf.*
@@ -490,6 +491,7 @@ export const getFileFoldersQuery = async (
     {
       replacements: { organizationId, fileId },
       type: QueryTypes.SELECT,
+      transaction,
     },
   );
   return result as IVirtualFolder[];

@@ -2462,6 +2462,8 @@ export const de: Record<string, string> = {
   "An unexpected error occurred. Please try again.":
     "Ein unerwarteter Fehler ist aufgetreten. Bitte erneut versuchen.",
   "Annex category saved successfully": "Anhangskategorie erfolgreich gespeichert",
+  "Saved, but some files could not be attached":
+    "Gespeichert, aber einige Dateien konnten nicht angehängt werden",
   "Annex control saved successfully": "Anhangskontrolle erfolgreich gespeichert",
   "Annualized Loss (ALE)": "Annualisierter Verlust (ALE)",
   "Anthropic": "Anthropic",
@@ -7305,6 +7307,8 @@ export const fr: Record<string, string> = {
   "An unexpected error occurred. Please try again.":
     "Une erreur inattendue s'est produite. Veuillez réessayer.",
   "Annex category saved successfully": "Catégorie d'annexe enregistrée avec succès",
+  "Saved, but some files could not be attached":
+    "Enregistré, mais certains fichiers n'ont pas pu être joints",
   "Annex control saved successfully": "Contrôle d'annexe enregistré avec succès",
   "Annualized Loss (ALE)": "Perte annualisée (ALE)",
   "Anthropic": "Anthropic",
@@ -12139,6 +12143,8 @@ export const es: Record<string, string> = {
   "An unexpected error occurred. Please try again.":
     "Se produjo un error inesperado. Vuelva a intentarlo.",
   "Annex category saved successfully": "Categoría del anexo guardada correctamente",
+  "Saved, but some files could not be attached":
+    "Guardado, pero no se pudieron adjuntar algunos archivos",
   "Annex control saved successfully": "Control del anexo guardado correctamente",
   "Annualized Loss (ALE)": "Pérdida anualizada (ALE)",
   "Anthropic": "Anthropic",

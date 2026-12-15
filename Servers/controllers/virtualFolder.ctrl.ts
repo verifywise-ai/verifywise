@@ -629,7 +629,7 @@ export const updateFileFolders = async (req: Request, res: Response): Promise<Re
       transaction,
     );
 
-    const updatedFolders = await getFileFoldersQuery(req.organizationId!, fileId);
+    const updatedFolders = await getFileFoldersQuery(req.organizationId!, fileId, transaction);
 
     await transaction.commit();
     return res.status(200).json(STATUS_CODE[200](updatedFolders));

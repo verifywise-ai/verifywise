@@ -1281,7 +1281,7 @@ This is more than an unused code path: `getGeneratedReportsQuery` builds its res
 
 ### Report File Sources
 
-`REPORT_FILE_SOURCES` in `Servers/utils/reporting.utils.ts` is the one list of `files.source` values that mark a file as a generated report: exactly what report generation writes. `mapReportTypeToFileSource` (manual runs and scheduled runs) returns its type, `ReportFileSource`, and the scheduled delivery service saves under `"All reports"`. The list (`GET /reporting/generate-report`, also read by the advisor's reporting tools) and the delete both filter on it.
+`REPORT_FILE_SOURCES` in `Servers/utils/reporting.utils.ts` is the one list of `files.source` values that mark a file as a generated report: exactly what report generation writes. `mapReportTypeToFileSource` (manual runs and scheduled runs) returns its type, `ReportFileSource`, and the scheduled delivery service saves under `"All reports"`. The list (`GET /reporting/generate-report`, also read by the advisor's reporting tools, for the use cases the person chatting can see) and the delete both filter on it.
 
 Sources that are deliberately **not** in it, because a non-report path writes them:
 
