@@ -205,7 +205,10 @@ export async function createNewEvidence(req: Request, res: Response) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
     }
     transaction = await sequelize.transaction();
-    await assertEvidenceLinksInOrganization(fields, req.organizationId!, transaction);
+    await assertEvidenceLinksInOrganization(fields, req.organizationId!, transaction, {
+      userId: req.userId!,
+      role: req.role ?? "",
+    });
     const evidence = new EvidenceHubModel({
       ...fields,
       description: sanitizeUserHtml(req.body?.description),
@@ -286,6 +289,7 @@ export async function updateEvidenceById(req: Request, res: Response) {
       fields,
       req.organizationId!,
       transaction,
+      { userId: req.userId!, role: req.role ?? "" },
       existingEvidence as any,
     );
 

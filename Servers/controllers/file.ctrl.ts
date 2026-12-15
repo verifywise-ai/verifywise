@@ -6,6 +6,7 @@ import {
   getFileMetadataByProjectId,
   uploadFile,
   canUserAccessFile,
+  fileReaderIdsSql,
 } from "../utils/fileUpload.utils";
 import { RequestWithFile, UploadedFile } from "../utils/question.utils";
 import { FileType } from "../domain.layer/models/file/file.model";
@@ -275,12 +276,14 @@ export async function postFileContent(req: RequestWithFile, res: Response): Prom
       const filesToDelete = JSON.parse(body.delete || "[]") as number[];
       if (filesToDelete.length > 0) {
         // Verify every file belongs to this organization before deleting, so
-        // cross-organization ids cannot be probed or removed (#4722).
+        // cross-organization ids cannot be probed or removed (#4722), and that
+        // the uploader can open it.
         await assertOrgOwnsIds({
           table: "files",
           ids: filesToDelete,
           organizationId: req.organizationId!,
           transaction,
+          extra: fileReaderIdsSql({ userId, role: req.role ?? "" }),
         });
         for (let fileToDelete of filesToDelete) {
           await deleteFileById(fileToDelete, req.organizationId!, transaction);
@@ -803,11 +806,13 @@ export async function bulkUpdateFileTags(req: Request, res: Response): Promise<a
         },
       },
       async (transaction) => {
+        // A file the caller cannot open counts as missing.
         await assertOrgOwnsIds({
           table: "files",
           ids,
           organizationId: req.organizationId!,
           transaction,
+          extra: fileReaderIdsSql({ userId: req.userId!, role: req.role ?? "" }),
         });
 
         await bulkUpdateFileTagsQuery({

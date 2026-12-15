@@ -218,6 +218,17 @@ export const readableByFilter = (alias: string, reader?: FileReader) =>
     : { clause: "", replacements: {} };
 
 /**
+ * The rule as an `extra` for assertOrgOwnsIds on the unaliased files table:
+ * ids of files the reader cannot open then count as missing. None for an Admin.
+ */
+export const fileReaderIdsSql = (
+  reader: FileReader,
+): { sql: string; replacements: Record<string, unknown> } | undefined => {
+  const { clause, replacements } = buildFileAccessFilter("files", reader.userId, reader.role);
+  return clause ? { sql: ` ${clause}`, replacements } : undefined;
+};
+
+/**
  * Whether the user may read the file: an Admin any file of the organization;
  * anyone else see fileAccessPredicate. A missing file, or another
  * organization's, answers false like a forbidden one.
