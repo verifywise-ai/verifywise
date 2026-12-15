@@ -21,9 +21,12 @@ _TIMEOUT = 5.0  # seconds
 _background: set[asyncio.Task] = set()
 
 
-async def _send_notification(payload: dict[str, Any]) -> bool:
-    """POST a notification payload to Express. Never raises: True when the
-    backend took it, False when it failed (logged)."""
+async def _send_notification(payload: dict[str, Any]) -> Optional[bool]:
+    """POST a notification payload to Express. Never raises (failures are
+    logged). True: the backend took it. False: it was not delivered (the
+    backend could not be reached, or answered with an error). None: unknown,
+    the request was sent but no answer came in time; the backend may still
+    deliver it, since it sends the emails before it answers."""
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             resp = await client.post(
@@ -40,7 +43,14 @@ async def _send_notification(payload: dict[str, Any]) -> bool:
                 )
                 return False
             return True
+    except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+        logger.warning(f"Notification callback failed (fire-and-forget): {e}")
+        return False
+    except httpx.TransportError as e:
+        logger.warning(f"Notification callback got no answer (fire-and-forget): {e}")
+        return None
     except Exception as e:
+        # Raised before the request went out, such as a payload JSON cannot encode.
         logger.warning(f"Notification callback failed (fire-and-forget): {e}")
         return False
 
@@ -133,7 +143,7 @@ async def notify_config_change(
 async def notify_budget_warning(
     organization_id: int,
     budget: dict[str, Any],
-) -> bool:
+) -> Optional[bool]:
     """Notify admins that budget threshold has been crossed."""
     return await _send_notification({
         "type": "budget_warning",
@@ -145,7 +155,7 @@ async def notify_budget_warning(
 async def notify_budget_exhausted(
     organization_id: int,
     budget: dict[str, Any],
-) -> bool:
+) -> Optional[bool]:
     """Notify admins that budget hard limit has been hit."""
     return await _send_notification({
         "type": "budget_exhausted",
@@ -183,7 +193,7 @@ async def notify_virtual_key_budget_exhausted(
     key_name: str,
     spend: float,
     limit: float,
-) -> bool:
+) -> Optional[bool]:
     """Notify admins that a virtual key's budget is exhausted."""
     return await _send_notification({
         "type": "virtual_key_budget_exhausted",

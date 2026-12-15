@@ -279,6 +279,75 @@ def _db(monkeypatch, *results):
     return session
 
 
+async def test_an_unknown_outcome_keeps_the_claim(monkeypatch, notified):
+    # No answer in time: the backend may still deliver it, so trying again
+    # would repeat the alert every check while it stays slow.
+    _db(monkeypatch, _key_row("11"), _key_row("11"))
+    notified.delivered[0] = None
+    await budget_alerts.check_virtual_key_budget_alert(3)
+    await budget_alerts.check_virtual_key_budget_alert(3)
+    assert len(notified.sent) == 1
+    assert len(notified.redis.keys) == 1
+
+
+async def test_a_send_cut_off_releases_the_claim(monkeypatch, notified):
+    import asyncio
+
+    started = asyncio.Event()
+
+    async def hanging(*_args):
+        started.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(budget_alerts, "notify_virtual_key_budget_exhausted", hanging)
+    _db(monkeypatch, _key_row("11"))
+    task = asyncio.create_task(budget_alerts.check_virtual_key_budget_alert(3))
+    await started.wait()
+    assert len(notified.redis.keys) == 1
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert notified.redis.keys == {}
+
+
+@pytest.mark.parametrize("outcome, expected", [
+    ("ok", True),
+    ("http_500", False),
+    ("http_401", False),
+    ("connect_error", False),
+    ("connect_timeout", False),
+    ("read_timeout", None),
+])
+async def test_the_notification_reports_what_is_known(monkeypatch, outcome, expected):
+    import httpx
+    from utils import notifications
+
+    def handler(request):
+        if outcome == "ok":
+            return httpx.Response(200, json={"ok": True})
+        if outcome.startswith("http_"):
+            return httpx.Response(int(outcome[5:]), text="no")
+        error = {
+            "connect_error": httpx.ConnectError,
+            "connect_timeout": httpx.ConnectTimeout,
+            "read_timeout": httpx.ReadTimeout,
+        }[outcome]
+        raise error("boom", request=request)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        notifications.httpx, "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    assert await notifications._send_notification({"type": "budget_warning"}) is expected
+
+
+async def test_a_payload_json_cannot_encode_is_not_delivered():
+    from utils import notifications
+
+    assert await notifications._send_notification({"budget": Decimal("1")}) is False
+
+
 async def test_crossing_the_threshold_warns_once_a_month(monkeypatch, notified):
     _db(monkeypatch, _budget_row("85.5"), _budget_row("90"))
     await budget_alerts.check_budget_alert(1)

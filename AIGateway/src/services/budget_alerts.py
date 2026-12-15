@@ -68,14 +68,22 @@ def _plain(row: dict[str, Any]) -> dict[str, Any]:
 
 async def _send_once_this_month(key: str, send) -> None:
     """Send an alert unless it was sent this month. The month is claimed
-    first, so two processes never both send it, and released when the send
-    fails, so the next check tries again."""
+    first, so two processes never both send it. The claim is released, so the
+    next check tries again, when the alert was not delivered or the send was
+    cut off (shutdown): a lost alert is worse than a repeated one. It is kept
+    when the outcome is unknown (no answer in time), because the backend may
+    still deliver it and a slow backend would otherwise repeat it every check."""
     month, ttl = _monthly_alert_ttl()
     claim = f"{key}:{month}"
     r = await get_redis()
     if not await r.set(claim, "1", ex=ttl, nx=True):
         return
-    if not await send():
+    try:
+        delivered = await send()
+    except BaseException:
+        await r.delete(claim)
+        raise
+    if delivered is False:
         await r.delete(claim)
 
 
