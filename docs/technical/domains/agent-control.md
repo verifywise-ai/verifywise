@@ -78,7 +78,11 @@ list of integers (not booleans) that are all servers of the caller's organizatio
 (`get_existing_server_ids`), stored once each; anything else is a 400 naming the unknown ids,
 since a stored id the proxy can never match would quietly lock the key out. A server deleted
 later stays in the list on purpose: dropping it could empty the list, which would widen the key
-to every server. Before this check existed the column was stored and validated but never
+to every server. PATCH therefore accepts ids the key already holds without looking them up
+(`get_agent_key_server_ids`), so a client can send back the list it read with a change; only
+ids new to the key must be servers. Keys written before this check may hold ids that match no
+server of their organization; the proxy now enforces them as stored (fail closed), and an Admin
+fixes such a key by PATCHing its list. Before this check existed the column was stored and validated but never
 enforced; the key form in the UI does not set it, so only keys created or edited through the API
 can carry a scope.
 

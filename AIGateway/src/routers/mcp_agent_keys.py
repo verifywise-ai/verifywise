@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from crud.mcp_agent_keys import (
     create_agent_key,
     delete_agent_key,
+    get_agent_key_server_ids,
     get_all_agent_keys,
     revoke_agent_key,
     update_agent_key,
@@ -82,11 +83,17 @@ async def list_agent_keys(request: Request):
 # ---------------------------------------------------------------------------
 
 
-async def _validated_server_ids(org_id: int, ids: Any) -> list[int]:
+async def _validated_server_ids(
+    org_id: int, ids: Any, already_stored: frozenset[int] = frozenset()
+) -> list[int]:
     """allowed_server_ids from a request: a list of this organization's MCP
     server ids (empty = every server). The proxy enforces the list, so an id
     that is not one of the organization's servers is refused rather than
-    stored, where it would silently lock the key out of its tools."""
+    stored, where it would silently lock the key out of its tools.
+
+    already_stored (PATCH): ids the key already holds are accepted even when
+    their server has since been deleted, so a client can send the list it
+    read back with a change. Such an id still matches no server."""
     if not isinstance(ids, list):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -99,7 +106,8 @@ async def _validated_server_ids(org_id: int, ids: Any) -> list[int]:
             detail="allowed_server_ids must be an array of integers",
         )
     unique = list(dict.fromkeys(ids))
-    unknown = sorted(set(unique) - await get_existing_server_ids(org_id, unique))
+    to_check = [i for i in unique if i not in already_stored]
+    unknown = sorted(set(to_check) - await get_existing_server_ids(org_id, to_check))
     if unknown:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -286,8 +294,10 @@ async def update_key(key_id: int, request: Request):
 
     # allowed_server_ids
     if "allowed_server_ids" in body:
+        org_id_for_scope = get_org_id(request)
+        stored = frozenset(await get_agent_key_server_ids(org_id_for_scope, key_id))
         updates["allowed_server_ids"] = await _validated_server_ids(
-            get_org_id(request), body["allowed_server_ids"]
+            org_id_for_scope, body["allowed_server_ids"], stored
         )
 
     # rate_limit_rpm

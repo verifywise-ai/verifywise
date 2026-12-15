@@ -33,6 +33,21 @@ async def get_active_org_agent_key_ids(org_id: int, key_ids: list[int]) -> set[i
         return {row[0] for row in result.fetchall()}
 
 
+async def get_agent_key_server_ids(org_id: int, key_id: int) -> list[int]:
+    """The allowed_server_ids stored on one agent key of this organization
+    ([] when the key has none or does not exist)."""
+    async with get_db() as db:
+        result = await db.execute(
+            text(
+                "SELECT allowed_server_ids FROM ai_gateway_mcp_agent_keys "
+                "WHERE organization_id = :org_id AND id = :key_id"
+            ),
+            {"org_id": org_id, "key_id": key_id},
+        )
+        row = result.fetchone()
+        return list(row[0] or []) if row else []
+
+
 async def get_all_agent_keys(org_id: int) -> list[dict]:
     async with get_db() as db:
         result = await db.execute(

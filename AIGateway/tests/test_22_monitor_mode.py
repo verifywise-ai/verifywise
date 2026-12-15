@@ -650,26 +650,30 @@ def key_fakes(monkeypatch):
 def org_servers(monkeypatch):
     """The organization's MCP servers, as get_existing_server_ids sees them."""
     servers = {8, 9}
-    calls = []
+    state = SimpleNamespace(calls=[], stored=[])
 
     async def existing(org_id, ids):
-        calls.append((org_id, list(ids)))
+        state.calls.append((org_id, list(ids)))
         return {i for i in ids if i in servers}
 
+    async def stored(org_id, key_id):
+        return list(state.stored)
+
     monkeypatch.setattr(keys_router, "get_existing_server_ids", existing)
-    return calls
+    monkeypatch.setattr(keys_router, "get_agent_key_server_ids", stored)
+    return state
 
 
 class TestAgentKeyServerScopeValidation:
     async def test_create_stores_known_servers_once(self, key_fakes, org_servers):
         await keys_router.create_key(_admin_request({"name": "a", "allowed_server_ids": [9, 8, 9]}))
         assert key_fakes.created["allowed_server_ids"] == [9, 8]
-        assert org_servers == [(1, [9, 8])]
+        assert org_servers.calls == [(1, [9, 8])]
 
     async def test_create_without_scope_skips_the_lookup(self, key_fakes, org_servers):
         await keys_router.create_key(_admin_request({"name": "a"}))
         assert key_fakes.created["allowed_server_ids"] == []
-        assert org_servers == []
+        assert org_servers.calls == []
 
     async def test_create_refuses_an_unknown_server(self, key_fakes, org_servers):
         with pytest.raises(HTTPException) as exc:
@@ -683,7 +687,7 @@ class TestAgentKeyServerScopeValidation:
         with pytest.raises(HTTPException) as exc:
             await keys_router.create_key(_admin_request({"name": "a", "allowed_server_ids": bad}))
         assert exc.value.status_code == 400
-        assert org_servers == []
+        assert org_servers.calls == []
 
     async def test_patch_refuses_an_unknown_server(self, key_fakes, org_servers):
         with pytest.raises(HTTPException) as exc:
@@ -695,6 +699,25 @@ class TestAgentKeyServerScopeValidation:
         with pytest.raises(HTTPException) as exc:
             await keys_router.update_key(5, _admin_request({"allowed_server_ids": None}))
         assert exc.value.status_code == 400
+
+    async def test_patch_keeps_a_stored_id_whose_server_was_deleted(self, key_fakes, org_servers):
+        # Server 7 was in the key's scope and has since been deleted.
+        org_servers.stored = [8, 7]
+
+        await keys_router.update_key(5, _admin_request({"allowed_server_ids": [8, 7, 9]}))
+
+        assert key_fakes.updated["allowed_server_ids"] == [8, 7, 9]
+        # Only ids new to the key are looked up.
+        assert org_servers.calls == [(1, [9])]
+
+    async def test_patch_still_refuses_a_new_unknown_id(self, key_fakes, org_servers):
+        org_servers.stored = [7]
+
+        with pytest.raises(HTTPException) as exc:
+            await keys_router.update_key(5, _admin_request({"allowed_server_ids": [7, 12]}))
+
+        assert exc.value.status_code == 400
+        assert "[12]" in exc.value.detail
 
     async def test_patch_can_clear_the_scope(self, key_fakes, org_servers):
         await keys_router.update_key(5, _admin_request({"allowed_server_ids": []}))
