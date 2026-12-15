@@ -220,29 +220,50 @@ class FakeRedis:
         self.keys[key] = (value, ex)
         return True
 
+    async def delete(self, key):
+        self.keys.pop(key, None)
+
 
 @pytest.fixture
 def notified(monkeypatch):
     sent = []
     redis = FakeRedis()
+    delivered = [True]
 
     async def get_redis():
         return redis
 
     async def warning(org, budget):
         sent.append(("warning", org, budget))
+        return delivered[0]
 
     async def exhausted(org, budget):
         sent.append(("exhausted", org, budget))
+        return delivered[0]
 
     async def key_exhausted(org, name, spend_usd, limit):
         sent.append(("key_exhausted", org, name, spend_usd, limit))
+        return delivered[0]
 
     monkeypatch.setattr(budget_alerts, "get_redis", get_redis)
     monkeypatch.setattr(budget_alerts, "notify_budget_warning", warning)
     monkeypatch.setattr(budget_alerts, "notify_budget_exhausted", exhausted)
     monkeypatch.setattr(budget_alerts, "notify_virtual_key_budget_exhausted", key_exhausted)
-    return SimpleNamespace(sent=sent, redis=redis)
+    return SimpleNamespace(sent=sent, redis=redis, delivered=delivered)
+
+
+async def test_a_failed_send_is_tried_again_at_the_next_check(monkeypatch, notified):
+    # The month is claimed before sending; a send the backend did not take
+    # must not use it up, or admins hear nothing until next month.
+    _db(monkeypatch, _key_row("11"), _key_row("11"), _key_row("11"))
+    notified.delivered[0] = False
+    await budget_alerts.check_virtual_key_budget_alert(3)
+    assert notified.redis.keys == {}
+    notified.delivered[0] = True
+    await budget_alerts.check_virtual_key_budget_alert(3)
+    await budget_alerts.check_virtual_key_budget_alert(3)
+    assert len(notified.sent) == 2
+    assert len(notified.redis.keys) == 1
 
 
 def _budget_row(spend, limit="100.00", threshold=80, hard=False):
@@ -350,7 +371,7 @@ def checks(monkeypatch):
     monkeypatch.setattr(budget_alerts, "check_budget_alert", org_check)
     monkeypatch.setattr(budget_alerts, "check_virtual_key_budget_alert", key_check)
     monkeypatch.setattr(budget_alerts, "_last_checked", {})
-    monkeypatch.setattr(budget_alerts, "_pending", set())
+    monkeypatch.setattr(budget_alerts, "_pending", {})
     monkeypatch.setattr(budget_alerts, "ALERT_CHECK_INTERVAL", 0.2)
     return checked
 
@@ -384,7 +405,54 @@ async def test_spend_during_a_waiting_check_needs_no_second_one(checks):
     real_after_spend(1, None)
     await budget_alerts.wait_for_alerts()
     assert checks == [("org", 1), ("org", 1)]
-    assert budget_alerts._pending == set()
+    assert budget_alerts._pending == {}
+
+
+async def test_flush_runs_waiting_checks_at_once(checks, monkeypatch):
+    monkeypatch.setattr(budget_alerts, "ALERT_CHECK_INTERVAL", 60.0)
+    real_after_spend(1, None)
+    await budget_alerts.wait_for_alerts()
+    real_after_spend(1, None)  # waits up to 60 s
+    started = time.monotonic()
+    assert await budget_alerts.flush(timeout=5) is True
+    assert time.monotonic() - started < 1
+    assert checks == [("org", 1), ("org", 1)]
+    # Flushing is over: a later check waits for its interval again.
+    assert not budget_alerts._run_now_event().is_set()
+
+
+async def test_a_cancelled_waiting_check_frees_its_place(checks, monkeypatch):
+    monkeypatch.setattr(budget_alerts, "ALERT_CHECK_INTERVAL", 60.0)
+    real_after_spend(1, None)
+    await budget_alerts.wait_for_alerts()
+    real_after_spend(1, None)
+    [task] = list(budget_alerts._background)
+    task.cancel()
+    await budget_alerts.wait_for_alerts()
+    assert budget_alerts._pending == {}
+
+
+async def test_a_check_ending_leaves_the_next_waiting_one_in_place(checks, monkeypatch):
+    import asyncio
+    release = asyncio.Event()
+
+    async def slow_check(org):
+        checks.append(("org", org))
+        await release.wait()
+
+    monkeypatch.setattr(budget_alerts, "check_budget_alert", slow_check)
+    monkeypatch.setattr(budget_alerts, "ALERT_CHECK_INTERVAL", 60.0)
+    real_after_spend(1, None)
+    await asyncio.sleep(0)  # the first check is running
+    real_after_spend(1, None)  # spend during it: a second check waits
+    waiting = budget_alerts._pending[("org", 1)]
+    release.set()
+    await asyncio.sleep(0.01)  # the first check ends
+    assert budget_alerts._pending.get(("org", 1)) is waiting
+    real_after_spend(1, None)  # still one waiting check, not two
+    assert len(budget_alerts._background) == 1
+    waiting.cancel()
+    await budget_alerts.wait_for_alerts()
 
 
 def test_the_throttle_forgets_the_oldest_when_full(monkeypatch):

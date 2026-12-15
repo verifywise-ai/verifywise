@@ -21,8 +21,9 @@ _TIMEOUT = 5.0  # seconds
 _background: set[asyncio.Task] = set()
 
 
-async def _send_notification(payload: dict[str, Any]) -> None:
-    """POST a notification payload to Express. Fire-and-forget."""
+async def _send_notification(payload: dict[str, Any]) -> bool:
+    """POST a notification payload to Express. Never raises: True when the
+    backend took it, False when it failed (logged)."""
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             resp = await client.post(
@@ -37,8 +38,11 @@ async def _send_notification(payload: dict[str, Any]) -> None:
                 logger.warning(
                     f"Notification callback returned {resp.status_code}: {resp.text[:200]}"
                 )
+                return False
+            return True
     except Exception as e:
         logger.warning(f"Notification callback failed (fire-and-forget): {e}")
+        return False
 
 
 # Entity key -> (label shown to admins, frontend path, button label). The
@@ -129,9 +133,9 @@ async def notify_config_change(
 async def notify_budget_warning(
     organization_id: int,
     budget: dict[str, Any],
-) -> None:
+) -> bool:
     """Notify admins that budget threshold has been crossed."""
-    await _send_notification({
+    return await _send_notification({
         "type": "budget_warning",
         "organization_id": organization_id,
         "budget": budget,
@@ -141,9 +145,9 @@ async def notify_budget_warning(
 async def notify_budget_exhausted(
     organization_id: int,
     budget: dict[str, Any],
-) -> None:
+) -> bool:
     """Notify admins that budget hard limit has been hit."""
-    await _send_notification({
+    return await _send_notification({
         "type": "budget_exhausted",
         "organization_id": organization_id,
         "budget": budget,
@@ -179,9 +183,9 @@ async def notify_virtual_key_budget_exhausted(
     key_name: str,
     spend: float,
     limit: float,
-) -> None:
+) -> bool:
     """Notify admins that a virtual key's budget is exhausted."""
-    await _send_notification({
+    return await _send_notification({
         "type": "virtual_key_budget_exhausted",
         "organization_id": organization_id,
         "key_name": key_name,
