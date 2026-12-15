@@ -6,6 +6,7 @@ in-memory Redis fakes stand in.
 
 import os
 import sys
+import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -224,7 +225,7 @@ async def test_settling_never_raises(monkeypatch):
 # ─── Per-minute caps (Redis) ─────────────────────────────────────────────────
 
 class FakeCounterRedis:
-    """The plain counters the TPM caps use."""
+    """The plain per-minute counters the spend limit rate caps use."""
 
     def __init__(self):
         self.counters = {}
@@ -240,12 +241,24 @@ class FakeCounterRedis:
             def incrby(self, k, n):
                 ops.append((k, n))
 
+            def incr(self, k):
+                ops.append((k, 1))
+
+            def decr(self, k):
+                ops.append((k, -1))
+
             def expire(self, k, seconds):
-                pass
+                ops.append((None, 0))
 
             async def execute(self):
+                results = []
                 for k, n in ops:
+                    if k is None:
+                        results.append(True)
+                        continue
                     counters[k] = counters.get(k, 0) + n
+                    results.append(counters[k])
+                return results
 
         return Pipe()
 
@@ -261,36 +274,52 @@ def redis(monkeypatch):
     return fake
 
 
-async def test_rpm_refuses_with_429_at_the_cap(redis):
+def _requests(redis):
+    return sum(v for k, v in redis.counters.items() if ":lrpm:" in k)
+
+
+async def test_rpm_counts_and_refuses_with_429_over_the_cap(redis):
     applied = [AppliedLimit(limit(1, rpm_limit=2), "")]
-    for _ in range(2):
-        await spend_limits.enforce_rate_caps(applied)
-        await spend_limits._count("lrpm", "rpm_limit", applied, 1)
+    await spend_limits.enforce_rate_caps(applied)
+    await spend_limits.enforce_rate_caps(applied)
     with pytest.raises(HTTPException) as refused:
         await spend_limits.enforce_rate_caps(applied)
     assert refused.value.status_code == 429 and "requests" in refused.value.detail
+    assert _requests(redis) == 2                    # the refused call is taken back
 
 
-async def test_a_check_alone_counts_no_request(redis):
-    """A call refused after the check (by another limit or the budget) must
-    not use up the requests-per-minute cap."""
-    applied = [AppliedLimit(limit(1, rpm_limit=1), "")]
-    for _ in range(3):
-        await spend_limits.enforce_rate_caps(applied)
-    assert redis.counters == {}
-
-
-async def test_count_request_counts_the_call_on_its_rpm_limits(monkeypatch, redis):
-    session = FakeSession()
-    await _checked_call(monkeypatch, session, [limit(1, virtual_key_id=7, rpm_limit=1)])
-    await spend_limits.count_request()
+async def test_a_refusal_by_one_limit_takes_back_the_others_requests(redis):
+    roomy = AppliedLimit(limit(1, rpm_limit=100), "")
+    full = AppliedLimit(limit(2, rpm_limit=1), "")
+    await spend_limits.enforce_rate_caps([full])
     with pytest.raises(HTTPException):
-        await spend_limits.enforce_rate_caps([AppliedLimit(limit(1, virtual_key_id=7, rpm_limit=1), "")])
+        await spend_limits.enforce_rate_caps([roomy, full])
+    assert redis.counters[spend_limits._minute_key("lrpm", roomy, int(time.time() // 60))] == 0
+
+
+async def test_a_call_refused_after_the_rate_check_gives_its_request_back(monkeypatch, redis):
+    """A USD cap with no room: the call is refused and uses up no RPM."""
+    session = FakeSession([FakeResult(row=None)])
+    with pytest.raises(HTTPException) as refused:
+        await _checked_call(monkeypatch, session, [limit(1, virtual_key_id=7, rpm_limit=5, max_budget_usd=1.0)])
+    assert refused.value.status_code == 402
+    assert _requests(redis) == 0
+
+
+async def test_release_gives_the_request_back_and_settle_keeps_it(monkeypatch, redis):
+    capped = [limit(1, virtual_key_id=7, rpm_limit=5)]
+    await _checked_call(monkeypatch, FakeSession(), capped)
+    await spend_limits.release_call()               # refused by the budget
+    assert _requests(redis) == 0
+    await _checked_call(monkeypatch, FakeSession(), capped)
+    await spend_limits.settle_call(0.1, 10)         # reached the provider
+    await spend_limits.release_call()
+    assert _requests(redis) == 1
 
 
 async def test_rpm_counts_each_end_user_on_their_own(redis):
     capped = limit(1, "end_user", rpm_limit=1)
-    await spend_limits._count("lrpm", "rpm_limit", [AppliedLimit(capped, "7:a")], 1)
+    await spend_limits.enforce_rate_caps([AppliedLimit(capped, "7:a")])
     await spend_limits.enforce_rate_caps([AppliedLimit(capped, "7:b")])
 
 
@@ -328,14 +357,11 @@ async def test_a_budget_refusal_releases_the_limits(monkeypatch):
     release = AsyncMock()
     monkeypatch.setattr(proxy.spend_limits, "check_call", AsyncMock(return_value=True))
     monkeypatch.setattr(proxy.spend_limits, "release_call", release)
-    count = AsyncMock()
-    monkeypatch.setattr(proxy.spend_limits, "count_request", count)
     monkeypatch.setattr(proxy, "check_org_budget", AsyncMock(return_value=False))
     with pytest.raises(HTTPException) as refused:
         await proxy._reserve_call(key(), 0.5, 100, "Organization budget limit exceeded")
     assert refused.value.status_code == 402
     release.assert_awaited_once()
-    count.assert_not_awaited()
 
 
 async def test_a_budget_check_that_fails_releases_the_limits(monkeypatch):
@@ -352,11 +378,8 @@ async def test_a_call_under_a_limit_settles_before_its_response(monkeypatch):
     monkeypatch.setattr(proxy.spend_limits, "check_call", AsyncMock(return_value=True))
     monkeypatch.setattr(proxy, "check_org_budget", AsyncMock(return_value=True))
     monkeypatch.setattr(proxy, "reserved_against_hard_limit", lambda: False)
-    count = AsyncMock()
-    monkeypatch.setattr(proxy.spend_limits, "count_request", count)
     await proxy._reserve_call({**key(), "max_budget_usd": None}, 0.5, 100, "refused")
     assert proxy._settle_before_response.get() is True
-    count.assert_awaited_once()
 
 
 async def test_a_blocked_call_gives_back_both_estimates(monkeypatch):

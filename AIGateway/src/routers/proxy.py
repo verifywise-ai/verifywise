@@ -242,7 +242,6 @@ async def _reserve_call(vk: dict, estimated_cost: float, estimated_tokens: int, 
     if not allowed:
         await spend_limits.release_call()
         raise HTTPException(status_code=402, detail=refusal)
-    await spend_limits.count_request()
     _budget_checked(vk, limits_applied)
 
 

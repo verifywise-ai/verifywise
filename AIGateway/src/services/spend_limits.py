@@ -27,10 +27,11 @@ settle_limits swaps the estimate for what it used. Each period starts a new
 usage row, so nothing resets them.
 
 TPM and RPM caps count per clock minute in Redis and follow
-RATE_LIMIT_FAIL_MODE, like the endpoint and key rate limits. A call is refused
-while the current minute's count is at the cap; a request is counted once the
-call has passed every limit and the budget (count_request), its tokens when it
-finishes. Calls let through together can pass a cap by those few calls.
+RATE_LIMIT_FAIL_MODE, like the endpoint and key rate limits. A request is
+counted and checked in one INCR, and taken back when the call is refused
+(over a cap, by another limit or the organization budget). Tokens are counted
+when a call finishes, and a call is refused while the minute's tokens are at
+the cap.
 """
 
 import hashlib
@@ -172,28 +173,54 @@ def _fail(action: str, error: Exception) -> None:
     raise RateLimiterUnavailable() from error
 
 
-async def enforce_rate_caps(applied: list[AppliedLimit]) -> None:
-    """Refuse the call (429) when a limit's requests or tokens this minute are
-    at their cap. Only reads: a request is counted by count_request once every
-    limit and the budget let it through, so a refused call uses up no cap."""
-    checks = [
-        (item, kind, item.limit[field], unit)
-        for item in applied
-        for kind, field, unit in (("lrpm", "rpm_limit", "requests"), ("tpm", "tpm_limit", "tokens"))
-        if item.limit.get(field)
-    ]
-    if not checks:
+async def _uncount(keys: list[str]) -> None:
+    """Take back requests counted for a call that was then refused."""
+    if not keys:
         return
-    minute = int(time.time() // MINUTE_SECONDS)
     try:
         redis = await get_redis()
-        counts = await redis.mget([_minute_key(kind, item, minute) for item, kind, _cap, _unit in checks])
+        pipe = redis.pipeline()
+        for key in keys:
+            pipe.decr(key)
+        await pipe.execute()
+    except Exception as e:
+        logger.warning(f"Could not take back a refused call's requests per minute: {e}")
+
+
+async def enforce_rate_caps(applied: list[AppliedLimit]) -> list[str]:
+    """Refuse the call (429) when a limit's requests or tokens this minute are
+    at their cap. A request is counted and checked in one step (INCR), so
+    calls arriving together cannot all pass a requests cap; a refused call's
+    requests are taken back. Returns the request counters this call holds,
+    for release_call to take back if a later check refuses it."""
+    rpm = [item for item in applied if item.limit.get("rpm_limit")]
+    tpm = [item for item in applied if item.limit.get("tpm_limit")]
+    if not rpm and not tpm:
+        return []
+    minute = int(time.time() // MINUTE_SECONDS)
+    rpm_keys = [_minute_key("lrpm", item, minute) for item in rpm]
+    try:
+        redis = await get_redis()
+        if rpm:
+            pipe = redis.pipeline()
+            for key in rpm_keys:
+                pipe.incr(key)
+                pipe.expire(key, MINUTE_SECONDS * 2)
+            counts = (await pipe.execute())[0::2]
+        tokens = await redis.mget([_minute_key("tpm", item, minute) for item in tpm]) if tpm else []
     except Exception as e:
         _fail("Spend limit rate check", e)
-        return
-    for (item, _kind, cap, unit), count in zip(checks, counts):
-        if count is not None and int(count) >= cap:
-            raise SpendLimitRateExceeded(item.limit["name"], unit)
+        return []
+    if rpm:
+        for item, count in zip(rpm, counts):
+            if int(count) > item.limit["rpm_limit"]:
+                await _uncount(rpm_keys)
+                raise SpendLimitRateExceeded(item.limit["name"], "requests")
+    for item, count in zip(tpm, tokens):
+        if count is not None and int(count) >= item.limit["tpm_limit"]:
+            await _uncount(rpm_keys)
+            raise SpendLimitRateExceeded(item.limit["name"], "tokens")
+    return rpm_keys
 
 
 async def _count(kind: str, field: str, applied: list[AppliedLimit], amount: int) -> None:
@@ -330,18 +357,14 @@ async def check_call(vk: dict, estimated_cost: float, estimated_tokens: int) -> 
     applied = applicable_limits(await active_limits(vk["organization_id"]), vk)
     if not applied:
         return False
-    await enforce_rate_caps(applied)
-    reservations = await reserve_limits(applied, estimated_cost, estimated_tokens)
-    _call_limits.set((applied, reservations))
+    rpm_keys = await enforce_rate_caps(applied)
+    try:
+        reservations = await reserve_limits(applied, estimated_cost, estimated_tokens)
+    except BaseException:
+        await _uncount(rpm_keys)
+        raise
+    _call_limits.set((applied, reservations, rpm_keys))
     return True
-
-
-async def count_request() -> None:
-    """The call passed every limit and the organization budget: count it on
-    its limits' requests-per-minute caps. Never raises."""
-    held = _call_limits.get()
-    if held:
-        await _count("lrpm", "rpm_limit", held[0], 1)
 
 
 async def release_call() -> None:
@@ -350,6 +373,7 @@ async def release_call() -> None:
     held = _call_limits.get()
     _call_limits.set(None)
     if held:
+        await _uncount(held[2])
         await release_limits(held[1])
 
 
@@ -365,10 +389,11 @@ async def settle_call(actual_cost: float, actual_tokens: int, keep_estimate: boo
     held = _call_limits.get()
     if not held:
         return
-    applied, reservations = held
+    applied, reservations, _rpm_keys = held
+    # The call reached the provider: its requests stay counted.
     _call_limits.set((applied, [
         Reservation(r.limit_id, r.subject, r.period_start, 0.0, 0) for r in reservations
-    ]))
+    ], []))
     try:
         if keep_estimate:
             await _record_tokens(applied, max((r.estimated_tokens for r in reservations), default=0))
