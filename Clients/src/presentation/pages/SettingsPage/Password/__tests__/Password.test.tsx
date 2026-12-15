@@ -5,6 +5,11 @@ import { renderWithProviders } from "../../../../../test/renderWithProviders";
 const mockUpdatePassword = vi.fn();
 vi.mock("../../../../../application/repository/user.repository", () => ({
   updatePassword: (...args: any[]) => mockUpdatePassword(...args),
+  getMfaStatus: vi.fn(async () => ({ enabled: false, enabledAt: null, recoveryCodesRemaining: 0 })),
+  enrollMfa: vi.fn(),
+  confirmMfaEnrollment: vi.fn(),
+  disableMfa: vi.fn(),
+  rotateMfaRecoveryCodes: vi.fn(),
 }));
 
 let mockUserId: number | null = 1;
