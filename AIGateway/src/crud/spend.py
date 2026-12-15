@@ -560,6 +560,31 @@ async def get_spend_logs_detail(
     return {"rows": rows, "total": total}
 
 
+async def get_spend_log_body(
+    db: AsyncSession,
+    org_id: int,
+    log_id: int,
+) -> Optional[dict]:
+    """
+    The stored prompt and response of one spend log row, or None when the row
+    is not this organization's. Kept out of the list query so a page of rows
+    does not carry every request body. Either value is NULL when body logging
+    was off for the call.
+    """
+    result = await db.execute(
+        text(
+            """
+            SELECT id, request_messages, response_text
+            FROM ai_gateway_spend_logs
+            WHERE id = :log_id AND organization_id = :org_id
+            """
+        ),
+        {"log_id": log_id, "org_id": org_id},
+    )
+    row = result.fetchone()
+    return _row_to_dict(row) if row else None
+
+
 # ---------------------------------------------------------------------------
 # Purge old spend logs
 # ---------------------------------------------------------------------------

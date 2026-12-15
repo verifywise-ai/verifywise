@@ -230,6 +230,67 @@ describe("AIGateway - Endpoints", () => {
     expect(toggles[1]).not.toBeChecked();
   });
 
+  describe("opened from Add on the Models page", () => {
+    it("opens the create form with the provider, model and the provider's only key", async () => {
+      renderWithProviders(<EndpointsPage />, {
+        route: "/ai-gateway/endpoints?add=gpt-4o&provider=openai",
+      });
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Create endpoint" })).toBeInTheDocument();
+      });
+      const combos = screen.getAllByRole("combobox");
+      expect(combos[0]).toHaveTextContent("openai");
+      expect(combos[1]).toHaveTextContent("gpt-4o");
+      expect(combos[2]).toHaveTextContent("OpenAI Key (openai)");
+    });
+
+    it("accepts a catalog id that already carries the provider prefix", async () => {
+      renderWithProviders(<EndpointsPage />, {
+        route: "/ai-gateway/endpoints?add=openai%2Fgpt-4o&provider=openai",
+      });
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Create endpoint" })).toBeInTheDocument();
+      });
+      expect(screen.getAllByRole("combobox")[1]).toHaveTextContent("gpt-4o");
+    });
+
+    it("leaves the key empty when the provider has more than one", async () => {
+      (apiServices.get as any).mockImplementation(
+        mockGetImplementation({
+          apiKeys: [
+            ...mockApiKeys,
+            { id: 3, key_name: "Team key", provider: "openai", is_active: true },
+          ],
+        }),
+      );
+      renderWithProviders(<EndpointsPage />, {
+        route: "/ai-gateway/endpoints?add=gpt-4o&provider=openai",
+      });
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Create endpoint" })).toBeInTheDocument();
+      });
+      const combos = screen.getAllByRole("combobox");
+      expect(combos[1]).toHaveTextContent("gpt-4o");
+      expect(combos[2]).toHaveTextContent("Select an API key");
+    });
+
+    it("explains when the model cannot be used for an endpoint", async () => {
+      renderWithProviders(<EndpointsPage />, {
+        route: "/ai-gateway/endpoints?add=text-embedding-3-small&provider=openai",
+      });
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(/text-embedding-3-small can't be used for an endpoint/),
+        ).toBeInTheDocument();
+      });
+      expect(screen.getAllByRole("combobox")[0]).not.toHaveTextContent("openai");
+    });
+  });
+
   it("opens the edit modal pre-filled when a row is clicked", async () => {
     renderWithProviders(<EndpointsPage />);
 

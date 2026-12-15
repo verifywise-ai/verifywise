@@ -14,6 +14,7 @@ import {
   useCardSx,
   useGatewayModels,
   slugify,
+  endpointModelValue,
   extractVars,
   extractPromptRefs,
   resolveMessageVariables,
@@ -357,6 +358,18 @@ describe("AIGateway shared utilities", () => {
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.providers).toEqual(["custom_openai"]);
       expect(result.current.error).toBeNull();
+    });
+  });
+
+  describe("endpointModelValue", () => {
+    it("adds the provider prefix when the catalog id has none", () => {
+      expect(endpointModelValue("openai", "gpt-4o")).toBe("openai/gpt-4o");
+    });
+
+    it("keeps a prefix the catalog id already has", () => {
+      expect(endpointModelValue("gemini", "gemini/gemini-2.5-flash")).toBe(
+        "gemini/gemini-2.5-flash",
+      );
     });
   });
 

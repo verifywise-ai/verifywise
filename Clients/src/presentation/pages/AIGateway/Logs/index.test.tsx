@@ -1,0 +1,120 @@
+import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { renderWithProviders } from "../../../../test/renderWithProviders";
+
+vi.mock("../../../../infrastructure/api/networkServices", () => ({
+  apiServices: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
+}));
+
+vi.mock("../../../components/Layout/PageHeaderExtended", () => ({
+  PageHeaderExtended: ({ children, title }: any) => (
+    <div>
+      <h1>{title}</h1>
+      {children}
+    </div>
+  ),
+}));
+
+import { apiServices } from "../../../../infrastructure/api/networkServices";
+import LogsPage from "./index";
+
+const row = (id: number, endpoint: string) => ({
+  id,
+  endpoint_id: 1,
+  endpoint_name: endpoint,
+  endpoint_slug: endpoint,
+  model: "openai/gpt-4o-mini",
+  provider: "openai",
+  prompt_tokens: 10,
+  completion_tokens: 5,
+  total_tokens: 15,
+  cost: 0.0001,
+  latency_ms: 120,
+  status_code: 200,
+  metadata: {},
+  error_message: null,
+  created_at: "2026-12-15T10:00:00Z",
+  virtual_key_id: null,
+  user_name: "Jane Doe",
+  virtual_key_name: null,
+  virtual_key_prefix: null,
+});
+
+const bodies: Record<string, any> = {
+  "1": {
+    id: 1,
+    request_messages: [{ role: "user", content: "Summarize the Q3 forecast" }],
+    response_text: "Revenue grew 4%.",
+  },
+  "2": { id: 2, request_messages: null, response_text: null },
+};
+
+function mockGet(failing = new Set<string>()) {
+  (apiServices.get as any).mockImplementation((url: string) => {
+    const detail = url.match(/\/ai-gateway\/spend\/logs\/(\d+)$/);
+    if (detail) {
+      if (failing.has(detail[1])) return Promise.reject(new Error("boom"));
+      return Promise.resolve({ data: bodies[detail[1]] });
+    }
+    if (url.startsWith("/ai-gateway/spend/logs")) {
+      return Promise.resolve({ data: { rows: [row(1, "forecast-narratives"), row(2, "support-faq")], total: 2 } });
+    }
+    return Promise.resolve({ data: { logs: [], total: 0 } });
+  });
+}
+
+const detailCalls = (id: number) =>
+  (apiServices.get as any).mock.calls.filter(([url]: [string]) => url === `/ai-gateway/spend/logs/${id}`).length;
+
+describe("AIGateway - Logs, expanded row", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGet();
+  });
+
+  it("loads and shows the stored request and response when a row is expanded", async () => {
+    renderWithProviders(<LogsPage />, { route: "/ai-gateway/logs" });
+
+    fireEvent.click(await screen.findByText("forecast-narratives"));
+
+    expect(await screen.findByText("Summarize the Q3 forecast")).toBeInTheDocument();
+    expect(screen.getByText("Revenue grew 4%.")).toBeInTheDocument();
+    expect(detailCalls(1)).toBe(1);
+  });
+
+  it("says nothing was stored when the call has no bodies", async () => {
+    renderWithProviders(<LogsPage />, { route: "/ai-gateway/logs" });
+
+    fireEvent.click(await screen.findByText("support-faq"));
+
+    expect(await screen.findByText(/No request or response was stored for this call/)).toBeInTheDocument();
+  });
+
+  it("fetches a row's bodies once, however often it is opened", async () => {
+    renderWithProviders(<LogsPage />, { route: "/ai-gateway/logs" });
+
+    const rowEl = await screen.findByText("forecast-narratives");
+    fireEvent.click(rowEl);
+    await screen.findByText("Revenue grew 4%.");
+    fireEvent.click(rowEl);
+    fireEvent.click(rowEl);
+
+    expect(await screen.findByText("Revenue grew 4%.")).toBeInTheDocument();
+    expect(detailCalls(1)).toBe(1);
+  });
+
+  it("shows a failed load and tries again when the row is opened again", async () => {
+    mockGet(new Set(["1"]));
+    renderWithProviders(<LogsPage />, { route: "/ai-gateway/logs" });
+
+    const rowEl = await screen.findByText("forecast-narratives");
+    fireEvent.click(rowEl);
+    expect(await screen.findByText(/Could not load the request and response/)).toBeInTheDocument();
+
+    mockGet();
+    fireEvent.click(rowEl);
+    fireEvent.click(rowEl);
+
+    expect(await screen.findByText("Revenue grew 4%.")).toBeInTheDocument();
+    expect(detailCalls(1)).toBe(2);
+  });
+});
