@@ -277,6 +277,23 @@ describe("AIGateway - Endpoints", () => {
       expect(combos[2]).toHaveTextContent("Select an API key");
     });
 
+    it("opens the form without calling the model unusable when the catalog came back empty", async () => {
+      const base = mockGetImplementation();
+      (apiServices.get as any).mockImplementation((url: string) =>
+        url.includes("/ai-gateway/providers")
+          ? Promise.resolve({ data: { data: { providers: [], models: {} } } })
+          : base(url),
+      );
+      renderWithProviders(<EndpointsPage />, {
+        route: "/ai-gateway/endpoints?add=gpt-4o&provider=openai",
+      });
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Create endpoint" })).toBeInTheDocument();
+      });
+      expect(screen.queryByText(/can't be used for an endpoint/)).not.toBeInTheDocument();
+    });
+
     it("explains when the model cannot be used for an endpoint", async () => {
       renderWithProviders(<EndpointsPage />, {
         route: "/ai-gateway/endpoints?add=text-embedding-3-small&provider=openai",

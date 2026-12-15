@@ -179,8 +179,13 @@ export default function EndpointsPage() {
 
     const provider = addProvider || "";
     const model = endpointModelValue(provider, addModel);
+    // A catalog that failed, or came back empty without an error (the gateway
+    // answers 200 with no providers when it cannot build the list), says
+    // nothing about the model: open the form without claiming it is unusable.
+    const catalogKnown =
+      !modelsError && providerItems.some((p) => p._id !== CUSTOM_OPENAI_PROVIDER);
     const usable =
-      !modelsError &&
+      catalogKnown &&
       providerItems.some((p) => p._id === provider) &&
       getModelsForProvider(provider).some((m) => m._id === model);
     const providerKeys = apiKeys.filter((k) => k.is_active && k.provider === provider);
@@ -197,7 +202,7 @@ export default function EndpointsPage() {
         : { ...EMPTY_FORM },
     );
     setFormError(
-      usable || modelsError
+      usable || !catalogKnown
         ? ""
         : `${addModel} can't be used for an endpoint. Endpoints use chat models from the providers listed here.`,
     );
