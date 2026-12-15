@@ -1,14 +1,17 @@
 import { handleBreaches } from "../mrmMonitoring.ctrl";
+import { sequelize } from "../../database/db";
 import { getMrmOrgSettings } from "../../utils/mrmSettings.utils";
 import {
   dispatchAlerts,
   getAlertRecipientsUnion,
   maybeAutoOpenFindingForBreach,
 } from "../../utils/mrmAlerts.utils";
-import { getModelLabelQuery } from "../../utils/mrmMonitoring.utils";
+import { flagModelForRevalidationQuery, getModelLabelQuery } from "../../utils/mrmMonitoring.utils";
+import { triggerRevalidation } from "../../utils/mrmRevalidation.utils";
 import {
   MrmBreachAction,
   MrmEvalStatus,
+  MrmRevalidationTriggerSource,
   MrmThresholdSeverity,
 } from "../../domain.layer/enums/mrmMonitoring.enum";
 
@@ -36,6 +39,8 @@ const mockUnion = getAlertRecipientsUnion as jest.Mock;
 const mockDispatch = dispatchAlerts as jest.Mock;
 const mockAutoFinding = maybeAutoOpenFindingForBreach as jest.Mock;
 const mockLabel = getModelLabelQuery as jest.Mock;
+const mockFlag = flagModelForRevalidationQuery as jest.Mock;
+const mockTrigger = triggerRevalidation as jest.Mock;
 
 const outcome = (metric: string, status: MrmEvalStatus, severity: MrmThresholdSeverity) => ({
   point: {
@@ -141,5 +146,60 @@ describe("handleBreaches alert dispatch", () => {
     await expect(
       handleBreaches(1, 7, [outcome("psi", MrmEvalStatus.BREACH, MrmThresholdSeverity.HIGH)]),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("handleBreaches revalidation flag", () => {
+  const reason = 'Metric "psi" breached its threshold (value 0.5)';
+  let tx: { commit: jest.Mock; rollback: jest.Mock };
+
+  const flaggingBreach = () => {
+    const row = outcome("psi", MrmEvalStatus.BREACH, MrmThresholdSeverity.HIGH);
+    row.evaluation.threshold.breach_action = MrmBreachAction.NOTIFY_FLAG_REVALIDATION;
+    return row;
+  };
+
+  beforeEach(() => {
+    tx = {
+      commit: jest.fn().mockResolvedValue(undefined),
+      rollback: jest.fn().mockResolvedValue(undefined),
+    };
+    (sequelize.transaction as jest.Mock).mockResolvedValue(tx);
+    mockFlag.mockResolvedValue(undefined);
+    mockTrigger.mockResolvedValue(undefined);
+  });
+
+  it("flags the model and then opens a revalidation task", async () => {
+    await handleBreaches(1, 7, [flaggingBreach()]);
+
+    expect(mockFlag).toHaveBeenCalledWith(1, 7, reason, tx);
+    expect(tx.commit).toHaveBeenCalled();
+    expect(mockTrigger).toHaveBeenCalledWith(1, 7, MrmRevalidationTriggerSource.BREACH, reason, {
+      metric: "psi",
+      value: 0.5,
+      at: "2026-07-01T00:00:00.000Z",
+      evaluation_id: 1,
+    });
+    expect(mockFlag.mock.invocationCallOrder[0]).toBeLessThan(
+      mockTrigger.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("swallows a flag failure and rolls that transaction back", async () => {
+    mockFlag.mockRejectedValueOnce(new Error("flag failed"));
+
+    await expect(handleBreaches(1, 7, [flaggingBreach()])).resolves.toBeUndefined();
+
+    expect(tx.rollback).toHaveBeenCalled();
+    expect(tx.commit).not.toHaveBeenCalled();
+  });
+
+  it("swallows a revalidation failure after the flag commits", async () => {
+    mockTrigger.mockRejectedValueOnce(new Error("trigger failed"));
+
+    await expect(handleBreaches(1, 7, [flaggingBreach()])).resolves.toBeUndefined();
+
+    expect(tx.commit).toHaveBeenCalled();
+    expect(tx.rollback).not.toHaveBeenCalled();
   });
 });
