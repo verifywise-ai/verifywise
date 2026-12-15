@@ -50,6 +50,7 @@ def _result(scalar=None, first=None, rows=(), rowcount=0):
     r = MagicMock()
     r.scalar.return_value = scalar
     r.mappings.return_value.first.return_value = first
+    r.mappings.return_value.fetchone.return_value = first
     r.mappings.return_value.all.return_value = list(rows)
     r.fetchall.return_value = list(rows)
     r.rowcount = rowcount
@@ -70,15 +71,29 @@ def _patch_db(monkeypatch, db):
 
 
 async def test_seal_org_repeats_while_seals_are_full_and_commits_each(monkeypatch):
-    counts = [log_seals.SEAL_MAX_ROWS, log_seals.SEAL_MAX_ROWS, 7]
+    full = log_seals.SEAL_MAX_ROWS["agent_control"]
+    counts = [full, full, 7]
     db = FakeDB([("ai_gateway_seal_logs", lambda p: _result(scalar=counts.pop(0)))])
     _patch_db(monkeypatch, db)
 
-    assert await log_seals.seal_org(3, "agent_control") == 2 * log_seals.SEAL_MAX_ROWS + 7
+    assert await log_seals.seal_org(3, "agent_control") == 2 * full + 7
     assert db.commit.await_count == 3
     params = db.executed[0][1]
     assert params["settle"] == timedelta(hours=24)
     assert params["org_id"] == 3 and params["log_type"] == "agent_control"
+    assert params["max_rows"] == full
+
+
+async def test_seal_org_starts_no_seal_after_its_deadline(monkeypatch):
+    db = FakeDB([("ai_gateway_seal_logs", _result(scalar=log_seals.SEAL_MAX_ROWS["spend"]))])
+    _patch_db(monkeypatch, db)
+    assert await log_seals.seal_org(3, "spend", deadline=0.0) == 0
+    assert db.executed == []
+
+
+def test_spend_seals_are_the_smallest():
+    # Spend rows can hold whole prompts and responses.
+    assert log_seals.SEAL_MAX_ROWS["spend"] == min(log_seals.SEAL_MAX_ROWS.values())
 
 
 async def test_seal_org_rejects_an_unknown_log_type():
@@ -91,7 +106,8 @@ async def test_seal_all_goes_on_after_one_org_fails(monkeypatch):
     _patch_db(monkeypatch, db)
     sealed = []
 
-    async def seal_org(org_id, log_type):
+    async def seal_org(org_id, log_type, deadline=None):
+        assert deadline is not None
         if org_id == 1:
             raise RuntimeError("deadlock")
         sealed.append((org_id, log_type))
@@ -402,3 +418,49 @@ async def test_verify_route_scopes_to_the_callers_org(monkeypatch, role):
 def test_verify_request_validation(body):
     with pytest.raises(ValidationError):
         log_integrity.VerifyRequest(**body)
+
+
+# ---------------------------------------------------------------------------
+# A tool result that arrives after its Agent Control row was sealed
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "message, outcome",
+    [
+        ("AI Gateway log row 12 is sealed and cannot be changed", "sealed"),
+        ("duplicate key value violates unique constraint", "error"),
+    ],
+)
+async def test_a_late_tool_result_reports_sealed(monkeypatch, message, outcome):
+    from sqlalchemy.exc import IntegrityError
+
+    import services.mcp_audit_service as audit_service
+
+    row = {"id": 12, "agent_key_id": 4, "result_status": "approval_required", "events": []}
+
+    def update(_params):
+        return IntegrityError("UPDATE ai_gateway_mcp_audit_logs", {}, Exception(message))
+
+    db = FakeDB(
+        [
+            ("SELECT id, agent_key_id", _result(first=row)),
+            ("UPDATE ai_gateway_mcp_audit_logs", update),
+        ]
+    )
+
+    @asynccontextmanager
+    async def get_db():
+        yield db
+
+    monkeypatch.setattr(audit_service, "get_db", get_db)
+    out = await audit_service.update_tool_result(
+        organization_id=1,
+        session_id="s",
+        tool_use_id="t",
+        agent_key_id=4,
+        result_response={"ok": True},
+        result_truncated=False,
+        outcome_event={"type": "completed", "at": "now"},
+    )
+    assert out == outcome

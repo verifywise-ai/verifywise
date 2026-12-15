@@ -30,17 +30,23 @@ LOG_TYPES = tuple(SETTLE)
 
 # Rows per seal, and seals per organization and log type in one run. A seal
 # holds the organization's log lock exclusively while it hashes its rows, so
-# writers of those logs wait for at most one seal.
-SEAL_MAX_ROWS = 5_000
-SEAL_MAX_CALLS = 100
+# writers of those logs wait for at most one seal. Spend rows can carry whole
+# prompts and responses (the /v1 path stores them untruncated), so their
+# seals are smallest.
+SEAL_MAX_ROWS = {
+    "spend": 1_000,
+    "guardrail": 5_000,
+    "agent_control": 2_000,
+}
+SEAL_MAX_CALLS = 500
 
 # A purge seals at most this many batches itself (it runs inside a request the
 # backend proxy times out after 30 s); the job seals the rest.
 PRUNE_SEAL_MAX_CALLS = 4
 
-# Seals recomputed per query in verify: at most 5 x SEAL_MAX_ROWS rows, about
-# a second, so the time budget is checked often enough.
-VERIFY_PAGE_SEALS = 5
+# Seals recomputed per query in verify: one, so the time budget is checked
+# after every seal (at most SEAL_MAX_ROWS rows of hashing).
+VERIFY_PAGE_SEALS = 1
 
 # One verify call stops after this many seconds and says where to go on, so
 # it stays inside the backend proxy's 30 second timeout.
@@ -142,26 +148,35 @@ def _check_type(log_type: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def seal_org(org_id: int, log_type: str, max_calls: int = SEAL_MAX_CALLS) -> int:
+async def seal_org(
+    org_id: int,
+    log_type: str,
+    max_calls: int = SEAL_MAX_CALLS,
+    deadline: Optional[float] = None,
+) -> int:
     """Seal the settled rows of one organization and log type. Each seal is
-    its own transaction. Returns the number of rows sealed."""
+    its own transaction; no new seal starts after `deadline` (a
+    time.monotonic() value). Returns the number of rows sealed."""
     _check_type(log_type)
+    max_rows = SEAL_MAX_ROWS[log_type]
     sealed = 0
     async with get_db() as db:
         for _ in range(max_calls):
+            if deadline is not None and time.monotonic() > deadline:
+                break
             result = await db.execute(
                 text("SELECT ai_gateway_seal_logs(:org_id, :log_type, :settle, :max_rows)"),
                 {
                     "org_id": org_id,
                     "log_type": log_type,
                     "settle": SETTLE[log_type],
-                    "max_rows": SEAL_MAX_ROWS,
+                    "max_rows": max_rows,
                 },
             )
             count = result.scalar() or 0
             await db.commit()
             sealed += count
-            if count < SEAL_MAX_ROWS:
+            if count < max_rows:
                 break
     return sealed
 
@@ -175,7 +190,7 @@ async def seal_all() -> dict:
     """Seal settled rows of every organization and log type. One failure is
     logged and does not stop the others. Called by the backend's job;
     "complete" is false when the time budget ran out first."""
-    started = time.monotonic()
+    deadline = time.monotonic() + SEAL_ALL_BUDGET_SECONDS
     summary = {"sealed": {t: 0 for t in LOG_TYPES}, "errors": 0, "complete": True}
     for log_type in LOG_TYPES:
         try:
@@ -187,11 +202,11 @@ async def seal_all() -> dict:
             summary["errors"] += 1
             continue
         for org_id in org_ids:
-            if time.monotonic() - started > SEAL_ALL_BUDGET_SECONDS:
+            if time.monotonic() > deadline:
                 summary["complete"] = False
                 return summary
             try:
-                summary["sealed"][log_type] += await seal_org(org_id, log_type)
+                summary["sealed"][log_type] += await seal_org(org_id, log_type, deadline=deadline)
             except Exception as error:
                 logger.error("Sealing %s logs failed for org %s: %s", log_type, org_id, error)
                 summary["errors"] += 1
