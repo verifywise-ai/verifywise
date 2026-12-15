@@ -83,10 +83,18 @@ jest.mock("../../database/db", () => ({
   },
 }));
 
-import { createMetricKey, getMetricKeys, getModelMonitoring } from "../mrmMonitoring.ctrl";
+import {
+  createMetricKey,
+  getBreachHistory,
+  getMetricKeys,
+  getMetricTrend,
+  getModelMonitoring,
+} from "../mrmMonitoring.ctrl";
 import {
   createMetricKeyQuery,
+  getBreachHistoryQuery,
   getMetricKeysQuery,
+  getMetricTrendQuery,
   getModelMonitoringQuery,
   isUniqueViolation,
   modelExistsForOrgQuery,
@@ -99,6 +107,8 @@ const mockMonitoring = getModelMonitoringQuery as jest.MockedFunction<
   typeof getModelMonitoringQuery
 >;
 const mockExists = modelExistsForOrgQuery as jest.MockedFunction<typeof modelExistsForOrgQuery>;
+const mockTrend = getMetricTrendQuery as jest.MockedFunction<typeof getMetricTrendQuery>;
+const mockBreaches = getBreachHistoryQuery as jest.MockedFunction<typeof getBreachHistoryQuery>;
 
 function createReq(overrides?: Partial<Request>): any {
   return {
@@ -269,6 +279,142 @@ describe("mrmMonitoring reads", () => {
       const res = createRes();
 
       await getModelMonitoring(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "db down",
+      });
+    });
+  });
+
+  describe("getMetricTrend", () => {
+    const row = { bucket: "2026-01-01", value: 0.9 };
+
+    it("returns 200 and queries with organizationId 1", async () => {
+      mockExists.mockResolvedValue(true as never);
+      mockTrend.mockResolvedValue([row] as never);
+      const req = createReq({
+        params: { modelId: "4" },
+        query: { metric: "accuracy" },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await getMetricTrend(req, res);
+
+      expect(mockExists).toHaveBeenCalledWith(4, 1);
+      expect(mockTrend).toHaveBeenCalledWith(1, 4, "accuracy");
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: [row] });
+    });
+
+    it("returns 400 when the metric query parameter is missing", async () => {
+      const req = createReq({ params: { modelId: "4" } } as Partial<Request>);
+      const res = createRes();
+
+      await getMetricTrend(req, res);
+
+      expect(mockExists).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "A metric query parameter is required",
+      });
+    });
+
+    it("returns 404 when the model is not in the organization", async () => {
+      mockExists.mockResolvedValue(false as never);
+      const req = createReq({
+        params: { modelId: "4" },
+        query: { metric: "accuracy" },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await getMetricTrend(req, res);
+
+      expect(mockTrend).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Not Found",
+        data: "Model not found",
+      });
+    });
+
+    it("returns 500 when the query throws", async () => {
+      mockExists.mockResolvedValue(true as never);
+      mockTrend.mockRejectedValueOnce(new Error("db down"));
+      const req = createReq({
+        params: { modelId: "4" },
+        query: { metric: "accuracy" },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await getMetricTrend(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "db down",
+      });
+    });
+  });
+
+  describe("getBreachHistory", () => {
+    const row = { metric: "accuracy", value: 0.4 };
+
+    it("returns 200 and queries with organizationId 1", async () => {
+      mockExists.mockResolvedValue(true as never);
+      mockBreaches.mockResolvedValue([row] as never);
+      const req = createReq({
+        params: { modelId: "4" },
+        query: { metric: "accuracy" },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await getBreachHistory(req, res);
+
+      expect(mockExists).toHaveBeenCalledWith(4, 1);
+      expect(mockBreaches).toHaveBeenCalledWith(1, 4, "accuracy");
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: [row] });
+    });
+
+    it("returns 400 when modelId is not a number", async () => {
+      const req = createReq({ params: { modelId: "abc" } } as Partial<Request>);
+      const res = createRes();
+
+      await getBreachHistory(req, res);
+
+      expect(mockExists).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid model id",
+      });
+    });
+
+    it("returns 404 when the model is not in the organization", async () => {
+      mockExists.mockResolvedValue(false as never);
+      const req = createReq({ params: { modelId: "4" } } as Partial<Request>);
+      const res = createRes();
+
+      await getBreachHistory(req, res);
+
+      expect(mockBreaches).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Not Found",
+        data: "Model not found",
+      });
+    });
+
+    it("returns 500 when the query throws", async () => {
+      mockExists.mockResolvedValue(true as never);
+      mockBreaches.mockRejectedValueOnce(new Error("db down"));
+      const req = createReq({ params: { modelId: "4" } } as Partial<Request>);
+      const res = createRes();
+
+      await getBreachHistory(req, res);
 
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
