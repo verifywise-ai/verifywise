@@ -230,3 +230,32 @@ async def test_rows_keep_references_to_deleted_users(conn):
         """
     )
     assert fks and all("organizations" in r["def"] for r in fks)
+
+
+async def test_a_seal_waits_for_a_transaction_still_writing_the_logs(conn):
+    # conn has written a log row for this organization and not committed: it
+    # holds the organization's log lock shared. A seal from another session
+    # must not run past it (whichever role either session uses); after 5
+    # seconds it gives up and seals nothing, and the next run tries again.
+    import time
+
+    org = await _org(conn)
+    await _guardrail_logs(conn, org, 1)
+    other = await asyncpg.connect(
+        host=os.getenv("DB_HOST", "localhost"),
+        port=int(os.getenv("DB_PORT", "5432")),
+        user=os.getenv("DB_USER"),
+        password=os.getenv("DB_PASSWORD"),
+        database=DB_NAME,
+        server_settings={"search_path": "verifywise"},
+    )
+    try:
+        started = time.monotonic()
+        async with other.transaction():
+            sealed = await other.fetchval(
+                "SELECT ai_gateway_seal_logs($1, 'guardrail', $2, 10000)", org, HOUR
+            )
+        assert sealed == 0
+        assert time.monotonic() - started >= 4.5
+    finally:
+        await other.close()

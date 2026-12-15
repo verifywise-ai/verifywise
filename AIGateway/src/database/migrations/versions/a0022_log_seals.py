@@ -10,7 +10,14 @@ the organization's previous seal of that log type:
                        | through_id | row_count | last_created_at | batch_hash)
 
 Rows are sealed once they have settled (an Agent Control row gets its tool
-result after it is written), so sealing never sits on a gateway call. The
+result after it is written), so sealing never sits on a gateway call.
+
+Writes and sealing take one advisory lock per organization and log type
+(9102, hashtext('<org>:<type>')): every INSERT, UPDATE and DELETE on a log
+table takes it shared (in the guard trigger) and sealing takes it exclusive.
+So a seal waits for every transaction still writing that organization's logs,
+whichever database role runs it: no row can commit inside a range already
+sealed, and no update or delete can race a seal. The
 functions here hold every hash, so the gateway and the backend hash alike:
 
     ai_gateway_log_row_hash_<type>(row)   one row
@@ -22,6 +29,7 @@ functions here hold every hash, so the gateway and the backend hash alike:
 
 Triggers on the three log tables:
 
+* INSERT takes the shared lock above and nothing else.
 * UPDATE of a sealed row is refused.
 * DELETE needs the setting verifywise.gateway_log_delete. With 'retention' only
   rows at or below the organization's latest prune checkpoint may go (the
@@ -277,11 +285,12 @@ def upgrade() -> None:
     )
 
     # Seals the next settled rows of one organization and log type; returns the
-    # number of rows sealed (0 when nothing has settled). A row has settled when
-    # it was written before now() - p_settle and before every transaction still
-    # running started, so a row whose transaction has not committed yet can
-    # never fall inside a seal. Seals of one organization and type are taken
-    # one at a time (advisory lock 9102 on a hash of org and type).
+    # number of rows sealed (0 when nothing has settled, or when writers held
+    # the lock for 5 seconds: the next run tries again). A row has settled when
+    # it was written before now() - p_settle. The exclusive advisory lock waits
+    # for every transaction still writing these logs (they hold it shared from
+    # the guard trigger), so a row not yet committed can never fall inside a
+    # seal, and one seal of an organization and type runs at a time.
     op.execute(
         """
         CREATE OR REPLACE FUNCTION ai_gateway_seal_logs(
@@ -297,7 +306,6 @@ def upgrade() -> None:
             v_prev text := repeat('0', 64);
             v_seq integer := 1;
             v_cutoff timestamptz;
-            v_oldest_xact timestamptz;
             v_first_unsettled bigint;
             v_through bigint;
             b record;
@@ -311,7 +319,13 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'unknown log type %', p_type;
             END IF;
 
-            PERFORM pg_advisory_xact_lock(9102, hashtext(p_org::text || ':' || p_type));
+            PERFORM set_config('lock_timeout', '5s', true);
+            BEGIN
+                PERFORM pg_advisory_xact_lock(9102, hashtext(p_org::text || ':' || p_type));
+            EXCEPTION WHEN lock_not_available THEN
+                RETURN 0;
+            END;
+            PERFORM set_config('lock_timeout', '0', true);
 
             SELECT seq, through_id, seal_hash INTO v_last
             FROM ai_gateway_log_seals
@@ -323,14 +337,7 @@ def upgrade() -> None:
                 v_seq := v_last.seq + 1;
             END IF;
 
-            v_cutoff := now() - p_settle;
-            SELECT min(xact_start) INTO v_oldest_xact
-            FROM pg_stat_activity
-            WHERE datname = current_database() AND pid <> pg_backend_pid()
-              AND xact_start IS NOT NULL;
-            IF v_oldest_xact IS NOT NULL AND v_oldest_xact < v_cutoff THEN
-                v_cutoff := v_oldest_xact;
-            END IF;
+            v_cutoff := clock_timestamp() - p_settle;
 
             EXECUTE format(
                 'SELECT min(id) FROM %I WHERE organization_id = $1 AND id > $2'
@@ -379,7 +386,17 @@ def upgrade() -> None:
             v_pruned bigint;
             v_reason text;
             v_hash text;
+            v_org integer;
         BEGIN
+            -- Shared with every other writer, exclusive against sealing (see
+            -- ai_gateway_seal_logs). Each later statement reads a fresh
+            -- snapshot, so a seal that committed while this waited is seen.
+            v_org := CASE WHEN TG_OP = 'INSERT' THEN NEW.organization_id ELSE OLD.organization_id END;
+            PERFORM pg_advisory_xact_lock_shared(9102, hashtext(v_org::text || ':' || v_type));
+            IF TG_OP = 'INSERT' THEN
+                RETURN NEW;
+            END IF;
+
             SELECT through_id INTO v_sealed
             FROM ai_gateway_log_seals
             WHERE organization_id = OLD.organization_id AND log_type = v_type
@@ -430,7 +447,7 @@ def upgrade() -> None:
         op.execute(
             f"""
             CREATE TRIGGER {table}_seal_guard
-            BEFORE UPDATE OR DELETE ON {table}
+            BEFORE INSERT OR UPDATE OR DELETE ON {table}
             FOR EACH ROW EXECUTE FUNCTION ai_gateway_log_guard('{log_type}')
             """
         )
@@ -507,11 +524,23 @@ def upgrade() -> None:
             """
         )
 
+    # Sealing, verifying and pruning read one organization's rows by id
+    # range. Built concurrently, so the log tables stay writable while the
+    # large ones are indexed (each statement commits on its own).
+    with op.get_context().autocommit_block():
+        op.execute("SET search_path TO verifywise")
+        for table, _fn, _cols in LOG_TABLES.values():
+            op.execute(
+                f"CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_{table}_org_id "
+                f"ON {table} (organization_id, id)"
+            )
+
 
 def downgrade() -> None:
     op.execute("SET search_path TO verifywise")
     for table, _fn, _cols in LOG_TABLES.values():
         op.execute(f"DROP TRIGGER IF EXISTS {table}_seal_guard ON {table}")
+        op.execute(f"DROP INDEX IF EXISTS idx_{table}_org_id")
     op.execute("DROP TABLE IF EXISTS ai_gateway_log_removals")
     op.execute("DROP TABLE IF EXISTS ai_gateway_log_prune_checkpoints")
     op.execute("DROP TABLE IF EXISTS ai_gateway_log_seals")

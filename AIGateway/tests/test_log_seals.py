@@ -99,6 +99,7 @@ async def test_seal_all_goes_on_after_one_org_fails(monkeypatch):
 
     monkeypatch.setattr(log_seals, "seal_org", seal_org)
     out = await log_seals.seal_all()
+    assert out["complete"] is True
     assert out["errors"] == 3
     assert out["sealed"] == {"spend": 4, "guardrail": 4, "agent_control": 4}
     assert sealed == [(2, "spend"), (2, "guardrail"), (2, "agent_control")]
@@ -146,7 +147,8 @@ async def test_prune_seals_first_then_checkpoints_and_deletes_up_to_the_seal(mon
     out = await log_seals.prune_sealed_logs(5, "spend", CUTOFF, max_batches=10)
 
     assert out == {"deleted": 1020, "batches": 2, "capped": False}
-    no_seal.assert_awaited_once_with(5, "spend")
+    # Only a few batches: the request must stay inside the proxy timeout.
+    no_seal.assert_awaited_once_with(5, "spend", max_calls=log_seals.PRUNE_SEAL_MAX_CALLS)
     insert = next(p for s, p in db.executed if "INSERT INTO ai_gateway_log_prune_checkpoints" in s)
     assert insert == {"org_id": 5, "log_type": "spend", "seq": 4, "through_id": 900, "cutoff": CUTOFF}
     deletes = [p for s, p in db.executed if "DELETE FROM ai_gateway_spend_logs" in s]
@@ -224,7 +226,8 @@ def _chain(n):
 
 
 def _verify_db(seals, checkpoint=None):
-    pages = [seals[i : i + 50] for i in range(0, len(seals), 50)] + [[]]
+    size = log_seals.VERIFY_PAGE_SEALS
+    pages = [seals[i : i + size] for i in range(0, len(seals), size)] + [[]]
 
     def page(_params):
         return _result(rows=pages.pop(0))
@@ -299,28 +302,29 @@ async def test_verify_stops_at_the_time_budget_and_resumes(monkeypatch):
     monkeypatch.setattr(log_seals, "VERIFY_BUDGET_SECONDS", 0.0)
     _patch_db(monkeypatch, _verify_db(seals))
     out = await log_seals.verify(1, "spend")
+    size = log_seals.VERIFY_PAGE_SEALS
     assert out == {
         "status": "partial",
-        "next_seq": 51,
-        "seals_checked": 50,
-        "rows_checked": 500,
+        "next_seq": size + 1,
+        "seals_checked": size,
+        "rows_checked": size * 10,
         "pruned_before": None,
     }
 
     # Resuming reads seal 50 to link seal 51 to it.
     monkeypatch.setattr(log_seals, "VERIFY_BUDGET_SECONDS", 15.0)
-    prev = {k: seals[49][k] for k in ("seq", "through_id", "seal_hash", "last_created_at")}
+    prev = {k: seals[size - 1][k] for k in ("seq", "through_id", "seal_hash", "last_created_at")}
     db = FakeDB(
         [
             ("SET TRANSACTION", _result()),
             ("FROM ai_gateway_log_prune_checkpoints", _result(first=None)),
             ("AND seq = :seq", _result(first=prev)),
-            ("LEFT JOIN LATERAL", (lambda pages: lambda _p: _result(rows=pages.pop(0)))([seals[50:], []])),
+            ("LEFT JOIN LATERAL", (lambda pages: lambda _p: _result(rows=pages.pop(0)))([seals[size:], []])),
         ]
     )
     _patch_db(monkeypatch, db)
-    out = await log_seals.verify(1, "spend", from_seq=51)
-    assert out["status"] == "intact" and out["seals_checked"] == 10
+    out = await log_seals.verify(1, "spend", from_seq=size + 1)
+    assert out["status"] == "intact" and out["seals_checked"] == 60 - size
 
 
 async def test_verify_resume_from_a_missing_seal_is_compromised(monkeypatch):
@@ -349,16 +353,26 @@ def _request(headers=None, role="Admin", org_id=1):
     )
 
 
-async def test_seal_route_refuses_a_request_with_tenant_headers(monkeypatch):
+async def test_seal_route_refuses_a_request_through_the_backend_proxy(monkeypatch):
     seal_all = AsyncMock(return_value={"sealed": {}, "errors": 0})
     monkeypatch.setattr(log_seals, "seal_all", seal_all)
-    for headers in ({"x-organization-id": "1"}, {"x-user-id": "2"}):
-        with pytest.raises(HTTPException) as exc:
-            await log_integrity.seal_logs(_request(headers))
-        assert exc.value.status_code == 403
+    with pytest.raises(HTTPException) as exc:
+        await log_integrity.seal_logs(_request({"x-verifywise-proxy": "1"}))
+    assert exc.value.status_code == 403
     seal_all.assert_not_awaited()
 
     assert await log_integrity.seal_logs(_request()) == {"sealed": {}, "errors": 0}
+
+
+async def test_seal_all_stops_starting_orgs_after_its_budget(monkeypatch):
+    db = FakeDB([("FROM organizations o", _result(rows=[(1,), (2,)]))])
+    _patch_db(monkeypatch, db)
+    monkeypatch.setattr(log_seals, "SEAL_ALL_BUDGET_SECONDS", -1.0)
+    seal_org = AsyncMock(return_value=1)
+    monkeypatch.setattr(log_seals, "seal_org", seal_org)
+    out = await log_seals.seal_all()
+    assert out["complete"] is False
+    seal_org.assert_not_awaited()
 
 
 @pytest.mark.parametrize("role", ["Editor", "Reviewer", ""])

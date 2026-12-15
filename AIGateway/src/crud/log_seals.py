@@ -28,9 +28,19 @@ SETTLE = {
 }
 LOG_TYPES = tuple(SETTLE)
 
-# Rows per seal, and seals per organization and log type in one run.
-SEAL_MAX_ROWS = 10_000
-SEAL_MAX_CALLS = 50
+# Rows per seal, and seals per organization and log type in one run. A seal
+# holds the organization's log lock exclusively while it hashes its rows, so
+# writers of those logs wait for at most one seal.
+SEAL_MAX_ROWS = 5_000
+SEAL_MAX_CALLS = 100
+
+# A purge seals at most this many batches itself (it runs inside a request the
+# backend proxy times out after 30 s); the job seals the rest.
+PRUNE_SEAL_MAX_CALLS = 4
+
+# Seals recomputed per query in verify: at most 5 x SEAL_MAX_ROWS rows, about
+# a second, so the time budget is checked often enough.
+VERIFY_PAGE_SEALS = 5
 
 # One verify call stops after this many seconds and says where to go on, so
 # it stays inside the backend proxy's 30 second timeout.
@@ -156,10 +166,17 @@ async def seal_org(org_id: int, log_type: str, max_calls: int = SEAL_MAX_CALLS) 
     return sealed
 
 
+# One job run stops starting new organizations after this many seconds, inside
+# the backend job's 120 s timeout; the next run, 10 minutes later, goes on.
+SEAL_ALL_BUDGET_SECONDS = 90.0
+
+
 async def seal_all() -> dict:
     """Seal settled rows of every organization and log type. One failure is
-    logged and does not stop the others. Called by the backend's job."""
-    summary = {"sealed": {t: 0 for t in LOG_TYPES}, "errors": 0}
+    logged and does not stop the others. Called by the backend's job;
+    "complete" is false when the time budget ran out first."""
+    started = time.monotonic()
+    summary = {"sealed": {t: 0 for t in LOG_TYPES}, "errors": 0, "complete": True}
     for log_type in LOG_TYPES:
         try:
             async with get_db() as db:
@@ -170,6 +187,9 @@ async def seal_all() -> dict:
             summary["errors"] += 1
             continue
         for org_id in org_ids:
+            if time.monotonic() - started > SEAL_ALL_BUDGET_SECONDS:
+                summary["complete"] = False
+                return summary
             try:
                 summary["sealed"][log_type] += await seal_org(org_id, log_type)
             except Exception as error:
@@ -192,7 +212,8 @@ async def prune_sealed_logs(
 ) -> dict:
     """Delete one organization's rows of whole seals older than `cutoff`.
 
-    Settled rows are sealed first. A checkpoint then records the newest seal
+    Settled rows are sealed first (a few batches; the job seals the rest,
+    and unsealed rows are never deleted). A checkpoint then records the newest seal
     that, with every earlier one, holds only rows older than the cutoff; rows
     up to that seal are deleted in batches, each committed on its own with
     the 'retention' delete setting the guard trigger checks. A row older than
@@ -203,7 +224,7 @@ async def prune_sealed_logs(
     with the rows already deleted.
     """
     _check_type(log_type)
-    await seal_org(org_id, log_type)
+    await seal_org(org_id, log_type, max_calls=PRUNE_SEAL_MAX_CALLS)
 
     async with get_db() as db:
         target = (
@@ -450,7 +471,7 @@ async def verify(org_id: int, log_type: str, from_seq: int = 1) -> dict:
                         "log_type": log_type,
                         "from_seq": from_seq,
                         "pruned_seq": pruned_seq,
-                        "limit": 50,
+                        "limit": VERIFY_PAGE_SEALS,
                     },
                 )
             ).mappings().all()
