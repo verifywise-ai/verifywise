@@ -595,6 +595,8 @@ export const de: Record<string, string> = {
   "Showing the most recent 50 runs.": "Die neuesten 50 Läufe werden angezeigt.",
   "Reconstruct a full agent turn: the model calls (the conversation) and tool calls (the actions) correlated into one run.":
     "Setzen Sie eine vollständige Agentenrunde zusammen: die Modellaufrufe (das Gespräch) und die Tool-Aufrufe (die Aktionen) zu einem Lauf verknüpft.",
+  "Only Admins can see the prompt and response.":
+    "Nur Admins können den Prompt und die Antwort sehen.",
   "Runs appear when an agent sends the same run id (header":
     "Läufe erscheinen, wenn ein Agent dieselbe Lauf-ID sendet (Header",
   "Select an endpoint first.": "Wählen Sie zuerst einen Endpunkt aus.",
@@ -1257,6 +1259,8 @@ export const fr: Record<string, string> = {
   "Showing the most recent 50 runs.": "Affichage des 50 exécutions les plus récentes.",
   "Reconstruct a full agent turn: the model calls (the conversation) and tool calls (the actions) correlated into one run.":
     "Reconstituez un tour complet de l'agent : les appels de modèle (la conversation) et les appels d'outil (les actions) regroupés en une seule exécution.",
+  "Only Admins can see the prompt and response.":
+    "Seuls les administrateurs peuvent voir le prompt et la réponse.",
   "Runs appear when an agent sends the same run id (header":
     "Les exécutions apparaissent lorsqu'un agent envoie le même identifiant d'exécution (en-tête",
   "Select an endpoint first.": "Sélectionnez d'abord un point de terminaison.",
@@ -1918,6 +1922,8 @@ export const es: Record<string, string> = {
   "Showing the most recent 50 runs.": "Mostrando las 50 ejecuciones más recientes.",
   "Reconstruct a full agent turn: the model calls (the conversation) and tool calls (the actions) correlated into one run.":
     "Reconstruye un turno completo del agente: las llamadas al modelo (la conversación) y las llamadas a herramientas (las acciones) agrupadas en una sola ejecución.",
+  "Only Admins can see the prompt and response.":
+    "Solo los administradores pueden ver el prompt y la respuesta.",
   "Runs appear when an agent sends the same run id (header":
     "Las ejecuciones aparecen cuando un agente envía el mismo id de ejecución (encabezado",
   "Select an endpoint first.": "Selecciona primero un endpoint.",
