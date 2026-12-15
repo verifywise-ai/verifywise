@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import time
+from decimal import Decimal
 from types import SimpleNamespace
 
 import litellm
@@ -50,6 +51,47 @@ async def test_chat_completion_success(monkeypatch):
     assert result["cost_usd"] == 0.00042
     assert result["usage"] == {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30}
     assert result["choices"][0]["message"]["content"] == "hi"
+
+
+async def test_chat_completion_sends_a_decimal_temperature_as_a_float(monkeypatch):
+    # An endpoint's default temperature comes from a NUMERIC column as a
+    # Decimal; LiteLLM puts it in a JSON body, which cannot hold a Decimal.
+    seen = {}
+
+    async def fake_acompletion(**kwargs):
+        seen.update(kwargs)
+        return FakeModelResponse()
+
+    monkeypatch.setattr(llm_service.litellm, "acompletion", fake_acompletion)
+    monkeypatch.setattr(llm_service.litellm, "completion_cost", lambda **_: 0.0)
+
+    await llm_service.chat_completion(
+        "gpt-4o", [{"role": "user", "content": "hi"}], "key", temperature=Decimal("0.70"), max_tokens=5
+    )
+
+    assert seen["temperature"] == 0.7 and type(seen["temperature"]) is float
+    assert seen["max_tokens"] == 5
+    json.dumps({"temperature": seen["temperature"], "max_tokens": seen["max_tokens"]})
+
+
+async def test_stream_chat_completion_sends_a_decimal_temperature_as_a_float(monkeypatch):
+    seen = {}
+
+    async def fake_stream_and_bill(_model, _messages, call_kwargs, _api_base, _kwargs):
+        seen.update(call_kwargs)
+        yield "data: [DONE]\n\n"
+
+    monkeypatch.setattr(llm_service, "_stream_and_bill", fake_stream_and_bill)
+
+    chunks = [
+        c
+        async for c in llm_service.stream_chat_completion(
+            "gpt-4o", [{"role": "user", "content": "hi"}], "key", temperature=Decimal("0.30")
+        )
+    ]
+
+    assert chunks == ["data: [DONE]\n\n"]
+    assert seen["temperature"] == 0.3 and type(seen["temperature"]) is float
 
 
 async def test_chat_completion_falls_back_to_hidden_cost(monkeypatch):
