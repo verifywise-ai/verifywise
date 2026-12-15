@@ -11,7 +11,6 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
@@ -37,41 +36,56 @@ def _body(**fields):
 def test_user_and_metadata_are_optional():
     body = _body()
     assert body.user is None and body.metadata is None
+    assert proxy_router._request_tags(body) == {}
 
 
 def test_embeddings_take_the_same_fields():
     body = proxy_router.ProxyEmbeddingRequest(model="e", input="x", user="u-1", metadata={"team": "risk"})
-    assert (body.user, body.metadata) == ("u-1", {"team": "risk"})
+    assert proxy_router._request_tags(body) == {"team": "risk", "end_user": "u-1"}
 
 
 @pytest.mark.parametrize("fields", [
-    {"metadata": {f"k{i}": "v" for i in range(17)}},
-    {"metadata": {"has space": "v"}},
-    {"metadata": {"": "v"}},
-    {"metadata": {"k" * 65: "v"}},
-    {"metadata": {"team": "v" * 513}},
-    {"metadata": {"team": 5}},
-    {"metadata": {"team": {"nested": "x"}}},
+    {"metadata": {"tags": ["a"], "trace": {"id": 1}, "flag": True, "": "v", "has space": "v", "k" * 65: "v"}},
     {"metadata": ["team"]},
+    {"metadata": "team"},
     {"user": ""},
-    {"user": "u" * 257},
+    {"user": 42},
+    {"user": None, "metadata": None},
 ])
-def test_invalid_attribution_is_refused(fields):
-    with pytest.raises(ValidationError):
-        _body(**fields)
+def test_fields_the_gateway_cannot_use_are_ignored_not_refused(fields):
+    # Before these fields were read, a call carrying them in any shape went through.
+    assert proxy_router._request_tags(_body(**fields)) == {}
 
 
-def test_limits_are_inclusive():
-    body = _body(user="u" * 256, metadata={**{f"k{i}": "v" for i in range(15)}, "k" * 64: "v" * 512})
-    assert len(body.metadata) == 16
+def test_numbers_become_text_and_long_values_are_cut():
+    tags = proxy_router._request_tags(_body(
+        user="u" * 300, metadata={"trace_id": 123, "ratio": 0.5, "note": "v" * 600},
+    ))
+    assert tags == {"trace_id": "123", "ratio": "0.5", "note": "v" * 512, "end_user": "u" * 256}
+
+
+def test_only_the_first_sixteen_usable_tags_are_kept():
+    metadata = {"bad key": "x", **{f"k{i}": "v" for i in range(20)}}
+    tags = proxy_router._request_tags(_body(metadata=metadata))
+    assert list(tags) == [f"k{i}" for i in range(16)]
+
+
+def test_characters_postgres_cannot_store_are_removed():
+    # A NUL or a lone surrogate makes Postgres refuse the jsonb, and with it
+    # the spend row and the key's spend: an app could spend without counting.
+    tags = proxy_router._request_tags(_body(user="a\x00b", metadata={"team": "r\ud800isk", "x": "\x00"}))
+    assert tags == {"team": "r?isk", "end_user": "ab"}
+    import json
+    assert "\\u0000" not in json.dumps(tags) and "\\ud800" not in json.dumps(tags)
 
 
 # ─── tags on the spend row ───────────────────────────────────────────────────
 
 def test_call_tags_merge_request_key_and_end_user():
-    vk = {"id": 3, "metadata": {"team": "risk", "cost_center": "cc-9"}}
+    vk = {"id": 3, "metadata": {"team": "risk", "cost_center": "cc-9", "end_user": "key-default"}}
     tags = proxy_router._call_tags(vk, _body(user="emp-42", metadata={"project": "chatbot", "team": "growth"}))
-    # The key's tags are the admin's word on whose spend it is: the app cannot change them.
+    # The key's tags are the admin's word on whose spend it is: the app cannot
+    # change them. The end user is the request's: only the app knows it.
     assert tags == {"project": "chatbot", "team": "risk", "cost_center": "cc-9", "end_user": "emp-42"}
 
 
@@ -323,7 +337,8 @@ async def test_a_key_within_or_without_a_budget_sends_nothing(monkeypatch, notif
     assert notified.sent == []
 
 
-async def test_after_spend_checks_each_org_and_key_at_most_every_interval(monkeypatch):
+@pytest.fixture
+def checks(monkeypatch):
     checked = []
 
     async def org_check(org):
@@ -332,26 +347,50 @@ async def test_after_spend_checks_each_org_and_key_at_most_every_interval(monkey
     async def key_check(vk):
         checked.append(("vk", vk))
 
-    clock = [1000.0]
     monkeypatch.setattr(budget_alerts, "check_budget_alert", org_check)
     monkeypatch.setattr(budget_alerts, "check_virtual_key_budget_alert", key_check)
-    monkeypatch.setattr(budget_alerts.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(budget_alerts, "_last_checked", {})
+    monkeypatch.setattr(budget_alerts, "_pending", set())
+    monkeypatch.setattr(budget_alerts, "ALERT_CHECK_INTERVAL", 0.2)
+    return checked
 
+
+async def test_after_spend_checks_each_org_and_key_now_the_first_time(checks):
+    real_after_spend(1, 3)
+    real_after_spend(2, None)
+    await budget_alerts.wait_for_alerts()
+    assert sorted(checks) == [("org", 1), ("org", 2), ("vk", 3)]
+
+
+async def test_spend_inside_the_interval_is_checked_once_it_ends(checks):
+    real_after_spend(1, 3)
+    await budget_alerts.wait_for_alerts()
+    started = time.monotonic()
+    # The call that crosses the limit may be the key's last: the next one is
+    # refused before it spends. Its check must still run.
     real_after_spend(1, 3)
     real_after_spend(1, 3)
-    real_after_spend(1, 4)
-    clock[0] += budget_alerts.ALERT_CHECK_INTERVAL
+    real_after_spend(1, 3)
+    await budget_alerts.wait_for_alerts()
+    assert time.monotonic() - started >= 0.15
+    assert sorted(checks) == [("org", 1), ("org", 1), ("vk", 3), ("vk", 3)]
+
+
+async def test_spend_during_a_waiting_check_needs_no_second_one(checks):
     real_after_spend(1, None)
     await budget_alerts.wait_for_alerts()
-
-    assert sorted(checked) == [("org", 1), ("org", 1), ("vk", 3), ("vk", 4)]
+    real_after_spend(1, None)
+    assert ("org", 1) in budget_alerts._pending
+    real_after_spend(1, None)
+    await budget_alerts.wait_for_alerts()
+    assert checks == [("org", 1), ("org", 1)]
+    assert budget_alerts._pending == set()
 
 
 def test_the_throttle_forgets_the_oldest_when_full(monkeypatch):
     monkeypatch.setattr(budget_alerts, "MAX_TRACKED", 10)
     monkeypatch.setattr(budget_alerts, "_last_checked", {("org", i): float(i) for i in range(10)})
-    assert budget_alerts._due("org", 99, 100.0)
+    budget_alerts._remember(("org", 99), 100.0)
     assert len(budget_alerts._last_checked) == 10
     assert ("org", 0) not in budget_alerts._last_checked
     assert ("org", 99) in budget_alerts._last_checked

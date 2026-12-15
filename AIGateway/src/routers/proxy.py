@@ -20,11 +20,11 @@ import re
 import time
 from contextvars import ContextVar
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from services.proxy_service import (
     authenticate_virtual_key,
@@ -55,36 +55,52 @@ MAX_FALLBACK_DEPTH = 3
 
 # ─── Request Models ──────────────────────────────────────────────────────────
 
-# OpenAI's limits on request metadata. A tag key is also one the spend-by-tag
-# report can be asked for (routers/spend.py).
+# What a call's tags keep of the request's `user` and `metadata`: OpenAI's
+# limits, and keys the spend-by-tag report can be asked for (routers/spend.py).
 MAX_CALL_TAGS = 16
 MAX_TAG_VALUE_LENGTH = 512
+MAX_END_USER_LENGTH = 256
 _TAG_KEY_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 
-def _valid_call_tags(value: Optional[dict[str, str]]) -> Optional[dict[str, str]]:
-    if value is None:
+def _tag_text(value, max_length: int) -> Optional[str]:
+    """A tag value the spend row can store, or None to leave it out.
+
+    Postgres refuses NUL and unpaired surrogates in jsonb, and the spend row
+    is lost with them (and with it the key's spend), so they are removed."""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
         return None
-    if len(value) > MAX_CALL_TAGS:
-        raise ValueError(f"metadata can have at most {MAX_CALL_TAGS} keys")
-    for key, tag in value.items():
-        if not _TAG_KEY_RE.match(key):
-            raise ValueError("metadata keys must be 1-64 letters, digits, '_' or '-'")
-        if len(tag) > MAX_TAG_VALUE_LENGTH:
-            raise ValueError(f"metadata values must be at most {MAX_TAG_VALUE_LENGTH} characters")
-    return value
+    text_value = str(value).replace("\x00", "")
+    text_value = text_value.encode("utf-8", "replace").decode("utf-8")[:max_length]
+    return text_value or None
+
+
+def _request_tags(body: "CallAttribution") -> dict:
+    """The tags a request brings. Fields the gateway cannot use are left out,
+    never refused: clients send these fields in other shapes, and before
+    they were read a call with them always went through."""
+    tags = {}
+    if isinstance(body.metadata, dict):
+        for key, value in body.metadata.items():
+            if len(tags) == MAX_CALL_TAGS:
+                break
+            text_value = _tag_text(value, MAX_TAG_VALUE_LENGTH)
+            if isinstance(key, str) and _TAG_KEY_RE.match(key) and text_value is not None:
+                tags[key] = text_value
+    end_user = _tag_text(body.user, MAX_END_USER_LENGTH) if isinstance(body.user, str) else None
+    if end_user:
+        tags["end_user"] = end_user
+    return tags
 
 
 class CallAttribution(BaseModel):
     """Who and what a call is for, stored on its spend row. Neither field is
-    sent to the provider."""
+    sent to the provider. Typed loosely on purpose: see _request_tags."""
 
     # OpenAI's end-user identifier: the person the calling app acts for.
-    user: Optional[str] = Field(None, min_length=1, max_length=256)
+    user: Any = None
     # Tags for spend reports, e.g. {"project": "chatbot"}.
-    metadata: Optional[dict[str, str]] = None
-
-    _check_metadata = field_validator("metadata")(_valid_call_tags)
+    metadata: Any = None
 
 
 class ProxyChatRequest(CallAttribution):
@@ -168,14 +184,16 @@ def _first_message(response: dict) -> Optional[dict]:
 
 
 def _call_tags(vk: dict, body: CallAttribution) -> dict:
-    """Tags for the spend rows of a call: the request's metadata, then the
-    key's own metadata, which an app cannot override (an admin tags a key to
-    say whose spend it is), then the end user."""
-    tags = dict(body.metadata or {})
+    """Tags for the spend rows of a call: the request's tags, overridden by
+    the key's own metadata (an admin tags a key to say whose spend it is, so
+    an app cannot change them), except end_user, which only the request knows."""
+    request_tags = _request_tags(body)
+    end_user = request_tags.pop("end_user", None)
+    tags = request_tags
     if isinstance(vk.get("metadata"), dict):
         tags.update(vk["metadata"])
-    if body.user:
-        tags["end_user"] = body.user
+    if end_user:
+        tags["end_user"] = end_user
     return tags
 
 

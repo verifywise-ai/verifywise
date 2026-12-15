@@ -8,6 +8,8 @@ The Playground (tenant) flow checks right after each call. A /v1 call checks
 in the background after its spend is stored (after_spend), at most once every
 ALERT_CHECK_INTERVAL seconds per organization and per key in a process: the
 check reads the database, and a busy key must not add that read to every call.
+A check skipped for that reason runs when the interval is over, so the call
+that crosses a limit is always checked.
 """
 
 import asyncio
@@ -34,6 +36,7 @@ ALERT_CHECK_INTERVAL = 30.0
 MAX_TRACKED = 10_000
 
 _last_checked: dict[tuple[str, int], float] = {}
+_pending: set[tuple[str, int]] = set()
 _background: set[asyncio.Task] = set()
 
 
@@ -118,16 +121,11 @@ async def check_virtual_key_budget_alert(virtual_key_id: int) -> None:
         logger.error(f"Virtual key budget alert check failed: {e}")
 
 
-def _due(kind: str, entity_id: int, now: float) -> bool:
-    """Whether this process should check the entity now, and if so mark it."""
-    last = _last_checked.get((kind, entity_id))
-    if last is not None and now - last < ALERT_CHECK_INTERVAL:
-        return False
-    if len(_last_checked) >= MAX_TRACKED:
+def _remember(entity: tuple[str, int], at: float) -> None:
+    if entity not in _last_checked and len(_last_checked) >= MAX_TRACKED:
         for stale in sorted(_last_checked, key=_last_checked.get)[: MAX_TRACKED // 10]:
             del _last_checked[stale]
-    _last_checked[(kind, entity_id)] = now
-    return True
+    _last_checked[entity] = at
 
 
 def _spawn(work) -> None:
@@ -136,14 +134,37 @@ def _spawn(work) -> None:
     task.add_done_callback(_background.discard)
 
 
+async def _check_when_due(entity: tuple[str, int], wait: float, check) -> None:
+    if wait > 0:
+        await asyncio.sleep(wait)
+    # Spend stored from here on needs a check of its own: this one may read
+    # the row before that spend reaches it.
+    _pending.discard(entity)
+    _remember(entity, time.monotonic())
+    await check(entity[1])
+
+
+def _schedule(kind: str, entity_id: int, check) -> None:
+    """Check the entity now, or, if it was checked less than
+    ALERT_CHECK_INTERVAL ago, once the interval is over. Every spend is
+    followed by a check: a call that takes a key or organization past its
+    limit may be the last one it makes, since the next is refused before it
+    spends. One check at a time waits per entity."""
+    entity = (kind, entity_id)
+    if entity in _pending:
+        return
+    last = _last_checked.get(entity)
+    wait = 0.0 if last is None else max(0.0, last + ALERT_CHECK_INTERVAL - time.monotonic())
+    _pending.add(entity)
+    _spawn(_check_when_due(entity, wait, check))
+
+
 def after_spend(organization_id: int, virtual_key_id: Optional[int] = None) -> None:
     """Check the alerts of a /v1 call whose spend has been stored, in the
     background. Returns at once."""
-    now = time.monotonic()
-    if _due("org", organization_id, now):
-        _spawn(check_budget_alert(organization_id))
-    if virtual_key_id is not None and _due("vk", virtual_key_id, now):
-        _spawn(check_virtual_key_budget_alert(virtual_key_id))
+    _schedule("org", organization_id, check_budget_alert)
+    if virtual_key_id is not None:
+        _schedule("vk", virtual_key_id, check_virtual_key_budget_alert)
 
 
 async def wait_for_alerts() -> None:

@@ -94,7 +94,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When spend crosses the alert threshold percentage, Admins are notified. Alerts are deduplicated per month (only 1 alert per threshold crossing per month). Playground requests and requests sent with a virtual key both trigger the alert. For virtual key requests the check runs in the background after the spend is recorded, at most every 30 seconds, so the alert can arrive a few seconds after the request that crossed the threshold. The budget spend resets automatically on the 1st of each month via a background job.',
+      text: 'When spend crosses the alert threshold percentage, Admins are notified. Alerts are deduplicated per month (only 1 alert per threshold crossing per month). Playground requests and requests sent with a virtual key both trigger the alert. For virtual key requests the check runs in the background after the spend is recorded, at most every 30 seconds per budget, so the alert can arrive up to 30 seconds after the request that crossed the threshold. The budget spend resets automatically on the 1st of each month via a background job.',
     },
     {
       type: 'heading',
