@@ -410,6 +410,8 @@ async def test_a_failed_budget_release_does_not_hide_the_refusal(monkeypatch):
     ({}, 900, False),
     ({"cache_hit": True}, 0, False),
     ({"timed_out": True}, 900, True),
+    ({"client_aborted": True, "cost_estimated": True}, 900, True),   # sent, then cancelled
+    ({"client_aborted": True}, 900, False),                          # a stream cut off: its usage is known
 ])
 async def test_settle_passes_the_calls_usage_to_the_limits(monkeypatch, metadata, tokens, keep):
     settle = AsyncMock()

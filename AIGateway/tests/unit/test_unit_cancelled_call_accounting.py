@@ -1,8 +1,11 @@
 """
 A /v1 call cancelled before the provider answered: the client went away, or
 the server is stopping. Its estimate must not stay reserved on the budget or a
-spend limit with nobody left to settle it. Like a stream cut off before its
-first token, the call counts its prompt and gives back the rest.
+spend limit with nobody left to settle it. A request already sent keeps its
+whole estimate, like a timeout: the provider usually finishes it, so settling
+at the prompt alone would let a client that always disconnects run up output
+the caps never see. A stream whose generator never ran sent nothing and gives
+the whole estimate back.
 
 No database, Redis or provider: log_spend, reconcile_budget and the provider
 calls are fakes.
@@ -59,7 +62,7 @@ async def _cancel_while_waiting(coro):
     await proxy.wait_for_stream_accounting()
 
 
-async def test_a_cancelled_completion_counts_its_prompt_and_releases_the_rest(monkeypatch, accounting):
+async def test_a_cancelled_completion_keeps_its_whole_estimate(monkeypatch, accounting):
     monkeypatch.setattr(proxy, "chat_completion", _hang)
 
     await _cancel_while_waiting(proxy._handle_completion(
@@ -69,22 +72,22 @@ async def test_a_cancelled_completion_counts_its_prompt_and_releases_the_rest(mo
     assert len(accounting["spend"]) == 1
     spend = accounting["spend"][0]
     assert spend["metadata"]["client_aborted"] is True
-    assert spend["prompt_tokens"] > 0 and spend["completion_tokens"] == 0
-    assert 0 < spend["cost_usd"] < ESTIMATE
-    assert accounting["budget"] == [(1, ESTIMATE, spend["cost_usd"])]
-    assert accounting["limits"] == [(spend["cost_usd"], spend["prompt_tokens"], False)]
+    assert spend["metadata"]["cost_estimated"] is True
+    assert spend["cost_usd"] == ESTIMATE
+    assert accounting["budget"] == [(1, ESTIMATE, ESTIMATE)]
+    # The spend limits keep the reservation, tokens included (TPM counts the estimate).
+    assert accounting["limits"] == [(ESTIMATE, 0, True)]
 
 
-async def test_a_cancelled_call_to_a_custom_server_costs_nothing(monkeypatch, accounting):
+async def test_a_cancelled_call_to_a_custom_server_still_keeps_its_tokens(monkeypatch, accounting):
     monkeypatch.setattr(proxy, "chat_completion", _hang)
 
     await _cancel_while_waiting(proxy._handle_completion(
         1, VK, {**ENDPOINT, "api_base": "http://llm.internal/v1"}, MESSAGES, {}, 0.0, time.time(),
     ))
 
-    spend = accounting["spend"][0]
-    assert spend["cost_usd"] == 0.0
-    assert spend["prompt_tokens"] > 0               # token caps still see the prompt
+    assert accounting["spend"][0]["cost_usd"] == 0.0
+    assert accounting["limits"] == [(0.0, 0, True)]
 
 
 async def test_a_completion_cancelled_after_the_provider_answered_settles_once(monkeypatch, accounting):
@@ -110,9 +113,10 @@ async def test_a_completion_cancelled_after_the_provider_answered_settles_once(m
     assert "client_aborted" not in accounting["spend"][0]["metadata"]
 
 
-async def test_a_stream_the_client_leaves_before_it_starts_is_settled(monkeypatch, accounting):
+async def test_a_stream_the_client_leaves_before_it_starts_gives_its_estimate_back(monkeypatch, accounting):
     """Starlette never starts the body generator when the first send fails,
-    so the generator's own cleanup never runs."""
+    so the generator's own cleanup never runs. The generator calls the
+    provider, so nothing was sent."""
     started = []
 
     async def stream(**_kwargs):
@@ -137,8 +141,9 @@ async def test_a_stream_the_client_leaves_before_it_starts_is_settled(monkeypatc
     assert len(accounting["spend"]) == 1
     spend = accounting["spend"][0]
     assert spend["metadata"]["client_aborted"] is True
-    assert spend["prompt_tokens"] > 0
-    assert accounting["budget"] == [(1, ESTIMATE, spend["cost_usd"])]
+    assert spend["cost_usd"] == 0.0
+    assert accounting["budget"] == [(1, ESTIMATE, 0.0)]
+    assert accounting["limits"] == [(0.0, 0, False)]
 
 
 async def test_a_finished_stream_is_settled_once(monkeypatch, accounting):
