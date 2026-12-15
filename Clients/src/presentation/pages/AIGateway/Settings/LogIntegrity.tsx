@@ -6,6 +6,10 @@
  * stops after about 15 seconds with status "partial" and the next seal to
  * check, so this card calls again until the log type is done. Admins and
  * Auditors only: anyone else gets 403 and the card is not shown.
+ *
+ * When the deployment sets LOG_SEAL_ANCHOR_DATABASE_URL, every seal is also
+ * copied to a second database and verification compares the two; "copy" says
+ * whether that copy is off, working, writable by the gateway, or unreachable.
  */
 import { useCallback, useEffect, useState } from "react";
 import { Box, IconButton, Stack, Tooltip, Typography } from "@mui/material";
@@ -34,13 +38,18 @@ export interface LogTypeStatus {
   unsealed_rows: number;
   pruned_before: string | null;
   removed: { reason: string; count: number; last_removed_at: string | null }[];
+  copied_seals: number;
+  copied_through: string | null;
 }
+
+export type CopyStatus = "off" | "ok" | "writable" | "unavailable";
 
 export interface VerifyResult {
   log_type: LogType;
   status: "intact" | "compromised" | "empty" | "partial";
   next_seq?: number;
   rows_checked?: number;
+  copy?: { status: CopyStatus; seals_compared: number };
   broken_seal?: {
     seq: number;
     reason: string;
@@ -51,7 +60,7 @@ export interface VerifyResult {
 
 type VerifyState =
   | { state: "running"; rowsChecked: number }
-  | { state: "done"; result: VerifyResult; rowsChecked: number }
+  | { state: "done"; result: VerifyResult; rowsChecked: number; sealsCompared: number }
   | { state: "error"; message: string };
 
 // Guards against a gateway that keeps answering "partial" without moving on.
@@ -62,6 +71,7 @@ export default function LogIntegrity() {
   const cardSx = useCardSx();
   const formatDate = useFormattedDate();
   const [status, setStatus] = useState<LogTypeStatus[] | null>(null);
+  const [copy, setCopy] = useState<CopyStatus>("off");
   const [hidden, setHidden] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [verifying, setVerifying] = useState(false);
@@ -76,8 +86,11 @@ export default function LogIntegrity() {
 
   const load = useCallback(async () => {
     try {
-      const res = await apiServices.get<{ data: LogTypeStatus[] }>("/ai-gateway/log-integrity");
+      const res = await apiServices.get<{ data: LogTypeStatus[]; copy?: CopyStatus }>(
+        "/ai-gateway/log-integrity",
+      );
       setStatus(Array.isArray(res.data?.data) ? res.data.data : []);
+      setCopy(res.data?.copy ?? "off");
       setLoadError("");
     } catch (err: unknown) {
       const code = (err as { response?: { status?: number } })?.response?.status;
@@ -96,6 +109,7 @@ export default function LogIntegrity() {
   const verifyOne = async (logType: LogType) => {
     let fromSeq = 1;
     let rowsChecked = 0;
+    let sealsCompared = 0;
     setResults((r) => ({ ...r, [logType]: { state: "running", rowsChecked: 0 } }));
     try {
       for (let call = 0; call < MAX_VERIFY_CALLS; call += 1) {
@@ -105,8 +119,12 @@ export default function LogIntegrity() {
         );
         const result = res.data.data;
         rowsChecked += result.rows_checked ?? 0;
+        sealsCompared += result.copy?.seals_compared ?? 0;
         if (result.status !== "partial" || !result.next_seq) {
-          setResults((r) => ({ ...r, [logType]: { state: "done", result, rowsChecked } }));
+          setResults((r) => ({
+            ...r,
+            [logType]: { state: "done", result, rowsChecked, sealsCompared },
+          }));
           return;
         }
         fromSeq = result.next_seq;
@@ -168,15 +186,23 @@ export default function LogIntegrity() {
     const { result } = v;
     if (result.status === "compromised" && result.broken_seal) {
       const b = result.broken_seal;
+      const range = {
+        from: formatDate(b.first_created_at, { includeTime: true }),
+        to: formatDate(b.last_created_at, { includeTime: true }),
+      };
+      const message =
+        b.reason === "seals_missing"
+          ? t("Sealed logs were deleted: seals kept in the second database are missing here.")
+          : b.reason === "copy_mismatch"
+            ? fill(
+                t("Logs from {from} to {to} were rewritten: their seal differs from its copy."),
+                range,
+              )
+            : fill(t("Logs from {from} to {to} no longer match their seal."), range);
       return (
         <Stack gap="4px">
           <StatusBadge label={t("Changed")} variant="error" size="small" uppercase={false} />
-          <Typography sx={{ ...lineSx, color: palette.status.error.text }}>
-            {fill(t("Logs from {from} to {to} no longer match their seal."), {
-              from: formatDate(b.first_created_at, { includeTime: true }),
-              to: formatDate(b.last_created_at, { includeTime: true }),
-            })}
-          </Typography>
+          <Typography sx={{ ...lineSx, color: palette.status.error.text }}>{message}</Typography>
         </Stack>
       );
     }
@@ -189,8 +215,31 @@ export default function LogIntegrity() {
         <Typography sx={subtleSx}>
           {fill(t("{count} rows checked"), { count: v.rowsChecked.toLocaleString() })}
         </Typography>
+        {v.sealsCompared > 0 && (
+          <Typography sx={subtleSx}>{t("Matches the copy in the second database")}</Typography>
+        )}
       </Stack>
     );
+  };
+
+  const copyNotes: Record<CopyStatus, { text: string; color: string }> = {
+    off: {
+      text: t(
+        "Seals are kept only in this database, so someone who can change it could rewrite logs and seals together. Set LOG_SEAL_ANCHOR_DATABASE_URL to keep a copy in a second database.",
+      ),
+      color: palette.text.tertiary,
+    },
+    ok: { text: t("Seals are copied to a second database."), color: palette.text.tertiary },
+    writable: {
+      text: t(
+        "Seals are copied to a second database, but the gateway's role there can change them. Give it insert and read rights only.",
+      ),
+      color: palette.status.warning.text,
+    },
+    unavailable: {
+      text: t("The second database that keeps copies of the seals cannot be reached."),
+      color: palette.status.error.text,
+    },
   };
 
   const columns = [
@@ -210,6 +259,9 @@ export default function LogIntegrity() {
               {t(
                 "Logs are sealed in hash-chained batches once they settle. Verify to check that no sealed log was changed or deleted outside retention.",
               )}
+            </Typography>
+            <Typography sx={{ fontSize: 13, color: copyNotes[copy].color, mt: "4px" }}>
+              {copyNotes[copy].text}
             </Typography>
           </Box>
           <CustomizableButton
@@ -250,6 +302,13 @@ export default function LogIntegrity() {
                       waiting: row.unsealed_rows.toLocaleString(),
                     })}
                   </Typography>
+                  {copy !== "off" && row.copied_through && (
+                    <Typography sx={subtleSx}>
+                      {fill(t("Copied through {date}"), {
+                        date: formatDate(row.copied_through, { includeTime: true }),
+                      })}
+                    </Typography>
+                  )}
                   {row.pruned_before && (
                     <Typography sx={subtleSx}>
                       {fill(t("Removed by retention before {date}"), {

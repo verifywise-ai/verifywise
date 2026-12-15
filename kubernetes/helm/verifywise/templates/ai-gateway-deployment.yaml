@@ -80,6 +80,13 @@ spec:
           value: {{ if .Values.aiGateway.quotaTiers }}{{ .Values.aiGateway.quotaTiers | toJson | quote }}{{ else }}""{{ end }}
         - name: AI_GATEWAY_DEFAULT_QUOTA_TIER
           value: {{ .Values.aiGateway.defaultQuotaTier | default "" | quote }}
+        {{- if .Values.aiGateway.logSealAnchor.secretName }}
+        - name: LOG_SEAL_ANCHOR_DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.aiGateway.logSealAnchor.secretName }}
+              key: {{ .Values.aiGateway.logSealAnchor.secretKey | default "LOG_SEAL_ANCHOR_DATABASE_URL" }}
+        {{- end }}
 
         livenessProbe:
           httpGet: { path: /health, port: 8100 }

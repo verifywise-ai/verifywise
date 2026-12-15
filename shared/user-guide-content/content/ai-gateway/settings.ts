@@ -204,7 +204,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'What verification covers',
-      text: 'Verification detects logs changed or deleted through VerifyWise or by mistake. Seals are stored in the same database as the logs, so someone with full access to that database could rewrite both together.',
+      text: 'Verification detects logs changed or deleted through VerifyWise or by mistake. Seals are stored in the same database as the logs, so someone with full access to that database could rewrite both together. To catch that too, your administrator can set LOG_SEAL_ANCHOR_DATABASE_URL: every seal is then copied to a second database the gateway can only add to, and verification compares each seal with its copy. A seal is copied within 10 minutes of being made. The card says whether the copy is on.',
     },
     {
       type: 'article-links',

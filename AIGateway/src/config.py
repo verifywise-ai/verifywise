@@ -65,6 +65,13 @@ class Settings(BaseSettings):
     # batches (SPEND_LOG_ASYNC). false writes them before the response.
     spend_log_async: bool = True
 
+    # A second PostgreSQL database that keeps a copy of every log seal
+    # (LOG_SEAL_ANCHOR_DATABASE_URL, e.g. postgresql://user:pw@host:5432/db).
+    # Its role should only insert and read log_seal_anchors (set up with
+    # scripts/log_seal_anchor.sql), so someone who can change this deployment's
+    # database cannot rewrite the logs and their seals unnoticed. Empty: off.
+    log_seal_anchor_database_url: str = ""
+
     # Per-organization monthly AI spend ceilings set by the deployment, which an
     # organization's own budget cannot raise (services/spend_quota.py).
     # AI_GATEWAY_QUOTA_TIERS: JSON of tier name to monthly ceiling in USD, e.g.
@@ -75,6 +82,11 @@ class Settings(BaseSettings):
     # AI_GATEWAY_DEFAULT_QUOTA_TIER: the tier of an organization that has none
     # assigned. Empty: such an organization's spend is counted but not capped.
     ai_gateway_default_quota_tier: str = ""
+
+    @field_validator("log_seal_anchor_database_url", mode="before")
+    @classmethod
+    def _trim_anchor_url(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
     @field_validator("ai_gateway_internal_key", mode="before")
     @classmethod
