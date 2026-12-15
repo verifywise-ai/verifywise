@@ -55,12 +55,14 @@ from services.mcp_proxy_service import (
     TOOL_CALL_TIMEOUT_SECONDS,
     UpstreamResponseError,
     UpstreamToolError,
+    allowed_servers,
     describe_discovery_error,
     extract_agent_key,
     resolve_tool,
     enforce_tool_acls,
     enforce_mcp_rate_limits,
     forward_tool_call,
+    server_scope_violation,
     tool_acl_violation,
 )
 from services.mcp_token_service import TokenError, is_token_error_message, note_token_outcome
@@ -198,15 +200,18 @@ async def mcp_jsonrpc(request: Request):
         allowed = agent_key.get("allowed_tools") or []
         blocked = agent_key.get("blocked_tools") or []
 
+        servers = allowed_servers(agent_key)
+
         if is_monitor(agent_key):
-            # A monitor-only key sees every tool: its tool lists are evaluated
-            # and recorded per call (tools/call), not enforced.
+            # A monitor-only key sees every tool: its tool and server lists are
+            # evaluated and recorded per call (tools/call), not enforced.
             filtered = all_tools
         else:
             filtered = [
                 t for t in all_tools
                 if (not allowed or matches_acl(t["tool_name"], allowed))
                 and (not blocked or not matches_acl(t["tool_name"], blocked))
+                and (not servers or t.get("server_id") in servers)
             ]
 
         tools_list = [
@@ -308,13 +313,23 @@ async def mcp_jsonrpc(request: Request):
                 logger.error("MCP audit summary update failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
 
         try:
-            tool = await resolve_tool(org_id, tool_name)
+            # A key limited to some servers resolves a shared tool name to one
+            # of its own servers; an unscoped key keeps the plain lookup.
+            servers = allowed_servers(agent_key)
+            scope = {"prefer_server_ids": servers} if servers else {}
+            tool = await resolve_tool(org_id, tool_name, **scope)
             if monitor:
-                violation = tool_acl_violation(agent_key, tool_name)
-                if violation:
-                    outcomes.append(outcome(WOULD_BLOCK, violation, SOURCE_TOOL_ACL))
+                for violation in (
+                    tool_acl_violation(agent_key, tool_name),
+                    server_scope_violation(agent_key, tool),
+                ):
+                    if violation:
+                        outcomes.append(outcome(WOULD_BLOCK, violation, SOURCE_TOOL_ACL))
             else:
                 enforce_tool_acls(agent_key, tool_name)
+                server_violation = server_scope_violation(agent_key, tool)
+                if server_violation:
+                    raise ValueError(server_violation)
             # Rate limit and circuit breaker stay enforced for a monitor key.
             await enforce_mcp_rate_limits(agent_key, tool_name)
 

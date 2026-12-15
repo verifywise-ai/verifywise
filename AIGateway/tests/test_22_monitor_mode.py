@@ -327,15 +327,17 @@ def proxy_fakes(monkeypatch):
         rate_limited=False,
         circuit_open=False,
         all_tools=[
-            {"tool_name": "read_file", "description": "", "input_schema": {}},
-            {"tool_name": "delete_repo", "description": "", "input_schema": {}},
+            {"tool_name": "read_file", "server_id": 8, "description": "", "input_schema": {}},
+            {"tool_name": "delete_repo", "server_id": 9, "description": "", "input_schema": {}},
         ],
+        resolve_kwargs=[],
     )
 
     async def extract(request):
         return state.key
 
-    async def resolve(org_id, tool_name):
+    async def resolve(org_id, tool_name, **kwargs):
+        state.resolve_kwargs.append(kwargs)
         return state.tool
 
     async def rate(agent_key, tool_name):
@@ -537,6 +539,82 @@ class TestProxyEnforceUnchanged:
         (audit,) = proxy_fakes.audits
         assert audit["result_status"] == "success"
         assert audit.get("events") is None
+
+
+class TestProxyServerScope:
+    """allowed_server_ids limits an agent key to some MCP servers (empty = all)."""
+
+    async def test_tools_list_shows_only_allowed_servers(self, proxy_fakes):
+        proxy_fakes.key = _key(allowed_server_ids=[8])
+
+        body = _body(await proxy.mcp_jsonrpc(_rpc("tools/list")))
+
+        assert [t["name"] for t in body["result"]["tools"]] == ["read_file"]
+
+    async def test_empty_scope_lists_every_server(self, proxy_fakes):
+        proxy_fakes.key = _key(allowed_server_ids=[])
+
+        body = _body(await proxy.mcp_jsonrpc(_rpc("tools/list")))
+
+        assert [t["name"] for t in body["result"]["tools"]] == ["read_file", "delete_repo"]
+
+    async def test_call_to_a_server_outside_the_scope_is_refused(self, proxy_fakes):
+        proxy_fakes.key = _key(allowed_server_ids=[8])  # delete_repo is on server 9
+
+        body = _body(await proxy.mcp_jsonrpc(_call()))
+
+        assert body["error"]["code"] == -32602
+        assert proxy_fakes.forwarded == []
+        (audit,) = proxy_fakes.audits
+        assert audit["result_status"] == "error"
+        assert "server hosting tool: delete_repo" in audit["result_summary"]
+
+    async def test_call_inside_the_scope_is_forwarded(self, proxy_fakes):
+        proxy_fakes.key = _key(allowed_server_ids=[9])
+
+        body = _body(await proxy.mcp_jsonrpc(_call()))
+
+        assert "error" not in body
+        assert len(proxy_fakes.forwarded) == 1
+        # A shared tool name resolves to one of the key's own servers first.
+        assert proxy_fakes.resolve_kwargs == [{"prefer_server_ids": [9]}]
+
+    async def test_unscoped_key_keeps_the_plain_lookup(self, proxy_fakes):
+        await proxy.mcp_jsonrpc(_call())
+
+        assert proxy_fakes.resolve_kwargs == [{}]
+        assert len(proxy_fakes.forwarded) == 1
+
+    async def test_monitor_key_is_forwarded_and_records_would_block(self, proxy_fakes):
+        proxy_fakes.key = _key("monitor", allowed_server_ids=[8])
+
+        body = _body(await proxy.mcp_jsonrpc(_call()))
+
+        assert "error" not in body
+        assert len(proxy_fakes.forwarded) == 1
+        (audit,) = proxy_fakes.audits
+        assert audit["result_status"] == "would_block"
+        would = [e for e in audit["events"] if e["type"] == "would_block"]
+        assert len(would) == 1
+        assert "server hosting tool" in would[0]["detail"]
+
+    async def test_monitor_key_lists_every_server(self, proxy_fakes):
+        proxy_fakes.key = _key("monitor", allowed_server_ids=[8])
+
+        body = _body(await proxy.mcp_jsonrpc(_rpc("tools/list")))
+
+        assert [t["name"] for t in body["result"]["tools"]] == ["read_file", "delete_repo"]
+
+    async def test_monitor_key_records_tool_and_server_violations(self, proxy_fakes):
+        proxy_fakes.key = _key("monitor", blocked_tools=["delete_*"], allowed_server_ids=[8])
+
+        await proxy.mcp_jsonrpc(_call())
+
+        (audit,) = proxy_fakes.audits
+        details = [e["detail"] for e in audit["events"] if e["type"] == "would_block"]
+        assert len(details) == 2
+        assert any("blocks tool" in d for d in details)
+        assert any("server hosting tool" in d for d in details)
 
 
 # ─── Agent keys API ──────────────────────────────────────────────────────────
