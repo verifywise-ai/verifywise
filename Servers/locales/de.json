@@ -1908,5 +1908,9 @@
   "Choose the people to notify from the Admins of this organization": "Wählen Sie die zu benachrichtigenden Personen unter den Admins dieser Organisation",
   "The owner must be an Admin of this organization": "Die verantwortliche Person muss Admin dieser Organisation sein",
   "Only an Admin can open the Copilot usage results": "Nur Admins können die Ergebnisse der Copilot-Nutzung öffnen",
-  "Open Microsoft 365 Copilot": "Microsoft 365 Copilot öffnen"
+  "Open Microsoft 365 Copilot": "Microsoft 365 Copilot öffnen",
+  "Invalid authentication code. Please try again.": "Ungültiger Authentifizierungscode. Bitte versuchen Sie es erneut.",
+  "MFA disabled": "MFA deaktiviert",
+  "MFA is not enabled": "MFA ist nicht aktiviert",
+  "No pending MFA enrollment. Start setup again.": "Keine ausstehende MFA-Einrichtung. Starten Sie die Einrichtung erneut."
 }
