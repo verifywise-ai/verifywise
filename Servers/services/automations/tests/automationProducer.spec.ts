@@ -51,6 +51,7 @@ import {
   scheduleAiGatewayRiskDetection,
   scheduleAiGatewayCacheCleanup,
   scheduleMcpGatewayCleanup,
+  scheduleAiGatewayLogSeal,
   scheduleFileExpirySweep,
   scheduleIntakeConfirmationSweep,
   scheduleDataRetentionPrune,
@@ -244,6 +245,14 @@ describe("automationProducer", () => {
       await scheduleMcpGatewayCleanup();
 
       expectSchedulerCall("mcp_audit_cleanup", { type: "mcp_gateway" }, "0 3 * * *");
+    });
+  });
+
+  describe("scheduleAiGatewayLogSeal", () => {
+    it("should add a repeating job every 10 minutes", async () => {
+      await scheduleAiGatewayLogSeal();
+
+      expectSchedulerCall("ai_gateway_log_seal", { type: "ai_gateway_log_seal" }, "*/10 * * * *");
     });
   });
 
