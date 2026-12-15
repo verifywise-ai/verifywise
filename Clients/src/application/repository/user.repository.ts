@@ -169,6 +169,7 @@ export interface LoginSession {
   onboarding_status?: string;
   is_org_creator?: boolean;
   isSuperAdmin?: boolean;
+  recoveryCodes?: string[];
 }
 
 /** An organization the user can log in to, offered after login. */
@@ -186,13 +187,26 @@ export interface OrganizationSelection {
   requiresOrganizationSelection: true;
   organizations: LoginOrganization[];
   selectionToken: string;
+  recoveryCodes?: string[];
+}
+
+/** Password verified, but the account must pass a TOTP or recovery-code check. */
+export interface MfaChallengeRequired {
+  requiresMfa: true;
+  mfaToken: string;
+}
+
+/** Admin MFA grace period expired: the account must enroll in TOTP first. */
+export interface MfaSetupRequired {
+  requiresMfaSetup: true;
+  mfaSetupToken: string;
 }
 
 /**
  * Login response with nested data structure
  */
 interface LoginResponse {
-  data: LoginSession | OrganizationSelection;
+  data: LoginSession | OrganizationSelection | MfaChallengeRequired | MfaSetupRequired;
 }
 
 export async function loginUser({
@@ -202,6 +216,93 @@ export async function loginUser({
 }): Promise<ApiResponse<LoginResponse>> {
   const response = await apiServices.post<LoginResponse>(`/users/login`, body);
   return response;
+}
+
+export async function verifyMfaLogin({
+  mfaToken,
+  code,
+}: {
+  mfaToken: string;
+  code: string;
+}): Promise<ApiResponse<{ data: LoginSession | OrganizationSelection }>> {
+  return apiServices.post(`/users/login/mfa`, { mfaToken, code });
+}
+
+export async function startMfaSetup({
+  mfaSetupToken,
+}: {
+  mfaSetupToken: string;
+}): Promise<ApiResponse<{ data: { email: string; secret: string; otpauthUrl: string } }>> {
+  return apiServices.post(`/users/login/mfa-setup/enroll`, { mfaSetupToken });
+}
+
+export async function confirmMfaSetup({
+  mfaSetupToken,
+  code,
+}: {
+  mfaSetupToken: string;
+  code: string;
+}): Promise<ApiResponse<{ data: LoginSession | OrganizationSelection }>> {
+  return apiServices.post(`/users/login/mfa-setup/verify`, { mfaSetupToken, code });
+}
+
+export interface MfaStatus {
+  enabled: boolean;
+  enabledAt: string | null;
+  recoveryCodesRemaining: number;
+}
+
+export async function getMfaStatus(): Promise<MfaStatus> {
+  const response = await apiServices.get<{ data: MfaStatus }>(`/users/mfa/status`);
+  return response.data.data;
+}
+
+export async function enrollMfa(): Promise<{ secret: string; otpauthUrl: string }> {
+  const response = await apiServices.post<{ data: { secret: string; otpauthUrl: string } }>(
+    `/users/mfa/enroll`,
+    {},
+  );
+  return response.data.data;
+}
+
+export async function confirmMfaEnrollment({
+  code,
+}: {
+  code: string;
+}): Promise<{ recoveryCodes: string[] }> {
+  const response = await apiServices.post<{ data: { recoveryCodes: string[] } }>(
+    `/users/mfa/verify`,
+    { code },
+  );
+  return response.data.data;
+}
+
+export async function disableMfa({
+  password,
+  code,
+}: {
+  password: string;
+  code: string;
+}): Promise<{ message: string }> {
+  const response = await apiServices.post<{ data: { message: string } }>(`/users/mfa/disable`, {
+    password,
+    code,
+  });
+  return response.data.data;
+}
+
+export async function rotateMfaRecoveryCodes({
+  password,
+  code,
+}: {
+  password: string;
+  code: string;
+}): Promise<{ recoveryCodes: string[] }> {
+  const response = await apiServices.post<{ data: { recoveryCodes: string[] } }>(
+    `/users/mfa/recovery-codes`,
+    { password, code },
+  );
+  return response.data.data;
 }
 
 export async function selectLoginOrganization({

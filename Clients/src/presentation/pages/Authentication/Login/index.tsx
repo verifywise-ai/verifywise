@@ -19,10 +19,15 @@ import { logEngine } from "../../../../application/tools/log.engine";
 import Alert from "../../../components/Alert";
 import { ENV_VARs } from "../../../../../env.vars";
 import {
+  confirmMfaSetup,
   loginUser,
   selectLoginOrganization,
+  startMfaSetup,
+  verifyMfaLogin,
+  type LoginSession,
   type OrganizationSelection,
 } from "../../../../application/repository/user.repository";
+import MfaEnrollmentDialog from "../../../components/Mfa/MfaEnrollmentDialog";
 import { checkOrganizationExists } from "../../../../application/repository/organization.repository";
 import { useStartLoginSession } from "../../../../application/hooks/useStartLoginSession";
 import {
@@ -197,12 +202,26 @@ const Login: React.FC = () => {
     (OrganizationSelection & { rememberMe: boolean }) | null
   >(null);
   const [selectedOrgId, setSelectedOrgId] = useState<number | "">("");
+  const [mfaChallenge, setMfaChallenge] = useState<{
+    mfaToken: string;
+    rememberMe: boolean;
+  } | null>(null);
+  const [mfaSetup, setMfaSetup] = useState<{ mfaSetupToken: string; rememberMe: boolean } | null>(
+    null,
+  );
+  const [mfaCode, setMfaCode] = useState("");
+  const verifiedSessionRef = React.useRef<{
+    session: LoginSession | OrganizationSelection;
+    rememberMe: boolean;
+  } | null>(null);
 
-  const loginText = selection
-    ? "Choose an organization"
-    : isDemoApp
-      ? "Click on Sign in button directly to continue"
-      : "Log in to your account";
+  const loginText = mfaChallenge
+    ? "Two-factor authentication"
+    : selection
+      ? "Choose an organization"
+      : isDemoApp
+        ? "Click on Sign in button directly to continue"
+        : "Log in to your account";
 
   //disabled overlay state/modal
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -359,6 +378,15 @@ const Login: React.FC = () => {
 
         if (response.status === 202) {
           const data = response.data.data;
+          if ("requiresMfa" in data) {
+            setMfaCode("");
+            setMfaChallenge({ mfaToken: data.mfaToken, rememberMe: values.rememberMe });
+            return;
+          }
+          if ("requiresMfaSetup" in data) {
+            setMfaSetup({ mfaSetupToken: data.mfaSetupToken, rememberMe: values.rememberMe });
+            return;
+          }
           if ("requiresOrganizationSelection" in data) {
             setSelection({ ...data, rememberMe: values.rememberMe });
             return;
@@ -370,6 +398,39 @@ const Login: React.FC = () => {
         setIsSubmitting(false);
         showError(loginErrorMessage(error));
       });
+  };
+
+  const handleVerifyMfa = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!mfaChallenge) return;
+    setIsSubmitting(true);
+    try {
+      const response = await verifyMfaLogin({
+        mfaToken: mfaChallenge.mfaToken,
+        code: mfaCode.replace(/\s+/g, ""),
+      });
+      const data = response.data.data;
+      setMfaChallenge(null);
+      if ("requiresOrganizationSelection" in data) {
+        setSelection({ ...data, rememberMe: mfaChallenge.rememberMe });
+      } else {
+        startLoginSession(data, mfaChallenge.rememberMe);
+      }
+    } catch (error) {
+      showError(loginErrorMessage(error as LoginError));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const finishMfaSetup = () => {
+    const verified = verifiedSessionRef.current;
+    if (!verified) return;
+    if ("requiresOrganizationSelection" in verified.session) {
+      setSelection({ ...verified.session, rememberMe: verified.rememberMe });
+    } else {
+      startLoginSession(verified.session, verified.rememberMe);
+    }
   };
 
   const handleSelectOrganization = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -438,7 +499,34 @@ const Login: React.FC = () => {
         }}
       />
 
-      <form onSubmit={selection ? handleSelectOrganization : handleSubmit}>
+      {mfaSetup && (
+        <MfaEnrollmentDialog
+          open
+          title="Two-factor authentication required"
+          onClose={() => setMfaSetup(null)}
+          enroll={async () => {
+            const res = await startMfaSetup({ mfaSetupToken: mfaSetup.mfaSetupToken });
+            return res.data.data;
+          }}
+          verify={async (code) => {
+            const res = await confirmMfaSetup({
+              mfaSetupToken: mfaSetup.mfaSetupToken,
+              code,
+            });
+            verifiedSessionRef.current = {
+              session: res.data.data,
+              rememberMe: mfaSetup.rememberMe,
+            };
+            return { recoveryCodes: res.data.data.recoveryCodes ?? [] };
+          }}
+          onVerified={finishMfaSetup}
+        />
+      )}
+      <form
+        onSubmit={
+          selection ? handleSelectOrganization : mfaChallenge ? handleVerifyMfa : handleSubmit
+        }
+      >
         <Stack
           className="reg-admin-form"
           sx={{
@@ -494,7 +582,45 @@ const Login: React.FC = () => {
               </IconButton>
             </Stack>
           )}
-          {selection ? (
+          {mfaChallenge ? (
+            <Stack sx={{ gap: theme.spacing(7.5) }}>
+              <Typography sx={{ fontSize: 13, color: "text.secondary", textAlign: "center" }}>
+                Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+              </Typography>
+              <Field
+                label="Authentication or recovery code"
+                isRequired
+                placeholder="123456"
+                sx={fieldStyles}
+                value={mfaCode}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setMfaCode(e.target.value)}
+              />
+              <Button
+                type="submit"
+                disableRipple
+                variant="contained"
+                disabled={!mfaCode.trim()}
+                sx={singleTheme.buttons.primary.contained}
+              >
+                Verify
+              </Button>
+              <Typography
+                sx={{
+                  color: singleTheme.buttons.primary.contained.backgroundColor,
+                  fontSize: 13,
+                  fontWeight: "bold",
+                  cursor: "pointer",
+                  textAlign: "center",
+                }}
+                onClick={() => {
+                  setMfaChallenge(null);
+                  setMfaCode("");
+                }}
+              >
+                Back to sign in
+              </Typography>
+            </Stack>
+          ) : selection ? (
             <Stack sx={{ gap: theme.spacing(7.5) }}>
               <Select
                 id="login-organization"
