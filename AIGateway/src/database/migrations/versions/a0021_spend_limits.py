@@ -10,8 +10,9 @@ starting Monday, or month, on the database clock):
 
 A limit has any of: a USD cap, a token cap, a tokens-per-minute and a
 requests-per-minute cap. Usage per period lives in ai_gateway_spend_limit_usage,
-one row per limit, subject (the end user for end_user limits, '' otherwise)
-and period. A new period starts a new row, so no reset job is needed; old rows
+one row per limit, subject and period. The subject of an end_user limit is
+'<virtual key id>:<sha256 of the user>' (usage counts per app and user, and the
+raw user is not stored); '' for the other scopes. A new period starts a new row, so no reset job is needed; old rows
 are pruned by the monthly virtual key reset.
 
 Revision ID: a0021

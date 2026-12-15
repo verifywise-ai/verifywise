@@ -9,7 +9,10 @@ A limit (ai_gateway_spend_limits, migration a0021) applies to a call when:
                     cannot charge another team's limit.
     scope end_user  the request's `user` field (the call's end_user tag) names
                     the limit's end user, or any user when it names none, in
-                    which case each user has the cap on their own.
+                    which case each user has the cap on their own. Usage counts
+                    per key and user: the `user` field is whatever the app
+                    sends, so one app must not use up a user's allowance in
+                    another app.
 
 Every limit that applies must allow the call; raising one never bypasses
 another, the organization budget included.
@@ -65,8 +68,8 @@ class SpendLimitRateExceeded(HTTPException):
 
 @dataclass(frozen=True)
 class AppliedLimit:
-    """A limit that applies to a call, and whose usage it counts in:
-    the end user for an end_user limit, '' otherwise."""
+    """A limit that applies to a call, and whose usage it counts in: for an
+    end_user limit '<virtual key id>:<sha256 of the user>', '' otherwise."""
 
     limit: dict
     subject: str
@@ -110,10 +113,16 @@ async def active_limits(organization_id: int) -> tuple:
     return await lookup_cache.fetch("spend_limits", organization_id, lambda: _load_limits(organization_id))
 
 
+def end_user_subject(virtual_key_id: int, end_user: str) -> str:
+    """Where an end user's usage counts: per key, hashed, so any text the app
+    sends fits the column and the raw user is not stored."""
+    return f"{virtual_key_id}:{hashlib.sha256(end_user.encode('utf-8')).hexdigest()}"
+
+
 def applicable_limits(limits, vk: dict) -> list[AppliedLimit]:
     """The limits a call with this key (and its call_tags) falls under."""
     key_tags = vk.get("metadata") if isinstance(vk.get("metadata"), dict) else {}
-    end_user = (vk.get("call_tags") or {}).get("end_user")
+    end_user = str((vk.get("call_tags") or {}).get("end_user") or "").strip()
     applied = []
     for limit in limits:
         scope = limit["scope"]
@@ -126,16 +135,14 @@ def applicable_limits(limits, vk: dict) -> list[AppliedLimit]:
                 applied.append(AppliedLimit(limit, ""))
         elif scope == "end_user" and end_user:
             if limit["end_user"] is None or limit["end_user"] == end_user:
-                applied.append(AppliedLimit(limit, end_user))
+                applied.append(AppliedLimit(limit, end_user_subject(vk["id"], end_user)))
     return applied
 
 
 # ─── Rate caps (Redis) ───────────────────────────────────────────────────────
 
 def _subject_key(applied: AppliedLimit) -> str:
-    # An end user is any text the app sends: hash it into a fixed-size key.
-    subject = hashlib.sha256(applied.subject.encode("utf-8")).hexdigest()[:16] if applied.subject else "-"
-    return f"{applied.limit['id']}:{subject}"
+    return f"{applied.limit['id']}:{applied.subject or '-'}"
 
 
 def _tpm_key(applied: AppliedLimit, minute: int) -> str:

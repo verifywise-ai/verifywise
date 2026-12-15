@@ -466,4 +466,7 @@ async def test_the_monthly_reset_locks_keys_in_the_order_the_writer_updates_them
     statements = [sql for sql, _ in session.queries]
     assert "ORDER BY id FOR UPDATE" in statements[0]
     assert statements[1].startswith("UPDATE ai_gateway_virtual_keys")
-    assert session.commits == 1
+    # Old spend limit usage is pruned after the reset commits, so the key
+    # locks are not held while it runs.
+    assert "DELETE FROM ai_gateway_spend_limit_usage" in statements[2]
+    assert session.commits == 2
