@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useState, useEffect } from "react";
+import { teamsWebhookUrlProblem } from "../../utils/teamsWebhook";
 import {
   Stack,
   Typography,
@@ -307,6 +308,35 @@ const ConfigurationPanel: React.FC<ConfigurationPanelProps> = ({
               placeholder={usersLoading ? "Loading users..." : "Search and select users..."}
               sx={{ width: "100%" }}
               isHidden={false}
+            />
+          );
+        }
+
+        // A Teams webhook URL is never sent back once saved: say whether one is.
+        if (field.key === "webhook_url" && selectedItemType === "action") {
+          const isSaved = Boolean(configuration.webhook_url_set);
+          const problem = value ? teamsWebhookUrlProblem(value, isSaved) : null;
+          return (
+            <Field
+              key={field.key}
+              id={field.key}
+              label={field.label}
+              type="text"
+              value={value}
+              onChange={(e) => handleFieldChange(field.key, e.target.value)}
+              onFocus={() => setActiveField(field.key)}
+              placeholder={
+                isSaved
+                  ? `Saved: ${configuration.webhook_url_hint || "a Teams webhook"}`
+                  : field.placeholder
+              }
+              isRequired={!isSaved}
+              error={problem ?? undefined}
+              helperText={
+                isSaved
+                  ? "A URL is saved. Leave this empty to keep it, or paste a new one to replace it."
+                  : undefined
+              }
             />
           );
         }
@@ -977,9 +1007,9 @@ const ConfigurationPanel: React.FC<ConfigurationPanelProps> = ({
                   </Typography>
 
                   <Typography variant="body2" color="textSecondary" sx={{ fontSize: 12 }}>
-                    Use these variables in your email subject and body to insert dynamic content:
-                    Click any variable to insert it into{" "}
-                    {activeField === "subject" ? "the subject field" : "the email body"} (currently{" "}
+                    Use these variables in the subject and body to insert dynamic content: Click any
+                    variable to insert it into{" "}
+                    {activeField === "subject" ? "the subject field" : "the body"} (currently{" "}
                     {activeField || "body"})
                   </Typography>
 

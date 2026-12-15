@@ -18641,6 +18641,7 @@ paths:
       tags:
         - Automations
       summary: 'Create Automation'
+      description: 'A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one.'
       operationId: createAutomation
       security:
         -
@@ -18653,6 +18654,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'Invalid body, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
         '401':
           description: Unauthorized
         '500':
@@ -18747,6 +18750,7 @@ paths:
       tags:
         - Automations
       summary: 'Get Automation By Id'
+      description: 'A Send Teams message action comes back with `webhook_url` empty, `webhook_url_set` and `webhook_url_hint` (the URL host only).'
       operationId: getAutomationById
       security:
         -
@@ -18769,6 +18773,7 @@ paths:
       tags:
         - Automations
       summary: 'Update Automation'
+      description: 'A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one.'
       operationId: updateAutomation
       security:
         -
@@ -18788,6 +18793,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'Invalid body, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
         '401':
           description: Unauthorized
         '500':

@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { TeamsActionParamsError } from "../utils/automation/teamsActionParams.utils";
 import {
   createAutomationQuery,
   deleteAutomationByIdQuery,
@@ -43,6 +44,13 @@ function parseAutomationParams(raw: unknown): Record<string, unknown> {
 function paramsValidationError(message: string) {
   return STATUS_CODE[400]({
     errors: [{ field: "params", message, location: "body" }],
+  });
+}
+
+/** A Teams action that cannot be saved, as a field error on `actions` the editor shows. */
+function teamsActionError(message: string) {
+  return STATUS_CODE[400]({
+    errors: [{ field: "actions", message, location: "body" }],
   });
 }
 
@@ -129,6 +137,9 @@ export const createAutomation = async (req: Request, res: Response) => {
     return res.status(201).json(STATUS_CODE[201](automation));
   } catch (error) {
     await transaction.rollback();
+    if (error instanceof TeamsActionParamsError) {
+      return res.status(400).json(teamsActionError(req.t!(error.message)));
+    }
     console.error("Error creating automation:", error);
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
@@ -168,6 +179,9 @@ export const updateAutomation = async (req: Request, res: Response) => {
     return res.status(200).json(STATUS_CODE[200](automation));
   } catch (error) {
     await transaction.rollback();
+    if (error instanceof TeamsActionParamsError) {
+      return res.status(400).json(teamsActionError(req.t!(error.message)));
+    }
     console.error(`Error updating automation with ID ${id}:`, error);
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }

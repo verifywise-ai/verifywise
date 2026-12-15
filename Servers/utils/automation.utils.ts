@@ -1,4 +1,5 @@
-import { Transaction } from "sequelize";
+import { QueryTypes, Transaction } from "sequelize";
+import { maskTeamsActions, prepareTeamsActions } from "./automation/teamsActionParams.utils";
 import { sequelize } from "../database/db";
 import { ITenantAutomationAction } from "../domain.layer/interfaces/i.tenantAutomationAction";
 import { AutomationModel } from "../domain.layer/models/automation/automation.model";
@@ -61,7 +62,7 @@ export const getAutomationByIdQuery = async (id: number, organizationId: number)
         replacements: { organizationId, id },
       },
     )) as [TenantAutomationActionModel[], number];
-    automation["actions"] = actions[0];
+    automation["actions"] = maskTeamsActions(actions[0]);
   }
   return automation;
 };
@@ -91,9 +92,10 @@ export const createAutomationQuery = async (
     actions: ITenantAutomationAction[];
   };
 
-  // add some validations for action params
+  // A Teams action's webhook URL is checked and stored encrypted.
+  const storedActions = await prepareTeamsActions(actions, [], transaction);
   await Promise.all(
-    actions.map((action, index) => {
+    storedActions.map((action, index) => {
       return sequelize.query(
         `INSERT INTO automation_actions_data(
         organization_id, automation_id, action_type_id, params, "order") VALUES (
@@ -119,7 +121,7 @@ export const createAutomationQuery = async (
       transaction,
     },
   )) as [TenantAutomationActionModel[], number];
-  automation["actions"] = _actions[0];
+  automation["actions"] = maskTeamsActions(_actions[0]);
 
   return automation;
 };
@@ -196,6 +198,14 @@ export const updateAutomationByIdQuery = async (
     );
     if (automation) (automation as any).legacy_first_action_only = false;
 
+    // Read before the delete: a Teams action saved without a URL keeps its own.
+    const previousActions = (await sequelize.query(
+      `SELECT action_type_id, params FROM automation_actions_data
+        WHERE organization_id = :organizationId AND automation_id = :id;`,
+      { replacements: { organizationId, id }, type: QueryTypes.SELECT, transaction },
+    )) as { action_type_id: number; params: Record<string, any> | null }[];
+    const storedActions = await prepareTeamsActions(actions, previousActions, transaction);
+
     await sequelize.query(
       `DELETE FROM automation_actions_data WHERE organization_id = :organizationId AND automation_id = :id;`,
       {
@@ -205,7 +215,7 @@ export const updateAutomationByIdQuery = async (
     );
 
     await Promise.all(
-      (actions || []).map((action, index) => {
+      storedActions.map((action, index) => {
         return sequelize.query(
           `INSERT INTO automation_actions_data(
         organization_id, automation_id, action_type_id, params, "order") VALUES (
@@ -232,7 +242,7 @@ export const updateAutomationByIdQuery = async (
       transaction,
     },
   )) as [TenantAutomationActionModel[], number];
-  automation["actions"] = _actions[0];
+  automation["actions"] = maskTeamsActions(_actions[0]);
 
   return automation;
 };
