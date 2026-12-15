@@ -242,14 +242,19 @@ async def _reserve_call(vk: dict, estimated_cost: float, estimated_tokens: int, 
     if not allowed:
         await spend_limits.release_call()
         raise HTTPException(status_code=402, detail=refusal)
+    await spend_limits.count_request()
     _budget_checked(vk, limits_applied)
 
 
 async def _release_call(organization_id: int, estimated_cost: float) -> None:
-    """The call was refused after _reserve_call and before the provider
-    (a guardrail blocked it): give back its estimate everywhere."""
-    await reconcile_budget(organization_id, estimated_cost, 0)
-    await spend_limits.release_call()
+    """The call ended after _reserve_call and before the provider (a guardrail
+    blocked it, the cache lookup failed): give back its estimate everywhere.
+    Never raises, so the caller's own error is what the client sees."""
+    await spend_limits.release_call()   # never raises
+    try:
+        await reconcile_budget(organization_id, estimated_cost, 0)
+    except Exception as e:
+        logger.error(f"Failed to release the budget estimate of a refused call: {e}")
 
 
 async def _settle(estimated_cost: float, **spend) -> None:
@@ -358,44 +363,52 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
         "Organization budget limit exceeded",
     )
 
-    # Guardrails (reuse the config fetched above). A blocked request never
-    # reaches the provider: its estimate is given back.
+    # Everything between the reservation and the provider call: a guardrail
+    # block, a failed cache lookup or a client gone mid-way never reaches the
+    # provider, so the estimate is given back. A cache hit settles below.
+    prompt_hash = None
+    cache_hit = None
     try:
+        # Guardrails (reuse the config fetched above)
         scanned_messages = await run_guardrails(org_id, body.messages, endpoint["id"], config=_gr_config)
+
+        # --- Cache check (exact match, after guardrails for security) ---
+        use_cache = (
+            endpoint.get("cache_enabled")
+            and not body.stream
+            and await is_cache_globally_enabled(org_id)
+        )
+        if use_cache:
+            # Include system prompt in hash — it affects the LLM response
+            cache_messages = scanned_messages
+            if endpoint.get("system_prompt"):
+                cache_messages = [{"role": "system", "content": endpoint["system_prompt"]}] + scanned_messages
+            prompt_hash = generate_cache_key(
+                model=endpoint["model"],
+                messages=cache_messages,
+                temperature=body.temperature if body.temperature is not None else endpoint.get("temperature"),
+                max_tokens=body.max_tokens or endpoint.get("max_tokens"),
+                top_p=body.top_p,
+                tool_params=_tool_params(body),
+            )
+            cache_hit = await check_cache(org_id, endpoint["id"], prompt_hash)
+
+        if cache_hit is not None:
+            cached_response = json.loads(cache_hit["response_body"])
+            # Capture request/response for the run drawer when the org opts in, so a
+            # served-from-cache call doesn't wrongly show "(body logging disabled)".
+            cache_resp_text = _response_text(_first_message(cached_response)) if capture_response else None
+        else:
+            # Build final messages (system prompt prepended if configured)
+            final_messages = scanned_messages
+            if endpoint.get("system_prompt"):
+                final_messages = [{"role": "system", "content": endpoint["system_prompt"]}] + scanned_messages
+            kwargs = _build_llm_kwargs(body, endpoint)
     except BaseException:
         await _release_call(org_id, estimated_cost)
         raise
 
-    # --- Cache check (exact match, after guardrails for security) ---
-    prompt_hash = None
-    cache_hit = None
-    use_cache = (
-        endpoint.get("cache_enabled")
-        and not body.stream
-        and await is_cache_globally_enabled(org_id)
-    )
-    if use_cache:
-        # Include system prompt in hash — it affects the LLM response
-        cache_messages = scanned_messages
-        if endpoint.get("system_prompt"):
-            cache_messages = [{"role": "system", "content": endpoint["system_prompt"]}] + scanned_messages
-        prompt_hash = generate_cache_key(
-            model=endpoint["model"],
-            messages=cache_messages,
-            temperature=body.temperature if body.temperature is not None else endpoint.get("temperature"),
-            max_tokens=body.max_tokens or endpoint.get("max_tokens"),
-            top_p=body.top_p,
-            tool_params=_tool_params(body),
-        )
-        cache_hit = await check_cache(org_id, endpoint["id"], prompt_hash)
-
     if cache_hit is not None:
-        cached_response = json.loads(cache_hit["response_body"])
-
-        # Capture request/response for the run drawer when the org opts in, so a
-        # served-from-cache call doesn't wrongly show "(body logging disabled)".
-        cache_resp_text = _response_text(_first_message(cached_response)) if capture_response else None
-
         await _settle(
             estimated_cost,  # released in full: a cache hit is free
             organization_id=org_id,
@@ -419,13 +432,6 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
             content=cached_response,
             headers={"x-vw-cache": "HIT"},
         )
-
-    # Build final messages (system prompt prepended if configured)
-    final_messages = scanned_messages
-    if endpoint.get("system_prompt"):
-        final_messages = [{"role": "system", "content": endpoint["system_prompt"]}] + scanned_messages
-
-    kwargs = _build_llm_kwargs(body, endpoint)
 
     start_time = time.time()
 

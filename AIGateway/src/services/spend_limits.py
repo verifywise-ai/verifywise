@@ -26,12 +26,15 @@ calls let through just before it was reached. When the call finishes,
 settle_limits swaps the estimate for what it used. Each period starts a new
 usage row, so nothing resets them.
 
-TPM and RPM caps count per minute in Redis and follow RATE_LIMIT_FAIL_MODE,
-like the endpoint and key rate limits: tokens are counted when a call
-finishes, and a call is refused while the current minute's count is at the cap.
+TPM and RPM caps count per clock minute in Redis and follow
+RATE_LIMIT_FAIL_MODE, like the endpoint and key rate limits. A call is refused
+while the current minute's count is at the cap; a request is counted once the
+call has passed every limit and the budget (count_request), its tokens when it
+finishes. Calls let through together can pass a cap by those few calls.
 """
 
 import hashlib
+import json
 import logging
 import time
 from contextvars import ContextVar
@@ -45,12 +48,12 @@ from sqlalchemy import text
 from config import settings
 from database.db import get_db
 from services import lookup_cache
-from utils.rate_limit import RateLimiterUnavailable, check_rate_limit
+from utils.rate_limit import RateLimiterUnavailable
 from utils.redis import get_redis, log_fail_closed, log_fail_open
 
 logger = logging.getLogger("uvicorn")
 
-TPM_WINDOW_SECONDS = 60
+MINUTE_SECONDS = 60
 
 
 class SpendLimitExceeded(HTTPException):
@@ -113,6 +116,17 @@ async def active_limits(organization_id: int) -> tuple:
     return await lookup_cache.fetch("spend_limits", organization_id, lambda: _load_limits(organization_id))
 
 
+def tag_text(value) -> Optional[str]:
+    """A key tag's value as the limit form offers it (Postgres's
+    jsonb_each_text, trimmed): text as it is, anything else as JSON, so
+    true is "true" and 100 is "100", never Python's "True" or "100.0"."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value.strip()
+    return json.dumps(value)
+
+
 def end_user_subject(virtual_key_id: int, end_user: str) -> str:
     """Where an end user's usage counts: per key, hashed, so any text the app
     sends fits the column and the raw user is not stored."""
@@ -130,8 +144,8 @@ def applicable_limits(limits, vk: dict) -> list[AppliedLimit]:
             if limit["virtual_key_id"] == vk["id"]:
                 applied.append(AppliedLimit(limit, ""))
         elif scope == "tag":
-            value = key_tags.get(limit["tag_name"])
-            if value is not None and str(value) == limit["tag_value"]:
+            value = tag_text(key_tags.get(limit["tag_name"]))
+            if value is not None and value == (limit["tag_value"] or "").strip():
                 applied.append(AppliedLimit(limit, ""))
         elif scope == "end_user" and end_user:
             if limit["end_user"] is None or limit["end_user"] == end_user:
@@ -145,8 +159,8 @@ def _subject_key(applied: AppliedLimit) -> str:
     return f"{applied.limit['id']}:{applied.subject or '-'}"
 
 
-def _tpm_key(applied: AppliedLimit, minute: int) -> str:
-    return f"gw:tpm:{_subject_key(applied)}:{minute}"
+def _minute_key(kind: str, applied: AppliedLimit, minute: int) -> str:
+    return f"gw:{kind}:{_subject_key(applied)}:{minute}"
 
 
 def _fail(action: str, error: Exception) -> None:
@@ -159,43 +173,49 @@ def _fail(action: str, error: Exception) -> None:
 
 
 async def enforce_rate_caps(applied: list[AppliedLimit]) -> None:
-    """Refuse the call (429) when a limit's requests or tokens this minute
-    are at their cap. A request is counted as it is let through."""
-    for item in applied:
-        rpm = item.limit.get("rpm_limit")
-        if rpm and not await check_rate_limit(f"lim:{_subject_key(item)}", rpm):
-            raise SpendLimitRateExceeded(item.limit["name"], "requests")
-    capped = [item for item in applied if item.limit.get("tpm_limit")]
-    if not capped:
+    """Refuse the call (429) when a limit's requests or tokens this minute are
+    at their cap. Only reads: a request is counted by count_request once every
+    limit and the budget let it through, so a refused call uses up no cap."""
+    checks = [
+        (item, kind, item.limit[field], unit)
+        for item in applied
+        for kind, field, unit in (("lrpm", "rpm_limit", "requests"), ("tpm", "tpm_limit", "tokens"))
+        if item.limit.get(field)
+    ]
+    if not checks:
         return
-    minute = int(time.time() // TPM_WINDOW_SECONDS)
+    minute = int(time.time() // MINUTE_SECONDS)
     try:
         redis = await get_redis()
-        counts = await redis.mget([_tpm_key(item, minute) for item in capped])
+        counts = await redis.mget([_minute_key(kind, item, minute) for item, kind, _cap, _unit in checks])
     except Exception as e:
-        _fail("Token rate limit check", e)
+        _fail("Spend limit rate check", e)
         return
-    for item, count in zip(capped, counts):
-        if count is not None and int(count) >= item.limit["tpm_limit"]:
-            raise SpendLimitRateExceeded(item.limit["name"], "tokens")
+    for (item, _kind, cap, unit), count in zip(checks, counts):
+        if count is not None and int(count) >= cap:
+            raise SpendLimitRateExceeded(item.limit["name"], unit)
 
 
-async def _record_tokens(applied: list[AppliedLimit], tokens: int) -> None:
-    capped = [item for item in applied if item.limit.get("tpm_limit")]
-    if not capped or tokens <= 0:
+async def _count(kind: str, field: str, applied: list[AppliedLimit], amount: int) -> None:
+    capped = [item for item in applied if item.limit.get(field)]
+    if not capped or amount <= 0:
         return
-    minute = int(time.time() // TPM_WINDOW_SECONDS)
+    minute = int(time.time() // MINUTE_SECONDS)
     try:
         redis = await get_redis()
         pipe = redis.pipeline()
         for item in capped:
-            key = _tpm_key(item, minute)
-            pipe.incrby(key, tokens)
-            pipe.expire(key, TPM_WINDOW_SECONDS * 2)
+            key = _minute_key(kind, item, minute)
+            pipe.incrby(key, amount)
+            pipe.expire(key, MINUTE_SECONDS * 2)
         await pipe.execute()
     except Exception as e:
-        # Counting after the call: nothing to refuse, the tokens go uncounted.
-        logger.warning(f"Could not count tokens for token rate limits: {e}")
+        # The call is already let through: nothing to refuse, it goes uncounted.
+        logger.warning(f"Could not count a call for spend limit rate caps: {e}")
+
+
+async def _record_tokens(applied: list[AppliedLimit], tokens: int) -> None:
+    await _count("tpm", "tpm_limit", applied, tokens)
 
 
 # ─── USD and token caps (database) ───────────────────────────────────────────
@@ -314,6 +334,14 @@ async def check_call(vk: dict, estimated_cost: float, estimated_tokens: int) -> 
     reservations = await reserve_limits(applied, estimated_cost, estimated_tokens)
     _call_limits.set((applied, reservations))
     return True
+
+
+async def count_request() -> None:
+    """The call passed every limit and the organization budget: count it on
+    its limits' requests-per-minute caps. Never raises."""
+    held = _call_limits.get()
+    if held:
+        await _count("lrpm", "rpm_limit", held[0], 1)
 
 
 async def release_call() -> None:

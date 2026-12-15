@@ -21,9 +21,8 @@ import routers.proxy as proxy  # noqa: E402
 import routers.spend_limits as limits_router  # noqa: E402
 from services import spend_limits  # noqa: E402
 from services.spend_limits import AppliedLimit, Reservation  # noqa: E402
-from utils import rate_limit  # noqa: E402
 from utils.rate_limit import RateLimiterUnavailable  # noqa: E402
-from conftest import FakeRedis, FakeResult, FakeSession, make_get_db  # noqa: E402
+from conftest import FakeResult, FakeSession, make_get_db  # noqa: E402
 
 PERIOD = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
@@ -72,9 +71,21 @@ def test_a_tag_the_request_sends_never_counts():
     assert not spend_limits.applicable_limits(limits, key(metadata={}, team="search"))
 
 
-def test_a_non_text_key_tag_is_compared_as_text():
-    limits = [limit(1, "tag", tag_name="cost_center", tag_value="42")]
-    assert spend_limits.applicable_limits(limits, key(metadata={"cost_center": 42}))
+@pytest.mark.parametrize("metadata_value, limit_value", [
+    (42, "42"),
+    (100.0, "100.0"),
+    (True, "true"),
+    ("  search ", "search"),
+])
+def test_a_key_tag_matches_the_value_the_form_offers(metadata_value, limit_value):
+    """The form offers Postgres's jsonb_each_text of the key's tags, trimmed."""
+    limits = [limit(1, "tag", tag_name="t", tag_value=limit_value)]
+    assert spend_limits.applicable_limits(limits, key(metadata={"t": metadata_value}))
+
+
+def test_a_true_tag_does_not_match_python_text():
+    limits = [limit(1, "tag", tag_name="t", tag_value="True")]
+    assert not spend_limits.applicable_limits(limits, key(metadata={"t": True}))
 
 
 def test_an_end_user_limit_needs_a_user_on_the_call():
@@ -241,32 +252,45 @@ class FakeCounterRedis:
 
 @pytest.fixture
 def redis(monkeypatch):
-    """RPM caps go through utils.rate_limit (sorted sets), TPM caps through
-    spend_limits' own counters."""
-    rpm, tpm = FakeRedis(), FakeCounterRedis()
+    fake = FakeCounterRedis()
 
-    async def get_rpm():
-        return rpm
+    async def get():
+        return fake
 
-    async def get_tpm():
-        return tpm
-
-    monkeypatch.setattr(rate_limit, "get_redis", get_rpm)
-    monkeypatch.setattr(spend_limits, "get_redis", get_tpm)
+    monkeypatch.setattr(spend_limits, "get_redis", get)
+    return fake
 
 
 async def test_rpm_refuses_with_429_at_the_cap(redis):
     applied = [AppliedLimit(limit(1, rpm_limit=2), "")]
-    await spend_limits.enforce_rate_caps(applied)
-    await spend_limits.enforce_rate_caps(applied)
+    for _ in range(2):
+        await spend_limits.enforce_rate_caps(applied)
+        await spend_limits._count("lrpm", "rpm_limit", applied, 1)
     with pytest.raises(HTTPException) as refused:
         await spend_limits.enforce_rate_caps(applied)
-    assert refused.value.status_code == 429
+    assert refused.value.status_code == 429 and "requests" in refused.value.detail
+
+
+async def test_a_check_alone_counts_no_request(redis):
+    """A call refused after the check (by another limit or the budget) must
+    not use up the requests-per-minute cap."""
+    applied = [AppliedLimit(limit(1, rpm_limit=1), "")]
+    for _ in range(3):
+        await spend_limits.enforce_rate_caps(applied)
+    assert redis.counters == {}
+
+
+async def test_count_request_counts_the_call_on_its_rpm_limits(monkeypatch, redis):
+    session = FakeSession()
+    await _checked_call(monkeypatch, session, [limit(1, virtual_key_id=7, rpm_limit=1)])
+    await spend_limits.count_request()
+    with pytest.raises(HTTPException):
+        await spend_limits.enforce_rate_caps([AppliedLimit(limit(1, virtual_key_id=7, rpm_limit=1), "")])
 
 
 async def test_rpm_counts_each_end_user_on_their_own(redis):
     capped = limit(1, "end_user", rpm_limit=1)
-    await spend_limits.enforce_rate_caps([AppliedLimit(capped, "7:a")])
+    await spend_limits._count("lrpm", "rpm_limit", [AppliedLimit(capped, "7:a")], 1)
     await spend_limits.enforce_rate_caps([AppliedLimit(capped, "7:b")])
 
 
@@ -287,7 +311,6 @@ async def test_an_unreachable_redis_follows_the_fail_mode(monkeypatch, mode, ref
         raise ConnectionError("redis down")
 
     monkeypatch.setattr(spend_limits, "get_redis", down)
-    monkeypatch.setattr(rate_limit, "get_redis", down)
     monkeypatch.setattr(settings, "rate_limit_fail_mode", mode)
     for capped in (limit(1, rpm_limit=5), limit(2, tpm_limit=5)):
         call = spend_limits.enforce_rate_caps([AppliedLimit(capped, "")])
@@ -305,11 +328,14 @@ async def test_a_budget_refusal_releases_the_limits(monkeypatch):
     release = AsyncMock()
     monkeypatch.setattr(proxy.spend_limits, "check_call", AsyncMock(return_value=True))
     monkeypatch.setattr(proxy.spend_limits, "release_call", release)
+    count = AsyncMock()
+    monkeypatch.setattr(proxy.spend_limits, "count_request", count)
     monkeypatch.setattr(proxy, "check_org_budget", AsyncMock(return_value=False))
     with pytest.raises(HTTPException) as refused:
         await proxy._reserve_call(key(), 0.5, 100, "Organization budget limit exceeded")
     assert refused.value.status_code == 402
     release.assert_awaited_once()
+    count.assert_not_awaited()
 
 
 async def test_a_budget_check_that_fails_releases_the_limits(monkeypatch):
@@ -326,8 +352,11 @@ async def test_a_call_under_a_limit_settles_before_its_response(monkeypatch):
     monkeypatch.setattr(proxy.spend_limits, "check_call", AsyncMock(return_value=True))
     monkeypatch.setattr(proxy, "check_org_budget", AsyncMock(return_value=True))
     monkeypatch.setattr(proxy, "reserved_against_hard_limit", lambda: False)
+    count = AsyncMock()
+    monkeypatch.setattr(proxy.spend_limits, "count_request", count)
     await proxy._reserve_call({**key(), "max_budget_usd": None}, 0.5, 100, "refused")
     assert proxy._settle_before_response.get() is True
+    count.assert_awaited_once()
 
 
 async def test_a_blocked_call_gives_back_both_estimates(monkeypatch):
@@ -337,6 +366,14 @@ async def test_a_blocked_call_gives_back_both_estimates(monkeypatch):
     monkeypatch.setattr(proxy.spend_limits, "release_call", release)
     await proxy._release_call(1, 0.5)
     reconcile.assert_awaited_once_with(1, 0.5, 0)
+    release.assert_awaited_once()
+
+
+async def test_a_failed_budget_release_does_not_hide_the_refusal(monkeypatch):
+    release = AsyncMock()
+    monkeypatch.setattr(proxy, "reconcile_budget", AsyncMock(side_effect=RuntimeError("lock timeout")))
+    monkeypatch.setattr(proxy.spend_limits, "release_call", release)
+    await proxy._release_call(1, 0.5)               # does not raise
     release.assert_awaited_once()
 
 

@@ -125,12 +125,12 @@ _DELETE = text("""
 
 # The tags Admins have set on the organization's keys, for the limit form.
 _KEY_TAGS = text("""
-    SELECT DISTINCT t.key AS name, t.value AS value
+    SELECT DISTINCT t.key AS name, BTRIM(t.value) AS value
     FROM ai_gateway_virtual_keys vk,
          jsonb_each_text(
              CASE WHEN jsonb_typeof(vk.metadata) = 'object' THEN vk.metadata ELSE '{}'::jsonb END
          ) AS t
-    WHERE vk.organization_id = :org_id
+    WHERE vk.organization_id = :org_id AND t.value IS NOT NULL AND BTRIM(t.value) <> ''
     ORDER BY 1, 2
     LIMIT 500
 """)
