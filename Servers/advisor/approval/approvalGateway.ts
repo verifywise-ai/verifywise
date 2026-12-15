@@ -10,6 +10,7 @@ import { isAutoRejectable, evaluateRules, deriveFacts } from "./rules";
 import type { RuleDecision } from "./ruleEngine";
 import { storeConfirmation, resolveConfirmation } from "../confirmation/confirmationStore";
 import { writeToolExecutors } from "../confirmation/createWriteTool";
+import { useCaseRefusalForTool } from "../functions/useCaseScope";
 import type { ConfirmationRequest, ConfirmationToolResult } from "../confirmation/types";
 import type { SubmitForApprovalConfig, ApprovalContext, StateHistoryEntry } from "./types";
 import { REQUESTER_CLIENT_DATE_PARAM } from "./types";
@@ -763,6 +764,15 @@ async function approveActionImpl(
 
   let result: unknown;
   try {
+    // The tool bridge checked the use cases this action names when it was
+    // requested. The requester may have lost access since.
+    const refusal = await useCaseRefusalForTool(
+      record.tool_name,
+      inputParams,
+      organizationId,
+      true,
+    );
+    if (refusal) throw new Error(refusal);
     result = await executor(inputParams, organizationId);
     const failure = executionFailureMessage(result);
     if (failure) throw new Error(failure);

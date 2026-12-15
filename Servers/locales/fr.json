@@ -1908,5 +1908,7 @@
   "Choose the people to notify from the Admins of this organization": "Choisissez les personnes à notifier parmi les administrateurs de cette organisation",
   "The owner must be an Admin of this organization": "Le responsable doit être un administrateur de cette organisation",
   "Only an Admin can open the Copilot usage results": "Seul un administrateur peut ouvrir les résultats de l'utilisation de Copilot",
-  "Open Microsoft 365 Copilot": "Ouvrir Microsoft 365 Copilot"
+  "Open Microsoft 365 Copilot": "Ouvrir Microsoft 365 Copilot",
+  "Your role does not allow changing files": "Votre rôle ne permet pas de modifier les fichiers",
+  "Your role does not allow changing models": "Votre rôle ne permet pas de modifier les modèles"
 }

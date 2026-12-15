@@ -11,6 +11,7 @@ import {
 import { createTestApp, testRequest } from "../setup";
 import { availableFileManagementTools } from "../../../advisor/functions/fileManagementFunctions";
 import { availableModelInventoryTools } from "../../../advisor/functions/modelInventoryFunctions";
+import { availableReportingTools } from "../../../advisor/functions/reportingFunctions";
 import { availableVirtualFolderTools } from "../../../advisor/functions/virtualFolderFunctions";
 import {
   createTestFile,
@@ -429,6 +430,38 @@ describe("file list access", () => {
     expect(await seen(await user("Auditor", projectId))).toEqual(everything);
     expect(await seen(await user("Admin"))).toEqual(everything);
     expect(await seen()).toEqual(nothing);
+  });
+
+  it("shows the advisor's user only the reports of use cases they can see", async () => {
+    const report = await createTestFile(orgId, ownerId, {
+      project_id: projectId,
+      filename: "risks.pdf",
+    });
+    await sequelize.query(`UPDATE files SET source = 'Project risks report' WHERE id = :report`, {
+      replacements: { report },
+    });
+    const read = async (params: Record<string, unknown>) => ({
+      ids: (await availableReportingTools.fetch_reports(params, orgId)).map(
+        (row: { id: number }) => row.id,
+      ),
+      analytics: await availableReportingTools.get_reporting_analytics(params, orgId),
+    });
+
+    for (const userId of [ownerId, await user("Admin"), await user("Auditor", projectId)]) {
+      const { ids, analytics } = await read({ _userId: userId });
+      expect(ids).toEqual([report]);
+      expect(analytics).toMatchObject({ totalReports: 1 });
+    }
+    for (const params of [{ _userId: await user("Editor") }, {}]) {
+      const { ids, analytics } = await read(params);
+      expect(ids).toEqual([]);
+      expect(analytics).toEqual({
+        totalReports: 0,
+        sourceDistribution: {},
+        projectDistribution: {},
+        recentReports: [],
+      });
+    }
   });
 
   it("files, unfiles and shows the folders and history of only files the caller can open", async () => {

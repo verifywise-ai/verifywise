@@ -8,6 +8,7 @@ import {
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import { server } from "../../../../../test/mocks/server";
 import GenericFrameworkDrawer from "../index";
+import * as evidenceAttach from "../../shared/attachPendingEvidence";
 
 const baseProps = {
   open: false,
@@ -115,6 +116,29 @@ describe("GenericFrameworkDrawer - framework-specific behavior", () => {
     // Give any (unwanted) effect a tick to fire before asserting it didn't.
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(implSpy).not.toHaveBeenCalled();
+  });
+
+  it("says so when the record was saved but a picked file was not attached", async () => {
+    server.use(
+      http.get("/api/frameworks/2/impl/l2/10", () =>
+        HttpResponse.json({ data: { status: "In progress", risks: [] } }),
+      ),
+      http.get("/api/frameworks/2/impl/l2/10/risks", () => HttpResponse.json({ data: [] })),
+      http.patch("/api/frameworks/2/impl/l2/10", () => HttpResponse.json({ data: {} })),
+    );
+    const attach = vi.spyOn(evidenceAttach, "attachPendingEvidence").mockResolvedValue(false);
+    const onSaveSuccess = vi.fn();
+    renderWithProviders(
+      <GenericFrameworkDrawer {...baseProps} open={true} onSaveSuccess={onSaveSuccess} />,
+    );
+    await waitFor(() => expect(screen.getByText("Save")).not.toBeDisabled());
+    fireEvent.click(screen.getByText("Save"));
+
+    await waitFor(() =>
+      expect(onSaveSuccess).toHaveBeenCalledWith(true, evidenceAttach.EVIDENCE_ATTACH_FAILED, 10),
+    );
+    expect(screen.getByTestId("alert-toast")).toHaveAttribute("data-variant", "error");
+    attach.mockRestore();
   });
 
   it("calls onSaveSuccess and shows a success alert after a successful save", async () => {

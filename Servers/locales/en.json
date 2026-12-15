@@ -1901,5 +1901,7 @@
   "Choose the people to notify from the Admins of this organization": "Choose the people to notify from the Admins of this organization",
   "The owner must be an Admin of this organization": "The owner must be an Admin of this organization",
   "Only an Admin can open the Copilot usage results": "Only an Admin can open the Copilot usage results",
-  "Open Microsoft 365 Copilot": "Open Microsoft 365 Copilot"
+  "Open Microsoft 365 Copilot": "Open Microsoft 365 Copilot",
+  "Your role does not allow changing files": "Your role does not allow changing files",
+  "Your role does not allow changing models": "Your role does not allow changing models"
 }
