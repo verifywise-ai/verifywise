@@ -83,12 +83,19 @@ jest.mock("../../database/db", () => ({
   },
 }));
 
-import { createThreshold, deleteThreshold, getThresholds } from "../mrmMonitoring.ctrl";
+import {
+  createThreshold,
+  deleteThreshold,
+  getThresholds,
+  updateThreshold,
+} from "../mrmMonitoring.ctrl";
 import {
   createThresholdQuery,
   deleteThresholdQuery,
+  getThresholdByIdQuery,
   getThresholdsQuery,
   modelExistsForOrgQuery,
+  updateThresholdQuery,
 } from "../../utils/mrmMonitoring.utils";
 import {
   MrmBreachAction,
@@ -100,6 +107,8 @@ const mockList = getThresholdsQuery as jest.MockedFunction<typeof getThresholdsQ
 const mockDelete = deleteThresholdQuery as jest.MockedFunction<typeof deleteThresholdQuery>;
 const mockCreate = createThresholdQuery as jest.MockedFunction<typeof createThresholdQuery>;
 const mockExists = modelExistsForOrgQuery as jest.MockedFunction<typeof modelExistsForOrgQuery>;
+const mockGetById = getThresholdByIdQuery as jest.MockedFunction<typeof getThresholdByIdQuery>;
+const mockUpdate = updateThresholdQuery as jest.MockedFunction<typeof updateThresholdQuery>;
 
 function createReq(overrides?: Partial<Request>): any {
   return {
@@ -309,6 +318,88 @@ describe("mrmMonitoring thresholds", () => {
       expect(res.json).toHaveBeenCalledWith({
         message: "Not Found",
         data: "Model not found",
+      });
+    });
+  });
+
+  describe("updateThreshold", () => {
+    const stored = {
+      id: 7,
+      op: MrmThresholdOp.OUTSIDE,
+      value_num: null,
+      value_lo: 1,
+      value_hi: 10,
+    };
+    const updated = { id: 7, op: MrmThresholdOp.OUTSIDE, value_lo: 1, value_hi: 10 };
+
+    it("returns 200 and keeps stored fields the body omits", async () => {
+      mockGetById.mockResolvedValue(stored as never);
+      mockUpdate.mockResolvedValue(updated as never);
+      const req = createReq({ params: { id: "7" }, body: {} } as Partial<Request>);
+      const res = createRes();
+
+      await updateThreshold(req, res);
+
+      expect(mockGetById).toHaveBeenCalledWith(7, 1);
+      expect(mockUpdate).toHaveBeenCalledWith(7, 1, {
+        segment: undefined,
+        window: undefined,
+        op: undefined,
+        value_num: undefined,
+        value_lo: undefined,
+        value_hi: undefined,
+        severity: undefined,
+        breach_action: undefined,
+        active: undefined,
+      });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: updated });
+    });
+
+    it("returns 400 when the id is not a number", async () => {
+      const req = createReq({ params: { id: "abc" } } as Partial<Request>);
+      const res = createRes();
+
+      await updateThreshold(req, res);
+
+      expect(mockGetById).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "Invalid threshold id",
+      });
+    });
+
+    it("returns 400 when a stored outside band is updated so value_lo is not below value_hi", async () => {
+      mockGetById.mockResolvedValue(stored as never);
+      const req = createReq({
+        params: { id: "7" },
+        body: { value_lo: 12 },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await updateThreshold(req, res);
+
+      expect(mockUpdate).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "value_lo must be less than value_hi for the 'outside' operator",
+      });
+    });
+
+    it("returns 404 when the threshold is not found", async () => {
+      mockGetById.mockResolvedValue(null);
+      const req = createReq({ params: { id: "7" } } as Partial<Request>);
+      const res = createRes();
+
+      await updateThreshold(req, res);
+
+      expect(mockUpdate).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Not Found",
+        data: "Threshold not found",
       });
     });
   });
