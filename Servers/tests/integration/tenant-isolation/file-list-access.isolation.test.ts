@@ -95,6 +95,82 @@ describe("file list access", () => {
     await cleanupDatabase();
   });
 
+  it("deletes, tags and links to evidence or a policy only files the caller can open", async () => {
+    const outsiderId = await user("Editor");
+    const outsider = await apiFor(outsiderId, "Editor");
+    const owner = await apiFor(ownerId, "Editor");
+    const ownProject = await createTestProject(orgId, outsiderId);
+    const missingId = fileId + 1000;
+    const fileRow = async () =>
+      (
+        (await sequelize.query(`SELECT id, tags FROM files WHERE id = :fileId`, {
+          replacements: { fileId },
+          type: QueryTypes.SELECT,
+        })) as { id: number; tags: string[] | null }[]
+      )[0];
+    const tagsBefore = (await fileRow()).tags;
+
+    // Deleting with an upload to the caller's own use case.
+    const removeWithUpload = (id: number) =>
+      outsider
+        .post("/api/files")
+        .field("project_id", String(ownProject))
+        .field("question_id", "1")
+        .field("delete", JSON.stringify([id]));
+    const deleteRefused = await removeWithUpload(fileId);
+    expect(deleteRefused.status).toBe(403);
+    expect(deleteRefused.body).toEqual((await removeWithUpload(missingId)).body);
+    expect(await fileRow()).toBeDefined();
+    // An organization-level file, which every member can open, is not this use case's.
+    const orgFile = await createTestFile(orgId, ownerId);
+    expect((await removeWithUpload(orgFile)).status).toBe(403);
+    expect(
+      await sequelize.query(`SELECT id FROM files WHERE id = :orgFile`, {
+        replacements: { orgFile },
+        type: QueryTypes.SELECT,
+      }),
+    ).toHaveLength(1);
+
+    const retag = (api: typeof owner, id: number) =>
+      api.patch("/api/files/bulk-tags").send({ ids: [id], tags: ["changed"], mode: "set" });
+    const tagRefused = await retag(outsider, fileId);
+    expect(tagRefused.status).toBe(403);
+    expect(tagRefused.body).toEqual((await retag(outsider, missingId)).body);
+    expect((await fileRow()).tags).toEqual(tagsBefore);
+    expect((await retag(owner, fileId)).status).toBe(200);
+    expect((await fileRow()).tags).toEqual(["changed"]);
+
+    const evidence = (api: typeof owner, id: number) =>
+      api.post("/api/evidenceHub").send({
+        evidence_name: `Evidence ${++counter}`,
+        evidence_type: "Other",
+        evidence_files: [{ id }],
+      });
+    const evidenceRefused = await evidence(outsider, fileId);
+    expect(evidenceRefused.status).toBe(400);
+    expect(evidenceRefused.body).toEqual((await evidence(outsider, missingId)).body);
+    const created = await evidence(owner, fileId);
+    expect(created.status).toBe(201);
+    // A file the evidence already links to is not checked again.
+    const renamed = await outsider
+      .patch(`/api/evidenceHub/${created.body.data.id}`)
+      .send({ evidence_name: "Renamed", evidence_files: [{ id: fileId }] });
+    expect(renamed.status).toBe(200);
+
+    const [policy] = (await sequelize.query(
+      `INSERT INTO policy_manager (organization_id, title) VALUES (:orgId, 'Policy') RETURNING id`,
+      { replacements: { orgId }, type: QueryTypes.SELECT },
+    )) as { id: number }[];
+    const linkToPolicy = (api: typeof owner, id: number) =>
+      api
+        .post(`/api/policy-linked/${policy.id}/linked-objects`)
+        .send({ object_type: "evidence", object_ids: [id] });
+    const linkRefused = await linkToPolicy(outsider, fileId);
+    expect(linkRefused.status).toBe(403);
+    expect(linkRefused.body).toEqual((await linkToPolicy(outsider, missingId)).body);
+    expect((await linkToPolicy(owner, fileId)).status).toBe(201);
+  });
+
   it("lists a requirement's files only to people who can read its use case", async () => {
     const target = await createTestIsoSubclauseTarget(orgId, projectId);
     await createTestFileEntityLink(orgId, { file_id: fileId, ...target });

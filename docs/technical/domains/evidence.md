@@ -731,7 +731,8 @@ Every model, risk and training id the write adds must be the organization's
 write transaction); otherwise 400. Ids the stored row already links to are not
 re-checked, so evidence that points at a since-deleted record stays editable.
 Every file in `evidence_files` must be one of the organization's files too, or
-the answer is 400.
+the answer is 400. A file the record does not link yet must also be one the caller can open, with the same
+400 as a missing file; files it already links are not checked again.
 
 The advisor's evidence tools (`agent_create_evidence`, `agent_update_evidence`,
 `agent_delete_evidence`) follow the same rules for the acting user: the write
@@ -760,6 +761,12 @@ AI-suggested template controls) it lists only the files the caller can open.
 `POST /files/attach` answers 404 for a file the organization does not have;
 `POST /files/attach-bulk` reports it per file as `success: false`. Putting files
 in folders answers 404 in the same way, for the folder as well.
+
+Files the caller cannot open (`fileAccessPredicate`) count as missing, with the same answer as an
+unknown id, in the ids of `body.delete` on `POST /files` (403; these must also be files of the
+target use case), in `PATCH /files/bulk-tags` (403),
+and in evidence files linked to a policy (403). `fileReaderIdsSql` (`utils/fileUpload.utils.ts`)
+adds that rule to `assertOrgOwnsIds`; it adds nothing for an Admin.
 
 ### File Manager
 

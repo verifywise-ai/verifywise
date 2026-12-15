@@ -5,6 +5,7 @@ import { PolicyLinkedObjectsModel } from "../domain.layer/models/policy/policy_l
 import { assertOrgOwnsIds } from "./bulkAction.utils";
 import { policyExistsInOrganizationQuery } from "./policyManager.utils";
 import { riskIdVisibilitySql, riskVisibilitySql, RiskViewer } from "./riskVisibility.utils";
+import { fileReaderIdsSql } from "./fileUpload.utils";
 import {
   NotFoundException,
   ValidationException,
@@ -56,7 +57,13 @@ export const linkObjectsToPolicyQuery = async (
     ids: objectIds,
     organizationId,
     transaction,
-    extra: table === "risks" ? riskVisibilitySql(table, viewer) : undefined,
+    // A risk the viewer cannot see, or a file they cannot open, counts as missing.
+    extra:
+      table === "risks"
+        ? riskVisibilitySql(table, viewer)
+        : "system" in viewer
+          ? undefined
+          : fileReaderIdsSql(viewer),
   });
 
   const existingRows = (await sequelize.query(
