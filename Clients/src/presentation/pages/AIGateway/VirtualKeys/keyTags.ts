@@ -15,7 +15,8 @@ export type KeyTags = Record<string, string>;
 export type TagParseResult = { tags: KeyTags } | { error: string };
 
 export function parseKeyTags(text: string): TagParseResult {
-  const tags: KeyTags = {};
+  // A Map, so a name such as "constructor" or "__proto__" is a name like any other.
+  const tags = new Map<string, string>();
   const parts = text
     .split(",")
     .map((part) => part.trim())
@@ -32,11 +33,12 @@ export function parseKeyTags(text: string): TagParseResult {
     if (value.length > MAX_TAG_VALUE_LENGTH) {
       return { error: "Tag values can be up to 512 characters" };
     }
-    if (name in tags) return { error: "Each tag name can be used once" };
-    tags[name] = value;
+    if (tags.has(name)) return { error: "Each tag name can be used once" };
+    tags.set(name, value);
   }
-  if (Object.keys(tags).length > MAX_KEY_TAGS) return { error: "A key can have up to 16 tags" };
-  return { tags };
+  if (tags.size > MAX_KEY_TAGS) return { error: "A key can have up to 16 tags" };
+  // fromEntries defines own properties, so "__proto__" stays a tag.
+  return { tags: Object.fromEntries(tags) };
 }
 
 // A value with a comma can't be written in the comma-separated field.

@@ -13,10 +13,8 @@ that crosses a limit is always checked.
 """
 
 import asyncio
-import calendar
 import logging
 import time
-from datetime import datetime, timezone
 from typing import Any, Optional
 
 from sqlalchemy import text
@@ -53,50 +51,61 @@ def _run_now_event() -> asyncio.Event:
 _background: set[asyncio.Task] = set()
 
 
-def _monthly_alert_ttl() -> tuple[str, int]:
-    """Current month (YYYY-MM, UTC) and the seconds left in it."""
-    now = datetime.now(timezone.utc)
-    days_in_month = calendar.monthrange(now.year, now.month)[1]
-    return now.strftime("%Y-%m"), (days_in_month - now.day + 1) * 86400
-
-
+# Every month decision is taken on the database clock, the one the monthly
+# reset writes: which month an alert is claimed for (alert_month, ttl) and
+# whether this month's reset has run.
+#
 # awaiting_reset: on the 1st, until the monthly reset job has run (it records
 # it on the row: period_start, budget_reset_at), the spend is last month's.
 # An alert from it would be stale and would use up the new month's alert. A
-# row the job has never reset waits only that day.
+# row created this month has nothing from last month; one the job has never
+# reset waits only that day.
 _ORG_BUDGET = text("""
     SELECT monthly_limit_usd, current_spend_usd, alert_threshold_pct, is_hard_limit,
            (NOW() < DATE_TRUNC('month', NOW()) + INTERVAL '1 day'
-            AND NOT COALESCE(period_start >= DATE_TRUNC('month', NOW()), false)) AS awaiting_reset
+            AND NOT COALESCE(period_start >= DATE_TRUNC('month', NOW()), false)
+            AND NOT COALESCE(created_at >= DATE_TRUNC('month', NOW()), false)) AS awaiting_reset,
+           TO_CHAR(DATE_TRUNC('month', NOW()), 'YYYY-MM') AS alert_month,
+           CEIL(EXTRACT(EPOCH FROM DATE_TRUNC('month', NOW()) + INTERVAL '1 month' - NOW())) AS ttl
     FROM ai_gateway_budgets WHERE organization_id = :org_id
 """)
 
 _KEY_BUDGET = text("""
     SELECT organization_id, name, max_budget_usd, current_spend_usd,
            (NOW() < DATE_TRUNC('month', NOW()) + INTERVAL '1 day'
-            AND NOT COALESCE(budget_reset_at > DATE_TRUNC('month', NOW()), false)) AS awaiting_reset
+            AND NOT COALESCE(budget_reset_at > DATE_TRUNC('month', NOW()), false)
+            AND NOT COALESCE(created_at >= DATE_TRUNC('month', NOW()), false)) AS awaiting_reset,
+           TO_CHAR(DATE_TRUNC('month', NOW()), 'YYYY-MM') AS alert_month,
+           CEIL(EXTRACT(EPOCH FROM DATE_TRUNC('month', NOW()) + INTERVAL '1 month' - NOW())) AS ttl
     FROM ai_gateway_virtual_keys WHERE id = :vk_id
 """)
 
-
-def _plain(row: dict[str, Any]) -> dict[str, Any]:
-    """A row the notification payload can carry: DECIMAL columns come back as
-    Decimal, which JSON cannot encode."""
-    return {k: float(v) if hasattr(v, "is_finite") else v for k, v in row.items()}
+# Columns that steer the check, not part of the alert.
+_CHECK_COLUMNS = ("awaiting_reset", "alert_month", "ttl")
 
 
-async def _send_once_this_month(key: str, send) -> None:
-    """Send an alert unless it was sent this month. The month is claimed
-    first, so two processes never both send it. The claim is released, so the
-    next check tries again, when the alert was not delivered or the send was
-    cut off (shutdown): a lost alert is worse than a repeated one. It is kept
-    when the outcome is unknown (no answer in time), because the backend may
-    still deliver it and a slow backend would otherwise repeat it every check."""
-    month, ttl = _monthly_alert_ttl()
-    claim = f"{key}:{month}"
+def _plain(row) -> dict[str, Any]:
+    """The alert's part of a row, in a shape the notification payload can
+    carry: DECIMAL columns come back as Decimal, which JSON cannot encode."""
+    return {
+        k: float(v) if hasattr(v, "is_finite") else v
+        for k, v in row.items() if k not in _CHECK_COLUMNS
+    }
+
+
+async def _send_once_this_month(key: str, row, send) -> bool:
+    """Send an alert unless it was sent this month. True when it has to be
+    tried again: it was not delivered.
+
+    The month is claimed first, so two processes never both send it. The
+    claim is released when the alert was not delivered or the send was cut
+    off (shutdown): a lost alert is worse than a repeated one. It is kept when
+    the outcome is unknown (no answer in time), because the backend may still
+    deliver it and a slow backend would otherwise repeat it every check."""
+    claim = f"{key}:{row['alert_month']}"
     r = await get_redis()
-    if not await r.set(claim, "1", ex=ttl, nx=True):
-        return
+    if not await r.set(claim, "1", ex=max(60, int(row["ttl"])), nx=True):
+        return False
     try:
         delivered = await send()
     except BaseException:
@@ -104,61 +113,66 @@ async def _send_once_this_month(key: str, send) -> None:
         raise
     if delivered is False:
         await r.delete(claim)
+        return True
+    return False
 
 
-async def check_budget_alert(organization_id: int) -> None:
+async def check_budget_alert(organization_id: int) -> bool:
     """Send the organization's budget warning or exhausted alert if its spend
-    has crossed the threshold. Failures are logged, never raised."""
+    has crossed the threshold. Never raises (failures are logged). True when
+    the check has to run again: the alert could not be sent."""
     try:
         async with get_db() as db:
             result = await db.execute(_ORG_BUDGET, {"org_id": organization_id})
             row = result.mappings().fetchone()
 
         if not row or not row["monthly_limit_usd"] or row["awaiting_reset"]:
-            return
-        budget = _plain({k: v for k, v in row.items() if k != "awaiting_reset"})
+            return False
+        budget = _plain(row)
         limit = budget["monthly_limit_usd"]
         if limit <= 0:
-            return
+            return False
         spend_pct = budget["current_spend_usd"] / limit * 100
         if spend_pct < (budget["alert_threshold_pct"] or 80):
-            return
+            return False
 
         if spend_pct >= 100 and budget["is_hard_limit"]:
-            await _send_once_this_month(
-                f"gw:alert:exhausted:{organization_id}",
+            return await _send_once_this_month(
+                f"gw:alert:exhausted:{organization_id}", row,
                 lambda: notify_budget_exhausted(organization_id, budget),
             )
-        else:
-            await _send_once_this_month(
-                f"gw:alert:warning:{organization_id}",
-                lambda: notify_budget_warning(organization_id, budget),
-            )
+        return await _send_once_this_month(
+            f"gw:alert:warning:{organization_id}", row,
+            lambda: notify_budget_warning(organization_id, budget),
+        )
     except Exception as e:
         logger.error(f"Budget alert check failed: {e}")
+        return True
 
 
-async def check_virtual_key_budget_alert(virtual_key_id: int) -> None:
+async def check_virtual_key_budget_alert(virtual_key_id: int) -> bool:
     """Send the virtual key's budget exhausted alert if its spend has reached
-    its budget. Failures are logged, never raised."""
+    its budget. Never raises (failures are logged). True when the check has
+    to run again: the alert could not be sent."""
     try:
         async with get_db() as db:
             result = await db.execute(_KEY_BUDGET, {"vk_id": virtual_key_id})
             row = result.mappings().fetchone()
 
         if not row or row["max_budget_usd"] is None or row["awaiting_reset"]:
-            return
-        key = _plain(dict(row))
+            return False
+        key = _plain(row)
         if key["current_spend_usd"] < key["max_budget_usd"]:
-            return
-        await _send_once_this_month(
-            f"gw:alert:vk_exhausted:{virtual_key_id}",
+            return False
+        return await _send_once_this_month(
+            f"gw:alert:vk_exhausted:{virtual_key_id}", row,
             lambda: notify_virtual_key_budget_exhausted(
                 key["organization_id"], key["name"], key["current_spend_usd"], key["max_budget_usd"],
             ),
         )
     except Exception as e:
         logger.error(f"Virtual key budget alert check failed: {e}")
+        return True
 
 
 def _remember(entity: tuple[str, int], at: float) -> None:
@@ -187,7 +201,11 @@ async def _check_when_due(entity: tuple[str, int], wait: float, check) -> None:
         # read the row before that spend reaches it.
         _release(entity, asyncio.current_task())
     _remember(entity, time.monotonic())
-    await check(entity[1])
+    # A check that could not send its alert runs again after the interval:
+    # the call that crossed a limit is often the last, so no later spend
+    # would bring another check. Not at shutdown, where it would only spin.
+    if await check(entity[1]) is True and not run_now.is_set():
+        _schedule(entity[0], entity[1], check)
 
 
 def _release(entity: tuple[str, int], task) -> None:

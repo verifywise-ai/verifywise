@@ -252,6 +252,24 @@ def notified(monkeypatch):
     return SimpleNamespace(sent=sent, redis=redis, delivered=delivered)
 
 
+async def test_a_check_says_whether_it_must_run_again(monkeypatch, notified):
+    _db(monkeypatch, _key_row("11"), _key_row("11"), _key_row("1"))
+    notified.delivered[0] = False
+    assert await budget_alerts.check_virtual_key_budget_alert(3) is True
+    notified.delivered[0] = True
+    assert await budget_alerts.check_virtual_key_budget_alert(3) is False
+    assert await budget_alerts.check_virtual_key_budget_alert(3) is False  # within budget
+
+
+async def test_a_check_that_fails_must_run_again(monkeypatch, notified):
+    async def broken():
+        raise RuntimeError("redis down")
+
+    monkeypatch.setattr(budget_alerts, "get_redis", broken)
+    _db(monkeypatch, _budget_row("90"))
+    assert await budget_alerts.check_budget_alert(1) is True
+
+
 async def test_a_failed_send_is_tried_again_at_the_next_check(monkeypatch, notified):
     # The month is claimed before sending; a send the backend did not take
     # must not use it up, or admins hear nothing until next month.
@@ -266,10 +284,15 @@ async def test_a_failed_send_is_tried_again_at_the_next_check(monkeypatch, notif
     assert len(notified.redis.keys) == 1
 
 
+def _check_columns(awaiting_reset=False):
+    # The database's month and the seconds left in it.
+    return {"awaiting_reset": awaiting_reset, "alert_month": "2026-12", "ttl": Decimal("1382400")}
+
+
 def _budget_row(spend, limit="100.00", threshold=80, hard=False, awaiting_reset=False):
     return FakeResult(row={
         "monthly_limit_usd": Decimal(limit), "current_spend_usd": Decimal(spend),
-        "alert_threshold_pct": threshold, "is_hard_limit": hard, "awaiting_reset": awaiting_reset,
+        "alert_threshold_pct": threshold, "is_hard_limit": hard, **_check_columns(awaiting_reset),
     })
 
 
@@ -320,10 +343,12 @@ async def test_a_send_cut_off_releases_the_claim(monkeypatch, notified):
     ("pool_timeout", False),
     ("unsupported_protocol", False),
     ("proxy_error", False),
+    # Cut off while writing: the backend never had the whole request.
+    ("write_timeout", False),
+    ("write_error", False),
     # Sent, no answer: the backend may still deliver it.
     ("read_timeout", None),
     ("read_error", None),
-    ("write_timeout", None),
     ("remote_protocol_error", None),
 ])
 async def test_the_notification_reports_what_is_known(monkeypatch, outcome, expected):
@@ -344,6 +369,7 @@ async def test_the_notification_reports_what_is_known(monkeypatch, outcome, expe
             "read_timeout": httpx.ReadTimeout,
             "read_error": httpx.ReadError,
             "write_timeout": httpx.WriteTimeout,
+            "write_error": httpx.WriteError,
             "remote_protocol_error": httpx.RemoteProtocolError,
         }[outcome]
         raise error("boom", request=request)
@@ -376,9 +402,13 @@ async def test_the_checks_ask_whether_the_reset_has_run(monkeypatch, notified):
     await budget_alerts.check_budget_alert(1)
     await budget_alerts.check_virtual_key_budget_alert(3)
     org_sql, key_sql = (" ".join(sql.split()) for sql, _ in session.queries)
-    assert "NOT COALESCE(period_start >= DATE_TRUNC('month', NOW()), false)) AS awaiting_reset" in org_sql
-    assert "NOT COALESCE(budget_reset_at > DATE_TRUNC('month', NOW()), false)) AS awaiting_reset" in key_sql
+    assert "AND NOT COALESCE(period_start >= DATE_TRUNC('month', NOW()), false) AND NOT" in org_sql
+    assert "AND NOT COALESCE(budget_reset_at > DATE_TRUNC('month', NOW()), false) AND NOT" in key_sql
     assert "NOW() < DATE_TRUNC('month', NOW()) + INTERVAL '1 day'" in org_sql
+    # A row created this month has nothing from last month to wait for.
+    for sql in (org_sql, key_sql):
+        assert "AND NOT COALESCE(created_at >= DATE_TRUNC('month', NOW()), false)) AS awaiting_reset" in sql
+        assert "TO_CHAR(DATE_TRUNC('month', NOW()), 'YYYY-MM') AS alert_month" in sql
 
 
 async def test_the_reset_jobs_record_that_they_ran(monkeypatch):
@@ -410,8 +440,8 @@ async def test_crossing_the_threshold_warns_once_a_month(monkeypatch, notified):
         "monthly_limit_usd": 100.0, "current_spend_usd": 85.5,
         "alert_threshold_pct": 80, "is_hard_limit": False,
     }
-    [(key, (_value, ttl))] = notified.redis.keys.items()
-    assert key.startswith("gw:alert:warning:1:") and 0 < ttl <= 31 * 86400
+    # Claimed for the database's month, until its end.
+    assert notified.redis.keys == {"gw:alert:warning:1:2026-12": ("1", 1382400)}
 
 
 async def test_below_the_threshold_nothing_is_sent(monkeypatch, notified):
@@ -422,7 +452,7 @@ async def test_below_the_threshold_nothing_is_sent(monkeypatch, notified):
 
 @pytest.mark.parametrize("row", [None, {"monthly_limit_usd": Decimal("0"), "current_spend_usd": Decimal("5"),
                                         "alert_threshold_pct": 80, "is_hard_limit": False,
-                                        "awaiting_reset": False}])
+                                        **_check_columns()}])
 async def test_no_budget_sends_nothing(monkeypatch, notified, row):
     _db(monkeypatch, FakeResult(row=row))
     await budget_alerts.check_budget_alert(1)
@@ -456,7 +486,7 @@ def _key_row(spend, limit="10.0000", awaiting_reset=False):
     return FakeResult(row={
         "organization_id": 1, "name": "Analytics app",
         "max_budget_usd": None if limit is None else Decimal(limit), "current_spend_usd": Decimal(spend),
-        "awaiting_reset": awaiting_reset,
+        **_check_columns(awaiting_reset),
     })
 
 
@@ -570,6 +600,35 @@ async def test_a_check_ending_leaves_the_next_waiting_one_in_place(checks, monke
     assert len(budget_alerts._background) == 1
     waiting.cancel()
     await budget_alerts.wait_for_alerts()
+
+
+async def test_a_check_that_could_not_send_runs_again_without_new_spend(checks, monkeypatch):
+    # The call that took a key past its budget is often its last: the next
+    # is refused before it spends, so no spend would bring another check.
+    outcomes = [True, True, False]
+
+    async def failing_check(vk):
+        checks.append(("vk", vk))
+        return outcomes.pop(0)
+
+    monkeypatch.setattr(budget_alerts, "check_virtual_key_budget_alert", failing_check)
+    monkeypatch.setattr(budget_alerts, "ALERT_CHECK_INTERVAL", 0.05)
+    budget_alerts._schedule("vk", 3, failing_check)
+    await budget_alerts.wait_for_alerts()
+    assert checks == [("vk", 3)] * 3
+    assert budget_alerts._pending == {}
+
+
+async def test_no_retry_at_shutdown(checks, monkeypatch):
+    async def failing_check(org):
+        checks.append(("org", org))
+        return True
+
+    monkeypatch.setattr(budget_alerts, "ALERT_CHECK_INTERVAL", 60.0)
+    budget_alerts._schedule("org", 1, failing_check)
+    assert await budget_alerts.flush(timeout=5) is True
+    assert checks == [("org", 1)]
+    assert budget_alerts._pending == {}
 
 
 def test_the_throttle_forgets_the_oldest_when_full(monkeypatch):

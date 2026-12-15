@@ -21,11 +21,10 @@ _TIMEOUT = 5.0  # seconds
 _background: set[asyncio.Task] = set()
 
 
-# Errors raised once the request may have reached the backend.
-_NO_ANSWER = (
-    httpx.ReadTimeout, httpx.ReadError, httpx.WriteTimeout, httpx.WriteError,
-    httpx.RemoteProtocolError,
-)
+# Errors raised once the whole request may have reached the backend, while
+# waiting for or reading its answer. An error while writing the request
+# means the backend never got all of it, so nothing was sent.
+_NO_ANSWER = (httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolError)
 
 
 async def _send_notification(payload: dict[str, Any]) -> Optional[bool]:

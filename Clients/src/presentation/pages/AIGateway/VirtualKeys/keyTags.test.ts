@@ -29,6 +29,17 @@ describe("parseKeyTags", () => {
     expect(parseKeyTags(text)).toEqual({ error });
   });
 
+  it("takes names that are also object properties like any other name", () => {
+    const result = parseKeyTags("constructor=x, toString=y, __proto__=team");
+    expect("tags" in result).toBe(true);
+    if (!("tags" in result)) return;
+    expect(Object.keys(result.tags)).toEqual(["constructor", "toString", "__proto__"]);
+    expect(Object.getOwnPropertyDescriptor(result.tags, "__proto__")?.value).toBe("team");
+    expect(JSON.stringify(result.tags)).toBe(
+      '{"constructor":"x","toString":"y","__proto__":"team"}',
+    );
+  });
+
   it("accepts the limits themselves", () => {
     const text = [
       ...Array.from({ length: 15 }, (_, i) => `k${i}=v`),
