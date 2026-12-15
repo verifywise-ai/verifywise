@@ -22,10 +22,10 @@ import {
 export const TEAMS_ACTION_KEY = "send_teams_message";
 
 /** A Teams action that cannot be saved; the API answers 400 with the message. */
-export class TeamsActionParamsError extends Error {
+export class AutomationActionParamsException extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "TeamsActionParamsError";
+    this.name = "AutomationActionParamsException";
   }
 }
 
@@ -70,12 +70,12 @@ export async function prepareTeamsActions<T extends ActionWithParams>(
 
     if (typed) {
       const invalid = teamsWebhookUrlError(typed);
-      if (invalid) throw new TeamsActionParamsError(invalid);
+      if (invalid) throw new AutomationActionParamsException(invalid);
       params.webhook_url_encrypted = encrypt(typed);
     } else if (typeof saved === "string" && saved) {
       params.webhook_url_encrypted = saved;
     } else {
-      throw new TeamsActionParamsError("Enter the Teams webhook URL");
+      throw new AutomationActionParamsException("Enter the Teams webhook URL");
     }
     return { ...action, params };
   });

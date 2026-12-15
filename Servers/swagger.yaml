@@ -18655,7 +18655,7 @@ paths:
         '201':
           description: 'Created successfully'
         '400':
-          description: 'Invalid body, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
+          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
         '401':
           description: Unauthorized
         '500':
@@ -18794,7 +18794,7 @@ paths:
         '200':
           description: Success
         '400':
-          description: 'Invalid body, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
+          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
         '401':
           description: Unauthorized
         '500':

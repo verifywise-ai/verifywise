@@ -72,7 +72,7 @@ import {
   getAutomationStats,
   updateAutomation,
 } from "../automations.ctrl";
-import { TeamsActionParamsError } from "../../utils/automation/teamsActionParams.utils";
+import { AutomationActionParamsException } from "../../utils/automation/teamsActionParams.utils";
 
 const mockCreateAutomationQuery = createAutomationQuery as jest.MockedFunction<
   typeof createAutomationQuery
@@ -449,7 +449,9 @@ describe("automations.ctrl", () => {
       const res = createRes();
       const mockTransaction = { commit: jest.fn(), rollback: jest.fn() };
       (sequelize.transaction as any).mockResolvedValue(mockTransaction);
-      (query() as any).mockRejectedValue(new TeamsActionParamsError("Enter the Teams webhook URL"));
+      (query() as any).mockRejectedValue(
+        new AutomationActionParamsException("Enter the Teams webhook URL"),
+      );
 
       await (handler as any)(req as Request, res as Response);
 

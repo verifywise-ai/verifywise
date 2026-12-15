@@ -1,4 +1,5 @@
 {
+  "This action cannot be used with this trigger": "Cette action ne peut pas être utilisée avec ce déclencheur",
   "Enter the Teams webhook URL": "Saisissez l’URL du webhook Teams",
   "The Teams webhook URL is too long": "L’URL du webhook Teams est trop longue",
   "The Teams webhook URL is not a valid URL": "L’URL du webhook Teams n’est pas une URL valide",

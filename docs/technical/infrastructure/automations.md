@@ -422,7 +422,11 @@ export const sendEmail = async (data: SendEmailData) => {
 
 ### Send Teams Message Handler
 
-`services/automations/actions/sendTeamsMessage.ts` posts the job's `subject` (card title) and `body` (one text block per line) as an Adaptive Card to the action's Teams Workflows webhook (`services/teams/teamsNotification.service.ts`). Office 365 connector webhooks were retired in May 2026, so only Workflows URLs are accepted.
+`services/automations/actions/sendTeamsMessage.ts` posts the job's `subject` (card title) and `body` (one block per line) as an Adaptive Card to the action's Teams Workflows webhook (`services/teams/teamsNotification.service.ts`). Office 365 connector webhooks were retired in May 2026, so only Workflows URLs are accepted.
+
+- Each line is a `RichTextBlock` with one `TextRun`. A `TextRun` is never read as markdown, so a link or formatting in a record's name or description shows as plain text (a `TextBlock` would render it).
+- The card is kept under 24,000 bytes serialized (Teams refuses about 28 KB). Lines past the budget are dropped and the card ends with "…".
+- HTTP 429, 502, 503, 504 and failures to connect (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`) are tried again, 3 tries in all, waiting `Retry-After` (at most 30 s) or 2 s then 8 s. A timeout is not retried: Teams may have posted already.
 
 The webhook URL is a secret: anyone who has it can post to the channel. `utils/automation/teamsActionParams.utils.ts` handles it:
 
@@ -430,7 +434,7 @@ The webhook URL is a secret: anyone who has it can post to the channel. `utils/a
 - **Reading** (`getAutomationByIdQuery`, also used by the Advisor): params come back with `webhook_url: ""`, `webhook_url_set` and `webhook_url_hint` (`https://host/…`), never the URL.
 - **Sending**: the worker decrypts the URL, posts with no redirects and a 10 s timeout, and logs only the host. `automation_execution_logs.trigger_data` is stored without the URL, and the step's `result_data` keeps only the title.
 
-The action is linked to every trigger except `scheduled_report` (a Teams message cannot carry the report files).
+The action is linked to every trigger except `scheduled_report` (a Teams message cannot carry the report files). Create and update refuse, with a 400 on `actions`, any action the trigger does not offer in `automation_triggers_actions`, including a trigger change that would leave a saved action unoffered. The Advisor's `agent_create_automation` and `agent_update_automation` refuse a typed `webhook_url` before anything is stored for approval; the URL is entered on the Automations page.
 
 ### PMM Notification Handler
 

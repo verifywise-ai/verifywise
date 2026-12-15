@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { TeamsActionParamsError } from "../utils/automation/teamsActionParams.utils";
+import { AutomationActionParamsException } from "../utils/automation/teamsActionParams.utils";
 import {
   createAutomationQuery,
   deleteAutomationByIdQuery,
@@ -137,7 +137,7 @@ export const createAutomation = async (req: Request, res: Response) => {
     return res.status(201).json(STATUS_CODE[201](automation));
   } catch (error) {
     await transaction.rollback();
-    if (error instanceof TeamsActionParamsError) {
+    if (error instanceof AutomationActionParamsException) {
       return res.status(400).json(teamsActionError(req.t!(error.message)));
     }
     console.error("Error creating automation:", error);
@@ -179,7 +179,7 @@ export const updateAutomation = async (req: Request, res: Response) => {
     return res.status(200).json(STATUS_CODE[200](automation));
   } catch (error) {
     await transaction.rollback();
-    if (error instanceof TeamsActionParamsError) {
+    if (error instanceof AutomationActionParamsException) {
       return res.status(400).json(teamsActionError(req.t!(error.message)));
     }
     console.error(`Error updating automation with ID ${id}:`, error);

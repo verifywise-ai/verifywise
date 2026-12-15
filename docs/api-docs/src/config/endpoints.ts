@@ -2150,7 +2150,7 @@ export const automationEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
-      { status: 400, description: "Invalid body, or a Teams action with a missing or unusable webhook URL (field error on `actions`)" },
+      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -2240,7 +2240,7 @@ export const automationEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 200, description: "Success" },
-      { status: 400, description: "Invalid body, or a Teams action with a missing or unusable webhook URL (field error on `actions`)" },
+      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],

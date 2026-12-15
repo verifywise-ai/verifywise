@@ -10,7 +10,7 @@ import {
   maskTeamsActions,
   maskTeamsParams,
   prepareTeamsActions,
-  TeamsActionParamsError,
+  AutomationActionParamsException,
   teamsWebhookUrlOf,
   withoutTeamsSecrets,
 } from "../teamsActionParams.utils";
@@ -89,7 +89,7 @@ describe("prepareTeamsActions", () => {
   it("refuses a Teams action with no URL typed or saved", async () => {
     await expect(
       prepareTeamsActions([{ action_type_id: TEAMS, params: { subject: "S" } }], [email]),
-    ).rejects.toBeInstanceOf(TeamsActionParamsError);
+    ).rejects.toBeInstanceOf(AutomationActionParamsException);
   });
 
   it("refuses a URL outside the Workflows hosts", async () => {

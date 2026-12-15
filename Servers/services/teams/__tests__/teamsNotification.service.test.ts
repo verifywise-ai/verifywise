@@ -76,6 +76,14 @@ describe("teamsWebhookHint", () => {
   });
 });
 
+const run = (text: string, style: Record<string, unknown> = {}, gap = false) => ({
+  type: "RichTextBlock",
+  inlines: [{ type: "TextRun", text, ...style }],
+  ...(gap ? { spacing: "Medium" } : {}),
+});
+const cardBytes = (card: unknown) => Buffer.byteLength(JSON.stringify(card), "utf8");
+const noWait = () => Promise.resolve();
+
 describe("buildTeamsCard", () => {
   it("posts an Adaptive Card with the title, then one block per line", () => {
     const card = buildTeamsCard({
@@ -87,19 +95,36 @@ describe("buildTeamsCard", () => {
     expect(attachment.contentType).toBe("application/vnd.microsoft.card.adaptive");
     expect(attachment.content.type).toBe("AdaptiveCard");
     expect(attachment.content.body).toEqual([
-      { type: "TextBlock", text: "Risk added", weight: "Bolder", size: "Medium", wrap: true },
-      { type: "TextBlock", text: "Name: R1", wrap: true },
-      { type: "TextBlock", text: "Level: High", wrap: true },
-      { type: "TextBlock", text: "Sent today", wrap: true, spacing: "Medium" },
+      run("Risk added", { weight: "Bolder", size: "Medium" }),
+      run("Name: R1"),
+      run("Level: High"),
+      run("Sent today", {}, true),
     ]);
   });
 
-  it("gives an empty title a default and cuts long text", () => {
-    const card = buildTeamsCard({ title: "  ", text: "x".repeat(30_000) });
-    const [title, text] = card.attachments[0].content.body as any[];
-    expect(title.text).toBe("Notification");
-    expect(text.text).toHaveLength(20_000);
-    expect(text.text.endsWith("…")).toBe(true);
+  it("never reads record text as markdown, so a link stays plain text", () => {
+    const card = buildTeamsCard({ title: "[Click](https://evil.example)", text: "**x** [y](z)" });
+    const body = card.attachments[0].content.body as any[];
+    // TextRun text is not parsed as markdown, and no TextBlock (which is) is used.
+    expect(body.every((block) => block.type === "RichTextBlock")).toBe(true);
+    expect(body[1].inlines[0].text).toBe("**x** [y](z)");
+  });
+
+  it("gives an empty title a default", () => {
+    const card = buildTeamsCard({ title: "  ", text: "x" });
+    expect((card.attachments[0].content.body as any[])[0].inlines[0].text).toBe("Notification");
+  });
+
+  it.each([
+    ["many short lines", Array.from({ length: 5000 }, (_, i) => `Line ${i}`).join("\n")],
+    ["one long line of wide characters", "風".repeat(20_000)],
+    ["emoji", "🙂".repeat(19_000)],
+  ])("keeps the card under Teams' size limit with %s, ending in …", (_name, text) => {
+    const card = buildTeamsCard({ title: "T", text });
+    expect(cardBytes(card)).toBeLessThanOrEqual(24_000);
+    const body = card.attachments[0].content.body as any[];
+    expect(body.length).toBeGreaterThan(1);
+    expect(body[body.length - 1].inlines[0].text.endsWith("…")).toBe(true);
   });
 });
 
@@ -126,26 +151,63 @@ describe("sendTeamsMessage", () => {
     expect(mockPost).not.toHaveBeenCalled();
   });
 
-  it("reports an HTTP error without logging the signature", async () => {
+  it("reports an HTTP error without retrying or logging the signature", async () => {
     mockPost.mockResolvedValue({ status: 401, data: "" } as any);
-    await expect(sendTeamsMessage(URL_OK, { title: "T", text: "B" })).resolves.toEqual({
+    await expect(sendTeamsMessage(URL_OK, { title: "T", text: "B" }, noWait)).resolves.toEqual({
       success: false,
       error: "Teams answered with HTTP 401",
     });
+    expect(mockPost).toHaveBeenCalledTimes(1);
     expect(JSON.stringify((logger.error as jest.Mock).mock.calls)).not.toContain("SECRET");
   });
 
-  it("reports a network error without throwing or logging the signature", async () => {
+  it("tries again when Teams throttles, waiting as long as Retry-After says", async () => {
+    const wait = jest.fn(noWait);
+    mockPost
+      .mockResolvedValueOnce({ status: 429, data: "", headers: { "retry-after": "5" } } as any)
+      .mockResolvedValueOnce({ status: 503, data: "", headers: {} } as any)
+      .mockResolvedValueOnce({ status: 202, data: "" } as any);
+    await expect(sendTeamsMessage(URL_OK, { title: "T", text: "B" }, wait)).resolves.toEqual({
+      success: true,
+    });
+    expect(mockPost).toHaveBeenCalledTimes(3);
+    expect(wait.mock.calls).toEqual([[5_000], [8_000]]);
+  });
+
+  it("gives up after three tries", async () => {
+    mockPost.mockResolvedValue({ status: 429, data: "", headers: {} } as any);
+    await expect(sendTeamsMessage(URL_OK, { title: "T", text: "B" }, noWait)).resolves.toEqual({
+      success: false,
+      error: "Teams answered with HTTP 429",
+    });
+    expect(mockPost).toHaveBeenCalledTimes(3);
+  });
+
+  it("tries again when it could not connect, without logging the signature", async () => {
     mockPost.mockRejectedValue(
       Object.assign(new Error(`connect to ${URL_OK}`), {
         isAxiosError: true,
         code: "ECONNREFUSED",
       }),
     );
-    await expect(sendTeamsMessage(URL_OK, { title: "T", text: "B" })).resolves.toEqual({
+    await expect(sendTeamsMessage(URL_OK, { title: "T", text: "B" }, noWait)).resolves.toEqual({
       success: false,
       error: "Teams could not be reached",
     });
-    expect(JSON.stringify((logger.error as jest.Mock).mock.calls)).not.toContain("SECRET");
+    expect(mockPost).toHaveBeenCalledTimes(3);
+    const logged = JSON.stringify([
+      (logger.error as jest.Mock).mock.calls,
+      (logger.warn as jest.Mock).mock.calls,
+    ]);
+    expect(logged).not.toContain("SECRET");
+  });
+
+  it("does not retry a timeout, since Teams may have posted already", async () => {
+    mockPost.mockRejectedValue(
+      Object.assign(new Error("timeout"), { isAxiosError: true, code: "ECONNABORTED" }),
+    );
+    const result = await sendTeamsMessage(URL_OK, { title: "T", text: "B" }, noWait);
+    expect(result.success).toBe(false);
+    expect(mockPost).toHaveBeenCalledTimes(1);
   });
 });

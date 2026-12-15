@@ -1,5 +1,9 @@
 import { QueryTypes, Transaction } from "sequelize";
-import { maskTeamsActions, prepareTeamsActions } from "./automation/teamsActionParams.utils";
+import {
+  AutomationActionParamsException,
+  maskTeamsActions,
+  prepareTeamsActions,
+} from "./automation/teamsActionParams.utils";
 import { sequelize } from "../database/db";
 import { ITenantAutomationAction } from "../domain.layer/interfaces/i.tenantAutomationAction";
 import { AutomationModel } from "../domain.layer/models/automation/automation.model";
@@ -67,6 +71,29 @@ export const getAutomationByIdQuery = async (id: number, organizationId: number)
   return automation;
 };
 
+/**
+ * Refuse an action the trigger does not offer (automation_triggers_actions),
+ * e.g. a Teams message on a scheduled report, whose files it cannot carry.
+ * The editor offers only linked actions; this holds for the API and Advisor.
+ */
+async function assertActionsAllowedForTrigger(
+  triggerId: number | undefined,
+  actionTypeIds: (number | undefined)[],
+  transaction: Transaction,
+) {
+  const wanted = [...new Set(actionTypeIds.filter((id): id is number => id != null))];
+  if (!triggerId || wanted.length === 0) return;
+  const rows = (await sequelize.query(
+    `SELECT action_id FROM automation_triggers_actions
+      WHERE trigger_id = :triggerId AND action_id IN (:wanted);`,
+    { replacements: { triggerId, wanted }, type: QueryTypes.SELECT, transaction },
+  )) as { action_id: number }[];
+  const allowed = new Set(rows.map((row) => Number(row.action_id)));
+  if (wanted.some((id) => !allowed.has(Number(id)))) {
+    throw new AutomationActionParamsException("This action cannot be used with this trigger");
+  }
+}
+
 export const createAutomationQuery = async (
   automationMeta: Partial<IAutomation>,
   actions: Partial<ITenantAutomationAction>[],
@@ -92,6 +119,11 @@ export const createAutomationQuery = async (
     actions: ITenantAutomationAction[];
   };
 
+  await assertActionsAllowedForTrigger(
+    automationMeta.trigger_id,
+    actions.map((action) => action.action_type_id),
+    transaction,
+  );
   // A Teams action's webhook URL is checked and stored encrypted.
   const storedActions = await prepareTeamsActions(actions, [], transaction);
   await Promise.all(
@@ -183,6 +215,19 @@ export const updateAutomationByIdQuery = async (
     };
   }
 
+  if ((!actions || actions.length === 0) && currentAutomation.trigger_id) {
+    const saved = (await sequelize.query(
+      `SELECT action_type_id FROM automation_actions_data
+        WHERE organization_id = :organizationId AND automation_id = :id;`,
+      { replacements: { organizationId, id }, type: QueryTypes.SELECT, transaction },
+    )) as { action_type_id: number }[];
+    await assertActionsAllowedForTrigger(
+      (automation as any)?.trigger_id,
+      saved.map((action) => action.action_type_id),
+      transaction,
+    );
+  }
+
   if (actions && actions.length > 0) {
     // A save from the editor (it always sends the actions) means the user has
     // reviewed the automation: it now runs every action, not the legacy first
@@ -204,6 +249,11 @@ export const updateAutomationByIdQuery = async (
         WHERE organization_id = :organizationId AND automation_id = :id;`,
       { replacements: { organizationId, id }, type: QueryTypes.SELECT, transaction },
     )) as { action_type_id: number; params: Record<string, any> | null }[];
+    await assertActionsAllowedForTrigger(
+      (automation as any)?.trigger_id,
+      actions.map((action) => action.action_type_id),
+      transaction,
+    );
     const storedActions = await prepareTeamsActions(actions, previousActions, transaction);
 
     await sequelize.query(
