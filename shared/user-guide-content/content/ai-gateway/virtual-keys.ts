@@ -88,7 +88,7 @@ print(response.choices[0].message.content)`,
       type: 'bullet-list',
       items: [
         { bold: 'user', text: 'The standard OpenAI field for the end user your app acts for, such as an employee ID. It is stored as the `end_user` tag, cut to 256 characters.' },
-        { bold: 'metadata', text: 'Up to 16 tags, such as `{"project": "chatbot"}`. Keys are 1 to 64 letters, digits, `_` or `-`; values are text or numbers, stored as text and cut to 512 characters. Tags that don\'t fit these rules, such as lists or nested objects, are left out; the request itself still goes through.' },
+        { bold: 'metadata', text: 'Up to 16 tags, such as `{"project": "chatbot"}`. Keys are 1 to 64 letters, digits, `_` or `-`, and can\'t be names the gateway uses itself (such as `cache_hit` or `end_user`); values are text or numbers, stored as text and cut to 512 characters. Tags that don\'t fit these rules, such as lists or nested objects, are left out; the request itself still goes through.' },
         { bold: 'Key tags', text: 'An Admin can also tag the key itself: fill in **Tags** when creating the key (for example `team=risk, project=chatbot`), or click the tag icon (**Edit tags**) on the key to change them later. Every request sent with the key from then on carries those tags, and they win over a request tag of the same name, so an app can\'t move its cost to another team. Tags can also be set through the API, in the `metadata` field of `PATCH /api/ai-gateway/virtual-keys/{id}`; values the form can\'t show, such as lists, objects or text containing a comma, are kept as they are when you save.' },
       ],
     },

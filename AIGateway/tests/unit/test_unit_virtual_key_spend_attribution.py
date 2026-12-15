@@ -89,6 +89,17 @@ def test_call_tags_merge_request_key_and_end_user():
     assert tags == {"project": "chatbot", "team": "risk", "cost_center": "cc-9", "end_user": "emp-42"}
 
 
+def test_tags_cannot_use_the_gateway_s_own_names():
+    # Else an app could make a paid call look like a cache hit, or name another key.
+    forged = {name: "x" for name in proxy_router.GATEWAY_FIELDS}
+    vk = {"id": 3, "metadata": {**forged, "team": "risk"}}
+    tags = proxy_router._call_tags(vk, _body(user="emp-1", metadata={**forged, "project": "p"}))
+    assert tags == {"project": "p", "team": "risk", "end_user": "emp-1"}
+    assert proxy_router._spend_metadata({"id": 3, "call_tags": tags}) == {
+        "project": "p", "team": "risk", "end_user": "emp-1", "virtual_key_id": "3",
+    }
+
+
 def test_call_tags_without_any():
     assert proxy_router._call_tags({"id": 3, "metadata": None}, _body()) == {}
     assert proxy_router._call_tags({"id": 3}, _body()) == {}
@@ -335,8 +346,11 @@ async def test_a_send_cut_off_releases_the_claim(monkeypatch, notified):
 
 @pytest.mark.parametrize("outcome, expected", [
     ("ok", True),
-    ("http_500", False),
     ("http_401", False),
+    ("http_400", False),
+    # A 5xx may come from a proxy after the backend sent it.
+    ("http_500", None),
+    ("http_502", None),
     # Failed before the backend had the request: try again at the next check.
     ("connect_error", False),
     ("connect_timeout", False),
@@ -402,8 +416,11 @@ async def test_the_checks_ask_whether_the_reset_has_run(monkeypatch, notified):
     await budget_alerts.check_budget_alert(1)
     await budget_alerts.check_virtual_key_budget_alert(3)
     org_sql, key_sql = (" ".join(sql.split()) for sql, _ in session.queries)
-    assert "AND NOT COALESCE(period_start >= DATE_TRUNC('month', NOW()), false) AND NOT" in org_sql
-    assert "AND NOT COALESCE(budget_reset_at > DATE_TRUNC('month', NOW()), false) AND NOT" in key_sql
+    # A reset up to a day before the month counts: Node and database clocks may differ.
+    assert "AND NOT COALESCE(period_start >= DATE_TRUNC('month', NOW()) - INTERVAL '1 day', false)" in org_sql
+    assert "budget_reset_at >= DATE_TRUNC('month', NOW()) - INTERVAL '1 day'" in key_sql
+    # The column's default (next month's start) is not a reset.
+    assert "budget_reset_at <> DATE_TRUNC('month', budget_reset_at)" in key_sql
     assert "NOW() < DATE_TRUNC('month', NOW()) + INTERVAL '1 day'" in org_sql
     # A row created this month has nothing from last month to wait for.
     for sql in (org_sql, key_sql):
@@ -422,8 +439,9 @@ async def test_the_reset_jobs_record_that_they_ran(monkeypatch):
     await budget_router.reset_all_budgets(None)
     await vk_router.reset_all_virtual_key_budgets(None)
     updates = [" ".join(sql.split()) for sql, _ in session.queries if sql.strip().startswith("UPDATE")]
-    assert "period_start = DATE_TRUNC('month', NOW())" in updates[0]
-    assert "budget_reset_at = DATE_TRUNC('month', NOW()) + INTERVAL '1 month'" in updates[1]
+    # The time, not the month: the job runs on the Node clock.
+    assert "SET current_spend_usd = 0, period_start = NOW()" in updates[0]
+    assert "SET current_spend_usd = 0, budget_reset_at = NOW()" in updates[1]
 
 
 async def test_crossing_the_threshold_warns_once_a_month(monkeypatch, notified):
@@ -606,17 +624,45 @@ async def test_a_check_that_could_not_send_runs_again_without_new_spend(checks, 
     # The call that took a key past its budget is often its last: the next
     # is refused before it spends, so no spend would bring another check.
     outcomes = [True, True, False]
+    waits = []
 
     async def failing_check(vk):
         checks.append(("vk", vk))
         return outcomes.pop(0)
 
-    monkeypatch.setattr(budget_alerts, "check_virtual_key_budget_alert", failing_check)
-    monkeypatch.setattr(budget_alerts, "ALERT_CHECK_INTERVAL", 0.05)
+    real_schedule = budget_alerts._schedule
+
+    def recording_schedule(kind, entity_id, check, wait=None):
+        waits.append(wait)
+        real_schedule(kind, entity_id, check, wait=None if wait is None else wait / 1000)
+
+    monkeypatch.setattr(budget_alerts, "_schedule", recording_schedule)
+    monkeypatch.setattr(budget_alerts, "_retries", {})
+    monkeypatch.setattr(budget_alerts, "ALERT_CHECK_INTERVAL", 30.0)
     budget_alerts._schedule("vk", 3, failing_check)
     await budget_alerts.wait_for_alerts()
     assert checks == [("vk", 3)] * 3
-    assert budget_alerts._pending == {}
+    # Twice as long each time.
+    assert waits == [None, 30.0, 60.0]
+    assert budget_alerts._pending == {} and budget_alerts._retries == {}
+
+
+async def test_retries_stop_after_the_last_one(checks, monkeypatch):
+    # A backend that keeps refusing (a wrong internal key) is not asked all month.
+    async def failing_check(org):
+        checks.append(("org", org))
+        return True
+
+    real_schedule = budget_alerts._schedule
+    monkeypatch.setattr(
+        budget_alerts, "_schedule",
+        lambda kind, entity_id, check, wait=None: real_schedule(kind, entity_id, check, wait=0.0),
+    )
+    monkeypatch.setattr(budget_alerts, "_retries", {})
+    budget_alerts._schedule("org", 1, failing_check)
+    await budget_alerts.wait_for_alerts()
+    assert len(checks) == 1 + budget_alerts.MAX_RETRIES
+    assert budget_alerts._retries == {}
 
 
 async def test_no_retry_at_shutdown(checks, monkeypatch):

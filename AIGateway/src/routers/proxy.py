@@ -61,6 +61,13 @@ MAX_CALL_TAGS = 16
 MAX_TAG_VALUE_LENGTH = 512
 MAX_END_USER_LENGTH = 256
 _TAG_KEY_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+# Names only the gateway writes on a spend row. A tag with one of these names
+# is dropped, so neither an app nor a key can make a paid call look like a
+# cache hit, or claim another key or end user.
+GATEWAY_FIELDS = frozenset({
+    "virtual_key_id", "end_user", "cache_hit", "original_cost_usd",
+    "timed_out", "cost_estimated", "client_aborted",
+})
 
 
 def _tag_text(value, max_length: int) -> Optional[str]:
@@ -85,7 +92,10 @@ def _request_tags(body: "CallAttribution") -> dict:
             if len(tags) == MAX_CALL_TAGS:
                 break
             text_value = _tag_text(value, MAX_TAG_VALUE_LENGTH)
-            if isinstance(key, str) and _TAG_KEY_RE.match(key) and text_value is not None:
+            if (
+                isinstance(key, str) and _TAG_KEY_RE.match(key)
+                and key not in GATEWAY_FIELDS and text_value is not None
+            ):
                 tags[key] = text_value
     end_user = _tag_text(body.user, MAX_END_USER_LENGTH) if isinstance(body.user, str) else None
     if end_user:
@@ -191,7 +201,7 @@ def _call_tags(vk: dict, body: CallAttribution) -> dict:
     end_user = request_tags.pop("end_user", None)
     tags = request_tags
     if isinstance(vk.get("metadata"), dict):
-        tags.update(vk["metadata"])
+        tags.update({k: v for k, v in vk["metadata"].items() if k not in GATEWAY_FIELDS})
     if end_user:
         tags["end_user"] = end_user
     return tags

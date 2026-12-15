@@ -30,9 +30,10 @@ _NO_ANSWER = (httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolError)
 async def _send_notification(payload: dict[str, Any]) -> Optional[bool]:
     """POST a notification payload to Express. Never raises (failures are
     logged). True: the backend took it. False: it was not delivered (the
-    backend could not be reached, or answered with an error). None: unknown,
-    the request was sent but no answer came in time; the backend may still
-    deliver it, since it sends the emails before it answers."""
+    backend could not be reached, or refused it with a 4xx). None: unknown,
+    the request was sent but no answer came in time, or a 5xx came back,
+    possibly from a proxy after the backend sent it; the backend sends the
+    emails before it answers."""
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             resp = await client.post(
@@ -47,7 +48,9 @@ async def _send_notification(payload: dict[str, Any]) -> Optional[bool]:
                 logger.warning(
                     f"Notification callback returned {resp.status_code}: {resp.text[:200]}"
                 )
-                return False
+                # A 4xx is a refusal before any work. A 5xx can come from a
+                # proxy after the backend already sent it, so it is unknown.
+                return False if resp.status_code < 500 else None
             return True
     except _NO_ANSWER as e:
         logger.warning(f"Notification callback got no answer (fire-and-forget): {e}")

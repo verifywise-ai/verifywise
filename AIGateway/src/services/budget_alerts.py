@@ -30,10 +30,17 @@ from utils.redis import get_redis
 logger = logging.getLogger("uvicorn")
 
 ALERT_CHECK_INTERVAL = 30.0
+# A check that could not send its alert runs again after ALERT_CHECK_INTERVAL,
+# then twice as long each time, up to MAX_RETRIES times (about half an hour):
+# a backend that keeps refusing, such as one with the wrong internal key,
+# must not be asked every 30 s all month.
+MAX_RETRIES = 6
 # Bound on the throttle's memory: past it, the oldest entries are dropped.
 MAX_TRACKED = 10_000
 
 _last_checked: dict[tuple[str, int], float] = {}
+# Retries made so far for an entity whose alert could not be sent.
+_retries: dict[tuple[str, int], int] = {}
 # The check waiting for each entity, one at most.
 _pending: dict[tuple[str, int], asyncio.Task] = {}
 # Set at shutdown: waiting checks stop waiting and run. One per event loop:
@@ -56,14 +63,16 @@ _background: set[asyncio.Task] = set()
 # whether this month's reset has run.
 #
 # awaiting_reset: on the 1st, until the monthly reset job has run (it records
-# it on the row: period_start, budget_reset_at), the spend is last month's.
+# when on the row: period_start, budget_reset_at), the spend is last month's.
 # An alert from it would be stale and would use up the new month's alert. A
-# row created this month has nothing from last month; one the job has never
-# reset waits only that day.
+# reset from the last day of the month before counts: the job runs on the
+# Node clock, which may be up to a day apart from the database's. A row
+# created this month has nothing from last month; one the job has never reset
+# waits only that day.
 _ORG_BUDGET = text("""
     SELECT monthly_limit_usd, current_spend_usd, alert_threshold_pct, is_hard_limit,
            (NOW() < DATE_TRUNC('month', NOW()) + INTERVAL '1 day'
-            AND NOT COALESCE(period_start >= DATE_TRUNC('month', NOW()), false)
+            AND NOT COALESCE(period_start >= DATE_TRUNC('month', NOW()) - INTERVAL '1 day', false)
             AND NOT COALESCE(created_at >= DATE_TRUNC('month', NOW()), false)) AS awaiting_reset,
            TO_CHAR(DATE_TRUNC('month', NOW()), 'YYYY-MM') AS alert_month,
            CEIL(EXTRACT(EPOCH FROM DATE_TRUNC('month', NOW()) + INTERVAL '1 month' - NOW())) AS ttl
@@ -73,7 +82,9 @@ _ORG_BUDGET = text("""
 _KEY_BUDGET = text("""
     SELECT organization_id, name, max_budget_usd, current_spend_usd,
            (NOW() < DATE_TRUNC('month', NOW()) + INTERVAL '1 day'
-            AND NOT COALESCE(budget_reset_at > DATE_TRUNC('month', NOW()), false)
+            -- The column's default is the next month's start, a time no reset writes.
+            AND NOT COALESCE(budget_reset_at >= DATE_TRUNC('month', NOW()) - INTERVAL '1 day'
+                             AND budget_reset_at <> DATE_TRUNC('month', budget_reset_at), false)
             AND NOT COALESCE(created_at >= DATE_TRUNC('month', NOW()), false)) AS awaiting_reset,
            TO_CHAR(DATE_TRUNC('month', NOW()), 'YYYY-MM') AS alert_month,
            CEIL(EXTRACT(EPOCH FROM DATE_TRUNC('month', NOW()) + INTERVAL '1 month' - NOW())) AS ttl
@@ -201,11 +212,18 @@ async def _check_when_due(entity: tuple[str, int], wait: float, check) -> None:
         # read the row before that spend reaches it.
         _release(entity, asyncio.current_task())
     _remember(entity, time.monotonic())
-    # A check that could not send its alert runs again after the interval:
-    # the call that crossed a limit is often the last, so no later spend
-    # would bring another check. Not at shutdown, where it would only spin.
-    if await check(entity[1]) is True and not run_now.is_set():
-        _schedule(entity[0], entity[1], check)
+    # A check that could not send its alert runs again: the call that
+    # crossed a limit is often the last, so no later spend would bring
+    # another check. Not at shutdown, where it would only spin.
+    if await check(entity[1]) is not True:
+        _retries.pop(entity, None)
+        return
+    attempt = _retries.get(entity, 0)
+    if attempt >= MAX_RETRIES or run_now.is_set():
+        _retries.pop(entity, None)
+        return
+    _retries[entity] = attempt + 1
+    _schedule(entity[0], entity[1], check, wait=ALERT_CHECK_INTERVAL * 2 ** attempt)
 
 
 def _release(entity: tuple[str, int], task) -> None:
@@ -213,7 +231,7 @@ def _release(entity: tuple[str, int], task) -> None:
         del _pending[entity]
 
 
-def _schedule(kind: str, entity_id: int, check) -> None:
+def _schedule(kind: str, entity_id: int, check, wait: Optional[float] = None) -> None:
     """Check the entity now, or, if it was checked less than
     ALERT_CHECK_INTERVAL ago, once the interval is over. Every spend is
     followed by a check: a call that takes a key or organization past its
@@ -222,8 +240,9 @@ def _schedule(kind: str, entity_id: int, check) -> None:
     entity = (kind, entity_id)
     if entity in _pending:
         return
-    last = _last_checked.get(entity)
-    wait = 0.0 if last is None else max(0.0, last + ALERT_CHECK_INTERVAL - time.monotonic())
+    if wait is None:
+        last = _last_checked.get(entity)
+        wait = 0.0 if last is None else max(0.0, last + ALERT_CHECK_INTERVAL - time.monotonic())
     task = _spawn(_check_when_due(entity, wait, check))
     _pending[entity] = task
     # Also released if the task is cancelled, even before it starts, or the
