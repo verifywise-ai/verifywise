@@ -18,6 +18,7 @@ from routers.guardrails import router as guardrails_router
 from routers.proxy import router as proxy_router, wait_for_stream_accounting
 from routers.api_keys import router as api_keys_router
 from routers.budget import router as budget_router
+from routers.spend_limits import router as spend_limits_router
 from routers.endpoints import router as endpoints_router
 from routers.spend import router as spend_router
 from routers.guardrails_crud import router as guardrails_crud_router
@@ -163,6 +164,7 @@ include_internal_router(app, models_router, tags=["Internal"])
 # CRUD routes (Express backend → Gateway, authenticated via internal key + tenant headers)
 include_internal_router(app, api_keys_router, tags=["CRUD"])
 include_internal_router(app, budget_router, tags=["CRUD"])
+include_internal_router(app, spend_limits_router, tags=["CRUD"])
 include_internal_router(app, endpoints_router, tags=["CRUD"])
 include_internal_router(app, spend_router, tags=["CRUD"])
 include_internal_router(app, guardrails_router, tags=["CRUD"])

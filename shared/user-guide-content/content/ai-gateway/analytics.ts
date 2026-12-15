@@ -123,7 +123,7 @@ export const analyticsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Requests sent through the VerifyWise chat API can carry metadata (e.g., {"department": "engineering", "project": "chatbot"}). It is stored in the spend log and shown in the expanded row on the Logs page. Requests sent with a virtual key carry the key\'s own tags, the request\'s `metadata` and its `user` field (as `end_user`); see Tagging spend on the Virtual keys page. A cost-by-tag API endpoint is available for tag-based analytics.',
+      text: 'Requests sent through the VerifyWise chat API can carry metadata (e.g., {"department": "engineering", "project": "chatbot"}). It is stored in the spend log and shown in the expanded row on the Logs page. Requests sent with a virtual key carry the key\'s own tags, the request\'s `metadata` and its `user` field (as `end_user`); see Tagging spend on the Virtual keys page. The Spend by tag card shows cost, requests and tokens per value of a tag for the selected period. Pick the tag from the tags Admins set on virtual keys; the card is hidden until a key has tags.',
     },
     {
       type: 'callout',

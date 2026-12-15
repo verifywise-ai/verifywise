@@ -42,6 +42,7 @@ import {
 import CustomizableSkeleton from "../../../components/Skeletons";
 import Alert from "../../../components/Alert";
 import VirtualKeysTab from "../VirtualKeys/index";
+import SpendLimits from "./SpendLimits";
 import { validateApiKeyFormat } from "../../../../application/utils/apiKeyValidation";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { getGatewayErrorText } from "../../../../application/utils/apiErrorReason";
@@ -747,93 +748,96 @@ export default function AIGatewaySettingsPage() {
 
             {/* ─── Budget tab ───────────────────────────────────────────── */}
             {activeTab === "budget" && (
-              <Box sx={cardSx}>
-                <Stack gap="12px">
-                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                    <Box>
-                      <Typography sx={sectionTitleSx}>Budget</Typography>
-                      <Typography sx={{ fontSize: 13, color: palette.text.tertiary, mt: "4px" }}>
-                        Set a monthly spending limit. When hard limit is enabled, requests are
-                        rejected once exceeded.
-                      </Typography>
-                    </Box>
-                    <CustomizableButton
-                      text={budget ? "Edit budget" : "Set budget"}
-                      icon={<Pencil size={14} strokeWidth={1.5} />}
-                      onClick={openBudgetModal}
-                    />
-                  </Stack>
+              <Stack gap="16px">
+                <Box sx={cardSx}>
+                  <Stack gap="12px">
+                    <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                      <Box>
+                        <Typography sx={sectionTitleSx}>Budget</Typography>
+                        <Typography sx={{ fontSize: 13, color: palette.text.tertiary, mt: "4px" }}>
+                          Set a monthly spending limit. When hard limit is enabled, requests are
+                          rejected once exceeded.
+                        </Typography>
+                      </Box>
+                      <CustomizableButton
+                        text={budget ? "Edit budget" : "Set budget"}
+                        icon={<Pencil size={14} strokeWidth={1.5} />}
+                        onClick={openBudgetModal}
+                      />
+                    </Stack>
 
-                  {budget ? (
-                    <Stack gap="12px">
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
-                          Monthly limit
-                        </Typography>
-                        <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-                          ${Number(budget.monthly_limit_usd).toFixed(2)}
-                        </Typography>
-                      </Stack>
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
-                          Current spend
-                        </Typography>
-                        <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-                          ${Number(budget.current_spend_usd).toFixed(4)}
-                        </Typography>
-                      </Stack>
-                      {Number(budget.monthly_limit_usd) > 0 && (
-                        <Box
-                          sx={{
-                            height: 6,
-                            borderRadius: radiusPx.md,
-                            backgroundColor: palette.border.light,
-                            overflow: "hidden",
-                          }}
-                        >
+                    {budget ? (
+                      <Stack gap="12px">
+                        <Stack direction="row" justifyContent="space-between">
+                          <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
+                            Monthly limit
+                          </Typography>
+                          <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+                            ${Number(budget.monthly_limit_usd).toFixed(2)}
+                          </Typography>
+                        </Stack>
+                        <Stack direction="row" justifyContent="space-between">
+                          <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
+                            Current spend
+                          </Typography>
+                          <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+                            ${Number(budget.current_spend_usd).toFixed(4)}
+                          </Typography>
+                        </Stack>
+                        {Number(budget.monthly_limit_usd) > 0 && (
                           <Box
                             sx={{
-                              height: "100%",
-                              width: `${Math.min(100, (Number(budget.current_spend_usd) / Number(budget.monthly_limit_usd)) * 100)}%`,
-                              backgroundColor:
-                                (Number(budget.current_spend_usd) /
-                                  Number(budget.monthly_limit_usd)) *
-                                  100 >=
-                                budget.alert_threshold_pct
-                                  ? palette.status.error.text
-                                  : palette.brand.primary,
+                              height: 6,
                               borderRadius: radiusPx.md,
-                              transition: "width 0.3s",
+                              backgroundColor: palette.border.light,
+                              overflow: "hidden",
                             }}
-                          />
-                        </Box>
-                      )}
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
-                          Alert threshold
-                        </Typography>
-                        <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-                          {budget.alert_threshold_pct}%
-                        </Typography>
+                          >
+                            <Box
+                              sx={{
+                                height: "100%",
+                                width: `${Math.min(100, (Number(budget.current_spend_usd) / Number(budget.monthly_limit_usd)) * 100)}%`,
+                                backgroundColor:
+                                  (Number(budget.current_spend_usd) /
+                                    Number(budget.monthly_limit_usd)) *
+                                    100 >=
+                                  budget.alert_threshold_pct
+                                    ? palette.status.error.text
+                                    : palette.brand.primary,
+                                borderRadius: radiusPx.md,
+                                transition: "width 0.3s",
+                              }}
+                            />
+                          </Box>
+                        )}
+                        <Stack direction="row" justifyContent="space-between">
+                          <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
+                            Alert threshold
+                          </Typography>
+                          <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+                            {budget.alert_threshold_pct}%
+                          </Typography>
+                        </Stack>
+                        <Stack direction="row" justifyContent="space-between">
+                          <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
+                            Hard limit
+                          </Typography>
+                          <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+                            {budget.is_hard_limit ? "Yes (requests rejected)" : "No (alert only)"}
+                          </Typography>
+                        </Stack>
                       </Stack>
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
-                          Hard limit
-                        </Typography>
-                        <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-                          {budget.is_hard_limit ? "Yes (requests rejected)" : "No (alert only)"}
-                        </Typography>
-                      </Stack>
-                    </Stack>
-                  ) : (
-                    <EmptyState
-                      icon={Wallet}
-                      message="No budget configured. All requests are allowed without cost limits."
-                      showBorder
-                    />
-                  )}
-                </Stack>
-              </Box>
+                    ) : (
+                      <EmptyState
+                        icon={Wallet}
+                        message="No budget configured. All requests are allowed without cost limits."
+                        showBorder
+                      />
+                    )}
+                  </Stack>
+                </Box>
+                <SpendLimits />
+              </Stack>
             )}
 
             {/* ─── Virtual keys tab ─────────────────────────────────────── */}

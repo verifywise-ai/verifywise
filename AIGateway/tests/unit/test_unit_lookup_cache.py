@@ -464,7 +464,7 @@ async def test_guardrail_config_is_read_once_per_organization(redis, monkeypatch
 
 CACHED_TABLE_WRITE = re.compile(
     r"(UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+(?:\"?verifywise\"?\.)?\"?"
-    r"ai_gateway_(virtual_keys|endpoints|api_keys|guardrails|guardrail_settings)\b",
+    r"ai_gateway_(virtual_keys|endpoints|api_keys|guardrails|guardrail_settings|spend_limits)\b",
     re.IGNORECASE,
 )
 
@@ -530,6 +530,7 @@ def test_every_function_that_writes_a_cached_table_invalidates_the_cache():
     assert ("crud/virtual_keys.py", "revoke_virtual_key") in names
     assert ("crud/guardrails.py", "upsert_guardrail_settings_with_previous") in names
     assert ("services/spend_writer.py", "_write_together") in names
+    assert ("routers/spend_limits.py", "_create") in names
     assert len(writers) >= 17, writers
 
     missing = [
@@ -548,3 +549,5 @@ def test_the_scan_sees_lowercase_and_schema_qualified_statements():
         assert CACHED_TABLE_WRITE.search(sql), sql
     assert not CACHED_TABLE_WRITE.search("SELECT * FROM ai_gateway_endpoints")
     assert not CACHED_TABLE_WRITE.search("UPDATE ai_gateway_endpoints_archive SET x = 1")
+    # Usage counters are not cached: only the limits are.
+    assert not CACHED_TABLE_WRITE.search("UPDATE ai_gateway_spend_limit_usage SET tokens = 1")
