@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, Suspense } from "react";
+import { actionsOfferedBy } from "./utils/actionsForTrigger";
 import { TEAMS_ACTION_TYPE, teamsWebhookUrlProblem } from "./utils/teamsWebhook";
 import { Box, Stack, useTheme } from "@mui/material";
 import { Settings } from "lucide-react";
@@ -548,9 +549,14 @@ const AutomationsPage: React.FC = () => {
           ? getAutomationNameFromTrigger(triggerTemplate.type)
           : automation.name;
 
+        // Drop actions the new trigger does not offer (a Teams message on a
+        // scheduled report): the server would refuse the save.
+        const actions = actionsOfferedBy(automation.actions, triggerTemplate.type);
+
         return {
           ...automation,
           trigger: newTrigger,
+          actions,
           name: newName,
           updatedAt: new Date(),
         };

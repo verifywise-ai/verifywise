@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { mockActionTemplates } from "../data/mockData";
 import { TEAMS_ACTION_TYPE, teamsWebhookUrlProblem } from "../utils/teamsWebhook";
+import { actionsOfferedBy } from "../utils/actionsForTrigger";
 
 describe("Send Teams message action", () => {
   const teams = mockActionTemplates.find((a) => a.type === TEAMS_ACTION_TYPE)!;
@@ -41,5 +42,18 @@ describe("teamsWebhookUrlProblem", () => {
     expect(teamsWebhookUrlProblem("https://contoso.webhook.office.com/webhookb2/x", false)).toBe(
       "Use the URL from the Teams Workflows app",
     );
+  });
+});
+
+describe("actionsOfferedBy", () => {
+  const email = { id: "a1", type: "send_email", name: "Email", configuration: {} } as any;
+  const teams = { id: "a2", type: TEAMS_ACTION_TYPE, name: "Teams", configuration: {} } as any;
+
+  it("drops a Teams message when the trigger becomes a scheduled report", () => {
+    expect(actionsOfferedBy([email, teams], "scheduled_report")).toEqual([email]);
+  });
+
+  it("keeps both on a trigger that offers them", () => {
+    expect(actionsOfferedBy([email, teams], "risk_updated")).toEqual([email, teams]);
   });
 });

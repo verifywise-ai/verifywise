@@ -324,7 +324,7 @@ const ConfigurationPanel: React.FC<ConfigurationPanelProps> = ({
               type="text"
               value={value}
               onChange={(e) => handleFieldChange(field.key, e.target.value)}
-              onFocus={() => setActiveField(field.key)}
+              // Not the active field: a clicked variable goes to the title or message, never into the URL.
               placeholder={
                 isSaved
                   ? `Saved: ${configuration.webhook_url_hint || "a Teams webhook"}`

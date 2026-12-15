@@ -58,6 +58,11 @@ export async function prepareTeamsActions<T extends ActionWithParams>(
   const teamsIds = await teamsActionTypeIds(transaction);
   if (teamsIds.size === 0) return actions;
   const isTeams = (action: ActionWithParams) => teamsIds.has(Number(action.action_type_id));
+  // One Teams action per automation (the editor offers one of each kind), so
+  // a Teams action saved without a URL keeps the one saved URL, never another's.
+  if (actions.filter(isTeams).length > 1) {
+    throw new AutomationActionParamsException("An automation can have one Teams message action");
+  }
   const saved = previous.find(isTeams)?.params?.webhook_url_encrypted;
 
   return actions.map((action) => {

@@ -101,6 +101,16 @@ describe("prepareTeamsActions", () => {
     ).rejects.toThrow(/Teams Workflows app/);
   });
 
+  it("refuses a second Teams action, so no action takes another's saved URL", async () => {
+    const teams = { action_type_id: TEAMS, params: { webhook_url: "" } };
+    await expect(
+      prepareTeamsActions(
+        [teams, { ...teams }],
+        [{ action_type_id: TEAMS, params: { webhook_url_encrypted: encrypt(URL_A) } }],
+      ),
+    ).rejects.toThrow("An automation can have one Teams message action");
+  });
+
   it("changes nothing when the Teams action type is not installed", async () => {
     query.mockResolvedValue([]);
     const actions = [{ action_type_id: TEAMS, params: { webhook_url: "anything" } }];
