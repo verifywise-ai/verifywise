@@ -10,7 +10,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Settings page has five tabs: API keys for LLM providers, Budget, Virtual keys, Guardrail settings (which also covers log retention and request body logging) and Suggested risks. Changes take effect immediately.',
+      text: 'The Settings page has five tabs: API keys for LLM providers, Budget (with spend limits), Virtual keys, Guardrail settings (which also covers log retention and request body logging) and Suggested risks. Changes take effect immediately.',
     },
     {
       type: 'heading',
@@ -95,6 +95,36 @@ export const aiGatewaySettingsContent: ArticleContent = {
     {
       type: 'paragraph',
       text: 'When spend crosses the alert threshold percentage, Admins are notified. Alerts are deduplicated per month (only 1 alert per threshold crossing per month). Playground requests and requests sent with a virtual key both trigger the alert. The check runs in the background after the spend is recorded, at most every 30 seconds per budget, so the alert can arrive up to 30 seconds after the request that crossed the threshold. On the 1st of the month no alert is sent until the monthly reset has run, so last month\'s spend never triggers one. The budget spend resets automatically on the 1st of each month via a background job.',
+    },
+    {
+      type: 'heading',
+      id: 'spend-limits',
+      level: 2,
+      text: 'Spend limits',
+    },
+    {
+      type: 'paragraph',
+      text: 'Spend limits cap the API calls sent with virtual keys for one key, one team or one end user. Find them on the Budget tab under Spend limits. Admins add, edit and delete limits with Add limit; other roles see the list and this period\'s usage. Limits apply to chat and embedding calls sent with a virtual key, not to the Playground.',
+    },
+    {
+      type: 'table',
+      columns: [
+        { key: 'setting', label: 'Applies to', width: '25%' },
+        { key: 'description', label: 'Which calls count', width: '75%' },
+      ],
+      rows: [
+        { setting: 'Virtual key', description: 'Every call sent with that key.' },
+        { setting: 'Tag', description: 'Every call sent with a key that has this tag, for example team = search. Only the tags an Admin set on the key count. Tags an app sends in a request never count, so an app cannot spend another team\'s limit.' },
+        { setting: 'End user', description: 'Calls whose user field names this user, or each user on their own when you leave the user empty. The app sends the user field, so the gateway cannot check it. Usage counts per virtual key and user: a user\'s calls through one app do not use up their limit in another. Calls without a user field are not covered.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'A limit can have a budget in USD and a token cap for the period (day, week starting Monday, or month), plus tokens per minute and requests per minute. Set at least one. Every limit that applies to a call must allow it, and so must the organization budget.',
+    },
+    {
+      type: 'paragraph',
+      text: 'A call is let through while the period\'s usage is under the budget and token cap, counting calls still running at their estimate. A call that is let through can take usage past the cap, so a cap can be passed by the calls admitted just before it was reached. Once a cap is reached, calls get HTTP 402 until the next period starts. Tokens per minute and requests per minute caps answer HTTP 429. If the rate limit service is unavailable, calls get HTTP 503 or go through uncounted, depending on the deployment\'s rate limit setting.',
     },
     {
       type: 'heading',
