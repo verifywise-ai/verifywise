@@ -31,7 +31,7 @@ import EvidenceTab from "../shared/EvidenceTab";
 import CrossMappingsTab from "../shared/CrossMappingsTab";
 import { useEvidenceFiles } from "../shared/useEvidenceFiles";
 import { useLinkedRisks } from "../shared/useLinkedRisks";
-import { DrawerTab, LinkedRisk, StatusOption } from "../shared/types";
+import { DrawerTab, LinkedRisk, RequirementRelations, StatusOption } from "../shared/types";
 
 import Alert from "../../Alert";
 import NotesTab from "../../Notes/NotesTab";
@@ -133,6 +133,7 @@ const GenericFrameworkDrawer: React.FC<GenericFrameworkDrawerProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [alert, setAlert] = useState<AlertProps | null>(null);
   const [activeTab, setActiveTab] = useState("details");
+  const [relatedRequirements, setRelatedRequirements] = useState<RequirementRelations | null>(null);
   const [date, setDate] = useState<Dayjs | null>(null);
   // "" = not assessed; "0".."5" otherwise.
   const [adoptionLevel, setAdoptionLevel] = useState("");
@@ -185,6 +186,7 @@ const GenericFrameworkDrawer: React.FC<GenericFrameworkDrawerProps> = ({
     console.debug("[fw] GenericFrameworkDrawer fetchImpl", { url: baseUrl, entityId });
     // The drawer stays mounted across rows: never carry a level to another row.
     setAdoptionLevel("");
+    setRelatedRequirements(null);
     setIsLoading(true);
     try {
       const response = await getEntityById({ routeUrl: baseUrl });
@@ -206,6 +208,7 @@ const GenericFrameworkDrawer: React.FC<GenericFrameworkDrawerProps> = ({
           auditor_feedback: response.data.auditor_feedback || "",
         });
         setDate(response.data.due_date ? dayjs(response.data.due_date) : null);
+        setRelatedRequirements(response.data.related_requirements ?? null);
         setAdoptionLevel(
           response.data.adoption_level == null ? "" : String(response.data.adoption_level),
         );
@@ -417,6 +420,7 @@ const GenericFrameworkDrawer: React.FC<GenericFrameworkDrawerProps> = ({
             isEditingDisabled={isEditingDisabled}
             onAlert={handleAlert}
             onRiskUpdateSuccess={fetchLinkedRisks}
+            relatedRequirements={relatedRequirements}
           />
         </TabPanel>
 

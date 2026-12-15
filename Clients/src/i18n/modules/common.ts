@@ -2,6 +2,10 @@
 // Spread into ../translations.ts alongside the domain modules.
 
 export const de: Record<string, string> = {
+  "Related requirements": "Verwandte Anforderungen",
+  "Direct": "Direkt",
+  "Mapped for the group this requirement belongs to. Direct: they ask for much the same thing. Partial: they overlap.":
+    "Zugeordnet für die Gruppe, zu der diese Anforderung gehört. Direkt: Beide verlangen im Wesentlichen dasselbe. Teilweise: Sie überschneiden sich.",
   "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "Tage",
   "open": "offen",
@@ -4842,6 +4846,10 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Related requirements": "Exigences liées",
+  "Direct": "Direct",
+  "Mapped for the group this requirement belongs to. Direct: they ask for much the same thing. Partial: they overlap.":
+    "Correspondances établies pour le groupe auquel appartient cette exigence. Direct : elles demandent pour l’essentiel la même chose. Partiel : elles se recoupent.",
   "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "jours",
   "open": "ouvertes",
@@ -9687,6 +9695,10 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Related requirements": "Requisitos relacionados",
+  "Direct": "Directo",
+  "Mapped for the group this requirement belongs to. Direct: they ask for much the same thing. Partial: they overlap.":
+    "Correspondencias definidas para el grupo al que pertenece este requisito. Directo: piden prácticamente lo mismo. Parcial: se solapan.",
   "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "días",
   "open": "abiertas",
