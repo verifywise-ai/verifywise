@@ -28,7 +28,7 @@ export const virtualKeysContent: ArticleContent = {
         { text: 'In the sidebar, open **Enforce > AI Gateway > Settings** and click the **Virtual keys** tab.' },
         { text: 'Click **Create key**.' },
         { text: 'Give it a name that tells you what it\'s for (e.g., "chatbot-prod" or "analytics-team").' },
-        { text: 'Optionally set a monthly budget, a rate limit (requests per minute), an expiry date, and allowed or blocked models and providers (comma-separated; end a name with * to match a prefix, such as claude-haiku*).' },
+        { text: 'Optionally set a monthly budget, a rate limit (requests per minute), an expiry date, allowed or blocked models and providers (comma-separated; end a name with * to match a prefix, such as claude-haiku*), and tags for spend reports (see Tagging spend).' },
         { text: 'Click **Create key**. The full key appears once.' },
         { text: 'Copy it now. You won\'t see it again.' },
       ],
@@ -89,7 +89,7 @@ print(response.choices[0].message.content)`,
       items: [
         { bold: 'user', text: 'The standard OpenAI field for the end user your app acts for, such as an employee ID. It is stored as the `end_user` tag, cut to 256 characters.' },
         { bold: 'metadata', text: 'Up to 16 tags, such as `{"project": "chatbot"}`. Keys are 1 to 64 letters, digits, `_` or `-`; values are text or numbers, stored as text and cut to 512 characters. Tags that don\'t fit these rules, such as lists or nested objects, are left out; the request itself still goes through.' },
-        { bold: 'Key tags', text: 'An Admin can also tag the key itself, through the `metadata` field of `PATCH /api/ai-gateway/virtual-keys/{id}`. Every request sent with the key carries those tags, and they win over a request tag of the same name, so an app can\'t move its cost to another team.' },
+        { bold: 'Key tags', text: 'An Admin can also tag the key itself: fill in **Tags** when creating the key (for example `team=risk, project=chatbot`), or click the tag icon (**Edit tags**) on the key to change them later. Every request sent with the key from then on carries those tags, and they win over a request tag of the same name, so an app can\'t move its cost to another team. Tags can also be set through the API, in the `metadata` field of `PATCH /api/ai-gateway/virtual-keys/{id}`; values the form can\'t show, such as lists, objects or text containing a comma, are kept as they are when you save.' },
       ],
     },
     {
