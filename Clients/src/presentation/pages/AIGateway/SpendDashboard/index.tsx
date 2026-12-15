@@ -53,6 +53,17 @@ import { seriesColor } from "../../../themes/chartTheme";
 
 const numberFormatter = new Intl.NumberFormat("en-US");
 
+/** Name of a "Top users" row: the user, or for calls sent with a virtual key, the key. */
+function spendOwnerLabel(row: {
+  user_id?: number | null;
+  user_name?: string | null;
+  virtual_key_name?: string | null;
+}): string {
+  if (row.user_id != null) return row.user_name || String(row.user_id);
+  if (row.virtual_key_name) return `Key: ${row.virtual_key_name}`;
+  return "Deleted user or key";
+}
+
 /** Shared date tick formatter for all time-series charts */
 const formatDayTick = (
   v: string,
@@ -165,7 +176,7 @@ export default function SpendDashboardPage() {
         setByUser(
           (userRes?.data?.data || []).map((d: any) => ({
             ...d,
-            group_key: d.group_key || d.user_name,
+            group_key: d.group_key || spendOwnerLabel(d),
           })),
         );
         // Map Python guardrail stats field names to frontend expectations
@@ -1038,7 +1049,7 @@ export default function SpendDashboardPage() {
             <Stack direction="row" alignItems="center" gap="6px">
               <Typography sx={sectionTitleSx}>Top users</Typography>
               <MuiTooltip
-                title="Users ranked by total spend — shows request count, token usage, and cost"
+                title="Users and virtual keys ranked by total spend — shows request count, token usage, and cost. Calls sent with a virtual key count against the key, not a user."
                 arrow
                 placement="top"
               >

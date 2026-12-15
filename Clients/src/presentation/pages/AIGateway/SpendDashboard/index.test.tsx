@@ -245,6 +245,57 @@ describe("AIGateway - SpendDashboard (index)", () => {
     expect(screen.getByText("email address")).toBeInTheDocument(); // formatEntityType
   });
 
+  it("names top users rows by user, by virtual key, or as deleted", async () => {
+    mockNonFirstTime({
+      byUser: [
+        {
+          user_id: 4,
+          user_name: "Jane Doe",
+          virtual_key_id: null,
+          virtual_key_name: null,
+          total_requests: 3,
+          total_tokens: 30,
+          total_cost: 3,
+        },
+        {
+          user_id: 9,
+          user_name: "9",
+          virtual_key_id: null,
+          virtual_key_name: null,
+          total_requests: 1,
+          total_tokens: 10,
+          total_cost: 2,
+        },
+        {
+          user_id: null,
+          user_name: null,
+          virtual_key_id: 5,
+          virtual_key_name: "Analytics app",
+          total_requests: 2,
+          total_tokens: 20,
+          total_cost: 1,
+        },
+        {
+          user_id: null,
+          user_name: null,
+          virtual_key_id: null,
+          virtual_key_name: null,
+          total_requests: 1,
+          total_tokens: 5,
+          total_cost: 0.5,
+        },
+      ],
+    });
+    renderWithProviders(<SpendDashboardPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+    });
+    expect(screen.getByText("9")).toBeInTheDocument();
+    expect(screen.getByText("Key: Analytics app")).toBeInTheDocument();
+    expect(screen.getByText("Deleted user or key")).toBeInTheDocument();
+  });
+
   it("shows an empty state when there is no analytics data for the period", async () => {
     mockNonFirstTime({
       spend: { summary: { total_cost: 0, total_requests: 0, total_tokens: 0, avg_latency_ms: 0 } },

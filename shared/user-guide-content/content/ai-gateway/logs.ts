@@ -131,7 +131,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Custom tags the caller attached to the request (e.g., `{"department": "engineering"}`), stored as JSON. Search doesn\'t look inside metadata. Requests sent with a virtual key carry only the key\'s ID here, because the virtual-key API doesn\'t accept custom metadata.',
+      text: 'Custom tags the caller attached to the request (e.g., `{"department": "engineering"}`), stored as JSON. Search doesn\'t look inside metadata. Requests sent with a virtual key show the key\'s ID, the key\'s own tags, the request\'s `metadata` and the end user (`end_user`) the request named.',
     },
     {
       type: 'paragraph',

@@ -151,20 +151,31 @@ async def get_spend_by_user(
     """
     Return cost/requests/tokens grouped by user_id, with name via LEFT JOIN
     on users table.
+
+    Calls sent with a virtual key have no user: an app sends them, not a
+    person. Those rows are grouped by key instead, and carry the key's id and
+    name (virtual_key_id, virtual_key_name) with a null user_id. Rows with
+    neither (their key was deleted) form one group with both null.
     """
     sql = text("""
         SELECT
             sl.user_id,
             COALESCE(u.name, sl.user_id::text) AS user_name,
             u.email                             AS user_email,
+            vk.id                               AS virtual_key_id,
+            vk.name                             AS virtual_key_name,
             COALESCE(SUM(sl.cost_usd) FILTER (WHERE sl.cost_usd <> 'NaN'::numeric), 0)      AS total_cost,
             COUNT(*)                            AS total_requests,
             COALESCE(SUM(sl.total_tokens), 0)  AS total_tokens
         FROM ai_gateway_spend_logs sl
         LEFT JOIN users u ON u.id = sl.user_id
+        LEFT JOIN ai_gateway_virtual_keys vk
+               ON sl.user_id IS NULL
+              AND vk.id = sl.virtual_key_id
+              AND vk.organization_id = sl.organization_id
         WHERE sl.organization_id = :org_id
           AND sl.created_at BETWEEN :start_date AND :end_date
-        GROUP BY sl.user_id, u.name, u.email
+        GROUP BY sl.user_id, u.name, u.email, vk.id, vk.name
         ORDER BY total_cost DESC
     """)
     result = await db.execute(

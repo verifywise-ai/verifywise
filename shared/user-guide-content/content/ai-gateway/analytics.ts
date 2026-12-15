@@ -79,7 +79,7 @@ export const analyticsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The top 10 users ranked by spend, with request count, token usage and cost per user.',
+      text: 'The top 10 users ranked by spend, with request count, token usage and cost per user. Requests sent with a virtual key are listed under the key\'s name ("Key: ..."), because an app sends them, not a person. Spend from a user or key that has since been deleted is grouped as "Deleted user or key".',
     },
     {
       type: 'heading',
@@ -123,7 +123,7 @@ export const analyticsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Requests sent through the VerifyWise chat API can carry metadata (e.g., {"department": "engineering", "project": "chatbot"}). It is stored in the spend log and shown in the expanded row on the Logs page. Requests sent with a virtual key can\'t carry custom metadata yet. A cost-by-tag API endpoint is available for tag-based analytics.',
+      text: 'Requests sent through the VerifyWise chat API can carry metadata (e.g., {"department": "engineering", "project": "chatbot"}). It is stored in the spend log and shown in the expanded row on the Logs page. Requests sent with a virtual key carry the key\'s own tags, the request\'s `metadata` and its `user` field (as `end_user`); see Tagging spend on the Virtual keys page. A cost-by-tag API endpoint is available for tag-based analytics.',
     },
     {
       type: 'callout',

@@ -16,6 +16,7 @@ These endpoints handle the full request lifecycle:
 import asyncio
 import json
 import logging
+import re
 import time
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -23,7 +24,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import StreamingResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from services.proxy_service import (
     authenticate_virtual_key,
@@ -38,7 +39,7 @@ from services.proxy_service import (
     run_guardrails,
     get_guardrail_config,
 )
-from services import lookup_cache, spend_writer
+from services import budget_alerts, lookup_cache, spend_writer
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
 from services.cost_service import (
     calculate_stream_cost, estimate_endpoint_prompt_cost, tool_definitions, whole_tokens,
@@ -54,7 +55,39 @@ MAX_FALLBACK_DEPTH = 3
 
 # ─── Request Models ──────────────────────────────────────────────────────────
 
-class ProxyChatRequest(BaseModel):
+# OpenAI's limits on request metadata. A tag key is also one the spend-by-tag
+# report can be asked for (routers/spend.py).
+MAX_CALL_TAGS = 16
+MAX_TAG_VALUE_LENGTH = 512
+_TAG_KEY_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+def _valid_call_tags(value: Optional[dict[str, str]]) -> Optional[dict[str, str]]:
+    if value is None:
+        return None
+    if len(value) > MAX_CALL_TAGS:
+        raise ValueError(f"metadata can have at most {MAX_CALL_TAGS} keys")
+    for key, tag in value.items():
+        if not _TAG_KEY_RE.match(key):
+            raise ValueError("metadata keys must be 1-64 letters, digits, '_' or '-'")
+        if len(tag) > MAX_TAG_VALUE_LENGTH:
+            raise ValueError(f"metadata values must be at most {MAX_TAG_VALUE_LENGTH} characters")
+    return value
+
+
+class CallAttribution(BaseModel):
+    """Who and what a call is for, stored on its spend row. Neither field is
+    sent to the provider."""
+
+    # OpenAI's end-user identifier: the person the calling app acts for.
+    user: Optional[str] = Field(None, min_length=1, max_length=256)
+    # Tags for spend reports, e.g. {"project": "chatbot"}.
+    metadata: Optional[dict[str, str]] = None
+
+    _check_metadata = field_validator("metadata")(_valid_call_tags)
+
+
+class ProxyChatRequest(CallAttribution):
     model: str  # endpoint slug
     messages: list[dict]
     stream: bool = False
@@ -134,6 +167,24 @@ def _first_message(response: dict) -> Optional[dict]:
         return None
 
 
+def _call_tags(vk: dict, body: CallAttribution) -> dict:
+    """Tags for the spend rows of a call: the request's metadata, then the
+    key's own metadata, which an app cannot override (an admin tags a key to
+    say whose spend it is), then the end user."""
+    tags = dict(body.metadata or {})
+    if isinstance(vk.get("metadata"), dict):
+        tags.update(vk["metadata"])
+    if body.user:
+        tags["end_user"] = body.user
+    return tags
+
+
+def _spend_metadata(vk: dict, extra: Optional[dict] = None) -> dict:
+    """A spend row's metadata: the call's tags, the gateway's own fields
+    about the call, and the key's id, which neither can replace."""
+    return {**vk.get("call_tags", {}), **(extra or {}), "virtual_key_id": str(vk["id"])}
+
+
 # True when the next call is allowed or refused on what this one writes.
 _settle_before_response: ContextVar[bool] = ContextVar("settle_before_response", default=False)
 
@@ -165,9 +216,10 @@ async def _settle(estimated_cost: float, **spend) -> None:
         return
     await log_spend(**spend)
     await reconcile_budget(spend["organization_id"], estimated_cost, spend["cost_usd"])
+    budget_alerts.after_spend(spend["organization_id"], spend["virtual_key_id"])
 
 
-class ProxyEmbeddingRequest(BaseModel):
+class ProxyEmbeddingRequest(CallAttribution):
     model: str  # endpoint slug
     input: str | list[str]
 
@@ -204,6 +256,7 @@ def _extract_run_id(request: Request) -> Optional[str]:
 async def proxy_chat(request: Request, body: ProxyChatRequest):
     """OpenAI-compatible chat completions endpoint with virtual key auth."""
     vk = await _extract_virtual_key(request)
+    vk["call_tags"] = _call_tags(vk, body)
     org_id = vk["organization_id"]
     agent_run_id = _extract_run_id(request)
     endpoint_slug = body.model  # "model" field is the endpoint slug
@@ -288,7 +341,9 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
             total_tokens=cache_hit.get("total_tokens", 0),
             cost_usd=0.0,
             latency_ms=0,
-            metadata={"cache_hit": True, "original_cost_usd": float(cache_hit.get("cost_usd", 0))},
+            metadata=_spend_metadata(
+                vk, {"cache_hit": True, "original_cost_usd": float(cache_hit.get("cost_usd", 0))},
+            ),
             agent_run_id=agent_run_id,
             request_messages=scanned_messages if capture_request else None,
             response_text=cache_resp_text,
@@ -365,7 +420,7 @@ async def _handle_completion(
             total_tokens=usage.get("total_tokens", 0),
             cost_usd=cost,
             latency_ms=latency_ms,
-            metadata={"virtual_key_id": str(vk["id"])},
+            metadata=_spend_metadata(vk),
             agent_run_id=agent_run_id,
             request_messages=stored_request,
             response_text=resp_text,
@@ -405,7 +460,7 @@ async def _handle_completion(
             model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
             total_tokens=0, cost_usd=failed_cost, latency_ms=latency_ms,
             status_code=504 if timed_out else 500,
-            metadata=failed_metadata,
+            metadata=_spend_metadata(vk, failed_metadata),
             agent_run_id=agent_run_id,
         )
 
@@ -550,7 +605,7 @@ async def _handle_stream(
             yield f"data: {json.dumps({'error': 'LLM provider stream failed'})}\n\n"
         finally:
             latency_ms = int((time.time() - start_time) * 1000)
-            metadata = {"virtual_key_id": str(vk["id"])}
+            metadata = _spend_metadata(vk)
             client_aborted = not completed and not failed and not billed
             if client_aborted:
                 metadata["client_aborted"] = True
@@ -704,6 +759,7 @@ def _finished_tool_calls(calls: dict[int, dict]) -> list[dict]:
 async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
     """OpenAI-compatible embeddings endpoint with virtual key auth."""
     vk = await _extract_virtual_key(request)
+    vk["call_tags"] = _call_tags(vk, body)
     org_id = vk["organization_id"]
     agent_run_id = _extract_run_id(request)
     endpoint_slug = body.model
@@ -765,7 +821,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             prompt_tokens=usage.get("prompt_tokens", 0), completion_tokens=0,
             total_tokens=usage.get("total_tokens", 0),
             cost_usd=cost, latency_ms=latency_ms,
-            metadata={"virtual_key_id": str(vk["id"])},
+            metadata=_spend_metadata(vk),
             agent_run_id=agent_run_id,
         )
 
@@ -782,7 +838,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
             total_tokens=0, cost_usd=failed_cost, latency_ms=latency_ms,
             status_code=504 if timed_out else 500,
-            metadata=failed_metadata,
+            metadata=_spend_metadata(vk, failed_metadata),
             agent_run_id=agent_run_id,
         )
         logger.error(f"Embedding error: {e}")

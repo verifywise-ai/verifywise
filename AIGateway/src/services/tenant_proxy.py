@@ -37,9 +37,8 @@ from services.proxy_service import (
     log_spend,
     reconcile_budget,
     run_guardrails,
-    _get_redis,
 )
-from utils.notifications import notify_budget_warning, notify_budget_exhausted, notify_virtual_key_budget_exhausted
+from services.budget_alerts import check_budget_alert
 
 logger = logging.getLogger("uvicorn")
 
@@ -270,63 +269,6 @@ async def build_final_messages(
     return scanned_messages
 
 
-# ─── Budget Alert ─────────────────────────────────────────────────────────────
-
-def _get_monthly_alert_ttl() -> tuple[str, int]:
-    """Get current month key and TTL for Redis alert dedup."""
-    from datetime import datetime, timezone
-    import calendar
-
-    now = datetime.now(timezone.utc)
-    month = now.strftime("%Y-%m")
-    days_in_month = calendar.monthrange(now.year, now.month)[1]
-    days_remaining = days_in_month - now.day + 1
-    return month, days_remaining * 86400
-
-
-async def _check_budget_alert(organization_id: int):
-    """Check budget alert threshold and send notification (Redis dedup)."""
-    try:
-        async with get_db() as db:
-            result = await db.execute(
-                text("""
-                    SELECT monthly_limit_usd, current_spend_usd,
-                           alert_threshold_pct, is_hard_limit
-                    FROM ai_gateway_budgets WHERE organization_id = :org_id
-                """),
-                {"org_id": organization_id},
-            )
-            budget = result.mappings().fetchone()
-
-        if not budget or not budget["monthly_limit_usd"]:
-            return
-        limit = float(budget["monthly_limit_usd"])
-        if limit <= 0:
-            return
-        spend_pct = (float(budget["current_spend_usd"]) / limit) * 100
-        threshold = budget["alert_threshold_pct"] or 80
-        if spend_pct < threshold:
-            return
-
-        month, ttl = _get_monthly_alert_ttl()
-        r = await _get_redis()
-
-        if spend_pct >= 100 and budget["is_hard_limit"]:
-            key = f"gw:alert:exhausted:{organization_id}:{month}"
-            if await r.get(key):
-                return
-            await r.set(key, "1", ex=ttl)
-            await notify_budget_exhausted(organization_id, dict(budget))
-        else:
-            key = f"gw:alert:warning:{organization_id}:{month}"
-            if await r.get(key):
-                return
-            await r.set(key, "1", ex=ttl)
-            await notify_budget_warning(organization_id, dict(budget))
-    except Exception as e:
-        logger.error(f"Budget alert check failed: {e}")
-
-
 # ─── Spend Logging ────────────────────────────────────────────────────────────
 
 def _truncate_log_text(text_str: str, max_len: int = MAX_LOG_TEXT_LENGTH) -> str:
@@ -437,7 +379,7 @@ async def _finalize_spend(
         logger.error(f"Failed to reconcile budget: {e}")
 
     # Budget alert (non-blocking)
-    await _check_budget_alert(organization_id)
+    await check_budget_alert(organization_id)
 
 
 # ─── Chat Completion ──────────────────────────────────────────────────────────

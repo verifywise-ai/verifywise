@@ -76,6 +76,34 @@ print(response.choices[0].message.content)`,
     },
     {
       type: 'heading',
+      id: 'tagging-spend',
+      level: 2,
+      text: 'Tagging spend',
+    },
+    {
+      type: 'paragraph',
+      text: 'A request can say who it is for and what it belongs to, so its cost shows up in spend reports by team, project or person. Neither field is sent to the model provider.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'user', text: 'The standard OpenAI field for the end user your app acts for, such as an employee ID (up to 256 characters). It is stored as the `end_user` tag.' },
+        { bold: 'metadata', text: 'Up to 16 tags, such as `{"project": "chatbot"}`. Keys are 1 to 64 letters, digits, `_` or `-`; values are text of up to 512 characters. A request that breaks these limits is refused with a 422.' },
+        { bold: 'Key tags', text: 'An Admin can also tag the key itself, through the `metadata` field of `PATCH /api/ai-gateway/virtual-keys/{id}`. Every request sent with the key carries those tags, and they win over a request tag of the same name, so an app can\'t move its cost to another team.' },
+      ],
+    },
+    {
+      type: 'code',
+      language: 'python',
+      code: `response = client.chat.completions.create(
+    model="my-endpoint-slug",
+    messages=[{"role": "user", "content": "Summarize this document."}],
+    user="employee-4821",
+    metadata={"project": "contract-review"},
+)`,
+    },
+    {
+      type: 'heading',
       id: 'key-format-and-security',
       level: 2,
       text: 'Key format and security',
@@ -108,7 +136,7 @@ print(response.choices[0].message.content)`,
         { bold: 'Reset', text: 'Budgets reset on the 1st of each month' },
         { bold: 'Scope', text: 'Per-key, separate from endpoint or org-wide budgets' },
         { bold: 'Response', text: 'A key that has used up its budget gets a 401 with the message "Virtual key budget exhausted"' },
-        { bold: 'Notifications', text: 'No email is sent when a key\'s budget runs out yet. Check the key\'s spend on the Virtual keys tab' },
+        { bold: 'Notifications', text: 'When a key\'s spend reaches its budget, Admins get an in-app notification and an email, once a month per key' },
       ],
     },
     {
@@ -176,7 +204,7 @@ print(response.choices[0].message.content)`,
       items: [
         { bold: 'Logs', text: 'Virtual key requests show the key name instead of a user name, so you can tell programmatic traffic apart at a glance' },
         { bold: 'Spend', text: 'Cost per key is visible in the virtual keys list next to the remaining budget' },
-        { bold: 'Analytics', text: 'Virtual key traffic shows up in the Analytics charts alongside everything else' },
+        { bold: 'Analytics', text: 'Virtual key traffic shows up in the Analytics charts alongside everything else. In Top users, a key\'s requests are listed under the key\'s name, because they come from an app rather than a person' },
       ],
     },
     {
