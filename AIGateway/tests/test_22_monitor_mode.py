@@ -646,6 +646,61 @@ def key_fakes(monkeypatch):
     return state
 
 
+@pytest.fixture
+def org_servers(monkeypatch):
+    """The organization's MCP servers, as get_existing_server_ids sees them."""
+    servers = {8, 9}
+    calls = []
+
+    async def existing(org_id, ids):
+        calls.append((org_id, list(ids)))
+        return {i for i in ids if i in servers}
+
+    monkeypatch.setattr(keys_router, "get_existing_server_ids", existing)
+    return calls
+
+
+class TestAgentKeyServerScopeValidation:
+    async def test_create_stores_known_servers_once(self, key_fakes, org_servers):
+        await keys_router.create_key(_admin_request({"name": "a", "allowed_server_ids": [9, 8, 9]}))
+        assert key_fakes.created["allowed_server_ids"] == [9, 8]
+        assert org_servers == [(1, [9, 8])]
+
+    async def test_create_without_scope_skips_the_lookup(self, key_fakes, org_servers):
+        await keys_router.create_key(_admin_request({"name": "a"}))
+        assert key_fakes.created["allowed_server_ids"] == []
+        assert org_servers == []
+
+    async def test_create_refuses_an_unknown_server(self, key_fakes, org_servers):
+        with pytest.raises(HTTPException) as exc:
+            await keys_router.create_key(_admin_request({"name": "a", "allowed_server_ids": [8, 12]}))
+        assert exc.value.status_code == 400
+        assert "[12]" in exc.value.detail
+        assert key_fakes.created is None
+
+    @pytest.mark.parametrize("bad", [[True], ["8"], [8.0], "8"])
+    async def test_create_refuses_non_integer_ids(self, key_fakes, org_servers, bad):
+        with pytest.raises(HTTPException) as exc:
+            await keys_router.create_key(_admin_request({"name": "a", "allowed_server_ids": bad}))
+        assert exc.value.status_code == 400
+        assert org_servers == []
+
+    async def test_patch_refuses_an_unknown_server(self, key_fakes, org_servers):
+        with pytest.raises(HTTPException) as exc:
+            await keys_router.update_key(5, _admin_request({"allowed_server_ids": [12]}))
+        assert exc.value.status_code == 400
+        assert key_fakes.updated is None
+
+    async def test_patch_refuses_null(self, key_fakes, org_servers):
+        with pytest.raises(HTTPException) as exc:
+            await keys_router.update_key(5, _admin_request({"allowed_server_ids": None}))
+        assert exc.value.status_code == 400
+
+    async def test_patch_can_clear_the_scope(self, key_fakes, org_servers):
+        await keys_router.update_key(5, _admin_request({"allowed_server_ids": []}))
+        assert key_fakes.updated["allowed_server_ids"] == []
+
+
 class TestAgentKeysApi:
     async def test_create_defaults_to_enforce(self, key_fakes):
         await keys_router.create_key(_admin_request({"name": "a"}))

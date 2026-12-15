@@ -296,6 +296,23 @@ async def update_mcp_server(
     return None
 
 
+async def get_existing_server_ids(org_id: int, server_ids: list[int]) -> set[int]:
+    """The ids in server_ids that are MCP servers of this organization."""
+    if not server_ids:
+        return set()
+    async with get_db() as db:
+        result = await db.execute(
+            text("""
+                SELECT id FROM ai_gateway_mcp_servers
+                WHERE organization_id = :org_id
+                  AND id = ANY(CAST(:server_ids AS integer[]))
+            """),
+            {"org_id": org_id, "server_ids": list(server_ids)},
+        )
+        return {row[0] for row in result.fetchall()}
+    return set()
+
+
 async def delete_mcp_server(org_id: int, server_id: int) -> bool:
     async with get_db() as db:
         result = await db.execute(

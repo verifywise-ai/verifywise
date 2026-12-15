@@ -73,7 +73,12 @@ tool. An enforce key's `tools/list` shows only tools of its servers, and a call 
 another server is refused like a tool-list violation (JSON-RPC -32602, audited as `error` with
 "Agent key does not allow the server hosting tool: <name>"). A monitor key sees every tool and
 gets a `would_block` outcome with source `tool_acl`. The native hook is not affected: native
-tools have no server. Before this check existed the column was stored and validated but never
+tools have no server. Create and PATCH (`_validated_server_ids` in `routers/mcp_agent_keys.py`) accept only a
+list of integers (not booleans) that are all servers of the caller's organization
+(`get_existing_server_ids`), stored once each; anything else is a 400 naming the unknown ids,
+since a stored id the proxy can never match would quietly lock the key out. A server deleted
+later stays in the list on purpose: dropping it could empty the list, which would widen the key
+to every server. Before this check existed the column was stored and validated but never
 enforced; the key form in the UI does not set it, so only keys created or edited through the API
 can carry a scope.
 

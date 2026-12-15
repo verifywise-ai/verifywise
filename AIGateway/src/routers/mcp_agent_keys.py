@@ -10,6 +10,7 @@ from crud.mcp_agent_keys import (
     revoke_agent_key,
     update_agent_key,
 )
+from crud.mcp_servers import get_existing_server_ids
 from services.mcp_monitor import ENFORCE, ENFORCEMENT_MODES, MONITOR
 from utils.auth import get_org_id, get_user_id, require_admin
 from utils.notifications import config_event, notify_config_change
@@ -80,6 +81,32 @@ async def list_agent_keys(request: Request):
 # POST /mcp/agent-keys/
 # ---------------------------------------------------------------------------
 
+
+async def _validated_server_ids(org_id: int, ids: Any) -> list[int]:
+    """allowed_server_ids from a request: a list of this organization's MCP
+    server ids (empty = every server). The proxy enforces the list, so an id
+    that is not one of the organization's servers is refused rather than
+    stored, where it would silently lock the key out of its tools."""
+    if not isinstance(ids, list):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="allowed_server_ids must be an array",
+        )
+    # bool is an int subclass: JSON true/false is not a server id.
+    if not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="allowed_server_ids must be an array of integers",
+        )
+    unique = list(dict.fromkeys(ids))
+    unknown = sorted(set(unique) - await get_existing_server_ids(org_id, unique))
+    if unknown:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"allowed_server_ids contains unknown MCP servers: {unknown}",
+        )
+    return unique
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_key(request: Request):
     require_admin(request)
@@ -149,16 +176,7 @@ async def create_key(request: Request):
     # Validate allowed_server_ids
     allowed_server_ids = body.get("allowed_server_ids")
     if allowed_server_ids is not None:
-        if not isinstance(allowed_server_ids, list):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="allowed_server_ids must be an array",
-            )
-        if not all(isinstance(i, int) for i in allowed_server_ids):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="allowed_server_ids must be an array of integers",
-            )
+        allowed_server_ids = await _validated_server_ids(get_org_id(request), allowed_server_ids)
 
     enforcement_mode = ENFORCE
     if "enforcement_mode" in body:
@@ -268,18 +286,9 @@ async def update_key(key_id: int, request: Request):
 
     # allowed_server_ids
     if "allowed_server_ids" in body:
-        ids = body["allowed_server_ids"]
-        if not isinstance(ids, list):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="allowed_server_ids must be an array",
-            )
-        if not all(isinstance(i, int) for i in ids):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="allowed_server_ids must be an array of integers",
-            )
-        updates["allowed_server_ids"] = ids
+        updates["allowed_server_ids"] = await _validated_server_ids(
+            get_org_id(request), body["allowed_server_ids"]
+        )
 
     # rate_limit_rpm
     if "rate_limit_rpm" in body:
