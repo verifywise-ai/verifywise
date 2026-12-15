@@ -35,7 +35,7 @@ class SpendLimitBody(BaseModel):
     tag_value: Optional[str] = Field(default=None, max_length=512)
     end_user: Optional[str] = Field(default=None, max_length=256)
     period: Literal["day", "week", "month"] = "month"
-    max_budget_usd: Optional[float] = Field(default=None, gt=0, le=10_000_000_000)
+    max_budget_usd: Optional[float] = Field(default=None, gt=0, le=9_999_999_999.99)  # DECIMAL(12,2)
     max_tokens: Optional[int] = Field(default=None, gt=0, le=10**15)
     tpm_limit: Optional[int] = Field(default=None, gt=0, le=2_000_000_000)
     rpm_limit: Optional[int] = Field(default=None, gt=0, le=2_000_000_000)
