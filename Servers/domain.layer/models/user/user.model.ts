@@ -132,6 +132,25 @@ export class UserModel extends Model<UserModel> {
   })
   sso_issuer?: string;
 
+  @Column({
+    type: DataType.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  })
+  totp_enabled?: boolean;
+
+  @Column({
+    type: DataType.DATE,
+    allowNull: true,
+  })
+  totp_enabled_at?: Date;
+
+  @Column({
+    type: DataType.DATE,
+    allowNull: true,
+  })
+  totp_grace_started_at?: Date;
+
   /**
    * Creates a new user with validation and password hashing
    *
@@ -575,7 +594,13 @@ export class UserModel extends Model<UserModel> {
    * res.json(safeUser); // Password hash not included
    */
   toSafeJSON(): any {
-    const { password_hash, ...safeUser } = this.get({ plain: true });
+    const {
+      password_hash,
+      totp_secret_encrypted,
+      totp_pending_secret_encrypted,
+      totp_recovery_codes,
+      ...safeUser
+    } = this.get({ plain: true }) as Record<string, unknown>;
     return safeUser;
   }
 

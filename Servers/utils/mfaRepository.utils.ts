@@ -1,0 +1,109 @@
+/**
+ * @fileoverview Database helpers for per-user TOTP MFA state.
+ *
+ * Keeps encrypted secrets and recovery-code hashes out of UserModel reads so
+ * generic user endpoints can never serialize them.
+ */
+
+import { QueryTypes, Transaction } from "sequelize";
+import { sequelize } from "../database/db";
+
+export interface UserMfaRecord {
+  totp_enabled: boolean;
+  totp_secret_encrypted: string | null;
+  totp_pending_secret_encrypted: string | null;
+  totp_recovery_codes: string | null;
+  totp_last_step: string | null;
+  totp_grace_started_at: Date | null;
+}
+
+const MFA_COLUMNS = `totp_enabled, totp_secret_encrypted, totp_pending_secret_encrypted,
+  totp_recovery_codes, totp_last_step::text AS totp_last_step, totp_grace_started_at`;
+
+export async function getUserMfaRecord(
+  userId: number,
+  transaction?: Transaction,
+): Promise<UserMfaRecord | null> {
+  const [row] = (await sequelize.query(`SELECT ${MFA_COLUMNS} FROM users WHERE id = :userId`, {
+    replacements: { userId },
+    type: QueryTypes.SELECT,
+    ...(transaction ? { transaction } : {}),
+  })) as UserMfaRecord[];
+  return row ?? null;
+}
+
+export async function setPendingTotpSecret(userId: number, encryptedSecret: string): Promise<void> {
+  await sequelize.query(
+    `UPDATE users SET totp_pending_secret_encrypted = :encryptedSecret WHERE id = :userId`,
+    { replacements: { userId, encryptedSecret } },
+  );
+}
+
+export async function activateTotp(
+  userId: number,
+  encryptedSecret: string,
+  recoveryHashesJson: string,
+): Promise<void> {
+  await sequelize.query(
+    `UPDATE users
+        SET totp_enabled = true,
+            totp_secret_encrypted = :encryptedSecret,
+            totp_pending_secret_encrypted = NULL,
+            totp_recovery_codes = :recoveryHashesJson,
+            totp_enabled_at = NOW(),
+            totp_last_step = NULL
+      WHERE id = :userId`,
+    { replacements: { userId, encryptedSecret, recoveryHashesJson } },
+  );
+}
+
+export async function clearTotp(userId: number): Promise<void> {
+  await sequelize.query(
+    `UPDATE users
+        SET totp_enabled = false,
+            totp_secret_encrypted = NULL,
+            totp_pending_secret_encrypted = NULL,
+            totp_recovery_codes = NULL,
+            totp_enabled_at = NULL,
+            totp_last_step = NULL
+      WHERE id = :userId`,
+    { replacements: { userId } },
+  );
+}
+
+export async function replaceRecoveryCodes(
+  userId: number,
+  recoveryHashesJson: string,
+): Promise<void> {
+  await sequelize.query(
+    `UPDATE users SET totp_recovery_codes = :recoveryHashesJson WHERE id = :userId`,
+    { replacements: { userId, recoveryHashesJson } },
+  );
+}
+
+/**
+ * Atomically advances `totp_last_step` only when `step` is newer than the
+ * stored step. Returns false when the same (or an older) timestep was already
+ * used, preventing concurrent replay of a valid code.
+ */
+export async function recordTotpStep(userId: number, step: number): Promise<boolean> {
+  const [rows] = (await sequelize.query(
+    `UPDATE users SET totp_last_step = :step
+      WHERE id = :userId AND (totp_last_step IS NULL OR totp_last_step < :step)
+      RETURNING id`,
+    { replacements: { userId, step }, type: QueryTypes.UPDATE },
+  )) as [Array<{ id: number }>, number];
+  return Array.isArray(rows) && rows.length > 0;
+}
+
+/** Stamps the start of the Admin MFA grace period on the user's first login. */
+export async function ensureTotpGraceStarted(userId: number, startedAt: Date): Promise<Date> {
+  const [rows] = (await sequelize.query(
+    `UPDATE users
+        SET totp_grace_started_at = COALESCE(totp_grace_started_at, :startedAt)
+      WHERE id = :userId
+      RETURNING totp_grace_started_at`,
+    { replacements: { userId, startedAt }, type: QueryTypes.UPDATE },
+  )) as [Array<{ totp_grace_started_at: Date }>, number];
+  return rows[0]?.totp_grace_started_at ?? startedAt;
+}
