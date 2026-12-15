@@ -138,20 +138,32 @@ _DELETE = text("""
 
 # The tags Admins have set on the organization's keys, for the limit form and
 # the spend-by-tag card: text values under a name a limit and the report
-# accept (services/spend_limits.tag_text matches only text values).
+# accept (services/spend_limits.tag_text matches only text values), gateway
+# fields left out. Values are capped per name, not overall: one tag with a
+# value per key (an owner's email) must not push every other name off the list.
 _KEY_TAGS = text("""
-    SELECT DISTINCT t.key AS name, BTRIM(t.value #>> '{}') AS value
-    FROM ai_gateway_virtual_keys vk,
-         jsonb_each(
-             CASE WHEN jsonb_typeof(vk.metadata) = 'object' THEN vk.metadata ELSE '{}'::jsonb END
-         ) AS t
-    WHERE vk.organization_id = :org_id
-      AND jsonb_typeof(t.value) = 'string'
-      AND BTRIM(t.value #>> '{}') <> ''
-      AND t.key ~ '^[a-zA-Z0-9_-]{1,64}$'
-    ORDER BY 1, 2
-    LIMIT 500
+    SELECT name, value FROM (
+        SELECT name, value, ROW_NUMBER() OVER (PARTITION BY name ORDER BY value) AS n
+        FROM (
+            SELECT DISTINCT t.key AS name, BTRIM(t.value #>> '{}') AS value
+            FROM ai_gateway_virtual_keys vk,
+                 jsonb_each(
+                     CASE WHEN jsonb_typeof(vk.metadata) = 'object' THEN vk.metadata ELSE '{}'::jsonb END
+                 ) AS t
+            WHERE vk.organization_id = :org_id
+              AND jsonb_typeof(t.value) = 'string'
+              AND BTRIM(t.value #>> '{}') <> ''
+              AND t.key ~ '^[a-zA-Z0-9_-]{1,64}$'
+              AND NOT (t.key = ANY(:gateway_fields))
+        ) AS tags
+    ) AS ranked
+    WHERE n <= :values_per_name
+    ORDER BY name, value
+    LIMIT 5000
 """)
+
+# Most values listed for one tag name.
+KEY_TAG_VALUES_PER_NAME = 500
 
 
 def _row(row) -> dict:
@@ -193,8 +205,12 @@ async def list_key_tags(request: Request):
     """Tag names and values set on the organization's virtual keys."""
     org_id = get_org_id(request)
     async with get_db() as db:
-        rows = (await db.execute(_KEY_TAGS, {"org_id": org_id})).mappings().fetchall()
-    return {"data": [dict(r) for r in rows if r["name"] not in GATEWAY_FIELDS]}
+        rows = (await db.execute(_KEY_TAGS, {
+            "org_id": org_id,
+            "gateway_fields": sorted(GATEWAY_FIELDS),
+            "values_per_name": KEY_TAG_VALUES_PER_NAME,
+        })).mappings().fetchall()
+    return {"data": [dict(r) for r in rows]}
 
 
 @lookup_cache.invalidates

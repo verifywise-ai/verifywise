@@ -358,7 +358,9 @@ async def check_call(vk: dict, estimated_cost: float, estimated_tokens: int) -> 
     except BaseException:
         await _uncount(rpm_keys)
         raise
-    _call_limits.set((applied, reservations, rpm_keys))
+    # The token estimate is kept apart from the reservations: a limit with
+    # only a TPM cap reserves nothing, yet a call that times out still counts.
+    _call_limits.set((applied, reservations, rpm_keys, max(0, int(estimated_tokens))))
     return True
 
 
@@ -384,14 +386,14 @@ async def settle_call(actual_cost: float, actual_tokens: int, keep_estimate: boo
     held = _call_limits.get()
     if not held:
         return
-    applied, reservations, _rpm_keys = held
+    applied, reservations, _rpm_keys, estimated_tokens = held
     # The call reached the provider: its requests stay counted.
     _call_limits.set((applied, [
         Reservation(r.limit_id, r.subject, r.period_start, 0.0, 0) for r in reservations
-    ], []))
+    ], [], 0))
     try:
         if keep_estimate:
-            await _record_tokens(applied, max((r.estimated_tokens for r in reservations), default=0))
+            await _record_tokens(applied, estimated_tokens)
             return
         await _adjust(
             reservations,

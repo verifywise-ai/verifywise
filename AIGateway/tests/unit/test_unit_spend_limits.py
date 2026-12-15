@@ -199,6 +199,16 @@ async def test_a_timed_out_call_keeps_its_estimate(monkeypatch):
     assert _adjustments(session) == []
 
 
+async def test_a_timed_out_call_counts_its_tokens_on_a_tpm_only_limit(monkeypatch, redis):
+    """A TPM cap alone reserves nothing in the database; the timed-out call
+    still counts its estimated tokens for the minute."""
+    session = FakeSession()
+    assert await _checked_call(monkeypatch, session, [limit(1, virtual_key_id=7, tpm_limit=50_000)], tokens=40_000)
+    await spend_limits.settle_call(0.0, 0, keep_estimate=True)
+    assert sum(v for k, v in redis.counters.items() if ":tpm:" in k) == 40_000
+    assert session.queries == []
+
+
 async def test_release_gives_back_the_whole_estimate(monkeypatch):
     session = FakeSession([FakeResult(row={"period_start": PERIOD})])
     await _checked_call(monkeypatch, session, [limit(1, virtual_key_id=7, max_budget_usd=5.0)])
@@ -509,11 +519,22 @@ async def test_an_edit_that_moves_the_limit_starts_its_usage_from_zero(monkeypat
 
 
 async def test_the_key_tag_list_leaves_out_names_the_gateway_writes(monkeypatch):
-    session = FakeSession([FakeResult(rows=[
-        {"name": "end_user", "value": "x"}, {"name": "team", "value": "search"},
-    ])])
+    session = FakeSession([FakeResult(rows=[{"name": "team", "value": "search"}])])
     monkeypatch.setattr(limits_router, "get_db", make_get_db(session))
     result = await limits_router.list_key_tags(_request())
     assert result["data"] == [{"name": "team", "value": "search"}]
-    sql = session.queries[0][0]
+    sql, params = session.queries[0]
     assert "jsonb_typeof(t.value) = 'string'" in sql and "t.key ~" in sql
+    # Left out in SQL, before the cap, so they never take a listed row.
+    assert "NOT (t.key = ANY(:gateway_fields))" in sql
+    assert "end_user" in params["gateway_fields"]
+
+
+async def test_the_key_tag_list_caps_values_per_name_not_overall(monkeypatch):
+    """One tag with a value per key must not push the other names off the list."""
+    session = FakeSession([FakeResult(rows=[])])
+    monkeypatch.setattr(limits_router, "get_db", make_get_db(session))
+    await limits_router.list_key_tags(_request())
+    sql, params = session.queries[0]
+    assert "PARTITION BY name" in sql and "n <= :values_per_name" in sql
+    assert params["values_per_name"] == limits_router.KEY_TAG_VALUES_PER_NAME
