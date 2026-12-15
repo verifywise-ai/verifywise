@@ -252,30 +252,36 @@ export default function SpendLimits() {
     const caps: Array<{
       field: keyof LimitForm & string;
       integer: boolean;
+      min: number;
       max: number;
       error: string;
     }> = [
       {
         field: "max_budget_usd",
         integer: false,
+        // The gateway stores cents: anything under 0.01 would round to 0.
+        min: 0.01,
         max: MAX_BUDGET_USD,
-        error: t("Enter a budget above 0"),
+        error: t("Enter a budget of at least 0.01"),
       },
       {
         field: "max_tokens",
         integer: true,
+        min: 1,
         max: MAX_TOKENS,
         error: t("Enter tokens as a whole number above 0"),
       },
       {
         field: "tpm_limit",
         integer: true,
+        min: 1,
         max: MAX_RATE,
         error: t("Enter tokens per minute as a whole number above 0"),
       },
       {
         field: "rpm_limit",
         integer: true,
+        min: 1,
         max: MAX_RATE,
         error: t("Enter requests per minute as a whole number above 0"),
       },
@@ -290,7 +296,7 @@ export default function SpendLimits() {
       const value = Number(raw);
       if (
         !Number.isFinite(value) ||
-        value <= 0 ||
+        value < cap.min ||
         value > cap.max ||
         (cap.integer && !Number.isInteger(value))
       ) {

@@ -72,21 +72,17 @@ def test_a_tag_the_request_sends_never_counts():
     assert not spend_limits.applicable_limits(limits, key(metadata={}, team="search"))
 
 
-@pytest.mark.parametrize("metadata_value, limit_value", [
-    (42, "42"),
-    (100.0, "100.0"),
-    (True, "true"),
-    ("  search ", "search"),
-])
-def test_a_key_tag_matches_the_value_the_form_offers(metadata_value, limit_value):
-    """The form offers Postgres's jsonb_each_text of the key's tags, trimmed."""
-    limits = [limit(1, "tag", tag_name="t", tag_value=limit_value)]
-    assert spend_limits.applicable_limits(limits, key(metadata={"t": metadata_value}))
+def test_a_text_key_tag_matches_trimmed():
+    limits = [limit(1, "tag", tag_name="t", tag_value="search")]
+    assert spend_limits.applicable_limits(limits, key(metadata={"t": "  search "}))
 
 
-def test_a_true_tag_does_not_match_python_text():
-    limits = [limit(1, "tag", tag_name="t", tag_value="True")]
-    assert not spend_limits.applicable_limits(limits, key(metadata={"t": True}))
+@pytest.mark.parametrize("value", [42, 1.5, True, None, {"a": 1}])
+def test_a_key_tag_that_is_not_text_never_matches(value):
+    """The form offers text values only; Postgres and Python write numbers
+    differently (1.50 vs 1.5), so they are not matched at all."""
+    limits = [limit(1, "tag", tag_name="t", tag_value=str(value))]
+    assert not spend_limits.applicable_limits(limits, key(metadata={"t": value}))
 
 
 def test_an_end_user_limit_needs_a_user_on_the_call():
@@ -438,6 +434,7 @@ def test_a_limit_needs_a_cap():
     {"name": "  "},
     {"period": "year"},
     {"max_budget_usd": 0},
+    {"max_budget_usd": 0.001},                          # rounds to 0 in the column
 ])
 def test_invalid_limits_are_refused(fields):
     with pytest.raises(ValidationError):
@@ -487,3 +484,36 @@ async def test_an_update_of_another_organizations_limit_is_not_found(monkeypatch
     assert refused.value.status_code == 404
     assert session.queries[0][1]["org_id"] == 1
 
+
+
+def _target(**fields):
+    row = {"scope": "tag", "virtual_key_id": None, "tag_name": "team", "tag_value": "search",
+           "end_user": None, "period": "month"}
+    row.update(fields)
+    return FakeResult(row=row)
+
+
+@pytest.mark.parametrize("before, cleared", [
+    ({}, False),                                        # only the caps changed
+    ({"tag_value": "ads"}, True),
+    ({"period": "day"}, True),
+    ({"scope": "end_user", "tag_name": None, "tag_value": None}, True),
+])
+async def test_an_edit_that_moves_the_limit_starts_its_usage_from_zero(monkeypatch, before, cleared):
+    session = FakeSession([_target(**before)])
+    monkeypatch.setattr(limits_router, "get_db", make_get_db(session))
+    await limits_router.update_spend_limit(_request(), 3, body(max_budget_usd=50))
+    deletes = [sql for sql, _ in session.queries if "DELETE FROM ai_gateway_spend_limit_usage" in sql]
+    assert bool(deletes) is cleared
+    assert session.commits == 1
+
+
+async def test_the_key_tag_list_leaves_out_names_the_gateway_writes(monkeypatch):
+    session = FakeSession([FakeResult(rows=[
+        {"name": "end_user", "value": "x"}, {"name": "team", "value": "search"},
+    ])])
+    monkeypatch.setattr(limits_router, "get_db", make_get_db(session))
+    result = await limits_router.list_key_tags(_request())
+    assert result["data"] == [{"name": "team", "value": "search"}]
+    sql = session.queries[0][0]
+    assert "jsonb_typeof(t.value) = 'string'" in sql and "t.key ~" in sql

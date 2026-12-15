@@ -35,7 +35,8 @@ class SpendLimitBody(BaseModel):
     tag_value: Optional[str] = Field(default=None, max_length=512)
     end_user: Optional[str] = Field(default=None, max_length=256)
     period: Literal["day", "week", "month"] = "month"
-    max_budget_usd: Optional[float] = Field(default=None, gt=0, le=9_999_999_999.99)  # DECIMAL(12,2)
+    # DECIMAL(12,2): under a cent would round to 0, which the column refuses.
+    max_budget_usd: Optional[float] = Field(default=None, ge=0.01, le=9_999_999_999.99)
     max_tokens: Optional[int] = Field(default=None, gt=0, le=10**15)
     tpm_limit: Optional[int] = Field(default=None, gt=0, le=2_000_000_000)
     rpm_limit: Optional[int] = Field(default=None, gt=0, le=2_000_000_000)
@@ -119,18 +120,35 @@ _UPDATE = text("""
     RETURNING id
 """)
 
+_TARGET_FIELDS = ("scope", "virtual_key_id", "tag_name", "tag_value", "end_user", "period")
+
+_TARGET = text("""
+    SELECT scope, virtual_key_id, tag_name, tag_value, end_user, period
+    FROM ai_gateway_spend_limits WHERE id = :id AND organization_id = :org_id
+    FOR UPDATE
+""")
+
+_CLEAR_USAGE = text("""
+    DELETE FROM ai_gateway_spend_limit_usage WHERE limit_id = :id
+""")
+
 _DELETE = text("""
     DELETE FROM ai_gateway_spend_limits WHERE id = :id AND organization_id = :org_id RETURNING id
 """)
 
-# The tags Admins have set on the organization's keys, for the limit form.
+# The tags Admins have set on the organization's keys, for the limit form and
+# the spend-by-tag card: text values under a name a limit and the report
+# accept (services/spend_limits.tag_text matches only text values).
 _KEY_TAGS = text("""
-    SELECT DISTINCT t.key AS name, BTRIM(t.value) AS value
+    SELECT DISTINCT t.key AS name, BTRIM(t.value #>> '{}') AS value
     FROM ai_gateway_virtual_keys vk,
-         jsonb_each_text(
+         jsonb_each(
              CASE WHEN jsonb_typeof(vk.metadata) = 'object' THEN vk.metadata ELSE '{}'::jsonb END
          ) AS t
-    WHERE vk.organization_id = :org_id AND t.value IS NOT NULL AND BTRIM(t.value) <> ''
+    WHERE vk.organization_id = :org_id
+      AND jsonb_typeof(t.value) = 'string'
+      AND BTRIM(t.value #>> '{}') <> ''
+      AND t.key ~ '^[a-zA-Z0-9_-]{1,64}$'
     ORDER BY 1, 2
     LIMIT 500
 """)
@@ -176,7 +194,7 @@ async def list_key_tags(request: Request):
     org_id = get_org_id(request)
     async with get_db() as db:
         rows = (await db.execute(_KEY_TAGS, {"org_id": org_id})).mappings().fetchall()
-    return {"data": [dict(r) for r in rows]}
+    return {"data": [dict(r) for r in rows if r["name"] not in GATEWAY_FIELDS]}
 
 
 @lookup_cache.invalidates
@@ -194,11 +212,16 @@ async def _create(org_id: int, user_id: int, body: SpendLimitBody) -> int:
 async def _update(org_id: int, limit_id: int, body: SpendLimitBody) -> bool:
     async with get_db() as db:
         await _check_key(db, org_id, body)
-        row = (await db.execute(_UPDATE, {
-            **_params(body), "org_id": org_id, "id": limit_id,
-        })).fetchone()
+        before = (await db.execute(_TARGET, {"org_id": org_id, "id": limit_id})).mappings().fetchone()
+        if before is None:
+            return False
+        await db.execute(_UPDATE, {**_params(body), "org_id": org_id, "id": limit_id})
+        # Usage counts for what the limit applied to: a limit moved to
+        # another key, tag, user or period starts from zero.
+        if any(before[field] != getattr(body, field) for field in _TARGET_FIELDS):
+            await db.execute(_CLEAR_USAGE, {"id": limit_id})
         await db.commit()
-    return row is not None
+    return True
 
 
 @lookup_cache.invalidates

@@ -689,7 +689,7 @@ export const de: Record<string, string> = {
   "Choose the tag name": "Wählen Sie den Tag-Namen",
   "Choose the tag value": "Wählen Sie den Tag-Wert",
   "End users can be up to 256 characters": "Endbenutzer dürfen bis zu 256 Zeichen lang sein",
-  "Enter a budget above 0": "Geben Sie ein Budget über 0 ein",
+  "Enter a budget of at least 0.01": "Geben Sie ein Budget von mindestens 0,01 ein",
   "Enter tokens as a whole number above 0": "Geben Sie die Tokens als ganze Zahl über 0 ein",
   "Enter tokens per minute as a whole number above 0":
     "Geben Sie die Tokens pro Minute als ganze Zahl über 0 ein",
@@ -1461,7 +1461,7 @@ export const fr: Record<string, string> = {
   "Choose the tag value": "Choisissez la valeur du tag",
   "End users can be up to 256 characters":
     "L'utilisateur final peut comporter jusqu'à 256 caractères",
-  "Enter a budget above 0": "Saisissez un budget supérieur à 0",
+  "Enter a budget of at least 0.01": "Saisissez un budget d'au moins 0,01",
   "Enter tokens as a whole number above 0":
     "Saisissez les tokens sous forme de nombre entier supérieur à 0",
   "Enter tokens per minute as a whole number above 0":
@@ -2233,7 +2233,7 @@ export const es: Record<string, string> = {
   "Choose the tag name": "Elija el nombre de la etiqueta",
   "Choose the tag value": "Elija el valor de la etiqueta",
   "End users can be up to 256 characters": "El usuario final puede tener hasta 256 caracteres",
-  "Enter a budget above 0": "Introduzca un presupuesto mayor que 0",
+  "Enter a budget of at least 0.01": "Introduzca un presupuesto de al menos 0,01",
   "Enter tokens as a whole number above 0": "Introduzca los tokens como número entero mayor que 0",
   "Enter tokens per minute as a whole number above 0":
     "Introduzca los tokens por minuto como número entero mayor que 0",

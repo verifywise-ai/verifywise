@@ -35,7 +35,6 @@ the cap.
 """
 
 import hashlib
-import json
 import logging
 import time
 from contextvars import ContextVar
@@ -118,14 +117,10 @@ async def active_limits(organization_id: int) -> tuple:
 
 
 def tag_text(value) -> Optional[str]:
-    """A key tag's value as the limit form offers it (Postgres's
-    jsonb_each_text, trimmed): text as it is, anything else as JSON, so
-    true is "true" and 100 is "100", never Python's "True" or "100.0"."""
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return value.strip()
-    return json.dumps(value)
+    """A key tag's value as a limit matches it: text values only, trimmed,
+    the same ones the limit form offers. Numbers or booleans in a key's tags
+    never match: Postgres and Python write them differently (1.50, 1.5)."""
+    return value.strip() if isinstance(value, str) else None
 
 
 def end_user_subject(virtual_key_id: int, end_user: str) -> str:
