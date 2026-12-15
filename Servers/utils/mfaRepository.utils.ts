@@ -14,11 +14,12 @@ export interface UserMfaRecord {
   totp_pending_secret_encrypted: string | null;
   totp_recovery_codes: string | null;
   totp_last_step: string | null;
+  totp_enabled_at: Date | null;
   totp_grace_started_at: Date | null;
 }
 
 const MFA_COLUMNS = `totp_enabled, totp_secret_encrypted, totp_pending_secret_encrypted,
-  totp_recovery_codes, totp_last_step::text AS totp_last_step, totp_grace_started_at`;
+  totp_recovery_codes, totp_last_step::text AS totp_last_step, totp_enabled_at, totp_grace_started_at`;
 
 export async function getUserMfaRecord(
   userId: number,
@@ -92,7 +93,7 @@ export async function recordTotpStep(userId: number, step: number): Promise<bool
       WHERE id = :userId AND (totp_last_step IS NULL OR totp_last_step < :step)
       RETURNING id`,
     { replacements: { userId, step }, type: QueryTypes.UPDATE },
-  )) as [Array<{ id: number }>, number];
+  )) as unknown as [Array<{ id: number }>, number];
   return Array.isArray(rows) && rows.length > 0;
 }
 
@@ -104,6 +105,6 @@ export async function ensureTotpGraceStarted(userId: number, startedAt: Date): P
       WHERE id = :userId
       RETURNING totp_grace_started_at`,
     { replacements: { userId, startedAt }, type: QueryTypes.UPDATE },
-  )) as [Array<{ totp_grace_started_at: Date }>, number];
+  )) as unknown as [Array<{ totp_grace_started_at: Date }>, number];
   return rows[0]?.totp_grace_started_at ?? startedAt;
 }

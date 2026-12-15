@@ -32787,3 +32787,106 @@ paths:
       security:
         -
           bearerAuth: []
+  /users/login/mfa:
+    post:
+      summary: 'Verify Login Mfa'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: verifyLoginMfa
+  /users/login/mfa-setup/enroll:
+    post:
+      summary: 'Start Mfa Setup'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: startMfaSetup
+  /users/login/mfa-setup/verify:
+    post:
+      summary: 'Confirm Mfa Setup'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: confirmMfaSetup
+  /users/mfa/status:
+    get:
+      summary: 'Get Mfa Status Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: getMfaStatusHandler
+      security:
+        -
+          bearerAuth: []
+  /users/mfa/enroll:
+    post:
+      summary: 'Enroll Mfa Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: enrollMfaHandler
+      security:
+        -
+          bearerAuth: []
+  /users/mfa/verify:
+    post:
+      summary: 'Confirm Mfa Enrollment Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: confirmMfaEnrollmentHandler
+      security:
+        -
+          bearerAuth: []
+  /users/mfa/disable:
+    post:
+      summary: 'Disable Mfa Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: disableMfaHandler
+      security:
+        -
+          bearerAuth: []
+  /users/mfa/recovery-codes:
+    post:
+      summary: 'Rotate Recovery Codes Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: rotateRecoveryCodesHandler
+      security:
+        -
+          bearerAuth: []

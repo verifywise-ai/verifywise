@@ -600,7 +600,7 @@ export class UserModel extends Model<UserModel> {
       totp_pending_secret_encrypted,
       totp_recovery_codes,
       ...safeUser
-    } = this.get({ plain: true }) as Record<string, unknown>;
+    } = this.get({ plain: true }) as unknown as Record<string, unknown>;
     return safeUser;
   }
 
