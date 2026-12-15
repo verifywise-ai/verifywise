@@ -34,6 +34,7 @@ import TablePaginationActions from "../../../components/TablePagination";
 import SearchBox from "../../../components/Search/SearchBox";
 import Chip from "../../../components/Chip";
 import { apiServices } from "../../../../infrastructure/api/networkServices";
+import { useIsAdmin } from "../../../../application/hooks/useIsAdmin";
 import { getPaginationRowCount, setPaginationRowCount } from "../../../../application/utils/paginationStorage";
 import palette from "../../../themes/palette";
 import { radiusPx } from "../../../themes/palette";
@@ -83,6 +84,7 @@ interface GatewayLog {
 
 /** The stored prompt and response of one row, loaded when the row is expanded. */
 type LogBody =
+  | { status: "admins-only" }
   | { status: "loading" }
   | { status: "error" }
   | { status: "loaded"; request_messages: unknown; response_text: string | null };
@@ -175,6 +177,7 @@ function LogBodySection({ body }: { body: LogBody | undefined }) {
   const note = (text: string, color: string = palette.text.tertiary) => (
     <Typography sx={{ fontSize: 12, color, mb: 1.5 }}>{text}</Typography>
   );
+  if (body?.status === "admins-only") return note("Only Admins can see the request and response.");
   if (!body || body.status === "loading") return note("Loading the request and response...");
   if (body.status === "error")
     return note("Could not load the request and response. Close and open the row to try again.", palette.status.error.text);
@@ -300,6 +303,9 @@ export default function LogsPage() {
   // Bodies are not in the list response; each is fetched once, when its row
   // is first expanded, and kept while the page is open (rows never change).
   const [bodies, setBodies] = useState<Record<number, LogBody>>({});
+  // The gateway returns request bodies to Admins only (prompts can hold
+  // personal or confidential data), so others are not sent to ask.
+  const isAdmin = useIsAdmin();
 
   const toggleExpanded = (id: number) => {
     if (expandedId === id) {
@@ -307,6 +313,10 @@ export default function LogsPage() {
       return;
     }
     setExpandedId(id);
+    if (!isAdmin) {
+      setBodies((b) => ({ ...b, [id]: { status: "admins-only" } }));
+      return;
+    }
     const known = bodies[id];
     if (known && known.status !== "error") return;
     setBodies((b) => ({ ...b, [id]: { status: "loading" } }));

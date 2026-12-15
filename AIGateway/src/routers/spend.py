@@ -273,8 +273,10 @@ async def spend_logs(
 async def spend_log_body(request: Request, log_id: int):
     """
     The stored request messages and response text of one row, which the Logs
-    page loads when a row is expanded. 404 for a row of another organization.
+    page loads when a row is expanded. Admins only: prompts can hold personal
+    or confidential data. 404 for a row of another organization.
     """
+    require_admin(request)
     org_id = get_org_id(request)
 
     async with get_db() as db:

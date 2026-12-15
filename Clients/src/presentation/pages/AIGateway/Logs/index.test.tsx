@@ -1,4 +1,4 @@
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, fireEvent } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 
 vi.mock("../../../../infrastructure/api/networkServices", () => ({
@@ -13,6 +13,9 @@ vi.mock("../../../components/Layout/PageHeaderExtended", () => ({
     </div>
   ),
 }));
+
+const isAdmin = vi.hoisted(() => ({ value: true }));
+vi.mock("../../../../application/hooks/useIsAdmin", () => ({ useIsAdmin: () => isAdmin.value }));
 
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import LogsPage from "./index";
@@ -68,6 +71,7 @@ const detailCalls = (id: number) =>
 describe("AIGateway - Logs, expanded row", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    isAdmin.value = true;
     mockGet();
   });
 
@@ -116,5 +120,16 @@ describe("AIGateway - Logs, expanded row", () => {
 
     expect(await screen.findByText("Revenue grew 4%.")).toBeInTheDocument();
     expect(detailCalls(1)).toBe(2);
+  });
+
+  it("tells a non-Admin that only Admins see the request and response, without asking for it", async () => {
+    isAdmin.value = false;
+    renderWithProviders(<LogsPage />, { route: "/ai-gateway/logs" });
+
+    fireEvent.click(await screen.findByText("forecast-narratives"));
+
+    expect(await screen.findByText("Only Admins can see the request and response.")).toBeInTheDocument();
+    expect(screen.queryByText("Revenue grew 4%.")).not.toBeInTheDocument();
+    expect(detailCalls(1)).toBe(0);
   });
 });

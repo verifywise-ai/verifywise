@@ -1,5 +1,5 @@
 """Self-contained tests for GET /spend/logs/{log_id}, which the Logs page calls
-when a row is expanded to show the stored prompt and response. The list route
+when a row is expanded to show the stored prompt and response (Admins only). The list route
 does not carry request bodies. No live services."""
 
 import os
@@ -16,7 +16,7 @@ import routers.spend as spend_router  # noqa: E402
 ORG_ID = 7
 
 
-def _client(monkeypatch, rows):
+def _client(monkeypatch, rows, role="Admin"):
     """rows: {(org_id, log_id): row}. Records each lookup."""
     seen = []
 
@@ -35,6 +35,7 @@ def _client(monkeypatch, rows):
     @app.middleware("http")
     async def org(request: Request, call_next):
         request.state.organization_id = ORG_ID
+        request.state.role = role
         return await call_next(request)
 
     app.include_router(spend_router.router)
@@ -79,3 +80,13 @@ def test_a_non_numeric_id_is_rejected(monkeypatch):
 
     assert client.get("/spend/logs/abc").status_code == 422
     assert client.seen == []
+
+
+def test_only_admins_can_read_the_bodies(monkeypatch):
+    for role in ("Reviewer", "Editor", "Auditor", ""):
+        client = _client(monkeypatch, {(ORG_ID, 42): {"id": 42, "request_messages": [], "response_text": "x"}}, role=role)
+
+        r = client.get("/spend/logs/42")
+
+        assert r.status_code == 403, role
+        assert client.seen == [], role
