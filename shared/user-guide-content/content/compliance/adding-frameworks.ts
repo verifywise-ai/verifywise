@@ -268,7 +268,7 @@ export const addingFrameworksContent: ArticleContent = {
       items: [
         { bold: 'Details', text: 'Read what the requirement asks for, and set the **Status**, **Owner**, **Reviewer**, **Approver** and **Due date**.' },
         { bold: 'Evidence', text: 'Add proof with **Upload new files**, or reuse files already in VerifyWise with **Attach existing files**.' },
-        { bold: 'Cross mappings', text: 'Link the risks this requirement addresses with **Add/remove risks**.' },
+        { bold: 'Cross mappings', text: 'Link the risks this requirement addresses with **Add/remove risks**. For OSFI E-23, this tab also lists **Related requirements**: the NIST AI RMF and ISO 42001 items that cover the same ground, each marked Direct (they ask for much the same thing) or Partial (they overlap), with the reason. They come with VerifyWise, the same for every organization, and are mapped for each principle, so every requirement in a principle shows the same list. ISO 42001 items use the numbering of the ISO 42001 page in VerifyWise.' },
         { bold: 'Notes', text: 'Leave notes for your team.' },
       ],
     },

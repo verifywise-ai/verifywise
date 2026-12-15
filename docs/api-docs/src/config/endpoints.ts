@@ -5305,7 +5305,7 @@ export const frameworkEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/frameworks/{frameworkId}/impl/{level}/{id}',
     summary: "Get implementation row",
-    description: "Returns one implementation row (status, owner, reviewer, approver, due date, notes, evidence).",
+    description: "Returns the implementation row with its struct fields (title, summary, questions, evidence_examples), the ids of its linked risks (risks) and related_requirements: the requirements of other frameworks it relates to, as { group, items: [{ framework, code, title, strength (direct or partial), rationale }] }, written for the requirement's level 1 group. related_requirements is null for frameworks without mappings (today only OSFI E-23, id 26, has them).",
     requiresAuth: true,
     parameters: [
       { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },

@@ -11785,6 +11785,7 @@ paths:
   '/frameworks/{frameworkId}/impl/{level}/{id}':
     get:
       summary: 'Get implementation row'
+      description: 'Returns the implementation row with its struct fields (title, summary, questions, evidence_examples), the ids of its linked risks (risks) and related_requirements: the requirements of other frameworks it relates to, as { group, items: [{ framework, code, title, strength (direct or partial), rationale }] }, written for the requirement''s level 1 group. related_requirements is null for frameworks without mappings (today only OSFI E-23, id 26, has them).'
       responses:
         '200':
           description: 'Implementation row'
@@ -11800,7 +11801,6 @@ paths:
       security:
         -
           bearerAuth: []
-      description: 'Returns one implementation row (status, owner, reviewer, approver, due date, notes, evidence).'
       parameters:
         -
           name: frameworkId

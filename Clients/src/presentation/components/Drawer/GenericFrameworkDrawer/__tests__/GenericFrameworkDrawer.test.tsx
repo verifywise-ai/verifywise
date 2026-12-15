@@ -234,6 +234,69 @@ describe("GenericFrameworkDrawer - framework-specific behavior", () => {
     expect(patchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the requirement's related requirements in the Cross mappings tab", async () => {
+    server.use(
+      http.get("/api/frameworks/2/impl/l2/10", () =>
+        HttpResponse.json({
+          data: {
+            status: "In progress",
+            risks: [],
+            related_requirements: {
+              group: "Principle 2.1 – Model identification (C.1)",
+              items: [
+                {
+                  framework: "NIST AI RMF",
+                  code: "GOVERN 1.6",
+                  title: "Inventory of AI systems",
+                  strength: "direct",
+                  rationale: "Both require an inventory of models or AI systems.",
+                },
+                {
+                  framework: "ISO 42001",
+                  code: "A.7.4",
+                  title: "System resources",
+                  strength: "partial",
+                  rationale: "ISO asks for AI system resources to be documented.",
+                },
+              ],
+            },
+          },
+        }),
+      ),
+      http.get("/api/frameworks/2/impl/l2/10/risks", () => HttpResponse.json({ data: [] })),
+    );
+    renderWithProviders(<GenericFrameworkDrawer {...baseProps} open={true} />);
+    fireEvent.click(screen.getByTestId("tab-cross-mappings"));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("NIST AI RMF GOVERN 1.6: Inventory of AI systems"),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.getByText("ISO 42001 A.7.4: System resources")).toBeInTheDocument();
+    expect(
+      screen.getByText("Both require an inventory of models or AI systems."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Principle 2.1 – Model identification (C.1)")).toBeInTheDocument();
+    expect(screen.getByText("Linked risks")).toBeInTheDocument();
+  });
+
+  it("shows no related requirements section when the framework has none", async () => {
+    server.use(
+      http.get("/api/frameworks/2/impl/l2/10", () =>
+        HttpResponse.json({
+          data: { status: "In progress", risks: [], related_requirements: null },
+        }),
+      ),
+      http.get("/api/frameworks/2/impl/l2/10/risks", () => HttpResponse.json({ data: [] })),
+    );
+    renderWithProviders(<GenericFrameworkDrawer {...baseProps} open={true} />);
+    fireEvent.click(screen.getByTestId("tab-cross-mappings"));
+
+    await waitFor(() => expect(screen.getByText("Linked risks")).toBeInTheDocument());
+    expect(screen.queryByTestId("section-related-requirements")).not.toBeInTheDocument();
+  });
+
   it("loads and sends the adoption level when the framework has levels", async () => {
     let sent: FormDataEntryValue | null | undefined;
     server.use(
