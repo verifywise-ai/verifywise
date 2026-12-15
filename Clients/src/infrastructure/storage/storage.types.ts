@@ -83,6 +83,7 @@ export interface StorageValueMap {
 
   // AI Gateway dashboards
   aiGatewayAnalyticsPeriod: string;
+  aiGatewayAgentActivityDays: string;
 
   // Shadow AI, Microsoft 365 Copilot report
   copilotUsagePeriod: string;

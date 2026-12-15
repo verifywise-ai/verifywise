@@ -22,6 +22,7 @@ import { EmptyState } from "../../../components/EmptyState";
 import EmptyStateTip from "../../../components/EmptyState/EmptyStateTip";
 import { Tooltip as MuiTooltip } from "@mui/material";
 import { apiServices } from "../../../../infrastructure/api/networkServices";
+import { storageService } from "../../../../infrastructure/storage";
 import palette from "../../../themes/palette";
 import { chartTheme } from "../../../themes/chartTheme";
 import { palette as vwPalette } from "../../../themes/palette";
@@ -64,6 +65,15 @@ const PERIOD_ITEMS = [
   { _id: "30", name: "Last 30 days" },
 ];
 
+// The chosen period is kept across visits, as on the AI Gateway dashboard.
+const PERIOD_STORAGE_KEY = "aiGatewayAgentActivityDays";
+const DEFAULT_DAYS = "7";
+
+function storedDays(): string {
+  const saved = storageService.get(PERIOD_STORAGE_KEY, DEFAULT_DAYS);
+  return PERIOD_ITEMS.some((p) => p._id === saved) ? saved : DEFAULT_DAYS;
+}
+
 const STATUS_ITEMS = [
   { _id: "all", name: "All statuses" },
   { _id: "success", name: "Success" },
@@ -88,7 +98,7 @@ export default function MCPAuditLogPage() {
   >([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [days, setDays] = useState("7");
+  const [days, setDays] = useState(storedDays);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [filterTool, setFilterTool] = useState("");
@@ -163,7 +173,11 @@ export default function MCPAuditLogPage() {
             id="mcp-audit-period"
             items={PERIOD_ITEMS}
             value={days}
-            onChange={(e) => setDays(e.target.value as string)}
+            onChange={(e) => {
+              const value = e.target.value as string;
+              setDays(value);
+              storageService.set(PERIOD_STORAGE_KEY, value);
+            }}
           />
         </Box>
       }
