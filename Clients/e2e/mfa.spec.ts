@@ -8,8 +8,7 @@ import { test, expect, type Page } from "@playwright/test";
  * runs deterministically without mutating the shared seeded admin account.
  */
 
-const b64url = (obj: object) =>
-  Buffer.from(JSON.stringify(obj)).toString("base64url");
+const b64url = (obj: object) => Buffer.from(JSON.stringify(obj)).toString("base64url");
 
 const fakeSessionJwt = [
   b64url({ alg: "HS256", typ: "JWT" }),
@@ -37,7 +36,10 @@ test.describe("MFA (TOTP) login journeys", () => {
     page,
   }) => {
     await mockPublicConfig(page);
-    const recoveryCodes = Array.from({ length: 10 }, (_, i) => `CODE-${String(i + 1).padStart(4, "0")}`);
+    const recoveryCodes = Array.from(
+      { length: 10 },
+      (_, i) => `CODE-${String(i + 1).padStart(4, "0")}`,
+    );
     let loginCalls = 0;
 
     await page.route("**/api/users/login", (route) => {
