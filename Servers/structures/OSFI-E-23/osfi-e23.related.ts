@@ -57,7 +57,7 @@ const TARGETS = {
   "Clause 9.2": { framework: ISO, title: "Internal audit" },
   "Clause 9.3": { framework: ISO, title: "Management review" },
   "A.5.1": { framework: ISO, title: "Policies for AI" },
-  "A.6.2": { framework: ISO, title: "Accountability for AI systems" },
+  "A.6.3": { framework: ISO, title: "Accountability for AI systems" },
   "A.7.4": { framework: ISO, title: "System resources" },
   "A.8.2": { framework: ISO, title: "AI system requirements analysis" },
   "A.8.3": { framework: ISO, title: "AI system design" },
@@ -256,7 +256,7 @@ export const OSFI_E23_RELATED: GroupRelations[] = [
         "A.8.7",
         "ISO covers deployment; OSFI requires formal approval, including with known limitations.",
       ),
-      partial("A.6.2", "Both set accountability; OSFI ties it to the approver of each model."),
+      partial("A.6.3", "Both set accountability; OSFI ties it to the approver of each model."),
     ],
   },
   {
