@@ -268,9 +268,12 @@ export async function updateEvidenceById(req: Request, res: Response) {
 
   const transaction = await sequelize.transaction();
   try {
+    // Locked, so the links read here are still the stored ones when the new
+    // files are checked against them.
     const existingEvidence = (await getEvidenceByIdQuery(
       evidenceId,
       req.organizationId!,
+      transaction,
     )) as EvidenceHubModel;
     if (!existingEvidence) {
       await transaction.rollback();

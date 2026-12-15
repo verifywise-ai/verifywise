@@ -120,6 +120,15 @@ describe("file list access", () => {
     expect(deleteRefused.status).toBe(403);
     expect(deleteRefused.body).toEqual((await removeWithUpload(missingId)).body);
     expect(await fileRow()).toBeDefined();
+    // An organization-level file, which every member can open, is not this use case's.
+    const orgFile = await createTestFile(orgId, ownerId);
+    expect((await removeWithUpload(orgFile)).status).toBe(403);
+    expect(
+      await sequelize.query(`SELECT id FROM files WHERE id = :orgFile`, {
+        replacements: { orgFile },
+        type: QueryTypes.SELECT,
+      }),
+    ).toHaveLength(1);
 
     const retag = (api: typeof owner, id: number) =>
       api.patch("/api/files/bulk-tags").send({ ids: [id], tags: ["changed"], mode: "set" });

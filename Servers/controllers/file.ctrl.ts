@@ -275,15 +275,19 @@ export async function postFileContent(req: RequestWithFile, res: Response): Prom
     const question = await withStorageCleanup(transaction, async () => {
       const filesToDelete = JSON.parse(body.delete || "[]") as number[];
       if (filesToDelete.length > 0) {
-        // Verify every file belongs to this organization before deleting, so
-        // cross-organization ids cannot be probed or removed (#4722), and that
-        // the uploader can open it.
+        // Only files of this use case, which this route uploads, can be deleted
+        // here, and only ones the uploader can open. Any other id, including
+        // another organization's (#4722), is answered as missing.
+        const readable = fileReaderIdsSql({ userId, role: req.role ?? "" });
         await assertOrgOwnsIds({
           table: "files",
           ids: filesToDelete,
           organizationId: req.organizationId!,
           transaction,
-          extra: fileReaderIdsSql({ userId, role: req.role ?? "" }),
+          extra: {
+            sql: ` AND files.project_id = :deleteProjectId${readable?.sql ?? ""}`,
+            replacements: { deleteProjectId: projectId, ...readable?.replacements },
+          },
         });
         for (let fileToDelete of filesToDelete) {
           await deleteFileById(fileToDelete, req.organizationId!, transaction);

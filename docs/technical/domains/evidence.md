@@ -757,7 +757,8 @@ AI-suggested template controls) it lists only the files the caller can open.
 in folders answers 404 in the same way, for the folder as well.
 
 Files the caller cannot open (`fileAccessPredicate`) count as missing, with the same answer as an
-unknown id, in the ids of `body.delete` on `POST /files` (403), in `PATCH /files/bulk-tags` (403),
+unknown id, in the ids of `body.delete` on `POST /files` (403; these must also be files of the
+target use case), in `PATCH /files/bulk-tags` (403),
 and in evidence files linked to a policy (403). `fileReaderIdsSql` (`utils/fileUpload.utils.ts`)
 adds that rule to `assertOrgOwnsIds`; it adds nothing for an Admin.
 
