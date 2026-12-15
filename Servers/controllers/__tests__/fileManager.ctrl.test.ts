@@ -30,6 +30,7 @@ jest.mock("../../utils/logger/logHelper", () => ({
   logSuccess: jest.fn<any>().mockResolvedValue(undefined),
   logFailure: jest.fn<any>().mockResolvedValue(undefined),
 }));
+jest.mock("../../utils/fileUpload.utils", () => ({ canUserAccessFile: jest.fn() }));
 jest.mock("../../utils/user.utils", () => ({
   getUserProjects: jest.fn(),
 }));
@@ -83,6 +84,7 @@ import {
 } from "../../utils/approvalRequest.utils";
 import { getProjectByIdQuery } from "../../utils/project.utils";
 import { getUserProjects } from "../../utils/user.utils";
+import { canUserAccessFile } from "../../utils/fileUpload.utils";
 import { logFailure } from "../../utils/logger/logHelper";
 import {
   recordMultipleFieldChanges,
@@ -132,6 +134,7 @@ const mockRejectApproval = rejectApprovalRequestOnEntityDelete as jest.MockedFun
 const mockNotifyRejected = notifyRequesterRejected as jest.MockedFunction<
   typeof notifyRequesterRejected
 >;
+const mockCanAccess = canUserAccessFile as jest.MockedFunction<typeof canUserAccessFile>;
 const mockGetUserProjects = getUserProjects as jest.MockedFunction<typeof getUserProjects>;
 const mockGetProject = getProjectByIdQuery as jest.MockedFunction<typeof getProjectByIdQuery>;
 const mockLogFailure = logFailure as jest.MockedFunction<typeof logFailure>;
@@ -519,8 +522,7 @@ describe("fileManager.ctrl", () => {
 
     it("should return 403 when user lacks project access", async () => {
       mockGetFileById.mockResolvedValue(makeDbFile({ project_id: 5, uploaded_by: 99 }) as any);
-      mockGetUserProjects.mockResolvedValue([]);
-      mockGetProject.mockResolvedValue({ id: 5, owner: 99 } as any);
+      mockCanAccess.mockResolvedValue(false);
       const req = createReq({ params: { id: "1" } });
       const res = createRes();
       await downloadFile(req, res);
@@ -543,22 +545,13 @@ describe("fileManager.ctrl", () => {
       expect(res.end).toHaveBeenCalled();
     });
 
-    it("should allow download when user is project member", async () => {
+    it("should allow download of a project file the per-file rule allows", async () => {
       mockGetFileById.mockResolvedValue(makeDbFile({ project_id: 5 }) as any);
-      mockGetUserProjects.mockResolvedValue([{ id: 5 }] as any);
+      mockCanAccess.mockResolvedValue(true);
       const req = createReq({ params: { id: "1" } });
       const res = createRes();
       await downloadFile(req, res);
-      expect(res.end).toHaveBeenCalled();
-    });
-
-    it("should allow download when user is file owner", async () => {
-      mockGetFileById.mockResolvedValue(makeDbFile({ project_id: 5, uploaded_by: 1 }) as any);
-      mockGetUserProjects.mockResolvedValue([]);
-      mockGetProject.mockResolvedValue({ id: 5, owner: 99 } as any);
-      const req = createReq({ params: { id: "1" } });
-      const res = createRes();
-      await downloadFile(req, res);
+      expect(mockCanAccess).toHaveBeenCalledWith(1, req.userId, req.role, req.organizationId);
       expect(res.end).toHaveBeenCalled();
     });
 
@@ -735,12 +728,9 @@ describe("fileManager.ctrl", () => {
   });
 
   describe("getFileMetadata", () => {
-    // Same three-way project grant as removeFile; here only the deny path is
-    // pinned, since the grants are exercised in full in removeFile's matrix.
     it("returns 403 for a project file the user has no claim on", async () => {
       mockGetFileMeta.mockResolvedValue(makeDbFile({ project_id: 9, uploaded_by: 99 }) as any);
-      mockGetUserProjects.mockResolvedValue([{ id: 42 }] as any);
-      mockGetProject.mockResolvedValue({ id: 9, owner: 99 } as any);
+      mockCanAccess.mockResolvedValue(false);
 
       const req = createReq({ params: { id: "1" } });
       const res = createRes();
@@ -1123,8 +1113,7 @@ describe("fileManager.ctrl", () => {
   describe("previewFile", () => {
     it("returns 403 for a project file the user has no claim on", async () => {
       mockGetFileById.mockResolvedValue(makeDbFile({ project_id: 9, uploaded_by: 99 }) as any);
-      mockGetUserProjects.mockResolvedValue([{ id: 42 }] as any);
-      mockGetProject.mockResolvedValue({ id: 9, owner: 99 } as any);
+      mockCanAccess.mockResolvedValue(false);
 
       const req = createReq({ params: { id: "1" } });
       const res = createRes();
@@ -1222,8 +1211,19 @@ describe("fileManager.ctrl", () => {
       expect(res.status).toHaveBeenCalledWith(404);
     });
 
+    it("should return 403 when the caller cannot open the file", async () => {
+      mockGetFileMeta.mockResolvedValue(makeDbFile({ file_group_id: null }) as any);
+      mockCanAccess.mockResolvedValue(false);
+      const req = createReq({ params: { id: "1" } });
+      const res = createRes();
+      await getFileVersionHistory(req, res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(mockGetVersions).not.toHaveBeenCalled();
+    });
+
     it("should return 200 with single file when no file_group_id", async () => {
       mockGetFileMeta.mockResolvedValue(makeDbFile({ file_group_id: null }) as any);
+      mockCanAccess.mockResolvedValue(true);
       const req = createReq({ params: { id: "1" } });
       const res = createRes();
       await getFileVersionHistory(req, res);
@@ -1232,6 +1232,7 @@ describe("fileManager.ctrl", () => {
 
     it("should return 200 with versions when file_group_id exists", async () => {
       mockGetFileMeta.mockResolvedValue(makeDbFile({ file_group_id: 10 }) as any);
+      mockCanAccess.mockResolvedValue(true);
       mockGetVersions.mockResolvedValue({ versions: [makeDbFile()], total: 1 } as any);
       const req = createReq({ params: { id: "1" } });
       const res = createRes();

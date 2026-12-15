@@ -1,6 +1,6 @@
 import { getUserByIdQuery } from "./user.utils";
 import { getRoleById, type RoleInfo } from "./roleMap";
-import { roleInfoHasPermission } from "./rolePermissions.utils";
+import { getEffectivePermissions, roleInfoHasPermission } from "./rolePermissions.utils";
 import type { PermissionKey } from "../config/rolePermissions.config";
 
 /**
@@ -31,4 +31,13 @@ export async function userHasPermission(
 ): Promise<boolean> {
   const role = await getUserRoleInOrganization(organizationId, userId);
   return role ? roleInfoHasPermission(organizationId, role, permissionKey) : false;
+}
+
+/** Every permission the user's current role holds in the organization; none when they have no role. */
+export async function userEffectivePermissions(
+  organizationId: number,
+  userId: number | undefined,
+): Promise<ReadonlySet<string>> {
+  const role = await getUserRoleInOrganization(organizationId, userId);
+  return role ? getEffectivePermissions(organizationId, role.name) : new Set<string>();
 }

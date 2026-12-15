@@ -56,6 +56,10 @@ export const integrationOverviewContent: ArticleContent = {
     },
     {
       type: 'paragraph',
+      text: 'Pilot organizations also see **Copilot usage**, which checks Microsoft 365 Copilot prompts against a list of sensitive uses. See [[Set up Microsoft 365 Copilot]](shadow-ai/copilot-setup).',
+    },
+    {
+      type: 'paragraph',
       text: 'See **Extensions** for how to enable, configure and disable each one, and where it shows up in the app.',
     },
     {

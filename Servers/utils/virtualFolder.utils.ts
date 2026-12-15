@@ -9,6 +9,7 @@
 
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
+import { FileReader, readableByFilter } from "./fileUpload.utils";
 import {
   IVirtualFolder,
   IVirtualFolderInput,
@@ -23,20 +24,35 @@ import {
 // ============================================================================
 
 /**
+ * The mappings a folder's file_count counts: with a reader, only the files that
+ * person can open, so the count matches the folder's list.
+ */
+const countedFilesJoin = (accessClause: string) => `LEFT JOIN file_folder_mappings ffm
+      ON vf.id = ffm.folder_id AND ffm.organization_id = :organizationId
+      AND EXISTS (
+        SELECT 1 FROM files f
+         WHERE f.organization_id = ffm.organization_id AND f.id = ffm.file_id ${accessClause}
+      )`;
+
+/**
  * Get all folders for an organization (flat list)
  */
-export const getAllFoldersQuery = async (organizationId: number): Promise<IFolderWithCount[]> => {
+export const getAllFoldersQuery = async (
+  organizationId: number,
+  onlyReadableBy?: FileReader,
+): Promise<IFolderWithCount[]> => {
+  const access = readableByFilter("f", onlyReadableBy);
   const result = await sequelize.query(
     `SELECT
       vf.*,
       COALESCE(COUNT(ffm.id), 0)::INTEGER as file_count
     FROM virtual_folders vf
-    LEFT JOIN file_folder_mappings ffm ON vf.id = ffm.folder_id AND ffm.organization_id = :organizationId
+    ${countedFilesJoin(access.clause)}
     WHERE vf.organization_id = :organizationId
     GROUP BY vf.id
     ORDER BY vf.name ASC`,
     {
-      replacements: { organizationId },
+      replacements: { ...access.replacements, organizationId },
       type: QueryTypes.SELECT,
     },
   );
@@ -46,9 +62,12 @@ export const getAllFoldersQuery = async (organizationId: number): Promise<IFolde
 /**
  * Get folder tree (hierarchical structure)
  */
-export const getFolderTreeQuery = async (organizationId: number): Promise<IFolderTreeNode[]> => {
+export const getFolderTreeQuery = async (
+  organizationId: number,
+  onlyReadableBy?: FileReader,
+): Promise<IFolderTreeNode[]> => {
   // Get all folders with file counts
-  const folders = await getAllFoldersQuery(organizationId);
+  const folders = await getAllFoldersQuery(organizationId, onlyReadableBy);
 
   // Build tree structure
   const folderMap = new Map<number, IFolderTreeNode>();
@@ -94,17 +113,19 @@ export const getFolderTreeQuery = async (organizationId: number): Promise<IFolde
 export const getFolderByIdQuery = async (
   organizationId: number,
   id: number,
+  onlyReadableBy?: FileReader,
 ): Promise<IFolderWithCount | null> => {
+  const access = readableByFilter("f", onlyReadableBy);
   const result = await sequelize.query(
     `SELECT
       vf.*,
       COALESCE(COUNT(ffm.id), 0)::INTEGER as file_count
     FROM virtual_folders vf
-    LEFT JOIN file_folder_mappings ffm ON vf.id = ffm.folder_id AND ffm.organization_id = :organizationId
+    ${countedFilesJoin(access.clause)}
     WHERE vf.organization_id = :organizationId AND vf.id = :id
     GROUP BY vf.id`,
     {
-      replacements: { organizationId, id },
+      replacements: { ...access.replacements, organizationId, id },
       type: QueryTypes.SELECT,
     },
   );
@@ -222,15 +243,22 @@ export const deleteFolderByIdQuery = async (
 
 /**
  * What deleting a folder would unfile: whether the folder or any of its
- * subfolders holds files or policies. The delete cascades to subfolders and
- * to both mapping tables.
+ * subfolders holds files or policies, and whether any of the files is one the
+ * reader cannot open (their folder list and count leave it out). The delete
+ * cascades to subfolders and to both mapping tables.
  */
 export const getFolderTreeContentsQuery = async (
   organizationId: number,
   folderId: number,
+  reader: FileReader,
   transaction?: Transaction,
-): Promise<{ hasFiles: boolean; hasPolicies: boolean }> => {
-  const [row] = await sequelize.query<{ has_files: boolean; has_policies: boolean }>(
+): Promise<{ hasFiles: boolean; hasPolicies: boolean; hasHiddenFiles: boolean }> => {
+  const access = readableByFilter("f", reader);
+  const [row] = await sequelize.query<{
+    has_files: boolean;
+    has_policies: boolean;
+    has_hidden_files: boolean;
+  }>(
     `WITH RECURSIVE tree AS (
        SELECT id FROM virtual_folders WHERE organization_id = :organizationId AND id = :folderId
        UNION ALL
@@ -242,12 +270,25 @@ export const getFolderTreeContentsQuery = async (
        EXISTS (SELECT 1 FROM file_folder_mappings m
                 WHERE m.organization_id = :organizationId
                   AND m.folder_id IN (SELECT id FROM tree)) AS has_files,
+       EXISTS (SELECT 1 FROM file_folder_mappings m
+                 JOIN files f ON f.id = m.file_id AND f.organization_id = m.organization_id
+                WHERE m.organization_id = :organizationId
+                  AND m.folder_id IN (SELECT id FROM tree)
+                  AND (TRUE ${access.clause}) IS NOT TRUE) AS has_hidden_files,
        EXISTS (SELECT 1 FROM policy_folder_mappings m
                 WHERE m.organization_id = :organizationId
                   AND m.folder_id IN (SELECT id FROM tree)) AS has_policies`,
-    { replacements: { organizationId, folderId }, type: QueryTypes.SELECT, transaction },
+    {
+      replacements: { ...access.replacements, organizationId, folderId },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
   );
-  return { hasFiles: Boolean(row?.has_files), hasPolicies: Boolean(row?.has_policies) };
+  return {
+    hasFiles: Boolean(row?.has_files),
+    hasPolicies: Boolean(row?.has_policies),
+    hasHiddenFiles: Boolean(row?.has_hidden_files),
+  };
 };
 
 /**
@@ -288,7 +329,9 @@ export const checkFolderNameExistsQuery = async (
 export const getFilesInFolderQuery = async (
   organizationId: number,
   folderId: number,
+  onlyReadableBy?: FileReader,
 ): Promise<IFileWithFolders[]> => {
+  const access = readableByFilter("f", onlyReadableBy);
   // Get files in the specified folder
   const filesResult = await sequelize.query(
     `SELECT
@@ -308,9 +351,10 @@ export const getFilesInFolderQuery = async (
     LEFT JOIN users u ON f.uploaded_by = u.id
     LEFT JOIN projects p ON f.project_id = p.id AND p.organization_id = :organizationId
     WHERE f.organization_id = :organizationId AND ffm.folder_id = :folderId
+      ${access.clause}
     ORDER BY f.uploaded_time DESC`,
     {
-      replacements: { organizationId, folderId },
+      replacements: { ...access.replacements, organizationId, folderId },
       type: QueryTypes.SELECT,
     },
   );
@@ -392,7 +436,9 @@ export const getFilesInFolderQuery = async (
  */
 export const getUncategorizedFilesQuery = async (
   organizationId: number,
+  onlyReadableBy?: FileReader,
 ): Promise<IFileWithFolders[]> => {
+  const access = readableByFilter("f", onlyReadableBy);
   const result = await sequelize.query(
     `SELECT
       f.id,
@@ -413,9 +459,10 @@ export const getUncategorizedFilesQuery = async (
       SELECT 1 FROM file_folder_mappings ffm
       WHERE ffm.organization_id = :organizationId AND ffm.file_id = f.id
     )
+      ${access.clause}
     ORDER BY f.uploaded_time DESC`,
     {
-      replacements: { organizationId },
+      replacements: { ...access.replacements, organizationId },
       type: QueryTypes.SELECT,
     },
   );

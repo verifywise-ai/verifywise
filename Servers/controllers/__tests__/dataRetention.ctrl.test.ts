@@ -21,6 +21,13 @@ jest.mock("../../utils/aiGatewayInternal.utils", () => ({ aiGatewayRequest: jest
 jest.mock("../../utils/mrmSettings.utils", () => ({ getMrmOrgSettings: jest.fn<any>() }));
 jest.mock("../../utils/fileOrgSettings.utils", () => ({ getFileOrgSettings: jest.fn<any>() }));
 jest.mock("../../utils/shadowAiConfig.utils", () => ({ getSettingsQuery: jest.fn<any>() }));
+jest.mock("../../extensions/copilot-usage/settings.service", () => ({
+  readRetentionDays: jest.fn<any>(),
+}));
+jest.mock("../../middleware/requireExtensionEnabled.middleware", () => ({
+  isExtensionEnabledForOrganization: jest.fn<any>(),
+}));
+jest.mock("../../utils/rolePermissions.utils", () => ({ requestHasPermission: jest.fn<any>() }));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
   default: { warn: jest.fn(), error: jest.fn(), info: jest.fn() },
@@ -42,6 +49,9 @@ import { aiGatewayRequest } from "../../utils/aiGatewayInternal.utils";
 import { getMrmOrgSettings } from "../../utils/mrmSettings.utils";
 import { getFileOrgSettings } from "../../utils/fileOrgSettings.utils";
 import { getSettingsQuery } from "../../utils/shadowAiConfig.utils";
+import { readRetentionDays } from "../../extensions/copilot-usage/settings.service";
+import { isExtensionEnabledForOrganization } from "../../middleware/requireExtensionEnabled.middleware";
+import { requestHasPermission } from "../../utils/rolePermissions.utils";
 import logger from "../../utils/logger/fileLogger";
 
 const m = (fn: unknown) => fn as jest.MockedFunction<any>;
@@ -70,6 +80,7 @@ describe("dataRetention.ctrl", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     m(retention.getAuditRetentionMonths).mockResolvedValue(null);
+    m(readRetentionDays).mockResolvedValue(null);
     m(retention.getLatestRetentionRuns).mockResolvedValue({});
     m(getLatestLedgerCheckpoint).mockResolvedValue(null);
     m(getMrmOrgSettings).mockResolvedValue({ retention_months: 25 });
@@ -90,6 +101,70 @@ describe("dataRetention.ctrl", () => {
         };
       }
       return { mcp_audit_retention_days: 60, mcp_audit_retention_min_days: 7 };
+    });
+  });
+
+  describe("copilot_usage_occurrences row", () => {
+    const KEY = "copilot_usage_occurrences";
+    beforeEach(() => {
+      m(readRetentionDays).mockResolvedValue(60);
+      m(isExtensionEnabledForOrganization).mockResolvedValue(true);
+      m(requestHasPermission).mockResolvedValue(true);
+    });
+    const load = async () => {
+      const res = createRes();
+      const req = createReq();
+      await getDataRetention(req, res);
+      expect(res.status).toHaveBeenCalledWith(200);
+      return { res, req };
+    };
+
+    it("comes before the server logs, with the days and the last cleanup", async () => {
+      m(retention.getLatestRetentionRuns).mockResolvedValue({
+        [KEY]: { ran_at: "2026-10-01T00:00:00.000Z", deleted_count: 7, status: "capped" },
+      });
+      const { res, req } = await load();
+      expect(
+        body(res)
+          .rows.slice(-2)
+          .map((r: any) => r.key),
+      ).toEqual([KEY, "server_logs"]);
+      expect(row(res, KEY)).toEqual({
+        key: KEY,
+        period: { unit: "days", value: 60 },
+        automaticDeletion: "yes",
+        lastCleanup: { ranAt: "2026-10-01T00:00:00.000Z", deletedCount: 7, status: "capped" },
+        source: "app",
+        editable: true,
+      });
+      expect(readRetentionDays).toHaveBeenCalledWith(2);
+      expect(isExtensionEnabledForOrganization).toHaveBeenCalledWith("copilot-usage", 2);
+      expect(requestHasPermission).toHaveBeenCalledWith(req, "extension.admin");
+    });
+
+    it.each([
+      ["the extension is off", [isExtensionEnabledForOrganization], "extension_off"],
+      ["the caller may not change the settings", [requestHasPermission], undefined],
+      ["both", [isExtensionEnabledForOrganization, requestHasPermission], undefined],
+    ])("is read-only when %s, and names the extension only as the one reason", async (...args) => {
+      const [, checks, reason] = args;
+      for (const check of checks) m(check).mockResolvedValue(false);
+      const { res } = await load();
+      expect(row(res, KEY)).toMatchObject({ period: { value: 60 }, editable: false });
+      expect(row(res, KEY).readOnlyReason).toBe(reason);
+    });
+
+    it("is not there without a connection", async () => {
+      m(readRetentionDays).mockResolvedValue(null);
+      const { res } = await load();
+      expect(row(res, KEY)).toBeUndefined();
+    });
+
+    it("is unavailable when it could not be read", async () => {
+      m(readRetentionDays).mockRejectedValue(new Error("down"));
+      const { res } = await load();
+      expect(row(res, KEY)).toMatchObject({ unavailable: true, period: null });
+      expect(row(res, KEY).editable).toBeUndefined();
     });
   });
 

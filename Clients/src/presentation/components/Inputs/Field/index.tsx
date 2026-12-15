@@ -40,7 +40,10 @@ import { FieldProps as OriginalFieldProps } from "../../../types/widget.types";
 import { getInputStyles } from "../../../utils/inputStyles";
 
 // Extend FieldProps to add optional rows
-interface FieldProps extends OriginalFieldProps {
+interface FieldProps extends Omit<OriginalFieldProps, "min" | "max"> {
+  /** A number, or a day (YYYY-MM-DD) for a date field. */
+  min?: number | string;
+  max?: number | string;
   rows?: number;
   helperText?: string;
   InputProps?: TextFieldProps["InputProps"];

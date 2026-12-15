@@ -2,6 +2,7 @@
 // Spread into ../translations.ts alongside the domain modules.
 
 export const de: Record<string, string> = {
+  "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "Tage",
   "open": "offen",
   "prohibited": "verboten",
@@ -2974,7 +2975,7 @@ export const de: Record<string, string> = {
   "Find unassessed models": "Nicht bewertete Modelle finden",
   "Find unreviewed agents": "Nicht überprüfte Agenten finden",
   "Find unused frameworks": "Nicht verwendete Rahmenwerke finden",
-  "Finding": "Befund",
+  "Finding": "Feststellung",
   "Flags when today": "Markiert, wenn heute",
   "Folder assignment updated.": "Ordnerzuweisung aktualisiert.",
   "Form builder": "Formular-Builder",
@@ -4605,6 +4606,13 @@ export const de: Record<string, string> = {
   "Intake": "Eingang",
   "AI risks": "KI-Risiken",
   "Agent controls": "Agentensteuerung",
+  "User controls": "Nutzersteuerung",
+  "Check how the teams you chose use Microsoft 365 Copilot. Their prompts are compared with your list of sensitive uses.":
+    "Prüfen Sie, wie die ausgewählten Teams Microsoft 365 Copilot nutzen. Ihre Prompts werden mit Ihrer Liste sensibler Nutzungen abgeglichen.",
+  "Find out that a team uses Copilot to rank job applicants.":
+    "Feststellen, dass ein Team mit Copilot Bewerber in eine Rangfolge bringt.",
+  "Approve a sensitive use for one team and link it to a use case.":
+    "Eine sensible Nutzung für ein Team genehmigen und mit einem Anwendungsfall verknüpfen.",
   "Event tracker": "Ereignisverfolgung",
   "Super admin": "Super-Administrator",
   "Trust Index settings": "Einstellungen des Vertrauensindex",
@@ -4832,6 +4840,7 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "jours",
   "open": "ouvertes",
   "prohibited": "interdit",
@@ -7810,7 +7819,7 @@ export const fr: Record<string, string> = {
   "Find unassessed models": "Trouver les modèles non évalués",
   "Find unreviewed agents": "Trouver les agents non examinés",
   "Find unused frameworks": "Trouver les référentiels inutilisés",
-  "Finding": "Résultat",
+  "Finding": "Constat",
   "Flags when today": "Signale lorsque aujourd'hui",
   "Folder assignment updated.": "Attribution de dossier mise à jour.",
   "Form builder": "Constructeur de formulaire",
@@ -9438,6 +9447,13 @@ export const fr: Record<string, string> = {
   "Intake": "Entrée",
   "AI risks": "Risques IA",
   "Agent controls": "Contrôles des agents",
+  "User controls": "Contrôles des utilisateurs",
+  "Check how the teams you chose use Microsoft 365 Copilot. Their prompts are compared with your list of sensitive uses.":
+    "Vérifiez comment les équipes choisies utilisent Microsoft 365 Copilot. Leurs prompts sont comparés à votre liste d'usages sensibles.",
+  "Find out that a team uses Copilot to rank job applicants.":
+    "Constater qu'une équipe utilise Copilot pour classer des candidats.",
+  "Approve a sensitive use for one team and link it to a use case.":
+    "Approuver un usage sensible pour une équipe et le lier à un cas d'utilisation.",
   "Event tracker": "Suivi des événements",
   "Super admin": "Super administrateur",
   "Trust Index settings": "Paramètres de l'index de confiance",
@@ -9667,6 +9683,7 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "días",
   "open": "abiertas",
   "prohibited": "prohibido",
@@ -14269,6 +14286,13 @@ export const es: Record<string, string> = {
   "Intake": "Admisión",
   "AI risks": "Riesgos de IA",
   "Agent controls": "Controles de agentes",
+  "User controls": "Controles de usuarios",
+  "Check how the teams you chose use Microsoft 365 Copilot. Their prompts are compared with your list of sensitive uses.":
+    "Compruebe cómo usan Microsoft 365 Copilot los equipos elegidos. Sus prompts se comparan con su lista de usos sensibles.",
+  "Find out that a team uses Copilot to rank job applicants.":
+    "Descubrir que un equipo usa Copilot para clasificar a candidatos.",
+  "Approve a sensitive use for one team and link it to a use case.":
+    "Aprobar un uso sensible para un equipo y vincularlo a un caso de uso.",
   "Event tracker": "Registro de eventos",
   "Super admin": "Superadministrador",
   "Trust Index settings": "Configuración del índice de confianza",

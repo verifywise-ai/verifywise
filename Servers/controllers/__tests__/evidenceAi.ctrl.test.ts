@@ -464,6 +464,9 @@ describe("analyzeFile visibility and private analyses", () => {
   it("still auto-applies a public analysis's suggestions from the analyze button", async () => {
     withKeyAndFile();
     withSuggestedLink();
+    (requestHasPermission as jest.Mock).mockImplementation(
+      async (_req, key) => key === "framework.edit",
+    );
     const res = createRes();
     await analyzeFile(createReq(), res);
     expect(res.status).toHaveBeenCalledWith(200);
@@ -473,6 +476,17 @@ describe("analyzeFile visibility and private analyses", () => {
       [{ control_id: 3, framework_type: "eu_ai_act" }],
       1,
     );
+    (requestHasPermission as jest.Mock).mockResolvedValue(false);
+  });
+
+  it("analyzes but links nothing for a caller without framework.edit", async () => {
+    withKeyAndFile();
+    withSuggestedLink();
+    const res = createRes();
+    await analyzeFile(createReq({ role: "Reviewer" } as any), res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(upsertAnalysisQuery).toHaveBeenCalled();
+    expect(applySuggestionsQuery).not.toHaveBeenCalled();
   });
 
   // Framework evidence suggestions' batch analysis must never link a file

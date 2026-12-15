@@ -6,7 +6,9 @@ import Field from "../../../components/Inputs/Field";
 import Select from "../../../components/Inputs/Select";
 import Toggle from "../../../components/Inputs/Toggle";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
+import { useSaveCopilotUsageSettings } from "../../../../application/hooks/useCopilotUsage";
 import { useInvalidateDataRetention } from "../../../../application/hooks/useDataRetention";
+import { copilotUsageErrorMessage } from "../../../../application/repository/copilotUsage.repository";
 import {
   previewAuditRetention,
   updateAuditRetention,
@@ -23,6 +25,11 @@ import {
 } from "../../../../domain/enums/retention.enum";
 import { fill } from "../../../../i18n/fill";
 import { getGatewayErrorDetail } from "../../../../application/utils/apiErrorReason";
+import {
+  CopilotRetentionWarning,
+  MAX_COPILOT_RETENTION_DAYS,
+  MIN_COPILOT_RETENTION_DAYS,
+} from "../../../components/CopilotRetentionConfirmation";
 import {
   GatewayPurgeWarning,
   MAX_GATEWAY_RETENTION_DAYS,
@@ -69,6 +76,7 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
   const { t } = useTranslation();
   const theme = useTheme();
   const invalidate = useInvalidateDataRetention();
+  const saveCopilotSettings = useSaveCopilotUsageSettings();
 
   const [value, setValue] = useState(initialValue(row));
   const [autoDelete, setAutoDelete] = useState(row.automaticDeletion === "yes");
@@ -78,6 +86,8 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
     update: GatewayRetentionUpdate;
     days: number;
   } | null>(null);
+  // Set once a shorter Copilot usage period is waiting for the go-ahead.
+  const [pendingCopilotDays, setPendingCopilotDays] = useState<number | null>(null);
   const [error, setError] = useState<string | undefined>();
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Set once a shortening has been previewed and is waiting for the user's go-ahead.
@@ -92,6 +102,7 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
   const currentAuditMonths = row.period?.unit === "months" ? row.period.value : null;
   const title = t(ROW_TITLES[row.key].title);
   const isAgentControl = row.key === "agent_control_logs";
+  const isCopilot = row.key === "copilot_usage_occurrences";
   const isGateway = row.key === "ai_gateway_guardrail_logs" || row.key === "ai_gateway_spend_logs";
 
   /** Current days of a gateway log type, from the page's rows; null if not shown. */
@@ -146,6 +157,18 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
       setPendingGateway(null);
       setPendingAgent(null);
       setError(detail);
+      return;
+    }
+    await finish();
+  };
+
+  /** Copilot usage raises no global error toast, so a refusal is shown on the form. */
+  const saveCopilot = async (days: number) => {
+    try {
+      await saveCopilotSettings.mutateAsync({ retention_days: days });
+    } catch (err) {
+      setPendingCopilotDays(null);
+      setError(copilotUsageErrorMessage(err) ?? t("Could not save the settings. Try again."));
       return;
     }
     await finish();
@@ -263,6 +286,20 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
         return;
       }
 
+      if (isCopilot) {
+        if (pendingCopilotDays !== null) {
+          await saveCopilot(pendingCopilotDays);
+          return;
+        }
+        const days = validateNumber(MIN_COPILOT_RETENTION_DAYS, MAX_COPILOT_RETENTION_DAYS);
+        if (days === null) return;
+        const current = row.period?.unit === "days" ? row.period.value : Infinity;
+        if (days === current) await finish();
+        else if (days < current) setPendingCopilotDays(days);
+        else await saveCopilot(days);
+        return;
+      }
+
       if (row.key in SHADOW_AI_FIELDS) {
         const blank = value.trim() === "";
         const days = blank ? 0 : validateNumber(0, MAX_SHADOW_AI_RETENTION_DAYS);
@@ -279,7 +316,11 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
     }
   };
 
-  const confirming = pendingDelete !== null || pendingGateway !== null || pendingAgent !== null;
+  const confirming =
+    pendingDelete !== null ||
+    pendingGateway !== null ||
+    pendingAgent !== null ||
+    pendingCopilotDays !== null;
   const selectedMonths = value === INDEFINITE ? null : Number(value);
 
   return (
@@ -304,6 +345,8 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
             { period: periodLabel(t, { unit: "days", value: pendingAgent.days }) },
           )}
         </Typography>
+      ) : pendingCopilotDays !== null ? (
+        <CopilotRetentionWarning days={pendingCopilotDays} />
       ) : pendingGateway !== null ? (
         <GatewayPurgeWarning
           guardrailDays={pendingGateway.guardrailDays}
@@ -423,6 +466,19 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
               onChange={(event) => setValue(String(event.target.value))}
               placeholder={t("No default")}
               sx={{ width: "100%" }}
+            />
+          )}
+          {isCopilot && (
+            <Field
+              id="retention-days"
+              label={t("Keep for (days)")}
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              error={error}
+              helperText={fill(t("From {min} to {max} days."), {
+                min: MIN_COPILOT_RETENTION_DAYS,
+                max: MAX_COPILOT_RETENTION_DAYS,
+              })}
             />
           )}
           {row.key in SHADOW_AI_FIELDS && (

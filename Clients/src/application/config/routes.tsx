@@ -130,6 +130,7 @@ const UserActivityPage = lazyRoute(
   () => import("../../presentation/pages/ShadowAI/UserActivityPage"),
 );
 const AIToolsPage = lazyRoute(() => import("../../presentation/pages/ShadowAI/AIToolsPage"));
+const CopilotPage = lazyRoute(() => import("../../presentation/pages/ShadowAI/CopilotPage"));
 const RulesPage = lazyRoute(() => import("../../presentation/pages/ShadowAI/RulesPage"));
 const ShadowAISettingsPage = lazyRoute(
   () => import("../../presentation/pages/ShadowAI/SettingsPage"),
@@ -204,6 +205,9 @@ Governance OS routes are disabled while the module is not broadly released.
 // ── Remaining routes ──────────────────────────────────────────────────
 const Extensions = lazyRoute(() => import("../../presentation/pages/Extensions"));
 const ExtensionSettings = lazyRoute(() => import("../../presentation/pages/Extensions/Settings"));
+const CopilotUsageCallback = lazyRoute(
+  () => import("../../presentation/pages/Extensions/copilot-usage/ConnectCallback"),
+);
 const SuperAdminOrganizations = lazyRoute(
   () => import("../../presentation/pages/SuperAdmin/Organizations"),
 );
@@ -349,6 +353,14 @@ export const createRoutes = (
       element={
         <Suspense fallback={<LazyFallback />}>
           <ExtensionSettings />
+        </Suspense>
+      }
+    />
+    <Route
+      path="/extensions/copilot-usage/callback"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <CopilotUsageCallback />
         </Suspense>
       }
     />
@@ -986,6 +998,14 @@ export const createRoutes = (
       element={
         <Suspense fallback={<LazyFallback />}>
           <RulesPage />
+        </Suspense>
+      }
+    />
+    <Route
+      path="/shadow-ai/copilot"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <CopilotPage />
         </Suspense>
       }
     />

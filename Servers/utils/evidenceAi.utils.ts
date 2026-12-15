@@ -545,43 +545,65 @@ export const getSuggestionsQuery = async (
   };
 };
 
+/** A suggested link to a control template of a framework the analysis matches against. */
+export interface ControlSuggestion {
+  control_id: number;
+  framework_type: string;
+}
+
+export const isControlSuggestion = (value: unknown): value is ControlSuggestion => {
+  const { control_id, framework_type } = (value ?? {}) as Partial<ControlSuggestion>;
+  return (
+    typeof control_id === "number" &&
+    Number.isSafeInteger(control_id) &&
+    control_id > 0 &&
+    typeof framework_type === "string" &&
+    Object.keys(EVIDENCE_REQUIREMENT_SOURCES).includes(framework_type)
+  );
+};
+
 /**
- * Apply suggested control links by creating file_entity_links.
+ * Apply suggested control links by creating file_entity_links. control_id is
+ * the framework's template control, the same for every use case; one the
+ * framework does not have is skipped.
  */
 export const applySuggestionsQuery = async (
   fileId: number,
   organizationId: number,
-  suggestions: Array<{
-    control_id: number;
-    framework_type: string;
-  }>,
+  suggestions: ControlSuggestion[],
   createdBy?: number,
 ) => {
-  const applied: any[] = [];
+  const replacements: Record<string, unknown> = {
+    organizationId,
+    fileId,
+    createdBy: createdBy || null,
+  };
+  const selects = Object.entries(EVIDENCE_REQUIREMENT_SOURCES).flatMap(
+    ([frameworkType, { structTable, structFilter }], i) => {
+      const controlIds = suggestions
+        .filter((s) => isControlSuggestion(s) && s.framework_type === frameworkType)
+        .map((s) => s.control_id);
+      if (controlIds.length === 0) return [];
+      replacements[`frameworkType${i}`] = frameworkType;
+      replacements[`controlIds${i}`] = controlIds;
+      return `SELECT :organizationId::int, :fileId::int, :frameworkType${i}, 'control', cs.id,
+                     'evidence', :createdBy::int
+                FROM ${structTable} cs
+               WHERE cs.id IN (:controlIds${i})${structFilter ? ` AND ${structFilter}` : ""}`;
+    },
+  );
+  if (selects.length === 0) return { applied_count: 0, links: [] };
 
-  for (const suggestion of suggestions) {
-    const [result] = await sequelize.query(
-      `INSERT INTO file_entity_links (
-         organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by
-       ) VALUES (
-         :organizationId, :fileId, :frameworkType, 'control', :entityId, 'evidence', :createdBy
-       )
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
-       RETURNING *`,
-      {
-        replacements: {
-          organizationId,
-          fileId,
-          frameworkType: suggestion.framework_type,
-          entityId: suggestion.control_id,
-          createdBy: createdBy || null,
-        },
-      },
-    );
-    if ((result as any[]).length > 0) {
-      applied.push((result as any[])[0]);
-    }
-  }
+  // One statement, so a failure leaves none of the links behind.
+  const [links] = await sequelize.query(
+    `INSERT INTO file_entity_links (
+       organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by
+     )
+     ${selects.join(" UNION ALL ")}
+     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
+     RETURNING *`,
+    { replacements },
+  );
 
-  return { applied_count: applied.length, links: applied };
+  return { applied_count: links.length, links };
 };

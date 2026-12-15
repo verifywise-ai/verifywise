@@ -607,8 +607,8 @@ export const collections: Collection[] = [
       {
         id: 'extensions',
         title: 'Extensions',
-        description: 'Enable, configure and disable the built-in extensions: Slack, MLflow, Azure AI Foundry, Model lifecycle, Risk import, Jira Assets, Jira incidents, Dataset bulk upload and Framework import.',
-        keywords: ['extension', 'extensions', 'enable', 'disable', 'configure', 'integration', 'slack', 'mlflow', 'azure ai foundry', 'model lifecycle', 'risk import', 'excel', 'jira', 'jira assets', 'jira incidents', 'incident sync', 'dataset bulk upload', 'bulk upload', 'framework import', 'plugin', 'marketplace'],
+        description: 'Enable, configure and disable the built-in extensions: Slack, MLflow, Azure AI Foundry, Model lifecycle, Risk import, Jira Assets, Jira incidents, Dataset bulk upload, Framework import and Copilot usage (pilot).',
+        keywords: ['extension', 'extensions', 'copilot usage', 'enable', 'disable', 'configure', 'integration', 'slack', 'mlflow', 'azure ai foundry', 'model lifecycle', 'risk import', 'excel', 'jira', 'jira assets', 'jira incidents', 'incident sync', 'dataset bulk upload', 'bulk upload', 'framework import', 'plugin', 'marketplace'],
       },
     ],
   },
@@ -617,7 +617,7 @@ export const collections: Collection[] = [
     title: 'Shadow AI',
     description: 'Detect and manage unauthorized AI tool usage across your organization through network traffic analysis.',
     icon: 'EyeOff',
-    articleCount: 6,
+    articleCount: 8,
     articles: [
       {
         id: 'insights',
@@ -636,6 +636,19 @@ export const collections: Collection[] = [
         title: 'User activity',
         description: 'Monitor individual and department-level AI tool usage.',
         keywords: ['shadow', 'user', 'activity', 'department', 'prompts', 'usage'],
+      },
+      {
+        id: 'copilot-usage',
+        title: 'Microsoft 365 Copilot',
+        description: 'See how your teams use Microsoft 365 Copilot, list sensitive uses and approve them.',
+        keywords: ['copilot', 'microsoft 365', 'm365', 'prompts', 'sensitive use', 'approval', 'finding', 'reviewer', 'coverage', 'overview'],
+      },
+      {
+        id: 'copilot-setup',
+        title: 'Set up Microsoft 365 Copilot',
+        navTitle: 'Copilot setup',
+        description: 'Connect your Microsoft 365 tenant, choose the teams and start checking Copilot prompts.',
+        keywords: ['copilot', 'microsoft 365', 'm365', 'setup', 'connect', 'entra', 'tenant', 'permission', 'consent', 'teams', 'daily limit', 'retention', 'privacy', 'earlier prompts', 'extension'],
       },
       {
         id: 'rules',

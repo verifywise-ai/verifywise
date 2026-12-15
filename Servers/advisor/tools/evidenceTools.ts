@@ -82,11 +82,6 @@ export const toolsDefinition: any[] = [
             type: "number",
             description: "Optional model ID to map this evidence to a specific AI model.",
           },
-          expiry_date: {
-            type: "string",
-            description:
-              "Optional expiry date in ISO 8601 format (e.g., '2025-12-31'). Leave empty for non-expiring evidence.",
-          },
         },
         required: ["name", "type"],
       },
@@ -97,7 +92,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "agent_update_evidence",
       description:
-        "Update an existing evidence item's properties. Only the provided fields will be updated. Requires user confirmation before executing.",
+        "Update an existing evidence item's name, type or description. An expiry date is set on the evidence's files, not here. Only the provided fields will be updated. Requires user confirmation before executing.",
       parameters: {
         type: "object",
         properties: {
@@ -116,11 +111,6 @@ export const toolsDefinition: any[] = [
           description: {
             type: "string",
             description: "Updated description.",
-          },
-          expiry_date: {
-            type: "string",
-            description:
-              "Updated expiry date in ISO 8601 format, or empty string to remove expiry.",
           },
         },
         required: ["evidence_id"],

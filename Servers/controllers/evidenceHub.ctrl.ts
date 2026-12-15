@@ -5,9 +5,6 @@ import { EvidenceHubModel } from "../domain.layer/models/evidenceHub/evidenceHub
 import {
   getAllEvidencesQuery,
   getEvidenceByIdQuery,
-  createNewEvidenceQuery,
-  updateEvidenceByIdQuery,
-  deleteEvidenceByIdQuery,
   assertEvidenceLinksInOrganization,
 } from "../utils/evidenceHub.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
@@ -15,47 +12,21 @@ import logger, { logStructured } from "../utils/logger/fileLogger";
 import { sanitizeUserHtml } from "../utils/sanitization.utils";
 import { translateError } from "../utils/i18n.utils";
 import {
-  recordEvidenceAddedToModel,
-  recordEvidenceRemovedFromModel,
-  recordEvidenceFieldChangeForModel,
-} from "../utils/modelInventoryChangeHistory.utils";
+  createEvidenceService,
+  deleteEvidenceService,
+  updateEvidenceService,
+} from "../services/evidenceHub.service";
 import { runEvidenceFreshnessSweep } from "../services/automations/actions/evidenceFreshnessSweep";
-import { trackEntityChanges, recordMultipleFieldChanges } from "../utils/changeHistory.base.utils";
 import { requestEffectivePermissions } from "../utils/rolePermissions.utils";
-import type { PermissionKey } from "../config/rolePermissions.config";
+import { EVIDENCE_LINK_PERMISSIONS, mayWriteEvidence } from "../utils/evidencePermissions.utils";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 import { toPositiveId } from "../utils/modelReferences.utils";
 
-const hasLinks = (ids: unknown): boolean => Array.isArray(ids) && ids.length > 0;
-
-/**
- * Each link field of a piece of evidence and the permission that changes
- * what it links to. There is no evidence edit permission of its own
- * (evidence.admin only runs the freshness sweep): evidence is written from the
- * model pages, the training registry and the risk screens.
- */
-const EVIDENCE_LINK_PERMISSIONS = [
-  ["mapped_model_ids", "model.edit"],
-  ["mapped_training_ids", "training.edit"],
-  ["mapped_risk_ids", "risks.edit"],
-] as const satisfies readonly (readonly [string, PermissionKey])[];
-
-/**
- * Whether the caller may write evidence whose rows (the stored one and the
- * request body) carry these links. Deny by default: at least one of the
- * permissions above, and for every link field set on either row, its own.
- */
-async function canWriteEvidence(
+/** mayWriteEvidence for the caller of a request. */
+const canWriteEvidence = async (
   req: Request,
   rows: (Record<string, unknown> | null | undefined)[],
-): Promise<boolean> {
-  // One role lookup for the three keys.
-  const held = await requestEffectivePermissions(req);
-  if (!EVIDENCE_LINK_PERMISSIONS.some(([, key]) => held.has(key))) return false;
-  return EVIDENCE_LINK_PERMISSIONS.every(
-    ([field, key]) => held.has(key) || !rows.some((row) => hasLinks(row?.[field])),
-  );
-}
+): Promise<boolean> => mayWriteEvidence(await requestEffectivePermissions(req), rows);
 
 /** The fields a request may set on evidence; anything else in the body is ignored. */
 const EVIDENCE_WRITABLE_FIELDS = [
@@ -246,21 +217,11 @@ export async function createNewEvidence(req: Request, res: Response) {
     // Re-attach so createNewEvidenceQuery can create file_entity_links rows.
     (evidence as any).evidence_files = fields.evidence_files;
 
-    const savedEvidence = await createNewEvidenceQuery(evidence, req.organizationId!, transaction);
-
-    // Track evidence addition for all mapped models
-    if (savedEvidence.mapped_model_ids && savedEvidence.mapped_model_ids.length > 0) {
-      for (const modelId of savedEvidence.mapped_model_ids) {
-        await recordEvidenceAddedToModel(
-          modelId,
-          req.userId!,
-          req.organizationId!,
-          savedEvidence.evidence_name,
-          savedEvidence.evidence_type,
-          transaction,
-        );
-      }
-    }
+    const savedEvidence = await createEvidenceService(
+      evidence,
+      { organizationId: req.organizationId!, userId: req.userId! },
+      transaction,
+    );
 
     await transaction.commit();
 
@@ -328,117 +289,12 @@ export async function updateEvidenceById(req: Request, res: Response) {
       existingEvidence as any,
     );
 
-    // Snapshot the fields the evidence hub change history tracks, before
-    // the Object.assign below replaces them (#4915).
-    const evidenceHubBefore = {
-      evidence_name: existingEvidence.evidence_name,
-      evidence_type: existingEvidence.evidence_type,
-      description: existingEvidence.description,
-    };
-
-    // Track model mapping changes. A body without mapped_model_ids leaves
-    // the links as they are, so nothing is added or removed.
-    const oldMappedModels = existingEvidence.mapped_model_ids || [];
-    const newMappedModels =
-      fields.mapped_model_ids === undefined
-        ? oldMappedModels
-        : (fields.mapped_model_ids as number[] | null) || [];
-
-    // Models that were added
-    const addedModels = newMappedModels.filter((id: number) => !oldMappedModels.includes(id));
-    // Models that were removed
-    const removedModels = oldMappedModels.filter((id) => !newMappedModels.includes(id));
-
-    // Track field changes for models that remain mapped
-    const continuingModels = newMappedModels.filter((id: number) => oldMappedModels.includes(id));
-
-    Object.assign(existingEvidence, { ...fields, updated_at: new Date() });
-    const updatedEvidence = await updateEvidenceByIdQuery(
-      evidenceId,
+    const updatedEvidence = await updateEvidenceService(
       existingEvidence,
-      req.organizationId!,
+      fields,
+      { organizationId: req.organizationId!, userId: req.userId! },
       transaction,
     );
-
-    // Record evidence added to new models
-    for (const modelId of addedModels) {
-      await recordEvidenceAddedToModel(
-        modelId,
-        req.userId!,
-        req.organizationId!,
-        updatedEvidence.evidence_name,
-        updatedEvidence.evidence_type,
-        transaction,
-      );
-    }
-
-    // Record evidence removed from old models
-    for (const modelId of removedModels) {
-      await recordEvidenceRemovedFromModel(
-        modelId,
-        req.userId!,
-        req.organizationId!,
-        // The row was overwritten by the Object.assign above; the removal is
-        // recorded under the evidence's name before this edit.
-        evidenceHubBefore.evidence_name,
-        evidenceHubBefore.evidence_type,
-        transaction,
-      );
-    }
-
-    // Record evidence hub field changes in its change history (#4915)
-    const evidenceHubChanges = await trackEntityChanges(
-      "evidence_hub",
-      evidenceHubBefore,
-      updatedEvidence,
-    );
-    if (evidenceHubChanges.length > 0) {
-      await recordMultipleFieldChanges(
-        "evidence_hub",
-        evidenceId,
-        req.userId!,
-        req.organizationId!,
-        evidenceHubChanges,
-        transaction,
-      );
-    }
-
-    // Track field changes for continuing models
-    if (continuingModels.length > 0) {
-      // Check each field for changes
-      const fieldsToTrack = [
-        { field: "evidence_name", label: "Name" },
-        { field: "evidence_type", label: "Type" },
-        { field: "description", label: "Description" },
-      ];
-
-      for (const { field, label } of fieldsToTrack) {
-        // From the snapshot: existingEvidence already holds the new values.
-        const oldValue = (evidenceHubBefore as Record<string, unknown>)[field];
-        const newValue = fields[field];
-
-        if (newValue !== undefined && oldValue !== newValue) {
-          const oldStr = oldValue ? String(oldValue) : "-";
-          const newStr = newValue ? String(newValue) : "-";
-
-          if (oldStr !== newStr) {
-            // Record for all continuing models
-            for (const modelId of continuingModels) {
-              await recordEvidenceFieldChangeForModel(
-                modelId,
-                req.userId!,
-                req.organizationId!,
-                updatedEvidence.evidence_name,
-                label,
-                oldStr,
-                newStr,
-                transaction,
-              );
-            }
-          }
-        }
-      }
-    }
 
     await transaction.commit();
 
@@ -518,21 +374,11 @@ export async function deleteEvidenceById(req: Request, res: Response) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
     }
 
-    // Track evidence removal for all mapped models
-    if (existingEvidence.mapped_model_ids && existingEvidence.mapped_model_ids.length > 0) {
-      for (const modelId of existingEvidence.mapped_model_ids) {
-        await recordEvidenceRemovedFromModel(
-          modelId,
-          req.userId!,
-          req.organizationId!,
-          existingEvidence.evidence_name,
-          existingEvidence.evidence_type,
-          transaction,
-        );
-      }
-    }
-
-    await deleteEvidenceByIdQuery(evidenceId, req.organizationId!, transaction);
+    await deleteEvidenceService(
+      existingEvidence,
+      { organizationId: req.organizationId!, userId: req.userId! },
+      transaction,
+    );
     await transaction.commit();
 
     return res.status(200).json(STATUS_CODE[200](req.t!("Evidence deleted successfully")));

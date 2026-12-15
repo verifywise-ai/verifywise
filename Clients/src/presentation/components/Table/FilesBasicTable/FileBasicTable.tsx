@@ -52,7 +52,11 @@ import { deleteEntityById } from "../../../../application/repository/entity.repo
 import ProjectRiskLinkedPolicies from "../../ProjectRiskMitigation/ProjectRiskLinkedPolicies";
 import { useBulkSelection } from "../../../../application/hooks/useBulkSelection";
 import { useBulkUpdateFiles } from "../../../../application/hooks/useBulkUpdateFiles";
-import { useTriggerAnalysis, useQualityScores } from "../../../../application/hooks/useEvidenceAi";
+import {
+  useApplySuggestions,
+  useQualityScores,
+  useTriggerAnalysis,
+} from "../../../../application/hooks/useEvidenceAi";
 import { useLLMKeyStatus } from "../../../../application/hooks/useLLMKeyStatus";
 import { useCan } from "../../../../application/hooks/useCan";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
@@ -426,6 +430,9 @@ const FileBasicTable: React.FC<IFileBasicTableProps> = ({
   // The server's permission for analyze and apply, so a custom role granted it
   // gets the actions too. Read-only roles may view an analysis but not run one.
   const canAnalyze = useCan("fileManager.contribute");
+  // Applied links count as framework evidence, so they take both permissions.
+  const canEditFrameworks = useCan("framework.edit");
+  const applySuggestions = useApplySuggestions();
   const { t } = useTranslation();
   const [alert, setAlert] = useState<AlertProps | null>(null);
   const analysisByFileId = useMemo(() => {
@@ -438,6 +445,39 @@ const FileBasicTable: React.FC<IFileBasicTableProps> = ({
     return m;
   }, [qualityScores]);
   const [selectedAnalysis, setSelectedAnalysis] = useState<any | null>(null);
+
+  const handleApplySuggestions = (
+    suggestions: Array<{ control_id: number; framework_type: string }>,
+  ) => {
+    const applied = selectedAnalysis;
+    applySuggestions.mutate(
+      { fileId: Number(applied.file_id), suggestions },
+      {
+        onSuccess: (result) => {
+          // Another file's analysis may have been opened meanwhile.
+          setSelectedAnalysis((current: any) =>
+            current?.file_id === applied.file_id ? null : current,
+          );
+          // Zero when every control already has this file, or is no longer in use.
+          const count = result?.applied_count ?? 0;
+          handleAlert({
+            variant: "success",
+            body:
+              count > 0
+                ? fill(t("Control links added: {count}"), { count })
+                : t("No new control links to add"),
+            setAlert,
+          });
+        },
+        onError: () =>
+          handleAlert({
+            variant: "error",
+            body: t("The control links could not be added"),
+            setAlert,
+          }),
+      },
+    );
+  };
 
   const [folderDialogOpen, setFolderDialogOpen] = useState(false);
   const [tagsDialogOpen, setTagsDialogOpen] = useState(false);
@@ -1274,7 +1314,15 @@ const FileBasicTable: React.FC<IFileBasicTableProps> = ({
         hideFooter
         maxWidth="800px"
       >
-        {selectedAnalysis && <EvidenceAnalysisPanel analysis={selectedAnalysis} />}
+        {selectedAnalysis && (
+          <EvidenceAnalysisPanel
+            analysis={selectedAnalysis}
+            isApplyingSuggestions={applySuggestions.isPending}
+            onApplySuggestions={
+              canAnalyze && canEditFrameworks ? handleApplySuggestions : undefined
+            }
+          />
+        )}
       </StandardModal>
       {alert && <Alert {...alert} isToast={true} onClick={() => setAlert(null)} />}
     </>
