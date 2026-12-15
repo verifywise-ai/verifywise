@@ -63,7 +63,7 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Changing the period reloads the stats and charts. The log table below always shows the most recent entries regardless of this selector.',
+      text: 'Changing the period reloads the stats and charts. Your choice is kept when you leave the page and come back. The log table below always shows the most recent entries regardless of this selector.',
     },
     {
       type: 'heading',
