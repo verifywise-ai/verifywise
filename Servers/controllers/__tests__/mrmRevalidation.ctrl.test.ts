@@ -49,10 +49,20 @@ jest.mock("../../utils/i18n.utils", () => ({
   translateError: jest.fn((_req: any, error: any) => (error as Error).message),
 }));
 
-import { getRevalidationEvents, requestRevalidation } from "../mrmRevalidation.ctrl";
+import {
+  generateAttestationReportHandler,
+  getAttestationSummaryHandler,
+  getRevalidationEvents,
+  requestRevalidation,
+  runRevalidationSweepForOrg,
+} from "../mrmRevalidation.ctrl";
 import { modelExistsForOrgQuery } from "../../utils/mrm.utils";
 import { triggerRevalidation } from "../../utils/mrmRevalidation.utils";
 import { getRevalidationEventsQuery } from "../../utils/mrmRevalidationEvents.utils";
+import { getAttestationSummary } from "../../utils/mrmAttestation.utils";
+import { generateAttestationReport } from "../../services/reporting/mrmAttestationReport";
+import { runRevalidationSweep } from "../../services/automations/actions/mrmRevalidationSweep";
+import { getOrganizationByIdQuery } from "../../utils/organization.utils";
 import { MrmRevalidationTriggerSource } from "../../domain.layer/enums/mrmMonitoring.enum";
 
 const mockModelExists = modelExistsForOrgQuery as jest.MockedFunction<
@@ -61,6 +71,12 @@ const mockModelExists = modelExistsForOrgQuery as jest.MockedFunction<
 const mockTrigger = triggerRevalidation as jest.MockedFunction<typeof triggerRevalidation>;
 const mockEvents = getRevalidationEventsQuery as jest.MockedFunction<
   typeof getRevalidationEventsQuery
+>;
+const mockSweep = runRevalidationSweep as jest.MockedFunction<typeof runRevalidationSweep>;
+const mockSummary = getAttestationSummary as jest.MockedFunction<typeof getAttestationSummary>;
+const mockOrg = getOrganizationByIdQuery as jest.MockedFunction<typeof getOrganizationByIdQuery>;
+const mockReport = generateAttestationReport as jest.MockedFunction<
+  typeof generateAttestationReport
 >;
 
 function createReq(overrides?: Partial<Request>): any {
@@ -80,6 +96,8 @@ function createRes(): any {
   const res: any = {};
   res.status = jest.fn().mockReturnValue(res);
   res.json = jest.fn().mockReturnValue(res);
+  res.setHeader = jest.fn().mockReturnValue(res);
+  res.send = jest.fn().mockReturnValue(res);
   return res;
 }
 
@@ -230,6 +248,133 @@ describe("mrmRevalidation.ctrl", () => {
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
         data: "db down",
+      });
+    });
+  });
+
+  describe("runRevalidationSweepForOrg", () => {
+    const summary = { opened: 1 };
+
+    it("returns 200 and sweeps organizationId 1", async () => {
+      mockSweep.mockResolvedValue(summary as never);
+      const req = createReq();
+      const res = createRes();
+
+      await runRevalidationSweepForOrg(req, res);
+
+      expect(mockSweep).toHaveBeenCalledWith(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: summary });
+    });
+
+    it("returns 500 when the sweep throws", async () => {
+      mockSweep.mockRejectedValueOnce(new Error("sweep failed"));
+      const req = createReq();
+      const res = createRes();
+
+      await runRevalidationSweepForOrg(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "sweep failed",
+      });
+    });
+  });
+
+  describe("getAttestationSummaryHandler", () => {
+    const summary = { models: 3 };
+
+    it("returns 200 and loads organizationId 1", async () => {
+      mockSummary.mockResolvedValue(summary as never);
+      const req = createReq();
+      const res = createRes();
+
+      await getAttestationSummaryHandler(req, res);
+
+      expect(mockSummary).toHaveBeenCalledWith(1);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: summary });
+    });
+
+    it("returns 500 when the summary throws", async () => {
+      mockSummary.mockRejectedValueOnce(new Error("summary failed"));
+      const req = createReq();
+      const res = createRes();
+
+      await getAttestationSummaryHandler(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "summary failed",
+      });
+    });
+  });
+
+  describe("generateAttestationReportHandler", () => {
+    const summary = { models: 3 };
+    const content = Buffer.from("docx");
+    const report = {
+      content,
+      filename: "mrm-attestation.docx",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    };
+
+    it("returns the file and sets the download headers", async () => {
+      mockSummary.mockResolvedValue(summary as never);
+      mockOrg.mockResolvedValue({ name: "Acme" } as never);
+      mockReport.mockResolvedValue(report as never);
+      const req = createReq();
+      const res = createRes();
+
+      await generateAttestationReportHandler(req, res);
+
+      expect(mockSummary).toHaveBeenCalledWith(1);
+      expect(mockOrg).toHaveBeenCalledWith(1);
+      expect(mockReport).toHaveBeenCalledWith("Acme", summary);
+      expect(res.setHeader).toHaveBeenCalledWith(
+        "Content-Disposition",
+        'attachment; filename="mrm-attestation.docx"',
+      );
+      expect(res.setHeader).toHaveBeenCalledWith("Content-Type", report.mimeType);
+      expect(res.setHeader).toHaveBeenCalledWith(
+        "Access-Control-Expose-Headers",
+        "Content-Disposition",
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.send).toHaveBeenCalledWith(content);
+      expect(res.json).not.toHaveBeenCalled();
+    });
+
+    it("uses Organization when the organization record is null", async () => {
+      mockSummary.mockResolvedValue(summary as never);
+      mockOrg.mockResolvedValue(null as never);
+      mockReport.mockResolvedValue(report as never);
+      const req = createReq();
+      const res = createRes();
+
+      await generateAttestationReportHandler(req, res);
+
+      expect(mockReport).toHaveBeenCalledWith("Organization", summary);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.send).toHaveBeenCalledWith(content);
+    });
+
+    it("returns 500 when the report generator throws", async () => {
+      mockSummary.mockResolvedValue(summary as never);
+      mockOrg.mockResolvedValue({ name: "Acme" } as never);
+      mockReport.mockRejectedValueOnce(new Error("report failed"));
+      const req = createReq();
+      const res = createRes();
+
+      await generateAttestationReportHandler(req, res);
+
+      expect(res.send).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Internal Server Error",
+        data: "report failed",
       });
     });
   });
