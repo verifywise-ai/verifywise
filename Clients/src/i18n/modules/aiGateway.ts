@@ -2,6 +2,34 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "Spend logs (prompts and responses)": "Ausgabenprotokolle (Prompts und Antworten)",
+  "Agent Control logs": "Agent-Control-Protokolle",
+  "Could not load log integrity": "Protokollintegrität konnte nicht geladen werden",
+  "Verification did not finish. Try again.":
+    "Die Prüfung wurde nicht abgeschlossen. Versuchen Sie es erneut.",
+  "Verification failed": "Prüfung fehlgeschlagen",
+  "Not verified": "Nicht geprüft",
+  "Checking… {count} rows": "Prüfung läuft… {count} Zeilen",
+  "Changed": "Geändert",
+  "Logs from {from} to {to} no longer match their seal.":
+    "Protokolle von {from} bis {to} stimmen nicht mehr mit ihrem Siegel überein.",
+  "Nothing sealed yet": "Noch nichts versiegelt",
+  "Intact": "Unverändert",
+  "{count} rows checked": "{count} Zeilen geprüft",
+  "Sealed": "Versiegelt",
+  "Latest seal": "Neuestes Siegel",
+  "Verification": "Prüfung",
+  "Log integrity": "Protokollintegrität",
+  "Logs are sealed in hash-chained batches once they settle. Verify to check that no sealed log was changed or deleted outside retention.":
+    "Protokolle werden nach kurzer Wartezeit in hashverketteten Stapeln versiegelt. Prüfen Sie, dass kein versiegeltes Protokoll außerhalb der Aufbewahrung geändert oder gelöscht wurde.",
+  "Verifying…": "Wird geprüft…",
+  "Verify logs": "Protokolle prüfen",
+  "Through {date}": "Bis {date}",
+  "{sealed} rows sealed, {waiting} waiting": "{sealed} Zeilen versiegelt, {waiting} ausstehend",
+  "Removed by retention before {date}": "Vor {date} durch Aufbewahrung entfernt",
+  "{count} rows removed with the demo data": "{count} Zeilen mit den Demodaten entfernt",
+  "{count} rows removed ({reason})": "{count} Zeilen entfernt ({reason})",
+  "Copy seal hash": "Siegel-Hash kopieren",
   "Tags": "Tags",
   "Edit tags": "Tags bearbeiten",
   "e.g., team=risk, project=chatbot (comma-separated)":
@@ -768,6 +796,34 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Spend logs (prompts and responses)": "Journaux de dépenses (prompts et réponses)",
+  "Agent Control logs": "Journaux Agent Control",
+  "Could not load log integrity": "Impossible de charger l'intégrité des journaux",
+  "Verification did not finish. Try again.": "La vérification ne s'est pas terminée. Réessayez.",
+  "Verification failed": "Échec de la vérification",
+  "Not verified": "Non vérifié",
+  "Checking… {count} rows": "Vérification… {count} lignes",
+  "Changed": "Modifié",
+  "Logs from {from} to {to} no longer match their seal.":
+    "Les journaux du {from} au {to} ne correspondent plus à leur sceau.",
+  "Nothing sealed yet": "Rien n'est encore scellé",
+  "Intact": "Intact",
+  "{count} rows checked": "{count} lignes vérifiées",
+  "Sealed": "Scellé",
+  "Latest seal": "Dernier sceau",
+  "Verification": "Vérification",
+  "Log integrity": "Intégrité des journaux",
+  "Logs are sealed in hash-chained batches once they settle. Verify to check that no sealed log was changed or deleted outside retention.":
+    "Les journaux sont scellés par lots chaînés par hachage une fois stabilisés. Vérifiez qu'aucun journal scellé n'a été modifié ou supprimé hors de la conservation.",
+  "Verifying…": "Vérification…",
+  "Verify logs": "Vérifier les journaux",
+  "Through {date}": "Jusqu'au {date}",
+  "{sealed} rows sealed, {waiting} waiting": "{sealed} lignes scellées, {waiting} en attente",
+  "Removed by retention before {date}": "Supprimés par la conservation avant le {date}",
+  "{count} rows removed with the demo data":
+    "{count} lignes supprimées avec les données de démonstration",
+  "{count} rows removed ({reason})": "{count} lignes supprimées ({reason})",
+  "Copy seal hash": "Copier le hachage du sceau",
   "Tags": "Étiquettes",
   "Edit tags": "Modifier les étiquettes",
   "e.g., team=risk, project=chatbot (comma-separated)":
@@ -1542,6 +1598,34 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Spend logs (prompts and responses)": "Registros de gasto (prompts y respuestas)",
+  "Agent Control logs": "Registros de Agent Control",
+  "Could not load log integrity": "No se pudo cargar la integridad de los registros",
+  "Verification did not finish. Try again.": "La verificación no terminó. Inténtelo de nuevo.",
+  "Verification failed": "La verificación falló",
+  "Not verified": "Sin verificar",
+  "Checking… {count} rows": "Comprobando… {count} filas",
+  "Changed": "Modificado",
+  "Logs from {from} to {to} no longer match their seal.":
+    "Los registros de {from} a {to} ya no coinciden con su sello.",
+  "Nothing sealed yet": "Aún no hay nada sellado",
+  "Intact": "Intacto",
+  "{count} rows checked": "{count} filas comprobadas",
+  "Sealed": "Sellado",
+  "Latest seal": "Último sello",
+  "Verification": "Verificación",
+  "Log integrity": "Integridad de los registros",
+  "Logs are sealed in hash-chained batches once they settle. Verify to check that no sealed log was changed or deleted outside retention.":
+    "Los registros se sellan en lotes encadenados por hash cuando se estabilizan. Verifique que ningún registro sellado se haya modificado o eliminado fuera de la retención.",
+  "Verifying…": "Verificando…",
+  "Verify logs": "Verificar registros",
+  "Through {date}": "Hasta {date}",
+  "{sealed} rows sealed, {waiting} waiting": "{sealed} filas selladas, {waiting} en espera",
+  "Removed by retention before {date}": "Eliminados por la retención antes del {date}",
+  "{count} rows removed with the demo data":
+    "{count} filas eliminadas con los datos de demostración",
+  "{count} rows removed ({reason})": "{count} filas eliminadas ({reason})",
+  "Copy seal hash": "Copiar el hash del sello",
   "Tags": "Etiquetas",
   "Edit tags": "Editar etiquetas",
   "e.g., team=risk, project=chatbot (comma-separated)":
