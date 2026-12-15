@@ -330,4 +330,12 @@ async def reset_all_virtual_key_budgets(request: Request):
             """)
         )
         await db.commit()
+        # Spend limit usage of periods long over: a new period starts a new
+        # row (services/spend_limits.py), so old ones are only history. Kept
+        # two months, enough for the longest period (a month) and the one before.
+        await db.execute(text("""
+            DELETE FROM ai_gateway_spend_limit_usage
+            WHERE period_start < DATE_TRUNC('month', NOW()) - INTERVAL '1 month'
+        """))
+        await db.commit()
     return {"data": {"reset": True}}

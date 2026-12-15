@@ -39,10 +39,11 @@ from services.proxy_service import (
     run_guardrails,
     get_guardrail_config,
 )
-from services import budget_alerts, lookup_cache, spend_writer
+from services import budget_alerts, lookup_cache, spend_limits, spend_writer
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
 from services.cost_service import (
-    calculate_stream_cost, estimate_endpoint_prompt_cost, tool_definitions, whole_tokens,
+    calculate_stream_cost, estimate_endpoint_prompt_cost, estimate_endpoint_tokens,
+    tool_definitions, whole_tokens,
 )
 from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
 
@@ -217,15 +218,38 @@ def _spend_metadata(vk: dict, extra: Optional[dict] = None) -> dict:
 _settle_before_response: ContextVar[bool] = ContextVar("settle_before_response", default=False)
 
 
-def _budget_checked(vk: dict) -> None:
+def _budget_checked(vk: dict, limits_applied: bool = False) -> None:
     """Call once the organization budget check has passed. A call whose
-    estimate sits on a hard limit, or whose key has a budget, is settled
-    before its response: written later, the estimate would still count
-    against the caller's next request and the key's spend would lag a call
-    behind its limit."""
+    estimate sits on a hard limit, whose key has a budget, or that a spend
+    limit applies to is settled before its response: written later, the
+    estimate would still count against the caller's next request and the
+    spend would lag a call behind its limit."""
     _settle_before_response.set(
-        reserved_against_hard_limit() or vk.get("max_budget_usd") is not None
+        reserved_against_hard_limit() or vk.get("max_budget_usd") is not None or limits_applied
     )
+
+
+async def _reserve_call(vk: dict, estimated_cost: float, estimated_tokens: int, refusal: str) -> None:
+    """Apply the spend limits, then the organization budget, to a call.
+    Raises when either refuses; a budget refusal releases what the limits
+    reserved, so a refused call holds nothing."""
+    limits_applied = await spend_limits.check_call(vk, estimated_cost, estimated_tokens)
+    try:
+        allowed = await check_org_budget(vk["organization_id"], estimated_cost)
+    except BaseException:
+        await spend_limits.release_call()
+        raise
+    if not allowed:
+        await spend_limits.release_call()
+        raise HTTPException(status_code=402, detail=refusal)
+    _budget_checked(vk, limits_applied)
+
+
+async def _release_call(organization_id: int, estimated_cost: float) -> None:
+    """The call was refused after _reserve_call and before the provider
+    (a guardrail blocked it): give back its estimate everywhere."""
+    await reconcile_budget(organization_id, estimated_cost, 0)
+    await spend_limits.release_call()
 
 
 async def _settle(estimated_cost: float, **spend) -> None:
@@ -238,6 +262,15 @@ async def _settle(estimated_cost: float, **spend) -> None:
     (SPEND_LOG_ASYNC=false), is stopping, or its queue is full.
     """
     spend.setdefault("created_at", datetime.now(timezone.utc))
+    # Never raises. A no-op unless a spend limit applies, and then the call is
+    # settled here, before its response (_budget_checked).
+    call = spend.get("metadata") or {}
+    await spend_limits.settle_call(
+        spend.get("cost_usd") or 0,
+        # A cache hit never reached the provider: it costs nothing and uses no tokens.
+        0 if call.get("cache_hit") else (spend.get("total_tokens") or 0),
+        keep_estimate=bool(call.get("timed_out")),
+    )
     if not _settle_before_response.get() and spend_writer.submit(
         spend_writer.Settlement(spend, estimated_cost)
     ):
@@ -313,19 +346,25 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     # Rate limit: per-endpoint + per-key
     await enforce_rate_limits(endpoint, vk)
 
-    # Cost estimation + budget check
+    # Cost estimation + spend limits + budget check
+    max_tokens = body.max_tokens or endpoint.get("max_tokens") or 4096
+    tools = tool_definitions(_tool_params(body))
     estimated_cost = estimate_endpoint_prompt_cost(
-        endpoint,
-        messages=body.messages,
-        max_tokens=body.max_tokens or endpoint.get("max_tokens") or 4096,
-        tools=tool_definitions(_tool_params(body)),
+        endpoint, messages=body.messages, max_tokens=max_tokens, tools=tools,
     )
-    if not await check_org_budget(org_id, estimated_cost):
-        raise HTTPException(status_code=402, detail="Organization budget limit exceeded")
-    _budget_checked(vk)
+    await _reserve_call(
+        vk, estimated_cost,
+        estimate_endpoint_tokens(endpoint, body.messages, max_tokens, tools),
+        "Organization budget limit exceeded",
+    )
 
-    # Guardrails (reuse the config fetched above)
-    scanned_messages = await run_guardrails(org_id, body.messages, endpoint["id"], config=_gr_config)
+    # Guardrails (reuse the config fetched above). A blocked request never
+    # reaches the provider: its estimate is given back.
+    try:
+        scanned_messages = await run_guardrails(org_id, body.messages, endpoint["id"], config=_gr_config)
+    except BaseException:
+        await _release_call(org_id, estimated_cost)
+        raise
 
     # --- Cache check (exact match, after guardrails for security) ---
     prompt_hash = None
@@ -817,14 +856,13 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         )
         scanned_texts.append(scanned[0].get("content", text_item))
 
-    # Cost estimation + budget
-    estimated_cost = estimate_endpoint_prompt_cost(
-        endpoint,
-        messages=[{"role": "user", "content": " ".join(scanned_texts)}],
+    # Cost estimation + spend limits + budget
+    embedded = [{"role": "user", "content": " ".join(scanned_texts)}]
+    estimated_cost = estimate_endpoint_prompt_cost(endpoint, messages=embedded)
+    await _reserve_call(
+        vk, estimated_cost, estimate_endpoint_tokens(endpoint, embedded, 0),
+        "Budget limit exceeded",
     )
-    if not await check_org_budget(org_id, estimated_cost):
-        raise HTTPException(status_code=402, detail="Budget limit exceeded")
-    _budget_checked(vk)
 
     start_time = time.time()
 
