@@ -106,6 +106,7 @@ jobs:
             tests/test_guardrail_test_route.py \
             tests/test_guardrail_logs_route.py \
             tests/test_spend_log_body_route.py \
+            tests/test_mcp_run_detail_bodies.py \
             tests/test_guardrail_scan_offload.py \
             tests/test_spend_by_day_sql.py \
             tests/test_model_catalog_contract.py \
