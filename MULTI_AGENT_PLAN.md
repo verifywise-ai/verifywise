@@ -16,7 +16,7 @@ Deliver item 4 of #4647 ("Consolidate chart libraries and unify styling") as a s
 4. [x] Slim `vendor-charts` (drop `html2canvas` from regex; clean `x-charts` from `vendor-mui-x`) and re-baseline `bundle-budgets.json` (`e42af5de6a`).
 5. [x] Update docs (`docs/technical/frontend/overview.md`, `docs/technical/architecture/overview.md`, `docs/technical/frontend/styling.md`) to reflect Recharts + Emotion/`sx` standardization (`0be9497f10`).
 6. [x] Validate: `npm run typecheck` (0 errors), ESLint on changed files (0 errors), targeted Vitest (6 files / 34 tests passed), `npm run build-dev` (5.78s), `npm run bundle:check` (all 539 chunks within budget).
-7. [ ] Open PR, update #4647 item 4, wait for green CI, post mandatory review analysis, and leave working tree clean.
+7. [x] Open PR [#5743](https://github.com/verifywise-ai/verifywise/pull/5743), check off #4647 item 4 (issue stays open for items 5–10), wait for green CI (all 20 active checks passed), and post mandatory review analysis.
 
 ## Bundle Evidence
 - `vendor-charts`: **662,092 B → 462,544 B** (−199,548 B, **−30.1%**). `html2canvas` (199,231 B) is now a separate lazy chunk only loaded if `jspdf.doc.html()` is ever called (VerifyWise never calls it).
