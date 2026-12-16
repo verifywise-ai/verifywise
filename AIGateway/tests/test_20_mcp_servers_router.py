@@ -309,8 +309,20 @@ class TestResolveToolOrdering:
         seen = _capture_db_for(monkeypatch, proxy_svc)
         with pytest.raises(ValueError):
             await proxy_svc.resolve_tool(1, "search")
-        assert "organization_id = :org_id" in seen[0]
-        assert "ORDER BY s.is_active DESC, s.id ASC" in seen[0]
+        sql = seen[0][0]
+        assert "organization_id = :org_id" in sql
+        # Active first, then the calling key's own servers, then the lowest id.
+        active = sql.index("s.is_active DESC")
+        preferred = sql.index("(s.id = ANY(CAST(:prefer_server_ids AS integer[]))) DESC")
+        lowest = sql.index("s.id ASC")
+        assert active < preferred < lowest
+        assert seen[0][1]["prefer_server_ids"] == []
+
+    async def test_binds_the_key_servers_as_the_preference(self, monkeypatch):
+        seen = _capture_db_for(monkeypatch, proxy_svc)
+        with pytest.raises(ValueError):
+            await proxy_svc.resolve_tool(1, "search", prefer_server_ids=[4, 7])
+        assert seen[0][1]["prefer_server_ids"] == [4, 7]
 
 
 def _capture_db_for(monkeypatch, module):
@@ -318,7 +330,7 @@ def _capture_db_for(monkeypatch, module):
     db = MagicMock()
 
     async def execute(stmt, params=None):
-        seen.append(str(stmt))
+        seen.append((str(stmt), params))
         result = MagicMock()
         result.mappings.return_value.fetchone.return_value = None
         return result

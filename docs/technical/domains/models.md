@@ -711,6 +711,10 @@ tools that link or unlink its frameworks and use cases need `model.edit` too
 file tools when they target a model), checked when the action is requested and
 again when it runs. Models and datasets must be the organization's, and an
 attached or detached file one the acting user can open (`canUserAccessFile`).
+`agent_detach_file_from_model` removes both ways a file belongs to a model: its
+`file_entity_links` rows and `files.model_id` (a file uploaded to the model). For a
+file uploaded to the model it also needs `file.edit` and write access to the file's
+use case, as `agent_detach_file_from_entity` does.
 
 | Tool | Writes through |
 |---|---|

@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from database.db import get_db
-from utils.auth import get_org_id, get_user_id, require_admin
+from utils.auth import get_org_id, get_user_id, require_admin, require_internal_job
 from crud.risk import (
     get_risk_settings,
     upsert_risk_setting,
@@ -322,6 +322,7 @@ async def detect_risks_route(request: Request):
 @router.get("/detection-orgs")
 async def get_detection_orgs(request: Request):
     """Return org IDs that have AI Gateway endpoints. Used by BullMQ risk detection job."""
+    require_internal_job(request)
     async with get_db() as db:
         result = await db.execute(
             text("SELECT DISTINCT organization_id FROM ai_gateway_endpoints")

@@ -24,6 +24,15 @@ const jsonParser = express.json({ limit: "50mb" });
  */
 export const LLM_KEYS_ADMIN_HEADER = "x-can-manage-llm-keys";
 
+/**
+ * Marks every request this proxy forwards for a signed-in user. The gateway's
+ * scheduled-job routes (budget resets, purges, log sealing) act across
+ * organizations and refuse a request carrying it; the backend's jobs call the
+ * gateway directly and never send it. Always set here, so a client cannot
+ * remove it.
+ */
+export const GATEWAY_PROXY_HEADER = "x-verifywise-proxy";
+
 type KeysPermissionRequest = Request & { canManageLlmKeys?: boolean };
 
 /**
@@ -60,6 +69,7 @@ function aiGatewayRoutes() {
 
         // Forward internal API key
         proxyReq.setHeader("x-internal-key", getGatewayInternalKey());
+        proxyReq.setHeader(GATEWAY_PROXY_HEADER, "1");
 
         // Forward the request id so logs thread across services
         if (expressReq.requestId) {

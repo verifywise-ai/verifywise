@@ -361,6 +361,21 @@ read of the framework fails with "column i.adoption_level does not exist".
 The level names come from `Clients/src/application/constants/adoptionLevels.ts`
 and `Servers/services/reporting/adoptionLevel.ts`, which today hold SDAIA's.
 
+## Related requirements (optional)
+
+A framework can list how its requirements relate to other frameworks'
+(OSFI E-23 does, to NIST AI RMF and ISO 42001). The mappings live in code,
+in `<Name>/<key>.related.ts`, registered by framework id in
+`Servers/structures/relatedRequirements.ts`; nothing is stored per
+organization and no migration is needed. They are written per level 1 group
+(`group` is the start of its title) and apply to every requirement in it. A
+requirement finds its group by the code its title starts with ("2.1.4", "A.1"),
+so rewording a title keeps its mappings. `getImplByIdQuery` returns them as
+`related_requirements` (null when none), and the drawer's Cross mappings tab
+shows them above Linked risks. `structures/__tests__/relatedRequirements.test.ts`
+checks every registered framework: each group mapped exactly once and every
+requirement code unique.
+
 ## Checklist
 
 - [ ] `<key>.structure.ts` with a unique id, key, `framework_type` and table names

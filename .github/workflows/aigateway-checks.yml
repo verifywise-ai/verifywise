@@ -105,6 +105,8 @@ jobs:
             tests/test_endpoint_delete_keeps_key_limits.py \
             tests/test_guardrail_test_route.py \
             tests/test_guardrail_logs_route.py \
+            tests/test_spend_log_body_route.py \
+            tests/test_mcp_run_detail_bodies.py \
             tests/test_guardrail_scan_offload.py \
             tests/test_spend_by_day_sql.py \
             tests/test_model_catalog_contract.py \
@@ -113,6 +115,8 @@ jobs:
             tests/test_agent_policy_scope.py \
             tests/test_retention.py \
             tests/test_agent_control_retention.py \
+            tests/test_log_seals.py \
+            tests/test_job_routes.py \
             tests/test_internal_key.py \
             tests/test_18_mcp_credentials.py \
             tests/test_19_mcp_discovery.py \

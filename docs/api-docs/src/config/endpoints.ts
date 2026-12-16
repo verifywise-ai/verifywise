@@ -2146,9 +2146,11 @@ export const automationEndpoints: Endpoint[] = [
     method: 'POST',
     path: '/automations',
     summary: "Create Automation",
+    description: "A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one.",
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -2215,6 +2217,7 @@ export const automationEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/automations/{id}',
     summary: "Get Automation By Id",
+    description: "A Send Teams message action comes back with `webhook_url` empty, `webhook_url_set` and `webhook_url_hint` (the URL host only).",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -2230,12 +2233,14 @@ export const automationEndpoints: Endpoint[] = [
     method: 'PUT',
     path: '/automations/{id}',
     summary: "Update Automation",
+    description: "A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
     ],
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -5305,7 +5310,7 @@ export const frameworkEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/frameworks/{frameworkId}/impl/{level}/{id}',
     summary: "Get implementation row",
-    description: "Returns one implementation row (status, owner, reviewer, approver, due date, notes, evidence).",
+    description: "Returns the implementation row with its struct fields (title, summary, questions, evidence_examples), the ids of its linked risks (risks) and related_requirements: the requirements of other frameworks it relates to, as { group, items: [{ framework, code, title, strength (direct or partial), rationale }] }, written for the requirement's level 1 group. related_requirements is null for frameworks without mappings (today only OSFI E-23, id 26, has them).",
     requiresAuth: true,
     parameters: [
       { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },

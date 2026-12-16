@@ -1,4 +1,5 @@
 import { QueryTypes, Transaction } from "sequelize";
+import { relatedRequirementsFor } from "../structures/relatedRequirements";
 import { sequelize } from "../database/db";
 import { FrameworkConfig, getConfigById } from "./frameworkRegistry.utils";
 import logger from "./logger/fileLogger";
@@ -162,6 +163,7 @@ export async function getImplByIdQuery(
   )) as Array<{ projects_risks_id: number }>;
 
   (row as any).risks = risks.map((r) => r.projects_risks_id);
+  (row as any).related_requirements = relatedRequirementsFor(frameworkId, row.title);
   return row;
 }
 

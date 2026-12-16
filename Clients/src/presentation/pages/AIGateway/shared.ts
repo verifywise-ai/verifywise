@@ -277,6 +277,16 @@ const API_KEY_PROVIDER_IDS = new Set(API_KEY_PROVIDERS.map((p) => p._id));
 type ModelItem = { _id: string; name: string };
 const NO_MODEL_ITEMS: ModelItem[] = [];
 
+/**
+ * A model's endpoint value, "<provider>/<model>". LiteLLM lists some models
+ * with the provider prefix ("gemini/gemini-2.5-flash") and some without
+ * ("gpt-4o"); the value carries the prefix exactly once either way.
+ */
+export function endpointModelValue(provider: string, modelId: string): string {
+  const prefix = `${provider}/`;
+  return modelId.startsWith(prefix) ? modelId : `${prefix}${modelId}`;
+}
+
 // The catalog never lists a custom server and its model names are typed by the
 // user, so it is offered with no models before the catalog loads and if it fails.
 const CUSTOM_ONLY_PROVIDERS = [CUSTOM_OPENAI_PROVIDER];
@@ -346,11 +356,11 @@ export function useGatewayModels() {
   const itemsByProvider = useMemo(() => {
     const result: Record<string, ModelItem[]> = {};
     for (const [provider, models] of Object.entries(modelsByProvider)) {
-      const prefix = `${provider}/`;
       const items = new Map<string, ModelItem>();
       for (const m of models) {
-        const name = m.id.startsWith(prefix) ? m.id.slice(prefix.length) : m.id;
-        items.set(name, { _id: `${prefix}${name}`, name });
+        const value = endpointModelValue(provider, m.id);
+        const name = value.slice(provider.length + 1);
+        items.set(name, { _id: value, name });
       }
       result[provider] = [...items.values()].sort((a, b) => a.name.localeCompare(b.name));
     }

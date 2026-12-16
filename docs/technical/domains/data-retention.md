@@ -118,6 +118,21 @@ Both places that edit these settings, the Data retention tab and **AI Gateway �
 
 The Agent Control row's "Last cleanup" reads "Daily" when the effective period (the organization's own, or the deployment default) is above 0; when records are kept indefinitely or the gateway is unreachable it shows "—".
 
+## Tamper-evident AI Gateway logs
+
+Spend logs (prompts and responses when body logging is on), guardrail logs and Agent Control logs are sealed in hash-chained batches (gateway migration `a0022`; code in `AIGateway/src/crud/log_seals.py`, details in `AIGateway/CLAUDE.md`). Every 10 minutes the backend job `ai_gateway_log_seal` (`automationProducer.ts`, `*/10 * * * *`) asks the gateway to seal every organization's settled rows: 1 hour old, 24 hours for Agent Control rows, which get their tool result after they are written. A seal records the row count and a hash of the rows, and the hash of the seal before it.
+
+After that:
+
+- A sealed row cannot be updated (database trigger).
+- A row is deleted only with a reason set in the deleting transaction (`verifywise.gateway_log_delete`). Retention (`retention`) may delete only rows of seals covered by a checkpoint in `ai_gateway_log_prune_checkpoints`. Every other reason (the demo data removal in `aiGatewayDemoData.ts` sets `demo_data`) keeps each removed sealed row's hash in `ai_gateway_log_removals`.
+- Retention deletes whole seals only: every purge seals first, writes a checkpoint for the newest seal that, with all earlier ones, holds only rows older than the cutoff, and deletes up to it. A row past its period waits until its whole seal is past it. The checkpoint trigger refuses a cutoff less than a day old or newer than the seals it covers.
+- Seals, checkpoints and removals are append-only. The log tables keep no foreign key except `organization_id`, so deleting a user, endpoint, key, guardrail, agent key or MCP server no longer rewrites old rows; the rows keep the ids.
+
+**AI Gateway → Settings → Guardrail settings → Log integrity** (Admin and Auditor; `GET /api/ai-gateway/log-integrity`) shows per log type what is sealed and through when, rows waiting, the latest seal hash, the retention cutoff and recorded removals. "Verify logs" (`POST /api/ai-gateway/log-integrity/verify`) recomputes every seal not removed by retention and the chain between seals, in one snapshot per call; a call stops after 15 seconds with `partial` and `next_seq`, and the card calls again from there. A failure names the first broken seal and its time range (`rows_changed`, `seal_changed`, `chain_broken`, `missing_seal`).
+
+What it guarantees: changes made through the app or by mistake are refused or detected. Someone with full database access can still rewrite rows and seals together, as with the audit ledger. To catch that, set `LOG_SEAL_ANCHOR_DATABASE_URL` to a second PostgreSQL database (set up with `AIGateway/scripts/log_seal_anchor.sql`, where the gateway's role may only insert and read). The seal job copies every new seal's hash there (`crud/log_seal_anchor.py`), and verification compares each seal with its copy (`copy_mismatch`) and reports copied seals missing locally (`seals_missing`). A rewrite then goes unnoticed only if it also reaches the second database, or touches seals in the up to 10 minutes before they are copied. The Log integrity card shows whether the copy is off, working, writable by the gateway (a misconfigured role) or unreachable. Use one second database per deployment.
+
 ## Super admin activity
 
 The log of super admin actions (Super Admin → Activity, `GET /api/v1/super-admin/activity`) is kept indefinitely, and nothing deletes it. It is not hooked into `data_retention_prune` on purpose: that job runs organization by organization from each organization's `data_retention_settings`, while this table is deployment-wide (no `organization_id`) and has no organization whose Admin could set its period. The volume is small (one row per super admin action), so no deployment-wide setting has been added. Rows carry name and email snapshots of the actor and the target, which stay after the account is deleted; an operator who must erase them deletes the rows directly. If a period is ever needed, add a deployment-level setting and a separate prune by `created_at` (the `(created_at DESC, id DESC)` index serves it) rather than a per-organization row.

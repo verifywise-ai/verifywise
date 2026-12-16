@@ -1,4 +1,10 @@
 {
+  "An automation can have one Teams message action": "An automation can have one Teams message action",
+  "This action cannot be used with this trigger": "This action cannot be used with this trigger",
+  "Enter the Teams webhook URL": "Enter the Teams webhook URL",
+  "The Teams webhook URL is too long": "The Teams webhook URL is too long",
+  "The Teams webhook URL is not a valid URL": "The Teams webhook URL is not a valid URL",
+  "Use the URL from the Teams Workflows app: an https address on logic.azure.com, api.powerplatform.com or logic.azure.us": "Use the URL from the Teams Workflows app: an https address on logic.azure.com, api.powerplatform.com or logic.azure.us",
   "\"{title}\" has not been confirmed as live since {since}. Confirm it, or retire it if it is no longer in use.": "\"{title}\" has not been confirmed as live since {since}. Confirm it, or retire it if it is no longer in use.",
   "Choose whether earlier prompts are checked: none, the last 7 days or the last 30 days": "Choose whether earlier prompts are checked: none, the last 7 days or the last 30 days",
   "Confirm that earlier prompts are sent to the LLM provider and that employees were told": "Confirm that earlier prompts are sent to the LLM provider and that employees were told",
@@ -1905,5 +1911,7 @@
   "Invalid authentication code. Please try again.": "Invalid authentication code. Please try again.",
   "MFA disabled": "MFA disabled",
   "MFA is not enabled": "MFA is not enabled",
-  "No pending MFA enrollment. Start setup again.": "No pending MFA enrollment. Start setup again."
+  "No pending MFA enrollment. Start setup again.": "No pending MFA enrollment. Start setup again.",
+  "Your role does not allow changing files": "Your role does not allow changing files",
+  "Your role does not allow changing models": "Your role does not allow changing models"
 }

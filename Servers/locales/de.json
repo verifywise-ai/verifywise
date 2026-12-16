@@ -1,4 +1,10 @@
 {
+  "An automation can have one Teams message action": "Eine Automatisierung kann eine Aktion „Teams-Nachricht senden“ haben",
+  "This action cannot be used with this trigger": "Diese Aktion kann mit diesem Auslöser nicht verwendet werden",
+  "Enter the Teams webhook URL": "Geben Sie die Teams-Webhook-URL ein",
+  "The Teams webhook URL is too long": "Die Teams-Webhook-URL ist zu lang",
+  "The Teams webhook URL is not a valid URL": "Die Teams-Webhook-URL ist keine gültige URL",
+  "Use the URL from the Teams Workflows app: an https address on logic.azure.com, api.powerplatform.com or logic.azure.us": "Verwenden Sie die URL aus der Teams-App „Workflows“: eine https-Adresse unter logic.azure.com, api.powerplatform.com oder logic.azure.us",
   "\"{title}\" has not been confirmed as live since {since}. Confirm it, or retire it if it is no longer in use.": "„{title}“ wurde seit {since} nicht als aktiv bestätigt. Bestätigen Sie es oder setzen Sie es außer Betrieb, wenn es nicht mehr verwendet wird.",
   "Choose whether earlier prompts are checked: none, the last 7 days or the last 30 days": "Wählen Sie, ob frühere Prompts geprüft werden: keine, die letzten 7 Tage oder die letzten 30 Tage",
   "Confirm that earlier prompts are sent to the LLM provider and that employees were told": "Bestätigen Sie, dass frühere Prompts an den LLM-Anbieter gesendet werden und dass die Mitarbeitenden informiert wurden",
@@ -1912,5 +1918,7 @@
   "Invalid authentication code. Please try again.": "Ungültiger Authentifizierungscode. Bitte versuchen Sie es erneut.",
   "MFA disabled": "MFA deaktiviert",
   "MFA is not enabled": "MFA ist nicht aktiviert",
-  "No pending MFA enrollment. Start setup again.": "Keine ausstehende MFA-Einrichtung. Starten Sie die Einrichtung erneut."
+  "No pending MFA enrollment. Start setup again.": "Keine ausstehende MFA-Einrichtung. Starten Sie die Einrichtung erneut.",
+  "Your role does not allow changing files": "Ihre Rolle erlaubt keine Änderungen an Dateien",
+  "Your role does not allow changing models": "Ihre Rolle erlaubt keine Änderungen an Modellen"
 }

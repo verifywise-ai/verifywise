@@ -7,6 +7,7 @@ import logging
 from typing import Optional
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from database.db import get_db
 
 logger = logging.getLogger("uvicorn")
@@ -137,7 +138,8 @@ async def update_tool_result(
     """Update the audit row for (org, session_id, tool_use_id) with the tool result.
     Flips approval_required -> success (would_block / would_need_approval are kept),
     stores result_response (JSON null when it is None), appends outcome_event.
-    Returns: "ok" | "no_match" | "forbidden" | "error". Fire-and-forget safe."""
+    Returns: "ok" | "no_match" | "forbidden" | "sealed" (the row is sealed
+    and can no longer change) | "error". Fire-and-forget safe."""
     try:
         async with get_db() as db:
             row = (await db.execute(
@@ -184,6 +186,18 @@ async def update_tool_result(
             )
             await db.commit()
             return "ok"
+    except IntegrityError as e:
+        # The row was sealed (migration a0022: Agent Control rows seal 24
+        # hours after they are written) and can no longer change.
+        if "is sealed" in str(e):
+            logger.warning(
+                "Tool result for org %s session %s arrived after its audit row was sealed",
+                organization_id,
+                session_id,
+            )
+            return "sealed"
+        logger.error(f"Failed to update MCP tool result: {e}")
+        return "error"
     except Exception as e:
         logger.error(f"Failed to update MCP tool result: {e}")
         return "error"

@@ -87,7 +87,7 @@ export const mcpRunsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Model call', text: 'Shows the prompt sent and the response received, plus the model used and timing.' },
+        { bold: 'Model call', text: 'Shows the prompt sent and the response received, plus the model used and timing. Only Admins see the prompt and response, because they can hold personal or confidential data; other roles see a note in their place.' },
         { bold: 'Tool call', text: 'Shows the tool name and its arguments. Open the call in Activity to see its result summary.' },
       ],
     },

@@ -40,6 +40,34 @@ def _lookup_cache_off(monkeypatch):
     lookup_cache.clear()
 
 
+@pytest.fixture(autouse=True)
+def _budget_alerts_off(monkeypatch):
+    """A /v1 call's spend starts budget alert checks in the background, which
+    read the database and Redis. They are off unless a test turns them on, so
+    a spend test neither depends on those services nor leaves tasks running.
+    Tests of the alerts call the functions directly."""
+    if _SRC not in sys.path:
+        sys.path.insert(0, _SRC)
+    from services import budget_alerts
+
+    monkeypatch.setattr(budget_alerts, "after_spend", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_spend_limits(monkeypatch):
+    """A /v1 call loads the organization's spend limits from the database.
+    No organization has any unless a test sets them, so a proxy test does not
+    need a database. Tests of the limits patch active_limits themselves."""
+    if _SRC not in sys.path:
+        sys.path.insert(0, _SRC)
+    from services import spend_limits
+
+    async def _none(organization_id):
+        return ()
+
+    monkeypatch.setattr(spend_limits, "active_limits", _none)
+
+
 def get_state(key, default=None):
     return _state.get(key, default)
 

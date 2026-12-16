@@ -111,6 +111,16 @@ describe("useFolderFiles", () => {
     expect(folders).toEqual([{ id: 1, name: "Folder A" }]);
   });
 
+  it("reports a failed read of a file's folders instead of an empty list", async () => {
+    mockGetUserFiles.mockResolvedValue([]);
+    mockGetFileFolders.mockRejectedValue(new Error("offline"));
+
+    const { result } = renderHook(() => useFolderFiles("all"));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await expect(result.current.getFileCurrentFolders(10)).rejects.toThrow("offline");
+  });
+
   it("handles error gracefully", async () => {
     mockGetUserFiles.mockRejectedValue(new Error("fail"));
 

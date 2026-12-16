@@ -191,6 +191,9 @@ services:
       # Empty turns quotas off. See "Rate limits and spend quotas" in AIGateway/CLAUDE.md.
       - AI_GATEWAY_QUOTA_TIERS=${AI_GATEWAY_QUOTA_TIERS:-}
       - AI_GATEWAY_DEFAULT_QUOTA_TIER=${AI_GATEWAY_DEFAULT_QUOTA_TIER:-}
+      # Optional second database that keeps a copy of every log seal (set up
+      # with AIGateway/scripts/log_seal_anchor.sql). Empty: off.
+      - LOG_SEAL_ANCHOR_DATABASE_URL=${LOG_SEAL_ANCHOR_DATABASE_URL:-}
     restart: unless-stopped
 
 volumes:

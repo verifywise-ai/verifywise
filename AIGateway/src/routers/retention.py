@@ -17,6 +17,7 @@ from crud.guardrails import purge_guardrail_logs
 from crud.purge import PartialPurgeError
 from database.db import get_db
 from sqlalchemy import text
+from utils.auth import require_internal_job
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,7 @@ async def _purge_org(org: dict) -> dict:
 async def purge_retention(request: Request, payload: PurgeRequest):
     """Purge guardrail and spend logs for one organization, when it opted in,
     with at most ORG_PURGE_MAX_BATCHES batches per log type."""
+    require_internal_job(request)
 
     async with get_db() as db:
         result = await db.execute(

@@ -6,7 +6,7 @@
 > provenance and the agent activity drawer (#4320, restored after the #4265 revert);
 > per-key monitor-only enforcement mode (migration `a0014`); per-key opt-in for tool lists on
 > native calls (migration `a0015`).
-> Last updated 2026-11-28 (MCP proxy mask rules, monitor-only keys and argument names).
+> Last updated 2026-12-14 (MCP proxy server scope: `allowed_server_ids` enforced).
 
 Agent Control gates a coding agent's tool calls through the AI Gateway's guardrails,
 human-approval and audit machinery. It covers two entry paths that share one governance
@@ -62,6 +62,29 @@ key gets a `would_block` outcome with source `tool_acl` and the call is allowed.
 "Also apply tool lists to native tool calls (hooks and SDK)" toggle in the create modal and
 the row's "Enforcement settings" modal; the Tools column says "MCP proxy only" or "MCP proxy
 and native calls".
+
+**Server scope on the proxy.** A key's `allowed_server_ids` (`INTEGER[]`, `a0004`; empty or
+null = every server) limits which registered MCP servers it can reach through `/v1/mcp`. It is
+read by `authenticate_agent_key` and checked by `server_scope_violation`
+(`services/mcp_proxy_service.py`) against the server `resolve_tool` picked. When a tool name is
+on several servers, `resolve_tool(..., prefer_server_ids=)` picks an active server first, then one
+of the key's own servers, then the lowest id, so a scoped key reaches its own copy of a shared
+tool. An enforce key's `tools/list` shows only tools of its servers, and a call to a tool on
+another server is refused like a tool-list violation (JSON-RPC -32602, audited as `error` with
+"Agent key does not allow the server hosting tool: <name>"). A monitor key sees every tool and
+gets a `would_block` outcome with source `tool_acl`. The native hook is not affected: native
+tools have no server. Create and PATCH (`_validated_server_ids` in `routers/mcp_agent_keys.py`) accept only a
+list of integers (not booleans) that are all servers of the caller's organization
+(`get_existing_server_ids`), stored once each; anything else is a 400 naming the unknown ids,
+since a stored id the proxy can never match would quietly lock the key out. A server deleted
+later stays in the list on purpose: dropping it could empty the list, which would widen the key
+to every server. PATCH therefore accepts ids the key already holds without looking them up
+(`get_agent_key_server_ids`), so a client can send back the list it read with a change; only
+ids new to the key must be servers. Keys written before this check may hold ids that match no
+server of their organization; the proxy now enforces them as stored (fail closed), and an Admin
+fixes such a key by PATCHing its list. Before this check existed the column was stored and validated but never
+enforced; the key form in the UI does not set it, so only keys created or edited through the API
+can carry a scope.
 
 Every path writes an audit row (`log_tool_call`), seeded with a `received` + `decided` event
 and the call's `tool_use_id`. Audit and the approval argument-hash use the **full** arguments;
@@ -134,6 +157,8 @@ PostToolUse → POST /v1/mcp/hook/result  -- find row by (org, session_id, tool_
   " (PII scanner unavailable)" added when Presidio is not available. Returns `forbidden` → 403,
   `error` → 500, and `ok`/`no_match` → 200. A missing row (deny, rate-limited, or an old
   adapter that never sends the result) is a benign `no_match`, not an error.
+  `sealed` → 200 as well: the row was sealed for tamper evidence (24 hours after it was
+  written) before the result arrived, so the result is not stored.
 - **Per-tool outcome event.** `tool_response` shape differs per tool and has no exit code, so
   the result is stored as a generic `result_response` JSONB and the outcome event is derived:
   a dict with a non-null `"error"` key → `failed` for any tool (how the SDKs report a raised
@@ -340,7 +365,7 @@ What is evaluated depends on the path, exactly as in enforce mode:
 | Path | Evaluated |
 |---|---|
 | Native hook (`/v1/mcp/hook`) | the key's `allowed_tools` / `blocked_tools` **only when** `apply_tool_lists_to_hook` is on, then guardrail rules (block, and mask escalated to deny) and `require_approval` rules |
-| MCP proxy (`tools/call`) | the key's `allowed_tools` / `blocked_tools`, the tool's `requires_approval` flag, and guardrail rules |
+| MCP proxy (`tools/call`) | the key's `allowed_tools` / `blocked_tools`, its `allowed_server_ids`, the tool's `requires_approval` flag, and guardrail rules |
 
 **Data model** (migration `a0014`, on `ai_gateway_mcp_agent_keys`):
 
@@ -418,8 +443,8 @@ check branches on the mode in place rather than through one helper.
 `scripts/vw-tool-hook.sh` ignores the extra field (allow exits 0).
 
 **MCP proxy.** `tools/list` is not filtered by the key's `allowed_tools` / `blocked_tools`
-(the proxy does not scope tools by `allowed_server_ids` in either mode). `tools/call` evaluates
-the tool lists, the tool's `requires_approval` flag, the guardrail scan and the mask rules,
+or `allowed_server_ids`. `tools/call` evaluates
+the tool lists, the server scope, the tool's `requires_approval` flag, the guardrail scan and the mask rules,
 records them, then forwards the call with its original arguments (see *Mask rules* under the
 proxy). The JSON-RPC result carries the same `monitored` object under
 `result._meta["verifywise.ai/monitored"]` when something matched.

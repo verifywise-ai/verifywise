@@ -42,6 +42,7 @@ vi.mock("../MCPInvocationDrawer", () => ({
 
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import MCPAuditLogPage from "./index";
+import { storageService } from "../../../../infrastructure/storage";
 
 const mockGet = apiServices.get as unknown as ReturnType<typeof vi.fn>;
 
@@ -216,6 +217,47 @@ describe("MCPAuditLogPage", () => {
 
     await waitFor(() => {
       expect(mockGet).toHaveBeenCalledWith(expect.stringContaining("offset=20"));
+    });
+  });
+
+  describe("period", () => {
+    const statsDays = () =>
+      mockGet.mock.calls
+        .map((call: unknown[]) => String(call[0]))
+        .filter((url: string) => url.startsWith("/ai-gateway/mcp/audit/stats?days="))
+        .map((url: string) => url.split("days=")[1]);
+
+    afterEach(() => {
+      storageService.set("aiGatewayAgentActivityDays", "7");
+    });
+
+    it("uses the period chosen on an earlier visit", async () => {
+      storageService.set("aiGatewayAgentActivityDays", "30");
+      mockLoad();
+      renderWithProviders(<MCPAuditLogPage />);
+
+      await waitFor(() => expect(statsDays()).toContain("30"));
+      expect(statsDays()).not.toContain("7");
+    });
+
+    it("falls back to 7 days for an unexpected saved value", async () => {
+      storageService.set("aiGatewayAgentActivityDays", "365");
+      mockLoad();
+      renderWithProviders(<MCPAuditLogPage />);
+
+      await waitFor(() => expect(statsDays()).toContain("7"));
+    });
+
+    it("keeps a newly chosen period for the next visit", async () => {
+      mockLoad();
+      renderWithProviders(<MCPAuditLogPage />);
+      await screen.findByText("search");
+
+      fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+      fireEvent.click(screen.getByRole("option", { name: "Last 30 days" }));
+
+      await waitFor(() => expect(statsDays()).toContain("30"));
+      expect(storageService.get("aiGatewayAgentActivityDays", "7")).toBe("30");
     });
   });
 });
