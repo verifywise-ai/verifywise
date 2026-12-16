@@ -238,6 +238,32 @@ class TestNames:
         assert await _called(fakes, "search") is None
         assert fakes.forwarded[0]["server_url"] == "https://confluence.example/mcp"
 
+    async def test_bare_name_ambiguous_unreachable_discloses_nothing(self, fakes):
+        fakes.tools.append(_tool(5, "confluence", "search", 10))
+        fakes.key = _key(allowed_server_ids=[8])  # neither jira (9) nor confluence (10)
+
+        response = await proxy.mcp_jsonrpc(_call("search"))
+        body = _body(response)
+
+        assert body["error"]["code"] == -32602
+        raw = response.body.decode()
+        for slug in ("jira", "confluence"):
+            assert slug not in raw
+        assert fakes.forwarded == []
+        (audit,) = fakes.audits
+        assert audit["result_summary"] == "Tool not found: search"
+        assert "jira" not in audit["result_summary"] and "confluence" not in audit["result_summary"]
+
+    async def test_single_unreachable_bare_name_gives_the_access_reason(self, fakes):
+        fakes.key = _key(allowed_server_ids=[8])
+
+        body = _body(await proxy.mcp_jsonrpc(_call("search")))
+
+        assert body["error"] == {
+            "code": -32003,
+            "message": "Tool not allowed: Agent key does not allow the server hosting tool: jira-search",
+        }
+
     async def test_unknown_name_is_not_found(self, fakes):
         body = _body(await proxy.mcp_jsonrpc(_call("nope")))
 

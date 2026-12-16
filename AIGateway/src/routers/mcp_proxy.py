@@ -629,9 +629,8 @@ async def mcp_jsonrpc(request: Request):
                 status_code=200,
             )
         except AmbiguousToolName as e:
-            # The agent's own name and the exposed names carrying it (those
-            # the key can reach, or all of them when it can reach none):
-            # nothing internal is shown.
+            # The agent's own name and the exposed names of the tools carrying
+            # it that the key can reach: nothing outside its scope is shown.
             await _audit_error(str(e))
             return JSONResponse(content=_jsonrpc_error(msg_id, -32602, str(e)), status_code=200)
         except ValueError as e:

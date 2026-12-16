@@ -158,9 +158,11 @@ async def resolve_tool(org_id: int, requested: str, *, reachable: Callable[[dict
 
     Only active tools on active, approved servers are found. An exposed name
     wins (on a collision, the longer slug, as in tools/list). Otherwise the
-    bare name: among the servers carrying it, those the key can reach (all of
-    them when it can reach none, so the caller refuses with the reason).
-    Raises ValueError when nothing matches, AmbiguousToolName when several do.
+    bare name: among the servers carrying it, those the key can reach. When
+    it can reach none, a single carrier is still returned (the caller refuses
+    with the reason); several are "not found", so no out-of-scope name leaks.
+    Raises ValueError when nothing matches, AmbiguousToolName when several
+    reachable tools do.
     """
     short = requested[:_SHORT_PREFIX] if _SHORT_NAME.fullmatch(requested) else None
     async with get_db() as db:
@@ -193,8 +195,14 @@ async def resolve_tool(org_id: int, requested: str, *, reachable: Callable[[dict
     if match is not None:
         return match
     bare = [r for r in rows if r["tool_name"] == requested]
-    candidates = [r for r in bare if reachable(r)] or bare
+    candidates = [r for r in bare if reachable(r)]
+    if not candidates and len(bare) == 1:
+        # One server carries it but the key cannot reach it: resolved, so
+        # the access check refuses with its reason.
+        return bare[0]
     if not candidates:
+        # Nothing, or several servers the key cannot reach: their names
+        # (and so their slugs) are not disclosed.
         raise ValueError(f"Tool not found: {requested}")
     if len(candidates) == 1:
         return candidates[0]
