@@ -15,7 +15,7 @@ VerifyWise uses PostgreSQL with Sequelize ORM. All data lives in a single `verif
 │  ┌────────────────────────────────────────────────────────────────────────┐ │
 │  │  Shared tables (no organization_id):                                   │ │
 │  │  organizations  │  users          │  roles         │  frameworks       │ │
-│  │  subscriptions  │  tiers          │  *_struct_*                        │ │
+│  │  tiers          │  *_struct_*                                          │ │
 │  ├────────────────────────────────────────────────────────────────────────┤ │
 │  │  Tenant-scoped tables (with organization_id):                          │ │
 │  │  projects       │  vendors        │  risks         │  files            │ │

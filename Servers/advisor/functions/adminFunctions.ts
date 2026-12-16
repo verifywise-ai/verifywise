@@ -3,7 +3,6 @@ import { projectVisibilitySql } from "../../utils/projectVisibility.utils";
 import { actingProjectViewer } from "./useCaseScope";
 import { getAllRolesQuery } from "../../utils/role.utils";
 import { getOrganizationByIdQuery } from "../../utils/organization.utils";
-import { getSubscription } from "../../utils/subscription.util";
 import { pendingInvitationToReplace, userInviteRefusal } from "../../utils/inviteRole.utils";
 import { inviteeRefusalQuery } from "../../utils/organizationMember.utils";
 import { createInvitationQuery } from "../../utils/invitation.utils";
@@ -297,31 +296,6 @@ const fetchInvitations = async (
   }
 };
 
-const getSubscriptionInfo = async (_params: {}, organizationId: number): Promise<any> => {
-  try {
-    const subscriptions = await getSubscription();
-    const orgSubscription = subscriptions.find((s) => s.organization_id === organizationId);
-
-    if (!orgSubscription) {
-      return { message: "No subscription found for this organization" };
-    }
-
-    return {
-      id: orgSubscription.id,
-      organization_id: orgSubscription.organization_id,
-      tier_id: orgSubscription.tier_id,
-      status: orgSubscription.status,
-      start_date: orgSubscription.start_date,
-      end_date: orgSubscription.end_date,
-    };
-  } catch (error) {
-    logger.error("Error getting subscription info:", error);
-    throw new Error(
-      `Failed to get subscription info: ${error instanceof Error ? error.message : "Unknown error"}`,
-    );
-  }
-};
-
 const fetchAutoDrivers = async (
   params: { limit?: number },
   organizationId: number,
@@ -560,7 +534,6 @@ const availableAdminTools: any = {
   fetch_roles: fetchRoles,
   get_organization_detail: getOrganizationDetail,
   fetch_invitations: fetchInvitations,
-  get_subscription_info: getSubscriptionInfo,
   fetch_auto_drivers: fetchAutoDrivers,
   fetch_slack_webhooks: fetchSlackWebhooks,
   agent_send_invitation: agentSendInvitation,

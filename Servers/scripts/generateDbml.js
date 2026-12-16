@@ -96,7 +96,6 @@ function modelToTableName(modelName) {
     TrainingRegistarModel: "training_registar",
     PolicyManagerModel: "policies",
     TiersModel: "tiers",
-    SubscriptionModel: "subscriptions",
     TasksModel: "tasks",
     TaskAssigneesModel: "task_assignees",
     AutomationModel: "automations",

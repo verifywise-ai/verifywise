@@ -11278,45 +11278,6 @@ export const subscriptionEndpoints: Endpoint[] = [
     ],
     tag: "Subscriptions",
   },
-  {
-    method: 'GET',
-    path: '/subscriptions',
-    summary: "Get Subscription Controller",
-    requiresAuth: true,
-    responses: [
-      { status: 200, description: "Success" },
-      { status: 401, description: "Unauthorized" },
-      { status: 500, description: "Internal server error" },
-    ],
-    tag: "Subscriptions",
-  },
-  {
-    method: 'POST',
-    path: '/subscriptions',
-    summary: "Create Subscription Controller",
-    requiresAuth: true,
-    responses: [
-      { status: 201, description: "Created successfully" },
-      { status: 401, description: "Unauthorized" },
-      { status: 500, description: "Internal server error" },
-    ],
-    tag: "Subscriptions",
-  },
-  {
-    method: 'PUT',
-    path: '/subscriptions/{id}',
-    summary: "Update Subscription Controller",
-    requiresAuth: true,
-    parameters: [
-      { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
-    ],
-    responses: [
-      { status: 200, description: "Success" },
-      { status: 401, description: "Unauthorized" },
-      { status: 500, description: "Internal server error" },
-    ],
-    tag: "Subscriptions",
-  },
 ];
 
 // Super Admin endpoints
