@@ -12,6 +12,11 @@ ai_gateway_mcp_servers gains an approval state: a server an agent or member
 adds can wait in pending_review until an Admin approves it. Existing servers
 are active, so nothing already connected changes.
 
+A rollback (downgrade) deactivates every server that is not approved
+(pending_review or rejected), so none opens to agents once the approval state
+is gone, and it removes tool roles: keys go back to their allow and block
+lists, with no risk ceiling from a role.
+
 Revision ID: a0023
 Revises: a0022
 Create Date: 2026-12-16
@@ -25,16 +30,6 @@ revision: str = "a0023"
 down_revision: Union[str, None] = "a0022"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
-
-_SERVER_COLUMNS = (
-    "approval_status",
-    "submitted_by",
-    "reviewed_by",
-    "submitted_at",
-    "reviewed_at",
-    "review_notes",
-)
-
 
 def upgrade() -> None:
     op.execute("SET search_path TO verifywise")
@@ -98,11 +93,26 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("SET search_path TO verifywise")
+    # Without approval_status a pending or rejected server would be open to
+    # agents again: switch those off before the column goes.
+    op.execute(
+        "UPDATE ai_gateway_mcp_servers SET is_active = false "
+        "WHERE approval_status <> 'active'"
+    )
     op.execute(
         "ALTER TABLE ai_gateway_mcp_servers "
         "DROP CONSTRAINT IF EXISTS ai_gateway_mcp_servers_approval_status_check"
     )
-    for column in _SERVER_COLUMNS:
-        op.execute(f"ALTER TABLE ai_gateway_mcp_servers DROP COLUMN IF EXISTS {column}")
+    op.execute(
+        """
+        ALTER TABLE ai_gateway_mcp_servers
+            DROP COLUMN IF EXISTS approval_status,
+            DROP COLUMN IF EXISTS submitted_by,
+            DROP COLUMN IF EXISTS reviewed_by,
+            DROP COLUMN IF EXISTS submitted_at,
+            DROP COLUMN IF EXISTS reviewed_at,
+            DROP COLUMN IF EXISTS review_notes
+        """
+    )
     op.execute("DROP TABLE IF EXISTS ai_gateway_mcp_agent_key_roles")
     op.execute("DROP TABLE IF EXISTS ai_gateway_mcp_tool_roles")
