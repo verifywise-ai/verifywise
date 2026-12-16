@@ -67,8 +67,8 @@ export const copilotSetupContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      title: 'Change it only while disconnected',
-      text: 'You can\'t save, replace or remove the app registration while Microsoft 365 is connected. Disconnect first, change it, then connect again. Removing it makes Copilot usage use the deployment\'s Microsoft app if there is one, and otherwise stops it from connecting.',
+      title: 'Renew the certificate while connected',
+      text: 'While Microsoft 365 is connected you can still click **Replace** to add a new certificate and key; the client ID stays the same and the connection, teams and findings are kept. If the status says the connection needs attention because the old certificate expired, click **Check again** after saving. To change the client ID or remove the app registration, disconnect first, then connect again. Removing it makes Copilot usage use the deployment\'s Microsoft app if there is one, and otherwise stops it from connecting.',
     },
     {
       type: 'paragraph',

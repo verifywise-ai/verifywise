@@ -143,7 +143,10 @@ export const APP_REGISTRATION_ERRORS = {
     "The private key could not be read. Paste the unencrypted private key in PEM format.",
   ],
   key_mismatch: [400, "The private key does not belong to this certificate."],
-  disconnect_first: [409, "Disconnect Microsoft 365 before you change the app registration."],
+  disconnect_first: [
+    409,
+    "Disconnect Microsoft 365 before you change the client ID or remove the app registration.",
+  ],
 } as const satisfies Record<string, readonly [400 | 409, string]>;
 
 export type CopilotCredentialsErrorCode = keyof typeof APP_REGISTRATION_ERRORS;

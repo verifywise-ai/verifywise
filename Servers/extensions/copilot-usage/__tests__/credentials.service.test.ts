@@ -227,15 +227,78 @@ describe("credentials service", () => {
     ).toBe("invalid_private_key");
   });
 
-  it("refuses while connected", async () => {
+  const OWN_ROW = {
+    client_id: CLIENT_ID,
+    certificate_encrypted: encrypt("old certificate"),
+    private_key_encrypted: encrypt("old key"),
+    certificate_thumbprint: "0".repeat(64),
+    certificate_expires_at: new Date("2026-12-31T00:00:00Z"),
+    hash_key_encrypted: encrypt("stored-key"),
+  };
+
+  it("renews the certificate of its own registration while connected", async () => {
+    for (const status of ["active", "needs_attention", "pending"]) {
+      mockQuery.mockReset();
+      fakeDb({ connectionStatus: status, credentials: OWN_ROW });
+      const view = await saveAppRegistration(ORG, {
+        clientId: CLIENT_ID.toUpperCase(),
+        certificate: CERT,
+        privateKey: KEY,
+      });
+      expect(view).toMatchObject({ clientId: CLIENT_ID, certificateThumbprint: THUMBPRINT });
+      expect(sqlCalls().some((sql) => /INSERT INTO copilot_usage_credentials/.test(sql))).toBe(
+        true,
+      );
+    }
+  });
+
+  it("refuses another client ID while connected", async () => {
+    fakeDb({ connectionStatus: "active", credentials: OWN_ROW });
+    expect(
+      await codeOf(
+        saveAppRegistration(ORG, {
+          clientId: "11111111-2222-3333-4444-555555555555",
+          certificate: CERT,
+          privateKey: KEY,
+        }),
+      ),
+    ).toBe("disconnect_first");
+    expect(sqlCalls().some((sql) => /INSERT|UPDATE/.test(sql))).toBe(false);
+  });
+
+  it("refuses a first save while connected on the deployment's credentials", async () => {
+    setDeploymentEnv();
+    fakeDb({
+      connectionStatus: "active",
+      credentials: { client_id: null, hash_key_encrypted: null },
+    });
+    expect(
+      await codeOf(
+        saveAppRegistration(ORG, { clientId: CLIENT_ID, certificate: CERT, privateKey: KEY }),
+      ),
+    ).toBe("disconnect_first");
     fakeDb({ connectionStatus: "active" });
     expect(
       await codeOf(
         saveAppRegistration(ORG, { clientId: CLIENT_ID, certificate: CERT, privateKey: KEY }),
       ),
     ).toBe("disconnect_first");
+    expect(sqlCalls().some((sql) => /INSERT|UPDATE/.test(sql))).toBe(false);
+  });
+
+  it("refuses to remove while connected", async () => {
+    fakeDb({ connectionStatus: "active", credentials: OWN_ROW });
     expect(await codeOf(removeAppRegistration(ORG))).toBe("disconnect_first");
     expect(sqlCalls().some((sql) => /INSERT|UPDATE/.test(sql))).toBe(false);
+  });
+
+  it("still validates a renewal while connected", async () => {
+    fakeDb({ connectionStatus: "active", credentials: OWN_ROW });
+    expect(
+      await codeOf(
+        saveAppRegistration(ORG, { clientId: CLIENT_ID, certificate: CERT, privateKey: OTHER_KEY }),
+      ),
+    ).toBe("key_mismatch");
   });
 
   it("saves when the connection is not_connected", async () => {

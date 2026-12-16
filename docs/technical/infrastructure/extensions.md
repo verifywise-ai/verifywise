@@ -1197,9 +1197,13 @@ expiry, and the redirect URI to add to the app
 (`<FRONTEND_URL>/extensions/copilot-usage/callback`), never the certificate body
 or the key. The form is offered only when the deployment has no credentials or the
 organization has already saved its own. A saved registration wins over the
-deployment's. Saving, replacing or removing it answers 409 `disconnect_first`
-while the connection is anything but `not_connected`. Removing it leaves the row,
-because it also holds the hash key.
+deployment's. While the connection is anything but `not_connected`, a save is
+accepted only when the organization already has its own registration and the
+client ID is unchanged (a certificate and key renewal; the MSAL clients are cached
+by client ID and certificate thumbprint, so the new certificate is used at the
+next sign-in). Any other save, and every removal, answers 409 `disconnect_first`
+then, since disconnecting deletes the teams, people and processed records.
+Removing it leaves the row, because it also holds the hash key.
 
 **Hash key.** The key behind the hashes that stand for people and prompts
 (`hash.ts`) is stored per organization, encrypted in the same row, and every

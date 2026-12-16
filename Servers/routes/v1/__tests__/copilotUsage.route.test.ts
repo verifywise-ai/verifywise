@@ -722,11 +722,20 @@ describe("app registration", () => {
     expect(res.body).toEqual({
       message: "Conflict",
       data: {
-        message: "Disconnect Microsoft 365 before you change the app registration.",
+        message:
+          "Disconnect Microsoft 365 before you change the client ID or remove the app registration.",
         code: "disconnect_first",
       },
     });
     expect(mockEvent).not.toHaveBeenCalled();
+  });
+
+  it("PUT renewing the certificate while connected answers 200 with the view", async () => {
+    m.saveAppRegistration.mockResolvedValue(REGISTRATION);
+    const res = await put(REGISTRATION_BODY);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(REGISTRATION);
+    expect(m.saveAppRegistration).toHaveBeenCalledWith(42, REGISTRATION_BODY);
   });
 
   it("DELETE while connected answers 409 disconnect_first", async () => {

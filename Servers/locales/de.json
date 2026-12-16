@@ -1926,5 +1926,5 @@
   "The certificate has expired. Upload a certificate that is still valid.": "Das Zertifikat ist abgelaufen. Laden Sie ein Zertifikat hoch, das noch gültig ist.",
   "The private key could not be read. Paste the unencrypted private key in PEM format.": "Der private Schlüssel konnte nicht gelesen werden. Fügen Sie den unverschlüsselten privaten Schlüssel im PEM-Format ein.",
   "The private key does not belong to this certificate.": "Der private Schlüssel gehört nicht zu diesem Zertifikat.",
-  "Disconnect Microsoft 365 before you change the app registration.": "Trennen Sie Microsoft 365, bevor Sie die App-Registrierung ändern."
+  "Disconnect Microsoft 365 before you change the client ID or remove the app registration.": "Trennen Sie Microsoft 365, bevor Sie die Client-ID ändern oder die App-Registrierung entfernen."
 }

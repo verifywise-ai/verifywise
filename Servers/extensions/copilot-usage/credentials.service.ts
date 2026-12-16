@@ -111,14 +111,19 @@ async function write<T>(sql: string, replacements: Record<string, unknown>): Pro
   return rows ?? [];
 }
 
-/** The registration may change only while Microsoft 365 is not connected. */
-async function assertNotConnected(orgId: number): Promise<void> {
+/** Whether Microsoft 365 is connected: a connection row in any status but not_connected. */
+async function isConnected(orgId: number): Promise<boolean> {
   const rows = await sequelize.query<{ status: string }>(
     `SELECT status FROM copilot_usage_connections WHERE organization_id = :orgId;`,
     { replacements: { orgId }, type: QueryTypes.SELECT },
   );
   const status = rows[0]?.status;
-  if (status && status !== "not_connected") throw new CopilotCredentialsError("disconnect_first");
+  return Boolean(status && status !== "not_connected");
+}
+
+/** Removing the registration is refused while Microsoft 365 is connected. */
+async function assertNotConnected(orgId: number): Promise<void> {
+  if (await isConnected(orgId)) throw new CopilotCredentialsError("disconnect_first");
 }
 
 function hasOwnRegistration(row: CredentialsRow | undefined): row is CredentialsRow & {
@@ -253,8 +258,12 @@ function validateRegistration(input: {
 }
 
 /**
- * Saves or replaces the organization's own app registration. Refused with disconnect_first
- * while Microsoft 365 is connected. Never changes the organization's hash key.
+ * Saves or replaces the organization's own app registration. Never changes the organization's
+ * hash key. While Microsoft 365 is connected, only the certificate and key of the
+ * organization's own saved registration may be replaced (same client ID), so a certificate
+ * can be renewed without disconnecting; any other save is refused with disconnect_first.
+ * The MSAL clients are cached by client ID and certificate thumbprint, so the next sign-in
+ * uses the new certificate without evicting anything.
  */
 export async function saveAppRegistration(
   orgId: number,
@@ -262,7 +271,11 @@ export async function saveAppRegistration(
 ): Promise<AppRegistrationView> {
   const valid = validateRegistration(input);
   return inOrganizationQueryScope(orgId, async () => {
-    await assertNotConnected(orgId);
+    if (await isConnected(orgId)) {
+      const row = await loadRow(orgId);
+      const renewsOwn = hasOwnRegistration(row) && row.client_id.toLowerCase() === valid.clientId;
+      if (!renewsOwn) throw new CopilotCredentialsError("disconnect_first");
+    }
     await write(
       `INSERT INTO copilot_usage_credentials
          (organization_id, client_id, certificate_encrypted, private_key_encrypted,

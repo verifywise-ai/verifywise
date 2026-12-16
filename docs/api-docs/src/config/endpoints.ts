@@ -13626,7 +13626,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
     method: 'PUT',
     path: '/v1/copilot-usage/app-registration',
     summary: "Save the organization's own Microsoft app registration",
-    description: "Saves or replaces the organization's own app registration, checked first: a GUID client ID, a PEM certificate that has not expired and the unencrypted PEM private key that belongs to it. The certificate and the key are stored encrypted and never returned. Refused while Microsoft 365 is connected. Answers the registration as GET does.",
+    description: "Saves or replaces the organization's own app registration, checked first: a GUID client ID, a PEM certificate that has not expired and the unencrypted PEM private key that belongs to it. The certificate and the key are stored encrypted and never returned. While Microsoft 365 is connected, only a new certificate and key for the organization's own saved registration with the same client ID are accepted. Answers the registration as GET does.",
     requiresAuth: true,
     requestBody: {
       "clientId": "string (required)",
@@ -13639,7 +13639,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
       { status: 404, description: "Copilot usage is not available to the organization" },
-      { status: 409, description: "data is { message, code } with code disconnect_first (Microsoft 365 is connected)" },
+      { status: 409, description: "data is { message, code } with code disconnect_first (Microsoft 365 is connected and the client ID differs or the organization has no saved registration of its own)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: V1/Copilot Usage",

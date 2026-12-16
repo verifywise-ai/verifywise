@@ -366,7 +366,7 @@ Set the ones you use on the backend and, with the same values, on the worker, wh
 
 #### Entra app registration
 
-Create one app registration for the deployment, in your own Microsoft Entra tenant. An organization that has no default available follows the same steps for its own app registration, with its Admin entering the client ID, certificate and private key on the Copilot usage settings page (the page shows the redirect URI to copy). The organization's app can't be changed while Microsoft 365 is connected.
+Create one app registration for the deployment, in your own Microsoft Entra tenant. An organization that has no default available follows the same steps for its own app registration, with its Admin entering the client ID, certificate and private key on the Copilot usage settings page (the page shows the redirect URI to copy). While Microsoft 365 is connected the Admin can replace the organization's certificate and key (to renew it) but not change its client ID or remove it.
 
 1. **Supported account types:** accounts in any organizational directory (multi-tenant). Each customer organization consents to it in its own tenant.
 2. **Credential:** upload the public certificate under Certificates. Do not create a client secret: the app signs in with the certificate only.

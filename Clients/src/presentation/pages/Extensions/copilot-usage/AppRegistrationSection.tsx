@@ -27,7 +27,10 @@ export function AppRegistrationSection({
   connected,
 }: {
   registration: CopilotUsageAppRegistration;
-  /** Microsoft 365 is connected (or being connected): the server refuses changes then. */
+  /**
+   * Microsoft 365 is connected (or being connected). The server then accepts only a new
+   * certificate and key for the saved registration's client ID, and refuses removal.
+   */
   connected: boolean;
 }) {
   const { t } = useTranslation();
@@ -44,7 +47,11 @@ export function AppRegistrationSection({
 
   const saved = registration.source === "organization";
   const showForm = !saved || replacing;
-  const filled = Boolean(form.clientId.trim() && form.certificate.trim() && form.privateKey.trim());
+  // While connected only the certificate and key of the saved registration can be replaced.
+  const clientIdLocked = connected && saved;
+  const formLocked = connected && !saved;
+  const clientId = clientIdLocked ? (registration.clientId ?? "") : form.clientId;
+  const filled = Boolean(clientId.trim() && form.certificate.trim() && form.privateKey.trim());
 
   const edit = (changes: Partial<typeof EMPTY>) =>
     setForm((current) => ({ ...current, ...changes }));
@@ -53,7 +60,7 @@ export function AppRegistrationSection({
     setFeedback(null);
     try {
       await save.mutateAsync({
-        clientId: form.clientId.trim(),
+        clientId: clientId.trim(),
         certificate: form.certificate.trim(),
         privateKey: form.privateKey.trim(),
       });
@@ -172,7 +179,7 @@ export function AppRegistrationSection({
             dataTestId="field-copilot-app-client-id"
             label={t("Application (client) ID")}
             width="100%"
-            value={form.clientId}
+            value={clientId}
             disabled={save.isPending || connected}
             onChange={(event) => edit({ clientId: event.target.value })}
           />
@@ -184,7 +191,7 @@ export function AppRegistrationSection({
             multiline
             rows={5}
             value={form.certificate}
-            disabled={save.isPending || connected}
+            disabled={save.isPending || formLocked}
             onChange={(event) => edit({ certificate: event.target.value })}
           />
           <Field
@@ -196,7 +203,7 @@ export function AppRegistrationSection({
             rows={5}
             autoComplete="off"
             value={form.privateKey}
-            disabled={save.isPending || connected}
+            disabled={save.isPending || formLocked}
             onChange={(event) => edit({ privateKey: event.target.value })}
           />
         </Stack>
@@ -204,7 +211,14 @@ export function AppRegistrationSection({
 
       <FeedbackAlert feedback={feedback} />
 
-      {connected && (
+      {clientIdLocked && (
+        <Note>
+          {t(
+            "While Microsoft 365 is connected you can replace the certificate and key. Disconnect first to change the client ID or remove the app registration.",
+          )}
+        </Note>
+      )}
+      {formLocked && (
         <Note>{t("Disconnect Microsoft 365 before you change the app registration.")}</Note>
       )}
 
@@ -215,7 +229,7 @@ export function AppRegistrationSection({
             testId="button-copilot-save-app-registration"
             onClick={handleSave}
             loading={save.isPending}
-            isDisabled={!filled || connected || save.isPending}
+            isDisabled={!filled || formLocked || save.isPending}
           />
         )}
         {showForm && replacing && (
@@ -238,7 +252,6 @@ export function AppRegistrationSection({
               text={t("Replace")}
               testId="button-copilot-replace-app-registration"
               onClick={() => setReplacing(true)}
-              isDisabled={connected}
             />
             <CustomizableButton
               variant="outlined"

@@ -1919,5 +1919,5 @@
   "The certificate has expired. Upload a certificate that is still valid.": "The certificate has expired. Upload a certificate that is still valid.",
   "The private key could not be read. Paste the unencrypted private key in PEM format.": "The private key could not be read. Paste the unencrypted private key in PEM format.",
   "The private key does not belong to this certificate.": "The private key does not belong to this certificate.",
-  "Disconnect Microsoft 365 before you change the app registration.": "Disconnect Microsoft 365 before you change the app registration."
+  "Disconnect Microsoft 365 before you change the client ID or remove the app registration.": "Disconnect Microsoft 365 before you change the client ID or remove the app registration."
 }

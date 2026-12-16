@@ -32188,7 +32188,7 @@ paths:
           bearerAuth: []
     put:
       summary: 'Save the organization''s own Microsoft app registration'
-      description: 'Saves or replaces the organization''s own app registration, checked first: a GUID client ID, a PEM certificate that has not expired and the unencrypted PEM private key that belongs to it. The certificate and the key are stored encrypted and never returned. Refused while Microsoft 365 is connected. Answers the registration as GET does.'
+      description: 'Saves or replaces the organization''s own app registration, checked first: a GUID client ID, a PEM certificate that has not expired and the unencrypted PEM private key that belongs to it. The certificate and the key are stored encrypted and never returned. While Microsoft 365 is connected, only a new certificate and key for the organization''s own saved registration with the same client ID are accepted. Answers the registration as GET does.'
       requestBody:
         required: true
         content:
@@ -32232,7 +32232,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization'
         '409':
-          description: 'data is { message, code } with code disconnect_first (Microsoft 365 is connected)'
+          description: 'data is { message, code } with code disconnect_first (Microsoft 365 is connected and the client ID differs or the organization has no saved registration of its own)'
         '500':
           description: 'Internal server error'
       tags:

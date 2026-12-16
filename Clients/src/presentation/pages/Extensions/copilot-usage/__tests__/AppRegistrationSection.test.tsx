@@ -126,14 +126,58 @@ describe("App registration section", () => {
     expect(await screen.findByLabelText("Private key (PEM)")).toBeInTheDocument();
   });
 
-  it("Replace and Remove are disabled while connected, with the locked note", async () => {
-    mount(OWN_REGISTRATION, { connection: ACTIVE });
+  const RENEW_NOTE =
+    "While Microsoft 365 is connected you can replace the certificate and key. Disconnect first to change the client ID or remove the app registration.";
+
+  it.each([
+    ["active", ACTIVE],
+    ["needs_attention", { ...ACTIVE, status: "needs_attention" as const, status_reason: "x" }],
+  ])(
+    "while %s, Replace renews the certificate and key for the saved client ID",
+    async (_, connection) => {
+      const calls = mount(
+        OWN_REGISTRATION,
+        { connection },
+        { "PUT /app-registration": () => OWN_REGISTRATION },
+      );
+      await screen.findByText("Microsoft app registration");
+      expect(screen.getByText(RENEW_NOTE)).toBeInTheDocument();
+      expect(button("Remove")).toBeDisabled();
+      expect(button("Replace")).toBeEnabled();
+
+      fireEvent.click(button("Replace"));
+      const clientId = screen.getByLabelText("Application (client) ID");
+      expect(clientId).toHaveValue(OWN_REGISTRATION.clientId);
+      expect(clientId).toBeDisabled();
+      expect(screen.getByLabelText("Certificate (PEM)")).toBeEnabled();
+      expect(screen.getByLabelText("Private key (PEM)")).toBeEnabled();
+      expect(button("Save app registration")).toBeDisabled();
+
+      type("Certificate (PEM)", "NEW CERT");
+      type("Private key (PEM)", "NEW KEY");
+      fireEvent.click(button("Save app registration"));
+      await waitFor(() =>
+        expect(calls.find(({ route }) => route === "PUT /app-registration")?.body).toEqual({
+          clientId: OWN_REGISTRATION.clientId,
+          certificate: "NEW CERT",
+          privateKey: "NEW KEY",
+        }),
+      );
+      expect(await screen.findByRole("button", { name: "Replace" })).toBeInTheDocument();
+    },
+  );
+
+  it("while connected without a saved registration, the form stays locked", async () => {
+    mount(NO_REGISTRATION, { connection: ACTIVE });
     await screen.findByText("Microsoft app registration");
-    expect(button("Replace")).toBeDisabled();
-    expect(button("Remove")).toBeDisabled();
     expect(
       screen.getByText("Disconnect Microsoft 365 before you change the app registration."),
     ).toBeInTheDocument();
+    expect(screen.queryByText(RENEW_NOTE)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Application (client) ID")).toBeDisabled();
+    expect(screen.getByLabelText("Certificate (PEM)")).toBeDisabled();
+    expect(screen.getByLabelText("Private key (PEM)")).toBeDisabled();
+    expect(button("Save app registration")).toBeDisabled();
   });
 
   it("Connect is disabled until a registration exists", async () => {

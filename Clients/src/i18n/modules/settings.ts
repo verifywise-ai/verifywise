@@ -1063,6 +1063,8 @@ export const de: Record<string, string> = {
   "Remove app registration": "App-Registrierung entfernen",
   "Remove the app registration? Copilot usage can't connect until you add one again.":
     "App-Registrierung entfernen? Die Copilot-Nutzung kann sich erst wieder verbinden, wenn Sie eine neue hinzufügen.",
+  "While Microsoft 365 is connected you can replace the certificate and key. Disconnect first to change the client ID or remove the app registration.":
+    "Solange Microsoft 365 verbunden ist, können Sie das Zertifikat und den Schlüssel ersetzen. Trennen Sie die Verbindung zuerst, um die Client-ID zu ändern oder die App-Registrierung zu entfernen.",
   "Disconnect Microsoft 365 before you change the app registration.":
     "Trennen Sie Microsoft 365, bevor Sie die App-Registrierung ändern.",
   "Add an app registration first": "Fügen Sie zuerst eine App-Registrierung hinzu",
@@ -2317,6 +2319,8 @@ export const fr: Record<string, string> = {
   "Remove app registration": "Retirer l'enregistrement d'application",
   "Remove the app registration? Copilot usage can't connect until you add one again.":
     "Retirer l'enregistrement d'application ? L'utilisation de Copilot ne pourra pas se connecter tant que vous n'en aurez pas ajouté un nouveau.",
+  "While Microsoft 365 is connected you can replace the certificate and key. Disconnect first to change the client ID or remove the app registration.":
+    "Tant que Microsoft 365 est connecté, vous pouvez remplacer le certificat et la clé. Déconnectez-le d'abord pour modifier l'ID client ou supprimer l'enregistrement d'application.",
   "Disconnect Microsoft 365 before you change the app registration.":
     "Déconnectez Microsoft 365 avant de modifier l'enregistrement d'application.",
   "Add an app registration first": "Ajoutez d'abord un enregistrement d'application",
@@ -3561,6 +3565,8 @@ export const es: Record<string, string> = {
   "Remove app registration": "Quitar registro de aplicación",
   "Remove the app registration? Copilot usage can't connect until you add one again.":
     "¿Quitar el registro de aplicación? El uso de Copilot no podrá conectarse hasta que añadas uno de nuevo.",
+  "While Microsoft 365 is connected you can replace the certificate and key. Disconnect first to change the client ID or remove the app registration.":
+    "Mientras Microsoft 365 está conectado puedes reemplazar el certificado y la clave. Desconéctalo primero para cambiar el ID de cliente o quitar el registro de aplicación.",
   "Disconnect Microsoft 365 before you change the app registration.":
     "Desconecta Microsoft 365 antes de cambiar el registro de aplicación.",
   "Add an app registration first": "Añade primero un registro de aplicación",
