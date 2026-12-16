@@ -43,11 +43,20 @@ export function isCopilotUsageAvailable(env: NodeJS.ProcessEnv = process.env): b
 }
 
 /**
- * Whether this deployment shows the live prompt preview. Off unless the variable is exactly
- * "true": it lets an Admin read prompts that nobody flagged, so it is for test tenants.
+ * Whether the organization gets the live prompt preview. It lets an Admin read prompts that
+ * nobody flagged, so it is for test tenants only: on only for the organization ids listed in
+ * COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS (comma separated). There is no wildcard, so it can
+ * never open to every organization of a shared deployment.
  */
-export function isPromptPreviewEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.COPILOT_USAGE_PROMPT_PREVIEW === "true";
+export function isPromptPreviewEnabled(
+  orgId: number | null | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (typeof orgId !== "number") return false;
+  return (env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .some((part) => /^\d+$/.test(part) && Number(part) === orgId);
 }
 
 /**

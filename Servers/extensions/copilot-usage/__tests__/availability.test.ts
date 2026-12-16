@@ -3,6 +3,7 @@ import {
   getCopilotUsageEnv,
   isCopilotUsageAvailable,
   isExtensionAvailable,
+  isPromptPreviewEnabled,
 } from "../copilotUsage.availability";
 import { COPILOT_USAGE_KEY } from "../copilotUsage.constants";
 
@@ -72,5 +73,30 @@ describe("copilot usage availability", () => {
     } finally {
       process.env = saved;
     }
+  });
+});
+
+describe("copilot usage prompt preview", () => {
+  const listing = (ids: string): NodeJS.ProcessEnv => ({
+    COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS: ids,
+  });
+
+  it("is on only for the listed organizations", () => {
+    expect(isPromptPreviewEnabled(2, listing("2, 9"))).toBe(true);
+    expect(isPromptPreviewEnabled(9, listing("2, 9"))).toBe(true);
+    expect(isPromptPreviewEnabled(29, listing("2, 9"))).toBe(false);
+  });
+
+  it("has no wildcard and ignores the old true flag", () => {
+    expect(isPromptPreviewEnabled(2, listing("*"))).toBe(false);
+    expect(isPromptPreviewEnabled(2, listing("true"))).toBe(false);
+    expect(isPromptPreviewEnabled(2, { COPILOT_USAGE_PROMPT_PREVIEW: "true" })).toBe(false);
+  });
+
+  it("is off with no list or no organization", () => {
+    expect(isPromptPreviewEnabled(2, {})).toBe(false);
+    expect(isPromptPreviewEnabled(2, listing(""))).toBe(false);
+    expect(isPromptPreviewEnabled(null, listing("2"))).toBe(false);
+    expect(isPromptPreviewEnabled(undefined, listing("2"))).toBe(false);
   });
 });

@@ -171,7 +171,7 @@ const logChange = (
 
 export const getCopilotUsageSettings = handle("getCopilotUsageSettings", async (req) => ({
   ...(await getOverview(orgId(req))),
-  prompt_preview: isPromptPreviewEnabled(),
+  prompt_preview: isPromptPreviewEnabled(orgId(req)),
 }));
 
 export const updateCopilotUsageSettings = handle("updateCopilotUsageSettings", async (req) => {

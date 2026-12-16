@@ -346,7 +346,7 @@ Connects an organization to its Microsoft 365 tenant. It is available to every o
 | `COPILOT_USAGE_CERTIFICATE` | The app's public certificate, PEM | For Copilot usage |
 | `COPILOT_USAGE_PRIVATE_KEY` | The certificate's private key, PEM, without a passphrase | For Copilot usage |
 | `COPILOT_USAGE_HASH_KEY` | A random secret for the keyed hashes that stand for people and prompts. Keep it: after a change every person and prompt counts as new | For Copilot usage |
-| `COPILOT_USAGE_PROMPT_PREVIEW` | `true` lets Admins read recent prompts of the chosen teams live from Microsoft. Nothing is stored. Only for a test tenant; leave it unset for customers. It adds the Prompts tab | No |
+| `COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS` | Comma-separated organization ids whose Admins may read recent prompts of the chosen teams live from Microsoft. Nothing is stored. Only for a test tenant; never list a customer organization. There is no wildcard. It adds the Prompts tab for those organizations | No |
 
 - With the first four set, every organization sees Copilot usage in the catalog and an Admin can enable it.
 - If any of the first four is missing or blank, Copilot usage is unavailable to every organization: it does not show in the catalog and its routes answer 404. The values are read on every request, but the backend only sees a changed environment after it restarts.

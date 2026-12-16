@@ -61,7 +61,7 @@ router.put("/settings", extensionAdmin, updateCopilotUsageSettings);
 router.put("/teams", extensionAdmin, updateCopilotUsageTeams);
 router.post("/teams/check", extensionAdmin, checkCopilotUsageTeam);
 
-// 404 unless the deployment turned the preview on (COPILOT_USAGE_PROMPT_PREVIEW).
+// 404 unless the deployment lists the organization in COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS.
 router.post("/prompts/preview", extensionAdmin, previewCopilotUsagePrompts);
 
 router.post("/connection/notice", extensionAdmin, confirmCopilotUsageNotice);

@@ -1638,7 +1638,9 @@ Limits of what a figure would mean:
 For checking Microsoft's export against a test tenant (`prompts.service.ts`,
 client `pages/ShadowAI/CopilotPage.tsx`). It shows an Admin all prompts of the
 chosen teams, also those that nobody flagged, so it is off unless the backend
-has `COPILOT_USAGE_PROMPT_PREVIEW=true` (exactly). Off, the route answers 404
+lists the organization in `COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS` (comma-separated
+organization ids, no wildcard, so a shared deployment never opens it to every
+organization). Off, the route answers 404
 `prompt_preview_off` and the page says that there is nothing to report yet.
 
 `POST /prompts/preview` reads the members of the saved teams, then each
