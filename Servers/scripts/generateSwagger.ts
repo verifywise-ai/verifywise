@@ -609,7 +609,6 @@ export function deriveTag(basePath: string): string {
     "/api/evaluation-llm-keys": "LLM Evals",
     "/api/deepeval": "LLM Evals",
     "/api/tiers": "Subscriptions",
-    "/api/subscriptions": "Subscriptions",
     "/api/user-preferences": "Users",
     "/api/advisor": "AI Advisor",
     "/api/intake": "Intake Forms",

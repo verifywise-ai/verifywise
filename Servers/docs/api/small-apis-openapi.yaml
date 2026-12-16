@@ -3,7 +3,7 @@ info:
   title: VerifyWise Small APIs
   description: >
     OpenAPI specification for smaller API domains: Share Links, Notes, Search,
-    Reporting, Dashboard, CE Marking, Roles, Subscriptions, Tiers, API Tokens,
+    Reporting, Dashboard, CE Marking, Roles, Tiers, API Tokens,
     LLM Keys, and User Preferences.
   version: 1.0.0
 
@@ -658,93 +658,6 @@ paths:
                         $ref: "#/components/schemas/Role"
         "404":
           description: Role not found
-        "500":
-          description: Server error
-
-  # ─────────────────────────────────────────────────────────────────────────────
-  # SUBSCRIPTIONS
-  # ─────────────────────────────────────────────────────────────────────────────
-  /subscriptions:
-    get:
-      tags: [Subscriptions]
-      summary: Get all subscriptions
-      security:
-        - BearerAuth: []
-      responses:
-        "200":
-          description: Array of subscriptions
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/StatusCodeWrapper"
-                  - properties:
-                      data:
-                        type: array
-                        items:
-                          $ref: "#/components/schemas/Subscription"
-        "404":
-          description: No subscriptions found
-        "500":
-          description: Server error
-    post:
-      tags: [Subscriptions]
-      summary: Create a new subscription
-      security:
-        - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SubscriptionCreateRequest"
-      responses:
-        "201":
-          description: Subscription created
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/StatusCodeWrapper"
-                  - properties:
-                      data:
-                        $ref: "#/components/schemas/Subscription"
-        "400":
-          description: Creation failed
-        "500":
-          description: Server error
-
-  /subscriptions/{id}:
-    put:
-      tags: [Subscriptions]
-      summary: Update a subscription
-      security:
-        - BearerAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/SubscriptionUpdateRequest"
-      responses:
-        "200":
-          description: Subscription updated
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/StatusCodeWrapper"
-                  - properties:
-                      data:
-                        $ref: "#/components/schemas/Subscription"
-        "404":
-          description: Subscription not found
         "500":
           description: Server error
 
@@ -1599,75 +1512,6 @@ components:
           enum: [Admin, Reviewer, Editor, Auditor]
         description:
           type: string
-
-    # ─── Subscriptions ──────────────────────────────────────────────────────────
-    SubscriptionCreateRequest:
-      type: object
-      required: [organization_id, tier_id, status, start_date]
-      properties:
-        organization_id:
-          type: integer
-        tier_id:
-          type: integer
-        stripe_sub_id:
-          type: string
-          nullable: true
-        status:
-          type: string
-          enum: [active, cancelled, past_due, trialing]
-        start_date:
-          type: string
-          format: date-time
-        end_date:
-          type: string
-          format: date-time
-          nullable: true
-
-    SubscriptionUpdateRequest:
-      type: object
-      properties:
-        tier_id:
-          type: integer
-        stripe_sub_id:
-          type: string
-        status:
-          type: string
-          enum: [active, cancelled, past_due, trialing]
-        start_date:
-          type: string
-          format: date-time
-        end_date:
-          type: string
-          format: date-time
-          nullable: true
-
-    Subscription:
-      type: object
-      properties:
-        id:
-          type: integer
-        organization_id:
-          type: integer
-        tier_id:
-          type: integer
-        stripe_sub_id:
-          type: string
-          nullable: true
-        status:
-          type: string
-        start_date:
-          type: string
-          format: date-time
-        end_date:
-          type: string
-          format: date-time
-          nullable: true
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
 
     # ─── Tiers ──────────────────────────────────────────────────────────────────
     TierFeatures:
