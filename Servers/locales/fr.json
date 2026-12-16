@@ -1,4 +1,10 @@
 {
+  "An automation can have one Teams message action": "Une automatisation peut avoir une seule action « Envoyer un message Teams »",
+  "This action cannot be used with this trigger": "Cette action ne peut pas être utilisée avec ce déclencheur",
+  "Enter the Teams webhook URL": "Saisissez l’URL du webhook Teams",
+  "The Teams webhook URL is too long": "L’URL du webhook Teams est trop longue",
+  "The Teams webhook URL is not a valid URL": "L’URL du webhook Teams n’est pas une URL valide",
+  "Use the URL from the Teams Workflows app: an https address on logic.azure.com, api.powerplatform.com or logic.azure.us": "Utilisez l’URL de l’application Workflows de Teams : une adresse https sur logic.azure.com, api.powerplatform.com ou logic.azure.us",
   "\"{title}\" has not been confirmed as live since {since}. Confirm it, or retire it if it is no longer in use.": "« {title} » n'a pas été confirmé comme en service depuis {since}. Confirmez-le ou retirez-le s'il n'est plus utilisé.",
   "Choose whether earlier prompts are checked: none, the last 7 days or the last 30 days": "Choisissez si les prompts antérieurs sont vérifiés : aucun, les 7 derniers jours ou les 30 derniers jours",
   "Confirm that earlier prompts are sent to the LLM provider and that employees were told": "Confirmez que les prompts antérieurs sont envoyés au fournisseur LLM et que les employés ont été informés",

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, Suspense } from "react";
+import { actionsOfferedBy } from "./utils/actionsForTrigger";
+import { TEAMS_ACTION_TYPE, teamsWebhookUrlProblem } from "./utils/teamsWebhook";
 import { Box, Stack, useTheme } from "@mui/material";
 import { Settings } from "lucide-react";
 import AutomationList from "./components/AutomationList";
@@ -547,9 +549,14 @@ const AutomationsPage: React.FC = () => {
           ? getAutomationNameFromTrigger(triggerTemplate.type)
           : automation.name;
 
+        // Drop actions the new trigger does not offer (a Teams message on a
+        // scheduled report): the server would refuse the save.
+        const actions = actionsOfferedBy(automation.actions, triggerTemplate.type);
+
         return {
           ...automation,
           trigger: newTrigger,
+          actions,
           name: newName,
           updatedAt: new Date(),
         };
@@ -573,7 +580,11 @@ const AutomationsPage: React.FC = () => {
     const configuration = { ...actionTemplate.defaultConfiguration };
 
     // Set dynamic default subject and body based on trigger type for email actions
-    if (actionTemplate.type === "send_email" && selectedAutomation?.trigger) {
+    // A Teams message gets the same trigger-specific subject and body as an email.
+    if (
+      (actionTemplate.type === "send_email" || actionTemplate.type === TEAMS_ACTION_TYPE) &&
+      selectedAutomation?.trigger
+    ) {
       const changeType = selectedAutomation.trigger.configuration?.changeType || "Added";
       const isUpdate = changeType === "Updated";
 
@@ -1402,7 +1413,7 @@ This notification was sent on {{date_and_time}}.`,
             const emailTemplate = generateEmailTemplate(updatedAutomation.trigger.type);
             if (emailTemplate) {
               updatedAutomation.actions = updatedAutomation.actions.map((action) => {
-                if (action.type === "send_email") {
+                if (action.type === "send_email" || action.type === TEAMS_ACTION_TYPE) {
                   return {
                     ...action,
                     configuration: {
@@ -1441,13 +1452,25 @@ This notification was sent on {{date_and_time}}.`,
     }),
   );
 
+  const teamsActionProblem =
+    selectedAutomation?.actions
+      .filter((action) => action.type === TEAMS_ACTION_TYPE)
+      .map((action) =>
+        teamsWebhookUrlProblem(
+          action.configuration?.webhook_url,
+          Boolean(action.configuration?.webhook_url_set),
+        ),
+      )
+      .find((problem) => problem !== null) ?? null;
+
   const isSaveDisabled =
     isSaving ||
     !selectedAutomation ||
     !selectedAutomation.name.trim() ||
     !selectedAutomation.trigger ||
     selectedAutomation.actions.length === 0 ||
-    hasMissingEmailRecipients;
+    hasMissingEmailRecipients ||
+    teamsActionProblem !== null;
 
   const handleSaveAutomation = async () => {
     if (
@@ -1503,6 +1526,12 @@ This notification was sent on {{date_and_time}}.`,
         });
         return;
       }
+    }
+
+    if (teamsActionProblem) {
+      setSaveFieldErrors({ actions: `Send Teams message: ${teamsActionProblem}` });
+      setToast({ variant: "error", body: teamsActionProblem, visible: true });
+      return;
     }
 
     setIsSaving(true);

@@ -2,6 +2,8 @@ import { gapsMessage } from "../reporting/noticeText";
 import { Worker, Job } from "bullmq";
 import { REDIS_URL } from "../../database/redis";
 import sendEmail from "./actions/sendEmail";
+import sendTeamsMessage from "./actions/sendTeamsMessage";
+import { withoutTeamsSecrets } from "../../utils/automation/teamsActionParams.utils";
 import { resolveProjectOwnerName } from "../../utils/project.utils";
 import logger from "../../utils/logger/fileLogger";
 import { getAllOrganizationsQuery } from "../../utils/organization.utils";
@@ -124,7 +126,14 @@ import {
 
 const handlers = {
   send_email: sendEmail,
+  send_teams_message: sendTeamsMessage,
 };
+
+/** What the execution history keeps of an action's result. */
+function actionResultData(name: string, data: Record<string, any>) {
+  if (name === "send_teams_message") return { subject: data.subject };
+  return { recipients: data.to, subject: data.subject };
+}
 
 async function generateAndUploadReport(
   reportType: string,
@@ -418,7 +427,7 @@ export async function handleRiskAnomalyJob() {
               message: `${result.count24h} high/critical risks created in the last 24h.`,
               entity_type: NotificationEntityType.RISK,
             },
-            channels: { inApp: true, teams: { webhookUrl: null } },
+            channels: { inApp: true },
             meta: { ...result },
           });
         }
@@ -455,7 +464,6 @@ export async function handleComplianceScoreJob() {
             },
             channels: {
               slack: { userId: 0, routingType: "compliance" },
-              teams: { webhookUrl: null },
             },
             meta: { drops },
           });
@@ -487,7 +495,6 @@ export async function handleTaskOverdueJob() {
             },
             channels: {
               slack: { userId: 0, routingType: "escalation" },
-              teams: { webhookUrl: null },
             },
             meta: { overdueCount: overdueTasks.length },
           });
@@ -528,7 +535,6 @@ export async function handleWeeklyDigestJob() {
               },
             },
             slack: { userId: 0, routingType: "digest" },
-            teams: { webhookUrl: null },
           },
           meta: { digest },
         });
@@ -787,15 +793,12 @@ export const createAutomationWorker = () => {
           if (automationId) {
             await logAutomationExecution(
               automationId,
-              job.data,
+              withoutTeamsSecrets(job.data),
               [
                 {
                   action_type: name,
                   status: result.success ? "success" : "failure",
-                  result_data: {
-                    recipients: job.data.to,
-                    subject: job.data.subject,
-                  },
+                  result_data: actionResultData(name, job.data),
                   error_message: result.error,
                 },
               ],
@@ -809,7 +812,7 @@ export const createAutomationWorker = () => {
         if (automationId) {
           await logAutomationExecution(
             automationId,
-            job.data,
+            withoutTeamsSecrets(job.data),
             [
               {
                 action_type: name,

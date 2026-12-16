@@ -72,6 +72,7 @@ import {
   getAutomationStats,
   updateAutomation,
 } from "../automations.ctrl";
+import { AutomationActionParamsException } from "../../utils/automation/teamsActionParams.utils";
 
 const mockCreateAutomationQuery = createAutomationQuery as jest.MockedFunction<
   typeof createAutomationQuery
@@ -433,6 +434,35 @@ describe("automations.ctrl", () => {
 
       expect(mockTransaction.rollback).toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(500);
+    });
+  });
+
+  describe("a Teams action that cannot be saved", () => {
+    it.each([
+      ["createAutomation", createAutomation, () => mockCreateAutomationQuery],
+      ["updateAutomation", updateAutomation, () => mockUpdateAutomationByIdQuery],
+    ])("%s answers 400 with the reason", async (_name, handler, query) => {
+      const req = createReq({
+        params: { id: "3" },
+        body: { triggerId: 1, name: "Test", actions: [{ action_type_id: 7 }] },
+      });
+      const res = createRes();
+      const mockTransaction = { commit: jest.fn(), rollback: jest.fn() };
+      (sequelize.transaction as any).mockResolvedValue(mockTransaction);
+      (query() as any).mockRejectedValue(
+        new AutomationActionParamsException("Enter the Teams webhook URL"),
+      );
+
+      await (handler as any)(req as Request, res as Response);
+
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: {
+          errors: [{ field: "actions", message: "Enter the Teams webhook URL", location: "body" }],
+        },
+      });
     });
   });
 
