@@ -38,6 +38,7 @@ import {
   ENFORCEMENT_MODE_ITEMS,
   MCP_STATUS_COLORS,
   MONITOR_MODE_HELPER,
+  parseToolList,
   type EnforcementMode,
 } from "../shared";
 import MCPTable from "../MCPTable";
@@ -246,15 +247,10 @@ export default function MCPAgentKeysPage() {
       if (createForm.rate_limit_rpm) payload.rate_limit_rpm = Number(createForm.rate_limit_rpm);
       if (createForm.expires_at) payload.expires_at = new Date(createForm.expires_at).toISOString();
 
-      const parseList = (v: string) =>
-        v
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
       if (createForm.allowed_tools.trim())
-        payload.allowed_tools = parseList(createForm.allowed_tools);
+        payload.allowed_tools = parseToolList(createForm.allowed_tools);
       if (createForm.blocked_tools.trim())
-        payload.blocked_tools = parseList(createForm.blocked_tools);
+        payload.blocked_tools = parseToolList(createForm.blocked_tools);
 
       const res = await apiServices.post<Record<string, any>>(
         "/ai-gateway/mcp/agent-keys",

@@ -162,6 +162,7 @@ const AIGatewayPromptEditorPage = lazyRoute(
   () => import("../../presentation/pages/AIGateway/Prompts/PromptEditor"),
 );
 const MCPAgentKeysPage = lazyRoute(() => import("../../presentation/pages/AIGateway/MCPAgentKeys"));
+const MCPToolRolesPage = lazyRoute(() => import("../../presentation/pages/AIGateway/MCPToolRoles"));
 const MCPServersPage = lazyRoute(() => import("../../presentation/pages/AIGateway/MCPServers"));
 const MCPToolCatalogPage = lazyRoute(
   () => import("../../presentation/pages/AIGateway/MCPToolCatalog"),
@@ -1121,6 +1122,14 @@ export const createRoutes = (
       element={
         <Suspense fallback={<LazyFallback />}>
           <MCPAgentKeysPage />
+        </Suspense>
+      }
+    />
+    <Route
+      path="/ai-gateway/mcp/tool-roles"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <MCPToolRolesPage />
         </Suspense>
       }
     />

@@ -584,3 +584,10 @@ export const FROM_MCP_SERVERS = { from: "mcp-servers" } as const;
 
 export const cameFromMcpServers = (state: unknown): boolean =>
   (state as { from?: unknown } | null)?.from === FROM_MCP_SERVERS.from;
+
+/** Splits a comma-separated tool list from a form field into trimmed, non-empty names. */
+export const parseToolList = (value: string): string[] =>
+  value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
