@@ -51,7 +51,7 @@ export const copilotSetupContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'In Microsoft Entra, create a new app registration. Copy its **Application (client) ID**.' },
+        { text: 'In Microsoft Entra, create a new app registration. Under **Supported account types**, choose **Accounts in any organizational directory (Multitenant)**. Copy its **Application (client) ID**.' },
         { text: 'Open **Settings** > **Extensions**, click **Enable** on the Copilot usage card, then **Configure**. Under **Microsoft app registration**, click **Copy** next to the redirect URI.' },
         { text: 'In the app registration, add that address as a **Web** redirect URI.' },
         { text: 'Create a certificate and upload its public part under **Certificates & secrets**. Don\'t create a client secret: the app signs in with the certificate.' },

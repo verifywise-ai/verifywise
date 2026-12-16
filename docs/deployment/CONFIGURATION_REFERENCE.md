@@ -358,6 +358,7 @@ Connects an organization to its Microsoft 365 tenant. It is available to every o
 COPILOT_USAGE_CLIENT_ID=00000000-0000-0000-0000-000000000000
 COPILOT_USAGE_CERTIFICATE="-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----"
 COPILOT_USAGE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----"
+# Optional. Never change it once used.
 COPILOT_USAGE_HASH_KEY=<output of: openssl rand -hex 32>
 ```
 
