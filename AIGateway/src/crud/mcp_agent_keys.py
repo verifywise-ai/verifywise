@@ -69,6 +69,12 @@ async def get_all_agent_keys(org_id: int) -> list[dict]:
                     ak.enforcement_mode_changed_at,
                     ak.enforcement_mode_changed_by,
                     ak.apply_tool_lists_to_hook,
+                    ARRAY(
+                        SELECT akr.role_id FROM ai_gateway_mcp_agent_key_roles akr
+                        WHERE akr.agent_key_id = ak.id
+                          AND akr.organization_id = ak.organization_id
+                        ORDER BY akr.role_id
+                    ) AS role_ids,
                     ak.created_by,
                     ak.created_at,
                     ak.updated_at,
@@ -196,7 +202,12 @@ async def create_agent_key(org_id: int, data: dict) -> Optional[dict]:
     return None
 
 
-async def update_agent_key(org_id: int, key_id: int, data: dict) -> Optional[dict]:
+async def update_agent_key(
+    org_id: int, key_id: int, data: dict, touch: bool = False
+) -> Optional[dict]:
+    """Update the given fields. touch: bump updated_at even when no field is
+    given (the key's tool roles changed). None when the key does not exist or
+    there is nothing to update."""
     set_clauses = []
     params: dict[str, Any] = {"org_id": org_id, "key_id": key_id}
 
@@ -250,7 +261,7 @@ async def update_agent_key(org_id: int, key_id: int, data: dict) -> Optional[dic
         set_clauses.append("apply_tool_lists_to_hook = :apply_tool_lists_to_hook")
         params["apply_tool_lists_to_hook"] = bool(data["apply_tool_lists_to_hook"])
 
-    if not set_clauses:
+    if not set_clauses and not touch:
         return None
 
     set_clauses.append("updated_at = NOW()")

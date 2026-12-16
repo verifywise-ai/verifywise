@@ -76,6 +76,7 @@ _CONFIG_ENTITIES: dict[str, tuple[str, str, str]] = {
     "mcp_agent_key": ("Agent key", "/ai-gateway/mcp/agent-keys", "View agent keys"),
     "mcp_guardrail": ("Agent Control guardrail", "/ai-gateway/mcp/guardrails", "View guardrails"),
     "mcp_approval": ("Approval request", "/ai-gateway/mcp/approvals", "View approvals"),
+    "mcp_tool_role": ("Tool role", "/ai-gateway/mcp/tool-roles", "View tool roles"),
 }
 
 
@@ -96,6 +97,7 @@ _EMAIL_EVENTS: frozenset[tuple[str, str]] = frozenset({
     ("guardrail", "deleted"),
     ("guardrail", "disabled"),
     ("mcp_guardrail", "deleted"),
+    ("mcp_tool_role", "deleted"),
 })
 
 

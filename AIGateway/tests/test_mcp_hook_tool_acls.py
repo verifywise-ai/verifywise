@@ -300,7 +300,7 @@ def key_fakes(monkeypatch):
         state.created = data
         return {"id": 5, "name": data["name"], "plain_key": "sk-mcp-x", **data}
 
-    async def update(org_id, key_id, data):
+    async def update(org_id, key_id, data, touch=False):
         state.updated = data
         return {"id": key_id, "name": "agent", **data}
 

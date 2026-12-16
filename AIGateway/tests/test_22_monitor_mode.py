@@ -28,6 +28,7 @@ import crud.mcp_runs as runs_crud
 import routers.mcp_agent_keys as keys_router
 import routers.mcp_hook as hook
 import routers.mcp_proxy as proxy
+import utils.mcp_validation as mcp_validation
 from config import settings as hook_settings
 from utils.rate_limit import RateLimiterUnavailable
 from proxy_test_support import install_hook_fakes, install_proxy_fakes
@@ -636,7 +637,7 @@ def key_fakes(monkeypatch):
         return {"id": 5, "name": data["name"], "plain_key": "sk-mcp-x",
                 "enforcement_mode": data["enforcement_mode"]}
 
-    async def update(org_id, key_id, data):
+    async def update(org_id, key_id, data, touch=False):
         state.updated = data
         return {"id": key_id, "name": "agent", **data}
 
@@ -648,7 +649,8 @@ def key_fakes(monkeypatch):
 
 @pytest.fixture
 def org_servers(monkeypatch):
-    """The organization's MCP servers, as get_existing_server_ids sees them."""
+    """The organization's MCP servers, as get_existing_server_ids sees them
+    (utils.mcp_validation, where both key routes validate server ids)."""
     servers = {8, 9}
     state = SimpleNamespace(calls=[], stored=[])
 
@@ -659,7 +661,7 @@ def org_servers(monkeypatch):
     async def stored(org_id, key_id):
         return list(state.stored)
 
-    monkeypatch.setattr(keys_router, "get_existing_server_ids", existing)
+    monkeypatch.setattr(mcp_validation, "get_existing_server_ids", existing)
     monkeypatch.setattr(keys_router, "get_agent_key_server_ids", stored)
     return state
 
@@ -1068,7 +1070,7 @@ class TestModeChangeNotification:
         sent = AsyncMock()
         state = SimpleNamespace(changed=True)
 
-        async def update(org_id, key_id, data):
+        async def update(org_id, key_id, data, touch=False):
             return {"id": key_id, "name": "build-bot", **data,
                     "enforcement_mode_changed": state.changed}
 

@@ -49,8 +49,14 @@ async def authenticate_agent_key(bearer_token: str) -> dict:
                 SELECT id, organization_id, name, allowed_tools, blocked_tools,
                        allowed_server_ids,
                        rate_limit_rpm, is_active, revoked_at, expires_at,
-                       enforcement_mode, apply_tool_lists_to_hook
-                FROM ai_gateway_mcp_agent_keys
+                       enforcement_mode, apply_tool_lists_to_hook,
+                       ARRAY(
+                           SELECT akr.role_id FROM ai_gateway_mcp_agent_key_roles akr
+                           WHERE akr.agent_key_id = ak.id
+                             AND akr.organization_id = ak.organization_id
+                           ORDER BY akr.role_id
+                       ) AS role_ids
+                FROM ai_gateway_mcp_agent_keys ak
                 WHERE key_hash = :key_hash
             """),
             {"key_hash": key_hash},

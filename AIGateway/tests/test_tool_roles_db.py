@@ -131,3 +131,185 @@ async def test_deleting_role_or_key_cascades(conn):
     assert await conn.fetchval(
         "SELECT count(*) FROM ai_gateway_mcp_agent_key_roles WHERE role_id = $1", role
     ) == 0
+
+
+# ---------------------------------------------------------------------------
+# crud/mcp_tool_roles.py round trips. The CRUD functions commit, so each one
+# runs in a session that joins an outer transaction through a savepoint; the
+# outer transaction is rolled back at the end.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+async def roles_crud(monkeypatch):
+    import sys
+    from contextlib import asynccontextmanager
+    from pathlib import Path
+
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+    src = str(Path(__file__).parent.parent / "src")
+    if src not in sys.path:
+        sys.path.insert(0, src)
+    import crud.mcp_tool_roles as crud
+
+    url = "postgresql+asyncpg://{u}:{p}@{h}:{port}/{db}".format(
+        u=os.getenv("DB_USER"),
+        p=os.getenv("DB_PASSWORD") or "",
+        h=os.getenv("DB_HOST", "localhost"),
+        port=os.getenv("DB_PORT", "5432"),
+        db=DB_NAME,
+    )
+    engine = create_async_engine(url, connect_args={"server_settings": {"search_path": "verifywise"}})
+    connection = await engine.connect()
+    outer = await connection.begin()
+
+    @asynccontextmanager
+    async def test_db():
+        session = AsyncSession(
+            bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False
+        )
+        try:
+            yield session
+        finally:
+            await session.close()
+
+    import crud.mcp_agent_keys as keys_crud
+    import services.mcp_proxy_service as proxy_service
+
+    for module in (crud, keys_crud, proxy_service):
+        monkeypatch.setattr(module, "get_db", test_db)
+
+    async def sql(statement, **params):
+        from sqlalchemy import text
+
+        return (await connection.execute(text(statement), params)).scalar()
+
+    crud.sql = sql
+    try:
+        yield crud
+    finally:
+        await outer.rollback()
+        await connection.close()
+        await engine.dispose()
+
+
+async def _sa_org(crud) -> int:
+    return await crud.sql("INSERT INTO organizations (name) VALUES ('tool roles crud') RETURNING id")
+
+
+async def _sa_key(crud, org, name="bot") -> int:
+    return await crud.sql(
+        "INSERT INTO ai_gateway_mcp_agent_keys (organization_id, key_hash, key_prefix, name) "
+        "VALUES (:org, md5(random()::text) || md5(random()::text), 'vwk_test', :name) RETURNING id",
+        org=org,
+        name=name,
+    )
+
+
+async def test_crud_create_list_update_delete(roles_crud):
+    crud = roles_crud
+    org = await _sa_org(crud)
+    role = await crud.create_tool_role(
+        org, {"name": "ops", "max_risk_level": "medium", "allowed_tools": ["deploy"]}
+    )
+    assert role["name"] == "ops" and role["allowed_tools"] == ["deploy"] and role["agent_keys"] == []
+
+    key = await _sa_key(crud, org)
+    await crud.set_key_roles(org, key, [role["id"]])
+    [listed] = await crud.list_tool_roles(org)
+    assert listed["agent_keys"] == [{"id": key, "name": "bot"}]
+    assert (await crud.get_tool_role(org, role["id"]))["agent_keys"] == [{"id": key, "name": "bot"}]
+
+    updated = await crud.update_tool_role(org, role["id"], {"max_risk_level": "high", "allowed_tools": None})
+    assert updated["max_risk_level"] == "high" and updated["allowed_tools"] == []
+
+    deleted = await crud.delete_tool_role(org, role["id"])
+    assert deleted["name"] == "ops" and deleted["agent_keys"] == [{"id": key, "name": "bot"}]
+    assert await crud.get_tool_role(org, role["id"]) is None
+    assert await crud.get_key_roles(org, key) == []
+    assert await crud.delete_tool_role(org, role["id"]) is None
+
+
+async def test_crud_duplicate_name_raises(roles_crud):
+    from sqlalchemy.exc import IntegrityError
+
+    crud = roles_crud
+    org = await _sa_org(crud)
+    await crud.create_tool_role(org, {"name": "ops", "max_risk_level": "low"})
+    with pytest.raises(IntegrityError):
+        await crud.create_tool_role(org, {"name": "ops", "max_risk_level": "low"})
+
+
+async def test_crud_scoped_to_organization(roles_crud):
+    crud = roles_crud
+    org, other = await _sa_org(crud), await _sa_org(crud)
+    role = await crud.create_tool_role(other, {"name": "theirs", "max_risk_level": "low"})
+    assert await crud.list_tool_roles(org) == []
+    assert await crud.get_tool_role(org, role["id"]) is None
+    assert await crud.update_tool_role(org, role["id"], {"name": "x"}) is None
+    assert await crud.delete_tool_role(org, role["id"]) is None
+    assert await crud.existing_role_ids(org, [role["id"]]) == set()
+    assert await crud.get_roles_by_ids(org, [role["id"]]) == []
+    assert await crud.existing_role_ids(other, [role["id"]]) == {role["id"]}
+
+
+async def test_set_key_roles_replaces_the_set(roles_crud):
+    crud = roles_crud
+    org = await _sa_org(crud)
+    key = await _sa_key(crud, org)
+    a = await crud.create_tool_role(org, {"name": "a", "max_risk_level": "low"})
+    b = await crud.create_tool_role(org, {"name": "b", "max_risk_level": "high"})
+    await crud.set_key_roles(org, key, [a["id"], b["id"]])
+    assert [r["name"] for r in await crud.get_key_roles(org, key)] == ["a", "b"]
+    await crud.set_key_roles(org, key, [b["id"]])
+    assert [r["name"] for r in await crud.get_key_roles(org, key)] == ["b"]
+    await crud.set_key_roles(org, key, [])
+    assert await crud.get_key_roles(org, key) == []
+
+
+async def test_set_key_roles_refuses_other_organizations(roles_crud):
+    crud = roles_crud
+    org, other = await _sa_org(crud), await _sa_org(crud)
+    key = await _sa_key(crud, org)
+    other_key = await _sa_key(crud, other)
+    mine = await crud.create_tool_role(org, {"name": "mine", "max_risk_level": "low"})
+    theirs = await crud.create_tool_role(other, {"name": "theirs", "max_risk_level": "critical"})
+    await crud.set_key_roles(org, key, [mine["id"]])
+
+    # Another organization's role: refused, and the key keeps its roles.
+    with pytest.raises(ValueError):
+        await crud.set_key_roles(org, key, [mine["id"], theirs["id"]])
+    assert [r["id"] for r in await crud.get_key_roles(org, key)] == [mine["id"]]
+
+    # Another organization's key: refused, nothing written.
+    with pytest.raises(LookupError):
+        await crud.set_key_roles(org, other_key, [mine["id"]])
+    links = await crud.sql(
+        "SELECT count(*) FROM ai_gateway_mcp_agent_key_roles WHERE agent_key_id = :k", k=other_key
+    )
+    assert links == 0
+
+
+async def test_key_reads_carry_role_ids(roles_crud):
+    import crud.mcp_agent_keys as keys_crud
+    from services.mcp_proxy_service import authenticate_agent_key, hash_agent_key
+
+    crud = roles_crud
+    org = await _sa_org(crud)
+    plain = "sk-mcp-tool-roles-db-test"
+    key = await crud.sql(
+        "INSERT INTO ai_gateway_mcp_agent_keys (organization_id, key_hash, key_prefix, name) "
+        "VALUES (:org, :hash, 'sk-mcp-tool...', 'bot') RETURNING id",
+        org=org,
+        hash=hash_agent_key(plain),
+    )
+    b = await crud.create_tool_role(org, {"name": "b", "max_risk_level": "low"})
+    a = await crud.create_tool_role(org, {"name": "a", "max_risk_level": "low"})
+    assert (await authenticate_agent_key(plain))["role_ids"] == []
+
+    await crud.set_key_roles(org, key, [a["id"], b["id"]])
+    expected = sorted([a["id"], b["id"]])
+    [listed] = await keys_crud.get_all_agent_keys(org)
+    assert listed["role_ids"] == expected
+    assert (await authenticate_agent_key(plain))["role_ids"] == expected
