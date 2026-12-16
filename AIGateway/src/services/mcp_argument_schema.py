@@ -8,8 +8,10 @@ argument values. A schema that is missing, invalid or cannot be resolved offline
 is not checked.
 """
 
+import contextvars
 import json
 import logging
+import time
 from functools import lru_cache
 from typing import Any, Optional
 
@@ -24,8 +26,9 @@ from jsonschema.validators import extend, validator_for
 logger = logging.getLogger("uvicorn")
 
 MAX_PROBLEM_LENGTH = 200
-MAX_ARGUMENT_BYTES = 64 * 1024
+MAX_ARGUMENT_BYTES = 1048576
 PATTERN_TIMEOUT_SECONDS = 0.05
+PATTERN_BUDGET_SECONDS = 0.25
 
 _warned_tool_ids: set[int] = set()
 
@@ -44,9 +47,60 @@ def _warn_once(tool_id: int, reason: str) -> None:
     logger.warning("MCP tool %s input schema not checked: %s", tool_id, reason)
 
 
+class _PatternTimeout(Exception):
+    """A pattern match used up its own timeout or the call's budget."""
+
+
+class _TimedOut(ValidationError):
+    """Marks the instance whose pattern check timed out (path is set by jsonschema)."""
+
+
+class _PatternBudget:
+    """Pattern-time budget of one argument_problem call (never shared between calls)."""
+
+    def __init__(self):
+        self.end = time.monotonic() + PATTERN_BUDGET_SECONDS
+        self.timed_out = False
+
+
+# The budget of the argument_problem call running in this context (thread or task).
+_budget: contextvars.ContextVar = contextvars.ContextVar("mcp_pattern_budget")
+
+
+def _first_timed_out(errors):
+    for error in errors:
+        if isinstance(error, _TimedOut):
+            return error
+        found = _first_timed_out(error.context or ())
+        if found is not None:
+            return found
+    return None
+
+
 def _search(pattern: str, text: str):
     """Pattern match with a timeout; stdlib re has none and holds the GIL."""
-    return regex.search(pattern, text, timeout=PATTERN_TIMEOUT_SECONDS)
+    budget = _budget.get()
+    remaining = budget.end - time.monotonic()
+    if remaining <= 0:
+        budget.timed_out = True
+        raise _PatternTimeout()
+    try:
+        return regex.search(pattern, text, timeout=min(PATTERN_TIMEOUT_SECONDS, remaining))
+    except TimeoutError:
+        budget.timed_out = True
+        raise _PatternTimeout() from None
+
+
+def _bounded(keyword):
+    """Turn a pattern timeout inside a keyword into a marker error at its instance."""
+
+    def wrapper(validator, value, instance, schema):
+        try:
+            yield from keyword(validator, value, instance, schema)
+        except _PatternTimeout:
+            yield _TimedOut("pattern check timed out")
+
+    return wrapper
 
 
 def _pattern(validator, patrn, instance, schema):
@@ -221,13 +275,13 @@ def _unevaluated_properties(find_keys):
 @lru_cache(maxsize=None)
 def _timed_validator(cls):
     overrides = {
-        "pattern": _pattern,
-        "patternProperties": _pattern_properties,
-        "additionalProperties": _additional_properties,
+        "pattern": _bounded(_pattern),
+        "patternProperties": _bounded(_pattern_properties),
+        "additionalProperties": _bounded(_additional_properties),
     }
     if "unevaluatedProperties" in cls.VALIDATORS:
         finder = _evaluated_keys_2019 if cls is Draft201909Validator else _evaluated_keys_2020
-        overrides["unevaluatedProperties"] = _unevaluated_properties(finder)
+        overrides["unevaluatedProperties"] = _bounded(_unevaluated_properties(finder))
     return extend(cls, overrides)
 
 
@@ -256,17 +310,18 @@ def argument_problem(tool_id: int, schema: Any, arguments: Any) -> Optional[str]
         _warn_once(tool_id, "schema is invalid")
         return None
     try:
-        if len(json.dumps(arguments, default=str)) > MAX_ARGUMENT_BYTES:
-            _warn_once(tool_id, "arguments are too large")
-            return None
+        too_large = len(json.dumps(arguments, default=str)) > MAX_ARGUMENT_BYTES
     except (TypeError, ValueError):
-        _warn_once(tool_id, "arguments cannot be measured")
-        return None
+        too_large = True
+    if too_large:
+        return f"$: arguments larger than {MAX_ARGUMENT_BYTES} bytes"
+    budget = _PatternBudget()
+    token = _budget.set(budget)
     try:
         validator = _timed_validator(cls)(schema, registry=_REGISTRY)
-        error = best_match(validator.iter_errors(arguments))
-    except (TimeoutError, regex.error):
-        _warn_once(tool_id, "a schema pattern is too slow or cannot be compiled")
+        errors = list(validator.iter_errors(arguments))
+    except regex.error:
+        _warn_once(tool_id, "a schema pattern cannot be compiled")
         return None
     except RecursionError:
         _warn_once(tool_id, "schema is too deeply nested")
@@ -274,6 +329,15 @@ def argument_problem(tool_id: int, schema: Any, arguments: Any) -> Optional[str]
     except referencing.exceptions.Unresolvable:
         _warn_once(tool_id, "schema reference cannot be resolved offline")
         return None
+    finally:
+        _budget.reset(token)
+    if budget.timed_out:
+        # A timeout the agent can cause refuses the call, even where a keyword
+        # (anyOf, not, if) would otherwise absorb the failed branch.
+        timed_out = _first_timed_out(errors)
+        path = _path(timed_out) if timed_out is not None else "$"
+        return f"{path}: pattern check timed out"[:MAX_PROBLEM_LENGTH]
+    error = best_match(errors)
     if error is None:
         return None
     return f"{_path(error)}: {_what_failed(error)}"[:MAX_PROBLEM_LENGTH]

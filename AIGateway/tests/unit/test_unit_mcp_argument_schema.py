@@ -97,20 +97,8 @@ def _warnings(caplog):
     return [r for r in caplog.records if r.levelno == logging.WARNING]
 
 
-def test_catastrophic_pattern_times_out_and_is_not_checked(caplog):
-    import time
-
-    schema = {"type": "object", "properties": {"s": {"type": "string", "pattern": "^(a|aa)+$"}}}
-    start = time.monotonic()
-    with caplog.at_level(logging.WARNING):
-        assert argument_problem(11, schema, {"s": "a" * 5000 + "b"}) is None
-    assert time.monotonic() - start < 1
-    assert len(_warnings(caplog)) == 1
 
 
-def test_catastrophic_pattern_property_names_not_checked():
-    schema = {"patternProperties": {"^(a|aa)+$": {"type": "integer"}}}
-    assert argument_problem(12, schema, {"a" * 5000 + "b": "x"}) is None
 
 
 def test_uncompilable_pattern_not_checked(caplog):
@@ -120,11 +108,6 @@ def test_uncompilable_pattern_not_checked(caplog):
     assert len(_warnings(caplog)) == 1
 
 
-def test_oversized_arguments_not_checked(caplog):
-    schema = {"type": "object", "properties": {"s": {"type": "integer"}}}
-    with caplog.at_level(logging.WARNING):
-        assert argument_problem(14, schema, {"s": "x", "pad": "p" * 70000}) is None
-    assert len(_warnings(caplog)) == 1
 
 
 def test_unresolvable_local_ref_not_checked(caplog):
@@ -154,37 +137,10 @@ def test_normal_pattern_properties_failure_gives_problem():
     assert argument_problem(18, schema, {"x_a": 1, "y": "s"}) is None
 
 
-def test_catastrophic_pattern_with_additional_properties_false(caplog):
-    import time
-
-    schema = {"patternProperties": {"^(a|aa)+$": {}}, "additionalProperties": False}
-    start = time.monotonic()
-    with caplog.at_level(logging.WARNING):
-        assert argument_problem(21, schema, {"a" * 5000 + "b": 1}) is None
-    assert time.monotonic() - start < 1
-    assert len(_warnings(caplog)) == 1
 
 
-def test_catastrophic_pattern_with_unevaluated_properties_false(caplog):
-    import time
-
-    schema = {"patternProperties": {"^(a|aa)+$": {}}, "unevaluatedProperties": False}
-    start = time.monotonic()
-    with caplog.at_level(logging.WARNING):
-        assert argument_problem(22, schema, {"a" * 5000 + "b": 1}) is None
-    assert time.monotonic() - start < 1
-    assert len(_warnings(caplog)) == 1
 
 
-def test_catastrophic_pattern_with_unevaluated_properties_draft2019(caplog):
-    schema = {
-        "$schema": "https://json-schema.org/draft/2019-09/schema",
-        "patternProperties": {"^(a|aa)+$": {}},
-        "unevaluatedProperties": False,
-    }
-    with caplog.at_level(logging.WARNING):
-        assert argument_problem(23, schema, {"a" * 5000 + "b": 1}) is None
-    assert len(_warnings(caplog)) == 1
 
 
 def test_additional_properties_false_failure_gives_problem():
@@ -207,3 +163,60 @@ def test_unevaluated_properties_false_failure_gives_problem():
     draft2019 = dict(schema, **{"$schema": "https://json-schema.org/draft/2019-09/schema"})
     assert argument_problem(27, draft2019, {"a": 1, "b": 2}) == "$: unevaluatedProperties False"
     assert argument_problem(27, draft2019, {"a": 1}) is None
+
+
+def test_catastrophic_pattern_is_refused_quickly():
+    import time
+
+    schema = {"type": "object", "properties": {"s": {"type": "string", "pattern": "^(a|aa)+$"}}}
+    start = time.monotonic()
+    assert argument_problem(11, schema, {"s": "a" * 5000 + "b"}) == "$.s: pattern check timed out"
+    assert time.monotonic() - start < 1
+
+
+def test_catastrophic_pattern_property_names_refused():
+    schema = {"patternProperties": {"^(a|aa)+$": {"type": "integer"}}}
+    assert argument_problem(12, schema, {"a" * 5000 + "b": "x"}) == "$: pattern check timed out"
+
+
+def test_oversized_arguments_refused():
+    schema = {"type": "object"}
+    problem = argument_problem(14, schema, {"pad": "p" * 1048577})
+    assert problem == "$: arguments larger than 1048576 bytes"
+    assert argument_problem(14, schema, {"pad": "p" * 1000000}) is None
+
+
+def test_cumulative_pattern_budget_refuses_many_medium_slow_matches():
+    import time
+
+    schema = {"type": "array", "items": {"type": "string", "pattern": "^(a|aa)+$"}}
+    args = ["a" * 24 + "b"] * 100  # about 20 ms each, well under the 50 ms cap
+    start = time.monotonic()
+    problem = argument_problem(19, schema, args)
+    assert time.monotonic() - start < 0.5
+    assert problem.endswith(": pattern check timed out")
+    assert problem.startswith("$[")
+
+
+def test_timeout_inside_any_of_is_not_absorbed():
+    schema = {"anyOf": [{"type": "string", "pattern": "^(a|aa)+$"}, {"type": "string"}]}
+    assert argument_problem(20, schema, "a" * 5000 + "b").endswith("pattern check timed out")
+
+
+def test_catastrophic_pattern_with_additional_properties_false():
+    schema = {"patternProperties": {"^(a|aa)+$": {}}, "additionalProperties": False}
+    assert argument_problem(21, schema, {"a" * 5000 + "b": 1}) == "$: pattern check timed out"
+
+
+def test_catastrophic_pattern_with_unevaluated_properties_false():
+    schema = {"patternProperties": {"^(a|aa)+$": {}}, "unevaluatedProperties": False}
+    assert argument_problem(22, schema, {"a" * 5000 + "b": 1}) == "$: pattern check timed out"
+
+
+def test_catastrophic_pattern_with_unevaluated_properties_draft2019():
+    schema = {
+        "$schema": "https://json-schema.org/draft/2019-09/schema",
+        "patternProperties": {"^(a|aa)+$": {}},
+        "unevaluatedProperties": False,
+    }
+    assert argument_problem(23, schema, {"a" * 5000 + "b": 1}) == "$: pattern check timed out"
