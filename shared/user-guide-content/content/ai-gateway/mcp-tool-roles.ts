@@ -105,7 +105,7 @@ export const mcpToolRolesContent: ArticleContent = {
       items: [
         { bold: 'Bare names work', text: 'A call that uses the plain tool name is accepted when exactly one server the key can reach has that tool.' },
         { bold: 'Two servers, one name', text: 'When several reachable servers have the tool, the call is refused with an error that lists the prefixed names to choose from.' },
-        { bold: 'Not found', text: 'A name that no server the key can reach has gets "Tool not found".' },
+        { bold: 'Not found', text: 'A name that no server has, or that several servers have but the key can reach none of, gets "Tool not found". When exactly one server has the tool and the key can\'t reach it, the call gets "Tool not allowed" with the reason.' },
         { bold: 'Records keep the plain name', text: 'Activity, approvals, rate limits, guardrail scans and the call to the server all use the plain tool name together with the server. Existing records and key lists remain valid.' },
       ],
     },
@@ -129,7 +129,7 @@ export const mcpToolRolesContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Monitor only keys', text: 'The call goes through and Activity records "Would have been blocked: arguments did not match the tool\'s schema".' },
-        { bold: 'Limits', text: 'Each check runs in a separate worker process and has 2 seconds. Arguments over 1 MiB, arguments nested deeper than 64 levels, a check that runs out of time or one that can\'t get a free worker within 10 seconds all refuse the call.' },
+        { bold: 'Limits', text: 'The gateway refuses arguments over 1 MiB or nested deeper than 64 levels before the schema check starts. The schema check runs in a separate worker process and has 2 seconds. A check that runs out of time, a schema and arguments that recurse too deeply to check, and a check that can\'t get a free worker within 10 seconds also refuse the call.' },
         { bold: 'Schemas that can\'t be used', text: 'A tool with no schema, or one the gateway can\'t use, is not checked.' },
         { bold: 'No remote lookups', text: 'The gateway never fetches a schema reference from another address.' },
       ],

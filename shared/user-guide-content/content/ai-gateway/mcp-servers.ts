@@ -157,14 +157,14 @@ export const mcpServersContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Approve', text: 'An Admin approves a pending or rejected server. It then goes through tool discovery like a newly added server.' },
-        { bold: 'Reject', text: 'An Admin rejects a pending server, with optional notes that show on the chip. Rejecting an approved server takes its tools out of use at once. A rejected server can be approved again.' },
+        { bold: 'Reject', text: 'An Admin rejects a pending server, with optional notes that show in a tooltip when you hover over the Rejected chip. Rejecting an approved server takes its tools out of use at once. A rejected server can be approved again.' },
         { bold: 'Withdraw', text: 'The person who submitted a server can withdraw it while it isn\'t approved. Withdrawing deletes the submission.' },
         { bold: 'Who sees what', text: 'Admins see every server and can filter by status. Other roles see approved servers and their own submissions.' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'Servers an Admin adds directly are approved at once, and servers that existed before approval was added remain approved. Admins get a notification when a server is submitted, approved, rejected or withdrawn.',
+      text: 'Servers an Admin adds directly are approved at once, and servers that existed before approval was added remain approved. Other Admins get a notification when a server is submitted, approved, rejected or withdrawn.',
     },
     {
       type: 'heading',
