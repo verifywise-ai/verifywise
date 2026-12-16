@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+import crud.log_seal_anchor as log_seal_anchor
 import crud.log_seals as log_seals
 import routers.log_integrity as log_integrity
 from crud.purge import PartialPurgeError
@@ -63,6 +64,14 @@ def _patch_db(monkeypatch, db):
         yield db
 
     monkeypatch.setattr(log_seals, "get_db", get_db)
+
+
+def _db_cm(db):
+    @asynccontextmanager
+    async def get_db():
+        yield db
+
+    return get_db
 
 
 # ---------------------------------------------------------------------------
@@ -325,6 +334,7 @@ async def test_verify_stops_at_the_time_budget_and_resumes(monkeypatch):
         "seals_checked": size,
         "rows_checked": size * 10,
         "pruned_before": None,
+        "copy": {"status": "off", "seals_compared": 0},
     }
 
     # Resuming reads seal 50 to link seal 51 to it.
@@ -372,12 +382,20 @@ def _request(headers=None, role="Admin", org_id=1):
 async def test_seal_route_refuses_a_request_through_the_backend_proxy(monkeypatch):
     seal_all = AsyncMock(return_value={"sealed": {}, "errors": 0})
     monkeypatch.setattr(log_seals, "seal_all", seal_all)
+    anchor_all = AsyncMock(return_value={"status": "off", "anchored": 0})
+    monkeypatch.setattr(log_seal_anchor, "anchor_all", anchor_all)
     with pytest.raises(HTTPException) as exc:
         await log_integrity.seal_logs(_request({"x-verifywise-proxy": "1"}))
     assert exc.value.status_code == 403
     seal_all.assert_not_awaited()
+    anchor_all.assert_not_awaited()
 
-    assert await log_integrity.seal_logs(_request()) == {"sealed": {}, "errors": 0}
+    # The job seals, then copies the new seals.
+    assert await log_integrity.seal_logs(_request()) == {
+        "sealed": {},
+        "errors": 0,
+        "copy": {"status": "off", "anchored": 0},
+    }
 
 
 async def test_seal_all_stops_starting_orgs_after_its_budget(monkeypatch):
@@ -393,7 +411,7 @@ async def test_seal_all_stops_starting_orgs_after_its_budget(monkeypatch):
 
 @pytest.mark.parametrize("role", ["Editor", "Reviewer", ""])
 async def test_status_and_verify_need_admin_or_auditor(monkeypatch, role):
-    monkeypatch.setattr(log_seals, "get_status", AsyncMock(return_value=[]))
+    monkeypatch.setattr(log_seals, "get_status", AsyncMock(return_value={"log_types": [], "copy": "off"}))
     with pytest.raises(HTTPException) as exc:
         await log_integrity.get_log_integrity(_request(role=role))
     assert exc.value.status_code == 403
@@ -464,3 +482,194 @@ async def test_a_late_tool_result_reports_sealed(monkeypatch, message, outcome):
         outcome_event={"type": "completed", "at": "now"},
     )
     assert out == outcome
+
+
+
+# ---------------------------------------------------------------------------
+# The copy of the seals in a second database
+# ---------------------------------------------------------------------------
+
+
+def _copies(monkeypatch, status, hashes):
+    monkeypatch.setattr(log_seal_anchor, "fetch_hashes", AsyncMock(return_value=(status, hashes)))
+
+
+async def test_verify_compares_every_copied_seal(monkeypatch):
+    seals = _chain(3)
+    _patch_db(monkeypatch, _verify_db(seals))
+    # Seal 3 is not copied yet: the copy lags the job by up to 10 minutes.
+    _copies(monkeypatch, "ok", {1: seals[0]["seal_hash"], 2: seals[1]["seal_hash"]})
+    out = await log_seals.verify(1, "spend")
+    assert out["status"] == "intact"
+    assert out["copy"] == {"status": "ok", "seals_compared": 2}
+
+
+async def test_verify_reports_a_seal_that_differs_from_its_copy(monkeypatch):
+    # The rows and seals here were rewritten together, so they agree with each
+    # other; only the copy shows it.
+    seals = _chain(3)
+    _patch_db(monkeypatch, _verify_db(seals))
+    _copies(monkeypatch, "ok", {1: seals[0]["seal_hash"], 2: H("rewritten")})
+    out = await log_seals.verify(1, "spend")
+    assert out["status"] == "compromised"
+    assert out["broken_seal"]["seq"] == 2 and out["broken_seal"]["reason"] == "copy_mismatch"
+    assert out["copy"]["seals_compared"] == 2
+
+
+async def test_verify_reports_copied_seals_missing_here(monkeypatch):
+    seals = _chain(2)
+    _patch_db(monkeypatch, _verify_db(seals))
+    _copies(monkeypatch, "ok", {s["seq"]: s["seal_hash"] for s in seals} | {3: H("x"), 4: H("y")})
+    out = await log_seals.verify(1, "spend")
+    assert out["status"] == "compromised"
+    assert out["broken_seal"] == {
+        "seq": 3,
+        "reason": "seals_missing",
+        "first_created_at": None,
+        "last_created_at": None,
+    }
+
+
+async def test_verify_reports_seals_missing_when_none_are_left_here(monkeypatch):
+    _patch_db(monkeypatch, _verify_db([]))
+    _copies(monkeypatch, "ok", {1: H("a")})
+    out = await log_seals.verify(1, "guardrail")
+    assert out["status"] == "compromised" and out["broken_seal"]["reason"] == "seals_missing"
+
+
+async def test_verify_still_checks_locally_when_the_copy_cannot_be_read(monkeypatch):
+    _patch_db(monkeypatch, _verify_db(_chain(2)))
+    _copies(monkeypatch, "unavailable", None)
+    out = await log_seals.verify(1, "spend")
+    assert out["status"] == "intact"
+    assert out["copy"] == {"status": "unavailable", "seals_compared": 0}
+
+
+async def test_the_copy_is_off_without_a_second_database(monkeypatch):
+    monkeypatch.setattr(log_seal_anchor.settings, "log_seal_anchor_database_url", "")
+    connect = AsyncMock()
+    monkeypatch.setattr(log_seal_anchor, "_connect", connect)
+    assert await log_seal_anchor.anchor_all() == {"status": "off", "anchored": 0}
+    assert await log_seal_anchor.fetch_hashes(1, "spend", 1) == ("off", None)
+    assert await log_seal_anchor.get_status(1, {"spend": 3}) == {"status": "off", "by_type": {}}
+    connect.assert_not_awaited()
+
+
+class FakeAnchorConn:
+    """The second database: answers the queries log_seal_anchor sends from
+    the copies it holds, {(org, log_type): {seq, ...}}."""
+
+    def __init__(self, copies, writable=False):
+        self.copies = copies
+        self.writable = writable
+        self.inserted = []
+        self.closed = False
+
+    def _in_range(self, org, log_type, top):
+        return {q for q in self.copies.get((org, log_type), set()) if 1 <= q <= top}
+
+    async def fetch(self, sql, *args):
+        assert "BETWEEN 1 AND $3" in sql
+        return [{"seq": q} for q in sorted(self._in_range(*args))]
+
+    async def fetchval(self, sql, *args):
+        if "count(*)" in sql:
+            return len(self._in_range(*args))
+        return self.writable
+
+    def transaction(self):
+        @asynccontextmanager
+        async def tx():
+            yield
+
+        return tx()
+
+    async def executemany(self, sql, rows):
+        assert "ON CONFLICT DO NOTHING" in sql
+        self.inserted.extend(rows)
+
+    async def close(self):
+        self.closed = True
+
+
+async def _anchor_run(monkeypatch, copies, local):
+    """Run anchor_all with `local` = {(org, log_type): newest seq here}."""
+    monkeypatch.setattr(log_seal_anchor.settings, "log_seal_anchor_database_url", "postgresql://copy")
+    conn = FakeAnchorConn(copies)
+    monkeypatch.setattr(log_seal_anchor, "_connect", AsyncMock(return_value=conn))
+    at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    asked = []
+
+    def seals_by_seq(params):
+        asked.append((params["org_id"], params["log_type"], list(params["seqs"])))
+        return _result(
+            rows=[
+                {"organization_id": params["org_id"], "log_type": params["log_type"],
+                 "seq": q, "seal_hash": H(str(q)), "last_created_at": at}
+                for q in params["seqs"]
+            ]
+        )
+
+    db = FakeDB(
+        [
+            ("GROUP BY organization_id, log_type", _result(rows=[
+                {"organization_id": o, "log_type": t, "seq": q} for (o, t), q in local.items()
+            ])),
+            ("seq = ANY(:seqs)", seals_by_seq),
+        ]
+    )
+    monkeypatch.setattr(log_seal_anchor, "get_db", _db_cm(db))
+    out = await log_seal_anchor.anchor_all()
+    return out, conn, asked
+
+
+async def test_anchor_all_copies_only_seals_not_copied_yet(monkeypatch):
+    out, conn, asked = await _anchor_run(
+        monkeypatch,
+        copies={(1, "spend"): {1, 2}, (2, "spend"): {1, 2, 3, 4, 5}},
+        local={(1, "spend"): 4, (2, "spend"): 5},
+    )
+    # Org 2 is fully copied; org 1 gets seals 3 and 4.
+    assert asked == [(1, "spend", [3, 4])]
+    assert out == {"status": "ok", "anchored": 2}
+    assert [r[2] for r in conn.inserted] == [3, 4]
+    assert conn.closed
+
+
+async def test_a_stray_high_copy_does_not_stop_copying(monkeypatch):
+    # A copy with a seq far past anything here (it can never be removed) must
+    # not make the newer seals look copied already; verify reports the stray
+    # copy as seals_missing.
+    out, conn, asked = await _anchor_run(
+        monkeypatch,
+        copies={(1, "spend"): {1, 2147483647}},
+        local={(1, "spend"): 3},
+    )
+    assert asked == [(1, "spend", [2, 3])]
+    assert out["anchored"] == 2
+
+
+async def test_anchor_all_fills_a_gap_in_the_copies(monkeypatch):
+    out, conn, asked = await _anchor_run(
+        monkeypatch,
+        copies={(1, "guardrail"): {1, 3}},
+        local={(1, "guardrail"): 3},
+    )
+    assert asked == [(1, "guardrail", [2])]
+
+
+async def test_anchor_all_copies_at_most_its_limit_per_run(monkeypatch):
+    monkeypatch.setattr(log_seal_anchor, "ANCHOR_MAX_SEALS", 3)
+    out, conn, asked = await _anchor_run(
+        monkeypatch,
+        copies={},
+        local={(1, "spend"): 2, (2, "spend"): 5, (3, "spend"): 1},
+    )
+    assert asked == [(1, "spend", [1, 2]), (2, "spend", [1])]
+    assert out["anchored"] == 3
+
+
+async def test_anchor_all_reports_an_unreachable_copy(monkeypatch):
+    monkeypatch.setattr(log_seal_anchor.settings, "log_seal_anchor_database_url", "postgresql://copy")
+    monkeypatch.setattr(log_seal_anchor, "_connect", AsyncMock(side_effect=OSError("refused")))
+    assert await log_seal_anchor.anchor_all() == {"status": "unavailable", "anchored": 0}

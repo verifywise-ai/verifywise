@@ -12,6 +12,7 @@ from typing import Optional
 
 from sqlalchemy import text
 
+from crud import log_seal_anchor
 from crud.purge import PartialPurgeError
 from database.db import get_db
 
@@ -355,10 +356,28 @@ async def _latest_checkpoint(db, org_id: int, log_type: str):
     ).mappings().first()
 
 
-async def get_status(org_id: int) -> list[dict]:
-    """What is sealed per log type, without recomputing any hash."""
+async def get_status(org_id: int) -> dict:
+    """What is sealed per log type, without recomputing any hash, and how far
+    the copy in the second database reaches (see crud/log_seal_anchor.py)."""
     out = []
     async with get_db() as db:
+        local_latest = {
+            r["log_type"]: r["seq"]
+            for r in (
+                await db.execute(
+                    text(
+                        """
+                        SELECT log_type, max(seq) AS seq FROM ai_gateway_log_seals
+                        WHERE organization_id = :org_id GROUP BY log_type
+                        """
+                    ),
+                    {"org_id": org_id},
+                )
+            ).mappings().all()
+        }
+        anchor = await log_seal_anchor.get_status(
+            org_id, {t: local_latest.get(t, 0) for t in LOG_TYPES}
+        )
         for log_type in LOG_TYPES:
             last = (
                 await db.execute(
@@ -383,6 +402,7 @@ async def get_status(org_id: int) -> list[dict]:
             ).scalar() or 0
             checkpoint = await _latest_checkpoint(db, org_id, log_type)
             removals = await _removals(db, org_id, log_type)
+            copied = anchor["by_type"].get(log_type)
             out.append(
                 {
                     "log_type": log_type,
@@ -394,9 +414,12 @@ async def get_status(org_id: int) -> list[dict]:
                     "unsealed_rows": int(unsealed),
                     "pruned_before": _iso(checkpoint["cutoff"]) if checkpoint else None,
                     "removed": removals,
+                    "copied_seals": copied["copied"] if copied else 0,
+                    "copied_through": _iso(copied["last_created_at"]) if copied else None,
+                    "copies_beyond": copied["beyond"] if copied else 0,
                 }
             )
-    return out
+    return {"log_types": out, "copy": anchor["status"]}
 
 
 async def _removals(db, org_id: int, log_type: str) -> list[dict]:
@@ -445,11 +468,32 @@ async def verify(org_id: int, log_type: str, from_seq: int = 1) -> dict:
     not removed by retention (plus the hashes of rows removed with a record)
     still give the seal's row count and batch hash.
 
+    When a second database keeps copies of the seals, each seal is also
+    compared with its copy ("copy_mismatch"), and a copied seal that is gone
+    here is reported ("seals_missing"). The copies are read before this
+    database's snapshot is taken, so a seal copied meanwhile cannot look
+    missing.
+
     Returns status "intact", "compromised", "empty" or "partial" (stopped at
-    the time budget: call again with `next_seq`).
+    the time budget: call again with `next_seq`), with "copy": the copy's
+    status and how many seals were compared with it.
     """
     _check_type(log_type)
     from_seq = max(1, int(from_seq))
+    copy_status, copies = await log_seal_anchor.fetch_hashes(org_id, log_type, from_seq)
+    compared = [0]
+    result = await _verify(org_id, log_type, from_seq, copies, compared)
+    result["copy"] = {"status": copy_status, "seals_compared": compared[0]}
+    return result
+
+
+async def _verify(
+    org_id: int,
+    log_type: str,
+    from_seq: int,
+    copies: Optional[dict[int, str]],
+    compared: list[int],
+) -> dict:
     started = time.monotonic()
     checked = 0
     rows_checked = 0
@@ -508,6 +552,10 @@ async def verify(org_id: int, log_type: str, from_seq: int = 1) -> dict:
                     or seal["actual_hash"] != seal["batch_hash"]
                 ):
                     reason = "rows_changed"
+                elif copies is not None and seal["seq"] in copies:
+                    compared[0] += 1
+                    if copies[seal["seq"]] != seal["seal_hash"]:
+                        reason = "copy_mismatch"
                 if reason:
                     return _broken(
                         seal["seq"], seal["first_created_at"], seal["last_created_at"],
@@ -527,6 +575,11 @@ async def verify(org_id: int, log_type: str, from_seq: int = 1) -> dict:
                     "pruned_before": _iso(checkpoint["cutoff"]) if checkpoint else None,
                 }
 
+        # A copied seal past the last seal here: seals (and their rows) were
+        # deleted from the end.
+        last_seq = prev["seq"] if prev else from_seq - 1
+        if copies and max(copies) > last_seq:
+            return _broken(last_seq + 1, None, None, "seals_missing", checked, rows_checked, checkpoint)
         if prev is None:
             return {"status": "empty", "seals_checked": 0, "rows_checked": 0, "pruned_before": None}
         return {

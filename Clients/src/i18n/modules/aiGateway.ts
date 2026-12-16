@@ -14,6 +14,26 @@ export const de: Record<string, string> = {
   "Logs from {from} to {to} no longer match their seal.":
     "Protokolle von {from} bis {to} stimmen nicht mehr mit ihrem Siegel überein.",
   "Nothing sealed yet": "Noch nichts versiegelt",
+  "Sealed logs were deleted: seals kept in the second database are missing here.":
+    "Versiegelte Logs wurden gelöscht: In der zweiten Datenbank gespeicherte Siegel fehlen hier.",
+  "Logs from {from} to {to} were rewritten: their seal differs from its copy.":
+    "Logs von {from} bis {to} wurden umgeschrieben: Ihr Siegel weicht von seiner Kopie ab.",
+  "Matches the copy in the second database":
+    "Stimmt mit der Kopie in der zweiten Datenbank überein",
+  "Seals are kept only in this database, so someone who can change it could rewrite logs and seals together. Set LOG_SEAL_ANCHOR_DATABASE_URL to keep a copy in a second database.":
+    "Siegel werden nur in dieser Datenbank gespeichert. Wer sie ändern kann, könnte Logs und Siegel gemeinsam umschreiben. Setzen Sie LOG_SEAL_ANCHOR_DATABASE_URL, um eine Kopie in einer zweiten Datenbank zu speichern.",
+  "Seals are copied to a second database.": "Siegel werden in eine zweite Datenbank kopiert.",
+  "Seals are copied to a second database, but the gateway's role there can change them. Give it insert and read rights only.":
+    "Siegel werden in eine zweite Datenbank kopiert, aber die Rolle des Gateways kann sie dort ändern. Geben Sie ihr nur Einfüge- und Leserechte.",
+  "The second database that keeps copies of the seals cannot be reached.":
+    "Die zweite Datenbank mit den Kopien der Siegel ist nicht erreichbar.",
+  "Copied through {date}": "Kopiert bis {date}",
+  "{count} seals in the second database are missing here":
+    "{count} Siegel aus der zweiten Datenbank fehlen hier",
+  "Compared with a copy the gateway could change.":
+    "Mit einer Kopie verglichen, die das Gateway ändern könnte.",
+  "Not compared with the copy: the second database could not be reached.":
+    "Nicht mit der Kopie verglichen: Die zweite Datenbank war nicht erreichbar.",
   "Intact": "Unverändert",
   "{count} rows checked": "{count} Zeilen geprüft",
   "Sealed": "Versiegelt",
@@ -807,6 +827,27 @@ export const fr: Record<string, string> = {
   "Logs from {from} to {to} no longer match their seal.":
     "Les journaux du {from} au {to} ne correspondent plus à leur sceau.",
   "Nothing sealed yet": "Rien n'est encore scellé",
+  "Sealed logs were deleted: seals kept in the second database are missing here.":
+    "Des journaux scellés ont été supprimés : des sceaux conservés dans la seconde base de données manquent ici.",
+  "Logs from {from} to {to} were rewritten: their seal differs from its copy.":
+    "Les journaux du {from} au {to} ont été réécrits : leur sceau diffère de sa copie.",
+  "Matches the copy in the second database":
+    "Correspond à la copie dans la seconde base de données",
+  "Seals are kept only in this database, so someone who can change it could rewrite logs and seals together. Set LOG_SEAL_ANCHOR_DATABASE_URL to keep a copy in a second database.":
+    "Les sceaux ne sont conservés que dans cette base de données : une personne pouvant la modifier pourrait réécrire ensemble journaux et sceaux. Définissez LOG_SEAL_ANCHOR_DATABASE_URL pour en garder une copie dans une seconde base de données.",
+  "Seals are copied to a second database.":
+    "Les sceaux sont copiés dans une seconde base de données.",
+  "Seals are copied to a second database, but the gateway's role there can change them. Give it insert and read rights only.":
+    "Les sceaux sont copiés dans une seconde base de données, mais le rôle de la passerelle peut les y modifier. Ne lui accordez que les droits d'insertion et de lecture.",
+  "The second database that keeps copies of the seals cannot be reached.":
+    "La seconde base de données qui conserve les copies des sceaux est injoignable.",
+  "Copied through {date}": "Copié jusqu'au {date}",
+  "{count} seals in the second database are missing here":
+    "{count} sceaux de la seconde base de données manquent ici",
+  "Compared with a copy the gateway could change.":
+    "Comparé à une copie que la passerelle pourrait modifier.",
+  "Not compared with the copy: the second database could not be reached.":
+    "Non comparé à la copie : la seconde base de données était injoignable.",
   "Intact": "Intact",
   "{count} rows checked": "{count} lignes vérifiées",
   "Sealed": "Scellé",
@@ -1609,6 +1650,25 @@ export const es: Record<string, string> = {
   "Logs from {from} to {to} no longer match their seal.":
     "Los registros de {from} a {to} ya no coinciden con su sello.",
   "Nothing sealed yet": "Aún no hay nada sellado",
+  "Sealed logs were deleted: seals kept in the second database are missing here.":
+    "Se eliminaron registros sellados: faltan aquí sellos guardados en la segunda base de datos.",
+  "Logs from {from} to {to} were rewritten: their seal differs from its copy.":
+    "Los registros del {from} al {to} se reescribieron: su sello difiere de su copia.",
+  "Matches the copy in the second database": "Coincide con la copia de la segunda base de datos",
+  "Seals are kept only in this database, so someone who can change it could rewrite logs and seals together. Set LOG_SEAL_ANCHOR_DATABASE_URL to keep a copy in a second database.":
+    "Los sellos solo se guardan en esta base de datos, así que alguien que pueda modificarla podría reescribir registros y sellos a la vez. Configure LOG_SEAL_ANCHOR_DATABASE_URL para guardar una copia en una segunda base de datos.",
+  "Seals are copied to a second database.": "Los sellos se copian en una segunda base de datos.",
+  "Seals are copied to a second database, but the gateway's role there can change them. Give it insert and read rights only.":
+    "Los sellos se copian en una segunda base de datos, pero el rol de la pasarela puede modificarlos allí. Concédale solo permisos de inserción y lectura.",
+  "The second database that keeps copies of the seals cannot be reached.":
+    "No se puede acceder a la segunda base de datos que guarda las copias de los sellos.",
+  "Copied through {date}": "Copiado hasta {date}",
+  "{count} seals in the second database are missing here":
+    "Faltan aquí {count} sellos de la segunda base de datos",
+  "Compared with a copy the gateway could change.":
+    "Comparado con una copia que la pasarela podría modificar.",
+  "Not compared with the copy: the second database could not be reached.":
+    "No comparado con la copia: no se pudo acceder a la segunda base de datos.",
   "Intact": "Intacto",
   "{count} rows checked": "{count} filas comprobadas",
   "Sealed": "Sellado",

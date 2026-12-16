@@ -4,8 +4,9 @@ GET  /log-integrity          what is sealed per log type (Admin or Auditor)
 POST /log-integrity/verify   recompute one log type's seals (Admin or Auditor);
                              stops after ~15 s with status "partial" and
                              next_seq, and the caller calls again from there
-POST /log-integrity/seal     seal settled rows of every organization; only for
-                             the backend's job (require_internal_job)
+POST /log-integrity/seal     seal settled rows of every organization and copy
+                             the new seals to LOG_SEAL_ANCHOR_DATABASE_URL when
+                             set; only for the backend's job (require_internal_job)
 """
 
 import logging
@@ -13,7 +14,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from crud import log_seals
+from crud import log_seal_anchor, log_seals
 from utils.auth import get_org_id, get_role, require_internal_job
 
 logger = logging.getLogger(__name__)
@@ -37,7 +38,8 @@ class VerifyRequest(BaseModel):
 async def get_log_integrity(request: Request):
     _require_reader(request)
     org_id = get_org_id(request)
-    return {"data": await log_seals.get_status(org_id)}
+    status = await log_seals.get_status(org_id)
+    return {"data": status["log_types"], "copy": status["copy"]}
 
 
 @router.post("/verify")
@@ -59,4 +61,7 @@ async def verify_log_integrity(request: Request, payload: VerifyRequest):
 @router.post("/seal")
 async def seal_logs(request: Request):
     require_internal_job(request)
-    return await log_seals.seal_all()
+    summary = await log_seals.seal_all()
+    # Copy the new seals to the second database, when one is configured.
+    summary["copy"] = await log_seal_anchor.anchor_all()
+    return summary
