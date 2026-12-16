@@ -8,9 +8,7 @@ import { TaskStatus } from "../../domain.layer/enums/task-status.enum";
 import { effectiveRiskLevelSql } from "../../utils/riskLevel.utils";
 import { projectVisibilitySql } from "../../utils/projectVisibility.utils";
 import { actingProjectViewer, NO_PROJECT_VIEWER } from "./useCaseScope";
-import { countAnswersEUByProjectId, countSubControlsEUByProjectId } from "../../utils/eu.utils";
-import { getFrameworkDashboardQuery } from "../../utils/frameworkImpl.utils";
-import { EU_AI_ACT_FRAMEWORK_ID } from "../../utils/validations/projectValidation.utils";
+import { frameworkProgress } from "../../utils/frameworkProgress.utils";
 
 // --- Read Tools ---
 
@@ -156,10 +154,11 @@ const getDashboardOverview = async (_params: {}, organizationId: number): Promis
 };
 
 /**
- * One use case's progress per framework. The use case's access is checked by
- * the tool bridge (useCaseRefusalForTool) before this runs. EU AI Act counts
- * its subcontrols and assessment questions; a bundled framework counts its
- * implementation items, as its dashboard does.
+ * One use case's progress per framework, counted as the console's progress
+ * bars count it (frameworkProgress). Each framework reports its own named
+ * tracks (controls, clauses, annexes, items...) rather than one mixed total,
+ * and a percentage of null where nothing is tracked. The use case's access is
+ * checked by the tool bridge (useCaseRefusalForTool) before this runs.
  */
 const getProjectComplianceProgress = async (
   params: { project_id: number },
@@ -178,43 +177,12 @@ const getProjectComplianceProgress = async (
       },
     )) as { project_framework_id: number; framework_id: number; framework_name: string }[];
 
-    const percentage = (done: number, total: number) =>
-      total > 0 ? Math.round((done / total) * 100) : 0;
-
-    let totalControls = 0;
-    let completedControls = 0;
-    let totalQuestions = 0;
-    let answeredQuestions = 0;
     const perFramework = [];
-
     for (const f of frameworks) {
-      let total = 0;
-      let done = 0;
-      if (f.framework_id === EU_AI_ACT_FRAMEWORK_ID) {
-        const controls = await countSubControlsEUByProjectId(
-          f.project_framework_id,
-          organizationId,
-        );
-        const answers = await countAnswersEUByProjectId(f.project_framework_id, organizationId);
-        total = parseInt(controls.totalSubcontrols || "0", 10);
-        done = parseInt(controls.doneSubcontrols || "0", 10);
-        totalQuestions += parseInt(answers.totalAssessments || "0", 10);
-        answeredQuestions += parseInt(answers.answeredAssessments || "0", 10);
-      } else {
-        const counts = await getFrameworkDashboardQuery(
-          f.framework_id,
-          f.project_framework_id,
-          organizationId,
-        );
-        total = counts?.progress.total ?? 0;
-        done = counts?.progress.done ?? 0;
-      }
-      totalControls += total;
-      completedControls += done;
       perFramework.push({
         id: f.framework_id,
         name: f.framework_name,
-        control_progress: { total, completed: done, percentage: percentage(done, total) },
+        progress: await frameworkProgress(f, organizationId),
       });
     }
 
@@ -222,16 +190,6 @@ const getProjectComplianceProgress = async (
       project_id: params.project_id,
       frameworks: perFramework,
       framework_count: frameworks.length,
-      control_progress: {
-        total: totalControls,
-        completed: completedControls,
-        percentage: percentage(completedControls, totalControls),
-      },
-      assessment_progress: {
-        total_questions: totalQuestions,
-        answered_questions: answeredQuestions,
-        percentage: percentage(answeredQuestions, totalQuestions),
-      },
     };
   } catch (error) {
     logger.error("Error getting project compliance progress:", error);

@@ -239,6 +239,7 @@ describe("advisor tools that name a use case, through the tool bridge", () => {
     ["generate_recommendations", readinessDefs, availableReadinessTools, "project_id"],
     ["get_project_stats", complianceDefs, availableComplianceTools, "project_id"],
     ["get_compliance_details", complianceDefs, availableComplianceTools, "project_id"],
+    ["get_project_compliance_progress", complianceDefs, availableComplianceTools, "project_id"],
     ["list_models_for_use_case", modelDefs, availableModelInventoryTools, "project_id"],
   ];
 
