@@ -223,9 +223,16 @@ async def test_crud_create_list_update_delete(roles_crud):
 
     updated = await crud.update_tool_role(org, role["id"], {"max_risk_level": "high", "allowed_tools": None})
     assert updated["max_risk_level"] == "high" and updated["allowed_tools"] == []
+    assert updated["name"] == "ops"  # fields not given stay as they were
+
+    described = await crud.update_tool_role(org, role["id"], {"description": "d", "allowed_server_ids": None})
+    assert described["description"] == "d" and described["max_risk_level"] == "high"
+    cleared = await crud.update_tool_role(org, role["id"], {"description": None, "name": "ops2"})
+    assert cleared["description"] is None and cleared["name"] == "ops2"
+    assert await crud.update_tool_role(org, role["id"], {}) is None
 
     deleted = await crud.delete_tool_role(org, role["id"])
-    assert deleted["name"] == "ops" and deleted["agent_keys"] == [{"id": key, "name": "bot"}]
+    assert deleted["name"] == "ops2" and deleted["agent_keys"] == [{"id": key, "name": "bot"}]
     assert await crud.get_tool_role(org, role["id"]) is None
     assert await crud.get_key_roles(org, key) == []
     assert await crud.delete_tool_role(org, role["id"]) is None

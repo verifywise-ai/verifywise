@@ -14,12 +14,6 @@ from sqlalchemy import bindparam, text
 
 from database.db import get_db
 
-_ROLE_COLUMNS = """
-    id, name, description, max_risk_level, allowed_server_ids, allowed_tools,
-    created_by, created_at, updated_at
-"""
-
-
 async def _keys_by_role(db, org_id: int, role_ids: list[int]) -> dict[int, list[dict]]:
     """{role_id: [{id, name}, ...]} for the agent keys holding each role."""
     if not role_ids:
@@ -49,10 +43,9 @@ async def _with_keys(db, org_id: int, rows: list[dict]) -> list[dict]:
 async def list_tool_roles(org_id: int) -> list[dict]:
     async with get_db() as db:
         result = await db.execute(
-            # _ROLE_COLUMNS is a constant; every value is bound.
-            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
             text(
-                f"SELECT {_ROLE_COLUMNS} FROM ai_gateway_mcp_tool_roles "
+                "SELECT id, name, description, max_risk_level, allowed_server_ids, allowed_tools, created_by, created_at, updated_at "
+                "FROM ai_gateway_mcp_tool_roles "
                 "WHERE organization_id = :org_id ORDER BY name, id"
             ),
             {"org_id": org_id},
@@ -64,10 +57,9 @@ async def list_tool_roles(org_id: int) -> list[dict]:
 async def get_tool_role(org_id: int, role_id: int) -> Optional[dict]:
     async with get_db() as db:
         result = await db.execute(
-            # _ROLE_COLUMNS is a constant; every value is bound.
-            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
             text(
-                f"SELECT {_ROLE_COLUMNS} FROM ai_gateway_mcp_tool_roles "
+                "SELECT id, name, description, max_risk_level, allowed_server_ids, allowed_tools, created_by, created_at, updated_at "
+                "FROM ai_gateway_mcp_tool_roles "
                 "WHERE organization_id = :org_id AND id = :role_id"
             ),
             {"org_id": org_id, "role_id": role_id},
@@ -83,8 +75,6 @@ async def create_tool_role(org_id: int, data: dict) -> dict:
     already has a role with that name."""
     async with get_db() as db:
         result = await db.execute(
-            # _ROLE_COLUMNS is a constant; every value is bound.
-            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
             text(
                 "INSERT INTO ai_gateway_mcp_tool_roles ("
                 "  organization_id, name, description, max_risk_level,"
@@ -92,7 +82,7 @@ async def create_tool_role(org_id: int, data: dict) -> dict:
                 ") VALUES ("
                 "  :org_id, :name, :description, :max_risk_level,"
                 "  :allowed_server_ids, :allowed_tools, :created_by"
-                f") RETURNING {_ROLE_COLUMNS}"
+                ") RETURNING id, name, description, max_risk_level, allowed_server_ids, allowed_tools, created_by, created_at, updated_at"
             ),
             {
                 "org_id": org_id,
@@ -115,25 +105,31 @@ _UPDATABLE = ("name", "description", "max_risk_level", "allowed_server_ids", "al
 async def update_tool_role(org_id: int, role_id: int, data: dict) -> Optional[dict]:
     """Update the given fields. None when the role does not exist in this
     organization or no field was given. Raises IntegrityError on a duplicate
-    name."""
-    fields = [f for f in _UPDATABLE if f in data]
-    if not fields:
+    name. One fixed statement: a set_<field> flag says which fields change."""
+    if not any(f in data for f in _UPDATABLE):
         return None
     params: dict[str, Any] = {"org_id": org_id, "role_id": role_id}
-    for f in fields:
-        value = data[f]
-        if f in ("allowed_server_ids", "allowed_tools"):
-            value = value or []
-        params[f] = value
-    set_sql = ", ".join(f"{f} = :{f}" for f in fields) + ", updated_at = NOW()"
+    for f in _UPDATABLE:
+        params[f"set_{f}"] = f in data
+        params[f] = data.get(f)
+    params["allowed_server_ids"] = params["allowed_server_ids"] or []
+    params["allowed_tools"] = params["allowed_tools"] or []
     async with get_db() as db:
         result = await db.execute(
-            # Column names come from _UPDATABLE and _ROLE_COLUMNS; every value is bound.
-            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
             text(
-                f"UPDATE ai_gateway_mcp_tool_roles SET {set_sql} "
+                "UPDATE ai_gateway_mcp_tool_roles SET "
+                "name = CASE WHEN :set_name THEN CAST(:name AS VARCHAR) ELSE name END, "
+                "description = CASE WHEN :set_description "
+                "  THEN CAST(:description AS TEXT) ELSE description END, "
+                "max_risk_level = CASE WHEN :set_max_risk_level "
+                "  THEN CAST(:max_risk_level AS VARCHAR) ELSE max_risk_level END, "
+                "allowed_server_ids = CASE WHEN :set_allowed_server_ids "
+                "  THEN CAST(:allowed_server_ids AS INTEGER[]) ELSE allowed_server_ids END, "
+                "allowed_tools = CASE WHEN :set_allowed_tools "
+                "  THEN CAST(:allowed_tools AS TEXT[]) ELSE allowed_tools END, "
+                "updated_at = NOW() "
                 "WHERE organization_id = :org_id AND id = :role_id "
-                f"RETURNING {_ROLE_COLUMNS}"
+                "RETURNING id, name, description, max_risk_level, allowed_server_ids, allowed_tools, created_by, created_at, updated_at"
             ),
             params,
         )
@@ -152,12 +148,10 @@ async def delete_tool_role(org_id: int, role_id: int) -> Optional[dict]:
     async with get_db() as db:
         keys = await _keys_by_role(db, org_id, [role_id])
         result = await db.execute(
-            # _ROLE_COLUMNS is a constant; every value is bound.
-            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
             text(
                 "DELETE FROM ai_gateway_mcp_tool_roles "
                 "WHERE organization_id = :org_id AND id = :role_id "
-                f"RETURNING {_ROLE_COLUMNS}"
+                "RETURNING id, name, description, max_risk_level, allowed_server_ids, allowed_tools, created_by, created_at, updated_at"
             ),
             {"org_id": org_id, "role_id": role_id},
         )
@@ -176,10 +170,9 @@ async def get_roles_by_ids(org_id: int, role_ids: list[int]) -> list[dict]:
         return []
     async with get_db() as db:
         result = await db.execute(
-            # _ROLE_COLUMNS is a constant; every value is bound.
-            # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
             text(
-                f"SELECT {_ROLE_COLUMNS} FROM ai_gateway_mcp_tool_roles "
+                "SELECT id, name, description, max_risk_level, allowed_server_ids, allowed_tools, created_by, created_at, updated_at "
+                "FROM ai_gateway_mcp_tool_roles "
                 "WHERE organization_id = :org_id AND id IN :role_ids ORDER BY id"
             ).bindparams(bindparam("role_ids", expanding=True)),
             {"org_id": org_id, "role_ids": list(role_ids)},

@@ -322,7 +322,7 @@ async def update_agent_key(
         if role_ids is not None:
             try:
                 await set_key_roles(org_id, key_id, role_ids, db=db)
-            except (LookupError, ValueError):
+            except ValueError:  # the UPDATE above locked the key, so it exists
                 await db.rollback()
                 raise
         await db.commit()
