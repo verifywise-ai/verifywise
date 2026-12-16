@@ -1257,12 +1257,13 @@ describe("MCPServersPage server approval", () => {
     expect(await screen.findByText("Server rejected")).toBeInTheDocument();
   });
 
-  it("shows Withdraw only on the Editor's own non-active row", async () => {
+  it("shows Withdraw only on the Editor's own pending row", async () => {
     auth.role = "Editor";
     await load([
       pending({ id: 1, name: "Mine", submitted_by: 7 }),
       pending({ id: 2, name: "Theirs", submitted_by: 9 }),
       makeServer({ id: 3, name: "Live", approval_status: "active", submitted_by: 7 }),
+      makeServer({ id: 4, name: "Turned down", approval_status: "rejected", submitted_by: 7 }),
     ]);
     expect(screen.getAllByRole("button", { name: "Withdraw" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();

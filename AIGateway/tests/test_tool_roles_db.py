@@ -399,3 +399,104 @@ async def test_server_visibility_by_role(roles_crud):
     auditor = await sql("SELECT id FROM users WHERE id NOT IN (:e, :c) ORDER BY id LIMIT 1", e=editor, c=colleague)
     assert await ids(viewer_id=auditor, is_admin=False) == {live}
     assert await ids(viewer_id=None, is_admin=False) == {live}
+
+
+# ---------------------------------------------------------------------------
+# crud/mcp_servers.py approval functions against the real tables.
+# ---------------------------------------------------------------------------
+
+
+async def _two_users(sql):
+    first = await sql("SELECT id FROM users ORDER BY id LIMIT 1")
+    second = await sql("SELECT id FROM users WHERE id <> :a ORDER BY id LIMIT 1", a=first)
+    if first is None or second is None:
+        pytest.skip("needs two users in the test database")
+    return first, second
+
+
+async def _sa_server(sql, org, slug, status="active", submitted_by=None) -> int:
+    return await sql(
+        "INSERT INTO ai_gateway_mcp_servers (organization_id, name, slug, url, approval_status, submitted_by) "
+        "VALUES (:org, :slug, :slug, 'https://example.test/mcp', :status, :by) RETURNING id",
+        org=org, slug=slug, status=status, by=submitted_by,
+    )
+
+
+async def test_withdraw_submission_only_own_pending(roles_crud):
+    import crud.mcp_servers as servers
+
+    sql = roles_crud.sql
+    editor, colleague = await _two_users(sql)
+    org, other = await _sa_org(roles_crud), await _sa_org(roles_crud)
+    mine = await _sa_server(sql, org, "mine", "pending_review", editor)
+    mine_rejected = await _sa_server(sql, org, "mine-rejected", "rejected", editor)
+    mine_active = await _sa_server(sql, org, "mine-active", "active", editor)
+    theirs = await _sa_server(sql, org, "theirs", "pending_review", colleague)
+    other_org = await _sa_server(sql, other, "elsewhere", "pending_review", editor)
+
+    for server_id in (mine_rejected, mine_active, theirs, other_org):
+        assert await servers.withdraw_submission(org, server_id, editor) is None
+    # Another organization's id for the editor's own pending one.
+    assert await servers.withdraw_submission(other, mine, editor) is None
+
+    assert await servers.withdraw_submission(org, mine, editor) == {"id": mine, "name": "mine", "slug": "mine"}
+    left = await sql(
+        "SELECT count(*) FROM ai_gateway_mcp_servers WHERE id IN (:a, :b, :c, :d, :e)",
+        a=mine, b=mine_rejected, c=mine_active, d=theirs, e=other_org,
+    )
+    assert left == 4  # only the own pending one is gone
+
+
+async def test_set_server_approval_from_states(roles_crud):
+    import crud.mcp_servers as servers
+
+    sql = roles_crud.sql
+    reviewer, _ = await _two_users(sql)
+    org, other = await _sa_org(roles_crud), await _sa_org(roles_crud)
+    server = await _sa_server(sql, org, "srv", "pending_review")
+    theirs = await _sa_server(sql, other, "srv", "pending_review")
+
+    async def move(status, server_id=server, org_id=org):
+        row = await servers.set_server_approval(org_id, server_id, status, reviewer, "n")
+        return row and row["approval_status"]
+
+    assert await move("active", theirs) is None  # another organization's server
+    assert await move("active") == "active"  # pending -> active
+    assert await move("active") is None  # already active
+    assert await move("rejected") == "rejected"  # active -> rejected
+    assert await move("rejected") is None  # already rejected
+    assert await move("active") == "active"  # rejected -> active
+    reviewed = await sql("SELECT reviewed_by FROM ai_gateway_mcp_servers WHERE id = :id", id=server)
+    assert reviewed == reviewer
+    assert await sql("SELECT approval_status FROM ai_gateway_mcp_servers WHERE id = :id", id=theirs) == "pending_review"
+
+    fresh = await _sa_server(sql, org, "fresh", "pending_review")
+    assert await move("rejected", fresh) == "rejected"  # pending -> rejected
+    with pytest.raises(ValueError):
+        await servers.set_server_approval(org, fresh, "pending_review", reviewer, None)
+
+
+async def test_prefixed_references_literal_prefix_and_org_scope(roles_crud):
+    import crud.mcp_servers as servers
+
+    crud = roles_crud
+    org, other = await _sa_org(crud), await _sa_org(crud)
+    await crud.create_tool_role(org, {"name": "named", "max_risk_level": "low", "allowed_tools": ["my_srv-read"]})
+    # '_' and '%' would match these under LIKE; compared literally they do not.
+    await crud.create_tool_role(org, {"name": "lookalike", "max_risk_level": "low", "allowed_tools": ["myXsrv-read"]})
+    await crud.create_tool_role(org, {"name": "bare", "max_risk_level": "low", "allowed_tools": ["read", "my_srv"]})
+    await crud.create_tool_role(other, {"name": "theirs", "max_risk_level": "low", "allowed_tools": ["my_srv-read"]})
+    await crud.sql(
+        "INSERT INTO ai_gateway_mcp_agent_keys (organization_id, key_hash, key_prefix, name, blocked_tools) "
+        "VALUES (:org, md5(random()::text) || md5(random()::text), 'vwk_test', 'blocker', :blocked) RETURNING id",
+        org=org, blocked=["my_srv-delete_*"],
+    )
+    await crud.sql(
+        "INSERT INTO ai_gateway_mcp_agent_keys (organization_id, key_hash, key_prefix, name, allowed_tools) "
+        "VALUES (:org, md5(random()::text) || md5(random()::text), 'vwk_test', 'their key', :allowed) RETURNING id",
+        org=other, allowed=["my_srv-read"],
+    )
+
+    assert sorted(await servers.prefixed_references(org, "my_srv")) == ["blocker", "named"]
+    assert await servers.prefixed_references(org, "my%") == []
+    assert sorted(await servers.prefixed_references(other, "my_srv")) == ["their key", "theirs"]

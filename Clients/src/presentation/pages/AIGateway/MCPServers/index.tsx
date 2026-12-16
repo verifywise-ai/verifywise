@@ -822,7 +822,7 @@ export default function MCPServersPage() {
                   </Tooltip>
                 )}
                 {isEditor &&
-                  approvalOf(srv) !== "active" &&
+                  approvalOf(srv) === "pending_review" &&
                   userId !== null &&
                   srv.submitted_by === userId && (
                     <Tooltip title="Withdraw" arrow>

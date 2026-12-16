@@ -268,10 +268,11 @@ class TestReview:
 
 class TestWithdraw:
     async def test_editor_withdraws_only_own(self, fakes, monkeypatch):
-        # Not theirs, or already active: the CRUD matches nothing -> 404.
+        # Not theirs, or not pending (active or rejected): the CRUD matches nothing -> 404.
         with pytest.raises(HTTPException) as e:
             await router.withdraw_mcp_server_submission(9, _request(role="Editor", user_id=5))
         assert e.value.status_code == 404
+        assert e.value.detail == "Pending submission not found"
         assert fakes.withdrawn == [(1, 9, 5)] and fakes.notify.call_count == 0
 
         fakes.withdraw_result = {"id": 9, "name": "S"}
@@ -283,14 +284,15 @@ class TestWithdraw:
             await router.withdraw_mcp_server_submission(9, _request(role="Auditor"))
         assert e.value.status_code == 403
 
-    async def test_withdraw_sql_is_scoped_to_own_unapproved(self, monkeypatch):
+    async def test_withdraw_sql_is_scoped_to_own_pending(self, monkeypatch):
         queries = _capture_db(monkeypatch, servers_crud, first=None)
         assert await servers_crud.withdraw_submission(1, 9, 5) is None
         sql, params = queries[0]
         assert "DELETE FROM ai_gateway_mcp_servers" in sql
         for clause in ("organization_id = :org_id", "id = :server_id",
-                       "submitted_by = :user_id", "approval_status <> 'active'"):
+                       "submitted_by = :user_id", "approval_status = 'pending_review'"):
             assert clause in sql
+        assert "<> 'active'" not in sql
         assert params == {"org_id": 1, "server_id": 9, "user_id": 5}
 
 
@@ -336,6 +338,19 @@ class TestSlugEdit:
     async def test_slug_change_allowed_without_refs(self, fakes):
         await router.update_mcp_server(9, _request({"slug": "new"}))
         assert fakes.updated["slug"] == "new"
+
+    async def test_slug_change_to_a_taken_slug_is_409(self, fakes, monkeypatch):
+        from sqlalchemy.exc import IntegrityError
+
+        async def taken(org_id, server_id, data):
+            raise IntegrityError("UPDATE", {}, Exception("duplicate key"))
+
+        monkeypatch.setattr(router.mcp_servers_crud, "update_mcp_server", taken)
+        with pytest.raises(HTTPException) as e:
+            await router.update_mcp_server(9, _request({"slug": "jira"}))
+        assert e.value.status_code == 409
+        assert e.value.detail == "Slug 'jira' already exists"
+        assert fakes.notify.call_count == 0
 
     async def test_unchanged_slug_skips_the_check(self, fakes):
         fakes.refs = ["Read only"]

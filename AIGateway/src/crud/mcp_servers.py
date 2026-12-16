@@ -423,7 +423,8 @@ async def set_server_approval(
 
 async def withdraw_submission(org_id: int, server_id: int, user_id: int) -> Optional[dict]:
     """Delete a submission its submitter takes back. Only their own, and only
-    while it is not approved; None otherwise."""
+    while it waits for review; a rejected one stays until an Admin deletes
+    it. None otherwise."""
     async with get_db() as db:
         result = await db.execute(
             text("""
@@ -431,7 +432,7 @@ async def withdraw_submission(org_id: int, server_id: int, user_id: int) -> Opti
                 WHERE organization_id = :org_id
                   AND id = :server_id
                   AND submitted_by = :user_id
-                  AND approval_status <> 'active'
+                  AND approval_status = 'pending_review'
                 RETURNING id, name, slug
             """),
             {"org_id": org_id, "server_id": server_id, "user_id": user_id},

@@ -2,6 +2,7 @@ import re
 import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
+from sqlalchemy.exc import IntegrityError
 from typing import Any, Optional
 
 from utils.auth import get_org_id, get_role, get_user_id, require_admin, require_admin_or_editor
@@ -153,7 +154,6 @@ async def _insert_server(org_id: int, body: dict) -> dict:
     try:
         server = await mcp_servers_crud.create_mcp_server(org_id, body)
     except Exception as e:
-        from sqlalchemy.exc import IntegrityError
         if isinstance(e, IntegrityError):
             raise HTTPException(status_code=409, detail=f"Slug '{body.get('slug')}' already exists")
         raise HTTPException(status_code=500, detail="Failed to create MCP server")
@@ -216,7 +216,8 @@ async def submit_mcp_server(request: Request) -> Any:
 
 @router.delete("/submissions/{server_id}")
 async def withdraw_mcp_server_submission(server_id: int, request: Request) -> Any:
-    """The submitter takes back a submission that is not approved yet."""
+    """The submitter takes back a submission while it waits for review. A
+    rejected one stays until an Admin deletes it."""
     require_admin_or_editor(request)
 
     org_id = get_org_id(request)
@@ -224,7 +225,7 @@ async def withdraw_mcp_server_submission(server_id: int, request: Request) -> An
 
     withdrawn = await mcp_servers_crud.withdraw_submission(org_id, server_id, user_id)
     if not withdrawn:
-        raise HTTPException(status_code=404, detail="Submission not found")
+        raise HTTPException(status_code=404, detail="Pending submission not found")
 
     await notify_config_change(
         org_id,
@@ -372,7 +373,11 @@ async def update_mcp_server(server_id: int, request: Request) -> Any:
     )
     enabling = body.get("is_active") is True and not existing.get("is_active")
 
-    updated = await mcp_servers_crud.update_mcp_server(org_id, server_id, body)
+    try:
+        updated = await mcp_servers_crud.update_mcp_server(org_id, server_id, body)
+    except IntegrityError:
+        # UNIQUE (organization_id, slug): another server already has it.
+        raise HTTPException(status_code=409, detail=f"Slug '{slug}' already exists")
     if not updated:
         raise HTTPException(status_code=500, detail="Failed to update MCP server")
 
