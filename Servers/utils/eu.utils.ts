@@ -1,5 +1,6 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
+import { insertRows, idsInOrder } from "./insertRows.utils";
 import { AnswerEU, AnswerEUModel } from "../domain.layer/frameworks/EU-AI-Act/answerEU.model";
 import {
   AssessmentEU,
@@ -28,12 +29,17 @@ import { STATUSES_ANSWERS, STATUSES_COMPLIANCE } from "../types/status.type";
 import { AnswerEURisksModel } from "../domain.layer/frameworks/EU-AI-Act/answerEURisks.model";
 import { validateRiskArray } from "./utility.utils";
 import { structItemInEuAiActSql, structItemInFrameworkSql } from "./euAiActStructItem.sql";
-import { getEvidenceFilesForEntities } from "./files/evidenceFiles.utils";
+import {
+  deleteFileEntityLinksBatch,
+  getEvidenceFilesForEntities,
+  linkFilesToEntityBatch,
+} from "./files/evidenceFiles.utils";
 import { logStructured } from "./logger/fileLogger";
 import { demoDueDate } from "./demoSeedFields";
-import { highRiskRolesArraySql } from "./highRiskRoles.utils";
+import { highRiskRolesArraySql, normalizeHighRiskRoles } from "./highRiskRoles.utils";
 import { recordUpdateChanges, writtenValues } from "./changeHistory.base.utils";
 import { ProjectViewer, projectVisibilitySql } from "./projectVisibility.utils";
+import { organizationRiskIdsQuery } from "./risk.utils";
 
 // Skips the questions moved to EU AI Act (organization), as createNewAnswersEUQuery
 // does, so the two stay paired by position.
@@ -146,6 +152,158 @@ export const countSubControlsEUByProjectId = async (
   };
 };
 
+/**
+ * Batched countAnswersEUByProjectId for many project frameworks: one GROUP BY
+ * query instead of one per pairing. Pairings without answers are absent from
+ * the result; callers treat them as zeros.
+ */
+export const countAnswersEUByProjectFrameworkIds = async (
+  projectFrameworkIds: number[],
+  organizationId: number,
+): Promise<Map<number, { totalAssessments: number; answeredAssessments: number }>> => {
+  const counts = new Map<number, { totalAssessments: number; answeredAssessments: number }>();
+  if (projectFrameworkIds.length === 0) return counts;
+  const rows = (await sequelize.query(
+    `SELECT a.projects_frameworks_id AS pf_id,
+            COUNT(*)::int AS "total",
+            COUNT(CASE WHEN ans.status = 'Done' THEN 1 END)::int AS "answered"
+     FROM
+      assessments a JOIN answers_eu ans ON a.organization_id = ans.organization_id AND a.id = ans.assessment_id
+      JOIN questions_struct_eu q ON q.id = ans.question_id
+      JOIN projects_frameworks pf ON pf.organization_id = a.organization_id AND pf.id = a.projects_frameworks_id
+      WHERE a.organization_id = :organizationId AND a.projects_frameworks_id IN (:projectFrameworkIds)
+        AND ${structItemInFrameworkSql("q", "pf.framework_id")}
+      GROUP BY a.projects_frameworks_id;`,
+    {
+      replacements: { organizationId, projectFrameworkIds },
+      type: QueryTypes.SELECT,
+    },
+  )) as { pf_id: number; total: number; answered: number }[];
+  for (const row of rows) {
+    counts.set(Number(row.pf_id), {
+      totalAssessments: row.total,
+      answeredAssessments: row.answered,
+    });
+  }
+  return counts;
+};
+
+/**
+ * Batched countSubControlsEUByProjectId for many project frameworks: resolves
+ * the visible categories of every pairing with three reads (pairing rows,
+ * struct control placements, category tier/role tags), then one GROUP BY count
+ * filtered by each pairing's visible categories.
+ */
+export const countSubControlsEUByProjectFrameworkIds = async (
+  projectFrameworkIds: number[],
+  organizationId: number,
+): Promise<Map<number, { totalSubcontrols: number; doneSubcontrols: number }>> => {
+  const counts = new Map<number, { totalSubcontrols: number; doneSubcontrols: number }>();
+  if (projectFrameworkIds.length === 0) return counts;
+
+  const projectRows = (await sequelize.query(
+    `SELECT pf.id AS pf_id, p.high_risk_roles AS roles, p.ai_risk_classification AS tier, pf.framework_id
+     FROM projects_frameworks pf
+     JOIN projects p ON p.id = pf.project_id AND p.organization_id = pf.organization_id
+     WHERE pf.id IN (:projectFrameworkIds) AND pf.organization_id = :organizationId;`,
+    {
+      replacements: { projectFrameworkIds, organizationId },
+      type: QueryTypes.SELECT,
+    },
+  )) as { pf_id: number; roles: string[] | null; tier: string; framework_id: number }[];
+
+  // Which categories hold a control of which framework (shared struct table)
+  const structPairs = (await sequelize.query(
+    `SELECT DISTINCT control_category_id, COALESCE(moved_to_framework_id, ${EU_AI_ACT_FRAMEWORK_ID}) AS framework_id
+     FROM controls_struct_eu;`,
+    { type: QueryTypes.SELECT },
+  )) as { control_category_id: number; framework_id: number }[];
+  const structFrameworksByCategory = new Map<number, Set<number>>();
+  for (const pair of structPairs) {
+    const bucket = structFrameworksByCategory.get(pair.control_category_id);
+    if (bucket) {
+      bucket.add(pair.framework_id);
+    } else {
+      structFrameworksByCategory.set(pair.control_category_id, new Set([pair.framework_id]));
+    }
+  }
+
+  const categoryRows = (await sequelize.query(
+    `SELECT cc.id,
+            COALESCE(array_agg(DISTINCT rt.name) FILTER (WHERE rt.name IS NOT NULL), '{}') AS tiers,
+            COALESCE(array_agg(DISTINCT r.name) FILTER (WHERE r.name IS NOT NULL), '{}') AS roles
+     FROM controlcategories_struct_eu cc
+     JOIN frameworks f ON f.id = cc.framework_id
+     LEFT JOIN controlcategories_struct_eu__risk_tiers cct ON cct.control_category_id = cc.id
+     LEFT JOIN eu_act_risk_tiers rt ON rt.id = cct.risk_tier_id
+     LEFT JOIN controlcategories_struct_eu__roles ccr ON ccr.control_category_id = cc.id
+     LEFT JOIN eu_act_roles r ON r.id = ccr.role_id
+     WHERE f.name = 'EU AI Act'
+     GROUP BY cc.id;`,
+    { type: QueryTypes.SELECT },
+  )) as { id: number; tiers: string[]; roles: string[] }[];
+
+  // Same visibility rule as getVisibleEuCategoryIdsForProject, computed per
+  // pairing in memory.
+  const ROLE_FILTERED_TIERS = new Set(["High risk", "GPAI"]);
+  const visiblePairs: { pfId: number; categoryId: number }[] = [];
+  for (const project of projectRows) {
+    const projectRoles = normalizeHighRiskRoles(project.roles);
+    const applyRoleFilter = ROLE_FILTERED_TIERS.has(project.tier);
+    for (const category of categoryRows) {
+      if (!structFrameworksByCategory.get(category.id)?.has(project.framework_id)) continue;
+      if (project.framework_id !== EU_AI_ACT_FRAMEWORK_ID) {
+        visiblePairs.push({ pfId: project.pf_id, categoryId: category.id });
+        continue;
+      }
+      if (category.tiers.includes("General Risk")) {
+        visiblePairs.push({ pfId: project.pf_id, categoryId: category.id });
+        continue;
+      }
+      if (!category.tiers.includes(project.tier)) continue;
+      if (!applyRoleFilter || projectRoles.some((role) => category.roles.includes(role))) {
+        visiblePairs.push({ pfId: project.pf_id, categoryId: category.id });
+      }
+    }
+  }
+
+  if (visiblePairs.length === 0) return counts;
+
+  const replacements: Record<string, any> = { organizationId, projectFrameworkIds };
+  const pairClauses = visiblePairs.map((pair, i) => {
+    replacements[`pf_${i}`] = pair.pfId;
+    replacements[`cc_${i}`] = pair.categoryId;
+    return `(:pf_${i}, :cc_${i})`;
+  });
+
+  const rows = (await sequelize.query(
+    `SELECT c.projects_frameworks_id AS pf_id,
+            COUNT(*)::int AS "total",
+            COUNT(CASE WHEN sc.status = 'Done' THEN 1 END)::int AS "done"
+     FROM controls_eu c
+     JOIN subcontrols_eu sc
+       ON c.organization_id = sc.organization_id AND c.id = sc.control_id
+     JOIN controls_struct_eu cs ON c.control_meta_id = cs.id
+     JOIN projects_frameworks pf ON pf.organization_id = c.organization_id AND pf.id = c.projects_frameworks_id
+     WHERE c.organization_id = :organizationId
+       AND c.projects_frameworks_id IN (:projectFrameworkIds)
+       AND (c.projects_frameworks_id, cs.control_category_id) IN (VALUES ${pairClauses.join(", ")})
+       AND ${structItemInFrameworkSql("cs", "pf.framework_id")}
+     GROUP BY c.projects_frameworks_id;`,
+    {
+      replacements,
+      type: QueryTypes.SELECT,
+    },
+  )) as { pf_id: number; total: number; done: number }[];
+  for (const row of rows) {
+    counts.set(Number(row.pf_id), {
+      totalSubcontrols: row.total,
+      doneSubcontrols: row.done,
+    });
+  }
+  return counts;
+};
+
 export const getTopicByIdForProjectQuery = async (
   topicStructId: number,
   projectFrameworkId: number,
@@ -179,18 +337,24 @@ export const getTopicByIdForProjectQuery = async (
 
   const subtopicStruct = await getAllSubTopicsQuery(topic.id!, organizationId);
   (topic.dataValues as any).subTopics = subtopicStruct;
-  for (let subtopic of subtopicStruct) {
-    const questionAnswers = await getAllQuestionsQuery(
-      subtopic.id!,
-      assessmentId,
-      organizationId,
-      null,
-      viewer,
-    );
-    (subtopic.dataValues as any).questions = [];
-    for (let question of questionAnswers) {
-      (subtopic.dataValues as any).questions.push({ ...question });
+  const questionAnswers = await getQuestionsBySubTopicStructIdsQuery(
+    subtopicStruct.map((st) => st.id!),
+    assessmentId,
+    organizationId,
+    null,
+    viewer,
+  );
+  const questionsBySubTopic = new Map<number, typeof questionAnswers>();
+  for (const question of questionAnswers) {
+    const bucket = questionsBySubTopic.get(question.subtopic_id!);
+    if (bucket) {
+      bucket.push({ ...question });
+    } else {
+      questionsBySubTopic.set(question.subtopic_id!, [{ ...question }]);
     }
+  }
+  for (let subtopic of subtopicStruct) {
+    (subtopic.dataValues as any).questions = questionsBySubTopic.get(subtopic.id!) ?? [];
   }
   return topic;
 };
@@ -378,13 +542,45 @@ export const getAllSubTopicsQuery = async (
   return subtopicStruct;
 };
 
-export const getAllQuestionsQuery = async (
-  subtopicId: number,
+/**
+ * All subtopics of several struct topics in one query (shared catalogue, so
+ * no organization filter, same as getAllSubTopicsQuery).
+ */
+export const getSubTopicsByTopicStructIdsQuery = async (
+  topicIds: number[],
+  transaction: Transaction | null = null,
+) => {
+  if (topicIds.length === 0) {
+    return [];
+  }
+  const subtopicStruct = await sequelize.query(
+    `SELECT * FROM subtopics_struct_eu WHERE topic_id IN (:topicIds) ORDER BY order_no, id;`,
+    {
+      replacements: { topicIds },
+      mapToModel: true,
+      model: SubtopicStructEUModel,
+      ...(transaction && { transaction }),
+    },
+  );
+  return subtopicStruct;
+};
+
+/**
+ * All question-answers of several struct subtopics of one assessment in three
+ * queries (select, evidence files, risks) instead of three per subtopic.
+ * Same row shape and ORDER BY created_at DESC, question_id ASC per subtopic
+ * as the per-subtopic loader it replaced.
+ */
+export const getQuestionsBySubTopicStructIdsQuery = async (
+  subtopicIds: number[],
   assessmentId: number,
   organizationId: number,
   transaction: Transaction | null = null,
   viewer?: ProjectViewer,
 ) => {
+  if (subtopicIds.length === 0) {
+    return [];
+  }
   const copiedFrom = copiedFromJoinSql("a", viewer);
   const result = (await sequelize.query(
     `SELECT
@@ -411,13 +607,13 @@ export const getAllQuestionsQuery = async (
       JOIN projects_frameworks pf ON pf.organization_id = s.organization_id AND pf.id = s.projects_frameworks_id
       ${copiedFrom.sql}
       WHERE
-      a.organization_id = :organizationId AND q.subtopic_id = :subtopic_id AND a.assessment_id = :assessment_id
+      a.organization_id = :organizationId AND q.subtopic_id IN (:subtopicIds) AND a.assessment_id = :assessment_id
         AND ${structItemInFrameworkSql("q", "pf.framework_id")}
       ORDER BY created_at DESC, question_id ASC;`,
     {
       replacements: {
         organizationId,
-        subtopic_id: subtopicId,
+        subtopicIds,
         assessment_id: assessmentId,
         ...copiedFrom.replacements,
       },
@@ -436,21 +632,33 @@ export const getAllQuestionsQuery = async (
     "evidence",
   );
 
+  // Batch fetch linked risks for all answers
+  const riskRows = (
+    answerIds.length > 0
+      ? await sequelize.query(
+          `SELECT answer_id, projects_risks_id FROM answers_eu__risks WHERE organization_id = :organizationId AND answer_id IN (:answerIds)`,
+          {
+            replacements: { organizationId, answerIds },
+            type: QueryTypes.SELECT,
+            ...(transaction && { transaction }),
+          },
+        )
+      : []
+  ) as { answer_id: number; projects_risks_id: number }[];
+  const risksByAnswer = new Map<number, number[]>();
+  for (const risk of riskRows) {
+    const bucket = risksByAnswer.get(risk.answer_id);
+    if (bucket) {
+      bucket.push(risk.projects_risks_id);
+    } else {
+      risksByAnswer.set(risk.answer_id, [risk.projects_risks_id]);
+    }
+  }
+
   for (let questionAnswer of questionAnswers) {
-    (questionAnswer as any).risks = [];
+    (questionAnswer as any).risks = risksByAnswer.get(questionAnswer.answer_id!) || [];
     // Attach evidence files from file_entity_links
     (questionAnswer as any).evidence_files = evidenceFilesMap.get(questionAnswer.answer_id!) || [];
-
-    const risks = (await sequelize.query(
-      `SELECT projects_risks_id FROM answers_eu__risks WHERE organization_id = :organizationId AND answer_id = :id`,
-      {
-        replacements: { organizationId, id: questionAnswer.answer_id },
-        transaction,
-      },
-    )) as [{ projects_risks_id: number }[], number];
-    for (let risk of risks[0]) {
-      (questionAnswer as any).risks.push(risk.projects_risks_id);
-    }
   }
   return questionAnswers;
 };
@@ -468,25 +676,43 @@ export const getAssessmentsEUByIdQuery = async (
   viewer?: ProjectViewer,
 ) => {
   const topicStruct = await getAllTopicsQuery(organizationId, transaction);
-  for (let topic of topicStruct) {
-    const subtopicStruct = await getAllSubTopicsQuery(topic.id!, organizationId, transaction);
-    const subtopicsWithQuestions = [];
-    for (let subtopic of subtopicStruct) {
-      const questionAnswers = await getAllQuestionsQuery(
-        subtopic.id!,
-        assessmentId,
-        organizationId,
-        transaction,
-        viewer,
-      );
-      if (questionAnswers.length === 0) continue;
-      (subtopic.dataValues as any).questions = [];
-      for (let question of questionAnswers) {
-        (subtopic.dataValues as any).questions.push({ ...question });
-      }
-      subtopicsWithQuestions.push(subtopic);
+  const subtopicStruct = await getSubTopicsByTopicStructIdsQuery(
+    topicStruct.map((t) => t.id!),
+    transaction,
+  );
+  const questionAnswers = await getQuestionsBySubTopicStructIdsQuery(
+    subtopicStruct.map((st) => st.id!),
+    assessmentId,
+    organizationId,
+    transaction,
+    viewer,
+  );
+
+  const questionsBySubTopic = new Map<number, typeof questionAnswers>();
+  for (const question of questionAnswers) {
+    const bucket = questionsBySubTopic.get(question.subtopic_id!);
+    if (bucket) {
+      bucket.push({ ...question });
+    } else {
+      questionsBySubTopic.set(question.subtopic_id!, [{ ...question }]);
     }
-    (topic.dataValues as any).subTopics = subtopicsWithQuestions;
+  }
+
+  const subTopicsByTopic = new Map<number, typeof subtopicStruct>();
+  for (const subtopic of subtopicStruct) {
+    const questions = questionsBySubTopic.get(subtopic.id!) ?? [];
+    if (questions.length === 0) continue;
+    (subtopic.dataValues as any).questions = questions;
+    const bucket = subTopicsByTopic.get(subtopic.topic_id!);
+    if (bucket) {
+      bucket.push(subtopic);
+    } else {
+      subTopicsByTopic.set(subtopic.topic_id!, [subtopic]);
+    }
+  }
+
+  for (let topic of topicStruct) {
+    (topic.dataValues as any).subTopics = subTopicsByTopic.get(topic.id!) ?? [];
   }
   return topicStruct.filter((topic) => (topic.dataValues as any).subTopics.length > 0);
 };
@@ -532,6 +758,63 @@ export const getControlStructByControlCategoryIdQuery = async (controlCategoryId
   return controlsStruct;
 };
 
+/**
+ * Subcontrol counts for many controls in one GROUP BY query instead of one
+ * query per control. Controls with no subcontrols are absent from the result;
+ * callers treat them as zero, matching the old per-control COUNT(*) = 0 row.
+ */
+const getSubControlsCalculationsByControlIds = async (
+  controlIds: number[],
+  organizationId: number,
+  owner?: number,
+  approver?: number,
+  dueDateFilter?: number,
+): Promise<Map<number, { numberOfSubcontrols: number; numberOfDoneSubcontrols: number }>> => {
+  const counts = new Map<
+    number,
+    { numberOfSubcontrols: number; numberOfDoneSubcontrols: number }
+  >();
+  if (controlIds.length === 0) return counts;
+
+  const conditions: string[] = ["c.organization_id = :organizationId", "c.id IN (:controlIds)"];
+  const replacements: any = { organizationId, controlIds };
+
+  if (owner !== undefined) {
+    conditions.push("c.owner = :owner");
+    replacements.owner = owner;
+  }
+
+  if (approver !== undefined) {
+    conditions.push("c.approver = :approver");
+    replacements.approver = approver;
+  }
+
+  if (dueDateFilter !== undefined) {
+    conditions.push(
+      `c.due_date IS NOT NULL AND c.due_date >= CURRENT_DATE AND c.due_date <= CURRENT_DATE + :dueDateFilter * INTERVAL '1 day'`,
+    );
+    replacements.dueDateFilter = dueDateFilter;
+  }
+
+  const rows = (await sequelize.query(
+    `SELECT c.id AS control_id, COUNT(sc.id)::int AS "numberOfSubcontrols", COUNT(CASE WHEN sc.status = 'Done' THEN 1 END)::int AS "numberOfDoneSubcontrols" FROM
+      controls_eu c JOIN subcontrols_eu sc ON c.organization_id = sc.organization_id AND c.id = sc.control_id
+      WHERE ${conditions.join(" AND ")}
+      GROUP BY c.id;`,
+    {
+      replacements,
+      type: QueryTypes.SELECT,
+    },
+  )) as { control_id: number; numberOfSubcontrols: number; numberOfDoneSubcontrols: number }[];
+  for (const row of rows) {
+    counts.set(Number(row.control_id), {
+      numberOfSubcontrols: row.numberOfSubcontrols,
+      numberOfDoneSubcontrols: row.numberOfDoneSubcontrols,
+    });
+  }
+  return counts;
+};
+
 export const getControlStructByControlCategoryIdForAProjectQuery = async (
   controlCategoryId: number,
   projectFrameworkId: number,
@@ -559,18 +842,20 @@ export const getControlStructByControlCategoryIdForAProjectQuery = async (
       },
     },
   )) as [Partial<ControlStructEUModel & ControlEUModel & { control_id: number }>[], number];
+  const calcByControlId = await getSubControlsCalculationsByControlIds(
+    controlsStruct[0].map((c) => c.control_id!).filter(Boolean),
+    organizationId,
+    owner,
+    approver,
+    dueDateFilter,
+  );
   for (let control of controlsStruct[0]) {
-    const subControlsCalculations = await getSubControlsCalculations(
-      control.control_id!,
-      organizationId,
-      owner,
-      approver,
-      dueDateFilter,
-    );
-    (control as any).numberOfSubcontrols = parseInt(subControlsCalculations.numberOfSubcontrols);
-    (control as any).numberOfDoneSubcontrols = parseInt(
-      subControlsCalculations.numberOfDoneSubcontrols,
-    );
+    const calc = calcByControlId.get(control.control_id!) ?? {
+      numberOfSubcontrols: 0,
+      numberOfDoneSubcontrols: 0,
+    };
+    (control as any).numberOfSubcontrols = calc.numberOfSubcontrols;
+    (control as any).numberOfDoneSubcontrols = calc.numberOfDoneSubcontrols;
   }
   return controlsStruct[0].filter((control) => (control as any).numberOfSubcontrols > 0);
 };
@@ -620,11 +905,82 @@ export const getSubControlsByIdQuery = async (
   transaction: Transaction | null = null,
   viewer?: ProjectViewer,
 ) => {
+  // Same rows, order and shape as the batched reader, which loads the risks of
+  // every subcontrol in one query instead of one query per subcontrol.
+  return getSubControlsByControlIdsQuery(
+    [subControlId],
+    owner,
+    approver,
+    dueDateFilter,
+    organizationId,
+    transaction,
+    viewer,
+  );
+};
+
+/**
+ * Batched getControlByIdQuery: the same rows for many controls in one query.
+ */
+export const getControlsEUByIdsQuery = async (
+  controlIds: number[],
+  organizationId: number,
+  transaction: Transaction | null = null,
+  viewer?: ProjectViewer,
+) => {
+  if (controlIds.length === 0) {
+    return [];
+  }
+  const copiedFrom = copiedFromJoinSql("c", viewer);
+  const result = (await sequelize.query(
+    `SELECT
+      cs.title AS title,
+      cs.description AS description,
+      cs.order_no AS order_no,
+      cs.control_category_id AS control_category_id,
+      c.id AS id,
+      c.status AS status,
+      c.approver AS approver,
+      c.risk_review AS risk_review,
+      c.owner AS owner,
+      c.reviewer AS reviewer,
+      c.due_date AS due_date,
+      c.implementation_details AS implementation_details,
+      c.created_at AS created_at,
+      ${copiedFromColumnsSql("c")}
+    FROM controls_eu c JOIN controls_struct_eu cs ON c.control_meta_id = cs.id
+      ${copiedFrom.sql}
+    WHERE c.organization_id = :organizationId AND c.id IN (:controlIds)
+    ORDER BY created_at DESC, id ASC;`,
+    {
+      replacements: { organizationId, controlIds, ...copiedFrom.replacements },
+      ...(transaction && { transaction }),
+    },
+  )) as [Partial<ControlEUModel & ControlStructEUModel>[], number];
+  return result[0];
+};
+
+/**
+ * Batched getSubControlsByIdQuery: the same rows for many controls in four
+ * queries (select, evidence files, feedback files, risks) instead of 3 + one
+ * per subcontrol.
+ */
+export const getSubControlsByControlIdsQuery = async (
+  controlIds: number[],
+  owner: number | undefined,
+  approver: number | undefined,
+  dueDateFilter: number | undefined,
+  organizationId: number,
+  transaction: Transaction | null = null,
+  viewer?: ProjectViewer,
+) => {
+  if (controlIds.length === 0) {
+    return [];
+  }
   const conditions: string[] = [
     "sc.organization_id = :organizationId",
-    "sc.control_id = :control_id",
+    "sc.control_id IN (:controlIds)",
   ];
-  const replacements: any = { organizationId, control_id: subControlId };
+  const replacements: any = { organizationId, controlIds };
 
   const filterFields: { key: "owner" | "approver"; value: number | undefined }[] = [
     { key: "owner", value: owner },
@@ -695,28 +1051,38 @@ export const getSubControlsByIdQuery = async (
     "feedback",
   );
 
-  // Load risks for each subcontrol
+  // Batch fetch linked risks for all subcontrols
+  const riskRows = (
+    subcontrolIds.length > 0
+      ? await sequelize.query(
+          `SELECT subcontrol_id, projects_risks_id FROM subcontrols_eu__risks WHERE organization_id = :organizationId AND subcontrol_id IN (:subcontrolIds) ORDER BY subcontrol_id, projects_risks_id`,
+          {
+            replacements: { organizationId, subcontrolIds },
+            type: QueryTypes.SELECT,
+            ...(transaction && { transaction }),
+          },
+        )
+      : []
+  ) as { subcontrol_id: number; projects_risks_id: number }[];
+  const risksBySubControl = new Map<number, number[]>();
+  for (const risk of riskRows) {
+    const bucket = risksBySubControl.get(risk.subcontrol_id);
+    if (bucket) {
+      bucket.push(risk.projects_risks_id);
+    } else {
+      risksBySubControl.set(risk.subcontrol_id, [risk.projects_risks_id]);
+    }
+  }
+
   for (let subControl of subControls[0]) {
-    (subControl as any).risks = [];
+    (subControl as any).risks = risksBySubControl.get(subControl.id!) || [];
     // Attach evidence and feedback files from file_entity_links
     (subControl as any).evidence_files = evidenceFilesMap.get(subControl.id!) || [];
     (subControl as any).feedback_files = feedbackFilesMap.get(subControl.id!) || [];
-
-    const risks = (await sequelize.query(
-      `SELECT projects_risks_id FROM subcontrols_eu__risks WHERE organization_id = :organizationId AND subcontrol_id = :id`,
-      {
-        replacements: { organizationId, id: subControl.id },
-        ...(transaction && { transaction }),
-      },
-    )) as [{ projects_risks_id: number }[], number];
-    for (let risk of risks[0]) {
-      (subControl as any).risks.push(risk.projects_risks_id);
-    }
   }
 
   return subControls[0];
 };
-
 export const getCompliancesEUByIdQuery = async (
   controlIds: number[],
   organizationId: number,
@@ -735,27 +1101,37 @@ export const getCompliancesEUByIdQuery = async (
     controlCategoryIdIndexMap.set(controlCategory.id, i);
   }
 
-  for (let controlId of controlIds) {
-    const controls = await getControlByIdQuery(controlId, organizationId, transaction, viewer);
-
-    for (let control of controls) {
-      (controlCategoriesStruct as any)[
-        controlCategoryIdIndexMap.get(control.control_category_id)
-      ].dataValues.controls.push(control);
-      const subControls = await getSubControlsByIdQuery(
-        control.id!,
-        undefined,
-        undefined,
-        undefined,
-        organizationId,
-        transaction,
-        viewer,
-      );
-      (control as any).subControls = [];
-      for (let subControl of subControls) {
-        (control as any).subControls.push({ ...subControl });
-      }
+  // Batched reads: one controls query, one subcontrols query (+ 3 batched
+  // file/risk queries inside) instead of per-control loops.
+  const controls = await getControlsEUByIdsQuery(controlIds, organizationId, transaction, viewer);
+  const controlsById = new Map(controls.map((c) => [c.id!, c]));
+  const subControls = await getSubControlsByControlIdsQuery(
+    controlIds,
+    undefined,
+    undefined,
+    undefined,
+    organizationId,
+    transaction,
+    viewer,
+  );
+  const subControlsByControlId = new Map<number, typeof subControls>();
+  for (let subControl of subControls) {
+    const bucket = subControlsByControlId.get((subControl as any).control_id!);
+    if (bucket) {
+      bucket.push({ ...subControl });
+    } else {
+      subControlsByControlId.set((subControl as any).control_id!, [{ ...subControl }]);
     }
+  }
+
+  // Iterate the requested ids in input order, as the per-id loop did
+  for (let controlId of controlIds) {
+    const control = controlsById.get(controlId);
+    if (!control) continue;
+    (control as any).subControls = subControlsByControlId.get(control.id!) ?? [];
+    (controlCategoriesStruct as any)[
+      controlCategoryIdIndexMap.get(control.control_category_id)
+    ].dataValues.controls.push(control);
   }
   return controlCategoriesStruct;
 };
@@ -825,6 +1201,64 @@ export const getVisibleEuCategoryIdsForProject = async (
   // undefined (reading 'tier')" and failed whole report runs.
   if (!project) return [];
 
+  return getVisibleEuCategoryIdsForProfile(project, transaction);
+};
+
+type EuVisibilityProfile = { roles: string[] | null; tier: string; framework_id: number };
+
+/**
+ * Batched getVisibleEuCategoryIdsForProject: the visible category ids of many
+ * project frameworks. One query reads every pairing's tier, roles and
+ * framework; the visibility rule then runs once per distinct (framework, tier,
+ * role set), since pairings that share them see the same categories. A
+ * pairing that does not exist in the organization maps to [], as in the single
+ * version.
+ */
+export const getVisibleEuCategoryIdsForProjects = async (
+  projectFrameworkIds: number[],
+  organizationId: number,
+  transaction: Transaction | null = null,
+): Promise<Map<number, number[]>> => {
+  const result = new Map<number, number[]>();
+  if (projectFrameworkIds.length === 0) return result;
+
+  const profiles = (await sequelize.query(
+    `SELECT pf.id AS projects_frameworks_id, p.high_risk_roles AS roles,
+            p.ai_risk_classification AS tier, pf.framework_id
+     FROM projects p
+     JOIN projects_frameworks pf ON pf.project_id = p.id
+       AND pf.organization_id = p.organization_id
+     WHERE pf.id IN (:projectFrameworkIds)
+       AND pf.organization_id = :organizationId`,
+    {
+      replacements: { projectFrameworkIds, organizationId },
+      type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
+    },
+  )) as (EuVisibilityProfile & { projects_frameworks_id: number })[];
+
+  const byProfile = new Map<string, { profile: EuVisibilityProfile; pfIds: number[] }>();
+  for (const row of profiles) {
+    const roleKey = [...normalizeHighRiskRoles(row.roles)].sort().join(",");
+    const key = `${row.framework_id}|${row.tier ?? ""}|${roleKey}`;
+    const group = byProfile.get(key);
+    if (group) group.pfIds.push(Number(row.projects_frameworks_id));
+    else byProfile.set(key, { profile: row, pfIds: [Number(row.projects_frameworks_id)] });
+  }
+
+  for (const id of projectFrameworkIds) result.set(id, []);
+  for (const { profile, pfIds } of byProfile.values()) {
+    const visible = await getVisibleEuCategoryIdsForProfile(profile, transaction);
+    for (const id of pfIds) result.set(id, visible);
+  }
+  return result;
+};
+
+/** The visibility rule itself, for one pairing's tier, roles and framework. */
+const getVisibleEuCategoryIdsForProfile = async (
+  project: EuVisibilityProfile,
+  transaction: Transaction | null,
+): Promise<number[]> => {
   const ROLE_FILTERED_TIERS = new Set(["High risk", "GPAI"]);
   const applyRoleFilter = ROLE_FILTERED_TIERS.has(project.tier);
   // ANY('{}'::text[]) matches nothing: a use case with no role sees no
@@ -975,32 +1409,26 @@ export const createNewAnswersEUQuery = async (
       transaction,
     },
   );
-  let createdAnswers: (AnswerEUModel | QuestionStructEUModel)[] = [];
-  let ctr = 0;
-  for (let question of questions) {
-    const result = await sequelize.query(
-      `INSERT INTO answers_eu(organization_id, assessment_id, question_id, answer, status, is_demo) VALUES (
-        :organizationId, :assessment_id, :question_id, :answer, :status, :is_demo
-      ) RETURNING *;`,
-      {
-        replacements: {
-          organizationId,
-          assessment_id: assessmentId,
-          question_id: question.id!,
-          answer: enable_ai_data_insertion ? demoAnswers[ctr] : null,
-          // Walk the statuses in order so the demo covers every status and looks
-          // the same on every seed; a real project starts at "Not started".
-          status: is_mock_data ? STATUSES_ANSWERS[ctr % STATUSES_ANSWERS.length] : "Not started",
-          is_demo: isDemo,
-        },
-        mapToModel: true,
-        model: AnswerEUModel,
-        transaction,
-      },
-    );
-    createdAnswers = createdAnswers.concat(Object.assign({}, result[0], question));
-    ctr++;
-  }
+  // One multi-row INSERT for all answers. RETURNING order is not promised, so
+  // the stored rows are matched back to their question.
+  const stored = (await insertRows(
+    "answers_eu",
+    questions.map((question, ctr) => ({
+      organization_id: organizationId,
+      assessment_id: assessmentId,
+      question_id: question.id!,
+      answer: enable_ai_data_insertion ? demoAnswers[ctr] : null,
+      // Walk the statuses in order so the demo covers every status and looks
+      // the same on every seed; a real project starts at "Not started".
+      status: is_mock_data ? STATUSES_ANSWERS[ctr % STATUSES_ANSWERS.length] : "Not started",
+      is_demo: isDemo,
+    })),
+    { transaction, returning: ["*"], model: AnswerEUModel },
+  )) as AnswerEUModel[];
+  const storedByQuestion = new Map(stored.map((answer) => [Number(answer.question_id), answer]));
+  const createdAnswers: (AnswerEUModel | QuestionStructEUModel)[] = questions.map((question) =>
+    Object.assign({}, storedByQuestion.get(Number(question.id)), question),
+  );
   if (enable_ai_data_insertion) {
     logStructured(
       "successful",
@@ -1059,53 +1487,86 @@ export const createNewControlsQuery = async (
     },
   )) as [{ id: number; owner: number | null; is_demo: boolean }[], number];
   const { id: projectFrameworkId, owner: projectOwner, is_demo: isDemo } = projectFramework[0][0];
-  let controlIds: number[] = [];
+  // One INSERT for every control, matched back to its struct row by meta id.
+  const insertedControls = await insertRows(
+    "controls_eu",
+    controlsStruct.map((controlStruct, ctr) => ({
+      organization_id: organizationId,
+      control_meta_id: controlStruct.id!,
+      implementation_details: enable_ai_data_insertion
+        ? (demoControls[ctr]?.implementation_details ?? null)
+        : null,
+      // Walk the statuses in order so the demo covers every status and looks the
+      // same on every seed; a real project starts at "Waiting", the first value
+      // of enum_controls_status.
+      status: is_mock_data ? STATUSES_COMPLIANCE[ctr % STATUSES_COMPLIANCE.length] : "Waiting",
+      owner: is_mock_data ? projectOwner : null,
+      reviewer: is_mock_data ? projectOwner : null,
+      approver: is_mock_data ? projectOwner : null,
+      due_date: is_mock_data ? demoDueDate(ctr) : null,
+      projects_frameworks_id: projectFrameworkId,
+      is_demo: isDemo,
+    })),
+    { transaction, returning: ["id", "control_meta_id"] },
+  );
+  const controlIds = idsInOrder(
+    insertedControls,
+    "control_meta_id",
+    controlsStruct.map((controlStruct) => controlStruct.id!),
+  );
+
+  // Every subcontrol of every control: one struct read, one INSERT. Ordered
+  // by id within each control because demo subcontrols are paired by position.
+  const subControlStruct = (
+    controlsStruct.length > 0
+      ? await sequelize.query(
+          `SELECT id, control_id FROM subcontrols_struct_eu
+            WHERE control_id IN (:controlMetaIds) ORDER BY control_id, id`,
+          {
+            replacements: { controlMetaIds: controlsStruct.map((c) => c.id!) },
+            type: QueryTypes.SELECT,
+            transaction,
+          },
+        )
+      : []
+  ) as { id: number; control_id: number }[];
+  const subControlMetaIdsByControl = new Map<number, number[]>();
+  for (const row of subControlStruct) {
+    const bucket = subControlMetaIdsByControl.get(Number(row.control_id));
+    if (bucket) bucket.push(Number(row.id));
+    else subControlMetaIdsByControl.set(Number(row.control_id), [Number(row.id)]);
+  }
+  const subControlRows: Record<string, unknown>[] = [];
   // Subcontrols continue one walk across the whole framework rather than
   // restarting per control, which would pile most rows onto the first status.
   let subControlStatusOffset = 0;
   for (const [ctr, controlStruct] of controlsStruct.entries()) {
-    const result = await sequelize.query(
-      `INSERT INTO controls_eu(organization_id, control_meta_id, implementation_details, status, owner, reviewer, approver, due_date, projects_frameworks_id, is_demo) VALUES (
-        :organizationId, :control_meta_id, :implementation_details, :status, :owner, :reviewer, :approver, :due_date, :projects_frameworks_id, :is_demo
-      ) RETURNING id;`,
-      {
-        replacements: {
-          organizationId,
-          control_meta_id: controlStruct.id!,
-          implementation_details: enable_ai_data_insertion
-            ? (demoControls[ctr]?.implementation_details ?? null)
-            : null,
-          // Walk the statuses in order so the demo covers every status and looks
-          // the same on every seed; a real project starts at "Waiting", the first
-          // value of enum_controls_status.
-          status: is_mock_data ? STATUSES_COMPLIANCE[ctr % STATUSES_COMPLIANCE.length] : "Waiting",
-          owner: is_mock_data ? projectOwner : null,
-          reviewer: is_mock_data ? projectOwner : null,
-          approver: is_mock_data ? projectOwner : null,
-          due_date: is_mock_data ? demoDueDate(ctr) : null,
-          projects_frameworks_id: projectFrameworkId,
-          is_demo: isDemo,
-        },
-        mapToModel: true,
-        model: ControlEUModel,
-        transaction,
-      },
+    const subControlMetaIds = subControlMetaIdsByControl.get(controlStruct.id!) ?? [];
+    const demoSubControls = demoControls[ctr]?.subControls || [];
+    // A count mismatch means the struct row and the demo entry paired with it
+    // by position are not the same control: the two arrays have drifted out of
+    // alignment and the demo text is landing on the wrong subcontrols.
+    if (enable_ai_data_insertion && demoSubControls.length !== subControlMetaIds.length) {
+      logStructured(
+        "error",
+        `control_meta ${controlStruct.id}: ${subControlMetaIds.length} subcontrols in subcontrols_struct_eu vs ${demoSubControls.length} in the paired demo control`,
+        "createNewControlsQuery",
+        "eu.utils.ts",
+      );
+    }
+    subControlRows.push(
+      ...buildEuSubControlRows(subControlMetaIds, demoSubControls, controlIds[ctr], {
+        organizationId,
+        enable_ai_data_insertion,
+        is_mock_data,
+        isDemo,
+        demoOwner: projectOwner,
+        statusOffset: subControlStatusOffset,
+      }),
     );
-    controlIds.push(result[0].id!);
-    const subControls = await createNewSubControlsQuery(
-      controlStruct.id!,
-      demoControls[ctr]?.subControls || [],
-      result[0].id!,
-      enable_ai_data_insertion,
-      organizationId,
-      transaction,
-      is_mock_data,
-      isDemo,
-      projectOwner,
-      subControlStatusOffset,
-    );
-    subControlStatusOffset += subControls.length;
+    subControlStatusOffset += subControlMetaIds.length;
   }
+  await insertRows("subcontrols_eu", subControlRows, { transaction });
   if (enable_ai_data_insertion) {
     logStructured(
       "successful",
@@ -1118,77 +1579,49 @@ export const createNewControlsQuery = async (
   return compliances;
 };
 
-export const createNewSubControlsQuery = async (
-  controlStructId: number,
+/**
+ * The subcontrols_eu rows of one control, in struct order. Demo text is paired
+ * with the struct rows by position, and statuses and due dates walk on from
+ * `statusOffset` so one walk spans the whole framework.
+ */
+export const buildEuSubControlRows = (
+  subControlMetaIds: number[],
   demoSubControls: any[],
   controlId: number,
-  enable_ai_data_insertion: boolean,
-  organizationId: number,
-  transaction: Transaction,
-  is_mock_data: boolean,
-  isDemo: boolean,
-  demoOwner: number | null = null,
-  statusOffset: number = 0,
-) => {
-  // Ordered for the same reason as controls_struct_eu above: demoSubControls is
-  // matched to these rows by position.
-  const subControlMetaIds = await sequelize.query(
-    `SELECT id FROM subcontrols_struct_eu WHERE control_id = :control_id ORDER BY id`,
-    {
-      replacements: { control_id: controlStructId },
-      transaction,
-    },
-  );
-  // A count mismatch here means the struct row and the demo entry it was paired
-  // with by position are not the same control — i.e. the two arrays have drifted
-  // out of alignment and the demo text is landing on the wrong subcontrols.
-  if (enable_ai_data_insertion && demoSubControls.length !== subControlMetaIds[0].length) {
-    logStructured(
-      "error",
-      `control_meta ${controlStructId}: ${subControlMetaIds[0].length} subcontrols in subcontrols_struct_eu vs ${demoSubControls.length} in the paired demo control`,
-      "createNewSubControlsQuery",
-      "eu.utils.ts",
-    );
-  }
-  let ctr = 0;
-  let createdSubControls: SubcontrolEUModel[] = [];
-  for (let subControl of subControlMetaIds[0] as { id: number }[]) {
-    const result = await sequelize.query(
-      `INSERT INTO subcontrols_eu(organization_id, control_id, subcontrol_meta_id, implementation_details, evidence_description, feedback_description, status, owner, reviewer, approver, due_date, is_demo) VALUES (
-        :organizationId, :control_id, :subcontrol_meta_id, :implementation_details, :evidence_description, :feedback_description, :status, :owner, :reviewer, :approver, :due_date, :is_demo
-      ) RETURNING *`,
-      {
-        replacements: {
-          organizationId,
-          control_id: controlId,
-          subcontrol_meta_id: subControl.id,
-          implementation_details: enable_ai_data_insertion
-            ? (demoSubControls[ctr]?.implementation_details ?? null)
-            : null,
-          evidence_description: enable_ai_data_insertion
-            ? (demoSubControls[ctr]?.evidence_description ?? null)
-            : null,
-          feedback_description: enable_ai_data_insertion
-            ? (demoSubControls[ctr]?.feedback_description ?? null)
-            : null,
-          status: is_mock_data
-            ? STATUSES_COMPLIANCE[(statusOffset + ctr) % STATUSES_COMPLIANCE.length]
-            : "Waiting",
-          owner: is_mock_data ? demoOwner : null,
-          reviewer: is_mock_data ? demoOwner : null,
-          approver: is_mock_data ? demoOwner : null,
-          due_date: is_mock_data ? demoDueDate(statusOffset + ctr) : null,
-          is_demo: isDemo,
-        },
-        mapToModel: true,
-        model: SubcontrolEUModel,
-        transaction,
-      },
-    );
-    createdSubControls = createdSubControls.concat(result);
-    ctr++;
-  }
-  return createdSubControls;
+  options: {
+    organizationId: number;
+    enable_ai_data_insertion: boolean;
+    is_mock_data: boolean;
+    isDemo: boolean;
+    demoOwner?: number | null;
+    statusOffset?: number;
+  },
+): Record<string, unknown>[] => {
+  const { organizationId, enable_ai_data_insertion, is_mock_data, isDemo } = options;
+  const demoOwner = options.demoOwner ?? null;
+  const statusOffset = options.statusOffset ?? 0;
+  return subControlMetaIds.map((subControlMetaId, ctr) => ({
+    organization_id: organizationId,
+    control_id: controlId,
+    subcontrol_meta_id: subControlMetaId,
+    implementation_details: enable_ai_data_insertion
+      ? (demoSubControls[ctr]?.implementation_details ?? null)
+      : null,
+    evidence_description: enable_ai_data_insertion
+      ? (demoSubControls[ctr]?.evidence_description ?? null)
+      : null,
+    feedback_description: enable_ai_data_insertion
+      ? (demoSubControls[ctr]?.feedback_description ?? null)
+      : null,
+    status: is_mock_data
+      ? STATUSES_COMPLIANCE[(statusOffset + ctr) % STATUSES_COMPLIANCE.length]
+      : "Waiting",
+    owner: is_mock_data ? demoOwner : null,
+    reviewer: is_mock_data ? demoOwner : null,
+    approver: is_mock_data ? demoOwner : null,
+    due_date: is_mock_data ? demoDueDate(statusOffset + ctr) : null,
+    is_demo: isDemo,
+  }));
 };
 
 export const createEUFrameworkQuery = async (
@@ -1380,49 +1813,37 @@ export const updateSubcontrolEUByIdQuery = async (
 
   (subcontrolResult as any).risks = [];
 
-  // Create file entity links for new evidence files
-  for (const file of evidenceUploadedFiles) {
-    await sequelize.query(
-      `INSERT INTO file_entity_links
-        (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-       VALUES (:organizationId, :fileId, 'eu_ai_act', 'subcontrol', :entityId, 'evidence', NOW())
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
-      {
-        replacements: { organizationId, fileId: parseInt(file.id), entityId: id },
-        transaction,
-      },
-    );
-  }
+  // Create file entity links for new evidence files (one batched insert)
+  await linkFilesToEntityBatch(
+    organizationId,
+    "eu_ai_act",
+    "subcontrol",
+    id,
+    "evidence",
+    evidenceUploadedFiles.map((file) => parseInt(file.id)),
+    transaction,
+  );
 
-  // Create file entity links for new feedback files
-  for (const file of feedbackUploadedFiles) {
-    await sequelize.query(
-      `INSERT INTO file_entity_links
-        (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-       VALUES (:organizationId, :fileId, 'eu_ai_act', 'subcontrol', :entityId, 'feedback', NOW())
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
-      {
-        replacements: { organizationId, fileId: parseInt(file.id), entityId: id },
-        transaction,
-      },
-    );
-  }
+  // Create file entity links for new feedback files (one batched insert)
+  await linkFilesToEntityBatch(
+    organizationId,
+    "eu_ai_act",
+    "subcontrol",
+    id,
+    "feedback",
+    feedbackUploadedFiles.map((file) => parseInt(file.id)),
+    transaction,
+  );
 
-  // Remove file entity links for deleted files
-  for (const fileId of deletedFiles) {
-    await sequelize.query(
-      `DELETE FROM file_entity_links
-       WHERE organization_id = :organizationId
-         AND file_id = :fileId
-         AND framework_type = 'eu_ai_act'
-         AND entity_type = 'subcontrol'
-         AND entity_id = :entityId`,
-      {
-        replacements: { organizationId, fileId, entityId: id },
-        transaction,
-      },
-    );
-  }
+  // Remove file entity links for deleted files (one batched delete)
+  await deleteFileEntityLinksBatch(
+    organizationId,
+    "eu_ai_act",
+    "subcontrol",
+    id,
+    deletedFiles,
+    transaction,
+  );
 
   // Handle risks if provided
   if (subcontrol.risksDelete !== undefined || subcontrol.risksMitigated !== undefined) {
@@ -1444,6 +1865,10 @@ export const updateSubcontrolEUByIdQuery = async (
     let currentRisks = risks[0].map((r) => r.projects_risks_id!);
     currentRisks = currentRisks.filter((r) => !risksDeleted.includes(r));
     currentRisks = currentRisks.concat(risksMitigated);
+    // Keep only the organization's risks (another organization's id is never
+    // linked; one stored before this check is dropped on the next save).
+    const ownRisks = await organizationRiskIdsQuery(currentRisks, organizationId, transaction);
+    currentRisks = [...new Set(currentRisks)].filter((riskId) => ownRisks.has(riskId));
 
     await sequelize.query(
       `DELETE FROM subcontrols_eu__risks WHERE organization_id = :organizationId AND subcontrol_id = :id;`,
@@ -1538,37 +1963,28 @@ export const addFileToAnswerEU = async (
     },
   )) as [AnswerEUModel[], number];
 
-  const answerId = answer[0][0].id;
+  const answerId = answer[0][0].id!;
 
-  // Create file entity links for new evidence files
-  for (const file of uploadedFiles) {
-    await sequelize.query(
-      `INSERT INTO file_entity_links
-        (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-       VALUES (:organizationId, :fileId, 'eu_ai_act', 'assessment', :entityId, 'evidence', NOW())
-       ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
-      {
-        replacements: { organizationId, fileId: parseInt(file.id), entityId: answerId },
-        transaction,
-      },
-    );
-  }
+  // Create file entity links for new evidence files (one batched insert)
+  await linkFilesToEntityBatch(
+    organizationId,
+    "eu_ai_act",
+    "assessment",
+    answerId,
+    "evidence",
+    uploadedFiles.map((file) => parseInt(file.id)),
+    transaction,
+  );
 
-  // Remove file entity links for deleted files
-  for (const fileId of deletedFiles) {
-    await sequelize.query(
-      `DELETE FROM file_entity_links
-       WHERE organization_id = :organizationId
-         AND file_id = :fileId
-         AND framework_type = 'eu_ai_act'
-         AND entity_type = 'assessment'
-         AND entity_id = :entityId`,
-      {
-        replacements: { organizationId, fileId, entityId: answerId },
-        transaction,
-      },
-    );
-  }
+  // Remove file entity links for deleted files (one batched delete)
+  await deleteFileEntityLinksBatch(
+    organizationId,
+    "eu_ai_act",
+    "assessment",
+    answerId,
+    deletedFiles,
+    transaction,
+  );
 
   const question = (await sequelize.query(`SELECT * FROM questions_struct_eu WHERE id = :id`, {
     replacements: { id: answer[0][0].question_id },
@@ -1666,37 +2082,27 @@ export const updateQuestionEUByIdQuery = async (
   // Handle file operations via file_entity_links only
   // Create file entity links for new evidence files
   if (question.evidence_files && Array.isArray(question.evidence_files)) {
-    for (const file of question.evidence_files) {
-      const fileData = file as { id: string };
-      await sequelize.query(
-        `INSERT INTO file_entity_links
-          (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-         VALUES (:organizationId, :fileId, 'eu_ai_act', 'assessment', :entityId, 'evidence', NOW())
-         ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
-        {
-          replacements: { organizationId, fileId: parseInt(fileData.id), entityId: id },
-          transaction,
-        },
-      );
-    }
+    await linkFilesToEntityBatch(
+      organizationId,
+      "eu_ai_act",
+      "assessment",
+      id,
+      "evidence",
+      question.evidence_files.map((file) => parseInt((file as { id: string }).id)),
+      transaction,
+    );
   }
 
   // Remove file entity links for deleted files
   if (question.delete && Array.isArray(question.delete)) {
-    for (const fileId of question.delete) {
-      await sequelize.query(
-        `DELETE FROM file_entity_links
-         WHERE organization_id = :organizationId
-           AND file_id = :fileId
-           AND framework_type = 'eu_ai_act'
-           AND entity_type = 'assessment'
-           AND entity_id = :entityId`,
-        {
-          replacements: { organizationId, fileId, entityId: id },
-          transaction,
-        },
-      );
-    }
+    await deleteFileEntityLinksBatch(
+      organizationId,
+      "eu_ai_act",
+      "assessment",
+      id,
+      question.delete,
+      transaction,
+    );
   }
 
   // Fetch current evidence files from file_entity_links
@@ -1723,6 +2129,10 @@ export const updateQuestionEUByIdQuery = async (
   currentRisks = currentRisks.concat(
     validateRiskArray(question.risksMitigated || [], "risksMitigated"),
   );
+  // Keep only the organization's risks (another organization's id is never
+  // linked; one stored before this check is dropped on the next save).
+  const ownRisks = await organizationRiskIdsQuery(currentRisks, organizationId, transaction);
+  currentRisks = [...new Set(currentRisks)].filter((riskId) => ownRisks.has(riskId));
 
   await sequelize.query(
     `DELETE FROM answers_eu__risks WHERE organization_id = :organizationId AND answer_id = :id;`,
@@ -1867,17 +2277,17 @@ export const deleteComplianeEUByProjectIdQuery = async (
     );
   }
 
-  for (let control of controlIds[0]) {
-    // Delete controls_eu__risks first (FK: control_id -> controls_eu.id)
-    await sequelize.query(
-      `DELETE FROM controls_eu__risks WHERE organization_id = :organizationId AND control_id = :control_id`,
-      { replacements: { organizationId, control_id: control.id }, transaction },
-    );
-    await sequelize.query(
-      `DELETE FROM subcontrols_eu WHERE organization_id = :organizationId AND control_id = :control_id`,
-      { replacements: { organizationId, control_id: control.id }, transaction },
-    );
-  }
+  // Children of every control in one statement each, before the controls
+  // (FK: control_id -> controls_eu.id).
+  const allControlIds = controlIds[0].map((c) => c.id);
+  await sequelize.query(
+    `DELETE FROM controls_eu__risks WHERE organization_id = :organizationId AND control_id IN (:controlIds)`,
+    { replacements: { organizationId, controlIds: allControlIds }, transaction },
+  );
+  await sequelize.query(
+    `DELETE FROM subcontrols_eu WHERE organization_id = :organizationId AND control_id IN (:controlIds)`,
+    { replacements: { organizationId, controlIds: allControlIds }, transaction },
+  );
   const result = await sequelize.query(
     `DELETE FROM controls_eu WHERE organization_id = :organizationId AND projects_frameworks_id = :projects_frameworks_id RETURNING *`,
     {

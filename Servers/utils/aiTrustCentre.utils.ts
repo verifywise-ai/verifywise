@@ -10,16 +10,13 @@ import { ValidationException } from "../domain.layer/exceptions/custom.exception
 import { deleteFileById, getFileById } from "./fileUpload.utils";
 import { resolveFileContent } from "../services/storage";
 
+/** Throws when the database cannot answer: "hidden" and "unknown" are different. */
 export const getIsVisibleQuery = async (organizationId: number) => {
-  try {
-    const result = (await sequelize.query(
-      `SELECT visible FROM ai_trust_center WHERE organization_id = :organizationId LIMIT 1;`,
-      { replacements: { organizationId } },
-    )) as [{ visible: boolean }[], number];
-    return result[0][0]?.visible || false;
-  } catch (error) {
-    return false;
-  }
+  const result = (await sequelize.query(
+    `SELECT visible FROM ai_trust_center WHERE organization_id = :organizationId LIMIT 1;`,
+    { replacements: { organizationId } },
+  )) as [{ visible: boolean }[], number];
+  return result[0][0]?.visible || false;
 };
 
 export const getCompanyLogoQuery = async (organizationId: number) => {
@@ -70,7 +67,9 @@ export const getAITrustCentrePublicPageQuery = async (organizationId: number) =>
     | "terms_and_contact_visible"
     | "resources_visible"
     | "subprocessor_visible";
-  const visibleRow = visible[0][0] as Record<VisibleKeys, boolean>;
+  const visibleRow = visible[0][0] as Record<VisibleKeys, boolean> | undefined;
+  // The organization never set up a trust centre: there is no page.
+  if (!visibleRow) return null;
 
   const keysQueryMap = {
     intro_visible: `

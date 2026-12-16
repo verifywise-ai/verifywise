@@ -2,7 +2,7 @@ import ExcelJS from "exceljs";
 import { Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { AiAppDiscoveredSource } from "../domain.layer/enums/ai-app-status.enum";
-import { aiAppDepartmentsFrom, createAiAppQuery } from "./aiApp.utils";
+import { aiAppDepartmentsFrom, insertAiAppQuery } from "./aiApp.utils";
 import { recordVendorCreation } from "./vendorChangeHistory.utils";
 import { createNewVendorQuery } from "./vendor.utils";
 import {
@@ -151,7 +151,7 @@ export async function commitAiAppImport(
   }
 
   for (const { row, ownerId, vendorId, newVendorKey } of plan.toCreate) {
-    await createAiAppQuery(
+    await insertAiAppQuery(
       {
         name: row.name,
         description: row.description ?? undefined,

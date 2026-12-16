@@ -31,6 +31,7 @@ import { recordPortfolioSnapshot } from "../utils/quantitativeRisk.utils";
 import {
   createRiskService,
   QuantitativeRiskValidationError,
+  setRisksFieldInBulkService,
   updateRiskService,
 } from "../services/risk.service";
 import { enqueueRiskLinkRecompute } from "../services/automations/automationProducer";
@@ -43,7 +44,7 @@ import {
   suggestRisksForUseCase,
 } from "../services/riskSuggestions/riskSuggestions.service";
 
-import { riskViewer, riskVisibilitySql, SYSTEM_RISK_VIEWER } from "../utils/riskVisibility.utils";
+import { riskViewer, riskVisibilitySql } from "../utils/riskVisibility.utils";
 import { translateError } from "../utils/i18n.utils";
 import { IRisk } from "../domain.layer/interfaces/I.risk";
 import { BulkRiskChange } from "../utils/automation/risk.automation.utils";
@@ -875,35 +876,30 @@ export async function bulkUpdateProjectRisks(req: Request, res: Response): Promi
         // Archived risks are left alone, as before.
         const activeRisks = await getActiveRisksByIdsQuery(ids, organizationId, transaction);
 
-        for (const risk of activeRisks) {
-          // A risk that already has the value is not an edit: no write,
-          // automation, history or recompute, and it is not counted.
-          const unchanged =
-            action === "set_owner"
-              ? Number(risk.risk_owner) === ownerId
-              : sameRiskCategories(risk.risk_category, categories!);
-          if (unchanged) continue;
-
-          const input =
-            action === "set_owner" ? { risk_owner: ownerId } : { risk_category: categories };
-          // The batch check above already rejected any id the user cannot
-          // see, in this transaction, so update as the system rather than
-          // repeat the visibility check once per id. The input names no use
-          // case, so no link is touched (ruling J3 is not in play).
-          const updated = await updateRiskService(
-            risk.id!,
-            input,
-            risk,
-            // A bulk action sends no approver or approval status.
-            { userId, organizationId, viewer: SYSTEM_RISK_VIEWER, callerIsAdmin: false },
-            transaction,
-            { recordSnapshots: false, runAutomations: false },
-          );
-          if (!updated) continue;
-          updatedIds.push(risk.id!);
-          changes.push({ before: risk, after: updated.dataValues ?? updated });
-          if (action === "set_owner" && updated.risk_owner) {
-            newOwnerRisks.push(updated);
+        // A risk that already has the value is not an edit: no write,
+        // automation, history or recompute, and it is not counted.
+        const toUpdate = activeRisks.filter((risk) =>
+          action === "set_owner"
+            ? Number(risk.risk_owner) !== ownerId
+            : !sameRiskCategories(risk.risk_category, categories!),
+        );
+        // The batch check above already rejected any id the user cannot see,
+        // in this transaction, so the shared bulk edit writes as the system:
+        // the same write and change history as updateRiskService, for all the
+        // risks at once. A bulk action sends no approver or approval status,
+        // and names no use case, so no link is touched (ruling J3 is not in
+        // play).
+        const edited = await setRisksFieldInBulkService(
+          toUpdate,
+          action === "set_owner" ? { risk_owner: ownerId! } : { risk_category: categories! },
+          { userId, organizationId },
+          transaction,
+        );
+        for (const { before, after } of edited) {
+          updatedIds.push(before.id!);
+          changes.push({ before, after: after.dataValues ?? after });
+          if (action === "set_owner" && after.risk_owner) {
+            newOwnerRisks.push(after);
           }
         }
         if (updatedIds.length > 0) {

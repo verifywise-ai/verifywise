@@ -1,6 +1,6 @@
 # Risk Management Domain
 
-**Last Updated:** 2026-12-07
+**Last Updated:** 2026-12-11
 
 ## Overview
 
@@ -493,9 +493,9 @@ risk linked only via `answers_eu__risks` is still a `gap`.
 
 Archiving a risk (single, bulk or through the AI advisor) goes through one server path. In one transaction it soft-deletes the risk, records a deletion entry in its change history, runs the "risk deleted" automation (once per bulk action, see below) and removes the risk from every policy it was linked to. The client no longer sends a separate unlink request. `DELETE /policy-linked/risk/:riskId/unlink-all` still exists for API callers.
 
-Bulk "set owner" and "set category" go through the single-edit path, so each changed risk still gets its change-history entries. Risks that already hold the value are skipped and not counted.
+Bulk "set owner" and "set category" (`setRisksFieldInBulkService`) write the value with one UPDATE and record the change history the single edit records for each changed risk (the same diff and formatting, each distinct owner looked up once), in one INSERT. Bulk archive (`archiveRisksInBulkQuery`) likewise archives, records the deletion history and removes the policy links of all the risks in one statement each. Risks that already hold the value, or are already archived, are skipped and not counted.
 
-Bulk archive, set owner and set category run the organization's automation once per bulk action, not once per risk: the per-risk paths take `runAutomations: false` and the controller calls `enqueueBulkRiskAutomation` ("risk deleted" for archive, "risk updated" for the edits) with the changed risks. With one changed risk the variables are exactly those of a single edit or delete. With several, `{{risk.name}}` is "<n> risks: <names>" (10 names, then "and <k> more"), `{{risk.id}}` is empty, every other variable keeps its value only when all the changed risks share it (for example `{{risk.owner}}` after set owner) and is empty otherwise, and `{{changes_summary}}` has one line per risk such as "• Risk A: Owner: Ann → Bo" (50 lines, then "• and <k> more"). Owner and approver names come from one query for the batch.
+Bulk archive, set owner and set category run the organization's automation once per bulk action, not once per risk: the controller calls `enqueueBulkRiskAutomation` ("risk deleted" for archive, "risk updated" for the edits) with the changed risks. With one changed risk the variables are exactly those of a single edit or delete. With several, `{{risk.name}}` is "<n> risks: <names>" (10 names, then "and <k> more"), `{{risk.id}}` is empty, every other variable keeps its value only when all the changed risks share it (for example `{{risk.owner}}` after set owner) and is empty otherwise, and `{{changes_summary}}` has one line per risk such as "• Risk A: Owner: Ann → Bo" (50 lines, then "• and <k> more"). Owner and approver names come from one query for the batch.
 
 A risk trigger (added, updated, deleted) runs every action of every active automation for it, ordered by automation id and then action order. The jobs are enqueued after the save commits; one failing action is logged and does not stop the others.
 

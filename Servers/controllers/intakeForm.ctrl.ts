@@ -47,7 +47,7 @@ import { getUseCaseOrgSettings } from "../utils/useCaseOrgSettings.utils";
 import {
   AI_APP_NAME_CONSTRAINT,
   aiAppDepartmentsFrom,
-  createAiAppQuery,
+  insertAiAppQuery,
 } from "../utils/aiApp.utils";
 import { AiAppDiscoveredSource, AiAppStatus } from "../domain.layer/enums/ai-app-status.enum";
 import { EU_AI_ACT_FRAMEWORK_ID } from "../utils/validations/projectValidation.utils";
@@ -2787,7 +2787,7 @@ async function approve(
       // An approved AI app request (#5193). The app starts planned, like a use
       // case from intake; its approval status says it was approved.
       try {
-        const createdApp = await createAiAppQuery(
+        entityId = await insertAiAppQuery(
           {
             name: typeof entityData.name === "string" ? entityData.name.trim() : "",
             description:
@@ -2801,7 +2801,6 @@ async function approve(
           transaction,
           req.userId!,
         );
-        entityId = createdApp.id!;
       } catch (error) {
         // A blank or too long name, or another invalid answer: say which.
         if (error instanceof ValidationException) {
