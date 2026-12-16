@@ -69,30 +69,40 @@ const SKIPPED_DIRS = new Set([
   "docs",
 ]);
 
-/** Sequelize statics that read or change existing rows and take a where clause. */
-const SCOPED_MODEL_METHODS = new Set([
-  "update",
-  "destroy",
-  "findOne",
-  "findAll",
-  "findAndCountAll",
-  "findOrCreate",
-  "count",
-  "upsert",
-  "increment",
-  "decrement",
-  "max",
-  "min",
-  "sum",
-  "aggregate",
+/**
+ * Sequelize statics that read or change existing rows, with the index of the
+ * argument that holds their options (and so the where clause).
+ */
+const SCOPED_MODEL_METHODS = new Map<string, number>([
+  ["update", 1],
+  ["destroy", 0],
+  ["restore", 0],
+  ["truncate", 0],
+  ["findOne", 0],
+  ["findAll", 0],
+  ["findAndCountAll", 0],
+  ["findOrCreate", 0],
+  ["count", 0],
+  ["increment", 1],
+  ["decrement", 1],
+  ["max", 1],
+  ["min", 1],
+  ["sum", 1],
+  ["aggregate", 2],
 ]);
+
+/** Receivers that return the model itself: Model.scope("x").findAll(...). */
+const MODEL_SCOPE_CALLS = new Set(["scope", "unscoped", "schema"]);
 
 const ORG_MENTION = /organization_id|organizationId/i;
 const OPT_OUT = /org-scope:\s*\S/;
 const SQL_SHAPE =
-  /\bselect\b[\s\S]*?\bfrom\b|\bupdate\s+["\w.]+\s+set\b|\binsert\s+into\b|\bdelete\s+from\b/i;
+  /\bselect\b[\s\S]*?\bfrom\b|\bupdate\s+(?:only\s+)?["\w.${}]+(?:\s+(?:as\s+)?\w+)?\s+set\b|\binsert\s+into\b|\bdelete\s+from\b/i;
 const TABLE_REF =
-  /\b(from|join|update|into)\s+(?:only\s+)?(?:"?verifywise"?\.)?"?([a-z_][a-z0-9_]*)\b"?(\s*\()?/gi;
+  /\b(from|join|update|into)\s+(?:only\s+)?(?:"?verifywise"?\.)?(?:"?([a-z_][a-z0-9_]*)\b"?|(\$\{[^}]*\}))(\s*\()?/gi;
+
+/** Stands for a table whose name is interpolated: FROM ${table}. */
+export const DYNAMIC_TABLE = "<interpolated table>";
 
 export interface Finding {
   file: string;
@@ -120,14 +130,18 @@ const fingerprintOf = (file: string, kind: string, text: string): string =>
     .digest("hex")
     .slice(0, 16);
 
-/** The tables a SQL text reads or writes, lower-cased. */
+/**
+ * The tables a SQL text reads or writes, lower-cased. A table whose name is
+ * interpolated (FROM ${table}) is reported as DYNAMIC_TABLE.
+ */
 export const tablesReferenced = (sql: string): string[] => {
   const tables = new Set<string>();
   for (const match of sql.matchAll(TABLE_REF)) {
     // FROM unnest(...) or JOIN lateral fn(...) is a function, not a table;
     // INSERT INTO t (columns) is a table.
-    const isFunctionCall = match[3] !== undefined && /^(from|join)$/i.test(match[1]);
-    if (!isFunctionCall) tables.add(match[2].toLowerCase());
+    const isFunctionCall = match[4] !== undefined && /^(from|join)$/i.test(match[1]);
+    if (isFunctionCall) continue;
+    tables.add(match[3] !== undefined ? DYNAMIC_TABLE : match[2].toLowerCase());
   }
   return [...tables];
 };
@@ -151,17 +165,49 @@ const listSourceFiles = (dir: string, out: string[] = []): string[] => {
   return out;
 };
 
-/** Model class name -> table, read from `tableName: "..."` in the model files. */
-export const modelTables = (files: string[]): Map<string, string> => {
+/**
+ * Model class name -> table, from each class's @Table({ tableName: "..." })
+ * decorator, in any file (the framework models live outside models/).
+ */
+export const modelTablesInSource = (file: string, source: string): Map<string, string> => {
+  const map = new Map<string, string>();
+  if (!source.includes("tableName")) return map;
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const visit = (node: ts.Node): void => {
+    if (ts.isClassDeclaration(node) && node.name) {
+      for (const decorator of ts.getDecorators(node) ?? []) {
+        const call = decorator.expression;
+        if (
+          ts.isCallExpression(call) &&
+          ts.isIdentifier(call.expression) &&
+          call.expression.text === "Table" &&
+          call.arguments[0] &&
+          ts.isObjectLiteralExpression(call.arguments[0])
+        ) {
+          for (const prop of call.arguments[0].properties) {
+            if (
+              ts.isPropertyAssignment(prop) &&
+              prop.name.getText(sf) === "tableName" &&
+              ts.isStringLiteralLike(prop.initializer)
+            ) {
+              map.set(node.name.text, prop.initializer.text);
+            }
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return map;
+};
+
+const modelTables = (files: string[]): Map<string, string> => {
   const map = new Map<string, string>();
   for (const file of files) {
-    if (!file.includes(`${path.sep}models${path.sep}`)) continue;
-    const src = fs.readFileSync(file, "utf8");
-    const tables = [...src.matchAll(/tableName:\s*["'`]([a-z_][a-z0-9_]*)["'`]/g)].map((m) => m[1]);
-    const classes = [...src.matchAll(/export\s+class\s+(\w+)\s+extends\s+Model\b/g)].map(
-      (m) => m[1],
-    );
-    if (tables.length === 1 && classes.length === 1) map.set(classes[0], tables[0]);
+    for (const [name, table] of modelTablesInSource(file, fs.readFileSync(file, "utf8"))) {
+      map.set(name, table);
+    }
   }
   return map;
 };
@@ -194,13 +240,60 @@ const literalText = (node: ts.Node, sf: ts.SourceFile): string | null => {
   return null;
 };
 
-/** True when the node's line, or one of the three lines above it, carries an org-scope reason. */
-const hasOptOut = (node: ts.Node, sf: ts.SourceFile, lines: string[]): boolean => {
-  const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;
-  for (let i = line; i >= Math.max(0, line - 3); i--) {
-    if (OPT_OUT.test(lines[i] ?? "")) return true;
+/** The statement a node belongs to: the unit an org-scope reason covers. */
+const enclosingStatement = (node: ts.Node): ts.Node => {
+  let current: ts.Node = node;
+  while (current.parent && !ts.isSourceFile(current.parent) && !ts.isBlock(current.parent)) {
+    if (ts.isStatement(current) || ts.isClassElement(current)) return current;
+    current = current.parent;
   }
-  return false;
+  return current;
+};
+
+/**
+ * True when an org-scope reason covers the node: on the node's own line, or
+ * in the comments directly above the statement it belongs to. A reason covers
+ * that one statement only, never the code after it.
+ */
+const hasOptOut = (node: ts.Node, sf: ts.SourceFile, lines: string[]): boolean => {
+  const nodeLine = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line;
+  if (OPT_OUT.test(lines[nodeLine] ?? "")) return true;
+  const statement = enclosingStatement(node);
+  const comments = ts.getLeadingCommentRanges(sf.text, statement.getFullStart()) ?? [];
+  return comments.some((c) => OPT_OUT.test(sf.text.slice(c.pos, c.end)));
+};
+
+/**
+ * The text that limits a model call's rows: its options' where clause when the
+ * options are an object literal, otherwise the options as written (a variable
+ * is given the benefit of a mention).
+ */
+const scopingText = (call: ts.CallExpression, optionsIndex: number, sf: ts.SourceFile): string => {
+  const options = call.arguments[optionsIndex];
+  if (!options) return "";
+  if (!ts.isObjectLiteralExpression(options)) return options.getText(sf);
+  return options.properties
+    .filter(
+      (p) =>
+        ts.isSpreadAssignment(p) ||
+        ((ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
+          p.name.getText(sf) === "where"),
+    )
+    .map((p) => p.getText(sf))
+    .join(", ");
+};
+
+/** The model class a call is made on: Model.x(...) or Model.scope(...).x(...). */
+const modelReceiver = (expression: ts.Expression): string | null => {
+  if (ts.isIdentifier(expression)) return expression.text;
+  if (
+    ts.isCallExpression(expression) &&
+    ts.isPropertyAccessExpression(expression.expression) &&
+    MODEL_SCOPE_CALLS.has(expression.expression.name.text)
+  ) {
+    return modelReceiver(expression.expression.expression);
+  }
+  return null;
 };
 
 /** Every finding in one file. */
@@ -227,16 +320,57 @@ export const scanSource = (
 
   const checkSql = (node: ts.Node, text: string) => {
     if (!looksLikeSql(text) || ORG_MENTION.test(text)) return;
-    const table = tablesReferenced(text).find((t) => orgTables.has(t));
+    const table = tablesReferenced(text).find((t) => t === DYNAMIC_TABLE || orgTables.has(t));
     if (table) add(node, "sql", table, text);
   };
 
+  // The non-literal parts of a + chain (calls, nested templates) are still
+  // visited, since they can hold queries of their own.
+  const visitConcatParts = (node: ts.Node): void => {
+    if (ts.isParenthesizedExpression(node)) return visitConcatParts(node.expression);
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      visitConcatParts(node.left);
+      visitConcatParts(node.right);
+      return;
+    }
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return;
+    if (ts.isTemplateExpression(node)) {
+      node.templateSpans.forEach((span) => visit(span.expression));
+      return;
+    }
+    visit(node);
+  };
+
+  const checkModelCall = (node: ts.CallExpression): void => {
+    if (!ts.isPropertyAccessExpression(node.expression)) return;
+    const receiver = modelReceiver(node.expression.expression);
+    const table = receiver ? models.get(receiver) : undefined;
+    if (!table || !orgTables.has(table)) return;
+    const method = node.expression.name.text;
+    if (method === "findByPk") {
+      add(node, "model", table, node.getText(sf));
+      return;
+    }
+    if (method === "upsert") {
+      // upsert has no where: the values decide which row it writes.
+      const values = node.arguments[0]?.getText(sf) ?? "";
+      if (!ORG_MENTION.test(values)) add(node, "model", table, node.getText(sf));
+      return;
+    }
+    const optionsIndex = SCOPED_MODEL_METHODS.get(method);
+    if (optionsIndex === undefined) return;
+    if (!ORG_MENTION.test(scopingText(node, optionsIndex, sf))) {
+      add(node, "model", table, node.getText(sf));
+    }
+  };
+
   const visit = (node: ts.Node): void => {
-    // A + chain is checked as one text, so its parts are not checked again.
+    // A + chain is checked as one text; its literal parts are not checked again.
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
       const text = concatText(node, sf);
       if (text !== null) {
         checkSql(node, text);
+        visitConcatParts(node);
         return;
       }
     }
@@ -249,23 +383,7 @@ export const scanSource = (
       }
       return;
     }
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      ts.isIdentifier(node.expression.expression)
-    ) {
-      const table = models.get(node.expression.expression.text);
-      const method = node.expression.name.text;
-      if (table && orgTables.has(table)) {
-        const args = node.arguments.map((a) => a.getText(sf)).join(", ");
-        if (
-          method === "findByPk" ||
-          (SCOPED_MODEL_METHODS.has(method) && !ORG_MENTION.test(args))
-        ) {
-          add(node, "model", table, node.getText(sf));
-        }
-      }
-    }
+    if (ts.isCallExpression(node)) checkModelCall(node);
     ts.forEachChild(node, visit);
   };
   visit(sf);
@@ -329,6 +447,49 @@ export const compareWithBaseline = (
   return { added, stale };
 };
 
+/**
+ * Tables the AI Gateway and EvalServer migrations (Alembic, raw SQL) create
+ * with, or give, an organization_id column. CI's database runs only the
+ * Servers migrations, so these are read from the files.
+ */
+export const orgTablesInPythonMigrations = (sources: string[]): string[] => {
+  const tables = new Set<string>();
+  const create = /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?(?:"?verifywise"?\.)?"?(\w+)"?\s*\(/gi;
+  const addColumn =
+    /ALTER TABLE\s+(?:IF EXISTS\s+)?(?:ONLY\s+)?(?:"?verifywise"?\.)?"?(\w+)"?\s+ADD COLUMN\s+(?:IF NOT EXISTS\s+)?"?organization_id\b/gi;
+  for (const source of sources) {
+    for (const match of source.matchAll(create)) {
+      // The column list: up to the parenthesis that closes CREATE TABLE (.
+      let depth = 1;
+      let i = (match.index ?? 0) + match[0].length;
+      const start = i;
+      while (i < source.length && depth > 0) {
+        if (source[i] === "(") depth += 1;
+        else if (source[i] === ")") depth -= 1;
+        i += 1;
+      }
+      if (/\borganization_id\b/.test(source.slice(start, i))) tables.add(match[1].toLowerCase());
+    }
+    for (const match of source.matchAll(addColumn)) tables.add(match[1].toLowerCase());
+  }
+  return [...tables].sort();
+};
+
+const PYTHON_MIGRATION_DIRS = [
+  "../AIGateway/src/database/migrations/versions",
+  "../EvalServer/src/database/migrations/versions",
+];
+
+const readPythonMigrations = (): string[] =>
+  PYTHON_MIGRATION_DIRS.flatMap((dir) => {
+    const abs = path.join(SERVERS_ROOT, dir);
+    if (!fs.existsSync(abs)) return [];
+    return fs
+      .readdirSync(abs)
+      .filter((f) => f.endsWith(".py"))
+      .map((f) => fs.readFileSync(path.join(abs, f), "utf8"));
+  });
+
 /** Tables with an organization_id column in the connected, migrated database. */
 const tablesInDatabase = async (): Promise<string[]> => {
   // Loaded only in the database modes, so the static check needs no database.
@@ -350,7 +511,12 @@ const main = async (): Promise<number> => {
   const args = new Set(process.argv.slice(2));
 
   if (args.has("--write-tables") || args.has("--verify-tables")) {
-    const inDb = await tablesInDatabase();
+    const inDb = [
+      ...new Set([
+        ...(await tablesInDatabase()),
+        ...orgTablesInPythonMigrations(readPythonMigrations()),
+      ]),
+    ].sort();
     if (args.has("--write-tables")) {
       // Keep tables the database lacks (another service's migrations, such as
       // the AI Gateway's, may not have run on it).
@@ -372,7 +538,9 @@ const main = async (): Promise<number> => {
       );
       return 1;
     }
-    console.log(`Organization table list is current (${inDb.length} tables in the database).`);
+    console.log(
+      `Organization table list is current (${inDb.length} tables in the database and the AI Gateway and EvalServer migrations).`,
+    );
     return 0;
   }
 

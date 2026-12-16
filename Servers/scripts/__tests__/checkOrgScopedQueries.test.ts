@@ -5,7 +5,10 @@
 import { describe, expect, it } from "@jest/globals";
 import {
   compareWithBaseline,
+  DYNAMIC_TABLE,
   looksLikeSql,
+  modelTablesInSource,
+  orgTablesInPythonMigrations,
   scanSource,
   tablesReferenced,
   type Finding,
@@ -162,5 +165,98 @@ describe("compareWithBaseline", () => {
     const { added, stale } = compareWithBaseline([finding("a")], [entry("a", 2), entry("c", 1)]);
     expect(added).toEqual([]);
     expect(stale.map((e) => e.fingerprint)).toEqual(["a", "c"]);
+  });
+});
+
+describe("shapes that once slipped through", () => {
+  it("flags an aliased UPDATE", () => {
+    expect(
+      scan("sequelize.query(`UPDATE projects p SET name = :n WHERE p.id = :id`);"),
+    ).toHaveLength(1);
+    expect(
+      scan("sequelize.query(`UPDATE risks AS r SET name = :n WHERE r.id = :id`);"),
+    ).toHaveLength(1);
+  });
+
+  it("flags a query on an interpolated table that never names the organization", () => {
+    const findings = scan("sequelize.query(`DELETE FROM ${table} WHERE id IN (:ids)`);");
+    expect(findings).toHaveLength(1);
+    expect(findings[0].table).toBe(DYNAMIC_TABLE);
+    expect(scan("sequelize.query(`UPDATE ${table} SET x = 1 WHERE id = :id`);")).toHaveLength(1);
+    expect(
+      scan("sequelize.query(`SELECT * FROM ${table} WHERE organization_id = :organizationId`);"),
+    ).toEqual([]);
+  });
+
+  it("lets an org-scope reason cover only the statement below it", () => {
+    const findings = scan(
+      [
+        "// org-scope: looked up by share token",
+        "const a = await sequelize.query(",
+        "  `SELECT * FROM projects WHERE share_token = :t`,",
+        ");",
+        "await ProjectModel.destroy({ where: { id } });",
+      ].join("\n"),
+    );
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toEqual(expect.objectContaining({ kind: "model", line: 5 }));
+  });
+
+  it("only counts the where clause of a model call, not its data", () => {
+    expect(
+      scan("ProjectModel.update({ name, organization_id: orgId }, { where: { id } });"),
+    ).toHaveLength(1);
+    expect(
+      scan("ProjectModel.findAll({ attributes: ['organization_id'], where: { id } });"),
+    ).toHaveLength(1);
+    expect(scan("ProjectModel.findAll();")).toHaveLength(1);
+  });
+
+  it("checks restore, truncate and calls through scope()", () => {
+    expect(scan("ProjectModel.restore({ where: { id } });")).toHaveLength(1);
+    expect(scan("ProjectModel.truncate();")).toHaveLength(1);
+    expect(scan('ProjectModel.scope("active").findAll({ where: { id } });')).toHaveLength(1);
+  });
+
+  it("checks queries nested inside a + chain on their own", () => {
+    const findings = scan(
+      'const q = "SELECT * FROM risks WHERE organization_id = :o AND id IN (" + ids.map((i) => `SELECT risk_id FROM task_assignees WHERE task_id = ${i}`).join() + ")";',
+    );
+    expect(findings.map((f) => f.table)).toEqual(["task_assignees"]);
+  });
+});
+
+describe("model map", () => {
+  it("reads every @Table class in a file, wherever the file is", () => {
+    const map = modelTablesInSource(
+      "domain.layer/frameworks/EU-AI-Act/assessmentEU.model.ts",
+      [
+        '@Table({ tableName: "assessments", timestamps: false })',
+        "export class AssessmentEUModel extends Model<AssessmentEUModel> {}",
+        '@Table({ tableName: "answers_eu" })',
+        "export class AnswerEUModel extends Model<AnswerEUModel> {}",
+      ].join("\n"),
+    );
+    expect([...map.entries()]).toEqual([
+      ["AssessmentEUModel", "assessments"],
+      ["AnswerEUModel", "answers_eu"],
+    ]);
+  });
+});
+
+describe("python migrations", () => {
+  it("finds tables created with, or given, organization_id", () => {
+    expect(
+      orgTablesInPythonMigrations([
+        `op.execute("""
+          CREATE TABLE IF NOT EXISTS ai_gateway_spend_limits (
+            id SERIAL PRIMARY KEY,
+            organization_id INTEGER NOT NULL REFERENCES organizations(id)
+          );
+          CREATE TABLE verifywise.llm_evals_models (id SERIAL PRIMARY KEY, name TEXT);
+        """)`,
+        `op.execute("ALTER TABLE llm_evals_runs ADD COLUMN IF NOT EXISTS organization_id INTEGER")`,
+      ]),
+    ).toEqual(["ai_gateway_spend_limits", "llm_evals_runs"]);
   });
 });

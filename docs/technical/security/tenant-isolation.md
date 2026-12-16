@@ -430,21 +430,21 @@ Do not merge a PR that adds a scoped table without also updating the registry.
 
 `npm run check:org-scope` (in `Servers/`, script `scripts/orgScope/checkOrgScopedQueries.ts`) runs in the Lint and Build job on every pull request. It needs no database. It parses every TypeScript file outside tests, migrations and `scripts/`, and reports:
 
-- SQL text (string and template literals, and `+` concatenations of them) that reads or writes a table with `organization_id` and does not mention `organization_id` or `organizationId`;
-- Sequelize calls on the model of such a table (`update`, `destroy`, `find*`, `count`, `upsert` and the like) whose arguments do not mention it, and every `findByPk` on one.
+- SQL text (string and template literals, `+` concatenations, and queries nested in either) that reads or writes a table with `organization_id`, or a table whose name is interpolated (`FROM ${table}`), and does not mention `organization_id` or `organizationId`;
+- Sequelize calls on the model of such a table (`update`, `destroy`, `restore`, `truncate`, `find*`, `count` and the like, also through `.scope(...)`) whose `where` clause does not mention it, and every `findByPk` on one. Only the `where` counts: `organization_id` in the data of an `update` does not scope it. An `upsert` must carry it in its values. Models are found by their `@Table({ tableName })` decorator in any file.
 
 The check is coarse on purpose: a query that mentions `organization_id` anywhere passes. It catches the query that forgot the organization altogether, which is how most cross-organization bugs have happened. It does not prove the filter is right; the isolation tests above do that.
 
 Findings that existed when the check was added are listed in `scripts/orgScope/orgScopedQueries.baseline.json`, by a fingerprint of the query text, so only new ones fail. Each baseline entry is a query to fix or justify, not one that is known to be safe. When you fix one, run `npm run check:org-scope -- --update-baseline` and commit the smaller file; an entry that is no longer found is reported as a warning, not a failure.
 
-A query that is correct without naming the organization (it is scoped through a parent row checked just before it, or it is deliberately cross-organization, such as a super admin count) carries its reason on the line before it:
+A query that is correct without naming the organization (it is scoped through a parent row checked just before it, or it is deliberately cross-organization, such as a super admin count) carries its reason in a comment directly above the statement, or on the query's own line. The reason covers that one statement only:
 
 ```ts
 // org-scope: looked up by share token; the row's organization_id is checked by the caller
 const [link] = await sequelize.query(`SELECT * FROM share_links WHERE share_token = :token`, ...);
 ```
 
-The tables the check treats as organization tables are listed in `scripts/orgScope/orgScopedTables.json`. The smoke-and-audit leg of the `tenant-isolation-tests` job runs `npm run check:org-scope -- --verify-tables` against its migrated database and fails when a table with `organization_id` is missing from that list. After adding one, run `npm run check:org-scope -- --write-tables` against a migrated local database and commit the list.
+The tables the check treats as organization tables are listed in `scripts/orgScope/orgScopedTables.json`. The smoke-and-audit leg of the `tenant-isolation-tests` job runs `npm run check:org-scope -- --verify-tables` and fails when a table with `organization_id` is missing from that list: tables of its migrated database, and tables the AI Gateway and EvalServer migrations (`*/src/database/migrations/versions/*.py`, read as files, since CI does not run them) create with or add `organization_id`. After adding one, run `npm run check:org-scope -- --write-tables` against a migrated local database and commit the list.
 
 ## 8. Troubleshooting
 

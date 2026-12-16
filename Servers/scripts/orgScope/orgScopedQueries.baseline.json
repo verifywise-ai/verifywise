@@ -350,6 +350,13 @@
     "sample": "DELETE FROM ai_gateway_mcp_servers WHERE id IN (${serverIds.replace(\"$3\", \"$2\")})"
   },
   {
+    "file": "infrastructure.layer/driver/aiGatewayDemo/common.ts",
+    "fingerprint": "3678019e774e7696",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "INSERT INTO ${table} (${cols.join(\", \")}) VALUES ${tuples.join(\", \")}${(options.onConflict ? ` ${options.onConflict}` : "
+  },
+  {
     "file": "infrastructure.layer/driver/aiGatewayDemoData.ts",
     "fingerprint": "05cbdc26261ad92f",
     "count": 1,
@@ -399,6 +406,34 @@
     "sample": "SELECT id, scan_id, finding_type, category, name, provider, confidence, description, documentation_url, file_paths, seve"
   },
   {
+    "file": "services/frameworkTextSync/sync.ts",
+    "fingerprint": "008a5091a79bed31",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "SELECT id, NULL::int AS parent_id, order_no, title, description FROM ${tables.l1_struct} WHERE framework_id = :framework"
+  },
+  {
+    "file": "services/frameworkTextSync/sync.ts",
+    "fingerprint": "92c521da07f33524",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "UPDATE ${write.table} SET ${sets.join(\", \")} WHERE id = :id"
+  },
+  {
+    "file": "services/frameworkTextSync/sync.ts",
+    "fingerprint": "ef30c34dd3d082b8",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "SELECT id, ${cols.l2_struct_parent} AS parent_id, order_no, title, description, summary, questions, evidence_examples FR"
+  },
+  {
+    "file": "services/frameworkTextSync/sync.ts",
+    "fingerprint": "fe0f1b835a9a3282",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "SELECT id, ${cols.l3_struct_parent} AS parent_id, order_no, title, description, summary, questions, evidence_examples FR"
+  },
+  {
     "file": "services/homeQueue/counts.ts",
     "fingerprint": "337c55e7f324ab73",
     "count": 1,
@@ -446,6 +481,13 @@
     "count": 1,
     "table": "ai_workflow_runs",
     "sample": "SELECT COUNT(*)::int AS c FROM ai_workflow_runs WHERE ${whereClause}"
+  },
+  {
+    "file": "utils/agentDiscovery.utils.ts",
+    "fingerprint": "ea57962cc48ed8e0",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "SELECT ${AGENT_COLUMNS} FROM ${AGENT_FROM} ${whereClause} ORDER BY ap.created_at DESC, ap.id ASC"
   },
   {
     "file": "utils/aiApp.utils.ts",
@@ -533,6 +575,27 @@
   },
   {
     "file": "utils/frameworkEvidenceSuggestions.utils.ts",
+    "fingerprint": "064623e2ddf460e3",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "SELECT COUNT(*)::int AS n FROM ${source.sql} WHERE ${NOT_MATCHED}"
+  },
+  {
+    "file": "utils/frameworkEvidenceSuggestions.utils.ts",
+    "fingerprint": "1e6cfcad5f867778",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "SELECT s.id AS struct_id, i.id AS impl_id, s.title, s.description, s.summary, to_jsonb(s.evidence_examples) AS evidence_"
+  },
+  {
+    "file": "utils/frameworkEvidenceSuggestions.utils.ts",
+    "fingerprint": "651331b39992b05c",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "SELECT * FROM ${source.sql} ${selected}"
+  },
+  {
+    "file": "utils/frameworkEvidenceSuggestions.utils.ts",
     "fingerprint": "6e68461541a5b29c",
     "count": 1,
     "table": "framework_evidence_suggestion_runs",
@@ -540,10 +603,24 @@
   },
   {
     "file": "utils/frameworkEvidenceSuggestions.utils.ts",
+    "fingerprint": "817dcc8855764700",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "SELECT s.id AS struct_id, i.id AS impl_id, s.title, s.description, s.summary, to_jsonb(s.evidence_examples) AS evidence_"
+  },
+  {
+    "file": "utils/frameworkEvidenceSuggestions.utils.ts",
     "fingerprint": "8a3f5f279d2cfa2f",
     "count": 1,
     "table": "framework_evidence_suggestion_runs",
     "sample": "UPDATE framework_evidence_suggestion_runs SET updated_at = NOW() WHERE ${RUN_SCOPE_WHERE} RETURNING id"
+  },
+  {
+    "file": "utils/frameworkImpl.utils.ts",
+    "fingerprint": "05a3074fde9fbdda",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "SELECT id, title, description, order_no FROM ${tables.l1_struct} WHERE framework_id = :frameworkId ORDER BY order_no, id"
   },
   {
     "file": "utils/governanceOs.utils.ts",
@@ -579,6 +656,13 @@
     "count": 1,
     "table": "governance_scenarios",
     "sample": "SELECT * FROM governance_scenarios WHERE is_builtin = TRUE"
+  },
+  {
+    "file": "utils/insertRows.utils.ts",
+    "fingerprint": "2104c2ee9bcc44b8",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "INSERT INTO ${table} (${allColumns.join(\", \")}) VALUES ${values.join(\", \")}${returning.length > 0 ? ` RETURNING ${return"
   },
   {
     "file": "utils/mcpCallLog.utils.ts",
@@ -803,6 +887,13 @@
     "count": 1,
     "table": "scheduled_reports",
     "sample": "UPDATE scheduled_reports SET last_run_at = :lastRun, next_run_at = :nextRun, updated_at = NOW() WHERE id = :id AND is_ac"
+  },
+  {
+    "file": "utils/search.utils.ts",
+    "fingerprint": "cbfd2c8d1818786b",
+    "count": 1,
+    "table": "<interpolated table>",
+    "sample": "SELECT *${selectedExpressions} FROM ${safeTableName} ${whereClause} ORDER BY id ASC LIMIT :limit"
   },
   {
     "file": "utils/shadowAiInsights.utils.ts",

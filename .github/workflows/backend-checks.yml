@@ -12,12 +12,18 @@ on:
       - "Servers/**"
       - ".github/workflows/backend-checks.yml"
       - "scripts/security/**"
+      # New organization tables there must reach the org scope table list.
+      - "AIGateway/src/database/migrations/**"
+      - "EvalServer/src/database/migrations/**"
   push:
     branches: ["master", "develop"]
     paths:
       - "Servers/**"
       - ".github/workflows/backend-checks.yml"
       - "scripts/security/**"
+      # New organization tables there must reach the org scope table list.
+      - "AIGateway/src/database/migrations/**"
+      - "EvalServer/src/database/migrations/**"
   # Nightly full run on develop. A push to develop runs only the quick checks
   # (the PR already ran the database suites and the coverage gate), so this is
   # what catches two PRs that pass alone but break together.
