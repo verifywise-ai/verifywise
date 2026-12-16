@@ -110,10 +110,9 @@ describe("batched writes (Step 4b)", () => {
     });
 
     it("createFileEntityLinksBatch stores created_by per file", async () => {
-      const [f1, f2] = await Promise.all([
-        createTestFile(orgA, userA),
-        createTestFile(orgA, userA),
-      ]);
+      // One after the other, so f1 gets the lower id: linksOf orders by file_id.
+      const f1 = await createTestFile(orgA, userA);
+      const f2 = await createTestFile(orgA, userA);
       await createFileEntityLinksBatch(orgA, "evidence_hub", "evidence", 5, "feedback", [
         { fileId: f1, createdBy: userA },
         { fileId: f2 },
