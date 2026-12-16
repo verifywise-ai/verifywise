@@ -109,6 +109,30 @@ const taskPeopleNames = async (
 };
 
 /**
+ * The ids, among those given, of users who are members of the organization:
+ * positive integers only, without duplicates, in the order given. Every task
+ * write assigns only these, so a task (and its assignment email) never reaches
+ * another organization's user.
+ */
+export const filterOrganizationMemberIds = async (
+  userIds: unknown[],
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<number[]> => {
+  const candidates = [
+    ...new Set(userIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)),
+  ];
+  if (candidates.length === 0) return [];
+  const rows = (await sequelize.query(
+    `SELECT user_id FROM organization_members
+      WHERE organization_id = :organizationId AND user_id IN (:candidates)`,
+    { replacements: { organizationId, candidates }, type: QueryTypes.SELECT, transaction },
+  )) as { user_id: number }[];
+  const members = new Set(rows.map((row) => Number(row.user_id)));
+  return candidates.filter((id) => members.has(id));
+};
+
+/**
  * Creates many tasks, each with its assignees, as createNewTaskQuery does one
  * by one, in a fixed number of statements: their ids are taken from the
  * sequence first so each assignee and automation event matches its task.
@@ -151,16 +175,9 @@ export const createNewTasksQuery = async (
   const requested = tasks.map(({ assigneeIds }) => [
     ...new Set(assigneeIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)),
   ]);
-  const candidates = [...new Set(requested.flat())];
-  const members = new Set<number>();
-  if (candidates.length > 0) {
-    const rows = (await sequelize.query(
-      `SELECT user_id FROM organization_members
-        WHERE organization_id = :organizationId AND user_id IN (:candidates)`,
-      { replacements: { organizationId, candidates }, type: QueryTypes.SELECT, transaction },
-    )) as { user_id: number }[];
-    for (const row of rows) members.add(row.user_id);
-  }
+  const members = new Set(
+    await filterOrganizationMemberIds(requested.flat(), organizationId, transaction),
+  );
   const assignees = requested.map((userIds) => userIds.filter((id) => members.has(id)));
   await insertRows(
     "task_assignees",
@@ -248,14 +265,15 @@ export const createNewTaskQuery = async (
   (createdTask.dataValues as any)["assignees"] = [];
 
   if (assignees && assignees.length > 0) {
-    // Handle both formats: string/number directly, or object with user_id property
-    const validUserIds = assignees
-      .map((assignee) =>
-        typeof assignee === "string" || typeof assignee === "number"
-          ? Number(assignee)
-          : Number(assignee.user_id),
-      )
-      .filter((userId) => !isNaN(userId) && userId > 0);
+    // Handle both formats: string/number directly, or object with user_id property.
+    // Only members of the organization are assigned.
+    const validUserIds = await filterOrganizationMemberIds(
+      assignees.map((assignee) =>
+        typeof assignee === "string" || typeof assignee === "number" ? assignee : assignee.user_id,
+      ),
+      organizationId,
+      transaction,
+    );
 
     if (validUserIds.length > 0) {
       const replacements: Record<string, any> = {
@@ -735,14 +753,17 @@ export const updateTaskByIdQuery = async (
       },
     );
 
-    // Add new assignees if any
-    if (assignees && assignees.length > 0) {
-      const assigneeValues = assignees
+    // Add new assignees if any; only members of the organization are assigned.
+    const memberIds = assignees
+      ? await filterOrganizationMemberIds(assignees, organizationId, transaction)
+      : [];
+    if (memberIds.length > 0) {
+      const assigneeValues = memberIds
         .map((_assigneeId, index) => `(:organizationId, :taskId, :assignee${index})`)
         .join(", ");
 
       const assigneeReplacements: any = { organizationId, taskId: id };
-      assignees.forEach((assigneeId, index) => {
+      memberIds.forEach((assigneeId, index) => {
         assigneeReplacements[`assignee${index}`] = assigneeId;
       });
 
@@ -757,7 +778,7 @@ export const updateTaskByIdQuery = async (
     }
 
     // Add assignees to the response
-    (updatedTask.dataValues as any)["assignees"] = assignees;
+    (updatedTask.dataValues as any)["assignees"] = memberIds;
   } else {
     // Retain existing assignees in the response
     const existingAssignees = await sequelize.query(

@@ -1,7 +1,7 @@
 import { AssessmentModel } from "../domain.layer/models/assessment/assessment.model";
 import { sequelize } from "../database/db";
 import { createNewTopicsQuery } from "./topic.utils";
-import { Transaction } from "sequelize";
+import { QueryTypes, Transaction } from "sequelize";
 
 export const getAllAssessmentsQuery = async (
   organizationId: number,
@@ -69,6 +69,18 @@ export const createNewAssessmentQuery = async (
     transaction,
   );
   return { assessment: result[0], topics };
+};
+
+/** True when the project exists in the organization. */
+export const isProjectInOrganizationQuery = async (
+  projectId: number,
+  organizationId: number,
+): Promise<boolean> => {
+  const rows = await sequelize.query(
+    `SELECT 1 FROM projects WHERE id = :projectId AND organization_id = :organizationId`,
+    { replacements: { projectId, organizationId }, type: QueryTypes.SELECT },
+  );
+  return rows.length > 0;
 };
 
 export const updateAssessmentByIdQuery = async (

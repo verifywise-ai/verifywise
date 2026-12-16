@@ -12,6 +12,7 @@ import {
 } from "../controllers/assessment.ctrl";
 
 import authenticateJWT from "../middleware/auth.middleware";
+import authorize from "../middleware/accessControl.middleware";
 
 // GET requests
 router.get("/", authenticateJWT, getAllAssessments);
@@ -20,12 +21,12 @@ router.get("/:id", authenticateJWT, getAssessmentById);
 router.get("/project/byid/:id", authenticateJWT, getAssessmentByProjectId);
 
 // POST requests
-router.post("/", authenticateJWT, createAssessment);
+router.post("/", authenticateJWT, authorize("useCase.edit"), createAssessment);
 
 // PUT requests
-router.put("/:id", authenticateJWT, updateAssessmentById);
+router.put("/:id", authenticateJWT, authorize("useCase.edit"), updateAssessmentById);
 
 // DELETE requests
-router.delete("/:id", authenticateJWT, deleteAssessmentById);
+router.delete("/:id", authenticateJWT, authorize("useCase.edit"), deleteAssessmentById);
 
 export default router;

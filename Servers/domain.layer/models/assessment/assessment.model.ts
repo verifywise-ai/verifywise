@@ -73,6 +73,7 @@ export class AssessmentModel extends Model<AssessmentModel> implements IAssessme
    */
   static async UpdateAssessment(
     assessmentId: number,
+    organizationId: number,
     assessmentAttributes: Partial<IAssessment>,
   ): Promise<[number, AssessmentModel[]]> {
     // Validate assessment_id
@@ -99,6 +100,7 @@ export class AssessmentModel extends Model<AssessmentModel> implements IAssessme
     return await AssessmentModel.update(assessmentAttributes, {
       where: {
         id: assessmentId,
+        organization_id: organizationId,
       },
       returning: true,
     });
