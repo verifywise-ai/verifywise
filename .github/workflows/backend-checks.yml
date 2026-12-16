@@ -12,12 +12,18 @@ on:
       - "Servers/**"
       - ".github/workflows/backend-checks.yml"
       - "scripts/security/**"
+      # New organization tables there must reach the org scope table list.
+      - "AIGateway/src/database/migrations/**"
+      - "EvalServer/src/database/migrations/**"
   push:
     branches: ["master", "develop"]
     paths:
       - "Servers/**"
       - ".github/workflows/backend-checks.yml"
       - "scripts/security/**"
+      # New organization tables there must reach the org scope table list.
+      - "AIGateway/src/database/migrations/**"
+      - "EvalServer/src/database/migrations/**"
   # Nightly full run on develop. A push to develop runs only the quick checks
   # (the PR already ran the database suites and the coverage gate), so this is
   # what catches two PRs that pass alone but break together.
@@ -144,6 +150,13 @@ jobs:
       - name: API documentation drift check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run check:api-drift
+
+      # Database access on a table with organization_id has to name the
+      # organization. Static (no database): fails only on findings that are
+      # not in scripts/orgScope/orgScopedQueries.baseline.json.
+      - name: Organization scope check (queries on org tables)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run check:org-scope
 
       - name: Dependency vulnerability audit
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -342,6 +355,12 @@ jobs:
       - name: Run schema-drift tenant isolation audit
         if: matrix.suite == 'smoke-and-audit'
         run: npx ts-node scripts/auditTenantIsolationCoverage.ts
+
+      # Needs the same migrated database: every table with organization_id
+      # must be in the list the organization scope check reads.
+      - name: Verify the organization table list is current
+        if: matrix.suite == 'smoke-and-audit'
+        run: npm run check:org-scope -- --verify-tables
 
   # Not on push: the PR already ran it; the nightly run covers develop.
   coverage:
