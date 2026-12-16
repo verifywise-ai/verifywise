@@ -886,7 +886,7 @@ describe("earlier prompts", () => {
     progress.get(1)!.from = daysBefore(5);
     store.set("user-1", [typed("off", daysBefore(6)), typed("known", daysBefore(1))]);
     const { interactionHash } = jest.requireActual("../hash");
-    hashes.add(interactionHash("tenant", "user-1", "known"));
+    hashes.add(interactionHash("placeholder-hash-key", "tenant", "user-1", "known"));
     const query = mockQuery.getMockImplementation()!;
     mockQuery.mockImplementation(async (sql: string, options: unknown) =>
       sql.includes("copilot_usage_processed")

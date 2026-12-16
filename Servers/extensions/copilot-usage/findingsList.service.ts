@@ -5,6 +5,7 @@ import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { IS_ADMIN, readAdminRoleIds } from "./admins.service";
 import { SMALL_TEAM_SIZE } from "./copilotUsage.constants";
 import { CopilotUsageError } from "./copilotUsage.errors";
+import { hashKeyFor } from "./credentials.service";
 import { findingVersion } from "./hash";
 import type { PurposeRule } from "./purposes.service";
 
@@ -123,6 +124,7 @@ interface FindingRow extends Omit<
 /** The findings: open ones first, then by the latest prompt. */
 export function listFindings(orgId: number): Promise<CopilotFindings> {
   return inOrganizationQueryScope(orgId, async () => {
+    const key = await hashKeyFor(orgId);
     const rows = await sequelize.query<FindingRow>(
       `WITH ${TEAM_SIZES}
        SELECT f.id, f.purpose_name AS use, f.rule, ${TEAM_NAME} AS team, f.status, f.outcome,
@@ -176,7 +178,7 @@ export function listFindings(orgId: number): Promise<CopilotFindings> {
             ? null
             : { id: row.owner_id, name: row.owner_name, surname: row.owner_surname ?? "" },
         policy: row.policy_id === null ? null : { id: row.policy_id, title: row.policy_title },
-        version: findingVersion(orgId, row.id, row.prompt_count),
+        version: findingVersion(key, orgId, row.id, row.prompt_count),
       })),
     };
   });

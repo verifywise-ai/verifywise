@@ -4,6 +4,7 @@ import { encrypt } from "../../utils/encryption.utils";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { lockConnection, write } from "./connection.service";
 import { UNCLEAR_TO_OPEN } from "./copilotUsage.constants";
+import { hashKeyFor } from "./credentials.service";
 import { findingVersion } from "./hash";
 import type { ReasonCode } from "./outcome";
 import type { PurposeRule } from "./purposes.service";
@@ -204,8 +205,9 @@ export async function dismissFinding(
     "invalid_dismiss_reason",
   );
   if (!reason) return refuse("invalid_dismiss_reason");
-  return inOrganizationQueryScope(orgId, () =>
-    sequelize.transaction(async (transaction) => {
+  return inOrganizationQueryScope(orgId, async () => {
+    const key = await hashKeyFor(orgId);
+    return sequelize.transaction(async (transaction) => {
       await lockConnection(orgId, transaction);
       const [finding] = await write<{ status: string; prompt_count: number }>(
         `SELECT status, prompt_count FROM copilot_usage_findings
@@ -215,7 +217,7 @@ export async function dismissFinding(
       );
       if (!finding) return refuse("finding_not_found");
       if (finding.status !== "open") return refuse("finding_closed");
-      if (version !== findingVersion(orgId, id, finding.prompt_count)) {
+      if (version !== findingVersion(key, orgId, id, finding.prompt_count)) {
         return refuse("finding_changed");
       }
       const [dismissed] = await write<DismissedFinding>(
@@ -227,6 +229,6 @@ export async function dismissFinding(
         transaction,
       );
       return dismissed ?? refuse("finding_closed");
-    }),
-  );
+    });
+  });
 }

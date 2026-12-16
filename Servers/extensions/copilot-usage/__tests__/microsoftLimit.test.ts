@@ -84,7 +84,7 @@ describe("withinMicrosoftLimit", () => {
 
 describe("a Graph call within the limit", () => {
   const client = (getToken: () => Promise<string> = async () => "token") =>
-    createGraphClient(TENANT, { getToken });
+    createGraphClient(1, TENANT, { getToken });
   const members = () => withinMicrosoftLimit((signal) => client().getGroupMembers(GROUP, signal));
 
   it("ends while it waits to retry", async () => {

@@ -1013,26 +1013,20 @@ describe("copilot usage routes", () => {
     expect([off.status, off.body.data.enabled]).toEqual([200, false]);
   });
 
-  it("are closed to every organization while a credential is missing, with the shared extension routes", async () => {
-    process.env.COPILOT_USAGE_HASH_KEY = "";
+  it("stay open to every organization without the deployment's credentials, with the shared extension routes", async () => {
+    for (const name of [
+      "COPILOT_USAGE_CLIENT_ID",
+      "COPILOT_USAGE_CERTIFICATE",
+      "COPILOT_USAGE_PRIVATE_KEY",
+      "COPILOT_USAGE_HASH_KEY",
+    ]) {
+      delete process.env[name];
+    }
     const shared = "/api/extensions/copilot-usage";
-    const statuses = [
-      await a.request.get(`${BASE}/settings`),
-      await a.request.get(shared),
-      await a.request.post(`${shared}/enable`).send({}),
-      await a.request.patch(`${shared}/configuration`).send({ configuration: {} }),
-      await a.request.post(`${shared}/runs`).send({}),
-      await a.request.get(`${shared}/runs`),
-      await a.request.get(`${shared}/runs/status`),
-      await a.request.patch(`${shared}/schedule`).send({ enabled: true }),
-      await a.request.post(`${shared}/sync`).send({}),
-    ].map((res) => res.status);
-    expect(statuses).toEqual(Array(9).fill(404));
-    await b.request.get(`${BASE}/settings`).expect(404);
-    await b.request.get(`${shared}/runs/status`).expect(404);
-
-    process.env.COPILOT_USAGE_HASH_KEY = "placeholder-hash-key";
     await a.request.get(`${BASE}/settings`).expect(200);
+    await a.request.get(shared).expect(200);
+    await a.request.get(`${shared}/runs/status`).expect(200);
+    await b.request.get(`${BASE}/settings`).expect(200);
     await b.request.get(`${shared}/runs/status`).expect(200);
   });
 

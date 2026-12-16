@@ -5,13 +5,18 @@ import {
   ConfidentialClientApplication,
   ServerError,
 } from "@azure/msal-node";
-import { getCopilotUsageEnv } from "./copilotUsage.availability";
+import { logStructured } from "../../utils/logger/fileLogger";
 import {
   ADMIN_ROLE_IDS,
   GRAPH_DEFAULT_SCOPE,
   MICROSOFT_LOGIN_HOST,
   PERSONAL_ACCOUNT_TENANT_ID,
 } from "./copilotUsage.constants";
+import {
+  certificateThumbprint,
+  resolveCredentials,
+  type CopilotCredentials,
+} from "./credentials.service";
 
 export type MicrosoftAuthErrorCode =
   | "not_admin"
@@ -28,7 +33,7 @@ const MESSAGES: Record<MicrosoftAuthErrorCode, string> = {
   no_tenant: "The sign-in did not identify a Microsoft 365 organization",
   exchange_failed: "Microsoft did not accept the request",
   consent_missing: "The organization has not granted the app its permissions",
-  not_configured: "Microsoft credentials are not configured on this deployment",
+  not_configured: "Add a Microsoft app registration before you connect",
   unavailable: "Microsoft is temporarily unavailable",
 };
 
@@ -81,41 +86,70 @@ function authority(tenant: string): string {
   return `https://${MICROSOFT_LOGIN_HOST}/${tenant}`;
 }
 
-function createApplication(tenant: string): ConfidentialClientApplication {
-  const env = getCopilotUsageEnv();
-  if (!env) throw new MicrosoftAuthError("not_configured");
+/**
+ * The organization's Microsoft app credentials (its own registration, else the deployment's).
+ * Missing, or stored but unreadable (for example after ENCRYPTION_KEY changed), they are
+ * not_configured: the reason is logged, never the stored text.
+ */
+async function credentialsOf(orgId: number): Promise<CopilotCredentials> {
+  let credentials: CopilotCredentials | null;
+  try {
+    credentials = await resolveCredentials(orgId);
+  } catch {
+    logStructured(
+      "error",
+      `Copilot usage credentials of organization ${orgId} could not be read`,
+      "credentialsOf",
+      "microsoftAuth.ts",
+    );
+    throw new MicrosoftAuthError("not_configured");
+  }
+  if (!credentials) throw new MicrosoftAuthError("not_configured");
+  return credentials;
+}
+
+export function createApplication(
+  creds: CopilotCredentials,
+  tenant: string,
+): ConfidentialClientApplication {
   let thumbprintSha256: string;
   try {
-    thumbprintSha256 = new X509Certificate(env.certificate).fingerprint256
-      .replace(/:/g, "")
-      .toLowerCase();
+    thumbprintSha256 = certificateThumbprint(new X509Certificate(creds.certificate));
   } catch {
     throw new MicrosoftAuthError("not_configured");
   }
   return new ConfidentialClientApplication({
     auth: {
-      clientId: env.clientId,
+      clientId: creds.clientId,
       authority: authority(tenant),
-      clientCertificate: { thumbprintSha256, privateKey: env.privateKey },
+      clientCertificate: { thumbprintSha256, privateKey: creds.privateKey },
     },
   });
 }
 
+/** Keyed by `${clientId}|${tenant}`: organizations may sign in with different app registrations. */
 const appTokenClients = new Map<string, ConfidentialClientApplication>();
 
-/** Forgets a tenant's client and the tokens it cached, once the tenant is disconnected. */
+/**
+ * Forgets every client of a tenant and the tokens they cached, once the tenant is
+ * disconnected, whichever app registration they were built with.
+ */
 export function evictAppToken(tenantId: string): void {
-  appTokenClients.delete(tenantId.toLowerCase());
+  const suffix = `|${tenantId.toLowerCase()}`;
+  for (const key of [...appTokenClients.keys()]) {
+    if (key.endsWith(suffix)) appTokenClients.delete(key);
+  }
 }
 
 /** Sign-in URL for any work or school account (PKCE; nonce and state are the caller's). */
 export async function buildSignInUrl(p: {
+  orgId: number;
   state: string;
   nonce: string;
   codeChallenge: string;
   redirectUri: string;
 }): Promise<string> {
-  const cca = createApplication("organizations");
+  const cca = createApplication(await credentialsOf(p.orgId), "organizations");
   try {
     return await cca.getAuthCodeUrl({
       scopes: SIGN_IN_SCOPES,
@@ -136,12 +170,13 @@ export async function buildSignInUrl(p: {
  * grant consent. The tenant comes only from the validated ID token.
  */
 export async function verifyAdminSignIn(p: {
+  orgId: number;
   code: string;
   codeVerifier: string;
   nonce: string;
   redirectUri: string;
 }): Promise<{ tenantId: string; email: string | null }> {
-  const cca = createApplication("organizations");
+  const cca = createApplication(await credentialsOf(p.orgId), "organizations");
   let result: Awaited<ReturnType<typeof cca.acquireTokenByCode>>;
   try {
     result = await cca.acquireTokenByCode({
@@ -187,16 +222,16 @@ export async function verifyAdminSignIn(p: {
 }
 
 /** Admin consent URL for one organization; the tenant is validated before it enters the path. */
-export function buildAdminConsentUrl(p: {
+export async function buildAdminConsentUrl(p: {
+  orgId: number;
   tenantId: string;
   state: string;
   redirectUri: string;
-}): string {
+}): Promise<string> {
   const tenant = requireTenantId(p.tenantId);
-  const env = getCopilotUsageEnv();
-  if (!env) throw new MicrosoftAuthError("not_configured");
+  const { clientId } = await credentialsOf(p.orgId);
   const query = new URLSearchParams({
-    client_id: env.clientId,
+    client_id: clientId,
     scope: GRAPH_DEFAULT_SCOPE,
     redirect_uri: p.redirectUri,
     state: p.state,
@@ -205,18 +240,21 @@ export function buildAdminConsentUrl(p: {
 }
 
 /**
- * App-only Graph token for one organization. Cached by MSAL; `fresh` bypasses
- * the cache so a check after consent sees the new roles.
+ * App-only Graph token for one organization, with its app registration. Cached by MSAL;
+ * `fresh` bypasses the cache so a check after consent sees the new roles.
  */
 export async function getAppToken(
+  orgId: number,
   tenantId: string,
   options: { fresh?: boolean } = {},
 ): Promise<string> {
   const tenant = requireTenantId(tenantId);
-  let cca = appTokenClients.get(tenant);
+  const credentials = await credentialsOf(orgId);
+  const cacheKey = `${credentials.clientId}|${tenant}`;
+  let cca = appTokenClients.get(cacheKey);
   if (!cca) {
-    cca = createApplication(tenant);
-    appTokenClients.set(tenant, cca);
+    cca = createApplication(credentials, tenant);
+    appTokenClients.set(cacheKey, cca);
   }
   try {
     const result = await cca.acquireTokenByClientCredential({

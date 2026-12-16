@@ -141,7 +141,7 @@ export function checkTeam(orgId: number, groupId: string): Promise<{ members: nu
     const { tenant_id: tenantId } = connection;
     try {
       const members = await withinMicrosoftLimit((signal) =>
-        createGraphClient(tenantId).getGroupMembers(id, signal),
+        createGraphClient(orgId, tenantId).getGroupMembers(id, signal),
       );
       return { members: members.length };
     } catch (error) {

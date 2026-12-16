@@ -79,9 +79,9 @@ async function readPersonEarlier(
   run: EarlierRun,
   person: PersonWithEarlier,
 ): Promise<"failed" | void> {
-  const { ctx, control, graph, held, limit, now, tenantId, closingAt } = run;
+  const { ctx, control, graph, held, limit, now, tenantId, hashKey, closingAt } = run;
   const { before } = person.earlier;
-  const hashOf = ({ id }: CopilotPrompt) => interactionHash(tenantId, person.userId, id);
+  const hashOf = ({ id }: CopilotPrompt) => interactionHash(hashKey, tenantId, person.userId, id);
 
   const mayGoOn = async (): Promise<boolean> =>
     !control.stopped && now() < closingAt && (await mayRead(run, person));

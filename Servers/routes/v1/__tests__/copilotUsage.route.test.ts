@@ -391,6 +391,12 @@ const noServiceCalled = () => {
 };
 
 const saved = { ...process.env };
+const COPILOT_ENV = [
+  "COPILOT_USAGE_CLIENT_ID",
+  "COPILOT_USAGE_CERTIFICATE",
+  "COPILOT_USAGE_PRIVATE_KEY",
+  "COPILOT_USAGE_HASH_KEY",
+];
 beforeEach(() => {
   jest.resetAllMocks();
   Object.assign(process.env, {
@@ -491,10 +497,10 @@ describe.each(CASES)("%s", (...c) => {
     noServiceCalled();
   });
 
-  it("is not found while a credential is missing, even with the extension on", async () => {
-    delete process.env.COPILOT_USAGE_HASH_KEY;
-    expect((await send(c)).status).toBe(404);
-    noServiceCalled();
+  it("answers an Admin without any deployment credential", async () => {
+    for (const name of COPILOT_ENV) delete process.env[name];
+    expect((await send(c)).status).toBe(200);
+    expect(m[service]).toHaveBeenCalledTimes(1);
   });
 
   it.each([null, { enabled: false }])("is refused when not enabled (%j)", async (row) => {
@@ -572,12 +578,11 @@ describe("access", () => {
     });
   });
 
-  it("needs a token, the credentials and the extension on", async () => {
+  it("needs a token and the extension on, not the deployment's credentials", async () => {
     expect((await request(app).get(`${ROUTE}/access`)).status).toBe(401);
     expect((await ask("/access", "Admin").set("x-org", "43")).status).toBe(200);
-    process.env.COPILOT_USAGE_HASH_KEY = "";
-    expect((await ask("/access", "Admin")).status).toBe(404);
-    process.env.COPILOT_USAGE_HASH_KEY = "hash";
+    for (const name of COPILOT_ENV) delete process.env[name];
+    expect((await ask("/access", "Admin")).status).toBe(200);
     mockEnablement.mockResolvedValue({ enabled: false });
     expect((await ask("/access", "Admin")).status).toBe(403);
   });
