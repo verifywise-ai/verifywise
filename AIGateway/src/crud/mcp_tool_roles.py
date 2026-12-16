@@ -219,52 +219,66 @@ async def get_key_roles(org_id: int, key_id: int) -> list[dict]:
         return [dict(r) for r in result.mappings().all()]
 
 
-async def set_key_roles(org_id: int, key_id: int, role_ids: list[int]) -> None:
+async def set_key_roles(org_id: int, key_id: int, role_ids: list[int], db=None) -> None:
     """Replace the roles of one agent key, in one transaction.
+
+    db: an open session to work in (crud/mcp_agent_keys.py passes the one that
+    inserts or updates the key, so the key and its roles commit together).
+    The caller then commits, and rolls back if this raises. Without db this
+    opens and commits its own session.
 
     Raises LookupError when the key is not one of this organization's, and
     ValueError when any role id is not one of its roles; nothing is written
     then. The link table's organization_id has no foreign key tying it to the
     key's or the role's organization, so this check is what keeps a key from
     holding another organization's role."""
+    if db is not None:
+        await _replace_key_roles(db, org_id, key_id, role_ids)
+        return
+    async with get_db() as session:
+        try:
+            await _replace_key_roles(session, org_id, key_id, role_ids)
+        except (LookupError, ValueError):
+            await session.rollback()
+            raise
+        await session.commit()
+
+
+async def _replace_key_roles(db, org_id: int, key_id: int, role_ids: list[int]) -> None:
     wanted = list(dict.fromkeys(role_ids))
-    async with get_db() as db:
-        key = await db.execute(
+    key = await db.execute(
+        text(
+            "SELECT id FROM ai_gateway_mcp_agent_keys "
+            "WHERE organization_id = :org_id AND id = :key_id FOR UPDATE"
+        ),
+        {"org_id": org_id, "key_id": key_id},
+    )
+    if key.first() is None:
+        raise LookupError(f"agent key {key_id} not found")
+    if wanted:
+        found = await db.execute(
             text(
-                "SELECT id FROM ai_gateway_mcp_agent_keys "
-                "WHERE organization_id = :org_id AND id = :key_id FOR UPDATE"
-            ),
-            {"org_id": org_id, "key_id": key_id},
+                "SELECT id FROM ai_gateway_mcp_tool_roles "
+                "WHERE organization_id = :org_id AND id IN :ids FOR SHARE"
+            ).bindparams(bindparam("ids", expanding=True)),
+            {"org_id": org_id, "ids": wanted},
         )
-        if key.first() is None:
-            await db.rollback()
-            raise LookupError(f"agent key {key_id} not found")
-        if wanted:
-            found = await db.execute(
-                text(
-                    "SELECT id FROM ai_gateway_mcp_tool_roles "
-                    "WHERE organization_id = :org_id AND id IN :ids FOR SHARE"
-                ).bindparams(bindparam("ids", expanding=True)),
-                {"org_id": org_id, "ids": wanted},
-            )
-            unknown = sorted(set(wanted) - {row[0] for row in found.fetchall()})
-            if unknown:
-                await db.rollback()
-                raise ValueError(f"unknown tool roles: {unknown}")
+        unknown = sorted(set(wanted) - {row[0] for row in found.fetchall()})
+        if unknown:
+            raise ValueError(f"unknown tool roles: {unknown}")
+    await db.execute(
+        text(
+            "DELETE FROM ai_gateway_mcp_agent_key_roles "
+            "WHERE organization_id = :org_id AND agent_key_id = :key_id"
+        ),
+        {"org_id": org_id, "key_id": key_id},
+    )
+    if wanted:
         await db.execute(
             text(
-                "DELETE FROM ai_gateway_mcp_agent_key_roles "
-                "WHERE organization_id = :org_id AND agent_key_id = :key_id"
+                "INSERT INTO ai_gateway_mcp_agent_key_roles "
+                "(organization_id, agent_key_id, role_id) "
+                "SELECT :org_id, :key_id, unnest(CAST(:role_ids AS INTEGER[]))"
             ),
-            {"org_id": org_id, "key_id": key_id},
+            {"org_id": org_id, "key_id": key_id, "role_ids": wanted},
         )
-        if wanted:
-            await db.execute(
-                text(
-                    "INSERT INTO ai_gateway_mcp_agent_key_roles "
-                    "(organization_id, agent_key_id, role_id) "
-                    "SELECT :org_id, :key_id, unnest(CAST(:role_ids AS INTEGER[]))"
-                ),
-                {"org_id": org_id, "key_id": key_id, "role_ids": wanted},
-            )
-        await db.commit()

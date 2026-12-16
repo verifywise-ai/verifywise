@@ -313,3 +313,41 @@ async def test_key_reads_carry_role_ids(roles_crud):
     [listed] = await keys_crud.get_all_agent_keys(org)
     assert listed["role_ids"] == expected
     assert (await authenticate_agent_key(plain))["role_ids"] == expected
+
+
+async def test_key_create_and_update_with_bad_role_save_nothing(roles_crud):
+    """create_agent_key and update_agent_key write the key and its roles in
+    one transaction: an unknown or foreign role id leaves no partial write."""
+    import crud.mcp_agent_keys as keys_crud
+
+    crud = roles_crud
+    org, other = await _sa_org(crud), await _sa_org(crud)
+    mine = await crud.create_tool_role(org, {"name": "mine", "max_risk_level": "low"})
+    theirs = await crud.create_tool_role(other, {"name": "theirs", "max_risk_level": "critical"})
+
+    for bad in (theirs["id"], 999999999):
+        with pytest.raises(ValueError):
+            await keys_crud.create_agent_key(org, {"name": "never"}, role_ids=[mine["id"], bad])
+    assert await keys_crud.get_all_agent_keys(org) == []
+
+    created = await keys_crud.create_agent_key(org, {"name": "bot"}, role_ids=[mine["id"]])
+    key = created["id"]
+    assert [r["id"] for r in await crud.get_key_roles(org, key)] == [mine["id"]]
+
+    for bad in (theirs["id"], 999999999):
+        with pytest.raises(ValueError):
+            await keys_crud.update_agent_key(org, key, {"name": "renamed"}, role_ids=[bad])
+    [listed] = await keys_crud.get_all_agent_keys(org)
+    assert listed["name"] == "bot" and listed["role_ids"] == [mine["id"]]
+
+    # Another organization's key: no row matches, nothing written.
+    other_key = await _sa_key(crud, other)
+    assert await keys_crud.update_agent_key(org, other_key, {}, role_ids=[mine["id"]]) is None
+    assert await crud.get_key_roles(other, other_key) == []
+
+    # Fields and roles together, and a roles-only change.
+    updated = await keys_crud.update_agent_key(org, key, {"name": "renamed"}, role_ids=[])
+    assert updated["name"] == "renamed"
+    assert await crud.get_key_roles(org, key) == []
+    assert await keys_crud.update_agent_key(org, key, {}, role_ids=[mine["id"]]) is not None
+    assert [r["id"] for r in await crud.get_key_roles(org, key)] == [mine["id"]]

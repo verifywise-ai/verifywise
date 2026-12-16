@@ -105,25 +105,28 @@ def keys(monkeypatch):
     async def get_key_roles(org_id, key_id):
         return [{"id": i, "name": ROLES[i]["name"]} for i in state["key_roles"].get(key_id, [])]
 
-    async def set_key_roles(org_id, key_id, role_ids):
+    def store_roles(org_id, key_id, role_ids):
         state["set_calls"].append((org_id, key_id, list(role_ids)))
         state["key_roles"][key_id] = list(role_ids)
 
-    async def create_agent_key(org_id, data):
+    async def create_agent_key(org_id, data, role_ids=None):
         state["created"] = data
+        if role_ids:
+            store_roles(org_id, 4, role_ids)
         return {"id": 4, "name": data["name"], "plain_key": "sk-mcp-x"}
 
-    async def update_agent_key(org_id, key_id, data, touch=False):
-        state["updated"] = (data, touch)
-        if key_id != 4 or (not data and not touch):
+    async def update_agent_key(org_id, key_id, data, role_ids=None):
+        state["updated"] = (data, role_ids)
+        if key_id != 4 or (not data and role_ids is None):
             return None
+        if role_ids is not None:
+            store_roles(org_id, key_id, role_ids)
         return {"id": 4, "name": "build-bot", **data}
 
     for name, fn in {
         "existing_role_ids": existing_role_ids,
         "get_roles_by_ids": get_roles_by_ids,
         "get_key_roles": get_key_roles,
-        "set_key_roles": set_key_roles,
         "create_agent_key": create_agent_key,
         "update_agent_key": update_agent_key,
     }.items():
@@ -152,6 +155,29 @@ def test_reader_can_list(client, roles):
     res = client.get("/internal/mcp/tool-roles", headers=_headers("Auditor"))
     assert res.status_code == 200, res.text
     assert res.json()["data"] == [{**ROLES[1], "agent_keys": []}]
+
+
+def test_reader_can_get_by_id(client, roles):
+    res = client.get("/internal/mcp/tool-roles/2", headers=_headers("Editor"))
+    assert res.status_code == 200, res.text
+    assert res.json()["data"]["name"] == "deployers"
+    assert client.get("/internal/mcp/tool-roles/99", headers=_headers("Auditor")).status_code == 404
+
+
+def test_key_role_removed_after_validation_saves_nothing(client, keys, monkeypatch):
+    """The key CRUD's own check (in the key's transaction) refuses a role
+    deleted since validation: 400, and the router sends no event."""
+
+    async def refuse(*args, **kwargs):
+        raise ValueError("unknown tool roles: [2]")
+
+    monkeypatch.setattr(keys_router, "create_agent_key", refuse)
+    monkeypatch.setattr(keys_router, "update_agent_key", refuse)
+    res = client.post("/internal/mcp/agent-keys", json={"name": "bot", "role_ids": [2]}, headers=_headers())
+    assert res.status_code == 400
+    res = client.patch("/internal/mcp/agent-keys/4", json={"role_ids": [2]}, headers=_headers())
+    assert res.status_code == 400
+    keys["notify"].assert_not_awaited()
 
 
 @pytest.mark.parametrize(

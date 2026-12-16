@@ -15,7 +15,6 @@ from crud.mcp_tool_roles import (
     existing_role_ids,
     get_key_roles,
     get_roles_by_ids,
-    set_key_roles,
 )
 from services.mcp_monitor import ENFORCE, ENFORCEMENT_MODES, MONITOR
 from utils.auth import get_org_id, get_user_id, require_admin
@@ -72,21 +71,13 @@ async def _validated_role_ids(org_id: int, ids: Any) -> list[int]:
     return unique
 
 
-async def _assign_roles(org_id: int, key_id: int, role_ids: list[int]) -> None:
-    """Store the key's roles. set_key_roles checks again that the key and
-    every role belong to the organization (a role deleted since validation)."""
-    try:
-        await set_key_roles(org_id, key_id, role_ids)
-    except LookupError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="MCP agent key not found",
-        )
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="role_ids contains unknown tool roles",
-        )
+def _roles_changed_since_validation() -> HTTPException:
+    """The key CRUD checks the roles again in the key's own transaction (one
+    may have been deleted since validation) and saves nothing if one is gone."""
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="role_ids contains unknown tool roles",
+    )
 
 
 def _role_names(roles: list[dict]) -> str:
@@ -236,14 +227,15 @@ async def create_key(request: Request):
         "created_by": user_id,
     }
 
-    record = await create_agent_key(org_id, data)
+    try:
+        record = await create_agent_key(org_id, data, role_ids=role_ids)
+    except ValueError:
+        raise _roles_changed_since_validation()
     if record is None:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to create MCP agent key",
         )
-    if role_ids:
-        await _assign_roles(org_id, record["id"], role_ids)
     record["role_ids"] = sorted(role_ids)
 
     await notify_config_change(
@@ -387,9 +379,12 @@ async def update_key(key_id: int, request: Request):
         # Stamped only if the stored mode actually changes (see update_agent_key).
         updates["enforcement_mode_changed_by"] = user_id
 
-    # A role change alone still bumps updated_at, and finds a missing key
-    # before any role is written.
-    record = await update_agent_key(org_id, key_id, updates, touch=new_role_ids is not None)
+    # The fields and the roles commit together; a role change alone still
+    # bumps updated_at.
+    try:
+        record = await update_agent_key(org_id, key_id, updates, role_ids=new_role_ids)
+    except ValueError:
+        raise _roles_changed_since_validation()
     if record is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -398,7 +393,6 @@ async def update_key(key_id: int, request: Request):
 
     roles_detail = None
     if new_role_ids is not None:
-        await _assign_roles(org_id, key_id, new_role_ids)
         record["role_ids"] = sorted(new_role_ids)
         if {r["id"] for r in old_roles} != set(new_role_ids):
             new_roles = await get_roles_by_ids(org_id, new_role_ids)

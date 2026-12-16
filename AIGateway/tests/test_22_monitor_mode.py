@@ -632,12 +632,12 @@ def _admin_request(body):
 def key_fakes(monkeypatch):
     state = SimpleNamespace(created=None, updated=None)
 
-    async def create(org_id, data):
+    async def create(org_id, data, role_ids=None):
         state.created = data
         return {"id": 5, "name": data["name"], "plain_key": "sk-mcp-x",
                 "enforcement_mode": data["enforcement_mode"]}
 
-    async def update(org_id, key_id, data, touch=False):
+    async def update(org_id, key_id, data, role_ids=None):
         state.updated = data
         return {"id": key_id, "name": "agent", **data}
 
@@ -1070,7 +1070,7 @@ class TestModeChangeNotification:
         sent = AsyncMock()
         state = SimpleNamespace(changed=True)
 
-        async def update(org_id, key_id, data, touch=False):
+        async def update(org_id, key_id, data, role_ids=None):
             return {"id": key_id, "name": "build-bot", **data,
                     "enforcement_mode_changed": state.changed}
 

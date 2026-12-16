@@ -296,11 +296,11 @@ def _admin_request(body, role="Admin"):
 def key_fakes(monkeypatch):
     state = SimpleNamespace(created=None, updated=None)
 
-    async def create(org_id, data):
+    async def create(org_id, data, role_ids=None):
         state.created = data
         return {"id": 5, "name": data["name"], "plain_key": "sk-mcp-x", **data}
 
-    async def update(org_id, key_id, data, touch=False):
+    async def update(org_id, key_id, data, role_ids=None):
         state.updated = data
         return {"id": key_id, "name": "agent", **data}
 

@@ -1,5 +1,5 @@
 """Tool roles for agent keys: named sets of MCP tools an agent may call, with
-a risk ceiling. Admins manage them; any member can list them."""
+a risk ceiling. Admins manage them; any member can read them."""
 
 from typing import Any
 
@@ -110,7 +110,6 @@ async def list_roles(request: Request):
 
 @router.get("/{role_id}", status_code=status.HTTP_200_OK)
 async def get_role(role_id: int, request: Request):
-    require_admin(request)
     role = await get_tool_role(get_org_id(request), role_id)
     if role is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tool role not found")
