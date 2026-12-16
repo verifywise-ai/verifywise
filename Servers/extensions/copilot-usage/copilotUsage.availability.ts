@@ -1,3 +1,4 @@
+import { logStructured } from "../../utils/logger/fileLogger";
 import { COPILOT_USAGE_KEY } from "./copilotUsage.constants";
 
 export interface CopilotUsageEnv {
@@ -39,7 +40,27 @@ export function getCopilotUsageEnv(env: NodeJS.ProcessEnv = process.env): Copilo
  * backend has restarted with it.
  */
 export function isCopilotUsageAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
+  warnAboutRemovedVariables(env);
   return getCopilotUsageEnv(env) !== null;
+}
+
+// Variables an older release read. Still set after an upgrade, they no longer do anything,
+// so say so once: the pilot list no longer limits who sees the extension, and the old
+// preview switch no longer turns the preview on.
+const REMOVED_VARIABLES: Record<string, string> = {
+  COPILOT_USAGE_ORG_IDS:
+    "COPILOT_USAGE_ORG_IDS is no longer read: Copilot usage is open to every organization once its credentials are set",
+  COPILOT_USAGE_PROMPT_PREVIEW:
+    "COPILOT_USAGE_PROMPT_PREVIEW is no longer read: list the test organizations in COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS instead",
+};
+const warned = new Set<string>();
+
+function warnAboutRemovedVariables(env: NodeJS.ProcessEnv): void {
+  for (const [name, message] of Object.entries(REMOVED_VARIABLES)) {
+    if (warned.has(name) || !value(env[name])) continue;
+    warned.add(name);
+    logStructured("warn", message, "isCopilotUsageAvailable", "copilotUsage.availability.ts");
+  }
 }
 
 /**

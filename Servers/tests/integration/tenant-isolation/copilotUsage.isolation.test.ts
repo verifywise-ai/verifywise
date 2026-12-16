@@ -1038,4 +1038,26 @@ describe("copilot usage routes", () => {
       delete process.env.COPILOT_USAGE_ORG_IDS;
     }
   });
+
+  it("open the live prompt preview only to the organization listed for it", async () => {
+    process.env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS = String(a.orgId);
+    try {
+      const preview = (who: typeof a) =>
+        who.request.post(`${BASE}/prompts/preview`).send({ period: "24h" });
+      for (const path of ["/settings", "/access"]) {
+        expect((await a.request.get(`${BASE}${path}`).expect(200)).body.data.prompt_preview).toBe(
+          true,
+        );
+        expect((await b.request.get(`${BASE}${path}`).expect(200)).body.data.prompt_preview).toBe(
+          false,
+        );
+      }
+      const refused = await preview(b);
+      expect([refused.status, refused.body.data?.code]).toEqual([404, "prompt_preview_off"]);
+      // Org A passes the gate; it then stops on its missing Microsoft connection.
+      expect((await preview(a)).body.data?.code).not.toBe("prompt_preview_off");
+    } finally {
+      delete process.env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS;
+    }
+  });
 });

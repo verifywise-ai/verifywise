@@ -1,4 +1,8 @@
-import { describe, it, expect } from "@jest/globals";
+import { describe, it, expect, jest } from "@jest/globals";
+
+jest.mock("../../../utils/logger/fileLogger", () => ({ logStructured: jest.fn() }));
+
+import { logStructured } from "../../../utils/logger/fileLogger";
 import {
   getCopilotUsageEnv,
   isCopilotUsageAvailable,
@@ -98,5 +102,22 @@ describe("copilot usage prompt preview", () => {
     expect(isPromptPreviewEnabled(2, listing(""))).toBe(false);
     expect(isPromptPreviewEnabled(null, listing("2"))).toBe(false);
     expect(isPromptPreviewEnabled(undefined, listing("2"))).toBe(false);
+  });
+});
+
+describe("removed copilot usage variables", () => {
+  // The warning is once per process, so count over every call this file made.
+  it("are reported once each, and change nothing", () => {
+    const log = logStructured as jest.Mock;
+    const env = {
+      ...FULL_ENV,
+      COPILOT_USAGE_ORG_IDS: "3",
+      COPILOT_USAGE_PROMPT_PREVIEW: "true",
+    } as NodeJS.ProcessEnv;
+    expect(isCopilotUsageAvailable(env)).toBe(true);
+    expect(isCopilotUsageAvailable(env)).toBe(true);
+    const names = log.mock.calls.map(([, message]) => String(message).split(" ")[0]);
+    expect(names.sort()).toEqual(["COPILOT_USAGE_ORG_IDS", "COPILOT_USAGE_PROMPT_PREVIEW"]);
+    expect(log.mock.calls.every(([state]) => state === "warn")).toBe(true);
   });
 });

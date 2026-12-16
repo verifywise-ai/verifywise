@@ -16,6 +16,7 @@ jest.mock("../../utils/validations/validation.utils", () => ({
 const mockLogError = jest.fn();
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
+  logStructured: jest.fn(),
   logStructuredError: (...args: unknown[]) => mockLogError(...args),
 }));
 
