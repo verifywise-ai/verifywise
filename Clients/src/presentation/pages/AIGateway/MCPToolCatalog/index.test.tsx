@@ -393,4 +393,20 @@ describe("MCPToolCatalogPage", () => {
       });
     });
   });
+
+  it("styles the Critical badge differently from High", async () => {
+    mockLoad([
+      makeTool({ id: 1, tool_name: "high_tool", risk_level: "high" }),
+      makeTool({ id: 2, tool_name: "critical_tool", risk_level: "critical" }),
+    ]);
+    renderWithProviders(<MCPToolCatalogPage />, { route: "/ai-gateway/mcp/tools" });
+
+    await screen.findByText("critical_tool");
+    const high = screen.getByText("high", { selector: "span" });
+    const critical = screen.getByText("critical", { selector: "span" });
+    expect(getComputedStyle(critical).color).not.toBe(getComputedStyle(high).color);
+    expect(getComputedStyle(critical).backgroundColor).not.toBe(
+      getComputedStyle(high).backgroundColor,
+    );
+  });
 });

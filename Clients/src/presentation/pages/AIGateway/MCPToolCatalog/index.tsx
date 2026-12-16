@@ -21,7 +21,7 @@ import { CustomizableButton } from "../../../components/button/customizable-butt
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import { getGatewayErrorText } from "../../../../application/utils/apiErrorReason";
 import palette from "../../../themes/palette";
-import { palette as vwPalette, radiusPx } from "../../../themes/palette";
+import { palette as vwPalette, radiusPx, risk as riskTokens } from "../../../themes/palette";
 import { cameFromMcpServers, useCardSx } from "../shared";
 import MCPTable from "../MCPTable";
 import CustomizableSkeleton from "../../../components/Skeletons";
@@ -61,26 +61,10 @@ const RISK_LEVEL_ITEMS = [
 ];
 
 const RISK_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-  low: {
-    bg: vwPalette.status.success.bg,
-    text: vwPalette.status.success.text,
-    border: vwPalette.status.success.border,
-  },
-  medium: {
-    bg: vwPalette.status.warning.bg,
-    text: vwPalette.risk.high.text,
-    border: vwPalette.status.warning.border,
-  },
-  high: {
-    bg: vwPalette.accent.red.bg,
-    text: vwPalette.status.error.text,
-    border: vwPalette.status.error.border,
-  },
-  critical: {
-    bg: vwPalette.accent.red.bg,
-    text: vwPalette.status.error.text,
-    border: vwPalette.status.error.border,
-  },
+  low: riskTokens.low,
+  medium: riskTokens.medium,
+  high: riskTokens.high,
+  critical: riskTokens.critical,
 };
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -461,18 +445,20 @@ export default function MCPToolCatalogPage() {
             </Box>
           )}
 
-          <Select
-            id="risk-level"
-            label="Risk level"
-            placeholder="Select risk level"
-            value={form.risk_level}
-            items={RISK_LEVEL_ITEMS}
-            onChange={(e) => setForm((p) => ({ ...p, risk_level: e.target.value as string }))}
-            getOptionValue={(item) => item._id}
-          />
-          <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "-8px" }}>
-            Tool roles reach this tool only when their highest risk level is at or above this one.
-          </Typography>
+          <Box>
+            <Select
+              id="risk-level"
+              label="Risk level"
+              placeholder="Select risk level"
+              value={form.risk_level}
+              items={RISK_LEVEL_ITEMS}
+              onChange={(e) => setForm((p) => ({ ...p, risk_level: e.target.value as string }))}
+              getOptionValue={(item) => item._id}
+            />
+            <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "6px" }}>
+              Tool roles reach this tool only when their highest risk level is at or above this one.
+            </Typography>
+          </Box>
 
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Box>
