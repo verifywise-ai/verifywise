@@ -48,6 +48,17 @@ def require_admin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Admin access required")
 
 
+# Roles that may read the organization's audit evidence: log integrity
+# (routers/log_integrity.py) and the Agent Control export (routers/mcp_audit.py).
+AUDIT_READ_ROLES = ("Admin", "Auditor")
+
+
+def require_admin_or_auditor(request: Request) -> None:
+    """Raise 403 if the user is not an Admin or Auditor."""
+    if get_role(request) not in AUDIT_READ_ROLES:
+        raise HTTPException(status_code=403, detail="Admin or Auditor access required")
+
+
 # Set by the backend's /api/ai-gateway proxy on every request it forwards for
 # a signed-in user (any client-supplied value is overwritten). The backend's
 # scheduled jobs call the gateway directly and never send it.

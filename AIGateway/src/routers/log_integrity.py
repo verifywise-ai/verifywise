@@ -11,23 +11,15 @@ POST /log-integrity/seal     seal settled rows of every organization and copy
 
 import logging
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from crud import log_seal_anchor, log_seals
-from utils.auth import get_org_id, get_role, require_internal_job
+from utils.auth import get_org_id, require_admin_or_auditor, require_internal_job
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/log-integrity", tags=["Log integrity"])
-
-READ_ROLES = ("Admin", "Auditor")
-
-
-def _require_reader(request: Request) -> None:
-    if get_role(request) not in READ_ROLES:
-        raise HTTPException(status_code=403, detail="Admin or Auditor access required")
-
 
 class VerifyRequest(BaseModel):
     log_type: str = Field(..., pattern="^(spend|guardrail|agent_control)$")
@@ -36,7 +28,7 @@ class VerifyRequest(BaseModel):
 
 @router.get("")
 async def get_log_integrity(request: Request):
-    _require_reader(request)
+    require_admin_or_auditor(request)
     org_id = get_org_id(request)
     status = await log_seals.get_status(org_id)
     return {"data": status["log_types"], "copy": status["copy"]}
@@ -44,7 +36,7 @@ async def get_log_integrity(request: Request):
 
 @router.post("/verify")
 async def verify_log_integrity(request: Request, payload: VerifyRequest):
-    _require_reader(request)
+    require_admin_or_auditor(request)
     org_id = get_org_id(request)
     result = await log_seals.verify(org_id, payload.log_type, payload.from_seq)
     if result["status"] == "compromised":

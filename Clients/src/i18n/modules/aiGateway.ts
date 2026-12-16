@@ -40,6 +40,10 @@ export const de: Record<string, string> = {
   "Latest seal": "Neuestes Siegel",
   "Verification": "Prüfung",
   "Log integrity": "Protokollintegrität",
+  "Exporting...": "Export läuft...",
+  "Export format": "Exportformat",
+  "Could not export activity. Try again.":
+    "Aktivität konnte nicht exportiert werden. Versuchen Sie es erneut.",
   "Logs are sealed in hash-chained batches once they settle. Verify to check that no sealed log was changed or deleted outside retention.":
     "Protokolle werden nach kurzer Wartezeit in hashverketteten Stapeln versiegelt. Prüfen Sie, dass kein versiegeltes Protokoll außerhalb der Aufbewahrung geändert oder gelöscht wurde.",
   "Verifying…": "Wird geprüft…",
@@ -854,6 +858,9 @@ export const fr: Record<string, string> = {
   "Latest seal": "Dernier sceau",
   "Verification": "Vérification",
   "Log integrity": "Intégrité des journaux",
+  "Exporting...": "Exportation...",
+  "Export format": "Format d'export",
+  "Could not export activity. Try again.": "Impossible d'exporter l'activité. Réessayez.",
   "Logs are sealed in hash-chained batches once they settle. Verify to check that no sealed log was changed or deleted outside retention.":
     "Les journaux sont scellés par lots chaînés par hachage une fois stabilisés. Vérifiez qu'aucun journal scellé n'a été modifié ou supprimé hors de la conservation.",
   "Verifying…": "Vérification…",
@@ -1675,6 +1682,9 @@ export const es: Record<string, string> = {
   "Latest seal": "Último sello",
   "Verification": "Verificación",
   "Log integrity": "Integridad de los registros",
+  "Exporting...": "Exportando...",
+  "Export format": "Formato de exportación",
+  "Could not export activity. Try again.": "No se pudo exportar la actividad. Inténtelo de nuevo.",
   "Logs are sealed in hash-chained batches once they settle. Verify to check that no sealed log was changed or deleted outside retention.":
     "Los registros se sellan en lotes encadenados por hash cuando se estabilizan. Verifique que ningún registro sellado se haya modificado o eliminado fuera de la retención.",
   "Verifying…": "Verificando…",

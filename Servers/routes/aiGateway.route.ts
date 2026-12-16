@@ -33,6 +33,25 @@ export const LLM_KEYS_ADMIN_HEADER = "x-can-manage-llm-keys";
  */
 export const GATEWAY_PROXY_HEADER = "x-verifywise-proxy";
 
+/**
+ * Gateway routes that answer with a file. They never get the empty-JSON
+ * fallback below when the gateway is down; they get the 502 error instead.
+ */
+const GATEWAY_DOWNLOAD_PATHS = ["/mcp/audit/export"];
+
+/**
+ * True for a request URL that downloads a file. The proxy's pathRewrite has
+ * already turned req.url into /internal/... by the time its error handler
+ * runs, so the prefix is dropped first.
+ */
+export const isGatewayDownload = (url: string | undefined): boolean => {
+  const path = (url ?? "")
+    .split("?")[0]
+    .replace(/^\/internal(?=\/)/, "")
+    .replace(/\/+$/, "");
+  return GATEWAY_DOWNLOAD_PATHS.includes(path);
+};
+
 type KeysPermissionRequest = Request & { canManageLlmKeys?: boolean };
 
 /**
@@ -49,88 +68,129 @@ export const resolveLlmKeysPermission = createPermissionFlagMiddleware({
   logLabel: "AI Gateway Proxy",
 });
 
+/** Idle limit for ordinary gateway calls: abort if the gateway goes quiet. */
+const GATEWAY_TIMEOUT_MS = 30_000;
+
+/**
+ * Idle limit for file downloads. The gateway streams them in batches, and a
+ * batch on a large, tightly filtered log can take longer than 30 s to find
+ * its rows. Matches the client's 15-minute export timeout.
+ */
+const GATEWAY_DOWNLOAD_TIMEOUT_MS = 15 * 60 * 1000;
+
 function aiGatewayRoutes() {
   const router = Router();
 
-  const proxy = createProxyMiddleware({
-    // The startup fallback http-proxy-middleware requires; router below wins.
-    target: getGatewayUrl(),
-    // Resolve the gateway URL per request, so it follows AI_GATEWAY_URL as
-    // read now rather than when the router was built.
-    router: () => getGatewayUrl(),
-    changeOrigin: true,
-    timeout: 30_000, // 30s — abort if AI Gateway doesn't respond
-    proxyTimeout: 30_000, // 30s — abort if connection takes too long
-    // /api/ai-gateway/* → /internal/*
-    pathRewrite: { "^/": "/internal/" },
-    on: {
-      proxyReq: (proxyReq, req) => {
-        const expressReq = req as Request;
+  const makeProxy = (timeoutMs: number) =>
+    createProxyMiddleware({
+      // The startup fallback http-proxy-middleware requires; router below wins.
+      target: getGatewayUrl(),
+      // Resolve the gateway URL per request, so it follows AI_GATEWAY_URL as
+      // read now rather than when the router was built.
+      router: () => getGatewayUrl(),
+      changeOrigin: true,
+      timeout: timeoutMs, // abort if the client socket stays idle this long
+      proxyTimeout: timeoutMs, // abort if the gateway stays silent this long
+      // /api/ai-gateway/* → /internal/*
+      pathRewrite: { "^/": "/internal/" },
+      on: {
+        proxyReq: (proxyReq, req) => {
+          const expressReq = req as Request;
 
-        // Forward internal API key
-        proxyReq.setHeader("x-internal-key", getGatewayInternalKey());
-        proxyReq.setHeader(GATEWAY_PROXY_HEADER, "1");
+          // Forward internal API key
+          proxyReq.setHeader("x-internal-key", getGatewayInternalKey());
+          proxyReq.setHeader(GATEWAY_PROXY_HEADER, "1");
 
-        // Forward the request id so logs thread across services
-        if (expressReq.requestId) {
-          proxyReq.setHeader("x-request-id", expressReq.requestId);
-        }
-        // Strip client-supplied tenant headers: the gateway trusts these,
-        // so they must only ever come from the authenticated JWT context.
-        proxyReq.removeHeader("x-organization-id");
-        proxyReq.removeHeader("x-user-id");
-        proxyReq.removeHeader("x-role");
-        proxyReq.removeHeader(LLM_KEYS_ADMIN_HEADER);
+          // Forward the request id so logs thread across services
+          if (expressReq.requestId) {
+            proxyReq.setHeader("x-request-id", expressReq.requestId);
+          }
+          // Strip client-supplied tenant headers: the gateway trusts these,
+          // so they must only ever come from the authenticated JWT context.
+          proxyReq.removeHeader("x-organization-id");
+          proxyReq.removeHeader("x-user-id");
+          proxyReq.removeHeader("x-role");
+          proxyReq.removeHeader(LLM_KEYS_ADMIN_HEADER);
 
-        // Forward tenant context from JWT
-        if (expressReq.organizationId) {
-          proxyReq.setHeader("x-organization-id", expressReq.organizationId.toString());
-        }
-        if (expressReq.userId) {
-          proxyReq.setHeader("x-user-id", expressReq.userId.toString());
-        }
-        if (expressReq.role) {
-          proxyReq.setHeader("x-role", expressReq.role);
-        }
-        if ((expressReq as KeysPermissionRequest).canManageLlmKeys) {
-          proxyReq.setHeader(LLM_KEYS_ADMIN_HEADER, "true");
-        }
+          // Forward tenant context from JWT
+          if (expressReq.organizationId) {
+            proxyReq.setHeader("x-organization-id", expressReq.organizationId.toString());
+          }
+          if (expressReq.userId) {
+            proxyReq.setHeader("x-user-id", expressReq.userId.toString());
+          }
+          if (expressReq.role) {
+            proxyReq.setHeader("x-role", expressReq.role);
+          }
+          if ((expressReq as KeysPermissionRequest).canManageLlmKeys) {
+            proxyReq.setHeader(LLM_KEYS_ADMIN_HEADER, "true");
+          }
 
-        // Re-stream parsed body to proxy target
-        fixRequestBody(proxyReq, req as Request);
-      },
-      error: (err, req, res) => {
-        const errAny = err as any;
-        const isConnectionRefused = errAny.code === "ECONNREFUSED" || errAny.code === "ECONNRESET";
+          // Re-stream parsed body to proxy target
+          fixRequestBody(proxyReq, req as Request);
+        },
+        error: (err, req, res) => {
+          const errAny = err as any;
+          const isConnectionRefused =
+            errAny.code === "ECONNREFUSED" || errAny.code === "ECONNRESET";
 
-        // For read-only GET endpoints, return a graceful empty response when the
-        // AI Gateway service is not running, so the UI degrades silently.
-        if (isConnectionRefused && req.method === "GET" && res && "writeHead" in res) {
-          (res as any).writeHead(200, { "Content-Type": "application/json" });
-          (res as any).end(JSON.stringify({ data: [] }));
-          return;
-        }
+          // A response already under way (a streamed download) cannot become an
+          // error response: cut it off, so the client sees a failed transfer
+          // rather than a file that ends cleanly but is incomplete.
+          if (res && "headersSent" in res && (res as any).headersSent) {
+            console.error(
+              "[AI Gateway Proxy] Error after the response started for",
+              req.url,
+              errAny.message || errAny.code || errAny,
+            );
+            (res as any).destroy(err);
+            return;
+          }
 
-        console.error(
-          `[AI Gateway Proxy] Error for ${req.url}:`,
-          errAny.message || errAny.code || errAny,
-        );
-        if (res && "writeHead" in res) {
-          (res as any).writeHead(502, { "Content-Type": "application/json" });
-          (res as any).end(
-            JSON.stringify({
-              error: "AI Gateway proxy error",
-              message: errAny.message || errAny.code || "Unknown error",
-            }),
+          // For read-only GET endpoints, return a graceful empty response when the
+          // AI Gateway service is not running, so the UI degrades silently.
+          // Downloads are excluded: an empty JSON body would be saved as the file.
+          if (
+            isConnectionRefused &&
+            req.method === "GET" &&
+            !isGatewayDownload(req.url) &&
+            res &&
+            "writeHead" in res
+          ) {
+            (res as any).writeHead(200, { "Content-Type": "application/json" });
+            (res as any).end(JSON.stringify({ data: [] }));
+            return;
+          }
+
+          console.error(
+            "[AI Gateway Proxy] Error for",
+            req.url,
+            errAny.message || errAny.code || errAny,
           );
-        }
+          if (res && "writeHead" in res) {
+            (res as any).writeHead(502, { "Content-Type": "application/json" });
+            (res as any).end(
+              JSON.stringify({
+                error: "AI Gateway proxy error",
+                message: errAny.message || errAny.code || "Unknown error",
+              }),
+            );
+          }
+        },
       },
-    },
-  });
+    });
+
+  const proxy = makeProxy(GATEWAY_TIMEOUT_MS);
+  const downloadProxy = makeProxy(GATEWAY_DOWNLOAD_TIMEOUT_MS);
 
   // Settings updates go through Express first so retention changes are
   // recorded in the audit ledger; the gateway still enforces admin access.
   router.put("/guardrails/settings", authenticateJWT, jsonParser, updateGuardrailSettings);
+
+  // File downloads stream for longer, so they get the longer idle limit.
+  for (const path of GATEWAY_DOWNLOAD_PATHS) {
+    router.get(path, authenticateJWT, downloadProxy);
+  }
 
   // All routes: authenticate JWT, parse body, forward to AIGateway
   router.use("/", authenticateJWT, jsonParser, resolveLlmKeysPermission, proxy);
