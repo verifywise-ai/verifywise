@@ -13,6 +13,14 @@ Each worker is used by one request at a time: idle workers wait in an
 refused with ``"$: argument check unavailable"`` after ``IDLE_WAIT_SECONDS``. The
 blocking pipe calls run on a small thread pool of this module's own, so the
 event loop never blocks on a worker.
+
+The pool is shared by every organization, so one organization holds at most
+``pool size - 1`` workers at a time (its other calls wait for its own share,
+within the same ``IDLE_WAIT_SECONDS``) and another organization still finds a
+worker. With a pool of one worker that share is the whole pool: no fairness is
+possible, so run at least two workers. After a check for a tool times out, that
+tool's calls are refused at once for ``COOLDOWN_SECONDS`` without taking a
+worker, so repeated slow calls cannot keep the pool busy.
 """
 
 import asyncio
@@ -37,6 +45,8 @@ DEFAULT_WORKERS = 2
 STOP_GRACE_SECONDS = 0.5
 STARTUP_SECONDS = 60.0
 RESPAWN_DELAY_SECONDS = 1.0
+COOLDOWN_SECONDS = 30.0
+MAX_COOLDOWNS = 10000
 
 TIMED_OUT = "$: argument check timed out"
 TOO_DEEP = "$: argument check too deep"
@@ -46,6 +56,36 @@ UNAVAILABLE = "$: argument check unavailable"
 _READY = "ready"
 
 _last_unavailable_log: Optional[float] = None
+
+# tool id -> monotonic time its cool-down ends. Insertion order is expiry
+# order, since every entry lasts COOLDOWN_SECONDS.
+_cooldowns: dict[int, float] = {}
+
+
+def _cooling_down(tool_id: int) -> bool:
+    until = _cooldowns.get(tool_id)
+    if until is None:
+        return False
+    if time.monotonic() < until:
+        return True
+    del _cooldowns[tool_id]
+    return False
+
+
+def _start_cooldown(tool_id: int) -> None:
+    """Refuse this tool's calls for COOLDOWN_SECONDS; drop expired entries."""
+    now = time.monotonic()
+    for key in [k for k, until in _cooldowns.items() if until <= now]:
+        del _cooldowns[key]
+    _cooldowns.pop(tool_id, None)
+    while len(_cooldowns) >= MAX_COOLDOWNS:
+        del _cooldowns[next(iter(_cooldowns))]  # the one that ends first
+    _cooldowns[tool_id] = now + COOLDOWN_SECONDS
+    logger.warning(
+        "MCP argument check for tool %s timed out: its calls are refused for %.0f s",
+        tool_id,
+        COOLDOWN_SECONDS,
+    )
 
 
 def _log_unavailable() -> None:
@@ -161,9 +201,20 @@ def _exchange(conn, payload, limit: float):
     return conn.recv()
 
 
+class _OrgShare:
+    """One organization's share of the pool: a semaphore and how many calls
+    hold or wait for it, so the entry is dropped when none do."""
+
+    def __init__(self, cap: int):
+        self.semaphore = asyncio.Semaphore(cap)
+        self.users = 0
+
+
 class _Pool:
     def __init__(self, size: int):
         self.size = size
+        self.org_cap = max(1, size - 1)
+        self.org_shares: dict[int, _OrgShare] = {}
         self.idle: asyncio.Queue = asyncio.Queue()
         self.lock = threading.Lock()
         self.workers: set[_Worker] = set()  # every live worker, idle or busy
@@ -213,9 +264,36 @@ class _Pool:
             self.threads.submit(worker.stop, in_flight)
         self._spawn_soon()
 
-    async def run(self, payload) -> tuple[Optional[str], Optional[str]]:
+    async def run(self, org_id: int, tool_id: int, payload) -> tuple[Optional[str], Optional[str]]:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + IDLE_WAIT_SECONDS
+        share = self.org_shares.get(org_id)
+        if share is None:
+            share = self.org_shares[org_id] = _OrgShare(self.org_cap)
+        share.users += 1
+        try:
+            # Waiting for the organization's share counts toward the same
+            # idle-wait bound as waiting for a worker.
+            try:
+                await asyncio.wait_for(
+                    share.semaphore.acquire(), max(0.0, deadline - loop.time())
+                )
+            except asyncio.TimeoutError:
+                _log_unavailable()
+                return UNAVAILABLE, None
+            try:
+                return await self._run_on_worker(tool_id, payload, deadline)
+            finally:
+                share.semaphore.release()
+        finally:
+            share.users -= 1
+            if share.users == 0 and self.org_shares.get(org_id) is share:
+                del self.org_shares[org_id]
+
+    async def _run_on_worker(
+        self, tool_id: int, payload, deadline: float
+    ) -> tuple[Optional[str], Optional[str]]:
+        loop = asyncio.get_running_loop()
         while True:
             # Waiting for a worker is bounded on its own; the check's limit
             # starts once a worker is taken. On timeout Queue.get removes its
@@ -244,11 +322,16 @@ class _Pool:
         except asyncio.CancelledError:
             self._replace(worker, future)
             raise
-        except Exception:  # EOFError, OSError, the outer timeout: the worker is suspect
+        except asyncio.TimeoutError:  # a send that never finished
+            self._replace(worker, future)
+            _start_cooldown(tool_id)
+            return TIMED_OUT, None
+        except Exception:  # EOFError, OSError: the worker died
             self._replace(worker, future)
             return TIMED_OUT, None
         if result == _NO_ANSWER:
             self._replace(worker, future)
+            _start_cooldown(tool_id)
             return TIMED_OUT, None
         worker.in_flight = None
         if not self.closed:
@@ -282,19 +365,24 @@ class _Pool:
 _pool: Optional[_Pool] = None
 
 
-async def check_arguments(tool_id: int, schema: Any, arguments: Any) -> Optional[str]:
+async def check_arguments(org_id: int, tool_id: int, schema: Any, arguments: Any) -> Optional[str]:
     """Return ``"{path}: {what failed}"`` or None when valid or not checked.
 
     A check that does not finish within ``ARGUMENT_CHECK_SECONDS``, or whose
-    worker dies, is refused with ``"$: argument check timed out"``.
+    worker dies, is refused with ``"$: argument check timed out"``; after a
+    time-out the tool's calls get the same answer for ``COOLDOWN_SECONDS``
+    without taking a worker. ``org_id`` is the calling key's organization,
+    for its share of the pool.
     """
     global _pool
     done, problem = schema_checks.cheap_problem(schema, arguments)
     if done:
         return problem
+    if _cooling_down(tool_id):
+        return TIMED_OUT
     if _pool is None:
         _pool = _Pool(_pool_size())
-    problem, warning = await _pool.run((tool_id, schema, arguments))
+    problem, warning = await _pool.run(org_id, tool_id, (tool_id, schema, arguments))
     schema_checks.warn_not_checked(tool_id, warning)
     return problem
 

@@ -254,10 +254,22 @@ class TestNames:
         assert audit["result_summary"] == "Tool not found: search"
         assert "jira" not in audit["result_summary"] and "confluence" not in audit["result_summary"]
 
-    async def test_single_unreachable_bare_name_gives_the_access_reason(self, fakes):
+    async def test_single_unreachable_bare_name_gives_only_the_name(self, fakes):
         fakes.key = _key(allowed_server_ids=[8])
 
-        body = _body(await proxy.mcp_jsonrpc(_call("search")))
+        response = await proxy.mcp_jsonrpc(_call("search"))
+
+        # The reason names the server's slug, so the agent gets its own name.
+        assert _body(response)["error"] == {"code": -32003, "message": "Tool not allowed: search"}
+        assert "jira" not in response.body.decode()
+        (audit,) = fakes.audits
+        assert audit["result_status"] == "blocked"
+        assert audit["result_summary"] == "Agent key does not allow the server hosting tool: jira-search"
+
+    async def test_unreachable_prefixed_name_gives_the_access_reason(self, fakes):
+        fakes.key = _key(allowed_server_ids=[8])
+
+        body = _body(await proxy.mcp_jsonrpc(_call("jira-search")))
 
         assert body["error"] == {
             "code": -32003,
@@ -298,7 +310,7 @@ class TestListAndCallAgree:
         listed = await _listed(fakes)
         for name in all_names:
             code = await _called(fakes, name)
-            assert (name in listed) == (code != -32003), (case, name, code)
+            assert (name in listed) == (code is None), (case, name, code)
 
     async def test_role_ceiling_refusal_message(self, fakes):
         fakes.key = _key(role_ids=[1])
@@ -407,7 +419,7 @@ class TestArguments:
         (audit,) = fakes.audits
         assert audit["result_status"] == "blocked"
         assert audit["result_summary"] == "Schema: $.repo: 'repo' is a required property"
-        check.assert_awaited_once_with(3, {}, {"q": "secret-value-123"})
+        check.assert_awaited_once_with(1, 3, {}, {"q": "secret-value-123"})
 
     async def test_schema_failure_monitor_forwards(self, fakes, monkeypatch):
         monkeypatch.setattr(proxy, "check_arguments", AsyncMock(return_value="$: argument check timed out"))
@@ -437,6 +449,95 @@ class TestArguments:
             assert "error" not in body
         finally:
             await shutdown_argument_workers()
+
+    async def test_schema_refusal_summary_is_masked_reply_is_not(self, fakes, monkeypatch):
+        problem = "$.secret-email@x.com: type 'integer'"
+        monkeypatch.setattr(proxy, "check_arguments", AsyncMock(return_value=problem))
+        monkeypatch.setattr(
+            proxy,
+            "mask_result_text",
+            AsyncMock(side_effect=lambda org_id, blob, **_kw: blob.replace("secret-email@x.com", "[EMAIL]")),
+        )
+
+        body = _body(await proxy.mcp_jsonrpc(_call("jira-search", {"secret-email@x.com": "x"})))
+
+        assert body["error"] == {"code": -32602, "message": f"Invalid arguments: {problem}"}
+        (audit,) = fakes.audits
+        assert audit["result_summary"] == "Schema: $.[EMAIL]: type 'integer'"
+
+    async def test_schema_would_block_reason_is_masked(self, fakes, monkeypatch):
+        problem = "$.secret-email@x.com: type 'integer'"
+        monkeypatch.setattr(proxy, "check_arguments", AsyncMock(return_value=problem))
+        monkeypatch.setattr(
+            proxy,
+            "mask_result_text",
+            AsyncMock(side_effect=lambda org_id, blob, **_kw: blob.replace("secret-email@x.com", "[EMAIL]")),
+        )
+        fakes.key = _key("monitor")
+
+        body = _body(await proxy.mcp_jsonrpc(_call("jira-search", {"q": "x"})))
+
+        (meta,) = body["result"]["_meta"]["verifywise.ai/monitored"]["outcomes"]
+        assert meta["reason"] == "Schema: $.[EMAIL]: type 'integer'"
+        (audit,) = fakes.audits
+        assert [e["detail"] for e in audit["events"] if e["source"] == "schema"] == [
+            "Schema: $.[EMAIL]: type 'integer'"
+        ]
+        assert "secret-email@x.com" not in json.dumps(audit["events"])
+
+    @pytest.mark.parametrize("params", [{"name": "jira-search", "arguments": None}, {"name": "jira-search"}])
+    async def test_null_or_missing_arguments_are_an_empty_object(self, fakes, monkeypatch, params):
+        check = AsyncMock(return_value=None)
+        monkeypatch.setattr(proxy, "check_arguments", check)
+
+        body = _body(await proxy.mcp_jsonrpc(_rpc("tools/call", params)))
+
+        assert "error" not in body
+        check.assert_awaited_once_with(1, 3, {}, {})
+        assert fakes.forwarded[0]["arguments"] == {}
+
+    async def test_real_worker_takes_null_arguments(self, fakes, monkeypatch):
+        from services.mcp_argument_worker import check_arguments
+
+        monkeypatch.setattr(proxy, "check_arguments", check_arguments)
+        fakes.tools = [_tool(3, "jira", "search", 9, input_schema={"type": "object", "properties": {}})]
+        try:
+            body = _body(await proxy.mcp_jsonrpc(_rpc("tools/call", {"name": "jira-search", "arguments": None})))
+            assert "error" not in body
+            assert fakes.forwarded[0]["arguments"] == {}
+        finally:
+            await shutdown_argument_workers()
+
+    async def test_check_unavailable_is_an_internal_error(self, fakes, monkeypatch):
+        monkeypatch.setattr(proxy, "check_arguments", AsyncMock(return_value="$: argument check unavailable"))
+
+        body = _body(await proxy.mcp_jsonrpc(_call("jira-search", {"q": "x"})))
+
+        assert body["error"] == {"code": -32603, "message": "Argument check unavailable, try again later"}
+        assert fakes.forwarded == []
+        (audit,) = fakes.audits
+        assert audit["result_status"] == "error"
+        assert audit["is_error"] is True
+        assert audit["result_summary"] == "Schema: $: argument check unavailable"
+
+    async def test_check_unavailable_monitor_is_would_block(self, fakes, monkeypatch):
+        monkeypatch.setattr(proxy, "check_arguments", AsyncMock(return_value="$: argument check unavailable"))
+        fakes.key = _key("monitor")
+
+        body = _body(await proxy.mcp_jsonrpc(_call("jira-search", {"q": "x"})))
+
+        assert len(fakes.forwarded) == 1
+        (meta,) = body["result"]["_meta"]["verifywise.ai/monitored"]["outcomes"]
+        assert meta["source"] == "schema"
+        assert meta["reason"] == "Schema: $: argument check unavailable"
+        assert fakes.audits[0]["result_status"] == "would_block"
+
+    async def test_timed_out_stays_invalid_params(self, fakes, monkeypatch):
+        monkeypatch.setattr(proxy, "check_arguments", AsyncMock(return_value="$: argument check timed out"))
+
+        body = _body(await proxy.mcp_jsonrpc(_call("jira-search", {"q": "x"})))
+
+        assert body["error"] == {"code": -32602, "message": "Invalid arguments: $: argument check timed out"}
 
 
 class TestBareNameDownstream:

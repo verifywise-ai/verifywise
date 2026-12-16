@@ -52,7 +52,7 @@ from services.mcp_guardrail_service import (
     check_anomaly,
     CircuitBreaker,
 )
-from services.mcp_argument_worker import check_arguments
+from services.mcp_argument_worker import UNAVAILABLE as ARGUMENT_CHECK_UNAVAILABLE, check_arguments
 from services.mcp_proxy_service import (
     TOOL_CALL_TIMEOUT_SECONDS,
     AmbiguousToolName,
@@ -254,7 +254,11 @@ async def mcp_jsonrpc(request: Request):
     # ── tools/call ──────────────────────────────────────────────────────
     if method == "tools/call":
         requested = params.get("name")
-        arguments = params.get("arguments", {})
+        # Some clients send null (or nothing) for a tool without arguments:
+        # both are checked and forwarded as {}.
+        arguments = params.get("arguments")
+        if arguments is None:
+            arguments = {}
 
         if not requested:
             return JSONResponse(content=_jsonrpc_error(msg_id, -32602, "Missing tool name in params"), status_code=200)
@@ -355,8 +359,12 @@ async def mcp_jsonrpc(request: Request):
                 outcomes.append(outcome(WOULD_BLOCK, denial.reason, denial.source))
             elif denial:
                 await _audit("blocked", denial.reason, False)
+                # Resolved from a bare name (the agent did not send the
+                # prefixed one): the reason would name the server, so the
+                # agent only gets its own name back. The audit row keeps it.
+                shown = requested if tool["tool_name"] == requested else denial.reason
                 return JSONResponse(
-                    content=_jsonrpc_error(msg_id, -32003, f"Tool not allowed: {denial.reason}"),
+                    content=_jsonrpc_error(msg_id, -32003, f"Tool not allowed: {shown}"),
                     status_code=200,
                 )
             # Rate limit and circuit breaker stay enforced for a monitor key.
@@ -365,11 +373,25 @@ async def mcp_jsonrpc(request: Request):
             # Arguments against the tool's input schema, before approval so no
             # request is raised for a call the upstream could not take. The
             # problem names the path and the failed keyword, never a value.
-            problem = await check_arguments(tool["id"], tool.get("input_schema"), arguments)
+            problem = await check_arguments(org_id, tool["id"], tool.get("input_schema"), arguments)
+            if problem:
+                # The path can carry property names the agent chose, so the
+                # stored copy is masked like an error text. The reply is the
+                # agent's own data and stays as it is.
+                stored = f"Schema: {problem}"
+                if problem != ARGUMENT_CHECK_UNAVAILABLE:
+                    stored = await _masked_summary(org_id, stored, agent_key["id"])
             if problem and monitor:
-                outcomes.append(outcome(WOULD_BLOCK, f"Schema: {problem}", SOURCE_SCHEMA))
+                outcomes.append(outcome(WOULD_BLOCK, stored or "Schema: not stored", SOURCE_SCHEMA))
+            elif problem == ARGUMENT_CHECK_UNAVAILABLE:
+                # No worker was free: a gateway problem, not bad arguments.
+                await _audit("error", stored, True)
+                return JSONResponse(
+                    content=_jsonrpc_error(msg_id, -32603, "Argument check unavailable, try again later"),
+                    status_code=200,
+                )
             elif problem:
-                await _audit("blocked", f"Schema: {problem}", False)
+                await _audit("blocked", stored, False)
                 return JSONResponse(
                     content=_jsonrpc_error(msg_id, -32602, f"Invalid arguments: {problem}"),
                     status_code=200,

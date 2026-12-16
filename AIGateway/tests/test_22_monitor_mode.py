@@ -513,10 +513,10 @@ class TestProxyEnforceUnchanged:
         body = _body(await proxy.mcp_jsonrpc(_call()))
 
         # A gateway decision: -32003 and a blocked row (was -32602 "Invalid params").
-        assert body["error"] == {
-            "code": -32003,
-            "message": "Tool not allowed: Agent key blocks tool: github-delete_repo",
-        }
+        # Called by its bare name, so the reply carries only that name; the
+        # audit row keeps the reason.
+        assert body["error"] == {"code": -32003, "message": "Tool not allowed: delete_repo"}
+        assert proxy_fakes.audits[0]["result_summary"] == "Agent key blocks tool: github-delete_repo"
         assert proxy_fakes.forwarded == []
         assert proxy_fakes.audits[0]["result_status"] == "blocked"
         assert proxy_fakes.audits[0]["is_error"] is False
