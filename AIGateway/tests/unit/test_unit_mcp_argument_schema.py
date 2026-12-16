@@ -91,3 +91,64 @@ def test_arguments_not_mutated():
     before = copy.deepcopy(args)
     argument_problem(1, schema, args)
     assert args == before
+
+
+def _warnings(caplog):
+    return [r for r in caplog.records if r.levelno == logging.WARNING]
+
+
+def test_catastrophic_pattern_times_out_and_is_not_checked(caplog):
+    import time
+
+    schema = {"type": "object", "properties": {"s": {"type": "string", "pattern": "^(a|aa)+$"}}}
+    start = time.monotonic()
+    with caplog.at_level(logging.WARNING):
+        assert argument_problem(11, schema, {"s": "a" * 5000 + "b"}) is None
+    assert time.monotonic() - start < 1
+    assert len(_warnings(caplog)) == 1
+
+
+def test_catastrophic_pattern_property_names_not_checked():
+    schema = {"patternProperties": {"^(a|aa)+$": {"type": "integer"}}}
+    assert argument_problem(12, schema, {"a" * 5000 + "b": "x"}) is None
+
+
+def test_uncompilable_pattern_not_checked(caplog):
+    schema = {"type": "string", "pattern": "(unclosed"}
+    with caplog.at_level(logging.WARNING):
+        assert argument_problem(13, {"properties": {"s": schema}}, {"s": "x"}) is None
+    assert len(_warnings(caplog)) == 1
+
+
+def test_oversized_arguments_not_checked(caplog):
+    schema = {"type": "object", "properties": {"s": {"type": "integer"}}}
+    with caplog.at_level(logging.WARNING):
+        assert argument_problem(14, schema, {"s": "x", "pad": "p" * 70000}) is None
+    assert len(_warnings(caplog)) == 1
+
+
+def test_unresolvable_local_ref_not_checked(caplog):
+    schema = {"$ref": "#/$defs/missing"}
+    with caplog.at_level(logging.WARNING):
+        assert argument_problem(15, schema, {"a": 1}) is None
+        assert argument_problem(15, schema, {"a": 1}) is None
+    assert len(_warnings(caplog)) == 1
+
+
+def test_recursive_ref_not_checked(caplog):
+    schema = {"$defs": {"a": {"$ref": "#/$defs/a"}}, "$ref": "#/$defs/a"}
+    with caplog.at_level(logging.WARNING):
+        assert argument_problem(16, schema, {"a": 1}) is None
+    assert len(_warnings(caplog)) == 1
+
+
+def test_normal_pattern_failure_gives_problem():
+    schema = {"type": "object", "properties": {"code": {"type": "string", "pattern": "^[A-Z]+$"}}}
+    assert argument_problem(17, schema, {"code": "abc"}) == "$.code: pattern '^[A-Z]+$'"
+    assert argument_problem(17, schema, {"code": "ABC"}) is None
+
+
+def test_normal_pattern_properties_failure_gives_problem():
+    schema = {"patternProperties": {"^x_": {"type": "integer"}}}
+    assert argument_problem(18, schema, {"x_a": "s"}) == "$.x_a: type 'integer'"
+    assert argument_problem(18, schema, {"x_a": 1, "y": "s"}) is None
