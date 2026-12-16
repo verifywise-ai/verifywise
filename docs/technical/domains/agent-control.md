@@ -664,7 +664,7 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
   repo). Genuinely new matching logic.
 - **"Create rule from this"** on an Activity row, and Server/Decision columns on Activity
   (the recorded rule is there to build on; see *Per-agent rules and decision provenance*).
-- An Agent Control overview/landing page; a priority rule engine; tamper-evident audit;
+- An Agent Control overview/landing page; a priority rule engine;
   metering MCP calls into the existing budgets; an LLM "summarize" for captured results.
 - Adapters for terminal agents without a pre-tool hook (Codex CLI, Aider, Gemini CLI). The
   integration contract is documented (see the developer guide) so users can wire these
