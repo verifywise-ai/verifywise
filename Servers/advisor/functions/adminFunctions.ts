@@ -1,7 +1,7 @@
 import { getAllUsersQuery, getUserByIdQuery } from "../../utils/user.utils";
 import { projectVisibilitySql } from "../../utils/projectVisibility.utils";
 import { actingProjectViewer } from "./useCaseScope";
-import { getAllRolesQuery } from "../../utils/role.utils";
+import { getAllRolesForOrganizationQuery } from "../../utils/role.utils";
 import { getOrganizationByIdQuery } from "../../utils/organization.utils";
 import { pendingInvitationToReplace, userInviteRefusal } from "../../utils/inviteRole.utils";
 import { inviteeRefusalQuery } from "../../utils/organizationMember.utils";
@@ -26,7 +26,7 @@ const fetchUsers = async (
 
     // Filter by role if specified
     if (params.role) {
-      const roles = await getAllRolesQuery();
+      const roles = await getAllRolesForOrganizationQuery(organizationId);
       const roleId = roles.find((r) => r.name === params.role)?.id;
       if (roleId) {
         users = users.filter((u) => u.role_id === roleId);
@@ -87,7 +87,7 @@ const getUserDetail = async (
     )) as any[];
 
     // Get role name
-    const roles = await getAllRolesQuery();
+    const roles = await getAllRolesForOrganizationQuery(organizationId);
     const roleName = roles.find((r) => r.id === user.role_id)?.name || "Unknown";
 
     return {
@@ -187,9 +187,9 @@ const getUserProgress = async (
   }
 };
 
-const fetchRoles = async (_params: {}, _organizationId: number): Promise<any> => {
+const fetchRoles = async (_params: {}, organizationId: number): Promise<any> => {
   try {
-    const roles = await getAllRolesQuery();
+    const roles = await getAllRolesForOrganizationQuery(organizationId);
     return {
       roles: roles.map((r) => ({
         id: r.id,

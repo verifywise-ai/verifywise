@@ -1,6 +1,6 @@
 # Servers — Backend Development Guide
 
-> **Last Updated:** 2026-12-12
+> **Last Updated:** 2026-12-16
 
 ---
 
@@ -14,6 +14,8 @@ Shared-schema isolation with `organization_id` column on all tenant-scoped table
 | `public`     | PostgreSQL extensions only (uuid-ossp, pgcrypto). Also `public.organizations` and `public.users` which EvalServer FKs reference (since EvalServer starts in parallel). |
 
 **Access:** `req.organizationId` from auth middleware. Queries use unqualified table names (resolved by `search_path`): `SELECT * FROM projects WHERE organization_id = :orgId AND id = :id`.
+
+**Organization scope check:** `npm run check:org-scope` (CI, Lint and Build) fails on a new query or Sequelize call on a table with `organization_id` that never names the organization. Scope it, or put `// org-scope: <reason>` on the line before it. Details: tenant-isolation runbook §7.1.
 
 **Security runbook:** `docs/technical/security/tenant-isolation.md` defines the deny-by-default policy, SuperAdmin exception rules, context propagation rules, and the isolation test matrix. Read it before adding or modifying tenant-scoped endpoints.
 
