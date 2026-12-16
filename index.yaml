@@ -2,8 +2,24 @@ apiVersion: v1
 entries:
   verifywise:
   - apiVersion: v2
+    appVersion: v2.8.1
+    created: "2026-12-16T22:19:08.782748631Z"
+    description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
+      NIST AI RMF)
+    digest: faa7745ca4c99e15c5ddeda51b05f4a30504faf8a77e13af6a14f3d526c73c13
+    home: https://verifywise.ai
+    maintainers:
+    - name: VerifyWise
+    name: verifywise
+    sources:
+    - https://github.com/verifywise-ai/verifywise
+    type: application
+    urls:
+    - https://verifywise-ai.github.io/verifywise/verifywise-2.8.1.tgz
+    version: 2.8.1
+  - apiVersion: v2
     appVersion: v2.8.0
-    created: "2026-12-08T06:11:43.635515314Z"
+    created: "2026-12-16T22:19:08.78209818Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: c86661e22a7692a8391c0c65aac7d2bdb5f49d613253c5404d6b84bdd612b2f3
@@ -19,7 +35,7 @@ entries:
     version: 2.8.0
   - apiVersion: v2
     appVersion: v2.7.1
-    created: "2026-12-08T06:11:43.63492147Z"
+    created: "2026-12-16T22:19:08.781434259Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: e2f05fb77d42e18dfe19bdcdbed4726ae28be6d0994d197dff53f9533bcb9e96
@@ -35,7 +51,7 @@ entries:
     version: 2.7.1
   - apiVersion: v2
     appVersion: v2.7.0
-    created: "2026-12-08T06:11:43.634358602Z"
+    created: "2026-12-16T22:19:08.780854585Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: e152d57342a35d0d030750a5655dff0dfb1f3ca957da5d9d9c6453ba3c83f54d
@@ -51,7 +67,7 @@ entries:
     version: 2.7.0
   - apiVersion: v2
     appVersion: v2.6.9
-    created: "2026-12-08T06:11:43.63359397Z"
+    created: "2026-12-16T22:19:08.780282923Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 870470b3a2364cde86710ee762fb5ad4de4aa1c9d1830265a62781e7a81afaca
@@ -67,7 +83,7 @@ entries:
     version: 2.6.9
   - apiVersion: v2
     appVersion: v2.6.8
-    created: "2026-12-08T06:11:43.632362676Z"
+    created: "2026-12-16T22:19:08.779236379Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 108b49c4c4afd217e361d54e70429a506ce34d1a5f7347ec1e35db49362bfe6a
@@ -83,7 +99,7 @@ entries:
     version: 2.6.8
   - apiVersion: v2
     appVersion: v2.6.7
-    created: "2026-12-08T06:11:43.631724285Z"
+    created: "2026-12-16T22:19:08.778088934Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 390ab1cbeefdd3a4a3bb37fc4e433ee0a34d925634040a0a38a708492ad094ab
@@ -99,7 +115,7 @@ entries:
     version: 2.6.7
   - apiVersion: v2
     appVersion: v2.6.6
-    created: "2026-12-08T06:11:43.631199204Z"
+    created: "2026-12-16T22:19:08.777511793Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 433c29173f3001eca62718bdfd3df9fb72389ab39d40b797c8a3cc83075d4bf9
@@ -115,7 +131,7 @@ entries:
     version: 2.6.6
   - apiVersion: v2
     appVersion: v2.6.5
-    created: "2026-12-08T06:11:43.630641955Z"
+    created: "2026-12-16T22:19:08.776978279Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 6fa35583538d385e06ccb6fbd95eeedfa7ae93882c061254a571636a1dcac2df
@@ -131,7 +147,7 @@ entries:
     version: 2.6.5
   - apiVersion: v2
     appVersion: v2.6.4
-    created: "2026-12-08T06:11:43.630116694Z"
+    created: "2026-12-16T22:19:08.776460598Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 1f8957c0c6dcb261935b6efe6d34d044bc598bcdb75519b568d9d035404a07d9
@@ -147,7 +163,7 @@ entries:
     version: 2.6.4
   - apiVersion: v2
     appVersion: v2.6.3
-    created: "2026-12-08T06:11:43.629630151Z"
+    created: "2026-12-16T22:19:08.775957109Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 46ca6615dc1c71cddcbf9142de5703ac32e4400fa9e73dfcdeeae43a1526cbb0
@@ -163,7 +179,7 @@ entries:
     version: 2.6.3
   - apiVersion: v2
     appVersion: v2.6.2
-    created: "2026-12-08T06:11:43.629074925Z"
+    created: "2026-12-16T22:19:08.775405176Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 645e88b1dc4bcf58c5c54e3a1d9469345fb3e11d5399a9f443bf4740fc901716
@@ -179,7 +195,7 @@ entries:
     version: 2.6.2
   - apiVersion: v2
     appVersion: v2.6.1
-    created: "2026-12-08T06:11:43.628572689Z"
+    created: "2026-12-16T22:19:08.774867175Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 3108e6d6f15a78b6d1508d6c12162736229a794fe45b97938ab349f6ba3bf22d
@@ -195,7 +211,7 @@ entries:
     version: 2.6.1
   - apiVersion: v2
     appVersion: v2.6
-    created: "2026-12-08T06:11:43.628107668Z"
+    created: "2026-12-16T22:19:08.774370727Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 389967d7c05d4748aa5e8c1969f5d7d97f0840eae157bc8a514215c3c2f86d62
@@ -211,7 +227,7 @@ entries:
     version: 2.6.0
   - apiVersion: v2
     appVersion: v2.5.2
-    created: "2026-12-08T06:11:43.627574756Z"
+    created: "2026-12-16T22:19:08.773801959Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 925b1f0a18d6d81150b381ebca81e5144ddb2955ff5ba09a418c50685e1325fb
@@ -227,7 +243,7 @@ entries:
     version: 2.5.2
   - apiVersion: v2
     appVersion: v2.5.1
-    created: "2026-12-08T06:11:43.626977817Z"
+    created: "2026-12-16T22:19:08.773259851Z"
     description: VerifyWise — AI governance platform (EU AI Act, ISO 42001, ISO 27001,
       NIST AI RMF)
     digest: 43c65067d3ee8d5e34315f4bd80a423322077b8a0fc301f26f91d1f1d9d771ad
@@ -241,4 +257,4 @@ entries:
     urls:
     - https://verifywise-ai.github.io/verifywise/verifywise-2.5.1.tgz
     version: 2.5.1
-generated: "2026-12-08T06:11:43.626193696Z"
+generated: "2026-12-16T22:19:08.772441677Z"
