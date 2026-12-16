@@ -82,7 +82,8 @@ _CONFIG_ENTITIES: dict[str, tuple[str, str, str]] = {
 
 # Changes that also email admins. Every config change gets an in-app notice;
 # email is kept for changes that weaken or remove a control or change what the
-# gateway can reach, so routine edits and approval decisions do not flood
+# gateway can reach, and for MCP server submissions an Admin must review (and
+# rejections), so routine edits and tool-call approval decisions do not flood
 # admin inboxes.
 _EMAIL_EVENTS: frozenset[tuple[str, str]] = frozenset({
     ("mcp_agent_key", "revoked"),
@@ -94,6 +95,8 @@ _EMAIL_EVENTS: frozenset[tuple[str, str]] = frozenset({
     ("api_key", "deleted"),
     ("mcp_server", "created"),
     ("mcp_server", "deleted"),
+    ("mcp_server", "submitted"),
+    ("mcp_server", "rejected"),
     ("guardrail", "deleted"),
     ("guardrail", "disabled"),
     ("mcp_guardrail", "deleted"),

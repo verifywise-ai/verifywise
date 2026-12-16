@@ -36,6 +36,7 @@ def _row(**over):
         "id": 9, "name": "S", "slug": "s", "url": "https://a/mcp", "auth_type": "api_key",
         "auth_config": normalize_auth_config("api_key", {"header": "X-K", "key": "abcd1234wxyz"}, None),
         "is_active": True, "health_status": "unknown", "tool_count": 0, "last_discovery_error": None,
+        "approval_status": "active",
     }
     base.update(over)
     return base
@@ -289,7 +290,10 @@ class TestToolList:
         seen = _capture_db(monkeypatch)
         await tools_crud.get_all_tools(1, active_servers_only=True)
         sql, params = seen[0]
-        assert "(:active_servers_only = false OR s.is_active = true)" in sql
+        assert (
+            "(:active_servers_only = false OR (s.is_active = true AND s.approval_status = 'active'))"
+            in sql
+        )
         assert params["active_servers_only"] is True
 
     async def test_catalog_keeps_every_server(self, monkeypatch):

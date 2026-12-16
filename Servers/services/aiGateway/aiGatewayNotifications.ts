@@ -322,6 +322,9 @@ export async function notifyConfigChange(
     revoked: `${changedByName} revoked ${target}.`,
     approved: `${changedByName} approved ${target}.`,
     denied: `${changedByName} denied ${target}.`,
+    submitted: `${changedByName} submitted ${target} for review.`,
+    rejected: `${changedByName} rejected ${target}.`,
+    withdrawn: `${changedByName} withdrew ${target}.`,
     published: `${changedByName} published a new version of ${target}.`,
     purged: `${changedByName} purged old ${entityLower}.`,
     enforcement_mode_changed: `${entityName ? `${entityType} "${entityName}"` : entityType} switched to ${

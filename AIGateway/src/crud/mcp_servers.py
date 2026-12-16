@@ -8,6 +8,24 @@ def _text(sql: str):
 
 from database.db import get_db
 
+_TIMESTAMPS = ("created_at", "updated_at", "last_health_check_at", "submitted_at", "reviewed_at")
+
+# Review moves allowed into each approval state; the UPDATE checks the current
+# state, so two Admins acting at once cannot both win.
+_REVIEW_FROM = {
+    "active": ["pending_review", "rejected"],
+    "rejected": ["pending_review", "active"],
+}
+
+
+def _serialize(row) -> dict:
+    """A server row as a dict, with timestamps as strings."""
+    out = dict(row)
+    for key in _TIMESTAMPS:
+        if key in out:
+            out[key] = str(out[key]) if out[key] else None
+    return out
+
 
 async def get_all_mcp_servers(org_id: int) -> list[dict]:
     async with get_db() as db:
@@ -36,10 +54,20 @@ async def get_all_mcp_servers(org_id: int) -> list[dict]:
                     s.metadata,
                     s.created_by,
                     u.name AS created_by_name,
+                    s.approval_status,
+                    s.submitted_by,
+                    sb.name AS submitted_by_name,
+                    s.submitted_at,
+                    s.reviewed_by,
+                    rb.name AS reviewed_by_name,
+                    s.reviewed_at,
+                    s.review_notes,
                     s.created_at,
                     s.updated_at
                 FROM ai_gateway_mcp_servers s
                 LEFT JOIN users u ON s.created_by = u.id
+                LEFT JOIN users sb ON s.submitted_by = sb.id
+                LEFT JOIN users rb ON s.reviewed_by = rb.id
                 WHERE s.organization_id = :org_id
                 ORDER BY s.created_at DESC
             """),
@@ -47,17 +75,7 @@ async def get_all_mcp_servers(org_id: int) -> list[dict]:
         )
         rows = result.mappings().all()
         return [
-            {
-                **dict(row),
-                "created_at": str(row["created_at"]) if row["created_at"] else None,
-                "updated_at": str(row["updated_at"]) if row["updated_at"] else None,
-                "last_health_check_at": (
-                    str(row["last_health_check_at"])
-                    if row["last_health_check_at"]
-                    else None
-                ),
-            }
-            for row in rows
+            _serialize(row) for row in rows
         ]
     return []
 
@@ -89,10 +107,20 @@ async def get_mcp_server(org_id: int, server_id: int) -> Optional[dict]:
                     s.metadata,
                     s.created_by,
                     u.name AS created_by_name,
+                    s.approval_status,
+                    s.submitted_by,
+                    sb.name AS submitted_by_name,
+                    s.submitted_at,
+                    s.reviewed_by,
+                    rb.name AS reviewed_by_name,
+                    s.reviewed_at,
+                    s.review_notes,
                     s.created_at,
                     s.updated_at
                 FROM ai_gateway_mcp_servers s
                 LEFT JOIN users u ON s.created_by = u.id
+                LEFT JOIN users sb ON s.submitted_by = sb.id
+                LEFT JOIN users rb ON s.reviewed_by = rb.id
                 WHERE s.organization_id = :org_id
                   AND s.id = :server_id
             """),
@@ -101,16 +129,7 @@ async def get_mcp_server(org_id: int, server_id: int) -> Optional[dict]:
         row = result.mappings().first()
         if not row:
             return None
-        return {
-            **dict(row),
-            "created_at": str(row["created_at"]) if row["created_at"] else None,
-            "updated_at": str(row["updated_at"]) if row["updated_at"] else None,
-            "last_health_check_at": (
-                str(row["last_health_check_at"])
-                if row["last_health_check_at"]
-                else None
-            ),
-        }
+        return _serialize(row)
     return None
 
 
@@ -141,10 +160,20 @@ async def get_mcp_server_by_slug(org_id: int, slug: str) -> Optional[dict]:
                     s.metadata,
                     s.created_by,
                     u.name AS created_by_name,
+                    s.approval_status,
+                    s.submitted_by,
+                    sb.name AS submitted_by_name,
+                    s.submitted_at,
+                    s.reviewed_by,
+                    rb.name AS reviewed_by_name,
+                    s.reviewed_at,
+                    s.review_notes,
                     s.created_at,
                     s.updated_at
                 FROM ai_gateway_mcp_servers s
                 LEFT JOIN users u ON s.created_by = u.id
+                LEFT JOIN users sb ON s.submitted_by = sb.id
+                LEFT JOIN users rb ON s.reviewed_by = rb.id
                 WHERE s.organization_id = :org_id
                   AND s.slug = :slug
             """),
@@ -153,16 +182,7 @@ async def get_mcp_server_by_slug(org_id: int, slug: str) -> Optional[dict]:
         row = result.mappings().first()
         if not row:
             return None
-        return {
-            **dict(row),
-            "created_at": str(row["created_at"]) if row["created_at"] else None,
-            "updated_at": str(row["updated_at"]) if row["updated_at"] else None,
-            "last_health_check_at": (
-                str(row["last_health_check_at"])
-                if row["last_health_check_at"]
-                else None
-            ),
-        }
+        return _serialize(row)
     return None
 
 
@@ -187,7 +207,10 @@ async def create_mcp_server(org_id: int, data: dict) -> Optional[dict]:
                     auth_config,
                     description,
                     metadata,
-                    created_by
+                    created_by,
+                    approval_status,
+                    submitted_by,
+                    submitted_at
                 ) VALUES (
                     :org_id,
                     :name,
@@ -197,7 +220,10 @@ async def create_mcp_server(org_id: int, data: dict) -> Optional[dict]:
                     CAST(:auth_config AS jsonb),
                     :description,
                     CAST(:metadata AS jsonb),
-                    :created_by
+                    :created_by,
+                    :approval_status,
+                    :submitted_by,
+                    :submitted_at
                 )
                 RETURNING *
             """),
@@ -211,22 +237,16 @@ async def create_mcp_server(org_id: int, data: dict) -> Optional[dict]:
                 "description": data.get("description"),
                 "metadata": metadata or "{}",
                 "created_by": data.get("created_by"),
+                "approval_status": data.get("approval_status") or "active",
+                "submitted_by": data.get("submitted_by"),
+                "submitted_at": data.get("submitted_at"),
             },
         )
         await db.commit()
         row = result.mappings().first()
         if not row:
             return None
-        return {
-            **dict(row),
-            "created_at": str(row["created_at"]) if row["created_at"] else None,
-            "updated_at": str(row["updated_at"]) if row["updated_at"] else None,
-            "last_health_check_at": (
-                str(row["last_health_check_at"])
-                if row["last_health_check_at"]
-                else None
-            ),
-        }
+        return _serialize(row)
     return None
 
 
@@ -283,16 +303,7 @@ async def update_mcp_server(
         row = result.mappings().first()
         if not row:
             return None
-        return {
-            **dict(row),
-            "created_at": str(row["created_at"]) if row["created_at"] else None,
-            "updated_at": str(row["updated_at"]) if row["updated_at"] else None,
-            "last_health_check_at": (
-                str(row["last_health_check_at"])
-                if row["last_health_check_at"]
-                else None
-            ),
-        }
+        return _serialize(row)
     return None
 
 
@@ -352,3 +363,92 @@ async def record_discovery_result(
             },
         )
         await db.commit()
+
+
+async def set_server_approval(
+    org_id: int, server_id: int, status: str, reviewer_id: int, notes: Optional[str]
+) -> Optional[dict]:
+    """Approve (status "active") or reject a server. None when the server is
+    not found or its current state does not allow the move."""
+    if status not in _REVIEW_FROM:
+        raise ValueError(f"Unsupported approval status: {status}")
+    async with get_db() as db:
+        result = await db.execute(
+            text("""
+                UPDATE ai_gateway_mcp_servers
+                SET approval_status = :status,
+                    reviewed_by = :reviewer_id,
+                    reviewed_at = NOW(),
+                    review_notes = :notes,
+                    updated_at = NOW()
+                WHERE organization_id = :org_id
+                  AND id = :server_id
+                  AND approval_status = ANY(CAST(:from_statuses AS text[]))
+                RETURNING *
+            """),
+            {
+                "org_id": org_id,
+                "server_id": server_id,
+                "status": status,
+                "reviewer_id": reviewer_id,
+                "notes": notes,
+                "from_statuses": _REVIEW_FROM[status],
+            },
+        )
+        await db.commit()
+        row = result.mappings().first()
+        return _serialize(row) if row else None
+    return None
+
+
+async def withdraw_submission(org_id: int, server_id: int, user_id: int) -> Optional[dict]:
+    """Delete a submission its submitter takes back. Only their own, and only
+    while it is not approved; None otherwise."""
+    async with get_db() as db:
+        result = await db.execute(
+            text("""
+                DELETE FROM ai_gateway_mcp_servers
+                WHERE organization_id = :org_id
+                  AND id = :server_id
+                  AND submitted_by = :user_id
+                  AND approval_status <> 'active'
+                RETURNING id, name, slug
+            """),
+            {"org_id": org_id, "server_id": server_id, "user_id": user_id},
+        )
+        await db.commit()
+        row = result.mappings().first()
+        return dict(row) if row else None
+    return None
+
+
+async def prefixed_references(org_id: int, slug: str) -> list[str]:
+    """Names of the tool roles and agent keys whose tool lists hold an entry
+    written as '<slug>-<tool>'. The prefix is compared literally (no LIKE), so
+    a slug with '_' or '%' never matches another server's entries."""
+    async with get_db() as db:
+        result = await db.execute(
+            text("""
+                SELECT r.name
+                FROM ai_gateway_mcp_tool_roles r
+                WHERE r.organization_id = :org_id
+                  AND EXISTS (
+                      SELECT 1 FROM unnest(r.allowed_tools) AS e
+                      WHERE left(e, length(:prefix)) = :prefix
+                  )
+                UNION ALL
+                SELECT k.name
+                FROM ai_gateway_mcp_agent_keys k
+                WHERE k.organization_id = :org_id
+                  AND EXISTS (
+                      SELECT 1
+                      FROM unnest(
+                          COALESCE(k.allowed_tools, '{}') || COALESCE(k.blocked_tools, '{}')
+                      ) AS e
+                      WHERE left(e, length(:prefix)) = :prefix
+                  )
+            """),
+            {"org_id": org_id, "prefix": f"{slug}-"},
+        )
+        return [row[0] for row in result.fetchall()]
+    return []
