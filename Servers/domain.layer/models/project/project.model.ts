@@ -234,14 +234,6 @@ export class ProjectModel extends Model<ProjectModel> implements IProjectAttribu
     return await ProjectModel.create(attributes);
   }
 
-  static async UpdateProject(projectId: number, projectAttributes: Partial<IProjectAttributes>) {
-    return await ProjectModel.update(projectAttributes, {
-      where: {
-        id: projectId,
-      },
-    });
-  }
-
   /**
    * Convert to JSON representation
    */
