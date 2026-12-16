@@ -1,0 +1,1031 @@
+[
+  {
+    "file": "advisor/approval/approvalGateway.ts",
+    "fingerprint": "3b0aacdc6f0b1e63",
+    "count": 1,
+    "table": "ai_action_approvals",
+    "sample": "SELECT * FROM ai_action_approvals WHERE ${where} ORDER BY created_at DESC LIMIT :limit OFFSET :offset"
+  },
+  {
+    "file": "advisor/approval/approvalGateway.ts",
+    "fingerprint": "e6d6f15e06a85f77",
+    "count": 1,
+    "table": "ai_action_approvals",
+    "sample": "SELECT COUNT(*) as total FROM ai_action_approvals WHERE ${where}"
+  },
+  {
+    "file": "advisor/functions/adminFunctions.ts",
+    "fingerprint": "a8e32fb67225d5fb",
+    "count": 1,
+    "table": "invitations",
+    "sample": "SELECT id, email, role_id, status, invited_by, created_at, expires_at FROM invitations WHERE ${conditions.join(\" AND \")}"
+  },
+  {
+    "file": "advisor/functions/aiDetectionFunctions.ts",
+    "fingerprint": "4da74dc78d24333f",
+    "count": 1,
+    "table": "ai_detection_scans",
+    "sample": "SELECT msf.* FROM ai_detection_model_security_findings msf JOIN ai_detection_scans s ON msf.scan_id = s.id ${whereClause"
+  },
+  {
+    "file": "advisor/functions/auditLedgerFunctions.ts",
+    "fingerprint": "3ff8d29bef96a883",
+    "count": 1,
+    "table": "audit_ledger",
+    "sample": "SELECT id, entry_type, user_id, occurred_at, event_type, entity_type, entity_id, action, field_name, description FROM au"
+  },
+  {
+    "file": "advisor/functions/ceMarkingFunctions.ts",
+    "fingerprint": "f3e6f5e308a739c9",
+    "count": 1,
+    "table": "ce_marking_conformity_steps",
+    "sample": "SELECT step_number, step_name, is_completed, completed_at, completed_by FROM ce_marking_conformity_steps WHERE ce_markin"
+  },
+  {
+    "file": "advisor/functions/complianceFunctions.ts",
+    "fingerprint": "afea99ed44b18b18",
+    "count": 1,
+    "table": "assessments",
+    "sample": "SELECT COUNT(*) as total_assessments FROM assessments WHERE project_id = :project_id"
+  },
+  {
+    "file": "advisor/functions/projectFunctions.ts",
+    "fingerprint": "6e0c46201ea6173b",
+    "count": 1,
+    "table": "projects",
+    "sample": "SELECT projects.id, projects.uc_id, projects.project_title, projects.status, projects.ai_risk_classification, projects.o"
+  },
+  {
+    "file": "advisor/functions/shareLinkFunctions.ts",
+    "fingerprint": "ece63546a1ff75cb",
+    "count": 1,
+    "table": "share_links",
+    "sample": "SELECT id, resource_type, resource_id, token, permissions, expires_at, is_active, created_at FROM share_links WHERE ${co"
+  },
+  {
+    "file": "advisor/functions/userFunctions.ts",
+    "fingerprint": "402f258621140689",
+    "count": 1,
+    "table": "organization_members",
+    "sample": "SELECT users.id, users.name, users.surname, users.email, roles.name AS role FROM users JOIN organization_members ON orga"
+  },
+  {
+    "file": "advisor/memory/memoryService.ts",
+    "fingerprint": "9548ceef6c24e5a0",
+    "count": 1,
+    "table": "agent_working_memory",
+    "sample": "DELETE FROM agent_working_memory WHERE expires_at IS NOT NULL AND expires_at < NOW()"
+  },
+  {
+    "file": "advisor/observability/costTracker.ts",
+    "fingerprint": "fabc23ea90891c60",
+    "count": 1,
+    "table": "ai_action_audit_log",
+    "sample": "SELECT metadata->>'agent' as agent, metadata->>'model' as model, SUM((metadata->>'tokens_input')::int) as total_input_to"
+  },
+  {
+    "file": "controllers/auditLedger.ctrl.ts",
+    "fingerprint": "8011c6c8f67b26c4",
+    "count": 1,
+    "table": "audit_ledger",
+    "sample": "SELECT al.*, u.name as user_name, u.surname as user_surname FROM audit_ledger al LEFT JOIN users u ON al.user_id = u.id "
+  },
+  {
+    "file": "controllers/auditLedger.ctrl.ts",
+    "fingerprint": "fe9d3e007ae0e14b",
+    "count": 1,
+    "table": "audit_ledger",
+    "sample": "SELECT COUNT(*) as count FROM audit_ledger al WHERE ${LEDGER_FILTER_SQL}"
+  },
+  {
+    "file": "controllers/shareLink.ctrl.ts",
+    "fingerprint": "b04a3e932b8f8b38",
+    "count": 2,
+    "table": "share_links",
+    "sample": "SELECT * FROM share_links WHERE share_token = $1 LIMIT 1;"
+  },
+  {
+    "file": "controllers/superAdmin.ctrl.ts",
+    "fingerprint": "89f08e013d472789",
+    "count": 1,
+    "table": "organization_members",
+    "sample": "SELECT COUNT(DISTINCT user_id) AS count FROM organization_members"
+  },
+  {
+    "file": "domain.layer/models/assessment/assessment.model.ts",
+    "fingerprint": "34c808508cfcddf5",
+    "count": 1,
+    "table": "assessments",
+    "sample": "AssessmentModel.findAll({ where: { project_id: projectId, }, include: [ProjectModel], order: [[\"created_at\", \"DESC\"]], }"
+  },
+  {
+    "file": "domain.layer/models/assessment/assessment.model.ts",
+    "fingerprint": "4ec53482a084812a",
+    "count": 1,
+    "table": "assessments",
+    "sample": "AssessmentModel.destroy({ where: { id: assessmentId, }, })"
+  },
+  {
+    "file": "domain.layer/models/assessment/assessment.model.ts",
+    "fingerprint": "ab213af5143738e2",
+    "count": 1,
+    "table": "assessments",
+    "sample": "AssessmentModel.findByPk(assessmentId, { include: [ProjectModel], })"
+  },
+  {
+    "file": "domain.layer/models/assessment/assessment.model.ts",
+    "fingerprint": "e0b0001830c78bb0",
+    "count": 1,
+    "table": "assessments",
+    "sample": "AssessmentModel.update(assessmentAttributes, { where: { id: assessmentId, }, returning: true, })"
+  },
+  {
+    "file": "domain.layer/models/automation/automation.model.ts",
+    "fingerprint": "1908d423543dc26a",
+    "count": 1,
+    "table": "automations",
+    "sample": "AutomationModel.findAll({ where: { trigger_id }, include: [ { model: AutomationTriggerModel, as: \"trigger\" }, { model: U"
+  },
+  {
+    "file": "domain.layer/models/automation/automation.model.ts",
+    "fingerprint": "5ab73e72d764b708",
+    "count": 1,
+    "table": "automations",
+    "sample": "AutomationModel.findAll({ where: { is_active: true }, include: [ { model: AutomationTriggerModel, as: \"trigger\" }, { mod"
+  },
+  {
+    "file": "domain.layer/models/automation/automation.model.ts",
+    "fingerprint": "8178b76487330c36",
+    "count": 1,
+    "table": "automations",
+    "sample": "AutomationModel.findByPk(id, { include: [ { model: AutomationTriggerModel, as: \"trigger\" }, { model: UserModel, as: \"cre"
+  },
+  {
+    "file": "domain.layer/models/automationExecutionLog/automationExecutionLog.model.ts",
+    "fingerprint": "509e7536c94d0966",
+    "count": 1,
+    "table": "automation_execution_logs",
+    "sample": "AutomationExecutionLogModel.findAndCountAll({ where: { automation_id }, order: [[\"triggered_at\", \"DESC\"]], limit, offset"
+  },
+  {
+    "file": "domain.layer/models/automationExecutionLog/automationExecutionLog.model.ts",
+    "fingerprint": "8fd914e21375db4e",
+    "count": 1,
+    "table": "automation_execution_logs",
+    "sample": "AutomationExecutionLogModel.findAll({ where: { automation_id }, attributes: [ [AutomationExecutionLogModel.sequelize!.fn"
+  },
+  {
+    "file": "domain.layer/models/project/project.model.ts",
+    "fingerprint": "d25aa5175152a243",
+    "count": 1,
+    "table": "projects",
+    "sample": "ProjectModel.update(projectAttributes, { where: { id: projectId, }, })"
+  },
+  {
+    "file": "domain.layer/models/projectFrameworks/projectFrameworks.model.ts",
+    "fingerprint": "487c97c68254fae2",
+    "count": 1,
+    "table": "projects_frameworks",
+    "sample": "ProjectFrameworksModel.findOne({ where: { project_id, framework_id, }, })"
+  },
+  {
+    "file": "domain.layer/models/projectFrameworks/projectFrameworks.model.ts",
+    "fingerprint": "822fa5bd243d40e8",
+    "count": 1,
+    "table": "projects_frameworks",
+    "sample": "ProjectFrameworksModel.findAll({ where: { framework_id }, order: [[\"project_id\", \"ASC\"]], })"
+  },
+  {
+    "file": "domain.layer/models/projectFrameworks/projectFrameworks.model.ts",
+    "fingerprint": "d7696cf9cfc8106c",
+    "count": 1,
+    "table": "projects_frameworks",
+    "sample": "ProjectFrameworksModel.findAll({ where: { project_id }, order: [[\"framework_id\", \"ASC\"]], })"
+  },
+  {
+    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
+    "fingerprint": "1d1973337c129def",
+    "count": 3,
+    "table": "task_assignees",
+    "sample": "TaskAssigneesModel.findOne({ where: { task_id: taskId, user_id: userId, }, })"
+  },
+  {
+    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
+    "fingerprint": "27a3dcec158382dc",
+    "count": 1,
+    "table": "task_assignees",
+    "sample": "TaskAssigneesModel.destroy({ where: { task_id: taskId, user_id: userIds, }, })"
+  },
+  {
+    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
+    "fingerprint": "39542e68d3dfc004",
+    "count": 1,
+    "table": "task_assignees",
+    "sample": "TaskAssigneesModel.findAll({ where: { user_id: userId }, })"
+  },
+  {
+    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
+    "fingerprint": "3ba4009d5eb37dfe",
+    "count": 1,
+    "table": "task_assignees",
+    "sample": "TaskAssigneesModel.count({ where: { task_id: taskId }, })"
+  },
+  {
+    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
+    "fingerprint": "778746ac03f2ca6e",
+    "count": 1,
+    "table": "task_assignees",
+    "sample": "TaskAssigneesModel.destroy({ where: { task_id: taskId, user_id: userId, }, })"
+  },
+  {
+    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
+    "fingerprint": "87c81e15f07ff51b",
+    "count": 1,
+    "table": "task_assignees",
+    "sample": "TaskAssigneesModel.count({ where: { user_id: userId }, })"
+  },
+  {
+    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
+    "fingerprint": "8f728b1313e5c8cc",
+    "count": 1,
+    "table": "task_assignees",
+    "sample": "TaskAssigneesModel.findAll({ where: { task_id: taskId }, })"
+  },
+  {
+    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
+    "fingerprint": "e2848ad47503e979",
+    "count": 1,
+    "table": "task_assignees",
+    "sample": "TaskAssigneesModel.update(updateData, { where: { task_id: taskId, user_id: userId, }, returning: true, })"
+  },
+  {
+    "file": "domain.layer/models/tenantAutomationAction/tenantAutomationAction.model.ts",
+    "fingerprint": "0184278c25c0865e",
+    "count": 1,
+    "table": "automations",
+    "sample": "AutomationModel.findByPk(automation_id)"
+  },
+  {
+    "file": "domain.layer/models/tenantAutomationAction/tenantAutomationAction.model.ts",
+    "fingerprint": "035a2d70c5392c0f",
+    "count": 1,
+    "table": "automation_actions_data",
+    "sample": "TenantAutomationActionModel.findAll({ where: { automation_id }, include: [ { model: AutomationModel, as: \"automation\" },"
+  },
+  {
+    "file": "domain.layer/models/tenantAutomationAction/tenantAutomationAction.model.ts",
+    "fingerprint": "5dcbb850ad6c2072",
+    "count": 1,
+    "table": "automation_actions_data",
+    "sample": "TenantAutomationActionModel.findByPk(id, { include: [ { model: AutomationModel, as: \"automation\" }, { model: AutomationA"
+  },
+  {
+    "file": "domain.layer/models/trainingRegistar/trainingRegistar.model.ts",
+    "fingerprint": "04379a0cc9f7b977",
+    "count": 1,
+    "table": "trainingregistar",
+    "sample": "TrainingRegistarModel.destroy({ where: { id }, })"
+  },
+  {
+    "file": "domain.layer/models/trainingRegistar/trainingRegistar.model.ts",
+    "fingerprint": "3435e041ff5c3c8e",
+    "count": 1,
+    "table": "trainingregistar",
+    "sample": "TrainingRegistarModel.findByPk(id)"
+  },
+  {
+    "file": "domain.layer/models/trainingRegistar/trainingRegistar.model.ts",
+    "fingerprint": "36293eec58ca8260",
+    "count": 1,
+    "table": "trainingregistar",
+    "sample": "TrainingRegistarModel.findAll({ where: { status }, order: [[\"training_name\", \"ASC\"]], })"
+  },
+  {
+    "file": "domain.layer/models/trainingRegistar/trainingRegistar.model.ts",
+    "fingerprint": "9ca37904cfb56a3b",
+    "count": 1,
+    "table": "trainingregistar",
+    "sample": "TrainingRegistarModel.findAll({ where: { department: department.trim() }, order: [[\"training_name\", \"ASC\"]], })"
+  },
+  {
+    "file": "domain.layer/models/trainingRegistar/trainingRegistar.model.ts",
+    "fingerprint": "d1b43b12b144a173",
+    "count": 1,
+    "table": "trainingregistar",
+    "sample": "TrainingRegistarModel.update(updateData, { where: { id }, returning: true, })"
+  },
+  {
+    "file": "domain.layer/models/vendor/vendor.model.ts",
+    "fingerprint": "27f3da6a2c49f719",
+    "count": 1,
+    "table": "vendors",
+    "sample": "VendorModel.findByPk(id)"
+  },
+  {
+    "file": "extensions/copilot-usage/stats.service.ts",
+    "fingerprint": "0fa1bc6492c71c3f",
+    "count": 1,
+    "table": "copilot_usage_daily_stats",
+    "sample": "SELECT COALESCE(sum(s.prompts_read), 0)::int AS read, COALESCE(sum(s.prompts_checked), 0)::int AS checked, COALESCE(sum("
+  },
+  {
+    "file": "extensions/copilot-usage/stats.service.ts",
+    "fingerprint": "a73a84878f26ec3b",
+    "count": 1,
+    "table": "copilot_usage_daily_stats",
+    "sample": "SELECT e.key AS app_class, sum(e.value::int)::int AS prompts FROM copilot_usage_daily_stats s, jsonb_each_text(s.apps) e"
+  },
+  {
+    "file": "infrastructure.layer/driver/aiGatewayDemo/agentControl.ts",
+    "fingerprint": "367703e30280d5c2",
+    "count": 1,
+    "table": "ai_gateway_mcp_agent_keys",
+    "sample": "DELETE FROM ai_gateway_mcp_agent_keys WHERE id IN (${keyIds})"
+  },
+  {
+    "file": "infrastructure.layer/driver/aiGatewayDemo/agentControl.ts",
+    "fingerprint": "6209dad7a43e0ad5",
+    "count": 1,
+    "table": "ai_gateway_mcp_servers",
+    "sample": "DELETE FROM ai_gateway_mcp_servers WHERE id IN (${serverIds.replace(\"$3\", \"$2\")})"
+  },
+  {
+    "file": "infrastructure.layer/driver/aiGatewayDemoData.ts",
+    "fingerprint": "05cbdc26261ad92f",
+    "count": 1,
+    "table": "ai_gateway_endpoints",
+    "sample": "DELETE FROM ai_gateway_endpoints WHERE id IN (${endpointIds})"
+  },
+  {
+    "file": "infrastructure.layer/driver/aiGatewayDemoData.ts",
+    "fingerprint": "40215d28878baf7e",
+    "count": 1,
+    "table": "ai_gateway_guardrails",
+    "sample": "DELETE FROM ai_gateway_guardrails WHERE id IN (${guardrailIds})"
+  },
+  {
+    "file": "infrastructure.layer/driver/aiGatewayDemoData.ts",
+    "fingerprint": "cd1bca7522cfefc9",
+    "count": 1,
+    "table": "ai_gateway_virtual_keys",
+    "sample": "DELETE FROM ai_gateway_virtual_keys WHERE id IN (${vkIds.replace(\"$3\", \"$2\")})"
+  },
+  {
+    "file": "services/aiAuditTrail.service.ts",
+    "fingerprint": "0861c30598cbb2cb",
+    "count": 1,
+    "table": "ai_action_audit_log",
+    "sample": "SELECT COUNT(*) as total FROM ai_action_audit_log al LEFT JOIN ai_action_approvals aa ON al.action_approval_id = aa.id W"
+  },
+  {
+    "file": "services/aiAuditTrail.service.ts",
+    "fingerprint": "1bfc1eda018d8f28",
+    "count": 1,
+    "table": "ai_action_audit_log",
+    "sample": "SELECT al.*, aa.tool_name, aa.risk_level, aa.action_type, aa.state as action_state, u.name as actor_name, u.surname as a"
+  },
+  {
+    "file": "services/aiDetection.service.ts",
+    "fingerprint": "84d7aef25c82ccce",
+    "count": 1,
+    "table": "ai_detection_findings",
+    "sample": "SELECT COUNT(*) as total FROM ai_detection_findings ${whereClause}"
+  },
+  {
+    "file": "services/aiDetection.service.ts",
+    "fingerprint": "8dd84f2e24865a42",
+    "count": 1,
+    "table": "ai_detection_findings",
+    "sample": "SELECT id, scan_id, finding_type, category, name, provider, confidence, description, documentation_url, file_paths, seve"
+  },
+  {
+    "file": "services/homeQueue/counts.ts",
+    "fingerprint": "337c55e7f324ab73",
+    "count": 1,
+    "table": "risks",
+    "sample": "SELECT COUNT(*)::int AS total FROM risks r WHERE ${RISK_NEEDS_ATTENTION_CONDITION}"
+  },
+  {
+    "file": "services/homeQueue/counts.ts",
+    "fingerprint": "48b36c32e5be00c9",
+    "count": 1,
+    "table": "policy_manager",
+    "sample": "SELECT COUNT(*)::int AS total FROM policy_manager p WHERE ${POLICY_REVIEW_DUE_CONDITION}"
+  },
+  {
+    "file": "services/homeQueue/counts.ts",
+    "fingerprint": "a7fb0201e4a822ce",
+    "count": 1,
+    "table": "vendors",
+    "sample": "SELECT COUNT(*)::int AS total FROM vendors v WHERE ${VENDOR_REVIEW_DUE_CONDITION}"
+  },
+  {
+    "file": "services/homeQueue/sources/risks.source.ts",
+    "fingerprint": "06062ed473650783",
+    "count": 1,
+    "table": "risks",
+    "sample": "SELECT r.id, r.risk_name, ${effectiveRiskLevelSql(\"r\")} AS risk_level, ${STATUS} AS mitigation_status, ${DEADLINE} AS de"
+  },
+  {
+    "file": "services/homeQueue/sources/vendorReviews.source.ts",
+    "fingerprint": "33281e6dd96204fa",
+    "count": 1,
+    "table": "vendors",
+    "sample": "SELECT v.id, v.vendor_name, v.review_status, ${REVIEW_DATE} AS review_date, v.created_at FROM vendors v WHERE ${VENDOR_R"
+  },
+  {
+    "file": "services/reporting/dataCollector.ts",
+    "fingerprint": "e5f89feebb1903f8",
+    "count": 1,
+    "table": "ai_incident_managements",
+    "sample": "SELECT COUNT(*)::int AS archived FROM ai_incident_managements aim WHERE ${scope} AND aim.archived IS TRUE"
+  },
+  {
+    "file": "services/workflows/engine.ts",
+    "fingerprint": "a6ad30bcc1506c38",
+    "count": 1,
+    "table": "ai_workflow_runs",
+    "sample": "SELECT COUNT(*)::int AS c FROM ai_workflow_runs WHERE ${whereClause}"
+  },
+  {
+    "file": "utils/aiApp.utils.ts",
+    "fingerprint": "741e6ed27544dcd2",
+    "count": 1,
+    "table": "ai_apps",
+    "sample": "SELECT ai_apps.id FROM ai_apps ${whereClause} ORDER BY ai_apps.created_at DESC NULLS LAST, ai_apps.id DESC LIMIT :cap"
+  },
+  {
+    "file": "utils/aiApp.utils.ts",
+    "fingerprint": "c4ef011338e83457",
+    "count": 1,
+    "table": "ai_apps",
+    "sample": "SELECT COUNT(*) as total FROM ai_apps ${whereClause}"
+  },
+  {
+    "file": "utils/aiApp.utils.ts",
+    "fingerprint": "eae1a779a89ca687",
+    "count": 1,
+    "table": "ai_apps",
+    "sample": "SELECT COUNT(*) AS total FROM ai_apps ${whereClause}"
+  },
+  {
+    "file": "utils/aiAppAssessment.utils.ts",
+    "fingerprint": "3a341abbb6e8d8e6",
+    "count": 1,
+    "table": "ai_app_assessments",
+    "sample": "SELECT ${ASSESSMENT_COLUMNS} FROM ai_app_assessments a ${ASSESSMENT_JOINS} ${where} ORDER BY a.created_at DESC, a.id DES"
+  },
+  {
+    "file": "utils/aiDetection.utils.ts",
+    "fingerprint": "6c2cb9149d4b152d",
+    "count": 1,
+    "table": "ai_detection_scans",
+    "sample": "SELECT COUNT(*) as total FROM ai_detection_scans s ${whereClause};"
+  },
+  {
+    "file": "utils/aiDetection.utils.ts",
+    "fingerprint": "b9b3a4a65f5307d7",
+    "count": 2,
+    "table": "ai_detection_findings",
+    "sample": "SELECT COUNT(*) as total FROM ai_detection_findings f ${whereClause};"
+  },
+  {
+    "file": "utils/aiDetection.utils.ts",
+    "fingerprint": "d76863578e0d9987",
+    "count": 1,
+    "table": "ai_detection_scans",
+    "sample": "SELECT s.*, json_build_object( 'id', u.id, 'name', u.name, 'surname', u.surname ) as triggered_by_user FROM ai_detection"
+  },
+  {
+    "file": "utils/aiDetectionRepository.utils.ts",
+    "fingerprint": "932893ca6a2a86a5",
+    "count": 1,
+    "table": "ai_detection_repositories",
+    "sample": "SELECT * FROM ai_detection_repositories WHERE LOWER(repository_owner) = LOWER(:owner) AND LOWER(repository_name) = LOWER"
+  },
+  {
+    "file": "utils/auditLedgerExport.utils.ts",
+    "fingerprint": "9d3514ee50307ef1",
+    "count": 1,
+    "table": "audit_ledger",
+    "sample": "SELECT al.*, u.name AS user_name, u.surname AS user_surname FROM audit_ledger al LEFT JOIN users u ON al.user_id = u.id "
+  },
+  {
+    "file": "utils/changeNotice.utils.ts",
+    "fingerprint": "0be5050b95672c95",
+    "count": 1,
+    "table": "user_preferences",
+    "sample": "INSERT INTO user_preferences (user_id, preferences) VALUES (:userId, jsonb_build_object('change_notices', jsonb_build_ob"
+  },
+  {
+    "file": "utils/changeNotice.utils.ts",
+    "fingerprint": "3e4088ff2fcf70e2",
+    "count": 1,
+    "table": "user_preferences",
+    "sample": "UPDATE user_preferences SET preferences = jsonb_set(preferences, ARRAY['change_notices', :id::text, 'dismissed_at'], 'nu"
+  },
+  {
+    "file": "utils/changeNotice.utils.ts",
+    "fingerprint": "78f46acb1e8b9a06",
+    "count": 1,
+    "table": "user_preferences",
+    "sample": "INSERT INTO user_preferences (user_id, preferences) VALUES (:userId, jsonb_build_object('change_notices', jsonb_build_ob"
+  },
+  {
+    "file": "utils/frameworkEvidenceSuggestions.utils.ts",
+    "fingerprint": "6e68461541a5b29c",
+    "count": 1,
+    "table": "framework_evidence_suggestion_runs",
+    "sample": "UPDATE framework_evidence_suggestion_runs SET status = :status, finished_at = NOW(), updated_at = NOW(), files_analyzed "
+  },
+  {
+    "file": "utils/frameworkEvidenceSuggestions.utils.ts",
+    "fingerprint": "8a3f5f279d2cfa2f",
+    "count": 1,
+    "table": "framework_evidence_suggestion_runs",
+    "sample": "UPDATE framework_evidence_suggestion_runs SET updated_at = NOW() WHERE ${RUN_SCOPE_WHERE} RETURNING id"
+  },
+  {
+    "file": "utils/governanceOs.utils.ts",
+    "fingerprint": "46921ab441446eca",
+    "count": 1,
+    "table": "governance_control_mappings",
+    "sample": "SELECT * FROM governance_control_mappings ${where} ORDER BY domain_tag, source_framework_id"
+  },
+  {
+    "file": "utils/governanceOs.utils.ts",
+    "fingerprint": "958a297503b07ec8",
+    "count": 1,
+    "table": "governance_scenarios",
+    "sample": "SELECT * FROM governance_scenarios WHERE id = :id"
+  },
+  {
+    "file": "utils/governanceOs.utils.ts",
+    "fingerprint": "b80854274dfb20cb",
+    "count": 1,
+    "table": "governance_coverage_cache",
+    "sample": "DELETE FROM governance_coverage_cache WHERE ${where}"
+  },
+  {
+    "file": "utils/governanceOs.utils.ts",
+    "fingerprint": "f4c8b7656323c1f0",
+    "count": 1,
+    "table": "governance_scenarios",
+    "sample": "SELECT * FROM governance_scenarios ${where} ORDER BY is_builtin DESC, name"
+  },
+  {
+    "file": "utils/governanceRecommendation.utils.ts",
+    "fingerprint": "1d4d7794f4b42c85",
+    "count": 1,
+    "table": "governance_scenarios",
+    "sample": "SELECT * FROM governance_scenarios WHERE is_builtin = TRUE"
+  },
+  {
+    "file": "utils/mcpCallLog.utils.ts",
+    "fingerprint": "61e813a9aa63b375",
+    "count": 1,
+    "table": "mcp_call_logs",
+    "sample": "SELECT id, created_at, user_id, user_email, auth_method, client_name, api_token_name, method, tool_name, arguments, outc"
+  },
+  {
+    "file": "utils/mcpCallLog.utils.ts",
+    "fingerprint": "8261c028be1cdeb2",
+    "count": 1,
+    "table": "mcp_call_logs",
+    "sample": "SELECT COUNT(*) AS total FROM mcp_call_logs ${where}"
+  },
+  {
+    "file": "utils/mcpOAuth.utils.ts",
+    "fingerprint": "13f23e845cc4885f",
+    "count": 1,
+    "table": "oauth_grants",
+    "sample": "UPDATE oauth_grants SET last_used_at = now() WHERE id = :grantId"
+  },
+  {
+    "file": "utils/mcpOAuth.utils.ts",
+    "fingerprint": "1ad1c64d18a79536",
+    "count": 1,
+    "table": "oauth_grants",
+    "sample": "UPDATE oauth_grants SET revoked_at = now() WHERE id = :grantId AND revoked_at IS NULL"
+  },
+  {
+    "file": "utils/mcpOAuth.utils.ts",
+    "fingerprint": "7704e3f62a25ff25",
+    "count": 1,
+    "table": "oauth_grants",
+    "sample": "SELECT t.grant_id FROM oauth_refresh_tokens t JOIN oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = :tokenHash A"
+  },
+  {
+    "file": "utils/mcpOAuth.utils.ts",
+    "fingerprint": "9470f438d508a407",
+    "count": 1,
+    "table": "oauth_grants",
+    "sample": "DELETE FROM oauth_clients c WHERE c.created_at < now() - interval '30 days' AND NOT EXISTS (SELECT 1 FROM oauth_grants g"
+  },
+  {
+    "file": "utils/mcpOAuth.utils.ts",
+    "fingerprint": "9e9d6284a95ccb4d",
+    "count": 1,
+    "table": "oauth_authorization_codes",
+    "sample": "DELETE FROM oauth_authorization_codes WHERE expires_at < now() - interval '1 day'"
+  },
+  {
+    "file": "utils/mcpOAuth.utils.ts",
+    "fingerprint": "c069a41499d32764",
+    "count": 1,
+    "table": "oauth_grants",
+    "sample": "UPDATE oauth_grants SET revoked_at = now() WHERE id = :grantId AND user_id = :userId AND revoked_at IS NULL RETURNING id"
+  },
+  {
+    "file": "utils/mcpOAuth.utils.ts",
+    "fingerprint": "eb715e2cd94d0bd7",
+    "count": 1,
+    "table": "oauth_grants",
+    "sample": "DELETE FROM oauth_grants g WHERE (g.revoked_at IS NOT NULL AND g.revoked_at < now() - interval '30 days') OR (g.revoked_"
+  },
+  {
+    "file": "utils/modelRisk.utils.ts",
+    "fingerprint": "0fa30203eb979801",
+    "count": 1,
+    "table": "model_risks",
+    "sample": "SELECT * FROM model_risks ${whereClause}${lock}"
+  },
+  {
+    "file": "utils/modelRisk.utils.ts",
+    "fingerprint": "7a9677eff6cc7e35",
+    "count": 1,
+    "table": "model_risks",
+    "sample": "SELECT * FROM model_risks ${whereClause} ORDER BY created_at DESC, id ASC"
+  },
+  {
+    "file": "utils/mrm.utils.ts",
+    "fingerprint": "40ca66ca2d7aa2f7",
+    "count": 1,
+    "table": "mrm_validations",
+    "sample": "SELECT * FROM mrm_validations ${where} ORDER BY created_at DESC, id DESC"
+  },
+  {
+    "file": "utils/mrm.utils.ts",
+    "fingerprint": "d62423e38da46a80",
+    "count": 1,
+    "table": "mrm_findings",
+    "sample": "SELECT * FROM mrm_findings WHERE ${clauses.join(\" AND \")} ORDER BY created_at DESC, id DESC"
+  },
+  {
+    "file": "utils/mrmMonitoring.utils.ts",
+    "fingerprint": "25830f1825bafeb5",
+    "count": 1,
+    "table": "mrm_ingestion_tokens",
+    "sample": "UPDATE mrm_ingestion_tokens SET last_used_at = NOW() WHERE id = :id"
+  },
+  {
+    "file": "utils/mrmMonitoring.utils.ts",
+    "fingerprint": "4b89fa8bed7e1e8a",
+    "count": 1,
+    "table": "mrm_thresholds",
+    "sample": "SELECT * FROM mrm_thresholds WHERE ${clauses.join(\" AND \")} ORDER BY created_at DESC, id DESC"
+  },
+  {
+    "file": "utils/notification.utils.ts",
+    "fingerprint": "d429e44f11eaac6b",
+    "count": 1,
+    "table": "notifications",
+    "sample": "SELECT * FROM notifications WHERE ${whereConditions.join(\" AND \")} ORDER BY created_at DESC LIMIT :limit OFFSET :offset"
+  },
+  {
+    "file": "utils/readiness.utils.ts",
+    "fingerprint": "2dae5dd39e884c0b",
+    "count": 1,
+    "table": "readiness_history",
+    "sample": "DELETE FROM readiness_history WHERE ${sameScope}"
+  },
+  {
+    "file": "utils/readiness.utils.ts",
+    "fingerprint": "8459760eba29cd08",
+    "count": 1,
+    "table": "control_readiness_scores",
+    "sample": "DELETE FROM control_readiness_scores WHERE ${sameScope}"
+  },
+  {
+    "file": "utils/refreshToken.utils.ts",
+    "fingerprint": "4585d9fc84b8b37b",
+    "count": 1,
+    "table": "refresh_tokens",
+    "sample": "UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = :userId AND revoked_at IS NULL"
+  },
+  {
+    "file": "utils/refreshToken.utils.ts",
+    "fingerprint": "4800ab308d6ffb7d",
+    "count": 1,
+    "table": "refresh_tokens",
+    "sample": "UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = :tokenHash AND revoked_at IS NULL"
+  },
+  {
+    "file": "utils/refreshToken.utils.ts",
+    "fingerprint": "997a9be589db2a38",
+    "count": 1,
+    "table": "refresh_tokens",
+    "sample": "SELECT * FROM refresh_tokens WHERE token_hash = :tokenHash"
+  },
+  {
+    "file": "utils/refreshToken.utils.ts",
+    "fingerprint": "a5b7876f3e5e2dbc",
+    "count": 1,
+    "table": "oauth_grants",
+    "sample": "UPDATE oauth_grants SET revoked_at = now() WHERE user_id = :userId AND revoked_at IS NULL"
+  },
+  {
+    "file": "utils/refreshToken.utils.ts",
+    "fingerprint": "ff47632c6ed0369f",
+    "count": 1,
+    "table": "refresh_tokens",
+    "sample": "UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = :familyId AND revoked_at IS NULL"
+  },
+  {
+    "file": "utils/reportRun.utils.ts",
+    "fingerprint": "8344d99810b1551e",
+    "count": 1,
+    "table": "report_runs",
+    "sample": "SELECT rr.config_snapshot->'e23_glance' AS glance FROM report_runs rr WHERE ${where.join(\" AND \")} ORDER BY rr.completed"
+  },
+  {
+    "file": "utils/risk.utils.ts",
+    "fingerprint": "2a1942d834f2c6c2",
+    "count": 1,
+    "table": "risks",
+    "sample": "SELECT * FROM risks ${whereClause}${visibility.sql}"
+  },
+  {
+    "file": "utils/risk.utils.ts",
+    "fingerprint": "e8b3c192691737ab",
+    "count": 1,
+    "table": "projects_risks",
+    "sample": "SELECT pr.risk_id, pr.project_id FROM projects_risks pr WHERE pr.risk_id IN (SELECT risk_id FROM projects_risks WHERE pr"
+  },
+  {
+    "file": "utils/role.utils.ts",
+    "fingerprint": "28c976a672ec3949",
+    "count": 1,
+    "table": "organization_members",
+    "sample": "SELECT COUNT(*)::int AS count FROM organization_members WHERE role_id = :roleId"
+  },
+  {
+    "file": "utils/role.utils.ts",
+    "fingerprint": "aa904974cf216885",
+    "count": 1,
+    "table": "roles",
+    "sample": "UPDATE roles SET ${setClause} WHERE id = :id RETURNING *;"
+  },
+  {
+    "file": "utils/role.utils.ts",
+    "fingerprint": "ac60b8b8546194bc",
+    "count": 1,
+    "table": "roles",
+    "sample": "DELETE FROM roles WHERE id = :id RETURNING *"
+  },
+  {
+    "file": "utils/role.utils.ts",
+    "fingerprint": "beb49206c40f28d9",
+    "count": 1,
+    "table": "roles",
+    "sample": "SELECT * FROM roles WHERE id = :id"
+  },
+  {
+    "file": "utils/role.utils.ts",
+    "fingerprint": "ca633a2c2d850a50",
+    "count": 1,
+    "table": "roles",
+    "sample": "SELECT * FROM roles ORDER BY created_at DESC, id ASC"
+  },
+  {
+    "file": "utils/scheduledReport.utils.ts",
+    "fingerprint": "cd79f868322203ae",
+    "count": 1,
+    "table": "scheduled_reports",
+    "sample": "UPDATE scheduled_reports SET last_run_at = :lastRun, next_run_at = :nextRun, updated_at = NOW() WHERE id = :id AND is_ac"
+  },
+  {
+    "file": "utils/shadowAiInsights.utils.ts",
+    "fingerprint": "8f5e7ad4935e49db",
+    "count": 1,
+    "table": "shadow_ai_events",
+    "sample": "SELECT COUNT(DISTINCT user_email) as total FROM shadow_ai_events e ${whereClause}"
+  },
+  {
+    "file": "utils/shadowAiRules.utils.ts",
+    "fingerprint": "7a15aaf30ce20c0c",
+    "count": 1,
+    "table": "shadow_ai_alert_history",
+    "sample": "SELECT COUNT(*) as total FROM shadow_ai_alert_history ${whereClause}"
+  },
+  {
+    "file": "utils/shadowAiRules.utils.ts",
+    "fingerprint": "b03d23c7f116c8a6",
+    "count": 1,
+    "table": "shadow_ai_alert_history",
+    "sample": "SELECT * FROM shadow_ai_alert_history ${whereClause} ORDER BY fired_at DESC LIMIT :limit OFFSET :offset"
+  },
+  {
+    "file": "utils/shadowAiTools.utils.ts",
+    "fingerprint": "2a40ce63305d368e",
+    "count": 1,
+    "table": "shadow_ai_tools",
+    "sample": "SELECT * FROM shadow_ai_tools ${whereClause} ORDER BY ${sortColumn} LIMIT :limit OFFSET :offset"
+  },
+  {
+    "file": "utils/shadowAiTools.utils.ts",
+    "fingerprint": "bae20828ffd26880",
+    "count": 1,
+    "table": "shadow_ai_tools",
+    "sample": "SELECT COUNT(*) as total FROM shadow_ai_tools ${whereClause}"
+  },
+  {
+    "file": "utils/ssoConfig.utils.ts",
+    "fingerprint": "a34b7a9c05743711",
+    "count": 1,
+    "table": "sso_configurations",
+    "sample": "SELECT * FROM sso_configurations WHERE provider = :provider AND is_enabled = TRUE ORDER BY id ASC LIMIT 1"
+  },
+  {
+    "file": "utils/subscription.util.ts",
+    "fingerprint": "3a8d39277b41b9ce",
+    "count": 1,
+    "table": "subscriptions",
+    "sample": "SELECT * FROM subscriptions"
+  },
+  {
+    "file": "utils/subscription.util.ts",
+    "fingerprint": "5267a07f8e3468e1",
+    "count": 1,
+    "table": "subscriptions",
+    "sample": "UPDATE subscriptions SET ${setClause} WHERE id = :id RETURNING *"
+  },
+  {
+    "file": "utils/subscription.util.ts",
+    "fingerprint": "7dc2d27979673481",
+    "count": 1,
+    "table": "subscriptions",
+    "sample": "SELECT * FROM subscriptions WHERE id = :id"
+  },
+  {
+    "file": "utils/useCaseLifecycle.utils.ts",
+    "fingerprint": "00e440a81c135a05",
+    "count": 1,
+    "table": "intake_submissions",
+    "sample": "SELECT COUNT(*)::int AS total FROM intake_submissions s WHERE ${pendingWhere}"
+  },
+  {
+    "file": "utils/useCaseLifecycle.utils.ts",
+    "fingerprint": "1444139a09bc4bfd",
+    "count": 1,
+    "table": "projects",
+    "sample": "SELECT p.id FROM projects p WHERE ${BASE_WHERE}${vis.sql} AND ${staleSql(\"p\", ORG_INTERVAL_SQL)} ORDER BY p.id"
+  },
+  {
+    "file": "utils/useCaseLifecycle.utils.ts",
+    "fingerprint": "51c386893c05d224",
+    "count": 1,
+    "table": "projects",
+    "sample": "SELECT COUNT(*)::int AS total FROM projects p WHERE ${where} AND ${staleSql(\"p\", ORG_INTERVAL_SQL)}"
+  },
+  {
+    "file": "utils/useCaseLifecycle.utils.ts",
+    "fingerprint": "9652932d677c86cd",
+    "count": 1,
+    "table": "projects",
+    "sample": "SELECT COALESCE(p.ai_risk_classification::text, '') AS label, COUNT(*)::int AS count FROM projects p WHERE ${where} AND "
+  },
+  {
+    "file": "utils/useCaseLifecycle.utils.ts",
+    "fingerprint": "a51c21c8fb9160bb",
+    "count": 1,
+    "table": "projects",
+    "sample": "SELECT p.id, p.project_title AS title, p.lifecycle_stage AS stage, to_char(${confirmationBaselineSql(\"p\")}, 'YYYY-MM-DD'"
+  },
+  {
+    "file": "utils/useCaseLifecycle.utils.ts",
+    "fingerprint": "a608733055030446",
+    "count": 1,
+    "table": "intake_submissions",
+    "sample": "SELECT s.id, s.original_submission_id, s.created_at FROM intake_submissions s WHERE ${pendingWhere}"
+  },
+  {
+    "file": "utils/useCaseLifecycle.utils.ts",
+    "fingerprint": "c25073094a6eec6f",
+    "count": 1,
+    "table": "projects",
+    "sample": "SELECT p.id, p.project_title AS title, p.lifecycle_stage AS stage, to_char(p.go_live_date, 'YYYY-MM-DD') AS date FROM pr"
+  },
+  {
+    "file": "utils/useCaseLifecycle.utils.ts",
+    "fingerprint": "f6f45ce466c58c1c",
+    "count": 1,
+    "table": "projects",
+    "sample": "SELECT p.id, p.project_title AS title, p.lifecycle_stage AS stage, to_char(p.retired_at, 'YYYY-MM-DD') AS date FROM proj"
+  },
+  {
+    "file": "utils/useCaseLifecycle.utils.ts",
+    "fingerprint": "f934fb9874de7b5d",
+    "count": 1,
+    "table": "projects",
+    "sample": "SELECT COALESCE(NULLIF(p.department, ''), '') AS label, COUNT(*)::int AS count FROM projects p WHERE ${where} AND p.life"
+  },
+  {
+    "file": "utils/useCaseOfChild.utils.ts",
+    "fingerprint": "10036af593cf33d8",
+    "count": 1,
+    "table": "subclauses_iso",
+    "sample": "SELECT pf.project_id FROM subclauses_iso r ${joinProjectFramework}"
+  },
+  {
+    "file": "utils/useCaseOfChild.utils.ts",
+    "fingerprint": "16d35b4ab2407812",
+    "count": 1,
+    "table": "annexcategories_iso",
+    "sample": "SELECT pf.project_id FROM annexcategories_iso r ${joinProjectFramework}"
+  },
+  {
+    "file": "utils/useCaseOfChild.utils.ts",
+    "fingerprint": "6b85e725a0a3e9df",
+    "count": 1,
+    "table": "controls_eu",
+    "sample": "SELECT pf.project_id FROM controls_eu r ${joinProjectFramework}"
+  },
+  {
+    "file": "utils/useCaseOfChild.utils.ts",
+    "fingerprint": "abab2a3c441585fa",
+    "count": 1,
+    "table": "subclauses_iso27001",
+    "sample": "SELECT pf.project_id FROM subclauses_iso27001 r ${joinProjectFramework}"
+  },
+  {
+    "file": "utils/useCaseOfChild.utils.ts",
+    "fingerprint": "bb47bfee89ab9b8b",
+    "count": 1,
+    "table": "annexcontrols_iso27001",
+    "sample": "SELECT pf.project_id FROM annexcontrols_iso27001 r ${joinProjectFramework}"
+  },
+  {
+    "file": "utils/useCaseOfChild.utils.ts",
+    "fingerprint": "d9206f57e86f2c59",
+    "count": 1,
+    "table": "nist_ai_rmf_subcategories",
+    "sample": "SELECT pf.project_id FROM nist_ai_rmf_subcategories r ${joinProjectFramework}"
+  },
+  {
+    "file": "utils/user.utils.ts",
+    "fingerprint": "398a0a44adf77ab8",
+    "count": 1,
+    "table": "assessments",
+    "sample": "SELECT id FROM assessments WHERE project_id = :project_id"
+  },
+  {
+    "file": "utils/userPreference.utils.ts",
+    "fingerprint": "44061f58b98a23b7",
+    "count": 1,
+    "table": "user_preferences",
+    "sample": "UPDATE user_preferences SET ${setParts.join(\", \")} WHERE user_id = :id RETURNING *;"
+  },
+  {
+    "file": "utils/userPreference.utils.ts",
+    "fingerprint": "4ac9dd0ba3342393",
+    "count": 1,
+    "table": "user_preferences",
+    "sample": "SELECT * FROM user_preferences WHERE user_id = :id"
+  },
+  {
+    "file": "utils/userPreference.utils.ts",
+    "fingerprint": "b6c857f0713519c5",
+    "count": 1,
+    "table": "user_preferences",
+    "sample": "SELECT language FROM user_preferences WHERE user_id = :id"
+  },
+  {
+    "file": "utils/userPreference.utils.ts",
+    "fingerprint": "c81a58b01b4a65e9",
+    "count": 1,
+    "table": "user_preferences",
+    "sample": "SELECT *, (preferences->>'date_format') AS date_format, (preferences->>'parallel_agents')::boolean AS parallel_agents FR"
+  },
+  {
+    "file": "utils/userPreference.utils.ts",
+    "fingerprint": "cbfa696714af4e0b",
+    "count": 1,
+    "table": "user_preferences",
+    "sample": "INSERT INTO user_preferences (user_id, language, preferences) VALUES (:user_id, :language, :preferences::jsonb) RETURNIN"
+  },
+  {
+    "file": "utils/vendor.utils.ts",
+    "fingerprint": "fb0adc3668cc6eee",
+    "count": 1,
+    "table": "vendors",
+    "sample": "INSERT INTO vendors (${fieldsList}) VALUES (${valuesList}) RETURNING *"
+  },
+  {
+    "file": "utils/vendorRisk.utils.ts",
+    "fingerprint": "9431d84d93bb95b6",
+    "count": 1,
+    "table": "vendorrisks",
+    "sample": "SELECT * FROM vendorRisks ${whereClause} ORDER BY created_at DESC, id ASC"
+  }
+]
