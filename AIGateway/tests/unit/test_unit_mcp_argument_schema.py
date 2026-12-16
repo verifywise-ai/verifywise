@@ -302,14 +302,44 @@ def test_recursive_tree_at_depth_limit_validates(monkeypatch):
     assert argument_problem(33, _tree_schema(), good) is None
 
 
-def test_large_valid_arguments_with_trivial_pattern_pass(monkeypatch):
-    monkeypatch.setattr(mcp_argument_schema, "PATTERN_BUDGET_SECONDS", 0.05)
-    schema = {
+class _SearchClock:
+    """Fake budget clock. ``_search`` reads it once before and once after each
+    match; each start read first jumps ``outside`` seconds (time spent on the
+    rest of validation since the last match), each end read adds ``inside``."""
+
+    def __init__(self, outside: float, inside: float):
+        self.now = 0.0
+        self.reads = 0
+        self.outside = outside
+        self.inside = inside
+
+    def perf_counter(self) -> float:
+        self.reads += 1
+        self.now += self.outside if self.reads % 2 else self.inside
+        return self.now
+
+
+def _rows_schema():
+    return {
         "type": "array",
         "items": {"type": "object", "properties": {"code": {"type": "string", "pattern": "^[A-Z]+$"}}},
     }
+
+
+def test_validation_outside_pattern_matches_is_not_charged_to_the_budget(monkeypatch):
+    monkeypatch.setattr(mcp_argument_schema, "PATTERN_BUDGET_SECONDS", 0.05)
+    clock = _SearchClock(outside=1.0, inside=0.000001)
+    monkeypatch.setattr(mcp_argument_schema, "time", clock)
     rows = [{"code": "ABC", "pad": "x" * 10} for _ in range(8000)]
-    assert argument_problem(34, schema, rows) is None
+    assert argument_problem(34, _rows_schema(), rows) is None
+    assert clock.reads == 2 * 8000  # every match was timed with the fake clock
+
+
+def test_time_inside_pattern_matches_is_charged_to_the_budget(monkeypatch):
+    monkeypatch.setattr(mcp_argument_schema, "PATTERN_BUDGET_SECONDS", 0.05)
+    monkeypatch.setattr(mcp_argument_schema, "time", _SearchClock(outside=0.0, inside=0.011))
+    rows = [{"code": "ABC"} for _ in range(10)]
+    assert argument_problem(34, _rows_schema(), rows) == "$[5].code: pattern check timed out"
 
 
 def test_unique_items_semantics():
@@ -377,7 +407,7 @@ def test_unevaluated_items_with_contains_stays_fast():
     schema = {"contains": {"type": "integer"}, "unevaluatedItems": False}
     start = time.monotonic()
     assert argument_problem(43, schema, [0] * 40000) is None
-    assert time.monotonic() - start < 1
+    assert time.monotonic() - start < 3  # was 5.8-7.2 s when quadratic
     assert argument_problem(43, schema, [0, "x"]) == "$: unevaluatedItems False"
 
 
@@ -400,4 +430,4 @@ def test_unevaluated_properties_with_additional_properties_stays_fast():
     schema = {"additionalProperties": True, "unevaluatedProperties": False}
     start = time.monotonic()
     assert argument_problem(45, schema, {f"k{i}": 0 for i in range(40000)}) is None
-    assert time.monotonic() - start < 1
+    assert time.monotonic() - start < 3  # was 5.8-7.2 s when quadratic

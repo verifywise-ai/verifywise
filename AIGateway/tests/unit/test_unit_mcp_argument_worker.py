@@ -11,6 +11,7 @@ import pytest
 from services import mcp_argument_worker as worker_mod
 from services.mcp_argument_worker import (
     TIMED_OUT,
+    UNAVAILABLE,
     check_arguments,
     shutdown_argument_workers,
 )
@@ -24,6 +25,7 @@ SLOW_ARGUMENTS = [0] * 100000
 @pytest.fixture(autouse=True)
 async def _workers(monkeypatch):
     monkeypatch.setenv("MCP_ARGUMENT_CHECK_WORKERS", "1")
+    monkeypatch.setattr(worker_mod, "_last_unavailable_log", None)
     yield
     await shutdown_argument_workers()
     assert multiprocessing.active_children() == []
@@ -155,3 +157,45 @@ async def test_shutdown_releases_busy_and_waiting_calls():
     await asyncio.sleep(0.05)
     await shutdown_argument_workers()
     assert await asyncio.wait_for(asyncio.gather(busy, waiting), 1) == [TIMED_OUT, TIMED_OUT]
+
+
+def _unavailable_logs(caplog) -> int:
+    return len([r for r in caplog.records if "No MCP argument check worker was free" in r.getMessage()])
+
+
+async def test_no_free_worker_in_time_is_refused_and_the_pool_recovers(monkeypatch, caplog):
+    assert await check_arguments(10, SCHEMA, {"limit": 1}) is None  # worker ready
+    monkeypatch.setattr(worker_mod, "IDLE_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(worker_mod, "ARGUMENT_CHECK_SECONDS", 0.6)
+    busy = asyncio.create_task(check_arguments(10, SLOW_SCHEMA, SLOW_ARGUMENTS))
+    await asyncio.sleep(0.05)
+    with caplog.at_level("ERROR"):
+        for _ in range(2):
+            start = time.monotonic()
+            assert await check_arguments(10, SCHEMA, {"limit": 1}) == UNAVAILABLE
+            assert time.monotonic() - start < 1.0
+    assert _unavailable_logs(caplog) == 1  # at most once per minute
+    assert await busy == TIMED_OUT
+    # The timed-out waiters left no getter behind to swallow the replacement.
+    monkeypatch.setattr(worker_mod, "IDLE_WAIT_SECONDS", 10.0)
+    assert await check_arguments(10, SCHEMA, {"limit": "x"}) == "$.limit: type 'integer'"
+    assert worker_mod._pool.idle.qsize() == 1
+
+
+async def test_spawn_failure_is_refused_in_time_and_the_pool_recovers(monkeypatch, caplog):
+    real_start = worker_mod._start_worker
+
+    def failing_start():
+        raise RuntimeError("cannot start")
+
+    monkeypatch.setattr(worker_mod, "IDLE_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(worker_mod, "RESPAWN_DELAY_SECONDS", 0.05)
+    monkeypatch.setattr(worker_mod, "_start_worker", failing_start)
+    with caplog.at_level("ERROR"):
+        start = time.monotonic()
+        assert await check_arguments(11, SCHEMA, {"limit": 1}) == UNAVAILABLE
+        assert time.monotonic() - start < 1.0
+    assert _unavailable_logs(caplog) == 1
+    monkeypatch.setattr(worker_mod, "_start_worker", real_start)
+    monkeypatch.setattr(worker_mod, "IDLE_WAIT_SECONDS", 10.0)
+    assert await check_arguments(11, SCHEMA, {"limit": 1}) is None

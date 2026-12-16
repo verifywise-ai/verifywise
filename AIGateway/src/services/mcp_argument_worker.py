@@ -9,7 +9,8 @@ paths. ``check_arguments`` runs the cheap checks here, then sends the rest of
 no input can hold the event loop or a CPU for longer than the limit.
 
 Each worker is used by one request at a time: idle workers wait in an
-``asyncio.Queue``, and waiting for one does not count toward the limit. The
+``asyncio.Queue``; waiting for one does not count toward the limit, and is
+refused with ``"$: argument check unavailable"`` after ``IDLE_WAIT_SECONDS``. The
 blocking pipe calls run on a small thread pool of this module's own, so the
 event loop never blocks on a worker.
 """
@@ -30,6 +31,8 @@ from services import mcp_argument_schema as schema_checks
 logger = logging.getLogger("uvicorn")
 
 ARGUMENT_CHECK_SECONDS = 2.0
+IDLE_WAIT_SECONDS = 10.0
+UNAVAILABLE_LOG_SECONDS = 60.0
 DEFAULT_WORKERS = 2
 STOP_GRACE_SECONDS = 0.5
 STARTUP_SECONDS = 60.0
@@ -38,8 +41,23 @@ RESPAWN_DELAY_SECONDS = 1.0
 TIMED_OUT = "$: argument check timed out"
 TOO_DEEP = "$: argument check too deep"
 FAILED = "$: argument check failed"
+UNAVAILABLE = "$: argument check unavailable"
 
 _READY = "ready"
+
+_last_unavailable_log: Optional[float] = None
+
+
+def _log_unavailable() -> None:
+    """Error log when no worker was free in time, at most once per minute."""
+    global _last_unavailable_log
+    now = time.monotonic()
+    if _last_unavailable_log is not None and now - _last_unavailable_log < UNAVAILABLE_LOG_SECONDS:
+        return
+    _last_unavailable_log = now
+    logger.error(
+        "No MCP argument check worker was free within %.0f s: calls are refused", IDLE_WAIT_SECONDS
+    )
 
 
 def _worker_main(conn) -> None:
@@ -197,8 +215,17 @@ class _Pool:
 
     async def run(self, payload) -> tuple[Optional[str], Optional[str]]:
         loop = asyncio.get_running_loop()
+        deadline = loop.time() + IDLE_WAIT_SECONDS
         while True:
-            worker = await self.idle.get()  # waiting here is not counted
+            # Waiting for a worker is bounded on its own; the check's limit
+            # starts once a worker is taken. On timeout Queue.get removes its
+            # getter and passes a worker that just arrived on to the next
+            # waiter, so no worker is swallowed.
+            try:
+                worker = await asyncio.wait_for(self.idle.get(), max(0.0, deadline - loop.time()))
+            except asyncio.TimeoutError:
+                _log_unavailable()
+                return UNAVAILABLE, None
             if worker is None:  # the pool closed: pass the wake-up on
                 self.idle.put_nowait(None)
                 return TIMED_OUT, None
