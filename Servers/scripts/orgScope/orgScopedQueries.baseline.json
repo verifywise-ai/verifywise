@@ -42,13 +42,6 @@
     "sample": "SELECT step_number, step_name, is_completed, completed_at, completed_by FROM ce_marking_conformity_steps WHERE ce_markin"
   },
   {
-    "file": "advisor/functions/complianceFunctions.ts",
-    "fingerprint": "afea99ed44b18b18",
-    "count": 1,
-    "table": "assessments",
-    "sample": "SELECT COUNT(*) as total_assessments FROM assessments WHERE project_id = :project_id"
-  },
-  {
     "file": "advisor/functions/projectFunctions.ts",
     "fingerprint": "6e0c46201ea6173b",
     "count": 1,
@@ -112,214 +105,11 @@
     "sample": "SELECT COUNT(DISTINCT user_id) AS count FROM organization_members"
   },
   {
-    "file": "domain.layer/models/assessment/assessment.model.ts",
-    "fingerprint": "34c808508cfcddf5",
-    "count": 1,
-    "table": "assessments",
-    "sample": "AssessmentModel.findAll({ where: { project_id: projectId, }, include: [ProjectModel], order: [[\"created_at\", \"DESC\"]], }"
-  },
-  {
-    "file": "domain.layer/models/assessment/assessment.model.ts",
-    "fingerprint": "4ec53482a084812a",
-    "count": 1,
-    "table": "assessments",
-    "sample": "AssessmentModel.destroy({ where: { id: assessmentId, }, })"
-  },
-  {
-    "file": "domain.layer/models/assessment/assessment.model.ts",
-    "fingerprint": "ab213af5143738e2",
-    "count": 1,
-    "table": "assessments",
-    "sample": "AssessmentModel.findByPk(assessmentId, { include: [ProjectModel], })"
-  },
-  {
-    "file": "domain.layer/models/assessment/assessment.model.ts",
-    "fingerprint": "e0b0001830c78bb0",
-    "count": 1,
-    "table": "assessments",
-    "sample": "AssessmentModel.update(assessmentAttributes, { where: { id: assessmentId, }, returning: true, })"
-  },
-  {
-    "file": "domain.layer/models/automation/automation.model.ts",
-    "fingerprint": "1908d423543dc26a",
-    "count": 1,
-    "table": "automations",
-    "sample": "AutomationModel.findAll({ where: { trigger_id }, include: [ { model: AutomationTriggerModel, as: \"trigger\" }, { model: U"
-  },
-  {
-    "file": "domain.layer/models/automation/automation.model.ts",
-    "fingerprint": "5ab73e72d764b708",
-    "count": 1,
-    "table": "automations",
-    "sample": "AutomationModel.findAll({ where: { is_active: true }, include: [ { model: AutomationTriggerModel, as: \"trigger\" }, { mod"
-  },
-  {
-    "file": "domain.layer/models/automation/automation.model.ts",
-    "fingerprint": "8178b76487330c36",
-    "count": 1,
-    "table": "automations",
-    "sample": "AutomationModel.findByPk(id, { include: [ { model: AutomationTriggerModel, as: \"trigger\" }, { model: UserModel, as: \"cre"
-  },
-  {
-    "file": "domain.layer/models/automationExecutionLog/automationExecutionLog.model.ts",
-    "fingerprint": "509e7536c94d0966",
-    "count": 1,
-    "table": "automation_execution_logs",
-    "sample": "AutomationExecutionLogModel.findAndCountAll({ where: { automation_id }, order: [[\"triggered_at\", \"DESC\"]], limit, offset"
-  },
-  {
-    "file": "domain.layer/models/automationExecutionLog/automationExecutionLog.model.ts",
-    "fingerprint": "8fd914e21375db4e",
-    "count": 1,
-    "table": "automation_execution_logs",
-    "sample": "AutomationExecutionLogModel.findAll({ where: { automation_id }, attributes: [ [AutomationExecutionLogModel.sequelize!.fn"
-  },
-  {
-    "file": "domain.layer/models/project/project.model.ts",
-    "fingerprint": "d25aa5175152a243",
-    "count": 1,
-    "table": "projects",
-    "sample": "ProjectModel.update(projectAttributes, { where: { id: projectId, }, })"
-  },
-  {
-    "file": "domain.layer/models/projectFrameworks/projectFrameworks.model.ts",
-    "fingerprint": "487c97c68254fae2",
-    "count": 1,
-    "table": "projects_frameworks",
-    "sample": "ProjectFrameworksModel.findOne({ where: { project_id, framework_id, }, })"
-  },
-  {
-    "file": "domain.layer/models/projectFrameworks/projectFrameworks.model.ts",
-    "fingerprint": "822fa5bd243d40e8",
-    "count": 1,
-    "table": "projects_frameworks",
-    "sample": "ProjectFrameworksModel.findAll({ where: { framework_id }, order: [[\"project_id\", \"ASC\"]], })"
-  },
-  {
-    "file": "domain.layer/models/projectFrameworks/projectFrameworks.model.ts",
-    "fingerprint": "d7696cf9cfc8106c",
-    "count": 1,
-    "table": "projects_frameworks",
-    "sample": "ProjectFrameworksModel.findAll({ where: { project_id }, order: [[\"framework_id\", \"ASC\"]], })"
-  },
-  {
     "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
     "fingerprint": "1d1973337c129def",
-    "count": 3,
+    "count": 1,
     "table": "task_assignees",
     "sample": "TaskAssigneesModel.findOne({ where: { task_id: taskId, user_id: userId, }, })"
-  },
-  {
-    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
-    "fingerprint": "27a3dcec158382dc",
-    "count": 1,
-    "table": "task_assignees",
-    "sample": "TaskAssigneesModel.destroy({ where: { task_id: taskId, user_id: userIds, }, })"
-  },
-  {
-    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
-    "fingerprint": "39542e68d3dfc004",
-    "count": 1,
-    "table": "task_assignees",
-    "sample": "TaskAssigneesModel.findAll({ where: { user_id: userId }, })"
-  },
-  {
-    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
-    "fingerprint": "3ba4009d5eb37dfe",
-    "count": 1,
-    "table": "task_assignees",
-    "sample": "TaskAssigneesModel.count({ where: { task_id: taskId }, })"
-  },
-  {
-    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
-    "fingerprint": "778746ac03f2ca6e",
-    "count": 1,
-    "table": "task_assignees",
-    "sample": "TaskAssigneesModel.destroy({ where: { task_id: taskId, user_id: userId, }, })"
-  },
-  {
-    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
-    "fingerprint": "87c81e15f07ff51b",
-    "count": 1,
-    "table": "task_assignees",
-    "sample": "TaskAssigneesModel.count({ where: { user_id: userId }, })"
-  },
-  {
-    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
-    "fingerprint": "8f728b1313e5c8cc",
-    "count": 1,
-    "table": "task_assignees",
-    "sample": "TaskAssigneesModel.findAll({ where: { task_id: taskId }, })"
-  },
-  {
-    "file": "domain.layer/models/taskAssignees/taskAssignees.model.ts",
-    "fingerprint": "e2848ad47503e979",
-    "count": 1,
-    "table": "task_assignees",
-    "sample": "TaskAssigneesModel.update(updateData, { where: { task_id: taskId, user_id: userId, }, returning: true, })"
-  },
-  {
-    "file": "domain.layer/models/tenantAutomationAction/tenantAutomationAction.model.ts",
-    "fingerprint": "0184278c25c0865e",
-    "count": 1,
-    "table": "automations",
-    "sample": "AutomationModel.findByPk(automation_id)"
-  },
-  {
-    "file": "domain.layer/models/tenantAutomationAction/tenantAutomationAction.model.ts",
-    "fingerprint": "035a2d70c5392c0f",
-    "count": 1,
-    "table": "automation_actions_data",
-    "sample": "TenantAutomationActionModel.findAll({ where: { automation_id }, include: [ { model: AutomationModel, as: \"automation\" },"
-  },
-  {
-    "file": "domain.layer/models/tenantAutomationAction/tenantAutomationAction.model.ts",
-    "fingerprint": "5dcbb850ad6c2072",
-    "count": 1,
-    "table": "automation_actions_data",
-    "sample": "TenantAutomationActionModel.findByPk(id, { include: [ { model: AutomationModel, as: \"automation\" }, { model: AutomationA"
-  },
-  {
-    "file": "domain.layer/models/trainingRegistar/trainingRegistar.model.ts",
-    "fingerprint": "04379a0cc9f7b977",
-    "count": 1,
-    "table": "trainingregistar",
-    "sample": "TrainingRegistarModel.destroy({ where: { id }, })"
-  },
-  {
-    "file": "domain.layer/models/trainingRegistar/trainingRegistar.model.ts",
-    "fingerprint": "3435e041ff5c3c8e",
-    "count": 1,
-    "table": "trainingregistar",
-    "sample": "TrainingRegistarModel.findByPk(id)"
-  },
-  {
-    "file": "domain.layer/models/trainingRegistar/trainingRegistar.model.ts",
-    "fingerprint": "36293eec58ca8260",
-    "count": 1,
-    "table": "trainingregistar",
-    "sample": "TrainingRegistarModel.findAll({ where: { status }, order: [[\"training_name\", \"ASC\"]], })"
-  },
-  {
-    "file": "domain.layer/models/trainingRegistar/trainingRegistar.model.ts",
-    "fingerprint": "9ca37904cfb56a3b",
-    "count": 1,
-    "table": "trainingregistar",
-    "sample": "TrainingRegistarModel.findAll({ where: { department: department.trim() }, order: [[\"training_name\", \"ASC\"]], })"
-  },
-  {
-    "file": "domain.layer/models/trainingRegistar/trainingRegistar.model.ts",
-    "fingerprint": "d1b43b12b144a173",
-    "count": 1,
-    "table": "trainingregistar",
-    "sample": "TrainingRegistarModel.update(updateData, { where: { id }, returning: true, })"
-  },
-  {
-    "file": "domain.layer/models/vendor/vendor.model.ts",
-    "fingerprint": "27f3da6a2c49f719",
-    "count": 1,
-    "table": "vendors",
-    "sample": "VendorModel.findByPk(id)"
   },
   {
     "file": "extensions/copilot-usage/stats.service.ts",
@@ -936,27 +726,6 @@
     "count": 1,
     "table": "sso_configurations",
     "sample": "SELECT * FROM sso_configurations WHERE provider = :provider AND is_enabled = TRUE ORDER BY id ASC LIMIT 1"
-  },
-  {
-    "file": "utils/subscription.util.ts",
-    "fingerprint": "3a8d39277b41b9ce",
-    "count": 1,
-    "table": "subscriptions",
-    "sample": "SELECT * FROM subscriptions"
-  },
-  {
-    "file": "utils/subscription.util.ts",
-    "fingerprint": "5267a07f8e3468e1",
-    "count": 1,
-    "table": "subscriptions",
-    "sample": "UPDATE subscriptions SET ${setClause} WHERE id = :id RETURNING *"
-  },
-  {
-    "file": "utils/subscription.util.ts",
-    "fingerprint": "7dc2d27979673481",
-    "count": 1,
-    "table": "subscriptions",
-    "sample": "SELECT * FROM subscriptions WHERE id = :id"
   },
   {
     "file": "utils/useCaseLifecycle.utils.ts",

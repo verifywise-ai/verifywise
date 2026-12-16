@@ -107,63 +107,6 @@ export class AssessmentModel extends Model<AssessmentModel> implements IAssessme
   }
 
   /**
-   * Find assessment by ID with project relationship
-   */
-  static async FindAssessmentById(assessmentId: number): Promise<AssessmentModel | null> {
-    if (!numberValidation(assessmentId, 1)) {
-      throw new ValidationException(
-        "Valid assessment_id is required (must be >= 1)",
-        "assessment_id",
-        assessmentId,
-      );
-    }
-
-    return await AssessmentModel.findByPk(assessmentId, {
-      include: [ProjectModel],
-    });
-  }
-
-  /**
-   * Find all assessments for a project
-   */
-  static async FindAssessmentsByProjectId(projectId: number): Promise<AssessmentModel[]> {
-    if (!numberValidation(projectId, 1)) {
-      throw new ValidationException(
-        "Valid project_id is required (must be >= 1)",
-        "project_id",
-        projectId,
-      );
-    }
-
-    return await AssessmentModel.findAll({
-      where: {
-        project_id: projectId,
-      },
-      include: [ProjectModel],
-      order: [["created_at", "DESC"]],
-    });
-  }
-
-  /**
-   * Delete assessment with validation
-   */
-  static async DeleteAssessment(assessmentId: number): Promise<number> {
-    if (!numberValidation(assessmentId, 1)) {
-      throw new ValidationException(
-        "Valid assessment_id is required (must be >= 1)",
-        "assessment_id",
-        assessmentId,
-      );
-    }
-
-    return await AssessmentModel.destroy({
-      where: {
-        id: assessmentId,
-      },
-    });
-  }
-
-  /**
    * Validate assessment data before saving
    */
   async validateAssessmentData(): Promise<void> {

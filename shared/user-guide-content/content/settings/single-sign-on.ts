@@ -203,7 +203,7 @@ export const singleSignOnContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'On the login page, a person picks their organization, then selects **Sign in with Microsoft** or **Sign in with** your OpenID Connect label. Sign-in finishes in a pop-up window.',
+      text: 'On the login page, a person picks their organization, then selects **Sign in with Microsoft** or **Sign in with** your OpenID Connect label. Sign-in finishes in a pop-up window. The list shows only organizations that turned SSO on.',
     },
     {
       type: 'bullet-list',
