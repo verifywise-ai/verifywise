@@ -1,6 +1,6 @@
 # AIGateway — LLM Gateway Service
 
-> **Last Updated:** 2026-12-15
+> **Last Updated:** 2026-12-16
 
 ---
 
@@ -35,7 +35,11 @@ Express Backend (proxy)  →  FastAPI (AIGateway)
 | Invalid unicode check | `src/middlewares/invalid_unicode.py`: any POST/PUT/PATCH/DELETE body except known binary types (`_BINARY_MEDIA_PREFIXES`: multipart, octet-stream, archives, pdf, protobuf, grpc (incl. grpc-web+json, which is framed), msgpack, cbor, image/audio/video/font) that does not decode, or is JSON with a lone `\uD800`–`\uDFFF` escape gets 400 `{"detail": "Request contains an invalid character"}` (on `/v1/mcp`: a JSON-RPC -32700 error with HTTP 200), instead of a 500 later |
 | Routers | `src/routers/` (completions, endpoints, guardrails, models, prompts, virtual_keys, spend, cache, budget, risk) |
 | Services | `src/services/` (proxy, guardrail, cache, cost, llm, risk_conditions) |
-| CRUD | `src/crud/` |
+| CRUD | `src/crud/` (tool roles: `crud/mcp_tool_roles.py`) |
+| MCP tool roles router | `src/routers/mcp_tool_roles.py` (`/mcp/tool-roles`, Admin writes) |
+| MCP tool names | `src/services/mcp_tool_names.py`: `<server slug>-<tool>` exposed names (over 64 characters: first 55 + `_` + 8 hex of sha256), allow/block entry matching |
+| MCP tool access | `src/services/mcp_tool_access.py`: the one access check for `tools/list` and `tools/call` (key lists, then roles with a risk ceiling; unknown risk counts as critical) |
+| MCP argument checks | `src/services/mcp_argument_schema.py` (JSON Schema check of `tools/call` arguments, no remote `$ref`) and `src/services/mcp_argument_worker.py` (worker processes, 2 s limit; `MCP_ARGUMENT_CHECK_WORKERS`) |
 | DB config | `src/database/config.py` |
 | Alembic migrations | `src/database/migrations/` |
 
@@ -72,6 +76,7 @@ AI_GATEWAY_DEFAULT_QUOTA_TIER= # Tier of an organization with none assigned; emp
 GUARDRAILS_PRELOAD_PII=true    # Load Presidio + spaCy en_core_web_md in the background at startup (skipped if the model is not installed)
 LLM_REQUEST_TIMEOUT_SECONDS=240  # Longest wait for an LLM provider (must be > 0; keep below the reverse proxy's /v1 read timeout)
 AI_GATEWAY_WORKERS=1           # Gateway processes in the container (start.sh); one process uses one core
+MCP_ARGUMENT_CHECK_WORKERS=2   # Worker processes per gateway process that check MCP tool arguments against input schemas (2 s limit each)
 DB_POOL_SIZE=5                 # Connections each process keeps open (database/config.py)
 DB_MAX_OVERFLOW=10             # Extra connections each process may open under load
 LOOKUP_CACHE_TTL_SECONDS=30    # Longest a process reuses a key, endpoint or guardrail config it read; 0 = off

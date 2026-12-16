@@ -501,7 +501,7 @@ its subtitle) and per-tool chips for both counts.
 
 ## MCP server registration and discovery
 
-Servers are registered in the UI (Admin only) and stored in the gateway's MCP server table.
+Servers are registered in the UI (Admin only; Editors submit them for approval, see *Tool roles, tool names, argument checks and server approval*) and stored in the gateway's MCP server table.
 Registration is what feeds the proxy's tool catalog.
 
 - **Auth config** (`auth_config`, migration `a0013`): `{}` for none, `{"token_enc"}` for bearer,
@@ -540,7 +540,7 @@ Registration is what feeds the proxy's tool catalog.
 - **Tool lifecycle:** tools a server no longer offers are deactivated on the next discovery;
   risk level and approval settings are kept and apply again if the tool returns.
 - **Disabled servers:** proxy `tools/list` passes `active_servers_only=True`, so agents do not see
-  tools of disabled servers, and calls to them are rejected. The admin MCP tools page still lists them (they are active tools of an inactive server). Tools deactivated by discovery are neither listed nor counted in `tool_count`.
+  tools of disabled servers (or of servers that are not approved), and calls to them are rejected. The admin MCP tools page still lists them (they are active tools of an inactive server). Tools deactivated by discovery are neither listed nor counted in `tool_count`.
 
 ## MCP proxy protocol (`POST /v1/mcp`, `routers/mcp_proxy.py`)
 
@@ -664,6 +664,75 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
 - **Tool-reported failures:** a result with `isError: true` is audited as `error` with
   `is_error = true` (a monitor-only key keeps its would_* status and sets `is_error`). The
   upstream is healthy, so the breaker still records a success.
+
+## Tool roles, tool names, argument checks and server approval
+
+Added together (migration `a0023`, spec `docs/superpowers/specs/2026-12-16-mcp-tool-roles-design.md`).
+User text: guide article `ai-gateway/mcp-tool-roles`.
+
+- **Tool roles** (`crud/mcp_tool_roles.py`, `routers/mcp_tool_roles.py` at `/mcp/tool-roles`;
+  tables `ai_gateway_mcp_tool_roles` and `ai_gateway_mcp_agent_key_roles`, both with
+  `organization_id`). A role is `name` (unique per organization), `max_risk_level`
+  (`low|medium|high|critical`), `allowed_server_ids` (empty = every server) and `allowed_tools`
+  (empty = every tool on those servers). Roles are for agent keys, not people: a call carries
+  only the agent key, so there is no per-user check. Everyone signed in can read roles; create,
+  edit and delete are Admin only. Deleting a role removes it from its keys and answers with the
+  keys that lost it. Role events go through `notify_config_change`; a change to a key's roles is
+  named in the key's notification.
+- **One access check** (`services/mcp_tool_access.py`, `tool_access_denial`), used by both
+  `tools/list` and `tools/call`, so a listed tool is a callable tool. Order: the key's
+  `blocked_tools` (blocked always wins), its `allowed_tools`, its `allowed_server_ids` (source
+  `tool_acl`), then the roles (source `tool_role`). With no roles there is no ceiling. Any one
+  role grants: its servers include the tool's server, its tool entries match, and the tool's risk
+  level is at or below its `max_risk_level`. The key's lists can only narrow what roles grant.
+  A stored `risk_level` outside the four levels counts as `critical`; a role with an unknown
+  ceiling grants nothing. Above the ceiling is blocked, never sent for approval; a tool flagged
+  `requires_approval` goes to approval after the role grants it. The hook path
+  (`routers/mcp_hook.py`) is unchanged.
+- **Refusals.** An enforce key's refusal is JSON-RPC `-32003` `Tool not allowed: <reason>` (this
+  now covers the key's own lists too) and an audit row `blocked`. A monitor key sees every tool,
+  the call goes through, and a `would_block` outcome is recorded with source `tool_role` or
+  `tool_acl`.
+- **Tool names** (`services/mcp_tool_names.py`, `resolve_tool` in `services/mcp_proxy_service.py`).
+  `tools/list` returns `<server slug>-<tool>` (separator `-`). A prefixed name over 64 characters
+  becomes `<first 55 characters>_<first 8 hex of sha256(full name)>`. `tools/call` resolves an
+  exposed name first (on a collision the longer slug wins, as in the list), then a bare name: it
+  is accepted when exactly one reachable server has the tool, refused with the prefixed names to
+  choose from when several do (`AmbiguousToolName`), and `Tool not found: <name>` otherwise.
+  When only one server carries a bare name but the key cannot reach it, the call resolves and the
+  access check refuses with its reason; several unreachable carriers answer "not found", so
+  slugs are not disclosed. Audit rows, approvals, rate-limit keys, guardrail scans and the call
+  to the upstream use the bare name plus `server_id`. Key and role entries may be bare or
+  `<slug>-<tool>`. Client-side permission lists (Claude Code `mcp__verifywise__<tool>`) must use
+  the prefixed name.
+- **Argument checks** (`services/mcp_argument_schema.py`, `services/mcp_argument_worker.py`). Every
+  proxied `tools/call` is checked against the tool's stored `input_schema` after the access check
+  and before approval, guardrails and the upstream call, on the original (unmasked) arguments.
+  A failure is `-32602` `Invalid arguments: <path>: <what failed>`, audit status `blocked`; on
+  a monitor key a `would_block` outcome with source `schema`. The message is built from the schema
+  side only and never contains argument values. Checks run in worker processes with a hard 2 s
+  limit each. These refuse the call: arguments over 1 MiB, nesting deeper than 64 levels, a check
+  that times out (also a regex that exceeds its own budget), recursion too deep, and no free
+  worker within 10 s (logged as an error, at most once a minute). A missing, empty or invalid
+  schema, a pattern that cannot be compiled and a reference that cannot be resolved offline are
+  not checked; a warning is logged once per tool. Remote `$ref`s are never fetched. The number of
+  worker processes per gateway process is `MCP_ARGUMENT_CHECK_WORKERS` (default 2; a value that is
+  not a whole number of at least 1 falls back to 2).
+- **Server approval** (`routers/mcp_servers.py`, `approval_status` `active|pending_review|rejected`,
+  plus `submitted_by`, `submitted_at`, `reviewed_by`, `reviewed_at`, `review_notes`). Existing
+  servers are `active`; an Admin's `POST /mcp/servers` is `active` at once. An Admin or Editor
+  submits with `POST /mcp/servers/submissions` (stored `pending_review`; not discovered, listed or
+  callable). Admins approve (`POST /{id}/approve`, then discovery runs as for a new server) or
+  reject (`POST /{id}/reject`, optional notes up to 1000 characters; rejecting an active server
+  takes its tools out of use at once). A rejected server can be approved again. The submitter
+  withdraws a not-approved submission with `DELETE /mcp/servers/submissions/{id}`. `GET /mcp/servers`
+  shows Admins every server and other roles approved servers plus their own submissions. Tool
+  queries for agents (`resolve_tool`, `get_all_tools`) filter on `approval_status = 'active'`
+  as well as `is_active`; discovery on an unapproved server answers 409.
+- **Slug edits** (`PATCH /mcp/servers/{id}`) are refused with 409 while a tool role's tool list or
+  an agent key's allowed or blocked list holds an entry written `<old slug>-<tool>`
+  (`prefixed_references`), since those entries would stop matching.
+- **Risk level** is now enforced through the role ceiling; Admins still edit it in the tool catalog.
 
 ## Not yet built (Phase 4+)
 

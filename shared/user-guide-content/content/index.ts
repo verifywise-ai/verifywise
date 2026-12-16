@@ -105,6 +105,7 @@ import { mcpOverviewContent } from './ai-gateway/mcp-overview';
 import { mcpServersContent } from './ai-gateway/mcp-servers';
 import { mcpToolsContent } from './ai-gateway/mcp-tools';
 import { mcpAgentKeysContent } from './ai-gateway/mcp-agent-keys';
+import { mcpToolRolesContent } from './ai-gateway/mcp-tool-roles';
 import { mcpAuditContent } from './ai-gateway/mcp-audit';
 import { mcpRunsContent } from './ai-gateway/mcp-runs';
 import { mcpApprovalsContent } from './ai-gateway/mcp-approvals';
@@ -250,6 +251,7 @@ export const articleContentMap: Record<string, ArticleContent> = {
   'ai-gateway/mcp-servers': mcpServersContent,
   'ai-gateway/mcp-tools': mcpToolsContent,
   'ai-gateway/mcp-agent-keys': mcpAgentKeysContent,
+  'ai-gateway/mcp-tool-roles': mcpToolRolesContent,
   'ai-gateway/mcp-audit': mcpAuditContent,
   'ai-gateway/mcp-runs': mcpRunsContent,
   'ai-gateway/mcp-approvals': mcpApprovalsContent,

@@ -60,7 +60,7 @@ export const mcpServersContent: ArticleContent = {
       ],
       rows: [
         { field: 'Server name', required: 'Yes', description: 'A human-readable name (e.g., "Production Search Server").' },
-        { field: 'Slug', required: 'Yes', description: 'Auto-generated from the name. Lowercase letters, digits and hyphens only. Must start with a letter or digit. Can\'t be changed after creation.' },
+        { field: 'Slug', required: 'Yes', description: 'Auto-generated from the name. Lowercase letters, digits and hyphens only. Must start with a letter or digit. It\'s the prefix of the tool names agents see (`<slug>-<tool>`). An Admin can change it while editing, but not while a tool role or agent key list names a tool of this server as `<slug>-<tool>`; update those lists first.' },
         { field: 'URL', required: 'Yes', description: 'The full address of the MCP server (e.g., https://mcp-server.example.com). It must start with http or https and can\'t contain a username or password. Cloud metadata addresses (169.254.169.254) and 0.0.0.0 are blocked. Private network addresses are allowed.' },
         { field: 'Description', required: 'No', description: 'A short note about what this server does (e.g., "Exposes search and retrieval tools").' },
         { field: 'Authentication', required: 'No', description: 'How the gateway authenticates with this server. Options: None (default), Bearer token, API key, OAuth (client credentials) or AWS IAM.' },
@@ -145,13 +145,36 @@ export const mcpServersContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'submitting-a-server',
+      level: 2,
+      text: 'Submitting a server for review',
+    },
+    {
+      type: 'paragraph',
+      text: 'Editors see **Submit server** instead of Add server. The form is the same, credentials included. A submitted server shows a "Pending review" chip. It isn\'t checked for tools, listed to agents or callable until an Admin approves it.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Approve', text: 'An Admin approves a pending or rejected server. It then goes through tool discovery like a newly added server.' },
+        { bold: 'Reject', text: 'An Admin rejects a pending server, with optional notes that show on the chip. Rejecting an approved server takes its tools out of use at once. A rejected server can be approved again.' },
+        { bold: 'Withdraw', text: 'The person who submitted a server can withdraw it while it isn\'t approved. Withdrawing deletes the submission.' },
+        { bold: 'Who sees what', text: 'Admins see every server and can filter by status. Other roles see approved servers and their own submissions.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Servers an Admin adds directly are approved at once, and servers that existed before approval was added remain approved. Admins get a notification when a server is submitted, approved, rejected or withdrawn.',
+    },
+    {
+      type: 'heading',
       id: 'editing-a-server',
       level: 2,
       text: 'Editing a server',
     },
     {
       type: 'paragraph',
-      text: 'Click a server row or the pencil icon to open the edit modal. You can change the name, address, description and authentication. The slug can\'t be changed after creation.',
+      text: 'Click a server row or the pencil icon to open the edit modal. You can change the name, slug, address, description and authentication. Changing the slug changes the tool names agents see, so the gateway refuses the change while a tool role or an agent key\'s tool list still names a tool of this server with the old slug. Update those lists first.',
     },
     {
       type: 'paragraph',
@@ -290,7 +313,7 @@ export const mcpServersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Creating, editing and deleting servers requires the Admin role. All authenticated users can view the server list.',
+      text: 'Adding, editing and deleting servers, and approving or rejecting submissions, requires the Admin role. Editors can submit a server for review. Admins see every server. Other roles see approved servers and their own submissions.',
     },
     {
       type: 'article-links',
