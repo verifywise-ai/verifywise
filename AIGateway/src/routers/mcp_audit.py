@@ -1,6 +1,9 @@
-from typing import Optional
+import json
+from datetime import date, datetime, timezone
+from typing import Any, AsyncIterator, Optional
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 
 from crud.mcp_audit import (
     delete_expired_audit_logs,
@@ -10,10 +13,30 @@ from crud.mcp_audit import (
     get_audit_stats,
     get_audit_stats_by_agent,
     get_audit_stats_by_tool,
+    iter_audit_log_export,
 )
-from utils.auth import get_org_id, require_internal_job
+from utils.auth import get_org_id, require_admin_or_auditor, require_internal_job
+from utils.csv_export import CSV_BOM, csv_row
 
 router = APIRouter(prefix="/mcp/audit", tags=["mcp-audit"])
+
+
+def _filters(
+    agent_key_id: Optional[int],
+    tool_name: Optional[str],
+    result_status: Optional[str],
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> dict:
+    """The Activity filters given in the query string (list and export)."""
+    given = {
+        "agent_key_id": agent_key_id,
+        "tool_name": tool_name,
+        "result_status": result_status,
+        "start_date": start_date,
+        "end_date": end_date,
+    }
+    return {k: v for k, v in given.items() if v is not None}
 
 
 # ---------------------------------------------------------------------------
@@ -32,18 +55,7 @@ async def list_audit_logs(
     end_date: Optional[str] = None,
 ):
     org_id = get_org_id(request)
-
-    filters: dict = {}
-    if agent_key_id is not None:
-        filters["agent_key_id"] = agent_key_id
-    if tool_name is not None:
-        filters["tool_name"] = tool_name
-    if result_status is not None:
-        filters["result_status"] = result_status
-    if start_date is not None:
-        filters["start_date"] = start_date
-    if end_date is not None:
-        filters["end_date"] = end_date
+    filters = _filters(agent_key_id, tool_name, result_status, start_date, end_date)
 
     result = await get_audit_logs(org_id, limit=limit, offset=offset, filters=filters)
     return {
@@ -53,6 +65,124 @@ async def list_audit_logs(
         "limit": result["limit"],
         "offset": result["offset"],
     }
+
+
+# ---------------------------------------------------------------------------
+# GET /mcp/audit/export
+# ---------------------------------------------------------------------------
+
+# Export columns, in file order. Masked arguments as stored; tool results
+# (result_response) are never exported.
+EXPORT_COLUMNS = (
+    "id",
+    "created_at",
+    "agent_key_id",
+    "agent_key_name",
+    "server_id",
+    "tool_name",
+    "tool_use_id",
+    "result_status",
+    "result_summary",
+    "matched_rule_name",
+    "is_error",
+    "latency_ms",
+    "session_id",
+    "arguments",
+    "seal_seq",
+    "seal_hash",
+)
+
+EXPORT_MEDIA_TYPES = {
+    "csv": "text/csv; charset=utf-8",
+    "json": "application/json",
+}
+
+
+def _arguments(value: Any) -> Any:
+    """Arguments as a JSON value; a driver that hands JSONB back as text is
+    decoded, and text that is not JSON is kept as a string."""
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
+def _export_row(row: dict) -> dict:
+    out = {col: row.get(col) for col in EXPORT_COLUMNS}
+    out["arguments"] = _arguments(out["arguments"])
+    if isinstance(out["seal_hash"], str):
+        out["seal_hash"] = out["seal_hash"].strip()
+    return out
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    return str(value)
+
+
+async def _csv_stream(first: list[dict], rest: AsyncIterator[list[dict]]):
+    yield CSV_BOM + csv_row(list(EXPORT_COLUMNS))
+    batch: Optional[list[dict]] = first
+    while batch is not None:
+        yield "".join(
+            csv_row([r[col] for col in EXPORT_COLUMNS]) for r in map(_export_row, batch)
+        )
+        batch = await anext(rest, None)
+
+
+async def _json_stream(first: list[dict], rest: AsyncIterator[list[dict]]):
+    yield "["
+    batch: Optional[list[dict]] = first
+    started = False
+    while batch is not None:
+        parts = []
+        for row in batch:
+            parts.append(
+                ("," if started else "")
+                + json.dumps(_export_row(row), default=_json_default, ensure_ascii=False)
+            )
+            started = True
+        yield "".join(parts)
+        batch = await anext(rest, None)
+    yield "]"
+
+
+@router.get("/export", status_code=status.HTTP_200_OK)
+async def export_audit_logs(
+    request: Request,
+    export_format: str = Query("csv", alias="format"),
+    agent_key_id: Optional[int] = None,
+    tool_name: Optional[str] = None,
+    result_status: Optional[str] = None,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+):
+    """Download the organization's Agent Control activity as CSV or JSON,
+    oldest first, with the filters of GET /logs. Admins and Auditors only.
+    Each row carries the seal that covers it (seal_seq, seal_hash), so a
+    range can be checked against Log integrity."""
+    require_admin_or_auditor(request)
+    org_id = get_org_id(request)
+    if export_format not in EXPORT_MEDIA_TYPES:
+        raise HTTPException(status_code=422, detail="format must be csv or json")
+
+    filters = _filters(agent_key_id, tool_name, result_status, start_date, end_date)
+    batches = iter_audit_log_export(org_id, filters)
+    # Read the first batch before sending anything, so a failure here is
+    # still an ordinary error response rather than a cut-off download.
+    first = await anext(batches, None) or []
+
+    stream = _csv_stream if export_format == "csv" else _json_stream
+    day = datetime.now(timezone.utc).date().isoformat()
+    filename = f"agent-control-audit-{day}.{export_format}"
+    return StreamingResponse(
+        stream(first, batches),
+        media_type=EXPORT_MEDIA_TYPES[export_format],
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 # ---------------------------------------------------------------------------

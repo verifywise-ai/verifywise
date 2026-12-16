@@ -1,5 +1,5 @@
 import logging
-from typing import Optional
+from typing import AsyncIterator, Optional
 
 from sqlalchemy import text
 from database.db import get_db
@@ -11,20 +11,14 @@ logger = logging.getLogger(__name__)
 CIRCUIT_BREAKER_SUMMARY = "Circuit breaker open: upstream MCP server unavailable"
 
 
-async def get_audit_logs(
-    org_id: int,
-    limit: int = 50,
-    offset: int = 0,
-    filters: Optional[dict] = None,
-) -> dict:
-    """Paginated audit logs with optional filters, joined with agent key name.
-
-    Returns ``{"data": [...], "total": int, "limit": int, "offset": int}``.
-    """
+def _audit_logs_where(org_id: int, filters: Optional[dict]) -> tuple[str, dict]:
+    """WHERE clause and bind params for the Activity filters. Shared by the
+    list and the export, so both always pick the same rows. Only the
+    allow-listed clauses below are joined; every value is a bind parameter."""
     filters = filters or {}
 
     where_clauses = ["al.organization_id = :org_id"]
-    params: dict = {"org_id": org_id, "limit": limit, "offset": offset}
+    params: dict = {"org_id": org_id}
 
     if filters.get("agent_key_id"):
         where_clauses.append("al.agent_key_id = :agent_key_id")
@@ -46,7 +40,21 @@ async def get_audit_logs(
         where_clauses.append("al.created_at <= :end_date")
         params["end_date"] = filters["end_date"]
 
-    where_sql = " AND ".join(where_clauses)
+    return " AND ".join(where_clauses), params
+
+
+async def get_audit_logs(
+    org_id: int,
+    limit: int = 50,
+    offset: int = 0,
+    filters: Optional[dict] = None,
+) -> dict:
+    """Paginated audit logs with optional filters, joined with agent key name.
+
+    Returns ``{"data": [...], "total": int, "limit": int, "offset": int}``.
+    """
+    where_sql, params = _audit_logs_where(org_id, filters)
+    params.update(limit=limit, offset=offset)
 
     # Build SQL by concatenating static fragments. The dynamic portion
     # (where_sql) is composed only from the allow-listed clauses above and
@@ -89,6 +97,69 @@ async def get_audit_logs(
         data = [dict(row) for row in rows]
 
     return {"data": data, "total": total, "limit": limit, "offset": offset}
+
+
+# Rows per export batch: one query each, oldest first.
+EXPORT_BATCH_SIZE = 1000
+
+
+async def iter_audit_log_export(
+    org_id: int,
+    filters: Optional[dict] = None,
+    batch_size: int = EXPORT_BATCH_SIZE,
+) -> AsyncIterator[list[dict]]:
+    """The organization's Agent Control rows for an export, in batches of up
+    to ``batch_size``, oldest first, keyset paginated on ``id`` (no OFFSET).
+    Same filters as ``get_audit_logs``. Each row carries the seal that covers
+    it (``seal_seq``, ``seal_hash``), both null while it is not sealed yet.
+    Tool results (``result_response``) are left out on purpose.
+
+    The seal join only looks at the organization's Agent Control seals that
+    overlap the batch's id range, so it stays cheap however many seals there
+    are. Each batch uses its own session, so no connection is held while the
+    client reads the stream.
+    """
+    where_sql, base_params = _audit_logs_where(org_id, filters)
+    sql = (
+        "WITH b AS (\n"
+        "    SELECT al.id, al.created_at, al.agent_key_id, al.server_id,\n"
+        "           al.tool_name, al.tool_use_id, al.result_status,\n"
+        "           al.result_summary, al.is_error, al.latency_ms,\n"
+        "           al.session_id, al.matched_rule_name, al.arguments\n"
+        "    FROM ai_gateway_mcp_audit_logs al\n"
+        "    WHERE " + where_sql + " AND al.id > :after_id\n"
+        "    ORDER BY al.id\n"
+        "    LIMIT :batch_size\n"
+        "), s AS (\n"
+        "    SELECT s.seq, s.after_id, s.through_id, s.seal_hash\n"
+        "    FROM ai_gateway_log_seals s\n"
+        "    WHERE s.organization_id = :org_id AND s.log_type = 'agent_control'\n"
+        "      AND s.through_id >= (SELECT MIN(id) FROM b)\n"
+        "      AND s.after_id < (SELECT MAX(id) FROM b)\n"
+        ")\n"
+        "SELECT b.id, b.created_at, b.agent_key_id, ak.name AS agent_key_name,\n"
+        "       b.server_id, b.tool_name, b.tool_use_id, b.result_status,\n"
+        "       b.result_summary, b.is_error, b.latency_ms, b.session_id,\n"
+        "       b.matched_rule_name, b.arguments,\n"
+        "       s.seq AS seal_seq, s.seal_hash\n"
+        "FROM b\n"
+        "LEFT JOIN ai_gateway_mcp_agent_keys ak ON ak.id = b.agent_key_id\n"
+        "LEFT JOIN s ON b.id > s.after_id AND b.id <= s.through_id\n"
+        "ORDER BY b.id"
+    )
+
+    after_id = 0
+    while True:
+        params = {**base_params, "after_id": after_id, "batch_size": batch_size}
+        async with get_db() as db:
+            result = await db.execute(text(sql), params)
+            rows = [dict(row) for row in result.mappings().all()]
+        if not rows:
+            return
+        yield rows
+        if len(rows) < batch_size:
+            return
+        after_id = rows[-1]["id"]
 
 
 async def get_audit_stats(org_id: int, days: int = 7) -> dict:

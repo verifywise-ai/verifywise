@@ -261,6 +261,30 @@ arguments, the captured result (or "no result captured"), the events timeline, a
 toggle. It reads `GET /ai-gateway/mcp/audit/logs/{id}`. A blocked or approval-gated call also
 shows the rule that decided it.
 
+**Export** (`GET /internal/mcp/audit/export?format=csv|json`, reachable as
+`/ai-gateway/mcp/audit/export`; route in `routers/mcp_audit.py`, query
+`iter_audit_log_export` in `crud/mcp_audit.py`). Admins and Auditors only
+(`require_admin_or_auditor` in `utils/auth.py`, shared with Log integrity); other roles get 403
+"Admin or Auditor access required", and Activity hides its Export button for them. Takes the
+filters of `GET /mcp/audit/logs` (`agent_key_id`, `tool_name`, `result_status`, `start_date`,
+`end_date`; one WHERE builder, `_audit_logs_where`, serves both, so the list and the export pick
+the same rows). Activity sends its table's tool and status filters, not the stats period.
+Rows come oldest first in batches of 1,000, keyset paged on `id` (each batch its own session),
+streamed as `agent-control-audit-YYYY-MM-DD.csv|json`. Columns: `id, created_at, agent_key_id,
+agent_key_name, server_id, tool_name, tool_use_id, result_status, result_summary,
+matched_rule_name, is_error, latency_ms, session_id, arguments, seal_seq, seal_hash`. `arguments`
+is the stored (masked) copy; tool results (`result_response`) are never exported. CSV: UTF-8 BOM,
+every field quoted, CRLF, formula-looking text prefixed with `'` (`utils/csv_export.py`, same
+rule as `Servers/utils/csv.utils.ts`), `arguments` as compact JSON text. JSON: one array,
+`arguments` as a JSON value, timestamps ISO 8601. The first batch is read before the response
+starts, so a failure there is an ordinary JSON error. `seal_seq` / `seal_hash` name the seal
+covering the row (the seal join looks only at seals overlapping the batch's id range), empty
+until the row is sealed (24 hours). This is how an auditor takes a range out and checks it
+against Log integrity: `seal_seq` / `seal_hash` are the `seq` / `seal_hash` of
+`ai_gateway_log_seals`, the seals `POST /log-integrity/verify` recomputes, and the newest one is
+the latest seal hash on the Log integrity card (AI Gateway settings, Guardrail settings tab).
+Tests: `tests/test_mcp_audit_export.py` (CI).
+
 **Agent activity drawer** (`AgentActivityDrawer.tsx`): the activity icon on an Agent keys row
 opens one agent's last 30 days: tool calls (with last active), runs, denied, approvals,
 errors, average latency, calls per tool, and recent calls with the rule that decided each.
