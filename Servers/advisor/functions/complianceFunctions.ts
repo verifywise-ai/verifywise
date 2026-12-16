@@ -8,6 +8,9 @@ import { TaskStatus } from "../../domain.layer/enums/task-status.enum";
 import { effectiveRiskLevelSql } from "../../utils/riskLevel.utils";
 import { projectVisibilitySql } from "../../utils/projectVisibility.utils";
 import { actingProjectViewer, NO_PROJECT_VIEWER } from "./useCaseScope";
+import { countAnswersEUByProjectId, countSubControlsEUByProjectId } from "../../utils/eu.utils";
+import { getFrameworkDashboardQuery } from "../../utils/frameworkImpl.utils";
+import { EU_AI_ACT_FRAMEWORK_ID } from "../../utils/validations/projectValidation.utils";
 
 // --- Read Tools ---
 
@@ -152,63 +155,83 @@ const getDashboardOverview = async (_params: {}, organizationId: number): Promis
   }
 };
 
+/**
+ * One use case's progress per framework. The use case's access is checked by
+ * the tool bridge (useCaseRefusalForTool) before this runs. EU AI Act counts
+ * its subcontrols and assessment questions; a bundled framework counts its
+ * implementation items, as its dashboard does.
+ */
 const getProjectComplianceProgress = async (
   params: { project_id: number },
   organizationId: number,
 ): Promise<any> => {
   try {
-    // Get frameworks for project
     const frameworks = (await sequelize.query(
-      `SELECT pf.framework_id, f.name as framework_name
+      `SELECT pf.id AS project_framework_id, pf.framework_id, f.name AS framework_name
        FROM projects_frameworks pf
        LEFT JOIN frameworks f ON f.id = pf.framework_id
-       WHERE pf.project_id = :project_id AND pf.organization_id = :organization_id`,
+       WHERE pf.project_id = :project_id AND pf.organization_id = :organization_id
+       ORDER BY pf.framework_id`,
       {
         replacements: { project_id: params.project_id, organization_id: organizationId },
         type: QueryTypes.SELECT,
       },
-    )) as any[];
+    )) as { project_framework_id: number; framework_id: number; framework_name: string }[];
 
-    // Get control completion stats
-    const controlStats = (await sequelize.query(
-      `SELECT
-         COUNT(*) as total_controls,
-         COUNT(CASE WHEN status = 'Completed' THEN 1 END) as completed_controls
-       FROM controls
-       WHERE project_id = :project_id AND organization_id = :organization_id`,
-      {
-        replacements: { project_id: params.project_id, organization_id: organizationId },
-        type: QueryTypes.SELECT,
-      },
-    )) as any[];
+    const percentage = (done: number, total: number) =>
+      total > 0 ? Math.round((done / total) * 100) : 0;
 
-    // Get assessment progress
-    const assessmentStats = (await sequelize.query(
-      `SELECT COUNT(*) as total_assessments
-       FROM assessments
-       WHERE project_id = :project_id AND organization_id = :organization_id`,
-      {
-        replacements: { project_id: params.project_id, organization_id: organizationId },
-        type: QueryTypes.SELECT,
-      },
-    )) as any[];
+    let totalControls = 0;
+    let completedControls = 0;
+    let totalQuestions = 0;
+    let answeredQuestions = 0;
+    const perFramework = [];
 
-    const totalControls = parseInt(controlStats[0]?.total_controls || "0");
-    const completedControls = parseInt(controlStats[0]?.completed_controls || "0");
+    for (const f of frameworks) {
+      let total = 0;
+      let done = 0;
+      if (f.framework_id === EU_AI_ACT_FRAMEWORK_ID) {
+        const controls = await countSubControlsEUByProjectId(
+          f.project_framework_id,
+          organizationId,
+        );
+        const answers = await countAnswersEUByProjectId(f.project_framework_id, organizationId);
+        total = parseInt(controls.totalSubcontrols || "0", 10);
+        done = parseInt(controls.doneSubcontrols || "0", 10);
+        totalQuestions += parseInt(answers.totalAssessments || "0", 10);
+        answeredQuestions += parseInt(answers.answeredAssessments || "0", 10);
+      } else {
+        const counts = await getFrameworkDashboardQuery(
+          f.framework_id,
+          f.project_framework_id,
+          organizationId,
+        );
+        total = counts?.progress.total ?? 0;
+        done = counts?.progress.done ?? 0;
+      }
+      totalControls += total;
+      completedControls += done;
+      perFramework.push({
+        id: f.framework_id,
+        name: f.framework_name,
+        control_progress: { total, completed: done, percentage: percentage(done, total) },
+      });
+    }
 
     return {
       project_id: params.project_id,
-      frameworks: frameworks.map((f: any) => ({
-        id: f.framework_id,
-        name: f.framework_name,
-      })),
+      frameworks: perFramework,
       framework_count: frameworks.length,
       control_progress: {
         total: totalControls,
         completed: completedControls,
-        percentage: totalControls > 0 ? Math.round((completedControls / totalControls) * 100) : 0,
+        percentage: percentage(completedControls, totalControls),
       },
-      assessment_count: parseInt(assessmentStats[0]?.total_assessments || "0"),
+      assessment_progress: {
+        total_questions: totalQuestions,
+        answered_questions: answeredQuestions,
+        percentage: percentage(answeredQuestions, totalQuestions),
+      },
     };
   } catch (error) {
     logger.error("Error getting project compliance progress:", error);
