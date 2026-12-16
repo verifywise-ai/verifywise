@@ -51,6 +51,19 @@ jobs:
               # ReDoS-safe trailing-slash trim). Unit tests: the sibling
               # safeOutboundUrl.test.ts, 13 cases.
               - Servers/utils/safeOutboundUrl.ts
+              # Servers/tools/getTenantHash.ts hashes an integer organization ID
+              # (a DB primary key) with SHA-256 to produce the public,
+              # non-secret trust-center tenant hash embedded in JWTs. CodeQL's
+              # js/insufficient-password-hash taint tracker treats the entire
+              # return value of a function named loginWithPassword as password
+              # data, so result.organization.organization_id flowing through
+              # completeOrganizationLogin -> generateUserTokens into this
+              # function is flagged as a password hashed with insufficient
+              # effort. No password ever reaches this path (passwords are
+              # bcrypt-hashed in the User model). See the file header for
+              # details. The file is @deprecated and this entry can be removed
+              # once the shared-schema migration deletes it.
+              - Servers/tools/getTenantHash.ts
 
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@v4
