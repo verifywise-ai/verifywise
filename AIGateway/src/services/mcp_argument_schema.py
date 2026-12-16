@@ -1,11 +1,12 @@
 """
 Check MCP tool arguments against the tool's stored input schema.
 
-The proxy calls ``argument_problem`` on every proxied ``tools/call``. A returned
-string refuses the call and goes back to the agent and into audit rows, so it is
-built from the schema side only (keyword and keyword value) and never from the
-argument values. A schema that is missing, invalid or cannot be resolved offline
-is not checked.
+The proxy calls ``check_arguments`` (``mcp_argument_worker``) on every proxied
+``tools/call``; it runs ``argument_problem`` in a worker process with a hard time
+limit. A returned string refuses the call and goes back to the agent and into
+audit rows, so it is built from the schema side only (keyword and keyword value)
+or is a constant, and never from the argument values. A schema that is missing,
+invalid or cannot be resolved offline is not checked.
 """
 
 import contextvars
@@ -30,7 +31,6 @@ MAX_PROBLEM_LENGTH = 200
 MAX_ARGUMENT_BYTES = 1048576
 PATTERN_TIMEOUT_SECONDS = 0.05
 PATTERN_BUDGET_SECONDS = 0.25
-ARGUMENT_CHECK_SECONDS = 2.0
 MAX_ARGUMENT_DEPTH = 64
 MAX_ERRORS = 50
 
@@ -59,16 +59,11 @@ class _TimedOut(ValidationError):
     """Marks the instance whose pattern check timed out (path is set by jsonschema)."""
 
 
-class _CheckTimeout(Exception):
-    """The whole validation used up its per-call deadline."""
-
-
 class _PatternBudget:
-    """Time budgets of one argument_problem call (never shared between calls)."""
+    """Pattern time budget of one argument_problem call (never shared between calls)."""
 
     def __init__(self):
         self.pattern_spent = 0.0  # seconds spent inside regex.search only
-        self.deadline = time.monotonic() + ARGUMENT_CHECK_SECONDS
         self.timed_out = False
 
 
@@ -103,15 +98,14 @@ def _search(pattern: str, text: str):
         budget.pattern_spent += time.perf_counter() - start
 
 
-def _with_deadline(keyword):
-    """Refuse to start a keyword once the call's whole-validation deadline passed."""
-
-    def wrapper(validator, value, instance, schema):
-        if time.monotonic() > _budget.get().deadline:
-            raise _CheckTimeout()
-        yield from keyword(validator, value, instance, schema)
-
-    return wrapper
+def _number_form(value) -> str:
+    """Numbers hash through a string: int hashes are not randomized, so crafted
+    ints (i * (2**61 - 1)) collide and turn a set into a list. Integral floats
+    map to the int form, so 1 == 1.0 holds as in jsonschema. Hex, not decimal:
+    decimal str() of an int over 4300 digits raises ValueError."""
+    if isinstance(value, float) and not value.is_integer():
+        return repr(value)  # also nan and inf
+    return hex(int(value))
 
 
 def _hashable_form(value):
@@ -119,7 +113,7 @@ def _hashable_form(value):
     if isinstance(value, bool):
         return ("b", value)
     if isinstance(value, (int, float)):
-        return ("n", value)
+        return ("n", _number_form(value))
     if isinstance(value, str):
         return ("s", value)
     if value is None:
@@ -187,7 +181,9 @@ def _pattern_properties(validator, pattern_properties, instance, schema):
 
 
 # The helpers below mirror jsonschema 4.26.0 (_keywords, _utils, _legacy_keywords).
-# Only the pattern match call changed: stdlib re -> _search (timeout-bounded).
+# Changed: the pattern match call (stdlib re -> _search, timeout-bounded), and the
+# evaluated keys and item indexes are tested against a set, not a list (a list
+# made unevaluatedProperties/unevaluatedItems quadratic in the argument size).
 
 
 def _extras_msg(extras):
@@ -319,7 +315,7 @@ def _unevaluated_properties(find_keys):
     def keyword(validator, unevaluated, instance, schema):
         if not validator.is_type(instance, "object"):
             return
-        evaluated_keys = find_keys(validator, instance, schema)
+        evaluated_keys = set(find_keys(validator, instance, schema))
         unevaluated_keys = []
         for prop in instance:
             if prop not in evaluated_keys:
@@ -341,6 +337,101 @@ def _unevaluated_properties(find_keys):
     return keyword
 
 
+def _evaluated_indexes_2020(validator, instance, schema):
+    if validator.is_type(schema, "boolean"):
+        return []
+    evaluated_indexes = []
+    if "items" in schema:
+        return list(range(len(instance)))
+    for ref_keyword in ("$ref", "$dynamicRef"):
+        ref = schema.get(ref_keyword)
+        if ref is not None:
+            resolved = validator._resolver.lookup(ref)
+            evaluated_indexes.extend(
+                _evaluated_indexes_2020(
+                    validator.evolve(schema=resolved.contents, _resolver=resolved.resolver),
+                    instance,
+                    resolved.contents,
+                )
+            )
+    if "prefixItems" in schema:
+        evaluated_indexes += list(range(len(schema["prefixItems"])))
+    return evaluated_indexes + _evaluated_indexes_common(
+        validator, instance, schema, _evaluated_indexes_2020
+    )
+
+
+def _evaluated_indexes_2019(validator, instance, schema):
+    if validator.is_type(schema, "boolean"):
+        return []
+    evaluated_indexes = []
+    ref = schema.get("$ref")
+    if ref is not None:
+        resolved = validator._resolver.lookup(ref)
+        evaluated_indexes.extend(
+            _evaluated_indexes_2019(
+                validator.evolve(schema=resolved.contents, _resolver=resolved.resolver),
+                instance,
+                resolved.contents,
+            )
+        )
+    if "$recursiveRef" in schema:
+        resolved = lookup_recursive_ref(validator._resolver)
+        evaluated_indexes.extend(
+            _evaluated_indexes_2019(
+                validator.evolve(schema=resolved.contents, _resolver=resolved.resolver),
+                instance,
+                resolved.contents,
+            )
+        )
+    if "items" in schema:
+        if "additionalItems" in schema:
+            return list(range(len(instance)))
+        if validator.is_type(schema["items"], "object"):
+            return list(range(len(instance)))
+        evaluated_indexes += list(range(len(schema["items"])))
+    return evaluated_indexes + _evaluated_indexes_common(
+        validator, instance, schema, _evaluated_indexes_2019
+    )
+
+
+def _evaluated_indexes_common(validator, instance, schema, recurse):
+    """if/then/else, contains, unevaluatedItems and allOf/oneOf/anyOf."""
+    evaluated_indexes = []
+    if "if" in schema:
+        if validator.evolve(schema=schema["if"]).is_valid(instance):
+            evaluated_indexes += recurse(validator, instance, schema["if"])
+            if "then" in schema:
+                evaluated_indexes += recurse(validator, instance, schema["then"])
+        elif "else" in schema:
+            evaluated_indexes += recurse(validator, instance, schema["else"])
+    for keyword in ["contains", "unevaluatedItems"]:
+        if keyword in schema:
+            for index, item in enumerate(instance):
+                if validator.evolve(schema=schema[keyword]).is_valid(item):
+                    evaluated_indexes.append(index)
+    for keyword in ["allOf", "oneOf", "anyOf"]:
+        for subschema in schema.get(keyword, []):
+            if _is_valid(validator.descend(instance, subschema)):
+                evaluated_indexes += recurse(validator, instance, subschema)
+    return evaluated_indexes
+
+
+def _unevaluated_items(find_indexes):
+    def keyword(validator, unevaluated, instance, schema):
+        if not validator.is_type(instance, "array"):
+            return
+        evaluated_indexes = set(find_indexes(validator, instance, schema))
+        unevaluated_items = [
+            item for index, item in enumerate(instance) if index not in evaluated_indexes
+        ]
+        if unevaluated_items:
+            error = "Unevaluated items are not allowed (%s %s unexpected)"
+            yield ValidationError(error % _extras_msg(unevaluated_items))
+
+    return keyword
+
+
 @lru_cache(maxsize=None)
 def _timed_validator(cls):
     overrides = {
@@ -352,8 +443,10 @@ def _timed_validator(cls):
     if "unevaluatedProperties" in cls.VALIDATORS:
         finder = _evaluated_keys_2019 if cls is Draft201909Validator else _evaluated_keys_2020
         overrides["unevaluatedProperties"] = _bounded(_unevaluated_properties(finder))
-    keywords = {**cls.VALIDATORS, **overrides}
-    extended = extend(cls, {name: _with_deadline(fn) for name, fn in keywords.items()})
+    if "unevaluatedItems" in cls.VALIDATORS:
+        finder = _evaluated_indexes_2019 if cls is Draft201909Validator else _evaluated_indexes_2020
+        overrides["unevaluatedItems"] = _bounded(_unevaluated_items(finder))
+    extended = extend(cls, overrides)
     evolve_fields = [(f.name, f.alias) for f in extended.__attrs_attrs__ if f.init]
 
     # Mirrors jsonschema 4.26.0 evolve(); only the class mapping changed, so a
@@ -388,40 +481,46 @@ def _what_failed(error) -> str:
     return f"{error.validator} {value!r}"
 
 
-def argument_problem(tool_id: int, schema: Any, arguments: Any) -> Optional[str]:
-    """Return ``"{path}: {what failed}"`` or None when valid or not checked."""
+def cheap_problem(schema: Any, arguments: Any) -> tuple[bool, Optional[str]]:
+    """The checks cheap enough to run in the caller's process, before any worker.
+
+    Returns ``(done, problem)``: done is True when the answer is final (no schema
+    to check, or arguments too deep or too large), so no worker is needed.
+    """
     if not isinstance(schema, dict) or not schema:
-        return None
-    cls = validator_for(schema, default=Draft202012Validator)
-    try:
-        cls.check_schema(schema)
-    except SchemaError:
-        _warn_once(tool_id, "schema is invalid")
-        return None
+        return True, None
     if _nesting_exceeds(arguments, MAX_ARGUMENT_DEPTH):
-        return f"$: arguments nested deeper than {MAX_ARGUMENT_DEPTH} levels"
+        return True, f"$: arguments nested deeper than {MAX_ARGUMENT_DEPTH} levels"
     try:
         too_large = len(json.dumps(arguments, default=str)) > MAX_ARGUMENT_BYTES
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         too_large = True
     if too_large:
-        return f"$: arguments larger than {MAX_ARGUMENT_BYTES} bytes"
+        return True, f"$: arguments larger than {MAX_ARGUMENT_BYTES} bytes"
+    return False, None
+
+
+def validate_arguments(schema: dict, arguments: Any) -> tuple[Optional[str], Optional[str]]:
+    """Validate after ``cheap_problem`` passed. Returns ``(problem, warning)``:
+    warning is the reason a schema is not checked, for the caller to log once."""
     budget = _PatternBudget()
     token = _budget.set(budget)
     try:
+        cls = validator_for(schema, default=Draft202012Validator)
+        try:
+            cls.check_schema(schema)
+        except SchemaError:
+            return None, "schema is invalid"
         validator = _timed_validator(cls)(schema, registry=_REGISTRY)
         errors = list(itertools.islice(validator.iter_errors(arguments), MAX_ERRORS))
-    except _CheckTimeout:
-        return "$: argument check timed out"
     except regex.error:
-        _warn_once(tool_id, "a schema pattern cannot be compiled")
-        return None
+        return None, "a schema pattern cannot be compiled"
     except RecursionError:
-        _warn_once(tool_id, "schema is too deeply nested")
-        return None
+        # The agent can reach this with arguments under the depth cap when the
+        # schema takes several $ref hops per level, so it refuses.
+        return "$: argument check too deep", None
     except referencing.exceptions.Unresolvable:
-        _warn_once(tool_id, "schema reference cannot be resolved offline")
-        return None
+        return None, "schema reference cannot be resolved offline"
     finally:
         _budget.reset(token)
     if budget.timed_out:
@@ -429,8 +528,27 @@ def argument_problem(tool_id: int, schema: Any, arguments: Any) -> Optional[str]
         # (anyOf, not, if) would otherwise absorb the failed branch.
         timed_out = _first_timed_out(errors)
         path = _path(timed_out) if timed_out is not None else "$"
-        return f"{path}: pattern check timed out"[:MAX_PROBLEM_LENGTH]
+        return f"{path}: pattern check timed out"[:MAX_PROBLEM_LENGTH], None
     error = best_match(errors)
     if error is None:
-        return None
-    return f"{_path(error)}: {_what_failed(error)}"[:MAX_PROBLEM_LENGTH]
+        return None, None
+    return f"{_path(error)}: {_what_failed(error)}"[:MAX_PROBLEM_LENGTH], None
+
+
+def warn_not_checked(tool_id: int, warning: Optional[str]) -> None:
+    if warning is not None:
+        _warn_once(tool_id, warning)
+
+
+def argument_problem(tool_id: int, schema: Any, arguments: Any) -> Optional[str]:
+    """Return ``"{path}: {what failed}"`` or None when valid or not checked.
+
+    Pure and synchronous, with no hard time limit: production code calls
+    ``mcp_argument_worker.check_arguments``, which runs this in a worker process.
+    """
+    done, problem = cheap_problem(schema, arguments)
+    if done:
+        return problem
+    problem, warning = validate_arguments(schema, arguments)
+    warn_not_checked(tool_id, warning)
+    return problem

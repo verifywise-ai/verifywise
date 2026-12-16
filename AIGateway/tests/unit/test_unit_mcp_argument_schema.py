@@ -112,11 +112,39 @@ def test_unresolvable_local_ref_not_checked(caplog):
     assert len(_warnings(caplog)) == 1
 
 
-def test_recursive_ref_not_checked(caplog):
+def test_recursive_ref_refuses_as_too_deep(caplog):
     schema = {"$defs": {"a": {"$ref": "#/$defs/a"}}, "$ref": "#/$defs/a"}
     with caplog.at_level(logging.WARNING):
-        assert argument_problem(16, schema, {"a": 1}) is None
-    assert len(_warnings(caplog)) == 1
+        assert argument_problem(16, schema, {"a": 1}) == "$: argument check too deep"
+    assert _warnings(caplog) == []
+
+
+def test_ref_hops_per_level_under_depth_cap_refuse_as_too_deep():
+    # Several $ref hops per instance level reach RecursionError well under the
+    # 64-level depth cap; that used to come back as "not checked".
+    schema = {
+        "$defs": {
+            "n": {"$ref": "#/$defs/h1"},
+            "h1": {"allOf": [{"$ref": "#/$defs/h2"}]},
+            "h2": {"anyOf": [{"$ref": "#/$defs/h3"}]},
+            "h3": {"type": "object", "properties": {"c": {"$ref": "#/$defs/n"}, "v": {"type": "integer"}}},
+        },
+        "$ref": "#/$defs/n",
+    }
+    node = {"v": "x"}
+    for _ in range(63):
+        node = {"c": node}
+    # The stack a caller leaves free varies (a worker has more, a deep caller
+    # less), so leave a fixed amount above this frame.
+    depth, frame = 0, sys._getframe()
+    while frame is not None:
+        depth, frame = depth + 1, frame.f_back
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(depth + 400)
+    try:
+        assert argument_problem(40, schema, node) == "$: argument check too deep"
+    finally:
+        sys.setrecursionlimit(limit)
 
 
 def test_normal_pattern_failure_gives_problem():
@@ -323,7 +351,53 @@ def test_many_errors_still_give_a_problem():
     assert problem.endswith("type 'integer'")
 
 
-def test_whole_validation_deadline_refuses(monkeypatch):
-    monkeypatch.setattr(mcp_argument_schema, "ARGUMENT_CHECK_SECONDS", -1.0)
-    schema = {"type": "object", "properties": {"a": {"type": "integer"}}}
-    assert argument_problem(39, schema, {"a": 1}) == "$: argument check timed out"
+def test_unique_items_hash_colliding_ints_stay_fast():
+    import time
+
+    m = (1 << 61) - 1  # i * m all share one int hash
+    items = [i * m for i in range(1, 20001)]
+    start = time.monotonic()
+    assert argument_problem(41, {"uniqueItems": True}, items) is None
+    assert argument_problem(41, {"uniqueItems": True}, items + [m]) is not None
+    assert time.monotonic() - start < 1
+
+
+def test_unique_items_number_forms():
+    schema = {"uniqueItems": True}
+    assert argument_problem(42, schema, [10**5000, 10**5000]) is not None
+    assert argument_problem(42, schema, [2.5, 2.5]) is not None
+    assert argument_problem(42, schema, [2.0, 2]) is not None
+    assert argument_problem(42, schema, [float("inf"), float("inf")]) is not None
+    assert argument_problem(42, schema, [0.1, 1, True]) is None
+
+
+def test_unevaluated_items_with_contains_stays_fast():
+    import time
+
+    schema = {"contains": {"type": "integer"}, "unevaluatedItems": False}
+    start = time.monotonic()
+    assert argument_problem(43, schema, [0] * 40000) is None
+    assert time.monotonic() - start < 1
+    assert argument_problem(43, schema, [0, "x"]) == "$: unevaluatedItems False"
+
+
+def test_unevaluated_items_draft2019_and_prefix_items():
+    schema_2019 = {
+        "$schema": "https://json-schema.org/draft/2019-09/schema",
+        "items": [{"type": "integer"}],
+        "unevaluatedItems": False,
+    }
+    assert argument_problem(44, schema_2019, [1]) is None
+    assert argument_problem(44, schema_2019, [1, 2]) == "$: unevaluatedItems False"
+    schema_2020 = {"prefixItems": [{"type": "integer"}], "unevaluatedItems": False}
+    assert argument_problem(44, schema_2020, [1]) is None
+    assert argument_problem(44, schema_2020, [1, 2]) == "$: unevaluatedItems False"
+
+
+def test_unevaluated_properties_with_additional_properties_stays_fast():
+    import time
+
+    schema = {"additionalProperties": True, "unevaluatedProperties": False}
+    start = time.monotonic()
+    assert argument_problem(45, schema, {f"k{i}": 0 for i in range(40000)}) is None
+    assert time.monotonic() - start < 1
