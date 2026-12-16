@@ -12,6 +12,7 @@ jest.mock("../refreshToken.utils", () => ({
 
 import { generateUserTokens } from "../auth.utils";
 import { generateToken, generateRefreshToken } from "../jwt.utils";
+import { getTenantHash } from "../../tools/getTenantHash";
 
 const mockGenerateToken = generateToken as jest.MockedFunction<typeof generateToken>;
 const mockGenerateRefreshToken = generateRefreshToken as jest.MockedFunction<
@@ -89,6 +90,24 @@ describe("auth.utils", () => {
           organizationId: 10,
         }),
       );
+    });
+
+    it("should include the organization's tenant hash in token payload", async () => {
+      const res = createMockRes();
+      await generateUserTokens(userData, res);
+
+      // The trust center's public URL and logo route are keyed by this hash.
+      expect(mockGenerateToken).toHaveBeenCalledWith(
+        expect.objectContaining({ tenantId: getTenantHash(10) }),
+      );
+      expect(getTenantHash(10)).toMatch(/^[a-zA-Z0-9]{10}$/);
+    });
+
+    it("should leave tenantId null for a user without an organization", async () => {
+      const res = createMockRes();
+      await generateUserTokens({ ...userData, organizationId: null }, res);
+
+      expect(mockGenerateToken).toHaveBeenCalledWith(expect.objectContaining({ tenantId: null }));
     });
 
     it("should set refresh token as httpOnly cookie", async () => {
