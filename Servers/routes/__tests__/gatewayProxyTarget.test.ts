@@ -91,3 +91,21 @@ describe("/api/ai-gateway proxy errors", () => {
     expect(res.end).not.toHaveBeenCalled();
   });
 });
+
+describe("/api/ai-gateway download timeout", () => {
+  it("serves the Agent Control export through a proxy with a 15-minute idle limit", () => {
+    const router: any = aiGatewayRoutes();
+    expect(proxyOptions.map((o) => o.timeout)).toEqual([30_000, 15 * 60 * 1000]);
+    expect(proxyOptions.map((o) => o.proxyTimeout)).toEqual([30_000, 15 * 60 * 1000]);
+
+    const exportLayer = router.stack.find(
+      (layer: any) => layer.route?.path === "/mcp/audit/export",
+    );
+    expect(exportLayer?.route.methods).toEqual({ get: true });
+    // The export route is registered before the catch-all proxy, so it wins.
+    const catchAllIndex = router.stack.findIndex(
+      (layer: any) => !layer.route && layer.name !== "query",
+    );
+    expect(router.stack.indexOf(exportLayer)).toBeLessThan(catchAllIndex);
+  });
+});
