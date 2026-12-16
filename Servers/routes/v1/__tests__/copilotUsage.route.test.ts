@@ -398,7 +398,6 @@ beforeEach(() => {
     COPILOT_USAGE_CERTIFICATE: "cert",
     COPILOT_USAGE_PRIVATE_KEY: "key",
     COPILOT_USAGE_HASH_KEY: "hash",
-    COPILOT_USAGE_ORG_IDS: "42",
   });
   const { ExtensionModel } = jest.requireMock(
     "../../../domain.layer/models/extension/extension.model",
@@ -444,7 +443,7 @@ const registered: Array<{ label: string; handlers: unknown[] }> = (routes as any
 /** Open to every member: it answers what the caller may open. */
 const WITHOUT_PERMISSION = "GET /access";
 
-// A route added without a case here would miss the token, permission and pilot checks below.
+// A route added without a case here would miss the token, permission and credential checks below.
 it("has a case for every registered route but the one that needs no permission", () => {
   expect(registered.map(({ label }) => label).sort()).toEqual(
     [...CASES.map((c) => c[0]), WITHOUT_PERMISSION].sort(),
@@ -492,8 +491,9 @@ describe.each(CASES)("%s", (...c) => {
     noServiceCalled();
   });
 
-  it("is not found for an organization off the pilot list, even with the extension on", async () => {
-    expect((await send(c).set("x-org", "43")).status).toBe(404);
+  it("is not found while a credential is missing, even with the extension on", async () => {
+    delete process.env.COPILOT_USAGE_HASH_KEY;
+    expect((await send(c)).status).toBe(404);
     noServiceCalled();
   });
 
@@ -572,9 +572,12 @@ describe("access", () => {
     });
   });
 
-  it("needs a token, the pilot and the extension on", async () => {
+  it("needs a token, the credentials and the extension on", async () => {
     expect((await request(app).get(`${ROUTE}/access`)).status).toBe(401);
-    expect((await ask("/access", "Admin").set("x-org", "43")).status).toBe(404);
+    expect((await ask("/access", "Admin").set("x-org", "43")).status).toBe(200);
+    process.env.COPILOT_USAGE_HASH_KEY = "";
+    expect((await ask("/access", "Admin")).status).toBe(404);
+    process.env.COPILOT_USAGE_HASH_KEY = "hash";
     mockEnablement.mockResolvedValue({ enabled: false });
     expect((await ask("/access", "Admin")).status).toBe(403);
   });

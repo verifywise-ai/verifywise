@@ -219,7 +219,7 @@ describe("isExtensionEnabledForOrganization", () => {
   });
 });
 
-describe("an extension that is not available to the organization", () => {
+describe("an extension that is not available on the deployment", () => {
   const saved = { ...process.env };
 
   beforeEach(() => {
@@ -251,13 +251,12 @@ describe("an extension that is not available to the organization", () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("opens again, without a restart, when the organization is added to the pilot", async () => {
+  it("opens again, without a restart, once the credentials are set", async () => {
     Object.assign(process.env, {
       COPILOT_USAGE_CLIENT_ID: "id",
       COPILOT_USAGE_CERTIFICATE: "cert",
       COPILOT_USAGE_PRIVATE_KEY: "key",
       COPILOT_USAGE_HASH_KEY: "hash",
-      COPILOT_USAGE_ORG_IDS: "7",
     });
     const next = jest.fn();
     await requireExtensionEnabled("copilot-usage")(
@@ -267,9 +266,27 @@ describe("an extension that is not available to the organization", () => {
     );
     expect(next).toHaveBeenCalledTimes(1);
 
-    process.env.COPILOT_USAGE_ORG_IDS = "8";
+    process.env.COPILOT_USAGE_HASH_KEY = "";
     const res = makeRes() as Response;
     await requireExtensionEnabled("copilot-usage")(makeReq(7) as Request, res, jest.fn());
     expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it("ignores a leftover COPILOT_USAGE_ORG_IDS value", async () => {
+    Object.assign(process.env, {
+      COPILOT_USAGE_CLIENT_ID: "id",
+      COPILOT_USAGE_CERTIFICATE: "cert",
+      COPILOT_USAGE_PRIVATE_KEY: "key",
+      COPILOT_USAGE_HASH_KEY: "hash",
+      COPILOT_USAGE_ORG_IDS: "3",
+    });
+    const next = jest.fn();
+    await requireExtensionEnabled("copilot-usage")(
+      makeReq(7) as Request,
+      makeRes() as Response,
+      next,
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+    await expect(isExtensionEnabledForOrganization("copilot-usage", 7)).resolves.toBe(true);
   });
 });

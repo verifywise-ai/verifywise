@@ -687,7 +687,7 @@ describe("isFilled (shared with the service)", () => {
   });
 });
 
-describe("ExtensionService with an extension that is not available to the organization", () => {
+describe("ExtensionService with an extension that is not available on the deployment", () => {
   const COPILOT = { id: 90, key: "copilot-usage", name: "Copilot usage" };
   const OTHER = { id: 91, key: "slack", name: "Slack" };
   const saved = { ...process.env };
@@ -747,13 +747,13 @@ describe("ExtensionService with an extension that is not available to the organi
     expect(mockEnablement.disable).toHaveBeenCalledWith(90, 1);
   });
 
-  it("shows it once the organization is in the pilot", async () => {
+  it("shows it to any organization once the credentials are set", async () => {
     Object.assign(process.env, {
       COPILOT_USAGE_CLIENT_ID: "id",
       COPILOT_USAGE_CERTIFICATE: "cert",
       COPILOT_USAGE_PRIVATE_KEY: "key",
       COPILOT_USAGE_HASH_KEY: "hash",
-      COPILOT_USAGE_ORG_IDS: "1",
+      COPILOT_USAGE_ORG_IDS: "3",
     });
     const result = await ExtensionService.listAll(1);
     expect(result.map((e: any) => e.key)).toEqual(["slack", "copilot-usage"]);

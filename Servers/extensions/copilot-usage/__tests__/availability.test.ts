@@ -13,42 +13,28 @@ const FULL_ENV = {
   COPILOT_USAGE_HASH_KEY: "hash-key",
 } as NodeJS.ProcessEnv;
 
-const withOrgs = (orgs: string | undefined, base = FULL_ENV): NodeJS.ProcessEnv => ({
-  ...base,
-  ...(orgs !== undefined ? { COPILOT_USAGE_ORG_IDS: orgs } : {}),
-});
-
 describe("copilot usage availability", () => {
   it("uses the catalog key", () => {
     expect(COPILOT_USAGE_KEY).toBe("copilot-usage");
   });
 
-  it("opens only for the listed organizations", () => {
-    const env = withOrgs("3, 7");
-    expect(isCopilotUsageAvailable(3, env)).toBe(true);
-    expect(isCopilotUsageAvailable(7, env)).toBe(true);
-    expect(isCopilotUsageAvailable(37, env)).toBe(false);
-    expect(isCopilotUsageAvailable(1, env)).toBe(false);
+  it("opens for any organization when all credentials are set", () => {
+    expect(isCopilotUsageAvailable(FULL_ENV)).toBe(true);
   });
 
-  it("opens for every organization with *", () => {
-    expect(isCopilotUsageAvailable(12345, withOrgs("*"))).toBe(true);
-  });
-
-  it("stays closed for an empty, missing or invalid list", () => {
-    expect(isCopilotUsageAvailable(3, withOrgs(""))).toBe(false);
-    expect(isCopilotUsageAvailable(3, withOrgs(undefined))).toBe(false);
-    expect(isCopilotUsageAvailable(3, withOrgs("abc"))).toBe(false);
-  });
-
-  it("stays closed when any credential is missing or blank, even with *", () => {
+  it("stays closed when any credential is missing or blank", () => {
     for (const name of Object.keys(FULL_ENV)) {
       const missing = { ...FULL_ENV } as Record<string, string | undefined>;
       delete missing[name];
-      expect(isCopilotUsageAvailable(3, withOrgs("*", missing as NodeJS.ProcessEnv))).toBe(false);
+      expect(isCopilotUsageAvailable(missing as NodeJS.ProcessEnv)).toBe(false);
       const blank = { ...FULL_ENV, [name]: "   " } as NodeJS.ProcessEnv;
-      expect(isCopilotUsageAvailable(3, withOrgs("*", blank))).toBe(false);
+      expect(isCopilotUsageAvailable(blank)).toBe(false);
     }
+  });
+
+  it("ignores a leftover COPILOT_USAGE_ORG_IDS value", () => {
+    expect(isCopilotUsageAvailable({ ...FULL_ENV, COPILOT_USAGE_ORG_IDS: "3" })).toBe(true);
+    expect(isCopilotUsageAvailable({ ...FULL_ENV, COPILOT_USAGE_ORG_IDS: "" })).toBe(true);
   });
 
   it("returns the credentials with PEM newline escapes expanded", () => {
@@ -66,17 +52,25 @@ describe("copilot usage availability", () => {
   it("reads the process environment on every call", () => {
     const saved = { ...process.env };
     try {
-      Object.assign(process.env, FULL_ENV, { COPILOT_USAGE_ORG_IDS: "5" });
-      expect(isCopilotUsageAvailable(5)).toBe(true);
-      process.env.COPILOT_USAGE_ORG_IDS = "6";
-      expect(isCopilotUsageAvailable(5)).toBe(false);
+      Object.assign(process.env, FULL_ENV);
+      expect(isCopilotUsageAvailable()).toBe(true);
+      process.env.COPILOT_USAGE_HASH_KEY = "";
+      expect(isCopilotUsageAvailable()).toBe(false);
     } finally {
       process.env = saved;
     }
   });
 
-  it("isExtensionAvailable is true for every other key", () => {
-    expect(isExtensionAvailable("mlflow", 1)).toBe(true);
-    expect(isExtensionAvailable("copilot-usage", 1)).toBe(false);
+  it("isExtensionAvailable is true for every other key and follows the credentials for Copilot usage", () => {
+    const saved = { ...process.env };
+    try {
+      for (const name of Object.keys(FULL_ENV)) delete process.env[name];
+      expect(isExtensionAvailable("mlflow")).toBe(true);
+      expect(isExtensionAvailable("copilot-usage")).toBe(false);
+      Object.assign(process.env, FULL_ENV, { COPILOT_USAGE_ORG_IDS: "3" });
+      expect(isExtensionAvailable("copilot-usage")).toBe(true);
+    } finally {
+      process.env = saved;
+    }
   });
 });

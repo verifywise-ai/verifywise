@@ -33,22 +33,13 @@ export function getCopilotUsageEnv(env: NodeJS.ProcessEnv = process.env): Copilo
 }
 
 /**
- * Whether Copilot usage is open to the organization: all credentials are set
- * and the organization is listed in COPILOT_USAGE_ORG_IDS ("*" opens it to all).
+ * Whether Copilot usage is open on this deployment: all of the Microsoft app
+ * credentials are set. Every organization can then use it.
  * Read from the environment on every call, never cached: a change applies once the
  * backend has restarted with it.
  */
-export function isCopilotUsageAvailable(
-  orgId: number,
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  if (!getCopilotUsageEnv(env)) return false;
-  const list = (env.COPILOT_USAGE_ORG_IDS ?? "")
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean);
-  if (list.includes("*")) return true;
-  return list.some((part) => /^\d+$/.test(part) && Number(part) === orgId);
+export function isCopilotUsageAvailable(env: NodeJS.ProcessEnv = process.env): boolean {
+  return getCopilotUsageEnv(env) !== null;
 }
 
 /**
@@ -59,7 +50,11 @@ export function isPromptPreviewEnabled(env: NodeJS.ProcessEnv = process.env): bo
   return env.COPILOT_USAGE_PROMPT_PREVIEW === "true";
 }
 
-/** True for every extension except Copilot usage, which is limited to pilot organizations. */
-export function isExtensionAvailable(key: string, orgId: number): boolean {
-  return key === COPILOT_USAGE_KEY ? isCopilotUsageAvailable(orgId) : true;
+/**
+ * Whether the extension can be used on this deployment. Copilot usage needs the
+ * deployment's Microsoft app credentials; every other extension is always available.
+ * Read from the environment on every call, never cached.
+ */
+export function isExtensionAvailable(key: string): boolean {
+  return key === COPILOT_USAGE_KEY ? isCopilotUsageAvailable() : true;
 }
