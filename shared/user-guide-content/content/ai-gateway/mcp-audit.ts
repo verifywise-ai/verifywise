@@ -177,6 +177,28 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'exporting',
+      level: 2,
+      text: 'Exporting activity',
+    },
+    {
+      type: 'paragraph',
+      text: 'Admins and Auditors see an **Export** button next to the time period selector. Choose **CSV** or **JSON** to download the activity as a file named agent-control-audit-YYYY-MM-DD. Other roles don\'t see the button.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The export uses the tool and status filters you set on the log table, and includes every matching entry, oldest first, not only the current page. The time period selector doesn\'t limit it.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Each row has the entry\'s time, agent key, tool, status, summary, the rule that decided it, latency, session and the tool call\'s arguments as stored, so values your guardrails mask stay masked. Tool results are not included.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Two columns, seal_seq and seal_hash, tie each row to log integrity. Agent Control logs are sealed in batches about a day after they\'re written; rows with the same seal_seq belong to one sealed batch, and seal_hash is that batch\'s seal. Both are empty for rows that aren\'t sealed yet. To check an export, open **AI Gateway settings**, go to the Guardrail settings tab and click "Verify logs" under Log integrity. In an export without filters, the seal_hash of the newest sealed rows matches the latest seal hash the card shows, unless another batch has been sealed since.',
+    },
+    {
+      type: 'heading',
       id: 'backend-api',
       level: 2,
       text: 'Backend API',
@@ -193,6 +215,7 @@ export const mcpAuditContent: ArticleContent = {
       ],
       rows: [
         { endpoint: 'GET /mcp/audit/logs', description: 'List log entries with pagination and filters (agent_key_id, tool_name, result_status, start_date, end_date).' },
+        { endpoint: 'GET /mcp/audit/export', description: 'Download every matching entry, oldest first, as CSV or JSON (format=csv or format=json), with the same filters as the list. Admins and Auditors only. Includes masked arguments and seal_seq and seal_hash; never tool results.' },
         { endpoint: 'GET /mcp/audit/logs/{id}', description: 'One log entry with its arguments and events.' },
         { endpoint: 'GET /mcp/audit/agent/{agent_key_id}', description: 'Summary, per-tool counts and recent calls for one agent key.' },
         { endpoint: 'GET /mcp/audit/stats', description: 'Get summary statistics (total calls, error count, avg latency, unique tools, unique agents) for a given number of days.' },
@@ -216,7 +239,7 @@ export const mcpAuditContent: ArticleContent = {
       type: 'callout',
       variant: 'tip',
       title: 'Export before cleanup',
-      text: 'If you need to keep audit data longer than the retention period for regulatory reasons, use the API to export logs before they\'re cleaned up.',
+      text: 'If you need to keep audit data longer than the retention period for regulatory reasons, export it with the Export button or the API before it\'s cleaned up.',
     },
     {
       type: 'heading',
