@@ -1,4 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw/http";
+import { server } from "../../../../../test/mocks/server";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import type { CopilotUsageOverview } from "../../../../../application/repository/copilotUsage.repository";
 import CopilotUsageConfiguration from "../CopilotUsageConfiguration";
@@ -39,6 +41,26 @@ function mount(
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+const ok = (data: unknown) => HttpResponse.json({ message: "OK", data });
+
+// What the rest of the page asks for: the sync panel, the extension list, the app and key pickers.
+beforeEach(() => {
+  server.use(
+    http.get("*/api/extensions/copilot-usage/runs/status", () =>
+      ok({
+        schedule: null,
+        running: false,
+        queued: false,
+        latest_run: null,
+        last_finished_run: null,
+      }),
+    ),
+    http.get("*/api/extensions", () => ok([])),
+    http.get("*/api/v1/ai-apps", () => ok({ ai_apps: [], total: 0 })),
+    http.get("*/api/llm-keys", () => ok([])),
+  );
+});
 
 describe("App registration section", () => {
   it("shows the form and the redirect URI when source is none", async () => {
