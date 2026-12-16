@@ -88,3 +88,10 @@ def test_unknown_tool_risk_is_critical():
 def test_key_lists_narrow_roles():
     d = tool_access_denial({"allowed_tools": ["x"]}, [role()], tool(name="y"))
     assert d.source == "tool_acl"
+
+
+def test_unknown_role_ceiling_grants_nothing():
+    for bad in (None, "weird"):
+        d = tool_access_denial({}, [role(max_risk_level=bad)], tool(risk="low"))
+        assert d is not None and d.source == "tool_role"
+    assert not reachable({}, [{"allowed_server_ids": [], "allowed_tools": []}], tool(risk="low"))

@@ -21,6 +21,13 @@ def risk_rank(level: Optional[str]) -> int:
     return len(RISK_LEVELS) - 1
 
 
+def ceiling_rank(level: Optional[str]) -> int:
+    """A role's risk ceiling. Unknown or missing grants nothing (fails closed)."""
+    if level in RISK_LEVELS:
+        return RISK_LEVELS.index(level)
+    return -1
+
+
 @dataclass(frozen=True)
 class AccessDenial:
     reason: str
@@ -60,10 +67,11 @@ def tool_access_denial(agent_key: dict, roles: list[dict], tool: dict) -> Option
 
     rank = risk_rank(tool.get("risk_level"))
     matched = [r for r in roles if _role_matches_tool(r, tool)]
-    if any(rank <= risk_rank(r.get("max_risk_level")) for r in matched):
+    if any(rank <= ceiling_rank(r.get("max_risk_level")) for r in matched):
         return None
     if matched:
-        ceiling = max((r.get("max_risk_level") for r in matched), key=risk_rank)
+        best = max((r.get("max_risk_level") for r in matched), key=ceiling_rank)
+        ceiling = best if ceiling_rank(best) >= 0 else "no risk level"
         return AccessDenial(
             f"Tool {name} is {tool.get('risk_level')} risk; "
             f"this key's tool roles allow up to {ceiling}",
