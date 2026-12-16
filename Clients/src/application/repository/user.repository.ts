@@ -318,6 +318,11 @@ export async function selectLoginOrganization({
   });
 }
 
+/** The join went through, but the account has MFA: it signs in on the login page. */
+export interface SignInRequired {
+  requiresSignIn: true;
+}
+
 /**
  * Accepts an invitation as an existing account: the password confirms the
  * account, the invite token (from the emailed link) authorizes the join.
@@ -328,10 +333,14 @@ export async function acceptInvitation({
 }: {
   inviteToken: string;
   body: { email: string; password: string; roleId: number; organizationId: number };
-}): Promise<ApiResponse<{ data: LoginSession }>> {
-  return apiServices.post<{ data: LoginSession }>(`/users/invitations/accept`, body, {
-    headers: { Authorization: `Bearer ${inviteToken}` },
-  });
+}): Promise<ApiResponse<{ data: LoginSession | SignInRequired }>> {
+  return apiServices.post<{ data: LoginSession | SignInRequired }>(
+    `/users/invitations/accept`,
+    body,
+    {
+      headers: { Authorization: `Bearer ${inviteToken}` },
+    },
+  );
 }
 
 export async function uploadUserProfilePhoto(

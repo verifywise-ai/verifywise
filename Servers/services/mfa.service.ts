@@ -17,6 +17,7 @@ import {
   recordTotpStep,
   replaceRecoveryCodes,
   setPendingTotpSecret,
+  spendRecoveryCode,
   UserMfaRecord,
 } from "../utils/mfaRepository.utils";
 import {
@@ -117,9 +118,12 @@ async function verifyTotpOrRecovery(
     return true;
   }
   const consumed = await consumeRecoveryCode(code, record.totp_recovery_codes);
-  if (!consumed) return false;
-  await replaceRecoveryCodes(userId, JSON.stringify(consumed.remainingHashes));
-  return true;
+  if (!consumed || !record.totp_recovery_codes) return false;
+  return spendRecoveryCode(
+    userId,
+    record.totp_recovery_codes,
+    JSON.stringify(consumed.remainingHashes),
+  );
 }
 
 export type ConfirmEnrollmentResult =
@@ -140,10 +144,11 @@ export async function confirmTotpEnrollment(
   } catch {
     return { status: "not_pending" };
   }
-  if (verifyTotpStep(secret, code) === null) return { status: "invalid_code" };
+  const step = verifyTotpStep(secret, code);
+  if (step === null) return { status: "invalid_code" };
 
   const { plain, hashes } = await generateRecoveryCodes();
-  await activateTotp(userId, record.totp_pending_secret_encrypted, JSON.stringify(hashes));
+  await activateTotp(userId, record.totp_pending_secret_encrypted, JSON.stringify(hashes), step);
   return { status: "ok", recoveryCodes: plain };
 }
 

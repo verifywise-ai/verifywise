@@ -1,49 +1,61 @@
-# Multi-Agent Plan: Implement MFA (TOTP) for Admin/Editor Roles (#4647 Item 5)
+# Multi-Agent Plan: Dependabot PR Consolidation
 
-## Objective
-Deliver item 5 of #4647 as a single, secure, backward-compatible PR on branch `feat/4647-mfa-totp`: TOTP enrollment/verification/reset, single-use hashed recovery codes, login challenge step, rate-limited verify endpoints, and Admin enforcement behind a feature flag with a grace period.
+## Summary
+Consolidate the 18 open Dependabot PRs (`label:dependencies`) targeting `develop` into a single, coherent, CI-verified PR on branch `chore/dependabot-consolidation`.
 
 ## Roster & Roles Engaged
-- **Leadership / Planning:** CTO, Technical Lead, Engineering Project Manager
-- **Security:** Application Security Engineer, DevSecOps Engineer, Security Tester
-- **Engineering:** Senior Backend Developer, Senior Frontend Developer, Full-Stack Developer, Database Administrator
-- **Quality & Delivery:** QA Engineer, Test Automation Engineer, Release Manager, Technical Writer
+- **Leadership & Strategy:** CTO, Director of Engineering (scope & risk alignment)
+- **Engineering:** Technical Lead, Software Architect, Senior Backend Developers (Python), Senior Frontend Developer, Full-Stack Developer
+- **Platform & Operations:** DevOps Engineer, DevSecOps Engineer, Release Manager
+- **Security & Compliance:** Application Security Engineer (CVE & breaking-change audit)
+- **Quality & Testing:** QA Engineer, Test Automation Engineer (shard & pytest validation)
 
-## Architecture Decisions (ADR Summary)
-1. **TOTP library:** `otplib@12.0.1` (maintained, CommonJS-compatible with VerifyWise's Express/tsc backend, RFC 6238 HMAC-SHA1, 6 digits, 30s period, ±1 step window). Verified against RFC 6238 test vectors in unit tests.
-2. **Secret storage:** TOTP secrets encrypted at rest with AES-256-GCM via the existing `Servers/utils/encryption.utils.ts` (`ENCRYPTION_KEY`). Recovery codes (10 single-use 8-char codes) hashed with `bcrypt` and stored as a JSON array; plaintext returned only once at enrollment/rotation.
-3. **DB migration (`verifywise.users`):** Add `totp_enabled`, `totp_secret_encrypted`, `totp_pending_secret_encrypted` (enrollment not active until verified), `totp_enabled_at`, `totp_recovery_codes`, `totp_last_step` (replay prevention), and `totp_grace_started_at` (first login after Admin enforcement is enabled).
-4. **Policy & feature flag:**
-   - TOTP is **opt-in** for all users via Settings → Password → Two-factor authentication.
-   - `MFA_ENFORCEMENT_ENABLED=true` requires Admins (`role_id = 1`) to enroll within `MFA_ENFORCEMENT_GRACE_DAYS` (default `7`, measured from `totp_grace_started_at`). Default is `false` so existing deployments are never locked out on upgrade.
-5. **Login flow:**
-   - Password verified → if `totp_enabled`, return `202 { requiresMfa: true, mfaToken }` (5-min JWT with `type: "mfa_challenge"`).
-   - If Admin grace period expired without TOTP, return `202 { requiresMfaSetup: true, mfaSetupToken }` (10-min JWT with `type: "mfa_setup"`).
-   - Typed tokens are automatically rejected by `authenticateJWT`.
-   - `POST /users/login/mfa` verifies TOTP or a single-use recovery code (deleting it on use), then completes the normal login (including multi-org selection).
-   - All login/MFA endpoints sit behind `loginLimiter` (5/min); authenticated management endpoints sit behind `authLimiter`.
-6. **Frontend:**
-   - Repository layer for login challenge + MFA management endpoints.
-   - Shared `MfaEnrollmentDialog` (QR code rendered via lightweight `qrcode` into an MUI `Box`, manual key, 6-digit code verification, one-time recovery codes display).
-   - `Login` page step for authenticator/recovery code and forced setup when required.
-   - `MfaSettingsCard` on Settings → Password tab for enable/disable and recovery-code rotation.
+## PR Analysis Matrix (18 PRs)
 
-## Task Board & Return Points
-1. [x] Audit auth stack, create branch `feat/4647-mfa-totp` from `origin/develop`, publish plan (`cd4dba9a4d`).
-2. [x] Add `otplib` dependency (`23f8c91bb9`) and implement RFC 6238 / recovery-code / policy unit tests + `utils/mfa.utils.ts` (`4a36b0c6a6`).
-3. [x] Add DB migration + `UserModel` flags + `mfaRepository.utils.ts` (`4ad3da12ae`).
-4. [x] Wire login challenge & enforcement policy into `user.ctrl.ts` + `mfa.service.ts` + `mfa.ctrl.ts` + routes (`282b60badd`).
-5. [x] Regenerate `swagger.yaml` and `endpoints.ts`; add MFA service unit tests (`a5266cc62e`).
-6. [x] Implement frontend repository + `MfaEnrollmentDialog` + `MfaSettingsCard` + `Login` challenge step (`208f66da17`).
-7. [x] Add frontend unit tests (`27648b2df6`) and Playwright e2e journey tests (`22223ca4ab`); document env vars (`9d6e32d79c`).
-8. [x] Open PR [#5750](https://github.com/verifywise-ai/verifywise/pull/5750), update #4647 item 5, resolve CI findings (strict i18n keys, route/component test mocks, CodeQL modulo-bias alert), wait for green CI, deliver mandatory review analysis, and leave working tree clean.
+| PR | Package / Ecosystem | Update | Decision | Rationale |
+|---|---|---|---|---|
+| #5706 | Clients / Docker | `nginx` 1.31.10-alpine → 1.31.11-alpine | ✅ Include | Patch release; sole nginx stage in `Clients/Dockerfile` |
+| #5712 | EvaluationModule / pip | `transformers` >=5.27.0 | ⏸️ Hold (blocked upstream) | Requires `huggingface-hub>=2.4.0`, which requires `click>=8.4.2`; conflicts with `deepeval 4.3.7` (`click<8.4.0`) |
+| #5713 | EvaluationModule / pip | `cryptography` >=51.0.1 | ✅ Include | Compatible with all pins |
+| #5714 | EvaluationModule / pip | `ollama` >=0.6.5 | ✅ Include | API unchanged (`Client`, `generate`) |
+| #5715 | EvaluationModule / pip | `huggingface-hub` >=2.7.0,<2.7.1 | ⏸️ Hold (blocked upstream) | Requires `click>=8.4.2,<9.0.0`; conflicts with `deepeval 4.3.7` (`click<8.4.0`). Pin comment updated to re-validated state |
+| #5716 | EvaluationModule / pip | `openai` >=3.66.0 | ✅ Include | API unchanged (`OpenAI`, `DefaultHttpxClient`) |
+| #5717 | EvalServer / pip | `setuptools` 84.1.0 → 84.2.1 | ✅ Include | Clean resolution |
+| #5718 | EvalServer / pip | `redis` 8.1.0 → 8.2.0 | ✅ Include | Clean resolution; `redis.asyncio` API unchanged |
+| #5719 | EvalServer / pip | `reportlab` 4.4.10 → 5.1.3 | ✅ Include | Major bump; breaking changes (remote image trust, `_renderPM` removal) do not affect EvalServer's local Platypus PDF generation |
+| #5720 | AIGateway / pip | `litellm` 1.111.0 → 1.113.2 | ✅ Include | Allows `filelock>=3.16.1,<5` |
+| #5721 | AIGateway / pip | `opentelemetry-api` >=1.46.1,<1.47 | ✅ Include (combined) | Must be bumped in lockstep with sdk/exporter |
+| #5722 | AIGateway / pip | `filelock` >=4.5.0,<4.5.1 | ✅ Include | Allowed by `litellm 1.113.2` |
+| #5723 | AIGateway / pip | `opentelemetry-sdk` >=1.46.1,<1.47 | ✅ Include (combined) | Pins exact `opentelemetry-api==1.46.1` |
+| #5724 | AIGateway / pip | `opentelemetry-exporter-otlp-proto-http` >=1.46.1,<1.47 | ✅ Include (combined) | Resolves individual-bump `ResolutionImpossible` |
+| — | AIGateway / pip | `fastapi` >=0.165.0 → >=0.165.2 | 🔧 Guard bump | FastAPI 0.165.2 (PR #16881) fixes positional `get_logger()` call that breaks with OpenTelemetry 1.46 |
+| #5727 | Clients / npm | `frontend-minor-patch` group (37 updates) | ✅ Include | Minor/patch group; CI green |
+| #5728 | Clients / npm | `dotenv-webpack` ^9.0.0 → ^10.0.0 | ✅ Include | Node >=20 satisfied (repo requires >=22); shard 2/4 failure was an unreported transient flake |
+| All 18 | GitHub PR closure | Auto-close superseded PRs | ✅ Include | `Closes #...` keywords for all 18 PRs in PR body |
 
-## Validation Evidence
-- **Backend:** `tsc --noEmit` 0 errors; Jest `mfa.utils.test.ts` (6), `mfa.service.test.ts` (4), and existing `user.ctrl.test.ts` (163) — 173/173 pass. RFC 6238 T=59s vector verified.
-- **Frontend:** `npm run typecheck` 0 errors; Vitest `Login.test.tsx` (15) + `MfaEnrollmentDialog.test.tsx` (2) — 17/17 pass.
-- **E2E:** Playwright `e2e/mfa.spec.ts` (2/2 pass) — enroll → QR → recovery codes → session, and login challenge → session.
+## Task Board
+- [x] Phase 0–3: Fetch PRs, CI logs, and convene Python, Backend, and Frontend/DevOps specialist analysis
+- [x] Phase 5: Create branch `chore/dependabot-consolidation` from `origin/develop` and publish plan
+- [x] Phase 6A: Apply EvaluationModule safe updates and document upstream blockers (`a9e96c2c6e`)
+- [x] Phase 6B: Apply EvalServer updates and smoke-test PDF generation (`88bf6ea073`)
+- [x] Phase 6C: Apply AIGateway lockstep OpenTelemetry + FastAPI guard bump (`470816c561`)
+- [x] Phase 6D: Apply Clients npm group + `dotenv-webpack` 10 (`94bff603e7`) + nginx 1.31.11 (`a987f4c096`)
+- [x] Phase 7–8: Run local validation (pip dry-run/install, pytest, PDF smoke test, typecheck, build, unit shard 2/4)
+- [x] Phase 9–10: Create consolidated PR [#5739](https://github.com/verifywise-ai/verifywise/pull/5739), verify all CI checks pass, and deliver mandatory review analysis
 
-## Risk Register
-- **Admin lockout on deploy:** Mitigated by `MFA_ENFORCEMENT_ENABLED` defaulting to `false` and a persisted 7-day grace period when enabled.
-- **Replay of a TOTP code:** Mitigated by persisting `totp_last_step` (within the same clock step, a code cannot be reused).
-- **Secret leakage:** Never log secrets or recovery codes; secrets encrypted at rest; pending secrets only promoted on valid code verification.
+## Risk & Blocker Log
+1. **Upstream `deepeval` click cap:** `deepeval 4.3.7` (latest on PyPI) caps `click<8.4.0`, blocking `huggingface-hub>=1.16.3` and `transformers>=5.27.0` in EvaluationModule. Applying #5712 or #5715 causes `pip` `ResolutionImpossible`. Held with an updated comment in `EvaluationModule/requirements.txt`.
+2. **OpenTelemetry 1.46 + FastAPI:** FastAPI 0.165.0/0.165.1 crash with OpenTelemetry 1.46 (`get_logger()` keyword-only). Guarding with `fastapi>=0.165.2` in AIGateway (FastAPI 0.165.2 fixed via upstream PR #16881).
+3. **Pre-existing Windows-only AIGateway test quirk:** `tests/unit/test_unit_lookup_cache.py::test_every_function_that_writes_a_cached_table_invalidates_the_cache` compares hardcoded POSIX paths (`crud/virtual_keys.py`) against Windows backslash paths (`crud\virtual_keys.py`). Unrelated to dependency bumps; passes on Ubuntu CI.
+
+## Quality Dashboard & Change Log
+| Check | Scope | Result |
+|---|---|---|
+| `pip install --dry-run -r requirements.txt` | EvaluationModule | ✅ Clean (`cryptography 51.0.1`, `ollama 0.6.5`, `openai 3.68.0`) |
+| `pip install --dry-run` (CI-equivalent set) | AIGateway | ✅ Clean (`fastapi 0.168.0`, `litellm 1.113.2`, `filelock 4.5.0`, OTel `1.46.1`) |
+| `pip install --dry-run -r requirements.txt` | EvalServer | ✅ Clean (`reportlab 5.1.3` + `pillow 13.0.0`) |
+| ReportLab PDF smoke test (`SimpleDocTemplate`) | EvalServer | ✅ ReportLab 5.1.3 generated valid 1,409-byte PDF |
+| Self-contained pytest (`tests/unit`, cache/cost/encryption/proxy_auth) | AIGateway | ✅ 242 passed; 1 pre-existing Windows path-separator failure (see Risk #3) |
+| `npm run typecheck` | Clients | ✅ Passed |
+| `vitest run --shard=2/4` | Clients | ✅ 293 files / 3,368 tests passed |
+| `npm run build` (Vite) | Clients | ✅ Built in 3.99s |

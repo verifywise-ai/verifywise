@@ -1,18 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Stack,
-  Typography,
-} from "@mui/material";
+import { Box, Stack, Typography } from "@mui/material";
 import Field from "../Inputs/Field";
 import Alert from "../Alert";
+import StandardModal from "../Modals/StandardModal";
+import { CustomizableButton } from "../button/customizable-button";
 import MfaEnrollmentDialog from "./MfaEnrollmentDialog";
-import singleTheme from "../../themes/v1SingleTheme";
+import RecoveryCodeList from "./RecoveryCodeList";
+import { status as statusPalette } from "../../themes/palette";
+import { useStyles } from "../../pages/ProjectView/ProjectSettings/styles";
 import {
   confirmMfaEnrollment,
   disableMfa,
@@ -27,6 +22,7 @@ import {
  * view remaining recovery codes, regenerate recovery codes, or disable MFA.
  */
 const MfaSettingsCard: React.FC = () => {
+  const styles = useStyles();
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [action, setAction] = useState<"disable" | "rotate" | null>(null);
@@ -34,6 +30,7 @@ const MfaSettingsCard: React.FC = () => {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [rotatedCodes, setRotatedCodes] = useState<string[] | null>(null);
 
   const refresh = useCallback(() => {
     getMfaStatus()
@@ -46,30 +43,28 @@ const MfaSettingsCard: React.FC = () => {
   }, [refresh]);
 
   const closeAction = () => {
+    if (loading) return;
     setAction(null);
     setPassword("");
     setCode("");
     setError(null);
   };
 
-  const handleAction = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const handleAction = async () => {
     if (!action) return;
     setLoading(true);
     setError(null);
     try {
       if (action === "disable") {
         await disableMfa({ password, code });
-        closeAction();
-        refresh();
       } else {
         const result = await rotateMfaRecoveryCodes({ password, code });
-        closeAction();
-        setEnrollOpen(false);
-        // Show the rotated codes using the same one-time display.
         setRotatedCodes(result.recoveryCodes);
-        refresh();
       }
+      setAction(null);
+      setPassword("");
+      setCode("");
+      refresh();
     } catch {
       setError("Verification failed. Check your password and authentication code.");
     } finally {
@@ -77,23 +72,12 @@ const MfaSettingsCard: React.FC = () => {
     }
   };
 
-  const [rotatedCodes, setRotatedCodes] = useState<string[] | null>(null);
-
   return (
-    <Box
-      sx={{
-        border: 1,
-        borderColor: "border.light",
-        borderRadius: 1,
-        p: 3,
-        maxWidth: 480,
-        mt: 4,
-      }}
-    >
-      <Stack gap={1.5}>
-        <Typography sx={{ fontSize: 16, fontWeight: "bold" }}>
-          Two-factor authentication (TOTP)
-        </Typography>
+    <Box sx={{ ...styles.card, maxWidth: 600, mt: "32px" }}>
+      <Typography sx={{ ...styles.sectionTitle, mb: "8px" }}>
+        Two-factor authentication (TOTP)
+      </Typography>
+      <Stack gap="12px">
         <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
           Add an extra layer of security with a 6-digit code from your authenticator app.
         </Typography>
@@ -104,30 +88,30 @@ const MfaSettingsCard: React.FC = () => {
               body={`MFA is enabled${status.enabledAt ? ` since ${new Date(status.enabledAt).toLocaleDateString()}` : ""}. ${status.recoveryCodesRemaining} recovery codes remaining.`}
               isToast={false}
             />
-            <Stack direction="row" gap={1}>
-              <Button variant="outlined" onClick={() => setAction("rotate")} disableRipple>
-                Regenerate recovery codes
-              </Button>
-              <Button
+            <Stack direction="row" gap="8px">
+              <CustomizableButton
                 variant="outlined"
-                color="error"
+                text="Regenerate recovery codes"
+                onClick={() => setAction("rotate")}
+              />
+              <CustomizableButton
+                variant="outlined"
+                text="Disable MFA"
                 onClick={() => setAction("disable")}
-                disableRipple
-              >
-                Disable MFA
-              </Button>
+                sx={{
+                  color: statusPalette.error.text,
+                  borderColor: statusPalette.error.text,
+                }}
+              />
             </Stack>
           </>
         ) : (
           <Box>
-            <Button
+            <CustomizableButton
               variant="contained"
+              text="Enable MFA"
               onClick={() => setEnrollOpen(true)}
-              sx={singleTheme.buttons.primary.contained}
-              disableRipple
-            >
-              Enable MFA
-            </Button>
+            />
           </Box>
         )}
       </Stack>
@@ -137,98 +121,68 @@ const MfaSettingsCard: React.FC = () => {
         title="Set up two-factor authentication"
         onClose={() => setEnrollOpen(false)}
         enroll={enrollMfa}
-        verify={(code) => confirmMfaEnrollment({ code })}
+        verify={(verifyCode) => confirmMfaEnrollment({ code: verifyCode })}
         onVerified={() => {
           setEnrollOpen(false);
           refresh();
         }}
       />
 
-      <Dialog open={action !== null} onClose={closeAction} maxWidth="xs" fullWidth>
-        <form onSubmit={handleAction}>
-          <DialogTitle sx={{ fontSize: 16, fontWeight: "bold" }}>
-            {action === "disable"
-              ? "Disable two-factor authentication"
-              : "Regenerate recovery codes"}
-          </DialogTitle>
-          <DialogContent>
-            <Stack gap={2} sx={{ mt: 1 }}>
-              {error && <Alert variant="error" body={error} isToast={false} />}
-              <Field
-                label="Current password"
-                type="password"
-                isRequired
-                value={password}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
-              />
-              <Field
-                label="Authentication or recovery code"
-                isRequired
-                value={code}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCode(e.target.value)}
-              />
-            </Stack>
-          </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2 }}>
-            <Button onClick={closeAction} disabled={loading} disableRipple>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="contained"
-              color={action === "disable" ? "error" : "primary"}
-              disabled={loading || !password || !code}
-              sx={action === "disable" ? undefined : singleTheme.buttons.primary.contained}
-              disableRipple
-            >
-              Confirm
-            </Button>
-          </DialogActions>
-        </form>
-      </Dialog>
-
-      <Dialog
-        open={rotatedCodes !== null}
-        onClose={() => setRotatedCodes(null)}
-        maxWidth="xs"
-        fullWidth
+      <StandardModal
+        isOpen={action !== null}
+        onClose={closeAction}
+        title={
+          action === "disable" ? "Disable two-factor authentication" : "Regenerate recovery codes"
+        }
+        description={
+          action === "disable"
+            ? "Confirm with your password and a code from your authenticator app or a recovery code."
+            : "Your current recovery codes stop working. Confirm with your password and a code."
+        }
+        maxWidth="480px"
+        fitContent
+        compact
+        onSubmit={handleAction}
+        submitButtonText="Confirm"
+        submitButtonColor={action === "disable" ? statusPalette.error.text : undefined}
+        isSubmitting={loading}
+        isSubmitDisabled={!password || !code}
       >
-        <DialogTitle sx={{ fontSize: 16, fontWeight: "bold" }}>New recovery codes</DialogTitle>
-        <DialogContent>
-          <Alert
-            variant="warning"
-            body="Your previous recovery codes no longer work. Save these new codes in a safe place."
-            isToast={false}
+        <Stack gap="16px">
+          {error && <Alert variant="error" body={error} isToast={false} />}
+          <Field
+            label="Current password"
+            type="password"
+            isRequired
+            value={password}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
           />
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: "repeat(2, 1fr)",
-              gap: 1,
-              p: 1.5,
-              mt: 2,
-              backgroundColor: "background.surface",
-              borderRadius: 1,
-              fontFamily: "monospace",
-              fontSize: 13,
-            }}
-          >
-            {(rotatedCodes ?? []).map((c) => (
-              <span key={c}>{c}</span>
-            ))}
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button
-            variant="contained"
-            onClick={() => setRotatedCodes(null)}
-            sx={singleTheme.buttons.primary.contained}
-            disableRipple
-          >
-            Done
-          </Button>
-        </DialogActions>
-      </Dialog>
+          <Field
+            label="Authentication or recovery code"
+            isRequired
+            value={code}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCode(e.target.value)}
+          />
+        </Stack>
+      </StandardModal>
+
+      <StandardModal
+        isOpen={rotatedCodes !== null}
+        onClose={() => setRotatedCodes(null)}
+        title="New recovery codes"
+        description="Your previous recovery codes no longer work."
+        maxWidth="480px"
+        fitContent
+        compact
+        onSubmit={() => setRotatedCodes(null)}
+        submitButtonText="Done"
+        showCancelButton={false}
+      >
+        <RecoveryCodeList
+          codes={rotatedCodes ?? []}
+          notice="Your previous recovery codes no longer work. Save these new codes in a safe place."
+        />
+      </StandardModal>
     </Box>
   );
 };

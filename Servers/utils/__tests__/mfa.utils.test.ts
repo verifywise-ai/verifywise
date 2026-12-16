@@ -69,4 +69,18 @@ describe("mfa.utils", () => {
     expect(isAdminMfaOverdue(true, false, null, enabled, overdueNow)).toBe(false);
     expect(isAdminMfaOverdue(true, false, start, disabled, overdueNow)).toBe(false);
   });
+
+  it("falls back to the 7-day grace period when the setting is unset or blank", () => {
+    const sevenDays = 7 * 24 * 60 * 60 * 1000;
+    expect(getMfaPolicy({} as NodeJS.ProcessEnv).gracePeriodMs).toBe(sevenDays);
+    expect(
+      getMfaPolicy({ MFA_ENFORCEMENT_GRACE_DAYS: "" } as NodeJS.ProcessEnv).gracePeriodMs,
+    ).toBe(sevenDays);
+    expect(
+      getMfaPolicy({ MFA_ENFORCEMENT_GRACE_DAYS: "  " } as NodeJS.ProcessEnv).gracePeriodMs,
+    ).toBe(sevenDays);
+    expect(
+      getMfaPolicy({ MFA_ENFORCEMENT_GRACE_DAYS: "0" } as NodeJS.ProcessEnv).gracePeriodMs,
+    ).toBe(0);
+  });
 });

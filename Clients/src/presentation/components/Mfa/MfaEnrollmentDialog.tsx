@@ -1,19 +1,10 @@
 import React, { useEffect, useState } from "react";
-import {
-  Box,
-  Button,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Stack,
-  Typography,
-} from "@mui/material";
+import { Box, CircularProgress, Stack, Typography } from "@mui/material";
 import QRCode from "qrcode";
 import Field from "../Inputs/Field";
 import Alert from "../Alert";
-import singleTheme from "../../themes/v1SingleTheme";
+import StandardModal from "../Modals/StandardModal";
+import RecoveryCodeList from "./RecoveryCodeList";
 
 export interface MfaEnrollmentDialogProps {
   open: boolean;
@@ -26,6 +17,8 @@ export interface MfaEnrollmentDialogProps {
   /** Called when the user acknowledges the recovery codes. */
   onVerified: (recoveryCodes: string[]) => void;
 }
+
+const compactCode = (value: string) => value.replace(/\s+/g, "");
 
 /**
  * Two-step TOTP enrollment dialog: scan the QR code (or enter the key) and
@@ -74,12 +67,11 @@ const MfaEnrollmentDialog: React.FC<MfaEnrollmentDialogProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const handleVerify = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const handleVerify = async () => {
     setLoading(true);
     setError(null);
     try {
-      const result = await verify(code.replace(/\s+/g, ""));
+      const result = await verify(compactCode(code));
       setRecoveryCodes(result.recoveryCodes);
     } catch {
       setError("Invalid authentication code. Please try again.");
@@ -88,108 +80,69 @@ const MfaEnrollmentDialog: React.FC<MfaEnrollmentDialogProps> = ({
     }
   };
 
-  const handleCopyCodes = async () => {
-    if (recoveryCodes) {
-      await navigator.clipboard?.writeText(recoveryCodes.join("\n"));
-    }
+  const handleClose = () => {
+    if (loading) return;
+    // MFA is already on once the codes show, so closing counts as acknowledging them.
+    if (recoveryCodes) onVerified(recoveryCodes);
+    else onClose();
   };
 
   return (
-    <Dialog open={open} onClose={loading ? undefined : onClose} maxWidth="xs" fullWidth>
-      <DialogTitle sx={{ fontSize: 16, fontWeight: "bold" }}>{title}</DialogTitle>
-      <DialogContent>
+    <StandardModal
+      isOpen={open}
+      onClose={handleClose}
+      title={title}
+      description={
+        recoveryCodes
+          ? "Two-factor authentication is on. Save your recovery codes."
+          : "Scan this QR code with your authenticator app (Google Authenticator, Microsoft Authenticator, Authy, or 1Password)."
+      }
+      maxWidth="480px"
+      fitContent
+      compact
+      onSubmit={recoveryCodes ? () => onVerified(recoveryCodes) : handleVerify}
+      submitButtonText={recoveryCodes ? "Done" : "Verify & enable"}
+      isSubmitting={loading}
+      isSubmitDisabled={!recoveryCodes && compactCode(code).length !== 6}
+      showCancelButton={!recoveryCodes}
+    >
+      <Stack gap="16px">
         {error && <Alert variant="error" body={error} isToast={false} />}
         {loading && (
-          <Stack alignItems="center" sx={{ py: 4 }}>
+          <Stack alignItems="center" sx={{ py: "32px" }}>
             <CircularProgress size={28} />
           </Stack>
         )}
         {!loading && !recoveryCodes && (
-          <form id="mfa-enroll-form" onSubmit={handleVerify}>
-            <Stack gap={2} sx={{ mt: 1 }}>
-              <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
-                Scan this QR code with your authenticator app (Google Authenticator, Microsoft
-                Authenticator, Authy, or 1Password).
-              </Typography>
-              {qrDataUrl && (
-                <Box
-                  component="img"
-                  src={qrDataUrl}
-                  alt="TOTP QR code"
-                  sx={{ width: 180, height: 180, alignSelf: "center" }}
-                />
-              )}
-              <Typography sx={{ fontSize: 12, color: "text.secondary", wordBreak: "break-all" }}>
-                Manual key: <strong>{secret}</strong>
-              </Typography>
-              <Field
-                label="Authentication code"
-                isRequired
-                placeholder="123456"
-                value={code}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCode(e.target.value)}
+          <>
+            {qrDataUrl && (
+              <Box
+                component="img"
+                src={qrDataUrl}
+                alt="TOTP QR code"
+                sx={{ width: 180, height: 180, alignSelf: "center" }}
               />
-            </Stack>
-          </form>
+            )}
+            <Typography sx={{ fontSize: 13, color: "text.secondary", wordBreak: "break-all" }}>
+              Manual key: <strong>{secret}</strong>
+            </Typography>
+            <Field
+              label="Authentication code"
+              isRequired
+              placeholder="123456"
+              value={code}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCode(e.target.value)}
+            />
+          </>
         )}
         {!loading && recoveryCodes && (
-          <Stack gap={2} sx={{ mt: 1 }}>
-            <Alert
-              variant="warning"
-              body="Save these recovery codes now. They are shown only once and each can be used once if you lose your authenticator."
-              isToast={false}
-            />
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: "repeat(2, 1fr)",
-                gap: 1,
-                p: 1.5,
-                backgroundColor: "background.surface",
-                borderRadius: 1,
-                fontFamily: "monospace",
-                fontSize: 13,
-              }}
-            >
-              {recoveryCodes.map((c) => (
-                <span key={c}>{c}</span>
-              ))}
-            </Box>
-            <Button variant="outlined" onClick={handleCopyCodes} disableRipple>
-              Copy recovery codes
-            </Button>
-          </Stack>
+          <RecoveryCodeList
+            codes={recoveryCodes}
+            notice="Save these recovery codes now. They are shown only once and each can be used once if you lose your authenticator."
+          />
         )}
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        {!recoveryCodes ? (
-          <>
-            <Button onClick={onClose} disabled={loading} disableRipple>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              form="mfa-enroll-form"
-              variant="contained"
-              disabled={loading || code.replace(/\s+/g, "").length !== 6}
-              sx={singleTheme.buttons.primary.contained}
-              disableRipple
-            >
-              Verify & enable
-            </Button>
-          </>
-        ) : (
-          <Button
-            variant="contained"
-            onClick={() => onVerified(recoveryCodes)}
-            sx={singleTheme.buttons.primary.contained}
-            disableRipple
-          >
-            Done
-          </Button>
-        )}
-      </DialogActions>
-    </Dialog>
+      </Stack>
+    </StandardModal>
   );
 };
 

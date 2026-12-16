@@ -45,6 +45,21 @@ describe("Login Page", () => {
     expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
   });
 
+  it("fills in the email and shows the notice after joining with an MFA account", () => {
+    renderWithProviders(<Login />, {
+      route: "/login",
+      routeState: {
+        email: "priya@x.io",
+        notice: "You joined the organization. Sign in to continue.",
+      },
+    });
+
+    expect(screen.getByDisplayValue("priya@x.io")).toBeInTheDocument();
+    expect(
+      screen.getByText("You joined the organization. Sign in to continue."),
+    ).toBeInTheDocument();
+  });
+
   it("renders 'Forgot password' link", () => {
     renderWithProviders(<Login />, { route: "/login" });
 

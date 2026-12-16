@@ -123,7 +123,9 @@ export interface MfaPolicy {
 }
 
 export function getMfaPolicy(env: NodeJS.ProcessEnv = process.env): MfaPolicy {
-  const graceDays = Number(env.MFA_ENFORCEMENT_GRACE_DAYS);
+  // Unset or blank means the default; Number("") would otherwise be 0 days.
+  const rawGraceDays = env.MFA_ENFORCEMENT_GRACE_DAYS?.trim();
+  const graceDays = rawGraceDays ? Number(rawGraceDays) : NaN;
   return {
     adminEnforcementEnabled: env.MFA_ENFORCEMENT_ENABLED === "true",
     gracePeriodMs:

@@ -23,6 +23,28 @@ export const de: Record<string, string> = {
   "Verify & enable": "Verifizieren & aktivieren",
   "Your previous recovery codes no longer work. Save these new codes in a safe place.":
     "Ihre bisherigen Wiederherstellungscodes funktionieren nicht mehr. Bewahren Sie diese neuen Codes sicher auf.",
+  "Two-factor authentication": "Zwei-Faktor-Authentifizierung",
+  "Scan this QR code with your authenticator app (Google Authenticator, Microsoft Authenticator, Authy, or 1Password).":
+    "Scannen Sie diesen QR-Code mit Ihrer Authentifizierungs-App (Google Authenticator, Microsoft Authenticator, Authy oder 1Password).",
+  "Two-factor authentication is on. Save your recovery codes.":
+    "Die Zwei-Faktor-Authentifizierung ist aktiviert. Speichern Sie Ihre Wiederherstellungscodes.",
+  "Could not start MFA setup. Please try again.":
+    "Die MFA-Einrichtung konnte nicht gestartet werden. Bitte versuchen Sie es erneut.",
+  "Invalid authentication code. Please try again.":
+    "Ungültiger Authentifizierungscode. Bitte versuchen Sie es erneut.",
+  "Disable two-factor authentication": "Zwei-Faktor-Authentifizierung deaktivieren",
+  "Confirm with your password and a code from your authenticator app or a recovery code.":
+    "Bestätigen Sie mit Ihrem Passwort und einem Code aus Ihrer Authentifizierungs-App oder einem Wiederherstellungscode.",
+  "Your current recovery codes stop working. Confirm with your password and a code.":
+    "Ihre aktuellen Wiederherstellungscodes funktionieren dann nicht mehr. Bestätigen Sie mit Ihrem Passwort und einem Code.",
+  "Verification failed. Check your password and authentication code.":
+    "Die Überprüfung ist fehlgeschlagen. Prüfen Sie Ihr Passwort und Ihren Authentifizierungscode.",
+  "Your previous recovery codes no longer work.":
+    "Ihre bisherigen Wiederherstellungscodes funktionieren nicht mehr.",
+  "Copy is not available here. Select the codes and copy them yourself.":
+    "Kopieren ist hier nicht verfügbar. Markieren Sie die Codes und kopieren Sie sie selbst.",
+  "You joined the organization. Sign in to continue.":
+    "Sie sind der Organisation beigetreten. Melden Sie sich an, um fortzufahren.",
 };
 
 export const fr: Record<string, string> = {
@@ -47,6 +69,28 @@ export const fr: Record<string, string> = {
   "Verify & enable": "Vérifier et activer",
   "Your previous recovery codes no longer work. Save these new codes in a safe place.":
     "Vos anciens codes de récupération ne fonctionnent plus. Conservez ces nouveaux codes en lieu sûr.",
+  "Two-factor authentication": "Authentification à deux facteurs",
+  "Scan this QR code with your authenticator app (Google Authenticator, Microsoft Authenticator, Authy, or 1Password).":
+    "Scannez ce code QR avec votre application d’authentification (Google Authenticator, Microsoft Authenticator, Authy ou 1Password).",
+  "Two-factor authentication is on. Save your recovery codes.":
+    "L’authentification à deux facteurs est activée. Enregistrez vos codes de récupération.",
+  "Could not start MFA setup. Please try again.":
+    "Impossible de démarrer la configuration MFA. Veuillez réessayer.",
+  "Invalid authentication code. Please try again.":
+    "Code d’authentification invalide. Veuillez réessayer.",
+  "Disable two-factor authentication": "Désactiver l’authentification à deux facteurs",
+  "Confirm with your password and a code from your authenticator app or a recovery code.":
+    "Confirmez avec votre mot de passe et un code de votre application d’authentification ou un code de récupération.",
+  "Your current recovery codes stop working. Confirm with your password and a code.":
+    "Vos codes de récupération actuels cesseront de fonctionner. Confirmez avec votre mot de passe et un code.",
+  "Verification failed. Check your password and authentication code.":
+    "La vérification a échoué. Vérifiez votre mot de passe et votre code d’authentification.",
+  "Your previous recovery codes no longer work.":
+    "Vos anciens codes de récupération ne fonctionnent plus.",
+  "Copy is not available here. Select the codes and copy them yourself.":
+    "La copie n’est pas disponible ici. Sélectionnez les codes et copiez-les vous-même.",
+  "You joined the organization. Sign in to continue.":
+    "Vous avez rejoint l’organisation. Connectez-vous pour continuer.",
 };
 
 export const es: Record<string, string> = {
@@ -71,4 +115,26 @@ export const es: Record<string, string> = {
   "Verify & enable": "Verificar y activar",
   "Your previous recovery codes no longer work. Save these new codes in a safe place.":
     "Tus códigos de recuperación anteriores ya no funcionan. Guarda estos nuevos códigos en un lugar seguro.",
+  "Two-factor authentication": "Autenticación de dos factores",
+  "Scan this QR code with your authenticator app (Google Authenticator, Microsoft Authenticator, Authy, or 1Password).":
+    "Escanea este código QR con tu aplicación de autenticación (Google Authenticator, Microsoft Authenticator, Authy o 1Password).",
+  "Two-factor authentication is on. Save your recovery codes.":
+    "La autenticación de dos factores está activada. Guarda tus códigos de recuperación.",
+  "Could not start MFA setup. Please try again.":
+    "No se pudo iniciar la configuración de MFA. Inténtalo de nuevo.",
+  "Invalid authentication code. Please try again.":
+    "Código de autenticación no válido. Inténtalo de nuevo.",
+  "Disable two-factor authentication": "Desactivar la autenticación de dos factores",
+  "Confirm with your password and a code from your authenticator app or a recovery code.":
+    "Confirma con tu contraseña y un código de tu aplicación de autenticación o un código de recuperación.",
+  "Your current recovery codes stop working. Confirm with your password and a code.":
+    "Tus códigos de recuperación actuales dejarán de funcionar. Confirma con tu contraseña y un código.",
+  "Verification failed. Check your password and authentication code.":
+    "La verificación falló. Revisa tu contraseña y tu código de autenticación.",
+  "Your previous recovery codes no longer work.":
+    "Tus códigos de recuperación anteriores ya no funcionan.",
+  "Copy is not available here. Select the codes and copy them yourself.":
+    "Copiar no está disponible aquí. Selecciona los códigos y cópialos tú mismo.",
+  "You joined the organization. Sign in to continue.":
+    "Te has unido a la organización. Inicia sesión para continuar.",
 };

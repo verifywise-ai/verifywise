@@ -14,7 +14,7 @@ import { ReactComponent as Background } from "../../../assets/imgs/background-gr
 import Checkbox from "../../../components/Inputs/Checkbox";
 import Field from "../../../components/Inputs/Field";
 import singleTheme from "../../../themes/v1SingleTheme";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { logEngine } from "../../../../application/tools/log.engine";
 import Alert from "../../../components/Alert";
 import { ENV_VARs } from "../../../../../env.vars";
@@ -194,9 +194,14 @@ const loginErrorMessage = (error: LoginError): string => {
 
 const Login: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const startLoginSession = useStartLoginSession();
+  // Sent here after joining an organization with an account that has MFA.
+  const joinState = location.state as { email?: string; notice?: string } | null;
   // State for form values
-  const [values, setValues] = useState<FormValues>(initialState);
+  const [values, setValues] = useState<FormValues>(() =>
+    joinState?.email ? { ...initialState, email: joinState.email } : initialState,
+  );
   // A user in several organizations picks one after the password check.
   const [selection, setSelection] = useState<
     (OrganizationSelection & { rememberMe: boolean }) | null
@@ -229,7 +234,7 @@ const Login: React.FC = () => {
     variant: "success" | "info" | "warning" | "error";
     title?: string;
     body: string;
-  } | null>(null);
+  } | null>(() => (joinState?.notice ? { variant: "info", body: joinState.notice } : null));
   const [showSetupBanner, setShowSetupBanner] = useState(false);
   const ssoFeatureEnabled = useSsoFeatureEnabled();
   const [ssoOrgs, setSsoOrgs] = useState<SsoOrgProviders[]>([]);

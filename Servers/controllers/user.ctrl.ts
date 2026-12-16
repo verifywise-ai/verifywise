@@ -43,6 +43,7 @@ import { isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
 import { translateError } from "../utils/i18n.utils";
 import { getUserOrganizationsQuery, UserOrganization } from "../utils/organizationMember.utils";
+import { isUserSuperAdmin } from "../utils/superAdmin.utils";
 import { UserDateFormat } from "../domain.layer/enums/user-preferences.enum";
 import { UserLanguage } from "../domain.layer/interfaces/i.userPreferences";
 import {
@@ -571,6 +572,15 @@ async function acceptInvitationAsExistingUser(req: Request, res: Response): Prom
       result.user.id!,
       orgId,
     );
+    // The join stands, but an account behind MFA gets no session here: the
+    // password alone must never sign it in. It signs in on the login page.
+    const mfaDecision = await evaluateLoginMfa(
+      result.user,
+      await getUserOrganizationsQuery(result.user.id!),
+    );
+    if (mfaDecision.action !== "continue") {
+      return res.status(202).json(STATUS_CODE[202]({ requiresSignIn: true }));
+    }
     return await completeOrganizationLogin(res, result.user, result.organization);
   } catch (error) {
     logger.error("❌ Error in acceptInvitationAsExistingUser:", error);
@@ -582,6 +592,64 @@ async function acceptInvitationAsExistingUser(req: Request, res: Response): Prom
  * Issues the session for one of the user's organizations: tokens scoped to
  * that organization and role, plus the setup-modal and SuperAdmin flags.
  */
+/** Issues the session of a pure SuperAdmin (no organization). */
+async function completeSuperAdminLogin(
+  res: Response,
+  user: UserModel,
+  extra?: Record<string, unknown>,
+): Promise<Response> {
+  const { accessToken } = await generateUserTokens(
+    { id: user.id!, email: user.email, roleName: "SuperAdmin", organizationId: null },
+    res,
+  );
+  logStructured(
+    "successful",
+    `super-admin login successful for ${user.email}`,
+    "loginUser",
+    "user.ctrl.ts",
+  );
+  return res
+    .status(202)
+    .json(STATUS_CODE[202]({ token: accessToken, isSuperAdmin: true, ...extra }));
+}
+
+/**
+ * Finishes a login once its MFA step has passed: a pure SuperAdmin gets their
+ * session, a member of several organizations gets the selection step, and a
+ * member of one is logged in to it. `extra` is added to the response body.
+ */
+async function continueLoginAfterMfa(
+  req: Request,
+  res: Response,
+  user: UserModel,
+  extra?: Record<string, unknown>,
+): Promise<Response> {
+  const organizations = await getUserOrganizationsQuery(user.id!);
+  if (organizations.length === 0) {
+    if (await isUserSuperAdmin(user.id!)) {
+      return completeSuperAdminLogin(res, user, extra);
+    }
+    return res
+      .status(403)
+      .json(STATUS_CODE[403](req.t!("You are not a member of any organization")));
+  }
+  if (organizations.length > 1) {
+    return res.status(202).json(
+      STATUS_CODE[202]({
+        requiresOrganizationSelection: true,
+        organizations: organizations.map((o) => ({
+          id: o.organization_id,
+          name: o.organization_name,
+          role_name: o.role_name,
+        })),
+        selectionToken: generateOrganizationSelectionToken({ id: user.id!, email: user.email }),
+        ...extra,
+      }),
+    );
+  }
+  return completeOrganizationLogin(res, user, organizations[0], extra);
+}
+
 async function completeOrganizationLogin(
   res: Response,
   user: UserModel,
@@ -714,29 +782,13 @@ async function loginUser(req: Request, res: Response): Promise<any> {
         .json(STATUS_CODE[403](req.t!("You are not a member of any organization")));
     }
 
-    if (result.status === "super_admin") {
-      const { accessToken } = await generateUserTokens(
-        { id: result.user.id!, email, roleName: "SuperAdmin", organizationId: null },
-        res,
-      );
-      logStructured(
-        "successful",
-        `super-admin login successful for ${email}`,
-        "loginUser",
-        "user.ctrl.ts",
-      );
-      return res.status(202).json(
-        STATUS_CODE[202]({
-          token: accessToken,
-          isSuperAdmin: true,
-        }),
-      );
-    }
-
+    // MFA is checked before any session is issued, a pure SuperAdmin's included.
     const loginOrganizations =
       result.status === "organization_selection_required"
         ? result.organizations
-        : [result.organization];
+        : result.status === "single_organization"
+          ? [result.organization]
+          : [];
     const mfaDecision = await evaluateLoginMfa(result.user, loginOrganizations);
     if (mfaDecision.action === "challenge") {
       logStructured(
@@ -760,6 +812,10 @@ async function loginUser(req: Request, res: Response): Promise<any> {
           mfaSetupToken: generateMfaToken({ id: result.user.id!, email }, "mfa_setup"),
         }),
       );
+    }
+
+    if (result.status === "super_admin") {
+      return await completeSuperAdminLogin(res, result.user);
     }
 
     if (result.status === "organization_selection_required") {
@@ -847,29 +903,7 @@ async function verifyLoginMfa(req: Request, res: Response): Promise<Response> {
         .json(STATUS_CODE[401](req.t!("Invalid authentication code. Please try again.")));
     }
 
-    const organizations = await getUserOrganizationsQuery(result.user.id!);
-    if (organizations.length === 0) {
-      return res
-        .status(403)
-        .json(STATUS_CODE[403](req.t!("You are not a member of any organization")));
-    }
-    if (organizations.length > 1) {
-      return res.status(202).json(
-        STATUS_CODE[202]({
-          requiresOrganizationSelection: true,
-          organizations: organizations.map((o) => ({
-            id: o.organization_id,
-            name: o.organization_name,
-            role_name: o.role_name,
-          })),
-          selectionToken: generateOrganizationSelectionToken({
-            id: result.user.id!,
-            email: result.user.email,
-          }),
-        }),
-      );
-    }
-    return await completeOrganizationLogin(res, result.user, organizations[0]);
+    return await continueLoginAfterMfa(req, res, result.user);
   } catch (error) {
     logger.error("❌ Error in verifyLoginMfa:", error);
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
@@ -926,30 +960,7 @@ async function confirmMfaSetup(req: Request, res: Response): Promise<Response> {
         .json(STATUS_CODE[401](req.t!("Invalid authentication code. Please try again.")));
     }
 
-    const organizations = await getUserOrganizationsQuery(result.user.id!);
-    if (organizations.length === 0) {
-      return res
-        .status(403)
-        .json(STATUS_CODE[403](req.t!("You are not a member of any organization")));
-    }
-    if (organizations.length > 1) {
-      return res.status(202).json(
-        STATUS_CODE[202]({
-          requiresOrganizationSelection: true,
-          organizations: organizations.map((o) => ({
-            id: o.organization_id,
-            name: o.organization_name,
-            role_name: o.role_name,
-          })),
-          selectionToken: generateOrganizationSelectionToken({
-            id: result.user.id!,
-            email: result.user.email,
-          }),
-          recoveryCodes: result.recoveryCodes,
-        }),
-      );
-    }
-    return await completeOrganizationLogin(res, result.user, organizations[0], {
+    return await continueLoginAfterMfa(req, res, result.user, {
       recoveryCodes: result.recoveryCodes,
     });
   } catch (error) {

@@ -40,10 +40,15 @@ export async function setPendingTotpSecret(userId: number, encryptedSecret: stri
   );
 }
 
+/**
+ * Promotes the pending secret. `verifiedStep` is the timestep of the code
+ * that confirmed enrollment, recorded so that code cannot be replayed.
+ */
 export async function activateTotp(
   userId: number,
   encryptedSecret: string,
   recoveryHashesJson: string,
+  verifiedStep: number,
 ): Promise<void> {
   await sequelize.query(
     `UPDATE users
@@ -52,9 +57,9 @@ export async function activateTotp(
             totp_pending_secret_encrypted = NULL,
             totp_recovery_codes = :recoveryHashesJson,
             totp_enabled_at = NOW(),
-            totp_last_step = NULL
+            totp_last_step = :verifiedStep
       WHERE id = :userId`,
-    { replacements: { userId, encryptedSecret, recoveryHashesJson } },
+    { replacements: { userId, encryptedSecret, recoveryHashesJson, verifiedStep } },
   );
 }
 
@@ -80,6 +85,28 @@ export async function replaceRecoveryCodes(
     `UPDATE users SET totp_recovery_codes = :recoveryHashesJson WHERE id = :userId`,
     { replacements: { userId, recoveryHashesJson } },
   );
+}
+
+/**
+ * Spends a recovery code: stores `remainingHashesJson` only while the stored
+ * list is still `expectedHashesJson`. Returns false when another request
+ * changed the list first, so one code cannot be used by two requests at once.
+ */
+export async function spendRecoveryCode(
+  userId: number,
+  expectedHashesJson: string,
+  remainingHashesJson: string,
+): Promise<boolean> {
+  const [rows] = (await sequelize.query(
+    `UPDATE users SET totp_recovery_codes = :remainingHashesJson
+      WHERE id = :userId AND totp_recovery_codes = :expectedHashesJson
+      RETURNING id`,
+    {
+      replacements: { userId, expectedHashesJson, remainingHashesJson },
+      type: QueryTypes.UPDATE,
+    },
+  )) as unknown as [Array<{ id: number }>, number];
+  return Array.isArray(rows) && rows.length > 0;
 }
 
 /**

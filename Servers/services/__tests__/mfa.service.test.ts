@@ -10,6 +10,7 @@ jest.mock("../../utils/mfaRepository.utils", () => ({
   activateTotp: jest.fn(),
   clearTotp: jest.fn(),
   replaceRecoveryCodes: jest.fn(),
+  spendRecoveryCode: jest.fn(),
   recordTotpStep: jest.fn(),
   ensureTotpGraceStarted: jest.fn(),
 }));
@@ -27,7 +28,7 @@ import {
 import {
   getUserMfaRecord,
   recordTotpStep,
-  replaceRecoveryCodes,
+  spendRecoveryCode,
   setPendingTotpSecret,
   activateTotp,
   ensureTotpGraceStarted,
@@ -57,6 +58,17 @@ describe("mfa.service", () => {
     const code = "000000"; // invalid code
     expect(await confirmTotpEnrollment(7, code)).toEqual({ status: "invalid_code" });
     expect(activateTotp).not.toHaveBeenCalled();
+
+    // A valid code activates and records its timestep, so it cannot be replayed at login.
+    const validCode = (await import("otplib")).authenticator.generate(enrollment.secret);
+    const result = await confirmTotpEnrollment(7, validCode);
+    expect(result.status).toBe("ok");
+    expect(activateTotp).toHaveBeenCalledWith(
+      7,
+      stored,
+      expect.any(String),
+      verifyTotpStep(enrollment.secret, validCode),
+    );
   });
 
   it("rejects replay of a TOTP code when recordTotpStep reports a used step", async () => {
@@ -99,13 +111,34 @@ describe("mfa.service", () => {
       totp_recovery_codes: JSON.stringify(hashes),
     });
     (recordTotpStep as jest.Mock).mockResolvedValue(false);
-    (replaceRecoveryCodes as jest.Mock).mockResolvedValue(undefined as never);
+    (spendRecoveryCode as jest.Mock).mockResolvedValue(true as never);
 
     const result = await verifyMfaLogin("token", plain[0]);
     expect(result.status).toBe("ok");
-    expect(replaceRecoveryCodes).toHaveBeenCalledWith(7, expect.any(String));
-    const savedHashes = JSON.parse((replaceRecoveryCodes as jest.Mock).mock.calls[0][1] as string);
+    expect(spendRecoveryCode).toHaveBeenCalledWith(7, JSON.stringify(hashes), expect.any(String));
+    const savedHashes = JSON.parse((spendRecoveryCode as jest.Mock).mock.calls[0][2] as string);
     expect(savedHashes).toHaveLength(1);
+  });
+
+  it("refuses a recovery code another request spent first", async () => {
+    const { plain, hashes } = await import("../../utils/mfa.utils").then((m) =>
+      m.generateRecoveryCodes(2),
+    );
+    (getTokenPayload as jest.Mock).mockReturnValue({
+      id: 7,
+      type: "mfa_challenge",
+      expire: Date.now() + 60_000,
+    });
+    (getUserByIdQuery as jest.Mock).mockResolvedValue({ id: 7, email: "a@b.com" });
+    (getUserMfaRecord as jest.Mock).mockResolvedValue({
+      totp_enabled: true,
+      totp_secret_encrypted: encrypt("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"),
+      totp_recovery_codes: JSON.stringify(hashes),
+    });
+    (recordTotpStep as jest.Mock).mockResolvedValue(false);
+    (spendRecoveryCode as jest.Mock).mockResolvedValue(false as never);
+
+    expect(await verifyMfaLogin("token", plain[0])).toEqual({ status: "invalid_code" });
   });
 
   it("reuses an existing pending secret for forced setup and enforces Admin grace expiry", async () => {

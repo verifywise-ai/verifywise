@@ -12188,7 +12188,7 @@ export const userEndpoints: Endpoint[] = [
       "organizationId": "integer (required)",
     },
     responses: [
-      { status: 202, description: "Joined and logged in to the organization; the same body as a single-organization login" },
+      { status: 202, description: "Joined and logged in to the organization, with the same body as a single-organization login. For an account behind two-factor authentication the join stands but no session is issued: the body is `{ requiresSignIn: true }` and the user signs in through /users/login." },
       { status: 401, description: "Invalid email or password, or an invalid invitation link" },
       { status: 403, description: "The invitation was revoked, changed, or sent to a different email" },
       { status: 406, description: "The invitation link has expired" },
