@@ -736,13 +736,7 @@ const Login: React.FC = () => {
                     isRequired
                     placeholder="Select your organization"
                     value={selectedSsoOrgId}
-                    items={ssoOrgs.map((o) => ({
-                      _id: o.id,
-                      name:
-                        o.providers.AzureAD || o.providers.OIDC
-                          ? o.name
-                          : `${o.name} (SSO not enabled)`,
-                    }))}
+                    items={ssoOrgs.map((o) => ({ _id: o.id, name: o.name }))}
                     onChange={(e: any) =>
                       setSelectedSsoOrgId(e.target.value ? Number(e.target.value) : "")
                     }
