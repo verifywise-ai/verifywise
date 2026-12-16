@@ -17,6 +17,7 @@ import {
 } from "./iso27001.utils";
 import { countNISTAIRMFSubcategoriesProgress } from "./nist_ai_rmf.subcategory.utils";
 import { getFrameworkDashboardQuery } from "./frameworkImpl.utils";
+import logger from "./logger/fileLogger";
 
 /** The projects_frameworks row whose progress is counted. */
 export interface ProjectFrameworkRef {
@@ -115,11 +116,22 @@ export async function frameworkProgress(
   } else {
     // A bundled framework counts its implementation items, as its dashboard
     // does. A framework without a bundled structure reports nothing.
-    const counts = await getFrameworkDashboardQuery(
-      row.framework_id,
-      row.project_framework_id,
-      organizationId,
-    );
+    // One framework's failing count must not fail the whole report.
+    let counts: Awaited<ReturnType<typeof getFrameworkDashboardQuery>> = null;
+    try {
+      counts = await getFrameworkDashboardQuery(
+        row.framework_id,
+        row.project_framework_id,
+        organizationId,
+      );
+    } catch (error) {
+      logger.error(
+        `Framework progress failed for framework ${row.framework_id}, projects_frameworks ${row.project_framework_id}:`,
+        error,
+      );
+      tracks.note = "Progress for this framework could not be counted.";
+      return tracks;
+    }
     if (counts) {
       tracks.items = {
         total: counts.progress.total,

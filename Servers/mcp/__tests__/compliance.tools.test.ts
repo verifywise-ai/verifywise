@@ -253,6 +253,20 @@ describe("get_compliance_posture", () => {
     });
   });
 
+  it("reports a note for a bundled framework whose count fails, and keeps the rest", async () => {
+    (getFrameworkDashboardQuery as unknown as jest.Mock).mockRejectedValue(
+      new Error("relation does not exist") as never,
+    );
+    mockQuery.mockResolvedValue([row(10, "ALTAI")] as never);
+
+    const res = await tool("get_compliance_posture").handler({ organizationId: 3 }, CALLER);
+
+    expect(payload(res).useCases[0].frameworks[0].progress).toEqual({
+      note: "Progress for this framework could not be counted.",
+    });
+    expect(payload(res).overallScore).toBeDefined();
+  });
+
   it("says a framework without a bundled structure tracks progress elsewhere rather than reporting zero", async () => {
     (getFrameworkDashboardQuery as unknown as jest.Mock).mockResolvedValue(null as never);
     mockQuery.mockResolvedValue([row(10, "ALTAI")] as never);
