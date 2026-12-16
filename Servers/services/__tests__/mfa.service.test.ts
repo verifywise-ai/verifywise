@@ -72,7 +72,8 @@ describe("mfa.service", () => {
   });
 
   it("rejects replay of a TOTP code when recordTotpStep reports a used step", async () => {
-    const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+    // RFC 6238 Appendix B test vector, not a credential.
+    const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret
     const encrypted = encrypt(secret);
     const nowStep = Math.floor(Date.now() / 30000);
     // Code valid for the current timestep (±0).

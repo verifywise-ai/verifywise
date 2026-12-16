@@ -588,10 +588,6 @@ async function acceptInvitationAsExistingUser(req: Request, res: Response): Prom
   }
 }
 
-/**
- * Issues the session for one of the user's organizations: tokens scoped to
- * that organization and role, plus the setup-modal and SuperAdmin flags.
- */
 /** Issues the session of a pure SuperAdmin (no organization). */
 async function completeSuperAdminLogin(
   res: Response,
@@ -650,6 +646,10 @@ async function continueLoginAfterMfa(
   return completeOrganizationLogin(res, user, organizations[0], extra);
 }
 
+/**
+ * Issues the session for one of the user's organizations: tokens scoped to
+ * that organization and role, plus the setup-modal and SuperAdmin flags.
+ */
 async function completeOrganizationLogin(
   res: Response,
   user: UserModel,

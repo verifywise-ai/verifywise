@@ -12,7 +12,8 @@ import {
 } from "../mfa.utils";
 
 // RFC 6238 Appendix B: Base32 of ASCII "12345678901234567890".
-const RFC_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+// Public test vector, not a credential.
+const RFC_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret
 
 describe("mfa.utils", () => {
   it("verifies RFC 6238 T=59s vector (287082) and returns its timestep", () => {
