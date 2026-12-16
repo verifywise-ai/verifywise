@@ -44,6 +44,7 @@ const TABLES = [
   "copilot_usage_connections",
   "copilot_usage_connect_attempts",
   "copilot_usage_teams",
+  "copilot_usage_credentials",
   "copilot_usage_purposes",
   "copilot_usage_approvals",
   "copilot_usage_people",
@@ -163,6 +164,10 @@ describe("copilot usage tenant isolation", () => {
         `INSERT INTO copilot_usage_teams (organization_id, group_id, name)
          VALUES (:orgId, :group, 'Team')`,
         { replacements: { orgId, group } },
+      );
+      await sequelize.query(
+        `INSERT INTO copilot_usage_credentials (organization_id) VALUES (:orgId)`,
+        { replacements: { orgId } },
       );
       const purposeId = await addApprovedPurpose(orgId, userId, "Purpose");
       await addSyncRows(orgId, purposeId, orgId === seed.orgA ? "a" : "b");
@@ -654,6 +659,10 @@ describe("copilot usage routes", () => {
     await put(b, "/settings", { notify_user_ids: [b.userId] }).expect(200);
     const purposeB = await addApprovedPurpose(b.orgId, b.userId, "Private purpose B");
     await addSyncRows(b.orgId, purposeB, "b");
+    await sequelize.query(
+      `INSERT INTO copilot_usage_credentials (organization_id) VALUES (:orgId)`,
+      { replacements: { orgId: b.orgId } },
+    );
     const policyB = await insert(
       `INSERT INTO policy_manager (organization_id, title) VALUES (:orgId, 'Private policy B')`,
       { orgId: b.orgId },
