@@ -7,7 +7,9 @@ import io
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
@@ -111,10 +113,102 @@ def test_filters_are_passed_through(monkeypatch):
             "tool_name": "Write",
             "result_status": "blocked",
             "agent_key_id": 3,
-            "start_date": "2026-12-01",
-            "end_date": "2026-12-02",
+            "start_date": datetime(2026, 12, 1, tzinfo=timezone.utc),
+            "end_date": datetime(2026, 12, 2, 23, 59, 59, 999999, tzinfo=timezone.utc),
         },
     }
+
+
+# --- date filters ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value, end_of_day, expected",
+    [
+        ("2026-12-01", False, datetime(2026, 12, 1, tzinfo=timezone.utc)),
+        ("2026-12-01", True, datetime(2026, 12, 1, 23, 59, 59, 999999, tzinfo=timezone.utc)),
+        ("2026-12-01T10:30:00", False, datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc)),
+        ("2026-12-01T10:30:00Z", True, datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc)),
+        (
+            "2026-12-01T10:30:00-05:00",
+            False,
+            datetime(2026, 12, 1, 10, 30, tzinfo=timezone(timedelta(hours=-5))),
+        ),
+    ],
+)
+def test_date_filters_become_aware_datetimes(value, end_of_day, expected):
+    got = audit_router._parse_when(value, "start_date", end_of_day=end_of_day)
+    assert got == expected
+    assert got.tzinfo is not None
+
+
+@pytest.mark.parametrize("value", ["yesterday", "2026-13-01", "12/01/2026", "2026-12-01T25:00"])
+def test_a_bad_date_is_422_on_export_and_list(monkeypatch, value):
+    client = _client(monkeypatch, [])
+    r = client.get("/mcp/audit/export", params={"start_date": value})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "start_date must be an ISO 8601 date or date-time"
+    assert client.seen == {}
+
+    async def fake_logs(*a, **k):  # pragma: no cover - must not be reached
+        raise AssertionError("list queried with a bad date")
+
+    monkeypatch.setattr(audit_router, "get_audit_logs", fake_logs)
+    r = client.get("/mcp/audit/logs", params={"end_date": value})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "end_date must be an ISO 8601 date or date-time"
+
+
+def test_the_list_gets_datetimes_too(monkeypatch):
+    seen = {}
+
+    async def fake_logs(org_id, limit=50, offset=0, filters=None):
+        seen.update(filters)
+        return {"data": [], "total": 0, "limit": limit, "offset": offset}
+
+    client = _client(monkeypatch, [])
+    monkeypatch.setattr(audit_router, "get_audit_logs", fake_logs)
+    r = client.get("/mcp/audit/logs?start_date=2026-12-01T08:00:00&end_date=2026-12-03")
+    assert r.status_code == 200
+    assert seen == {
+        "start_date": datetime(2026, 12, 1, 8, tzinfo=timezone.utc),
+        "end_date": datetime(2026, 12, 3, 23, 59, 59, 999999, tzinfo=timezone.utc),
+    }
+
+
+# --- a failure after the first batch ---------------------------------------
+
+
+@pytest.mark.parametrize("fmt", ["csv", "json"])
+def test_a_later_batch_failure_propagates_out_of_the_stream(fmt):
+    async def rest():
+        yield [_row(2)]
+        raise RuntimeError("db gone")
+
+    async def run():
+        chunks = []
+        with pytest.raises(RuntimeError, match="db gone"):
+            async for chunk in audit_router.export_stream(fmt, [_row(1)], rest(), 7):
+                chunks.append(chunk)
+        return chunks
+
+    chunks = asyncio.run(run())
+    body = "".join(chunks)
+    # The rows before the failure went out, but never the closing "]".
+    assert "tu-2" in body
+    assert not body.endswith("]")
+
+
+def test_a_later_batch_failure_breaks_the_response(monkeypatch):
+    client = _client(monkeypatch, [])
+
+    async def failing(org_id, filters=None):
+        yield [_row(1)]
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr(audit_router, "iter_audit_log_export", failing)
+    with pytest.raises(RuntimeError, match="db gone"):
+        TestClient(client.app).get("/mcp/audit/export?format=json")
 
 
 def test_failure_before_the_first_row_is_an_error_response(monkeypatch):

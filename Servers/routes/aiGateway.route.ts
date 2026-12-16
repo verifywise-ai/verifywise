@@ -33,6 +33,25 @@ export const LLM_KEYS_ADMIN_HEADER = "x-can-manage-llm-keys";
  */
 export const GATEWAY_PROXY_HEADER = "x-verifywise-proxy";
 
+/**
+ * Gateway routes that answer with a file. They never get the empty-JSON
+ * fallback below when the gateway is down; they get the 502 error instead.
+ */
+const GATEWAY_DOWNLOAD_PATHS = ["/mcp/audit/export"];
+
+/**
+ * True for a request URL that downloads a file. The proxy's pathRewrite has
+ * already turned req.url into /internal/... by the time its error handler
+ * runs, so the prefix is dropped first.
+ */
+export const isGatewayDownload = (url: string | undefined): boolean => {
+  const path = (url ?? "")
+    .split("?")[0]
+    .replace(/^\/internal(?=\/)/, "")
+    .replace(/\/+$/, "");
+  return GATEWAY_DOWNLOAD_PATHS.includes(path);
+};
+
 type KeysPermissionRequest = Request & { canManageLlmKeys?: boolean };
 
 /**
@@ -103,9 +122,28 @@ function aiGatewayRoutes() {
         const errAny = err as any;
         const isConnectionRefused = errAny.code === "ECONNREFUSED" || errAny.code === "ECONNRESET";
 
+        // A response already under way (a streamed download) cannot become an
+        // error response: cut it off, so the client sees a failed transfer
+        // rather than a file that ends cleanly but is incomplete.
+        if (res && "headersSent" in res && (res as any).headersSent) {
+          console.error(
+            `[AI Gateway Proxy] Error after the response started for ${req.url}:`,
+            errAny.message || errAny.code || errAny,
+          );
+          (res as any).destroy(err);
+          return;
+        }
+
         // For read-only GET endpoints, return a graceful empty response when the
         // AI Gateway service is not running, so the UI degrades silently.
-        if (isConnectionRefused && req.method === "GET" && res && "writeHead" in res) {
+        // Downloads are excluded: an empty JSON body would be saved as the file.
+        if (
+          isConnectionRefused &&
+          req.method === "GET" &&
+          !isGatewayDownload(req.url) &&
+          res &&
+          "writeHead" in res
+        ) {
           (res as any).writeHead(200, { "Content-Type": "application/json" });
           (res as any).end(JSON.stringify({ data: [] }));
           return;

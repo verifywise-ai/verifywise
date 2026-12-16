@@ -277,7 +277,14 @@ is the stored (masked) copy; tool results (`result_response`) are never exported
 every field quoted, CRLF, formula-looking text prefixed with `'` (`utils/csv_export.py`, same
 rule as `Servers/utils/csv.utils.ts`), `arguments` as compact JSON text. JSON: one array,
 `arguments` as a JSON value, timestamps ISO 8601. The first batch is read before the response
-starts, so a failure there is an ordinary JSON error. `seal_seq` / `seal_hash` name the seal
+starts, so a failure there is an ordinary JSON error. A failure in a later batch is logged and raised
+again (`_abort_on_error`), so the server drops the connection without the final chunk and the
+client sees a broken download, never a clean but short file; the backend proxy's error handler
+destroys a response that has already started instead of writing a status, and never gives the
+export its empty-JSON fallback for a stopped gateway (`isGatewayDownload` in
+`Servers/routes/aiGateway.route.ts`; it gets the 502). `start_date` / `end_date` (list and export)
+take an ISO 8601 date or date-time and are parsed to timezone-aware datetimes (`_parse_when`;
+no offset means UTC, a bare end date covers its whole day); anything else is 422. `seal_seq` / `seal_hash` name the seal
 covering the row (the seal join looks only at seals overlapping the batch's id range), empty
 until the row is sealed (24 hours). This is how an auditor takes a range out and checks it
 against Log integrity: `seal_seq` / `seal_hash` are the `seq` / `seal_hash` of

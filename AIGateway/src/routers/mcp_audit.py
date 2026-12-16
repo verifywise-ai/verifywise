@@ -1,5 +1,6 @@
 import json
-from datetime import date, datetime, timezone
+import logging
+from datetime import date, datetime, time, timezone
 from typing import Any, AsyncIterator, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
@@ -18,7 +19,28 @@ from crud.mcp_audit import (
 from utils.auth import get_org_id, require_admin_or_auditor, require_internal_job
 from utils.csv_export import CSV_BOM, csv_row
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/mcp/audit", tags=["mcp-audit"])
+
+
+def _parse_when(value: str, name: str, end_of_day: bool = False) -> datetime:
+    """A date filter as a timezone-aware datetime (asyncpg refuses a string
+    for a timestamptz parameter). Takes an ISO 8601 date or date-time; a
+    date-time without an offset is UTC. A bare date is the start of that day
+    in UTC, or its last moment for an end date, so the day is included.
+    422 for anything else."""
+    text = value.strip()
+    try:
+        if len(text) == 10:
+            day = date.fromisoformat(text)
+            return datetime.combine(day, time.max if end_of_day else time.min, timezone.utc)
+        when = datetime.fromisoformat(text)
+    except ValueError:
+        raise HTTPException(
+            status_code=422, detail=f"{name} must be an ISO 8601 date or date-time"
+        )
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
 
 def _filters(
@@ -33,8 +55,8 @@ def _filters(
         "agent_key_id": agent_key_id,
         "tool_name": tool_name,
         "result_status": result_status,
-        "start_date": start_date,
-        "end_date": end_date,
+        "start_date": _parse_when(start_date, "start_date") if start_date else None,
+        "end_date": _parse_when(end_date, "end_date", end_of_day=True) if end_date else None,
     }
     return {k: v for k, v in given.items() if v is not None}
 
@@ -123,7 +145,7 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
-async def _csv_stream(first: list[dict], rest: AsyncIterator[list[dict]]):
+async def _csv_body(first: list[dict], rest: AsyncIterator[list[dict]]):
     yield CSV_BOM + csv_row(list(EXPORT_COLUMNS))
     batch: Optional[list[dict]] = first
     while batch is not None:
@@ -133,7 +155,7 @@ async def _csv_stream(first: list[dict], rest: AsyncIterator[list[dict]]):
         batch = await anext(rest, None)
 
 
-async def _json_stream(first: list[dict], rest: AsyncIterator[list[dict]]):
+async def _json_body(first: list[dict], rest: AsyncIterator[list[dict]]):
     yield "["
     batch: Optional[list[dict]] = first
     started = False
@@ -148,6 +170,26 @@ async def _json_stream(first: list[dict], rest: AsyncIterator[list[dict]]):
         yield "".join(parts)
         batch = await anext(rest, None)
     yield "]"
+
+
+async def _abort_on_error(body: AsyncIterator[str], org_id: int):
+    """Pass the body through; a failure after the response started is logged
+    and raised again. The server then drops the connection without the final
+    chunk, so the client sees a broken download, never a file that ends
+    cleanly but misses rows."""
+    try:
+        async for chunk in body:
+            yield chunk
+    except Exception:
+        logger.exception("Agent Control export of org %s failed mid-stream", org_id)
+        raise
+
+
+def export_stream(
+    export_format: str, first: list[dict], rest: AsyncIterator[list[dict]], org_id: int
+) -> AsyncIterator[str]:
+    body = _csv_body if export_format == "csv" else _json_body
+    return _abort_on_error(body(first, rest), org_id)
 
 
 @router.get("/export", status_code=status.HTTP_200_OK)
@@ -175,11 +217,10 @@ async def export_audit_logs(
     # still an ordinary error response rather than a cut-off download.
     first = await anext(batches, None) or []
 
-    stream = _csv_stream if export_format == "csv" else _json_stream
     day = datetime.now(timezone.utc).date().isoformat()
     filename = f"agent-control-audit-{day}.{export_format}"
     return StreamingResponse(
-        stream(first, batches),
+        export_stream(export_format, first, batches, org_id),
         media_type=EXPORT_MEDIA_TYPES[export_format],
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
