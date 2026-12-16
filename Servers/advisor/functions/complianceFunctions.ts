@@ -186,9 +186,9 @@ const getProjectComplianceProgress = async (
     const assessmentStats = (await sequelize.query(
       `SELECT COUNT(*) as total_assessments
        FROM assessments
-       WHERE project_id = :project_id`,
+       WHERE project_id = :project_id AND organization_id = :organization_id`,
       {
-        replacements: { project_id: params.project_id },
+        replacements: { project_id: params.project_id, organization_id: organizationId },
         type: QueryTypes.SELECT,
       },
     )) as any[];
