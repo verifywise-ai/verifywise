@@ -1,6 +1,6 @@
 # Agent Control: tool roles, argument checks, tool names, server approval
 
-Date: 2026-12-16 · Status: design approved by the user 2026-12-16; builder check done; ONE open question (tool-name prefixing, section 3) before the plan
+Date: 2026-12-16 · Status: approved by the user 2026-12-16 (design, builder check, tool-name prefixing: always prefix)
 
 ## Why
 
@@ -123,13 +123,11 @@ Rules:
 
 ### 3. Tool names
 
-> **OPEN — waiting on the user.** Prefixing renames every tool connected
-> clients see, so client-side permission lists (e.g. Claude Code
-> `mcp__verifywise__search_issues`) stop matching. Options put to the user:
-> (1) always prefix, LiteLLM behaviour (recommended); (2) prefix only when two
-> servers share a name; (3) always prefix with a per-server "keep original
-> names" switch (proposed in LiteLLM issue #46692, not built there). The text
-> below assumes option 1.
+> **Decided 2026-12-16 (user): always prefix, as LiteLLM does.** Prefixing
+> renames every tool connected clients see, so client-side permission lists
+> (e.g. Claude Code `mcp__verifywise__search_issues`) must be updated to the
+> prefixed names; the guide and release notes say so. Rejected: prefix only on
+> clashes; always prefix with a per-server "keep original names" switch.
 
 - `tools/list` returns `<server slug>-<tool name>`. The server's existing
   `slug` (unique per org) is the prefix; the separator is `-`.
