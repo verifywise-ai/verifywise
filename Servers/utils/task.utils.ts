@@ -19,7 +19,12 @@ import {
   buildTaskReplacements,
   buildTaskUpdateReplacements,
 } from "./automation/task.automation.utils";
-import { runEventAutomations } from "./automation/automationActions.utils";
+import {
+  enqueueAutomationActions,
+  getEventAutomationActionsQuery,
+  runEventAutomations,
+} from "./automation/automationActions.utils";
+import { insertRows } from "./insertRows.utils";
 import {
   EntityType,
   getEntityLinksForTasksQuery,
@@ -103,6 +108,109 @@ const taskPeopleNames = async (
   };
 };
 
+/**
+ * Creates many tasks, each with its assignees, as createNewTaskQuery does one
+ * by one, in a fixed number of statements: their ids are taken from the
+ * sequence first so each assignee and automation event matches its task.
+ * An assignee who is not a member of the organization is left out.
+ * Each task's task_added automations are enqueued in the order given.
+ * Returns the new ids in the order given.
+ */
+export const createNewTasksQuery = async (
+  tasks: Array<{ task: ITask; assigneeIds: number[] }>,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<number[]> => {
+  if (tasks.length === 0) return [];
+  const idRows = (await sequelize.query(
+    `SELECT nextval(pg_get_serial_sequence('tasks', 'id'))::int AS id
+       FROM generate_series(1, :count)`,
+    { replacements: { count: tasks.length }, type: QueryTypes.SELECT, transaction },
+  )) as { id: number }[];
+  const ids = idRows.map((r) => r.id);
+
+  const created = (await insertRows(
+    "tasks",
+    tasks.map(({ task }, i) => ({
+      id: ids[i],
+      organization_id: organizationId,
+      title: task.title,
+      description: task.description || null,
+      creator_id: task.creator_id,
+      due_date: task.due_date || null,
+      priority: task.priority || TaskPriority.MEDIUM,
+      status: task.status || TaskStatus.OPEN,
+      categories: JSON.stringify(task.categories || []),
+      is_demo: task.is_demo || false,
+    })),
+    { transaction, returning: ["*"], model: TasksModel },
+  )) as TasksModel[];
+  const byId = new Map(created.map((t) => [Number(t.id), t]));
+
+  // Only members of the organization are assigned, read in one query.
+  const requested = tasks.map(({ assigneeIds }) => [
+    ...new Set(assigneeIds.map(Number).filter((id) => Number.isInteger(id) && id > 0)),
+  ]);
+  const candidates = [...new Set(requested.flat())];
+  const members = new Set<number>();
+  if (candidates.length > 0) {
+    const rows = (await sequelize.query(
+      `SELECT user_id FROM organization_members
+        WHERE organization_id = :organizationId AND user_id IN (:candidates)`,
+      { replacements: { organizationId, candidates }, type: QueryTypes.SELECT, transaction },
+    )) as { user_id: number }[];
+    for (const row of rows) members.add(row.user_id);
+  }
+  const assignees = requested.map((userIds) => userIds.filter((id) => members.has(id)));
+  await insertRows(
+    "task_assignees",
+    assignees.flatMap((userIds, i) =>
+      userIds.map((user_id) => ({ organization_id: organizationId, task_id: ids[i], user_id })),
+    ),
+    { transaction },
+  );
+
+  const actions = await getEventAutomationActionsQuery(organizationId, "task_added", transaction);
+  if (actions.length > 0) {
+    const userIds = [
+      ...new Set([
+        ...tasks.map(({ task }) => task.creator_id).filter((id): id is number => !!id),
+        ...assignees.flat(),
+      ]),
+    ];
+    const names = new Map<number, string | null>();
+    if (userIds.length > 0) {
+      const rows = (await sequelize.query(
+        `SELECT id, name || ' ' || surname AS full_name FROM users WHERE id IN (:userIds)`,
+        { replacements: { userIds }, type: QueryTypes.SELECT, transaction },
+      )) as { id: number; full_name: string | null }[];
+      for (const row of rows) names.set(row.id, row.full_name);
+    }
+    for (let i = 0; i < ids.length; i++) {
+      const task = byId.get(ids[i])!;
+      const creatorId = task.creator_id;
+      const replacements = buildTaskReplacements({
+        ...task.dataValues,
+        assignees: assignees[i],
+        creator_name: (creatorId ? names.get(creatorId) : null) ?? "",
+        assignee_names: assignees[i]
+          .filter((id) => names.has(id))
+          .map((id) => names.get(id))
+          .join(", "),
+      });
+      await enqueueAutomationActions(
+        actions,
+        replacements,
+        organizationId,
+        transaction,
+        `task_added, task ${ids[i]}`,
+      );
+    }
+  }
+
+  return ids;
+};
+
 // Create a new task
 export const createNewTaskQuery = async (
   task: ITask,
@@ -140,27 +248,32 @@ export const createNewTaskQuery = async (
   (createdTask.dataValues as any)["assignees"] = [];
 
   if (assignees && assignees.length > 0) {
-    for (let assignee of assignees) {
-      // Handle both formats: string/number directly, or object with user_id property
-      const userId =
+    // Handle both formats: string/number directly, or object with user_id property
+    const validUserIds = assignees
+      .map((assignee) =>
         typeof assignee === "string" || typeof assignee === "number"
           ? Number(assignee)
-          : Number(assignee.user_id);
+          : Number(assignee.user_id),
+      )
+      .filter((userId) => !isNaN(userId) && userId > 0);
 
-      if (!isNaN(userId) && userId > 0) {
-        await sequelize.query(
-          `INSERT INTO task_assignees (organization_id, task_id, user_id) VALUES (:organization_id, :task_id, :user_id) RETURNING *`,
-          {
-            replacements: {
-              organization_id: organizationId,
-              task_id: createdTask.id,
-              user_id: userId,
-            },
-            transaction,
-          },
-        );
-        (createdTask.dataValues as any)["assignees"].push(userId);
-      }
+    if (validUserIds.length > 0) {
+      const replacements: Record<string, any> = {
+        organization_id: organizationId,
+        task_id: createdTask.id,
+      };
+      const valueClauses = validUserIds.map((userId, i) => {
+        replacements[`user_id_${i}`] = userId;
+        return `(:organization_id, :task_id, :user_id_${i})`;
+      });
+      await sequelize.query(
+        `INSERT INTO task_assignees (organization_id, task_id, user_id) VALUES ${valueClauses.join(", ")} RETURNING *`,
+        {
+          replacements,
+          transaction,
+        },
+      );
+      (createdTask.dataValues as any)["assignees"].push(...validUserIds);
     }
   }
 
@@ -365,17 +478,31 @@ export const getTasksQuery = async (
   // Every task's links in one read (incident names in one more), not per task.
   const linksByTask = await getEntityLinksForTasksQuery(taskIds, organizationId);
 
+  // Every task's assignees in one read, not per task.
+  const assigneeRows = (
+    taskIds.length > 0
+      ? await sequelize.query(
+          `SELECT task_id, user_id FROM task_assignees WHERE organization_id = :organizationId AND task_id IN (:taskIds)`,
+          {
+            replacements: { organizationId, taskIds },
+            type: QueryTypes.SELECT,
+          },
+        )
+      : []
+  ) as { task_id: number; user_id: number }[];
+  const assigneesByTask = new Map<number, number[]>();
+  for (const row of assigneeRows) {
+    const bucket = assigneesByTask.get(row.task_id);
+    if (bucket) {
+      bucket.push(row.user_id);
+    } else {
+      assigneesByTask.set(row.task_id, [row.user_id]);
+    }
+  }
+
   // Add assignees and entity links to each task following the project members pattern
   for (const task of tasks) {
-    const assignees = await sequelize.query(
-      `SELECT user_id FROM task_assignees WHERE organization_id = :organizationId AND task_id = :task_id`,
-      {
-        replacements: { organizationId, task_id: task.id },
-        mapToModel: true,
-        model: TaskAssigneesModel,
-      },
-    );
-    (task.dataValues as any)["assignees"] = assignees.map((a: any) => a.user_id);
+    (task.dataValues as any)["assignees"] = assigneesByTask.get(task.id!) ?? [];
 
     const entityLinks = linksByTask.get(task.id!) ?? [];
     (task.dataValues as any)["entity_links"] = entityLinks.map((link) => ({

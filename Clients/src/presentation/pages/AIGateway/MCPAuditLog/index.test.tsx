@@ -40,11 +40,28 @@ vi.mock("../MCPInvocationDrawer", () => ({
     open ? <div data-testid="invocation-drawer">log {logId}</div> : null,
 }));
 
+const authState = vi.hoisted(() => ({ role: "Admin" }));
+vi.mock("../../../../application/hooks/useAuth", () => ({
+  useAuth: () => ({ userRoleName: authState.role }),
+}));
+
+vi.mock("../../../../application/repository/agentControlAudit.repository", () => ({
+  exportAgentControlActivity: vi.fn(),
+}));
+
+vi.mock("../../../utils/browserDownload.utils", () => ({
+  triggerBrowserDownload: vi.fn(),
+}));
+
 import { apiServices } from "../../../../infrastructure/api/networkServices";
+import { exportAgentControlActivity } from "../../../../application/repository/agentControlAudit.repository";
+import { triggerBrowserDownload } from "../../../utils/browserDownload.utils";
 import MCPAuditLogPage from "./index";
 import { storageService } from "../../../../infrastructure/storage";
 
 const mockGet = apiServices.get as unknown as ReturnType<typeof vi.fn>;
+const mockExport = exportAgentControlActivity as unknown as ReturnType<typeof vi.fn>;
+const mockDownload = triggerBrowserDownload as unknown as ReturnType<typeof vi.fn>;
 
 const mockStats = {
   total_calls: 120,
@@ -217,6 +234,92 @@ describe("MCPAuditLogPage", () => {
 
     await waitFor(() => {
       expect(mockGet).toHaveBeenCalledWith(expect.stringContaining("offset=20"));
+    });
+  });
+
+  describe("export", () => {
+    afterEach(() => {
+      authState.role = "Admin";
+    });
+
+    it.each(["Admin", "Auditor"])("offers the export to an %s", async (role) => {
+      authState.role = role;
+      mockLoad();
+      renderWithProviders(<MCPAuditLogPage />);
+      await screen.findByText("search");
+
+      expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+    });
+
+    it.each(["Editor", "Reviewer"])("hides the export from a %s", async (role) => {
+      authState.role = role;
+      mockLoad();
+      renderWithProviders(<MCPAuditLogPage />);
+      await screen.findByText("search");
+
+      expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["CSV", "csv"],
+      ["JSON", "json"],
+    ])("downloads %s with the table's current filters", async (label, format) => {
+      const blob = new Blob(["x"]);
+      mockExport.mockResolvedValue({ blob, filename: `agent-control-audit-2026-12-15.${format}` });
+      mockLoad();
+      renderWithProviders(<MCPAuditLogPage />);
+      await screen.findByText("search");
+
+      // Each filter change reloads the table (skeleton first).
+      fireEvent.change(screen.getByLabelText("Filter by tool"), { target: { value: "Bash" } });
+      await screen.findByText("search");
+      fireEvent.mouseDown(screen.getAllByRole("combobox")[1]);
+      fireEvent.click(screen.getByRole("option", { name: "Blocked" }));
+      await screen.findByText("search");
+
+      fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: label }));
+
+      await waitFor(() =>
+        expect(mockDownload).toHaveBeenCalledWith(blob, `agent-control-audit-2026-12-15.${format}`),
+      );
+      expect(mockExport).toHaveBeenCalledWith(
+        format,
+        { tool_name: "Bash", result_status: "blocked" },
+        expect.any(AbortSignal),
+      );
+    });
+
+    it("sends no filters when none are set", async () => {
+      mockExport.mockResolvedValue({ blob: new Blob(["x"]), filename: "a.csv" });
+      mockLoad();
+      renderWithProviders(<MCPAuditLogPage />);
+      await screen.findByText("search");
+
+      fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "CSV" }));
+
+      await waitFor(() =>
+        expect(mockExport).toHaveBeenCalledWith(
+          "csv",
+          { tool_name: undefined, result_status: undefined },
+          expect.any(AbortSignal),
+        ),
+      );
+    });
+
+    it("shows an error when the export fails", async () => {
+      mockExport.mockRejectedValue(new Error("403"));
+      mockLoad();
+      renderWithProviders(<MCPAuditLogPage />);
+      await screen.findByText("search");
+
+      fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "JSON" }));
+
+      expect(await screen.findByText("Could not export activity. Try again.")).toBeInTheDocument();
+      expect(mockDownload).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Export" })).not.toBeDisabled();
     });
   });
 
