@@ -1,4 +1,6 @@
 import { X509Certificate, createHash } from "crypto";
+import { readFileSync } from "fs";
+import { join } from "path";
 
 const mockAcquireByCode = jest.fn();
 const mockGetAuthCodeUrl = jest.fn();
@@ -479,6 +481,33 @@ describe("getAppToken", () => {
       built("client-2", tenant),
       built("client-1", other),
     ]).toEqual([2, 2, 1]);
+  });
+
+  it("builds a new client when the certificate changes under the same client ID", async () => {
+    const tenant = "aaaaaaaa-0000-0000-0000-000000000006";
+    const other = readFileSync(join(__dirname, "fixtures", "test-app.cert.pem"), "utf8");
+    const as = (certificate: string) => ({
+      clientId: "client-1",
+      certificate,
+      privateKey: KEY,
+      source: "organization",
+    });
+    mockAcquireByClientCredential.mockResolvedValue({ accessToken: "t" });
+    const built = () =>
+      mockCtor.mock.calls.filter((c) => c[0].auth.authority.endsWith(tenant)).map((c) => c[0]);
+
+    mockResolve.mockResolvedValue(as(CERT));
+    await getAppToken(ORG, tenant);
+    await getAppToken(ORG, tenant);
+    expect(built()).toHaveLength(1);
+
+    // Replaced without this process evicting anything, as in the sync worker.
+    mockResolve.mockResolvedValue(as(other));
+    await getAppToken(ORG, tenant);
+    expect(built()).toHaveLength(2);
+    expect(built()[1].auth.clientCertificate.thumbprintSha256).toBe(
+      createHash("sha256").update(new X509Certificate(other).raw).digest("hex"),
+    );
   });
 
   it("skips the cache when fresh is set", async () => {

@@ -108,16 +108,20 @@ async function credentialsOf(orgId: number): Promise<CopilotCredentials> {
   return credentials;
 }
 
+/** MSAL's thumbprintSha256 of the certificate; not_configured when it does not parse. */
+function thumbprintOf(creds: CopilotCredentials): string {
+  try {
+    return certificateThumbprint(new X509Certificate(creds.certificate));
+  } catch {
+    throw new MicrosoftAuthError("not_configured");
+  }
+}
+
 export function createApplication(
   creds: CopilotCredentials,
   tenant: string,
 ): ConfidentialClientApplication {
-  let thumbprintSha256: string;
-  try {
-    thumbprintSha256 = certificateThumbprint(new X509Certificate(creds.certificate));
-  } catch {
-    throw new MicrosoftAuthError("not_configured");
-  }
+  const thumbprintSha256 = thumbprintOf(creds);
   return new ConfidentialClientApplication({
     auth: {
       clientId: creds.clientId,
@@ -127,7 +131,11 @@ export function createApplication(
   });
 }
 
-/** Keyed by `${clientId}|${tenant}`: organizations may sign in with different app registrations. */
+/**
+ * Keyed by `${clientId}|${thumbprint}|${tenant}`: organizations may sign in with different app
+ * registrations, and a certificate replaced under the same client ID gets a new client even in
+ * a process that never saw the disconnect (the sync worker evicts nothing).
+ */
 const appTokenClients = new Map<string, ConfidentialClientApplication>();
 
 /**
@@ -250,7 +258,7 @@ export async function getAppToken(
 ): Promise<string> {
   const tenant = requireTenantId(tenantId);
   const credentials = await credentialsOf(orgId);
-  const cacheKey = `${credentials.clientId}|${tenant}`;
+  const cacheKey = `${credentials.clientId}|${thumbprintOf(credentials)}|${tenant}`;
   let cca = appTokenClients.get(cacheKey);
   if (!cca) {
     cca = createApplication(credentials, tenant);
