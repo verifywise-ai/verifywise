@@ -100,7 +100,7 @@ interface AccessTokenPayload {
   surname: string;         // Last name
   roleName: string;        // Role (Admin, Editor, Reviewer, Auditor)
   organizationId: number;  // Organization ID (used for data isolation)
-  tenantId: string;        // Legacy field (backward compat)
+  tenantId: string | null; // Public trust center hash (null without an organization); not used for data isolation
   expire: number;          // Expiration timestamp
 }
 
@@ -120,7 +120,7 @@ interface RefreshTokenPayload {
   surname: string;
   roleName: string;
   organizationId: number;
-  tenantId: string;        // Legacy field
+  tenantId: string | null; // Public trust center hash
   expire: number;
 }
 
