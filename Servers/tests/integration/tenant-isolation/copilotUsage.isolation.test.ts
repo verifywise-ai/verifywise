@@ -30,6 +30,7 @@ jest.mock("../../../extensions/copilot-usage/graphClient", () => ({
 import { sequelize } from "../../../database/db";
 import { QueryTypes, Transaction } from "sequelize";
 import { GraphError } from "../../../extensions/copilot-usage/graphClient";
+import { encrypt } from "../../../utils/encryption.utils";
 import { MicrosoftAuthError } from "../../../extensions/copilot-usage/microsoftAuth";
 import { createTestProject } from "../../factories";
 import { cleanupDatabase, createTestUser, seedTwoOrgsAndUsers, type TwoOrgsSeed } from "../helpers";
@@ -659,9 +660,12 @@ describe("copilot usage routes", () => {
     await put(b, "/settings", { notify_user_ids: [b.userId] }).expect(200);
     const purposeB = await addApprovedPurpose(b.orgId, b.userId, "Private purpose B");
     await addSyncRows(b.orgId, purposeB, "b");
+    // B's stored hash key, as its first sync would have seeded it from the environment.
+    // B's own requests below read it; none of A's may change it.
     await sequelize.query(
-      `INSERT INTO copilot_usage_credentials (organization_id) VALUES (:orgId)`,
-      { replacements: { orgId: b.orgId } },
+      `INSERT INTO copilot_usage_credentials (organization_id, hash_key_encrypted)
+       VALUES (:orgId, :hashKey)`,
+      { replacements: { orgId: b.orgId, hashKey: encrypt("placeholder-hash-key") } },
     );
     const policyB = await insert(
       `INSERT INTO policy_manager (organization_id, title) VALUES (:orgId, 'Private policy B')`,

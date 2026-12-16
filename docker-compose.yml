@@ -82,7 +82,8 @@ services:
       # - COPILOT_USAGE_CLIENT_ID=${COPILOT_USAGE_CLIENT_ID:-}
       # - COPILOT_USAGE_CERTIFICATE=${COPILOT_USAGE_CERTIFICATE:-}
       # - COPILOT_USAGE_PRIVATE_KEY=${COPILOT_USAGE_PRIVATE_KEY:-}
-      # Optional. When set it is used for every organization and must never change once used.
+      # Optional. When set it becomes each organization's key the first time one is needed;
+      # after that the stored key is used and changing this has no effect.
       # - COPILOT_USAGE_HASH_KEY=${COPILOT_USAGE_HASH_KEY:-}
       # - COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS=${COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS:-}
     restart: unless-stopped
@@ -130,7 +131,8 @@ services:
       # - COPILOT_USAGE_CLIENT_ID=${COPILOT_USAGE_CLIENT_ID:-}
       # - COPILOT_USAGE_CERTIFICATE=${COPILOT_USAGE_CERTIFICATE:-}
       # - COPILOT_USAGE_PRIVATE_KEY=${COPILOT_USAGE_PRIVATE_KEY:-}
-      # Optional. When set it is used for every organization and must never change once used.
+      # Optional. When set it becomes each organization's key the first time one is needed;
+      # after that the stored key is used and changing this has no effect.
       # - COPILOT_USAGE_HASH_KEY=${COPILOT_USAGE_HASH_KEY:-}
       # - COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS=${COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS:-}
     restart: unless-stopped

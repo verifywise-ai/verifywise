@@ -345,7 +345,7 @@ Connects an organization to its Microsoft 365 tenant. It is available to every o
 | `COPILOT_USAGE_CLIENT_ID` | Application (client) ID of the Entra app registration | No (the three credentials work as a set) |
 | `COPILOT_USAGE_CERTIFICATE` | The app's public certificate, PEM | No (the three credentials work as a set) |
 | `COPILOT_USAGE_PRIVATE_KEY` | The certificate's private key, PEM, without a passphrase | No (the three credentials work as a set) |
-| `COPILOT_USAGE_HASH_KEY` | A random secret for the keyed hashes that stand for people and prompts. When set, it is used for every organization. When not set, each organization gets its own key, generated once. Never change it once used: every person and prompt would count as new, so they are checked again (LLM spend) and findings repeat | No |
+| `COPILOT_USAGE_HASH_KEY` | A random secret for the keyed hashes that stand for people and prompts. When set, it becomes each organization's key the first time that organization needs one; when not set, each organization gets its own random key. After that the stored key is used and changing this variable has no effect, so people and prompts keep matching across processes and restarts | No |
 | `COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS` | Comma-separated organization ids whose Admins may read recent prompts of the chosen teams live from Microsoft. Nothing is stored. Only for a test tenant; never list a customer organization. There is no wildcard. It adds the Prompts tab for those organizations | No |
 
 - Every organization sees Copilot usage in the catalog and an Admin can enable it, whatever is set here.
@@ -358,7 +358,7 @@ Connects an organization to its Microsoft 365 tenant. It is available to every o
 COPILOT_USAGE_CLIENT_ID=00000000-0000-0000-0000-000000000000
 COPILOT_USAGE_CERTIFICATE="-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----"
 COPILOT_USAGE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----"
-# Optional. Never change it once used.
+# Optional. Seeds each organization's key the first time one is needed; later changes have no effect.
 COPILOT_USAGE_HASH_KEY=<output of: openssl rand -hex 32>
 ```
 

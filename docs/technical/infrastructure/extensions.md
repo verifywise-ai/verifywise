@@ -1202,12 +1202,14 @@ while the connection is anything but `not_connected`. Removing it leaves the row
 because it also holds the hash key.
 
 **Hash key.** The key behind the hashes that stand for people and prompts
-(`hash.ts`) is `COPILOT_USAGE_HASH_KEY` when set, for every organization.
-Otherwise each organization gets 32 random bytes, generated once and stored
-encrypted in the same row. It must never change once used: after a change every
-person and prompt counts as new, so they are checked again (LLM spend) and
-findings repeat. Setting the variable on a deployment that already generated keys
-has that effect too.
+(`hash.ts`) is stored per organization, encrypted in the same row, and every
+process (API and BullMQ worker) reads it from there. The first time an
+organization needs one, `COPILOT_USAGE_HASH_KEY`, if set, becomes its key;
+otherwise it gets 32 random bytes. After that the stored key is used and changing
+the variable has no effect (a process whose variable differs logs a warning once
+per organization). A stored key must never change: after a change every person
+and prompt counts as new, so they are checked again (LLM spend) and findings
+repeat.
 
 See the [configuration reference](../../deployment/CONFIGURATION_REFERENCE.md#copilot-usage)
 for the variables and the Microsoft app registration.

@@ -5,6 +5,10 @@ jest.mock("../../../database/db", () => ({
     transaction: (work: (t: unknown) => unknown) => work({}),
   },
 }));
+const mockLog = jest.fn();
+jest.mock("../../../utils/logger/fileLogger", () => ({
+  logStructured: (...args: unknown[]) => mockLog(...args),
+}));
 
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -69,6 +73,7 @@ const sqlCalls = () => mockQuery.mock.calls.map((call) => String(call[0]));
 
 beforeEach(() => {
   mockQuery.mockReset();
+  mockLog.mockReset();
   for (const name of ENV_NAMES) {
     saved[name] = process.env[name];
     delete process.env[name];
@@ -306,11 +311,41 @@ describe("credentials service", () => {
     expect(sqlCalls().some((sql) => /DELETE/.test(sql))).toBe(false);
   });
 
-  it("hashKeyFor uses env COPILOT_USAGE_HASH_KEY when set", async () => {
+  it("hashKeyFor seeds the stored key from env COPILOT_USAGE_HASH_KEY", async () => {
     process.env.COPILOT_USAGE_HASH_KEY = "  deployment-hash-key  ";
-    fakeDb({});
+    let seeded: string | undefined;
+    mockQuery.mockImplementation(async (sql: string, options: { replacements?: any }) => {
+      if (/^\s*SELECT[\s\S]*FROM copilot_usage_credentials/.test(sql)) return [];
+      if (/INSERT INTO copilot_usage_credentials/.test(sql)) {
+        seeded = options.replacements.hashKey;
+        return [[{ hash_key_encrypted: seeded }], 1];
+      }
+      return [[], 0];
+    });
     expect(await hashKeyFor(ORG)).toBe("deployment-hash-key");
-    expect(mockQuery).not.toHaveBeenCalled();
+    expect(decrypt(seeded!)).toBe("deployment-hash-key");
+  });
+
+  it("hashKeyFor uses the stored key when env differs, and warns once", async () => {
+    process.env.COPILOT_USAGE_HASH_KEY = "changed-env-key";
+    fakeDb({ credentials: { hash_key_encrypted: encrypt("stored-key") } });
+    const orgId = 4242;
+    expect(await hashKeyFor(orgId)).toBe("stored-key");
+    expect(await hashKeyFor(orgId)).toBe("stored-key");
+    expect(sqlCalls().some((sql) => /INSERT/.test(sql))).toBe(false);
+    expect(mockLog).toHaveBeenCalledTimes(1);
+    const [level, message] = mockLog.mock.calls[0];
+    expect(level).toBe("warn");
+    expect(message).not.toContain("stored-key");
+    expect(message).not.toContain("changed-env-key");
+  });
+
+  it("hashKeyFor in a process without env reads the key another process seeded from env", async () => {
+    // The API had COPILOT_USAGE_HASH_KEY and stored it; the worker has none.
+    fakeDb({ credentials: { hash_key_encrypted: encrypt("deployment-hash-key") } });
+    expect(await hashKeyFor(ORG)).toBe("deployment-hash-key");
+    expect(sqlCalls().some((sql) => /INSERT/.test(sql))).toBe(false);
+    expect(mockLog).not.toHaveBeenCalled();
   });
 
   it("hashKeyFor returns the stored key", async () => {
@@ -353,6 +388,30 @@ describe("credentials service", () => {
     expect(first).toMatch(/^[0-9a-f]{64}$/);
     expect(second).toBe(first);
     expect(decrypt(stored!)).toBe(first);
+  });
+
+  it("hashKeyFor gives concurrent first callers the same env-seeded key", async () => {
+    process.env.COPILOT_USAGE_HASH_KEY = "deployment-hash-key";
+    let stored: string | undefined;
+    let pendingReads = 0;
+    mockQuery.mockImplementation(async (sql: string, options: { replacements?: any }) => {
+      if (/^\s*SELECT[\s\S]*FROM copilot_usage_credentials/.test(sql)) {
+        if (pendingReads < 2) {
+          pendingReads += 1;
+          return [];
+        }
+        return stored ? [{ hash_key_encrypted: stored }] : [];
+      }
+      if (/INSERT INTO copilot_usage_credentials/.test(sql)) {
+        // COALESCE keeps the first stored value, and DO UPDATE returns it to both.
+        stored = stored ?? options.replacements.hashKey;
+        return [[{ hash_key_encrypted: stored }], 1];
+      }
+      return [[], 0];
+    });
+    const [first, second] = await Promise.all([hashKeyFor(ORG), hashKeyFor(ORG)]);
+    expect(first).toBe("deployment-hash-key");
+    expect(second).toBe(first);
   });
 
   it("hashKeyFor keeps an existing key on a row without one", async () => {

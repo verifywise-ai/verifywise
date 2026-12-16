@@ -3,6 +3,7 @@ import { QueryTypes } from "sequelize";
 import { sequelize } from "../../database/db";
 import { decrypt, encrypt } from "../../utils/encryption.utils";
 import { frontendBaseUrl } from "../../utils/frontendUrl.utils";
+import { logStructured } from "../../utils/logger/fileLogger";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { CopilotCredentialsError, type CopilotCredentialsErrorCode } from "./copilotUsage.errors";
 
@@ -310,20 +311,35 @@ export async function removeAppRegistration(orgId: number): Promise<AppRegistrat
   });
 }
 
+/** Organizations already warned in this process that the environment's hash setting differs. */
+const warnedHashMismatch = new Set<number>();
+
 /**
- * The key the organization's people identifiers are hashed with. COPILOT_USAGE_HASH_KEY, when
- * set, wins for every organization, so a deployment's existing data keeps matching. Otherwise
- * each organization gets 32 random bytes (hex), generated once: the upsert keeps a key that
- * is already stored, so concurrent callers all end up with the first one, and it never
- * changes afterwards.
+ * The key the organization's people identifiers are hashed with. It is stored per organization
+ * and never changes once stored, so every process (the API and the BullMQ worker) hashes with
+ * the same key whatever its environment holds. The first time an organization needs one, the
+ * stored key is seeded from COPILOT_USAGE_HASH_KEY when that is set (so a deployment's existing
+ * data keeps matching), otherwise from 32 random bytes (hex). The upsert keeps a key that is
+ * already stored, so concurrent first callers all end up with the same one.
  */
 export async function hashKeyFor(orgId: number): Promise<string> {
   const fromEnv = envValue(process.env.COPILOT_USAGE_HASH_KEY);
-  if (fromEnv) return fromEnv;
 
   return inOrganizationQueryScope(orgId, async () => {
     const existing = (await loadRow(orgId))?.hash_key_encrypted;
-    if (existing) return decrypt(existing);
+    if (existing) {
+      const stored = decrypt(existing);
+      if (fromEnv && fromEnv !== stored && !warnedHashMismatch.has(orgId)) {
+        warnedHashMismatch.add(orgId);
+        logStructured(
+          "warn",
+          `Copilot usage hash setting differs from the stored one for organization ${orgId}; the stored one is used`,
+          "hashKeyFor",
+          "credentials.service.ts",
+        );
+      }
+      return stored;
+    }
 
     const rows = await write<{ hash_key_encrypted: string | null }>(
       `INSERT INTO copilot_usage_credentials (organization_id, hash_key_encrypted)
@@ -331,7 +347,7 @@ export async function hashKeyFor(orgId: number): Promise<string> {
        ON CONFLICT (organization_id) DO UPDATE SET
          hash_key_encrypted = COALESCE(copilot_usage_credentials.hash_key_encrypted, EXCLUDED.hash_key_encrypted)
        RETURNING hash_key_encrypted;`,
-      { orgId, hashKey: encrypt(randomBytes(32).toString("hex")) },
+      { orgId, hashKey: encrypt(fromEnv ?? randomBytes(32).toString("hex")) },
     );
     const stored = rows[0]?.hash_key_encrypted ?? (await loadRow(orgId))?.hash_key_encrypted;
     if (!stored) throw new Error("Copilot usage hash key could not be stored");

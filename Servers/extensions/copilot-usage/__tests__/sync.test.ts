@@ -35,6 +35,10 @@ jest.mock("../connection.service", () => ({
   markNeedsAttention: (...a: unknown[]) => mockNeedsAttention(...a),
   write: jest.fn(),
 }));
+// The organization's stored hash key; reading it is credentials.service's concern.
+jest.mock("../credentials.service", () => ({
+  hashKeyFor: async () => "placeholder-hash-key",
+}));
 const mockSettings = jest.fn();
 jest.mock("../settings.service", () => ({ readSettings: () => mockSettings() }));
 const mockTeams = jest.fn();
@@ -153,7 +157,6 @@ const failure = (promise: Promise<unknown>) =>
 beforeEach(() => {
   jest.resetAllMocks();
   mockLogged.length = 0;
-  process.env.COPILOT_USAGE_HASH_KEY = "placeholder-hash-key";
   deadline = new AbortController();
   heartbeat = jest.fn(async () => undefined);
   assertOwned = jest.fn(async () => undefined);
