@@ -367,12 +367,14 @@ router.use(requireExtensionEnabled("mlflow"));
 The key → id lookup is cached in process. The catalog only changes through
 migrations.
 
-Copilot usage adds a check before the catalog lookup: on a deployment without
-the Microsoft app credentials, every organization gets the same 404 as a key
-that is not in the catalog, and `isExtensionEnabledForOrganization` answers
-false. The catalog service hides the extension the same way (`listAll` leaves it
-out, `getByKey`, `enable` and `updateConfiguration` answer 404). The check
-reads the environment on every call and is never cached.
+Copilot usage also goes through `isExtensionAvailable`
+(`copilot-usage/copilotUsage.availability.ts`), which the middleware and the
+catalog service call before the catalog lookup. It answers true for every
+extension, so Copilot usage is listed for every organization even on a
+deployment without the Microsoft app credentials. What it still does for Copilot
+usage is log, once per variable, that a variable an older release read
+(`COPILOT_USAGE_ORG_IDS`, `COPILOT_USAGE_PROMPT_PREVIEW`) is set and no longer
+does anything.
 
 ### Test connection
 
@@ -468,7 +470,7 @@ that always reads **Enabled** or **Disabled**.
 | `jira-incidents` | data_management | none (post-enable panel, stored in `jira_incidents_config`) | `Servers/extensions/jira-incidents/` | `Extensions/jira-incidents/` | Imported incidents; a Jira chip on the incidents table and the incident header (`components/JiraIssueChip`) |
 | `dataset-bulk-upload` | data_management | none | `Servers/extensions/dataset-bulk-upload/` | `Extensions/dataset-bulk-upload/` | Datasets → **Bulk upload** |
 | `framework-import` | data_management | none | `Servers/extensions/framework-import/` (routers in `Servers/routes/v1/frameworkImport.route.ts` and `Servers/routes/v1/importedFrameworkAssessment.route.ts`) | `Framework/Components/FrameworkImportModal.tsx` | Organizational frameworks page → **Imported frameworks** list and **Import from Excel**; a use case's Frameworks tab → add an imported framework and assess it like a bundled one. |
-| `copilot-usage` | monitoring | none (the connection is made on its settings panel) | `Servers/extensions/copilot-usage/` (router in `Servers/routes/v1/copilotUsage.route.ts`) | `Extensions/copilot-usage/` | The extension's own settings page: Microsoft 365 connection, teams, settings, automatic checks, who is notified about findings. Needs the deployment's Microsoft app credentials. Sensitive uses and their approvals are edited on `/shadow-ai/copilot`. |
+| `copilot-usage` | monitoring | none (the connection is made on its settings panel) | `Servers/extensions/copilot-usage/` (router in `Servers/routes/v1/copilotUsage.route.ts`) | `Extensions/copilot-usage/` | The extension's own settings page: Microsoft 365 connection, teams, settings, automatic checks, who is notified about findings. Uses the deployment's Microsoft app credentials when set, otherwise the app registration an Admin adds on the page. Sensitive uses and their approvals are edited on `/shadow-ai/copilot`. |
 
 Client dirs are relative to `Clients/src/presentation/pages/`.
 
@@ -517,9 +519,9 @@ The full list is in `Servers/swagger.yaml` under `/extensions/...`.
 
 Slack and Copilot usage need deployment-level settings. Slack:
 `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` and `SLACK_API_URL` on the server, and
-`VITE_SLACK_CLIENT_ID` and `VITE_SLACK_URL` on the client. Copilot usage: five
-`COPILOT_USAGE_*` variables on the server, which also decide which organizations
-see it (see [Copilot usage](#copilot-usage) and the
+`VITE_SLACK_CLIENT_ID` and `VITE_SLACK_URL` on the client. Copilot usage: optional
+`COPILOT_USAGE_*` variables on the server, a default Microsoft app for every
+organization (see [Copilot usage](#copilot-usage) and the
 [configuration reference](../../deployment/CONFIGURATION_REFERENCE.md#copilot-usage)).
 The other extensions are configured per organization in the UI.
 
@@ -1175,16 +1177,38 @@ is never stored. See [Checks](#checks). The [Findings tab](#findings-tab) lists 
 the Overview tab counts the open ones, and the [prompt report](#live-prompt-preview) shows the
 result beside each prompt.
 
-**Availability.** Copilot usage is available to every organization on a
-deployment with the Microsoft app credentials set
-(`copilot-usage/copilotUsage.availability.ts`). It needs all four
-(`COPILOT_USAGE_CLIENT_ID`, `_CERTIFICATE`, `_PRIVATE_KEY`, `_HASH_KEY`).
-Missing or blank credentials close it for everyone: the catalog list leaves it
-out and every route answers 404, even for an organization that enabled it before. The values are
-read from the environment on every call and never cached, so a change applies
-once the backend has been restarted with it.
-`COPILOT_USAGE_HASH_KEY` keys the hashes that stand for people and prompts
-(`hash.ts`); after a change of it every person and prompt counts as new.
+**Availability.** Copilot usage is listed for every organization on every
+deployment (`copilot-usage/copilotUsage.availability.ts`). What an organization
+signs in to Microsoft with is decided per organization by
+`credentials.service.ts`: its own saved app registration, else the deployment's
+(`COPILOT_USAGE_CLIENT_ID`, `_CERTIFICATE`, `_PRIVATE_KEY`, all three), else
+none, and then connecting fails with `not_configured`. The environment is read
+on every call and never cached, so a change applies once the backend has been
+restarted with it.
+
+**Organization app registration.** An Admin adds the organization's own Microsoft
+app on the settings page (client ID, certificate PEM, private key PEM) with
+`GET`, `PUT` and `DELETE /api/v1/copilot-usage/app-registration`, all behind
+`authorize("extension.admin")`. The row in `copilot_usage_credentials` (one per
+organization, row-level security, in the tenant-isolation registry) holds the
+client ID, the certificate and the private key encrypted with `ENCRYPTION_KEY`.
+The responses carry the client ID, the certificate's SHA-256 thumbprint and its
+expiry, and the redirect URI to add to the app
+(`<FRONTEND_URL>/extensions/copilot-usage/callback`), never the certificate body
+or the key. The form is offered only when the deployment has no credentials or the
+organization has already saved its own. A saved registration wins over the
+deployment's. Saving, replacing or removing it answers 409 `disconnect_first`
+while the connection is anything but `not_connected`. Removing it leaves the row,
+because it also holds the hash key.
+
+**Hash key.** The key behind the hashes that stand for people and prompts
+(`hash.ts`) is `COPILOT_USAGE_HASH_KEY` when set, for every organization.
+Otherwise each organization gets 32 random bytes, generated once and stored
+encrypted in the same row. It must never change once used: after a change every
+person and prompt counts as new, so they are checked again (LLM spend) and
+findings repeat. Setting the variable on a deployment that already generated keys
+has that effect too.
+
 See the [configuration reference](../../deployment/CONFIGURATION_REFERENCE.md#copilot-usage)
 for the variables and the Microsoft app registration.
 
@@ -1701,7 +1725,7 @@ not in time order, and `from.user.displayName` is an id, so names come from
 `manual`, `scheduled` and `disconnect`. `copilotUsageReadiness` (`sync.ts`) names
 the first missing step: an active connection, the confirmed employee notice, a
 team, an LLM key, a sensitive use that is on. The worker does the reading, so it
-needs the same `COPILOT_USAGE_*` values as the backend.
+needs the same `COPILOT_USAGE_*` values as the backend, when the deployment sets them.
 
 - **What is read.** Each person is read from a day before their watermark,
   because Microsoft can deliver a prompt late, but never from before they were
@@ -1803,7 +1827,7 @@ The code is `syncEarlier.ts`.
 - **Coverage.** `earlier_left` is true while part of the days is not read for
   somebody, `earlier_read` once earlier prompts of somebody were read, `earlier_cut` while
   `earlier_from` shortens the days of somebody.
-- **Limits.** An earlier prompt that Microsoft delivers more than 24 hours late can be missed. A changed `COPILOT_USAGE_HASH_KEY` makes everybody
+- **Limits.** An earlier prompt that Microsoft delivers more than 24 hours late can be missed. A changed hash key (see Availability) makes everybody
   new, so their earlier prompts are read again.
 
 #### Finding notifications

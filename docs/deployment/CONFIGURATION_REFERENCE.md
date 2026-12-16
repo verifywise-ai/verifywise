@@ -338,18 +338,19 @@ MLflow, Azure AI Foundry, Jira Assets and Jira incidents call the address an Adm
 
 ### Copilot usage
 
-Connects an organization to its Microsoft 365 tenant. It is available to every organization once the deployment has a Microsoft Entra app registration that you own. It sends the text of the prompts it checks to the provider of the LLM key the organization chooses, and does not store that text. Details: [Extensions, Copilot usage](../technical/infrastructure/extensions.md#copilot-usage).
+Connects an organization to its Microsoft 365 tenant. It is available to every organization. The deployment can supply one Microsoft Entra app registration that you own as the default for all of them; without it, an Admin of each organization adds the organization's own app registration on the Copilot usage settings page. It sends the text of the prompts it checks to the provider of the LLM key the organization chooses, and does not store that text. Details: [Extensions, Copilot usage](../technical/infrastructure/extensions.md#copilot-usage).
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `COPILOT_USAGE_CLIENT_ID` | Application (client) ID of the Entra app registration | For Copilot usage |
-| `COPILOT_USAGE_CERTIFICATE` | The app's public certificate, PEM | For Copilot usage |
-| `COPILOT_USAGE_PRIVATE_KEY` | The certificate's private key, PEM, without a passphrase | For Copilot usage |
-| `COPILOT_USAGE_HASH_KEY` | A random secret for the keyed hashes that stand for people and prompts. Keep it: after a change every person and prompt counts as new | For Copilot usage |
+| `COPILOT_USAGE_CLIENT_ID` | Application (client) ID of the Entra app registration | No (the three credentials work as a set) |
+| `COPILOT_USAGE_CERTIFICATE` | The app's public certificate, PEM | No (the three credentials work as a set) |
+| `COPILOT_USAGE_PRIVATE_KEY` | The certificate's private key, PEM, without a passphrase | No (the three credentials work as a set) |
+| `COPILOT_USAGE_HASH_KEY` | A random secret for the keyed hashes that stand for people and prompts. When set, it is used for every organization. When not set, each organization gets its own key, generated once. Never change it once used: every person and prompt would count as new, so they are checked again (LLM spend) and findings repeat | No |
 | `COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS` | Comma-separated organization ids whose Admins may read recent prompts of the chosen teams live from Microsoft. Nothing is stored. Only for a test tenant; never list a customer organization. There is no wildcard. It adds the Prompts tab for those organizations | No |
 
-- With the first four set, every organization sees Copilot usage in the catalog and an Admin can enable it.
-- If any of the first four is missing or blank, Copilot usage is unavailable to every organization: it does not show in the catalog and its routes answer 404. The values are read on every request, but the backend only sees a changed environment after it restarts.
+- Every organization sees Copilot usage in the catalog and an Admin can enable it, whatever is set here.
+- With the first three set, they are the default for every organization. An organization that saves its own app registration uses that instead.
+- If any of the first three is missing or blank, the deployment has no default: the settings page then shows the Admin a form for the organization's own client ID, certificate and private key (stored encrypted, never shown again), and connecting fails until one is saved. The values are read on every request, but the backend only sees a changed environment after it restarts.
 - If the certificate or key is not valid PEM, or does not match the certificate registered in Entra, the connect step fails and nothing is stored.
 - Write a PEM value on one line, with a literal `\n` between its lines. The server turns each `\n` back into a line break.
 
@@ -360,11 +361,11 @@ COPILOT_USAGE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVAT
 COPILOT_USAGE_HASH_KEY=<output of: openssl rand -hex 32>
 ```
 
-Set them on the backend and, with the same values, on the worker, which runs the syncs. `docker-compose.yml` passes only the variables it lists to each container, so uncomment the Copilot usage block of both, or use an env file as `docker-compose.prod.yml` does. The Ansible templates, the Kubernetes manifests and the Helm chart do not pass these variables yet.
+Set the ones you use on the backend and, with the same values, on the worker, which runs the syncs. `docker-compose.yml` passes only the variables it lists to each container, so uncomment the Copilot usage block of both, or use an env file as `docker-compose.prod.yml` does. The Ansible templates, the Kubernetes manifests and the Helm chart do not pass these variables yet.
 
 #### Entra app registration
 
-Create one app registration for the deployment, in your own Microsoft Entra tenant.
+Create one app registration for the deployment, in your own Microsoft Entra tenant. An organization that has no default available follows the same steps for its own app registration, with its Admin entering the client ID, certificate and private key on the Copilot usage settings page (the page shows the redirect URI to copy). The organization's app can't be changed while Microsoft 365 is connected.
 
 1. **Supported account types:** accounts in any organizational directory (multi-tenant). Each customer organization consents to it in its own tenant.
 2. **Credential:** upload the public certificate under Certificates. Do not create a client secret: the app signs in with the certificate only.
