@@ -8,6 +8,7 @@ import { TaskStatus } from "../../domain.layer/enums/task-status.enum";
 import { effectiveRiskLevelSql } from "../../utils/riskLevel.utils";
 import { projectVisibilitySql } from "../../utils/projectVisibility.utils";
 import { actingProjectViewer, NO_PROJECT_VIEWER } from "./useCaseScope";
+import { frameworkProgress } from "../../utils/frameworkProgress.utils";
 
 // --- Read Tools ---
 
@@ -152,63 +153,43 @@ const getDashboardOverview = async (_params: {}, organizationId: number): Promis
   }
 };
 
+/**
+ * One use case's progress per framework, counted as the console's progress
+ * bars count it (frameworkProgress). Each framework reports its own named
+ * tracks (controls, clauses, annexes, items...) rather than one mixed total,
+ * and a percentage of null where nothing is tracked. The use case's access is
+ * checked by the tool bridge (useCaseRefusalForTool) before this runs.
+ */
 const getProjectComplianceProgress = async (
   params: { project_id: number },
   organizationId: number,
 ): Promise<any> => {
   try {
-    // Get frameworks for project
     const frameworks = (await sequelize.query(
-      `SELECT pf.framework_id, f.name as framework_name
+      `SELECT pf.id AS project_framework_id, pf.framework_id, f.name AS framework_name
        FROM projects_frameworks pf
        LEFT JOIN frameworks f ON f.id = pf.framework_id
-       WHERE pf.project_id = :project_id AND pf.organization_id = :organization_id`,
+       WHERE pf.project_id = :project_id AND pf.organization_id = :organization_id
+       ORDER BY pf.framework_id`,
       {
         replacements: { project_id: params.project_id, organization_id: organizationId },
         type: QueryTypes.SELECT,
       },
-    )) as any[];
+    )) as { project_framework_id: number; framework_id: number; framework_name: string }[];
 
-    // Get control completion stats
-    const controlStats = (await sequelize.query(
-      `SELECT
-         COUNT(*) as total_controls,
-         COUNT(CASE WHEN status = 'Completed' THEN 1 END) as completed_controls
-       FROM controls
-       WHERE project_id = :project_id AND organization_id = :organization_id`,
-      {
-        replacements: { project_id: params.project_id, organization_id: organizationId },
-        type: QueryTypes.SELECT,
-      },
-    )) as any[];
-
-    // Get assessment progress
-    const assessmentStats = (await sequelize.query(
-      `SELECT COUNT(*) as total_assessments
-       FROM assessments
-       WHERE project_id = :project_id AND organization_id = :organization_id`,
-      {
-        replacements: { project_id: params.project_id, organization_id: organizationId },
-        type: QueryTypes.SELECT,
-      },
-    )) as any[];
-
-    const totalControls = parseInt(controlStats[0]?.total_controls || "0");
-    const completedControls = parseInt(controlStats[0]?.completed_controls || "0");
+    const perFramework = [];
+    for (const f of frameworks) {
+      perFramework.push({
+        id: f.framework_id,
+        name: f.framework_name,
+        progress: await frameworkProgress(f, organizationId),
+      });
+    }
 
     return {
       project_id: params.project_id,
-      frameworks: frameworks.map((f: any) => ({
-        id: f.framework_id,
-        name: f.framework_name,
-      })),
+      frameworks: perFramework,
       framework_count: frameworks.length,
-      control_progress: {
-        total: totalControls,
-        completed: completedControls,
-        percentage: totalControls > 0 ? Math.round((completedControls / totalControls) * 100) : 0,
-      },
-      assessment_count: parseInt(assessmentStats[0]?.total_assessments || "0"),
     };
   } catch (error) {
     logger.error("Error getting project compliance progress:", error);
