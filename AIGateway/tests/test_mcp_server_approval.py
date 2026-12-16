@@ -51,11 +51,16 @@ def _row(**over):
 def fakes(monkeypatch):
     state = SimpleNamespace(
         row=_row(), saved=None, updated=None, discovery=[], approvals=[],
-        withdrawn=[], refs=[], withdraw_result=None,
+        withdrawn=[], refs=[], withdraw_result=None, scopes=[],
     )
 
-    async def get_one(org_id, server_id):
+    async def get_one(org_id, server_id, **scope):
+        state.scopes.append(scope)
         return dict(state.row)
+
+    async def get_all(org_id, **scope):
+        state.scopes.append(scope)
+        return [dict(state.row)]
 
     async def create(org_id, data):
         state.saved = data
@@ -86,6 +91,7 @@ def fakes(monkeypatch):
         return OK
 
     monkeypatch.setattr(router.mcp_servers_crud, "get_mcp_server", get_one)
+    monkeypatch.setattr(router.mcp_servers_crud, "get_all_mcp_servers", get_all)
     monkeypatch.setattr(router.mcp_servers_crud, "create_mcp_server", create)
     monkeypatch.setattr(router.mcp_servers_crud, "update_mcp_server", update)
     monkeypatch.setattr(router.mcp_servers_crud, "set_server_approval", set_approval)
@@ -376,3 +382,36 @@ class TestReadShape:
 
         with pytest.raises(ValueError):
             await servers_crud.set_server_approval(1, 9, "pending_review", 7, None)
+
+
+class TestVisibility:
+    """GET scope: Admins see every server; other roles see approved servers and
+    their own submissions. The rule itself runs in SQL (see the reads test
+    below and test_tool_roles_db.py::test_server_visibility_by_role)."""
+
+    @pytest.mark.parametrize("role,is_admin", [("Admin", True), ("Editor", False), ("Auditor", False)])
+    async def test_reads_pass_the_viewer_scope(self, fakes, role, is_admin):
+        await router.list_mcp_servers(_request(role=role, user_id=5))
+        await router.get_mcp_server(9, _request(role=role, user_id=5))
+        assert fakes.scopes == [{"viewer_id": 5, "is_admin": is_admin}] * 2
+
+    async def test_hidden_server_by_id_is_404(self, fakes, monkeypatch):
+        monkeypatch.setattr(router.mcp_servers_crud, "get_mcp_server", AsyncMock(return_value=None))
+        with pytest.raises(HTTPException) as e:
+            await router.get_mcp_server(9, _request(role="Editor", user_id=5))
+        assert e.value.status_code == 404 and e.value.detail == "MCP server not found"
+
+    async def test_read_sql_scopes_non_admins(self, monkeypatch):
+        queries = _capture_db(monkeypatch, servers_crud, rows=[], first=None)
+        await servers_crud.get_all_mcp_servers(1, viewer_id=5, is_admin=False)
+        await servers_crud.get_mcp_server(1, 9, viewer_id=5, is_admin=False)
+        for sql, params in queries:
+            assert "CAST(:is_admin AS boolean)" in sql
+            assert "OR s.approval_status = 'active'" in sql
+            assert "OR s.submitted_by = CAST(:viewer_id AS integer)" in sql
+            assert params["is_admin"] is False and params["viewer_id"] == 5
+
+    async def test_internal_reads_default_to_the_admin_view(self, monkeypatch):
+        queries = _capture_db(monkeypatch, servers_crud, rows=[], first=None)
+        await servers_crud.get_mcp_server(1, 9)
+        assert queries[0][1]["is_admin"] is True

@@ -175,9 +175,10 @@ async def roles_crud(monkeypatch):
             await session.close()
 
     import crud.mcp_agent_keys as keys_crud
+    import crud.mcp_servers as servers_crud
     import services.mcp_proxy_service as proxy_service
 
-    for module in (crud, keys_crud, proxy_service):
+    for module in (crud, keys_crud, servers_crud, proxy_service):
         monkeypatch.setattr(module, "get_db", test_db)
 
     async def sql(statement, **params):
@@ -358,3 +359,43 @@ async def test_key_create_and_update_with_bad_role_save_nothing(roles_crud):
     assert await crud.get_key_roles(org, key) == []
     assert await keys_crud.update_agent_key(org, key, {}, role_ids=[mine["id"]]) is not None
     assert [r["id"] for r in await crud.get_key_roles(org, key)] == [mine["id"]]
+
+
+async def test_server_visibility_by_role(roles_crud):
+    """Admins see every server; Editors and Auditors see approved servers plus
+    their own submissions, never a colleague's pending or rejected one."""
+    import crud.mcp_servers as servers
+
+    sql = roles_crud.sql
+    editor = await sql("SELECT id FROM users ORDER BY id LIMIT 1")
+    colleague = await sql("SELECT id FROM users WHERE id <> :e ORDER BY id LIMIT 1", e=editor)
+    if editor is None or colleague is None:
+        pytest.skip("needs two users in the test database")
+    org = await _sa_org(roles_crud)
+
+    async def server(slug, status, submitted_by=None):
+        return await sql(
+            "INSERT INTO ai_gateway_mcp_servers (organization_id, name, slug, url, approval_status, submitted_by) "
+            "VALUES (:org, :slug, :slug, 'https://example.test/mcp', :status, :by) RETURNING id",
+            org=org, slug=slug, status=status, by=submitted_by,
+        )
+
+    live = await server("live", "active")
+    mine = await server("mine", "pending_review", editor)
+    mine_rejected = await server("mine-rejected", "rejected", editor)
+    theirs = await server("theirs", "pending_review", colleague)
+    theirs_rejected = await server("theirs-rejected", "rejected", colleague)
+
+    async def ids(**scope):
+        return {s["id"] for s in await servers.get_all_mcp_servers(org, **scope)}
+
+    assert await ids(viewer_id=editor, is_admin=True) == {live, mine, mine_rejected, theirs, theirs_rejected}
+    assert await ids(viewer_id=editor, is_admin=False) == {live, mine, mine_rejected}
+    assert await servers.get_mcp_server(org, mine, viewer_id=editor, is_admin=False) is not None
+    assert await servers.get_mcp_server(org, theirs, viewer_id=editor, is_admin=False) is None
+    assert await servers.get_mcp_server(org, theirs_rejected, viewer_id=editor, is_admin=False) is None
+    assert await servers.get_mcp_server(org, theirs, viewer_id=editor, is_admin=True) is not None
+    # An Auditor who submitted nothing sees only approved servers.
+    auditor = await sql("SELECT id FROM users WHERE id NOT IN (:e, :c) ORDER BY id LIMIT 1", e=editor, c=colleague)
+    assert await ids(viewer_id=auditor, is_admin=False) == {live}
+    assert await ids(viewer_id=None, is_admin=False) == {live}

@@ -27,7 +27,13 @@ def _serialize(row) -> dict:
     return out
 
 
-async def get_all_mcp_servers(org_id: int) -> list[dict]:
+async def get_all_mcp_servers(
+    org_id: int, viewer_id: Optional[int] = None, is_admin: bool = True
+) -> list[dict]:
+    """The organization's servers. A non-Admin viewer (is_admin=False) gets the
+    approved ones plus their own submissions of any status; other people's
+    pending or rejected submissions are left out. The default is the Admin
+    view, for Admin routes and internal callers."""
     async with get_db() as db:
         result = await db.execute(
             text("""
@@ -69,9 +75,14 @@ async def get_all_mcp_servers(org_id: int) -> list[dict]:
                 LEFT JOIN users sb ON s.submitted_by = sb.id
                 LEFT JOIN users rb ON s.reviewed_by = rb.id
                 WHERE s.organization_id = :org_id
+                  AND (
+                      CAST(:is_admin AS boolean)
+                      OR s.approval_status = 'active'
+                      OR s.submitted_by = CAST(:viewer_id AS integer)
+                  )
                 ORDER BY s.created_at DESC
             """),
-            {"org_id": org_id},
+            {"org_id": org_id, "is_admin": is_admin, "viewer_id": viewer_id},
         )
         rows = result.mappings().all()
         return [
@@ -80,7 +91,11 @@ async def get_all_mcp_servers(org_id: int) -> list[dict]:
     return []
 
 
-async def get_mcp_server(org_id: int, server_id: int) -> Optional[dict]:
+async def get_mcp_server(
+    org_id: int, server_id: int, viewer_id: Optional[int] = None, is_admin: bool = True
+) -> Optional[dict]:
+    """One server; None when it is not found or, for a non-Admin viewer, is
+    someone else's pending or rejected submission (see get_all_mcp_servers)."""
     async with get_db() as db:
         result = await db.execute(
             text("""
@@ -123,8 +138,13 @@ async def get_mcp_server(org_id: int, server_id: int) -> Optional[dict]:
                 LEFT JOIN users rb ON s.reviewed_by = rb.id
                 WHERE s.organization_id = :org_id
                   AND s.id = :server_id
+                  AND (
+                      CAST(:is_admin AS boolean)
+                      OR s.approval_status = 'active'
+                      OR s.submitted_by = CAST(:viewer_id AS integer)
+                  )
             """),
-            {"org_id": org_id, "server_id": server_id},
+            {"org_id": org_id, "server_id": server_id, "is_admin": is_admin, "viewer_id": viewer_id},
         )
         row = result.mappings().first()
         if not row:

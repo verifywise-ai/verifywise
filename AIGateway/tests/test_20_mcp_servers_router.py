@@ -46,10 +46,10 @@ def _row(**over):
 def fakes(monkeypatch):
     state = {"row": _row(), "saved": None, "discovery": []}
 
-    async def get_one(org_id, server_id):
+    async def get_one(org_id, server_id, **scope):
         return dict(state["row"])
 
-    async def get_all(org_id):
+    async def get_all(org_id, **scope):
         return [dict(state["row"])]
 
     async def create(org_id, data):

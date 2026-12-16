@@ -51,6 +51,12 @@ APPROVAL_FIELDS = (
 )
 
 
+def _viewer(request: Request) -> dict:
+    """Read scope for GET: Admins see every server; other roles see approved
+    servers and their own submissions (spec section 4)."""
+    return {"viewer_id": get_user_id(request), "is_admin": get_role(request) == "Admin"}
+
+
 def _present(server: dict, request: Request) -> dict:
     """Response shape: never auth_config; a masked hint for Admins only."""
     out = {k: v for k, v in server.items() if k != "auth_config"}
@@ -80,7 +86,7 @@ async def list_mcp_servers(request: Request) -> Any:
 
     org_id = get_org_id(request)
 
-    servers = await mcp_servers_crud.get_all_mcp_servers(org_id)
+    servers = await mcp_servers_crud.get_all_mcp_servers(org_id, **_viewer(request))
     return {"servers": [_present(s, request) for s in servers]}
 
 
@@ -103,7 +109,7 @@ async def get_mcp_server(server_id: int, request: Request) -> Any:
 
     org_id = get_org_id(request)
 
-    server = await mcp_servers_crud.get_mcp_server(org_id, server_id)
+    server = await mcp_servers_crud.get_mcp_server(org_id, server_id, **_viewer(request))
     if not server:
         raise HTTPException(status_code=404, detail="MCP server not found")
 
