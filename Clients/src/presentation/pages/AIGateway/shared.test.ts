@@ -696,6 +696,15 @@ describe("AIGateway shared utilities", () => {
       );
     });
 
+    it("names the tool roles and the schema as the source of a would-block", () => {
+      expect(describeMcpDecision("would_block", null, "tool_role")?.template).toBe(
+        "Would have been blocked by this key's tool roles",
+      );
+      expect(describeMcpDecision("would_block", null, "schema")?.template).toBe(
+        "Would have been blocked: arguments did not match the tool's schema",
+      );
+    });
+
     it("names the tool list only when the outcome came from a tool list check", () => {
       expect(describeMcpDecision("would_block", null, "tool_acl")?.template).toBe(
         "Would have been blocked by this key's tool list",

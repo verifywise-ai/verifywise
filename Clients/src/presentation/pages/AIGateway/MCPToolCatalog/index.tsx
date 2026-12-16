@@ -33,8 +33,10 @@ interface MCPTool {
   server_id: number;
   server_name?: string;
   tool_name: string;
+  /** The exact name agents see, built by the gateway; never rebuilt here. */
+  agent_name?: string;
   description: string | null;
-  risk_level: "low" | "medium" | "high";
+  risk_level: "low" | "medium" | "high" | "critical";
   requires_approval: boolean;
   input_schema: Record<string, any> | null;
   is_active: boolean;
@@ -55,6 +57,7 @@ const RISK_LEVEL_ITEMS = [
   { _id: "low", name: "Low" },
   { _id: "medium", name: "Medium" },
   { _id: "high", name: "High" },
+  { _id: "critical", name: "Critical" },
 ];
 
 const RISK_COLORS: Record<string, { bg: string; text: string; border: string }> = {
@@ -69,6 +72,11 @@ const RISK_COLORS: Record<string, { bg: string; text: string; border: string }> 
     border: vwPalette.status.warning.border,
   },
   high: {
+    bg: vwPalette.accent.red.bg,
+    text: vwPalette.status.error.text,
+    border: vwPalette.status.error.border,
+  },
+  critical: {
     bg: vwPalette.accent.red.bg,
     text: vwPalette.status.error.text,
     border: vwPalette.status.error.border,
@@ -270,10 +278,17 @@ export default function MCPToolCatalogPage() {
       rowKey={(tool) => tool.id}
       onRowClick={(tool) => openEditModal(tool)}
       renderRow={(tool) => [
-        <Stack direction="row" alignItems="center" gap="8px">
-          <Wrench size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-          <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{tool.tool_name}</Typography>
-        </Stack>,
+        <Box>
+          <Stack direction="row" alignItems="center" gap="8px">
+            <Wrench size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+            <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{tool.tool_name}</Typography>
+          </Stack>
+          {tool.agent_name && (
+            <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "2px", ml: "22px" }}>
+              {tool.agent_name}
+            </Typography>
+          )}
+        </Box>,
         renderRiskBadge(tool.risk_level),
         <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
           {tool.description || "—"}
@@ -455,6 +470,9 @@ export default function MCPToolCatalogPage() {
             onChange={(e) => setForm((p) => ({ ...p, risk_level: e.target.value as string }))}
             getOptionValue={(item) => item._id}
           />
+          <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "-8px" }}>
+            Tool roles reach this tool only when their highest risk level is at or above this one.
+          </Typography>
 
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Box>

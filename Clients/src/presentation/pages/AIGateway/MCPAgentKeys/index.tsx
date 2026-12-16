@@ -21,6 +21,7 @@ import Field from "../../../components/Inputs/Field";
 import Select from "../../../components/Inputs/Select";
 import DatePicker from "../../../components/Inputs/Datepicker";
 import Chip from "../../../components/Chip";
+import MultiSelect from "../../../components/Inputs/MultiSelect";
 import Toggle from "../../../components/Inputs/Toggle";
 import StandardModal from "../../../components/Modals/StandardModal";
 import { PageHeaderExtended } from "../../../components/Layout/PageHeaderExtended";
@@ -58,6 +59,12 @@ interface CreateAgentKeyPayload {
   expires_at?: string;
   enforcement_mode?: EnforcementMode;
   apply_tool_lists_to_hook?: boolean;
+  role_ids?: number[];
+}
+
+interface ToolRoleOption {
+  id: number;
+  name: string;
 }
 
 interface AgentKey {
@@ -81,6 +88,8 @@ interface AgentKey {
   enforcement_mode_changed_by_name?: string | null;
   /** Missing on older gateways; treated as off (tool lists apply to the MCP proxy only). */
   apply_tool_lists_to_hook?: boolean;
+  /** Missing on older gateways; treated as no roles. */
+  role_ids?: number[];
 }
 
 const EMPTY_CREATE_FORM = {
@@ -92,7 +101,10 @@ const EMPTY_CREATE_FORM = {
   expires_at: "",
   enforcement_mode: "enforce" as EnforcementMode,
   apply_tool_lists_to_hook: false,
+  role_ids: [] as number[],
 };
+
+const ROLES_HELPER = "No role: the key's own tool lists apply with no risk ceiling.";
 
 const MONITOR_CONFIRM_BODY =
   'Guardrails and approval rules are still checked, and so are the key\'s tool lists for calls through the MCP proxy, and for native tool calls when the key\'s "Also apply tool lists to native tool calls" setting is on. Every match is logged in Activity as "Would block" or "Would need approval". No approval requests are created. Rate limits still apply.';
@@ -130,6 +142,35 @@ function NativeToolListsToggle({
   );
 }
 
+/** Tool roles picker with its helper, shared by the create and settings modals. */
+function ToolRolesSelect({
+  id,
+  roles,
+  value,
+  onChange,
+}: {
+  id: string;
+  roles: ToolRoleOption[];
+  value: number[];
+  onChange: (ids: number[]) => void;
+}) {
+  return (
+    <Box>
+      <MultiSelect
+        id={id}
+        label="Tool roles"
+        placeholder="No role"
+        items={roles.map((r) => ({ _id: r.id, name: r.name }))}
+        value={value}
+        onChange={(e) => onChange((e.target.value as unknown as number[]).map(Number))}
+      />
+      <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "6px" }}>
+        {ROLES_HELPER}
+      </Typography>
+    </Box>
+  );
+}
+
 /** Mode select with its explanation, shared by the create and change-mode modals. */
 function EnforcementModeSelect({
   id,
@@ -161,6 +202,7 @@ export default function MCPAgentKeysPage() {
   const formatDate = useFormattedDate();
   const { t: tr } = useTranslation();
   const [keys, setKeys] = useState<AgentKey[]>([]);
+  const [roles, setRoles] = useState<ToolRoleOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activityKey, setActivityKey] = useState<{ id: number; name: string } | null>(null);
@@ -184,6 +226,7 @@ export default function MCPAgentKeysPage() {
   // Change-mode modal for an existing key
   const [modeTarget, setModeTarget] = useState<AgentKey | null>(null);
   const [modeValue, setModeValue] = useState<EnforcementMode>("enforce");
+  const [rolesValue, setRolesValue] = useState<number[]>([]);
   const [nativeListsValue, setNativeListsValue] = useState(false);
   const [modeError, setModeError] = useState("");
   const [modeSubmitting, setModeSubmitting] = useState(false);
@@ -219,6 +262,14 @@ export default function MCPAgentKeysPage() {
     loadData();
   }, [loadData]);
 
+  // Roles only label and fill the pickers, so a failure here leaves the keys usable.
+  useEffect(() => {
+    apiServices
+      .get<Record<string, any>>("/ai-gateway/mcp/tool-roles")
+      .then((res) => setRoles(res?.data?.data || []))
+      .catch(() => setRoles([]));
+  }, []);
+
   const handleCreate = () => {
     if (!createForm.name.trim()) {
       setCreateError("Name is required");
@@ -247,6 +298,7 @@ export default function MCPAgentKeysPage() {
       if (createForm.rate_limit_rpm) payload.rate_limit_rpm = Number(createForm.rate_limit_rpm);
       if (createForm.expires_at) payload.expires_at = new Date(createForm.expires_at).toISOString();
 
+      if (createForm.role_ids.length > 0) payload.role_ids = createForm.role_ids;
       if (createForm.allowed_tools.trim())
         payload.allowed_tools = parseToolList(createForm.allowed_tools);
       if (createForm.blocked_tools.trim())
@@ -279,15 +331,26 @@ export default function MCPAgentKeysPage() {
     setModeTarget(key);
     setModeValue(keyMode(key));
     setNativeListsValue(appliesToNative(key));
+    setRolesValue(key.role_ids ?? []);
     setModeError("");
   };
 
   /** Only the settings that differ from the key's current values. */
   const settingsChanges = (key: AgentKey) => {
-    const changes: { enforcement_mode?: EnforcementMode; apply_tool_lists_to_hook?: boolean } = {};
+    const changes: {
+      enforcement_mode?: EnforcementMode;
+      apply_tool_lists_to_hook?: boolean;
+      role_ids?: number[];
+    } = {};
     if (modeValue !== keyMode(key)) changes.enforcement_mode = modeValue;
     if (nativeListsValue !== appliesToNative(key))
       changes.apply_tool_lists_to_hook = nativeListsValue;
+    const currentRoles = key.role_ids ?? [];
+    if (
+      rolesValue.length !== currentRoles.length ||
+      rolesValue.some((id) => !currentRoles.includes(id))
+    )
+      changes.role_ids = rolesValue;
     return changes;
   };
 
@@ -426,6 +489,7 @@ export default function MCPAgentKeysPage() {
               { label: "Prefix", width: 140 },
               { label: "Rate limit", width: 100 },
               { label: "Tools", width: 160 },
+              { label: "Tool roles", width: 160 },
               { label: "Created", width: 200 },
               { label: "", width: 90, align: "right" },
             ]}
@@ -493,6 +557,25 @@ export default function MCPAgentKeysPage() {
                   {(key.allowed_tools?.length > 0 || key.blocked_tools?.length > 0) && (
                     <Typography sx={{ fontSize: 12, color: palette.text.tertiary, width: "100%" }}>
                       {appliesToNative(key) ? "MCP proxy and native calls" : "MCP proxy only"}
+                    </Typography>
+                  )}
+                </Stack>,
+                <Stack direction="row" gap="6px" flexWrap="wrap">
+                  {key.role_ids?.length ? (
+                    key.role_ids.map((id) => (
+                      <Chip
+                        key={id}
+                        label={
+                          roles.find((r) => r.id === id)?.name ??
+                          fill(tr("Role #{id}"), { id: String(id) })
+                        }
+                        size="small"
+                        uppercase={false}
+                      />
+                    ))
+                  ) : (
+                    <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
+                      None
                     </Typography>
                   )}
                 </Stack>,
@@ -590,6 +673,12 @@ export default function MCPAgentKeysPage() {
             value={createForm.blocked_tools}
             onChange={(e) => setCreateForm((p) => ({ ...p, blocked_tools: e.target.value }))}
             helperText="Denylist for MCP server tools called through the proxy: these are always denied, even if also in the allowlist. Comma-separated; leave empty to block none. Applies to native tool calls only when the setting below is on."
+          />
+          <ToolRolesSelect
+            id="mcp-agent-key-roles"
+            roles={roles}
+            value={createForm.role_ids}
+            onChange={(ids) => setCreateForm((p) => ({ ...p, role_ids: ids }))}
           />
           <NativeToolListsToggle
             checked={createForm.apply_tool_lists_to_hook}
@@ -740,6 +829,12 @@ curl -H "Authorization: Bearer ${newKey}" \\
             id="mcp-agent-key-mode-edit"
             value={modeValue}
             onChange={setModeValue}
+          />
+          <ToolRolesSelect
+            id="mcp-agent-key-roles-edit"
+            roles={roles}
+            value={rolesValue}
+            onChange={setRolesValue}
           />
           <NativeToolListsToggle checked={nativeListsValue} onChange={setNativeListsValue} />
           {modeError && (

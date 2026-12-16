@@ -818,6 +818,16 @@ export const de: Record<string, string> = {
   "Week": "Woche",
   "Month": "Monat",
   "Tool roles": "Tool-Rollen",
+  "No role": "Keine Rolle",
+  "No role: the key's own tool lists apply with no risk ceiling.":
+    "Keine Rolle: Es gelten die eigenen Tool-Listen des Schlüssels ohne Risikoobergrenze.",
+  "Role #{id}": "Rolle #{id}",
+  "Tool roles reach this tool only when their highest risk level is at or above this one.":
+    "Tool-Rollen erreichen dieses Tool nur, wenn ihre höchste Risikostufe mindestens dieser entspricht.",
+  "Would have been blocked by this key's tool roles":
+    "Wäre durch die Tool-Rollen dieses Schlüssels blockiert worden",
+  "Would have been blocked: arguments did not match the tool's schema":
+    "Wäre blockiert worden: Die Argumente entsprachen nicht dem Schema des Tools",
   "Add tool role": "Tool-Rolle hinzufügen",
   "Edit tool role": "Tool-Rolle bearbeiten",
   "Delete tool role": "Tool-Rolle löschen",
@@ -1672,6 +1682,16 @@ export const fr: Record<string, string> = {
   "Week": "Semaine",
   "Month": "Mois",
   "Tool roles": "Rôles d'outils",
+  "No role": "Aucun rôle",
+  "No role: the key's own tool lists apply with no risk ceiling.":
+    "Aucun rôle : les listes d'outils propres à la clé s'appliquent, sans plafond de risque.",
+  "Role #{id}": "Rôle n° {id}",
+  "Tool roles reach this tool only when their highest risk level is at or above this one.":
+    "Les rôles d'outils n'atteignent cet outil que si leur niveau de risque maximal est égal ou supérieur à celui-ci.",
+  "Would have been blocked by this key's tool roles":
+    "Aurait été bloqué par les rôles d'outils de cette clé",
+  "Would have been blocked: arguments did not match the tool's schema":
+    "Aurait été bloqué : les arguments ne correspondaient pas au schéma de l'outil",
   "Add tool role": "Ajouter un rôle d'outils",
   "Edit tool role": "Modifier le rôle d'outils",
   "Delete tool role": "Supprimer le rôle d'outils",
@@ -2520,6 +2540,16 @@ export const es: Record<string, string> = {
   "Week": "Semana",
   "Month": "Mes",
   "Tool roles": "Roles de herramientas",
+  "No role": "Sin rol",
+  "No role: the key's own tool lists apply with no risk ceiling.":
+    "Sin rol: se aplican las listas de herramientas propias de la clave, sin límite de riesgo.",
+  "Role #{id}": "Rol n.º {id}",
+  "Tool roles reach this tool only when their highest risk level is at or above this one.":
+    "Los roles de herramientas solo alcanzan esta herramienta cuando su nivel de riesgo máximo es igual o superior a este.",
+  "Would have been blocked by this key's tool roles":
+    "Habría sido bloqueado por los roles de herramientas de esta clave",
+  "Would have been blocked: arguments did not match the tool's schema":
+    "Habría sido bloqueado: los argumentos no coincidían con el esquema de la herramienta",
   "Add tool role": "Añadir rol de herramientas",
   "Edit tool role": "Editar rol de herramientas",
   "Delete tool role": "Eliminar rol de herramientas",

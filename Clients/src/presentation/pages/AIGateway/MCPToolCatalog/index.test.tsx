@@ -360,4 +360,37 @@ describe("MCPToolCatalogPage", () => {
 
     expect(await screen.findByText("Tool name is taken")).toBeInTheDocument();
   });
+
+  it("shows the name agents see under the tool name", async () => {
+    mockLoad([makeTool({ agent_name: "search-server-search_docs" })]);
+    renderWithProviders(<MCPToolCatalogPage />, { route: "/ai-gateway/mcp/tools" });
+
+    expect(await screen.findByText("search-server-search_docs")).toBeInTheDocument();
+  });
+
+  it("offers Critical and explains how tool roles reach the tool", async () => {
+    mockLoad([makeTool()]);
+    mockPatch.mockResolvedValue({ data: {} });
+    renderWithProviders(<MCPToolCatalogPage />, { route: "/ai-gateway/mcp/tools" });
+
+    await screen.findByText("search_docs");
+    fireEvent.click(screen.getByRole("button", { name: "Edit tool" }));
+
+    expect(
+      screen.getByText(
+        "Tool roles reach this tool only when their highest risk level is at or above this one.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(screen.getByRole("option", { name: "Critical" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(mockPatch).toHaveBeenCalledWith("/ai-gateway/mcp/tools/1", {
+        risk_level: "critical",
+        requires_approval: false,
+      });
+    });
+  });
 });
