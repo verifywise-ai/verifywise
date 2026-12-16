@@ -19,9 +19,12 @@ import VWIcon from "../VWIcon";
 import { border as borderPalette, navGroupColor, text as textPalette } from "../../themes/palette";
 import { EVALS_ITEM_ID, NAV_GROUPS, evalsDashboardRoute, resolveActive } from "./navConfig";
 import type { NavCountKey, NavExtra, NavGate, NavGroup, NavItem, NavSubItem } from "./types";
+import { NAV_CARDS } from "./navCards";
+import NavHoverCard from "./NavHoverCard";
 import type { RootState } from "../../../application/redux/store";
 import { useAuth } from "../../../application/hooks/useAuth";
 import { useCanCheck } from "../../../application/hooks/useCan";
+import { useCopilotAccess } from "../../../application/hooks/useCopilotAccess";
 import { useArenaSetting } from "../../../application/hooks/useArenaSetting";
 import { useOpenTasksCount } from "../../../application/hooks/useOpenTasksCount";
 import * as featureFlags from "../../../application/config/featureFlags";
@@ -84,6 +87,7 @@ const UnifiedSidebar: FC<UnifiedSidebarProps> = ({
   // Gate sources: the same ones today's navigation reads.
   const can = useCanCheck();
   const { isSuperAdmin } = useAuth();
+  const { canOpen: canOpenCopilot } = useCopilotAccess();
 
   // Count sources: the main sidebar's open-task fetch and the module contexts.
   const openTasks = useOpenTasksCount();
@@ -115,6 +119,7 @@ const UnifiedSidebar: FC<UnifiedSidebarProps> = ({
    */
   const gateFor = (gate: NavGate | undefined, arenaOn: boolean): GateResult => {
     if (!gate) return SHOWN;
+    if ("copilotAccess" in gate) return canOpenCopilot ? SHOWN : HIDDEN;
     if ("permission" in gate) {
       if (can(gate.permission)) return SHOWN;
       return gate.whenDenied === "disable"
@@ -445,6 +450,11 @@ const UnifiedSidebar: FC<UnifiedSidebarProps> = ({
                         <ChevronRight size={14} strokeWidth={1.5} />
                       )}
                     </Box>
+                  ) : undefined
+                }
+                hoverCard={
+                  NAV_CARDS[item.id] ? (
+                    <NavHoverCard title={item.label} card={NAV_CARDS[item.id]} />
                   ) : undefined
                 }
                 testId={`nav-item-${item.id}`}

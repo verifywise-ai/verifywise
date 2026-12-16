@@ -84,6 +84,7 @@ type SortConfig = {
 const columns = [
   { id: "ucId", label: "Use case ID", minWidth: 120, sortable: true },
   { id: "title", label: "Use case title", minWidth: 200, sortable: true },
+  { id: "template", label: "Template", minWidth: 150, sortable: true },
   { id: "risk", label: "AI risk level", minWidth: 130, sortable: true },
   { id: "role", label: "Role", minWidth: 150, sortable: true },
   { id: "startDate", label: "Start date", minWidth: 120, sortable: true },
@@ -340,6 +341,17 @@ const ProjectTableView: React.FC<IProjectTableViewProps> = ({
 
     const sortableProjects = [...projects];
 
+    // Use cases without a template stay at the bottom in both directions.
+    if (sortConfig.key === "template") {
+      const direction = sortConfig.direction === "asc" ? 1 : -1;
+      return sortableProjects.sort((a: Project, b: Project) => {
+        const aName = a.use_case_template_name ?? "";
+        const bName = b.use_case_template_name ?? "";
+        if (!aName || !bName) return aName === bName ? 0 : aName ? -1 : 1;
+        return direction * aName.localeCompare(bName);
+      });
+    }
+
     return sortableProjects.sort((a: Project, b: Project) => {
       let aValue: string | number;
       let bValue: string | number;
@@ -534,6 +546,19 @@ const ProjectTableView: React.FC<IProjectTableViewProps> = ({
                   >
                     {project.project_title}
                     {staleIds?.has(project.id) && <StaleMarker />}
+                  </TableCell>
+                )}
+
+                {isColumnVisible("template") && (
+                  <TableCell
+                    sx={{
+                      ...singleTheme.tableStyles.primary.body.cell,
+                      fontSize: "13px",
+                      backgroundColor:
+                        sortConfig.key === "template" ? "background.surface" : "inherit",
+                    }}
+                  >
+                    {project.use_case_template_name || ""}
                   </TableCell>
                 )}
 

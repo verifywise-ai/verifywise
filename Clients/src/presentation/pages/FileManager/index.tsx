@@ -546,7 +546,11 @@ const FileManager: React.FC = (): JSX.Element => {
       setIsDeletingFolder(true);
       const folderName = folderToDelete.name;
       try {
-        await handleDeleteFolder(folderToDelete.id);
+        // A refused delete has already shown the server's reason as a toast.
+        if (!(await handleDeleteFolder(folderToDelete.id))) {
+          handleCloseDeleteFolder();
+          return;
+        }
         // If viewing the deleted folder, reset to "all"
         if (typeof selectedFolder === "number" && selectedFolder === folderToDelete.id) {
           setSelectedFolder("all");
@@ -637,18 +641,20 @@ const FileManager: React.FC = (): JSX.Element => {
       const file = activeFilesData.find((f) => Number(f.id) === fileId);
       if (!file) return;
 
-      setSelectedFileForAssign({ id: fileId, name: file.fileName || "" });
-
-      // Fetch current folder assignments
+      // Saving replaces the file's folders, so the dialog opens only with the current ones.
       try {
         const folders = await getFileCurrentFolders(fileId);
+        setSelectedFileForAssign({ id: fileId, name: file.fileName || "" });
         setCurrentFileFolders(folders);
+        setIsAssignFolderModalOpen(true);
       } catch (err) {
         console.error("Error fetching file folders:", err);
-        setCurrentFileFolders([]);
+        setAlert({
+          variant: "error",
+          body: "Failed to load the folders of this file",
+          isToast: true,
+        });
       }
-
-      setIsAssignFolderModalOpen(true);
     },
     [activeFilesData, getFileCurrentFolders],
   );
@@ -665,7 +671,10 @@ const FileManager: React.FC = (): JSX.Element => {
 
       setIsSubmittingAssignment(true);
       try {
-        await handleUpdateFileFolders(selectedFileForAssign.id, folderIds);
+        // The hook answers null when the server refused or could not save.
+        if (!(await handleUpdateFileFolders(selectedFileForAssign.id, folderIds))) {
+          throw new Error("Failed to update folder assignments");
+        }
         handleCloseAssignFolder();
         // Refresh folders to update file counts
         refreshFolders();

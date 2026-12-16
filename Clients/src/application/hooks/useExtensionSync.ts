@@ -15,6 +15,7 @@ export const SYNC_POLL_LIMIT_MS = 20 * 60 * 1000;
 /** Polls with nothing queued, nothing running and no new run before we say it did not start. */
 export const NOT_STARTED_AFTER_POLLS = 3;
 const DEFAULT_INTERVAL_HOURS = 24;
+const QUIET = { suppressGlobalErrorToast: true };
 
 export type SyncNowOutcome =
   | { kind: "refused"; error: unknown }
@@ -83,6 +84,8 @@ export interface UseExtensionSyncOptions {
    * sends the schedule with its own save. Default true.
    */
   persistSchedule?: boolean;
+  /** The panel describes every refusal itself, so none raises the global error toast. */
+  quiet?: boolean;
 }
 
 /**
@@ -93,10 +96,12 @@ export interface UseExtensionSyncOptions {
  */
 export function useExtensionSync(key: string, options: UseExtensionSyncOptions = {}) {
   const persistSchedule = options.persistSchedule ?? true;
+  const quiet = options.quiet ?? false;
   const queryClient = useQueryClient();
   const statusQuery = useExtensionSyncStatus(key);
   const [isSyncing, setIsSyncing] = useState(false);
   const [scheduleError, setScheduleError] = useState(false);
+  const [scheduleFailure, setScheduleFailure] = useState<unknown>(null);
   const [schedule, setScheduleState] = useState<ScheduleState>({
     enabled: false,
     interval_hours: DEFAULT_INTERVAL_HOURS,
@@ -139,12 +144,15 @@ export function useExtensionSync(key: string, options: UseExtensionSyncOptions =
       const seq = ++scheduleSeq.current;
       scheduleQueue.current = scheduleQueue.current.then(async () => {
         try {
-          const saved = await updateExtensionSchedule(key, patch);
+          const saved = await (quiet
+            ? updateExtensionSchedule(key, patch, QUIET)
+            : updateExtensionSchedule(key, patch));
           savedSchedule.current = { enabled: saved.enabled, interval_hours: saved.interval_hours };
           queryClient.setQueryData<ExtensionSyncStatus>(extensionSyncStatusKey(key), (prev) =>
             prev ? { ...prev, schedule: saved } : prev,
           );
-        } catch {
+        } catch (error) {
+          if (mountedRef.current) setScheduleFailure(error);
           burstFailed.current = true;
         }
         // Only the newest request decides what the controls show.
@@ -156,14 +164,15 @@ export function useExtensionSync(key: string, options: UseExtensionSyncOptions =
         burstFailed.current = false;
       });
     },
-    [key, queryClient, persistSchedule, schedule],
+    [key, queryClient, persistSchedule, quiet, schedule],
   );
 
   const syncNow = useCallback(async (): Promise<SyncNowOutcome> => {
     setIsSyncing(true);
     let previousRunId: number | null;
     try {
-      previousRunId = (await startExtensionRun(key)).previousRunId ?? null;
+      const started = await (quiet ? startExtensionRun(key, QUIET) : startExtensionRun(key));
+      previousRunId = started.previousRunId ?? null;
     } catch (error) {
       setIsSyncing(false);
       return { kind: "refused", error };
@@ -198,7 +207,7 @@ export function useExtensionSync(key: string, options: UseExtensionSyncOptions =
     if (!mountedRef.current) return { kind: "unmounted" };
     setIsSyncing(false);
     return outcome;
-  }, [key, queryClient]);
+  }, [key, queryClient, quiet]);
 
   return {
     status: statusQuery.data ?? null,
@@ -208,6 +217,8 @@ export function useExtensionSync(key: string, options: UseExtensionSyncOptions =
     schedule,
     setSchedule,
     scheduleError,
+    /** What the latest failed schedule save threw; only means something with `scheduleError`. */
+    scheduleFailure,
     clearScheduleError: () => setScheduleError(false),
   };
 }

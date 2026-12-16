@@ -3,6 +3,7 @@ import { getMrmOrgSettings } from "../../../utils/mrmSettings.utils";
 import { getRetentionCutoffQuery, pruneMetricsBatchQuery } from "../../../utils/mrmRetention.utils";
 import { safeRecordRetentionRun } from "../../../utils/dataRetention.utils";
 import logger from "../../../utils/logger/fileLogger";
+import { inOrganizationScope } from "../../../utils/rlsScope.utils";
 
 /**
  * MRM (Model Risk Management) — daily metric-retention prune.
@@ -88,16 +89,21 @@ export async function runRetentionPrune(organizationId: number): Promise<Retenti
 export async function runRetentionPruneAllOrgs(): Promise<void> {
   const organizations = await getAllOrganizationsQuery();
   for (const org of organizations) {
-    if (org.id === undefined || org.id === null) continue;
+    const organizationId = org.id;
+    if (organizationId === undefined || organizationId === null) continue;
     try {
-      const summary = await runRetentionPrune(org.id);
+      // RLS: run the org's queries inside a scoped transaction; the catch
+      // stays outside the scope so a failure rolls back and skips only this org.
+      const summary = await inOrganizationScope(organizationId, () =>
+        runRetentionPrune(organizationId),
+      );
       if (summary.deleted > 0 || summary.capped) {
         logger.info(
-          `MRM retention prune org ${org.id}: deleted=${summary.deleted} batches=${summary.batches} capped=${summary.capped} cutoff=${summary.cutoff}`,
+          `MRM retention prune org ${organizationId}: deleted=${summary.deleted} batches=${summary.batches} capped=${summary.capped} cutoff=${summary.cutoff}`,
         );
       }
     } catch (error) {
-      logger.error(`❌ MRM retention prune failed for org ${org.id}:`, error);
+      logger.error(`❌ MRM retention prune failed for org ${organizationId}:`, error);
     }
   }
 }

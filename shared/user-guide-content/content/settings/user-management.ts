@@ -33,7 +33,7 @@ export const userManagementContent: ArticleContent = {
         {
           icon: 'Lock',
           title: 'Password',
-          description: 'Change your account password.',
+          description: 'Change your account password and set up two-factor authentication.',
         },
         {
           icon: 'Users',
@@ -147,6 +147,45 @@ export const userManagementContent: ArticleContent = {
       variant: 'tip',
       title: 'Password best practices',
       text: 'Your new password needs 8 to 128 characters, including an uppercase letter, a lowercase letter, a number and a special character. Change your password from time to time.',
+    },
+    {
+      type: 'heading',
+      id: 'two-factor-authentication',
+      level: 2,
+      text: 'Two-factor authentication',
+    },
+    {
+      type: 'paragraph',
+      text: 'Two-factor authentication adds a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, Authy or 1Password) to your password sign-in. You turn it on in Settings, in the Password section.',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: 'Go to Settings and select the Password section' },
+        { text: 'Under **Two-factor authentication (TOTP)**, click **Enable MFA**' },
+        { text: 'Scan the QR code with your authenticator app, or type the manual key into it' },
+        { text: 'Enter the 6-digit code the app shows and click **Verify & enable**' },
+        { text: 'Save the 10 recovery codes, then click **Done**' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'From then on, after your password the sign-in page asks for a code from the app. If you lose the app, enter one of your recovery codes instead. Each recovery code works once.',
+    },
+    {
+      type: 'callout',
+      variant: 'warning',
+      title: 'Recovery codes are shown once',
+      text: 'Keep the recovery codes somewhere safe. If you run low, click **Regenerate recovery codes**: you confirm with your password and a code, and the old codes stop working.',
+    },
+    {
+      type: 'paragraph',
+      text: 'To turn it off, click **Disable MFA** and confirm with your password and a code from the app or a recovery code.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      text: 'Two-factor authentication applies to password sign-in. When you sign in with Microsoft or your identity provider, that provider handles the second factor. A deployment can also require it for Admins, who then get a grace period (7 days by default) to set it up before sign-in asks for it.',
     },
     {
       type: 'heading',

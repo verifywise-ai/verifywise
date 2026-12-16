@@ -16,6 +16,10 @@ import { recordEntityFieldChangeBulk } from "../../../../utils/changeHistory.bas
 const mockUnnotifiedImpl = jest.fn();
 const mockMarkNotifiedImpl = jest.fn();
 
+jest.mock("../../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
+
 jest.mock("../../../../utils/evidenceHub.utils", () => ({
   getStaleEvidenceRiskIdsQuery: jest.fn(),
   getUnnotifiedStaleRisksQuery: (...args: unknown[]) => mockUnnotifiedImpl(...args),

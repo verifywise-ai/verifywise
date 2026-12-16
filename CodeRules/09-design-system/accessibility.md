@@ -33,7 +33,7 @@ WCAG 2.1 compliance guidelines for VerifyWise.
 | `text.primary` | `#1c2130` | 21:1 | Yes |
 | `text.secondary` | `#344054` | 10:1 | Yes |
 | `text.tertiary` | `#475467` | 6.4:1 | Yes |
-| `primary` | `#13715B` | 5.5:1 | Yes |
+| `primary` | `#14715B` | 5.5:1 | Yes |
 | `error.text` | `#f04438` | 4.5:1 | Yes (borderline) |
 
 ## ARIA Attributes

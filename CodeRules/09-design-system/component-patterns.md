@@ -10,7 +10,7 @@ Standard patterns for common UI components in VerifyWise.
 | Padding | `8px 12px` |
 | Font size | 13px |
 | Font weight | 500 |
-| Border radius | 4px |
+| Border radius | `radiusPx.sm` (2px in phase 1) |
 | Text case | Sentence case |
 
 ```tsx
@@ -42,7 +42,7 @@ Standard patterns for common UI components in VerifyWise.
 | Height | 34px (matching buttons) |
 | Font size | 13px |
 | Border | `1px solid #d0d5dd` |
-| Border radius | 4px |
+| Border radius | `radiusPx.sm` (2px in phase 1) |
 | Label | 13px, weight 500, `mb: 4px` above input |
 
 ```tsx

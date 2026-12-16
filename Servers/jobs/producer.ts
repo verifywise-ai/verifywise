@@ -21,6 +21,7 @@ import {
   scheduleAiGatewayRiskDetection,
   scheduleAiGatewayCacheCleanup,
   scheduleMcpGatewayCleanup,
+  scheduleAiGatewayLogSeal,
   scheduleProactiveRiskAnomalyDetection,
   scheduleProactiveComplianceScoreCheck,
   scheduleProactiveTaskOverdueCheck,
@@ -31,6 +32,7 @@ import {
   scheduleMrmRetentionPrune,
   scheduleDataRetentionPrune,
   scheduleMcpOAuthCleanup,
+  scheduleCopilotUsageRetention,
   scheduleFileExpirySweep,
   scheduleIntakeConfirmationSweep,
   scheduleLifecycleConfirmationSweep,
@@ -79,6 +81,7 @@ export async function addAllJobs(): Promise<void> {
   await safeSchedule("ai-gateway-risk-detection", scheduleAiGatewayRiskDetection);
   await safeSchedule("ai-gateway-cache-cleanup", scheduleAiGatewayCacheCleanup);
   await safeSchedule("mcp-gateway-cleanup", scheduleMcpGatewayCleanup);
+  await safeSchedule("ai-gateway-log-seal", scheduleAiGatewayLogSeal);
   await safeSchedule("proactive-risk-anomaly-detection", scheduleProactiveRiskAnomalyDetection);
   await safeSchedule("proactive-compliance-score-check", scheduleProactiveComplianceScoreCheck);
   await safeSchedule("proactive-task-overdue-check", scheduleProactiveTaskOverdueCheck);
@@ -89,6 +92,7 @@ export async function addAllJobs(): Promise<void> {
   await safeSchedule("mrm-retention-prune", scheduleMrmRetentionPrune);
   await safeSchedule("data-retention-prune", scheduleDataRetentionPrune);
   await safeSchedule("mcp-oauth-cleanup", scheduleMcpOAuthCleanup);
+  await safeSchedule("copilot-usage-retention", scheduleCopilotUsageRetention);
   await safeSchedule("file-expiry-sweep", scheduleFileExpirySweep);
   await safeSchedule("intake-confirmation-sweep", scheduleIntakeConfirmationSweep);
   await safeSchedule("lifecycle-confirmation-sweep", scheduleLifecycleConfirmationSweep);

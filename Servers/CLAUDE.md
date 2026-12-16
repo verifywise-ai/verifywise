@@ -1,6 +1,6 @@
 # Servers — Backend Development Guide
 
-> **Last Updated:** 2026-11-26
+> **Last Updated:** 2026-12-16
 
 ---
 
@@ -14,6 +14,8 @@ Shared-schema isolation with `organization_id` column on all tenant-scoped table
 | `public`     | PostgreSQL extensions only (uuid-ossp, pgcrypto). Also `public.organizations` and `public.users` which EvalServer FKs reference (since EvalServer starts in parallel). |
 
 **Access:** `req.organizationId` from auth middleware. Queries use unqualified table names (resolved by `search_path`): `SELECT * FROM projects WHERE organization_id = :orgId AND id = :id`.
+
+**Organization scope check:** `npm run check:org-scope` (CI, Lint and Build) fails on a new query or Sequelize call on a table with `organization_id` that never names the organization. Scope it, or put `// org-scope: <reason>` on the line before it. Details: tenant-isolation runbook §7.1.
 
 **Security runbook:** `docs/technical/security/tenant-isolation.md` defines the deny-by-default policy, SuperAdmin exception rules, context propagation rules, and the isolation test matrix. Read it before adding or modifying tenant-scoped endpoints.
 
@@ -141,9 +143,17 @@ and the reference-data seeds that run with migrations.
 ### Layer Flow
 
 1. **Route** (`routes/{entity}.route.ts`) — Define endpoints, apply `authenticateJWT`
-2. **Controller** (`controllers/{entity}.ctrl.ts`) — Handle request, validate, call utils, use `logProcessing`/`logSuccess`/`logFailure`, return `STATUS_CODE[xxx](...)`
-3. **Utils** (`utils/{entity}.utils.ts`) — Raw SQL via `sequelize.query()` with unqualified table names and `:replacements` (including `organization_id` for tenant isolation)
-4. **Model** (`domain.layer/models/{entity}/`) — Sequelize-typescript decorators
+2. **Controller** (`controllers/{entity}.ctrl.ts`) — Handle request, validate, call utils/services, use `logProcessing`/`logSuccess`/`logFailure`, return `STATUS_CODE[xxx](...)`
+3. **Utils** (`utils/{entity}.utils.ts`) — Raw SQL via `sequelize.query()` with unqualified table names and `:replacements` (including `organization_id` for tenant isolation). This is the only data-access layer: **the repository pattern is retired** (ADR 0002, `docs/technical/adr/0002-retire-repository-pattern.md`). There is no `repositories/`; new data access goes in `utils/` (subfolders like `utils/files/` for large domains), never in controllers or services.
+4. **Services** (`services/{domain}.service.ts`) — Business logic that composes data access (`utils/`), external APIs, and domain rules. Controllers stay thin: request parse → service/util call → `STATUS_CODE[...]` response.
+5. **Model** (`domain.layer/models/{entity}/`) — Sequelize-typescript decorators
+
+**Data access vs business logic:** `utils/` owns SQL and only SQL (no HTTP
+request/response types); `services/` own orchestration and rules. New SQL
+belongs in `utils/` — legacy services with inline `sequelize.query()` calls
+(91 service files today) are grandfathered until individually touched.
+Legacy `*Service.ts` filenames (e.g. `emailService.ts`) are likewise
+grandfathered; new services use `*.service.ts`.
 
 **Don't forget:** Register new routes. New endpoints and changed API contracts belong
 under `/api/v1` (see **API Versioning** below):
@@ -163,7 +173,7 @@ Bug fixes to existing unversioned endpoints stay on their legacy router in `rout
 
 - **Frameworks 5–28 and 30** (SOC 2, GDPR, HIPAA, ...) are declared in `structures/<Name>/*.structure.ts` (registry `structures/index.ts`) and served by the generic `routes/frameworkImpl.route.ts`. Migrations `require("../../dist/structures")`, so run `npm run build` before `npm run migrate-db`. Guide: `docs/technical/guides/adding-new-framework.md`.
 - **Framework wording needs no migration** (all 29 frameworks, plus each framework's description; names are never synced). On startup, `services/frameworkTextSync` rewrites struct text that differs from `structures/`. To change wording: edit the TS, bump that framework's text revision (`textRevision` in its `.structure.ts`, or its entry in `services/frameworkTextSync/builtins.ts` for EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF), then run `npm run framework-text:record`; `structures/__tests__/frameworkTextRevisions.test.ts` fails otherwise. Adding, removing or reordering items still needs a migration. Details: "Changing an existing framework's text" in the guide.
-- **Extensions** live in `extensions/<key>/`. They are mounted at `/api/extensions/<key>` **after** the `/api/extensions` catalog router, and gated with `requireExtensionEnabled("<key>")`. Read config with `ExtensionService.getRuntimeConfiguration(key, orgId)`. Reference: `docs/technical/infrastructure/extensions.md`.
+- **Extensions** live in `extensions/<key>/`. They are mounted at `/api/extensions/<key>` **after** the `/api/extensions` catalog router, and gated with `requireExtensionEnabled("<key>")`. Read config with `ExtensionService.getRuntimeConfiguration(key, orgId)`. Reference: `docs/technical/infrastructure/extensions.md`. Newer ones (Framework import, Copilot usage) mount under `/api/v1` instead. Copilot usage is available to every organization on a deployment with the Microsoft app credentials set (`COPILOT_USAGE_CLIENT_ID`, `_CERTIFICATE`, `_PRIVATE_KEY`, `_HASH_KEY`), and answers 404 everywhere when any is missing (`extensions/copilot-usage/copilotUsage.availability.ts`).
 
 ### Background Jobs (BullMQ)
 

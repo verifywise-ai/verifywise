@@ -185,7 +185,7 @@ export const integrationGuideContent: ArticleContent = {
         { status: '400', cause: 'No `events` array, a missing required field, or an invalid `user_email`', fix: 'Send a body with an `events` array. The message names the index of the first bad event. Check that every event has user_email, destination and timestamp, and that user_email is an email address. The refused batch still counts against the hourly rate limit.' },
         { status: '401', cause: 'Missing or invalid API key', fix: 'Ensure the X-API-Key header is set with a valid, non-revoked key.' },
         { status: '413', cause: 'Batch too large', fix: 'Reduce to 10,000 or fewer events per request.' },
-        { status: '429', cause: 'The batch would go over the hourly limit', fix: 'The whole batch is refused. The hour starts with the first batch counted, not on the clock hour. Wait, send a smaller batch, or ask an Admin to raise the limit in Settings → Rate limiting.' },
+        { status: '429', cause: 'The batch would go over the hourly limit', fix: 'The whole batch is refused. The hour starts with the first batch counted, not on the clock hour. Wait, send a smaller batch, or ask an Admin to raise the limit in Settings → Limits and retention → Rate limiting.' },
         { status: '500', cause: 'An event cannot be stored: the timestamp cannot be read, or a field is too long (user_email, manager_email, department or job_title over 255 characters, destination over 512, http_method over 10)', fix: 'The whole batch is refused and nothing is stored. Send ISO 8601 timestamps and shorten the field. The refused batch still counts against the hourly rate limit.' },
       ],
     },
@@ -460,12 +460,12 @@ export const integrationGuideContent: ArticleContent = {
         {
           symptom: 'REST API returns 401',
           cause: 'Invalid or revoked API key',
-          fix: 'Verify the key is correct and has not been revoked in Settings → API keys. Create a new key if needed. Keys have the form `vw_sk_<number>_<48 hex characters>`; a key with spaces or a missing part is refused.',
+          fix: 'Verify the key is correct and has not been revoked in Settings → Data sources → API keys. Create a new key if needed. Keys have the form `vw_sk_<number>_<48 hex characters>`; a key with spaces or a missing part is refused.',
         },
         {
           symptom: 'REST API returns 429',
           cause: 'Rate limit exceeded',
-          fix: 'Check Settings → Rate limiting. Increase the limit or wait until the next hour window.',
+          fix: 'Check Settings → Limits and retention → Rate limiting. Increase the limit or wait until the next hour window.',
         },
         {
           symptom: 'Events sent but nothing in dashboard',

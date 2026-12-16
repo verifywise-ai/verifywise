@@ -1,7 +1,7 @@
 import { Column, DataType, Model, Table } from "sequelize-typescript";
 import { ITrainingRegister } from "../../interfaces/i.trainingRegister";
 import { numberValidation } from "../../validations/number.valid";
-import { ValidationException, NotFoundException } from "../../exceptions/custom.exception";
+import { ValidationException } from "../../exceptions/custom.exception";
 
 @Table({
   tableName: "trainingregistar",
@@ -337,83 +337,6 @@ export class TrainingRegistarModel
    */
   static fromJSON(json: any): TrainingRegistarModel {
     return new TrainingRegistarModel(json);
-  }
-
-  /**
-   * Static method to find training register by ID with validation
-   */
-  static async findByIdWithValidation(id: number): Promise<TrainingRegistarModel> {
-    if (!numberValidation(id, 1)) {
-      throw new ValidationException("Valid ID is required (must be >= 1)", "id", id);
-    }
-
-    const trainingRegister = await TrainingRegistarModel.findByPk(id);
-    if (!trainingRegister) {
-      throw new NotFoundException("Training register not found", "TrainingRegister", id);
-    }
-
-    return trainingRegister;
-  }
-
-  /**
-   * Static method to find training registers by status
-   */
-  static async findByStatus(
-    status: "Planned" | "In Progress" | "Completed",
-  ): Promise<TrainingRegistarModel[]> {
-    const validStatuses = ["Planned", "In Progress", "Completed"];
-    if (!validStatuses.includes(status)) {
-      throw new ValidationException("Valid status is required", "status", status);
-    }
-
-    return await TrainingRegistarModel.findAll({
-      where: { status },
-      order: [["training_name", "ASC"]],
-    });
-  }
-
-  /**
-   * Static method to find training registers by department
-   */
-  static async findByDepartment(department: string): Promise<TrainingRegistarModel[]> {
-    if (!department || department.trim().length === 0) {
-      throw new ValidationException("Department is required", "department", department);
-    }
-
-    return await TrainingRegistarModel.findAll({
-      where: { department: department.trim() },
-      order: [["training_name", "ASC"]],
-    });
-  }
-
-  /**
-   * Static method to update training register by ID
-   */
-  static async updateTrainingRegisterById(
-    id: number,
-    updateData: Partial<ITrainingRegister>,
-  ): Promise<[number, TrainingRegistarModel[]]> {
-    if (!numberValidation(id, 1)) {
-      throw new ValidationException("Valid ID is required (must be >= 1)", "id", id);
-    }
-
-    return await TrainingRegistarModel.update(updateData, {
-      where: { id },
-      returning: true,
-    });
-  }
-
-  /**
-   * Static method to delete training register by ID
-   */
-  static async deleteTrainingRegisterById(id: number): Promise<number> {
-    if (!numberValidation(id, 1)) {
-      throw new ValidationException("Valid ID is required (must be >= 1)", "id", id);
-    }
-
-    return await TrainingRegistarModel.destroy({
-      where: { id },
-    });
   }
 
   constructor(init?: Partial<ITrainingRegister>) {

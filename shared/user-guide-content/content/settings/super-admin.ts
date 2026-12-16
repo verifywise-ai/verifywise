@@ -173,7 +173,7 @@ export const superAdminContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Settings page (/super-admin/settings) has six tabs: Profile and Password for your own account, Monitoring to send logs and metrics to a central observability stack, Super Admins to elect or revoke super admins, MCP to connect Claude Code to the deployment, and API keys to create tokens for the super admin API.',
+      text: 'The Settings page (/super-admin/settings) has six tabs: Profile and Password for your own account, Monitoring to send logs and metrics to a central observability stack, Super Admins to elect or revoke super admins, MCP to connect Claude Code, Claude or ChatGPT to the deployment and to see the call log of super admin calls that belong to no organization, and API keys to create tokens for the super admin API.',
     },
     {
       type: 'heading',

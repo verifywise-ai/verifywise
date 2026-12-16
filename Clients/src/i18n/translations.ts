@@ -61,6 +61,7 @@ import {
   fr as authenticationFr,
   es as authenticationEs,
 } from "./modules/authentication";
+import { de as mfaDe, fr as mfaFr, es as mfaEs } from "./modules/mfa";
 import {
   de as automationsDe,
   fr as automationsFr,
@@ -104,6 +105,7 @@ import {
   fr as modelInventoryFr,
   es as modelInventoryEs,
 } from "./modules/modelInventory";
+import { de as mcpConnectDe, fr as mcpConnectFr, es as mcpConnectEs } from "./modules/mcpConnect";
 import { de as mcpServersDe, fr as mcpServersFr, es as mcpServersEs } from "./modules/mcpServers";
 import { de as policiesDe, fr as policiesFr, es as policiesEs } from "./modules/policies";
 import { de as reportingDe, fr as reportingFr, es as reportingEs } from "./modules/reporting";
@@ -143,6 +145,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...aiTrustIndexDe,
     ...approvalsDe,
     ...authenticationDe,
+    ...mfaDe,
     ...automationsDe,
     ...changeNoticeDe,
     ...dashboardDe,
@@ -158,6 +161,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...intakeLogicDe,
     ...intakePreviewDe,
     ...modelInventoryDe,
+    ...mcpConnectDe,
     ...mcpServersDe,
     ...policiesDe,
     ...reportingDe,
@@ -187,6 +191,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...aiTrustIndexFr,
     ...approvalsFr,
     ...authenticationFr,
+    ...mfaFr,
     ...automationsFr,
     ...changeNoticeFr,
     ...dashboardFr,
@@ -202,6 +207,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...intakeLogicFr,
     ...intakePreviewFr,
     ...modelInventoryFr,
+    ...mcpConnectFr,
     ...mcpServersFr,
     ...policiesFr,
     ...reportingFr,
@@ -231,6 +237,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...aiTrustIndexEs,
     ...approvalsEs,
     ...authenticationEs,
+    ...mfaEs,
     ...automationsEs,
     ...changeNoticeEs,
     ...dashboardEs,
@@ -246,6 +253,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...intakeLogicEs,
     ...intakePreviewEs,
     ...modelInventoryEs,
+    ...mcpConnectEs,
     ...mcpServersEs,
     ...policiesEs,
     ...reportingEs,

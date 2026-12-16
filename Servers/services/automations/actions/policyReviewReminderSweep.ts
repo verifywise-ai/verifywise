@@ -10,6 +10,7 @@ import { sendSlackNotification } from "../../slack/slackNotificationService";
 import { SlackNotificationRoutingType } from "../../../domain.layer/enums/slack.enum";
 import logger from "../../../utils/logger/fileLogger";
 import { frontendBaseUrl } from "../../../utils/frontendUrl.utils";
+import { inOrganizationScope } from "../../../utils/rlsScope.utils";
 
 /**
  * Daily policy review reminder sweep (P-H3, P-M2). Replaces the old 8 AM email
@@ -131,16 +132,21 @@ export async function runPolicyReviewReminderSweep(
 export async function runPolicyReviewReminderSweepAllOrgs(): Promise<void> {
   const organizations = await getAllOrganizationsQuery();
   for (const org of organizations) {
-    if (org.id === undefined || org.id === null) continue;
+    const organizationId = org.id;
+    if (organizationId === undefined || organizationId === null) continue;
     try {
-      const summary = await runPolicyReviewReminderSweep(org.id);
+      // RLS: run the org's queries inside a scoped transaction; the catch
+      // stays outside the scope so a failure rolls back and skips only this org.
+      const summary = await inOrganizationScope(organizationId, () =>
+        runPolicyReviewReminderSweep(organizationId),
+      );
       if (summary.candidates > 0) {
         logger.info(
-          `Policy review reminder sweep org ${org.id}: candidates=${summary.candidates} notified=${summary.notified}`,
+          `Policy review reminder sweep org ${organizationId}: candidates=${summary.candidates} notified=${summary.notified}`,
         );
       }
     } catch (error) {
-      logger.error(`❌ Policy review reminder sweep failed for org ${org.id}:`, error);
+      logger.error(`❌ Policy review reminder sweep failed for org ${organizationId}:`, error);
     }
   }
 }

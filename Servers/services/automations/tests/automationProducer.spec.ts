@@ -51,10 +51,12 @@ import {
   scheduleAiGatewayRiskDetection,
   scheduleAiGatewayCacheCleanup,
   scheduleMcpGatewayCleanup,
+  scheduleAiGatewayLogSeal,
   scheduleFileExpirySweep,
   scheduleIntakeConfirmationSweep,
   scheduleDataRetentionPrune,
   scheduleMcpOAuthCleanup,
+  scheduleCopilotUsageRetention,
   BackgroundJobsUnavailableError,
   QUEUE_CALL_TIMEOUT_MS,
 } from "../automationProducer";
@@ -246,6 +248,14 @@ describe("automationProducer", () => {
     });
   });
 
+  describe("scheduleAiGatewayLogSeal", () => {
+    it("should add a repeating job every 10 minutes", async () => {
+      await scheduleAiGatewayLogSeal();
+
+      expectSchedulerCall("ai_gateway_log_seal", { type: "ai_gateway_log_seal" }, "*/10 * * * *");
+    });
+  });
+
   describe("scheduleDataRetentionPrune", () => {
     it("should add a repeating job at 3:30 AM daily without obliterating", async () => {
       await scheduleDataRetentionPrune();
@@ -261,6 +271,19 @@ describe("automationProducer", () => {
 
       expect(mockObliterate).not.toHaveBeenCalled();
       expectSchedulerCall("mcp_oauth_cleanup", { type: "mcp_oauth" }, "45 3 * * *");
+    });
+  });
+
+  describe("scheduleCopilotUsageRetention", () => {
+    it("should add a repeating job at 4:15 AM daily without obliterating", async () => {
+      await scheduleCopilotUsageRetention();
+
+      expect(mockObliterate).not.toHaveBeenCalled();
+      expectSchedulerCall(
+        "copilot_usage_retention",
+        { type: "copilot_usage_retention" },
+        "15 4 * * *",
+      );
     });
   });
 

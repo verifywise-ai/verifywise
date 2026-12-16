@@ -37,6 +37,10 @@ declare module "express" {
      * an API token. Recorded as the channel of super admin activity.
      */
     authMethod?: "session" | "api_token";
+    /** The MCP connection (oauth_grants.id) whose access token authenticated the request. Set by authenticateJWTForMcp. */
+    mcpGrantId?: number;
+    /** The api_tokens row that authenticated the request, when it was an API token. */
+    apiTokenId?: number;
     /** Test bypass flag set by createTestApp({ bypassAuth: true }) for integration tests */
     testBypassAuth?: boolean;
     /** Per-request correlation id. Set by requestMetricsMiddleware. */

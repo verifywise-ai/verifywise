@@ -1,9 +1,30 @@
-import type { UseCaseTemplate } from "../../../../application/repository/useCaseTemplates.repository";
 import { normalizeHighRiskRoles } from "../../../../application/utils/highRiskRoles";
 import type { FormValues } from "./constants";
 
 /** Value of the template picker's "Blank use case" option. */
 export const BLANK_TEMPLATE_ID = "blank";
+
+/** Organization templates are offered as "org:<id>"; built-ins keep their own ids. */
+const ORG_TEMPLATE_PREFIX = "org:";
+
+export const orgTemplatePickerId = (id: number): string => `${ORG_TEMPLATE_PREFIX}${id}`;
+
+/** The organization template id behind a picker value, or null for a built-in or blank. */
+export function orgTemplateIdFromPickerId(value: string): number | null {
+  if (!value.startsWith(ORG_TEMPLATE_PREFIX)) return null;
+  const id = Number(value.slice(ORG_TEMPLATE_PREFIX.length));
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/** What a template (built-in or the organization's) offers the form. */
+export interface TemplateFillSource {
+  description: string | null;
+  goal: string | null;
+  target_industry: string | null;
+  ai_risk_classification: string | null;
+  high_risk_roles: readonly string[];
+  frameworks: Array<{ id: number; name: string }>;
+}
 
 /** The fields a template fills. Title, owner, dates and geography are never touched. */
 export const TEMPLATE_FIELDS = [
@@ -28,23 +49,27 @@ export const pickTemplateFields = (values: FormValues): TemplateFields => ({
 });
 
 /**
- * What a template proposes. Text goes in the user's language (`t`), the
- * classification as the form's item id, and only the recommended frameworks
- * this form offers, in the template's order. A template that suggests no role
- * proposes none, so the user's roles stay as they are.
+ * What a template proposes. Text goes through `text`: `t` for a built-in, so
+ * it is in the user's language, and as typed for an organization template.
+ * The classification goes as the form's item id, and only the recommended
+ * frameworks this form offers, in the template's order. A field the template
+ * leaves empty, and a role list it leaves empty, is not proposed, so the
+ * user's value stays as it is.
  */
 export function templateFieldValues(
-  template: UseCaseTemplate,
+  template: TemplateFillSource,
   offeredFrameworks: { _id: number; name: string }[],
   classificationId: (name: string) => number | null,
-  t: (key: string) => string,
+  text: (key: string) => string,
 ): Partial<TemplateFields> {
   const roles = normalizeHighRiskRoles(template.high_risk_roles);
   return {
-    description: t(template.description),
-    goal: t(template.goal),
-    target_industry: t(template.target_industry),
-    ai_risk_classification: classificationId(template.ai_risk_classification),
+    ...(template.description && { description: text(template.description) }),
+    ...(template.goal && { goal: text(template.goal) }),
+    ...(template.target_industry && { target_industry: text(template.target_industry) }),
+    ...(template.ai_risk_classification && {
+      ai_risk_classification: classificationId(template.ai_risk_classification),
+    }),
     ...(roles.length > 0 && { high_risk_roles: roles }),
     monitored_regulations_and_standards: template.frameworks.flatMap((fw) => {
       const offered = offeredFrameworks.find((option) => option._id === fw.id);

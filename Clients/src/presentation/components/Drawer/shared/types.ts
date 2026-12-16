@@ -41,3 +41,18 @@ export interface LinkedRisk {
 }
 
 export type { FileData };
+
+/** A requirement of another framework related to the one in the drawer. */
+export interface RelatedRequirement {
+  framework: string;
+  code: string;
+  title: string;
+  strength: "direct" | "partial";
+  rationale: string;
+}
+
+/** Related requirements of a requirement, written for its group (principle). */
+export interface RequirementRelations {
+  group: string;
+  items: RelatedRequirement[];
+}

@@ -2,7 +2,6 @@ import { Request, Response } from "express";
 
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import {
-  addFrameworkToProjectQuery,
   deleteFrameworkFromProjectQuery,
   getAllFrameworkByIdQuery,
   getAllFrameworksQuery,
@@ -16,6 +15,7 @@ import {
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
 import { hasPendingApprovalQuery } from "../utils/approvalRequest.utils";
+import { addFrameworkToUseCase } from "../services/useCaseFramework.service";
 
 import { translateError } from "../utils/i18n.utils";
 import { startEvidenceSuggestionsOnAdd } from "../services/frameworkEvidenceSuggestions";
@@ -118,14 +118,12 @@ export async function addFrameworkToProject(req: Request, res: Response): Promis
     );
     logger.debug(`🔗 Adding framework ${frameworkId} to project ${projectId}`);
 
-    // Check if project has a pending approval request
-    const hasPendingApproval = await hasPendingApprovalQuery(
-      projectId,
-      "use_case",
-      req.organizationId!,
+    const outcome = await addFrameworkToUseCase(
+      { frameworkId, projectId, organizationId: req.organizationId!, userId: req.userId! },
+      transaction,
     );
 
-    if (hasPendingApproval) {
+    if (!outcome.added && outcome.reason === "approval_pending") {
       logStructured(
         "error",
         `project ${projectId} has pending approval request`,
@@ -144,9 +142,7 @@ export async function addFrameworkToProject(req: Request, res: Response): Promis
         );
     }
 
-    // Validate framework exists
-    const framework = await FrameworkModel.findByIdWithValidation(frameworkId);
-    if (!framework) {
+    if (!outcome.added && outcome.reason === "framework_not_found") {
       logStructured(
         "error",
         `framework not found: ID ${frameworkId}`,
@@ -163,13 +159,7 @@ export async function addFrameworkToProject(req: Request, res: Response): Promis
       return res.status(404).json(STATUS_CODE[404](req.t!("Framework not found")));
     }
 
-    const result = await addFrameworkToProjectQuery(
-      frameworkId,
-      projectId,
-      req.organizationId!,
-      transaction,
-      req.userId!,
-    );
+    const result = outcome.added ? outcome.result : false;
 
     if (result) {
       await transaction.commit();

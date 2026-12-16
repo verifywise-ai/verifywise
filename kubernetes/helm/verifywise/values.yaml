@@ -57,6 +57,26 @@ aiGateway:
   # Write spend rows after the response is sent, in batches. false writes
   # them before the response: slower, but a pod killed mid-flight loses none.
   spendLogAsync: true
+  # When Redis cannot answer: "closed" refuses rate-limited requests with a
+  # 503, "open" lets them through uncounted. The Agent Control hook denies
+  # either way.
+  rateLimitFailMode: closed
+  # Monthly AI spend ceilings in USD per organization, by tier name, e.g.
+  #   quotaTiers: { standard: 500, enterprise: 5000 }
+  #   defaultQuotaTier: standard
+  # Empty turns quotas off. An organization gets its row's tier or ceiling in
+  # ai_gateway_org_quotas, else defaultQuotaTier (empty: no ceiling).
+  quotaTiers: {}
+  defaultQuotaTier: ""
+  # Optional second PostgreSQL database that keeps a copy of every log seal
+  # (LOG_SEAL_ANCHOR_DATABASE_URL), so a rewrite of the gateway's logs and
+  # their seals in the main database is still detected. Set it up with
+  # AIGateway/scripts/log_seal_anchor.sql, then create a Secret holding the URL
+  # (the gateway's role there may only insert and read) and name it here.
+  # Empty: off.
+  logSealAnchor:
+    secretName: ""
+    secretKey: LOG_SEAL_ANCHOR_DATABASE_URL
   # Scales the ai-gateway Deployment on CPU. Needs metrics-server in the
   # cluster. When enabled, replicas.aiGateway is ignored.
   autoscaling:

@@ -217,6 +217,11 @@ see `kubernetes/helm/verifywise/README.md`.
 
    The namespace has to exist first — that's the only ordering constraint.
 
+   Every deployment pins the image tag of the release it came with. To
+   upgrade, check out the new release tag and apply `kubernetes/` again, so
+   all images move together. Don't bump one deployment by hand: a frontend
+   newer than the ai-gateway offers settings the older gateway rejects.
+
 ### Wait for pods (both paths)
 
 ```bash

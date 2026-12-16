@@ -26,7 +26,7 @@ export const automationsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Trigger', text: 'What event starts the automation: a vendor, model, project, task, risk, training, policy or incident is added, updated or deleted; a vendor review date is approaching; a scheduled report is due; or an AI Detection scan finishes, finds new high-risk findings, or fails.' },
-        { bold: 'Action', text: 'What happens when the trigger fires. Today the only action is **Send Email Notification**, which emails the recipients you choose. For update triggers, the email can include a summary of the fields that changed.' },
+        { bold: 'Action', text: 'What happens when the trigger fires: **Send Email Notification** emails the recipients you choose, and **Send Teams message** posts to a Microsoft Teams channel. For update triggers, the message can include a summary of the fields that changed. An automation can have one action of each kind.' },
       ],
     },
     {
@@ -43,9 +43,31 @@ export const automationsContent: ArticleContent = {
         { text: 'Enter a name under **Automation name**. If you leave the default name, VerifyWise renames it after the trigger you pick.' },
         { text: 'Click **Add trigger** and pick the event.' },
         { text: 'Configure the trigger if it has settings, for example how many days before a vendor review date to notify, or the schedule and scope of a scheduled report.' },
-        { text: 'Click **Add action**, pick **Send Email Notification** and fill in the recipients, subject and body.' },
+        { text: 'Click **Add action**, pick **Send Email Notification** and fill in the recipients, subject and body, or pick **Send Teams message** and fill in the Teams webhook URL, title and message.' },
         { text: 'Click **Save this automation**. The automation is active as soon as it is saved. Use its switch in the list to turn it off.' },
       ],
+    },
+    {
+      type: 'heading',
+      id: 'teams',
+      level: 2,
+      text: 'Posting to Microsoft Teams',
+    },
+    {
+      type: 'paragraph',
+      text: '**Send Teams message** posts to a channel through a webhook made with the Teams **Workflows** app. No app needs to be registered in your Microsoft tenant.',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: 'In Teams, open the channel, choose **Workflows**, and pick the template that posts to a channel when a webhook request is received.' },
+        { text: 'Finish the template and copy the URL it gives you.' },
+        { text: 'In the automation, paste the URL under **Teams webhook URL**, then write the **Message title** and **Message**. Both can use the same `{{variables}}` as an email.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The URL must be an https address on logic.azure.com, api.powerplatform.com or logic.azure.us; the older Office 365 connector webhooks stopped working in May 2026. Anyone who has the URL can post to the channel, so VerifyWise stores it encrypted and never shows it again: when you open the automation later, the field shows only the address\'s host. Leave the field empty to keep the saved URL, or paste a new one to replace it. Scheduled reports can only be emailed, because a Teams message cannot carry the report files.',
     },
     {
       type: 'heading',

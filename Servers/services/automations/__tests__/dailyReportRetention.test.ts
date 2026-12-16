@@ -18,6 +18,9 @@ jest.mock("../automationProducer", () => ({
   FAILED_JOB_RETENTION: { age: 7 * 24 * 60 * 60, count: 5000 },
 }));
 
+jest.mock("../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
 jest.mock("../../../database/db", () => ({ sequelize: { query: jest.fn() } }));
 
 jest.mock("../../../utils/organization.utils", () => ({

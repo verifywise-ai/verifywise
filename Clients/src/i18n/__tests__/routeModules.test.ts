@@ -27,6 +27,15 @@ describe("modulesForPath", () => {
     );
   });
 
+  it("loads the MCP tab's strings on both pages that show it", () => {
+    expect(modulesForPath("/settings/mcp")).toEqual(
+      expect.arrayContaining(["settings", "mcpConnect"]),
+    );
+    expect(modulesForPath("/super-admin/settings")).toEqual(
+      expect.arrayContaining(["superAdmin", "mcpConnect"]),
+    );
+  });
+
   it("prefers the longest matching prefix", () => {
     const names = modulesForPath("/ai-gateway/mcp/tools");
     expect(names).toContain("mcpServers");

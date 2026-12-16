@@ -45,6 +45,30 @@ jobs:
           fi
           echo "Chart appVersion ($CHART_APPVERSION) matches release tag ($TAG)"
 
+      # The raw manifests in kubernetes/ pin their own image tags. All of them
+      # must name this release, or `kubectl apply -f kubernetes/` installs a mix
+      # of versions (an older ai-gateway behind a newer frontend rejects
+      # settings the frontend offers).
+      - name: Verify raw Kubernetes manifests use the release tag
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          found=0
+          bad=0
+          while IFS=: read -r file line ref; do
+            found=$((found + 1))
+            if [ "${ref##*:}" != "$TAG" ]; then
+              echo "::error file=$file,line=$line::$ref does not use the release tag $TAG. Set every VerifyWise image in kubernetes/*.yaml to :$TAG before publishing the release."
+              bad=1
+            fi
+          done < <(grep -HnoE 'ghcr\.io/verifywise-ai/verifywise-[a-z-]+(:[^[:space:]"'"'"']*)?' kubernetes/*.yaml)
+          if [ "$found" -eq 0 ]; then
+            echo "::error::No VerifyWise images found in kubernetes/*.yaml"
+            exit 1
+          fi
+          [ "$bad" -eq 0 ] || exit 1
+          echo "All $found VerifyWise images in kubernetes/*.yaml use $TAG"
+
   build:
     needs: preflight
     name: Build ${{ matrix.image.name }} (${{ matrix.arch }})

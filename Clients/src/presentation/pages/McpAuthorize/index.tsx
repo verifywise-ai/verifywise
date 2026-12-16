@@ -16,10 +16,10 @@ import { decideMcpAuthorizationRequest } from "../../../application/repository/m
 import { rememberMcpAuthorization } from "../../../application/utils/mcpAuthorizeReturn";
 
 /**
- * Where an MCP client such as Claude Code sends the browser to sign in
- * (Servers/mcp/oauth.ts). The signed-in user allows or declines; either way
- * the browser goes back to the client's own address, which the page names
- * before the user answers.
+ * Where an MCP client such as Claude Code, or a Claude or ChatGPT connector,
+ * sends the browser to sign in (Servers/mcp/oauth.ts). The signed-in user
+ * allows or declines; either way the browser goes back to the client's own
+ * address, which the page names before the user answers.
  *
  * Not behind ProtectedRoute: a user who is not signed in is sent to log in and
  * brought back here (mcpAuthorizeReturn), and a super admin without an
@@ -132,18 +132,32 @@ const McpAuthorize: React.FC = () => {
                 : t("Allow an MCP client to use VerifyWise")}
             </Typography>
 
-            {request.redirectsToWebsite && (
+            {request.hostedAssistant ? (
               <Alert
-                variant="warning"
+                variant="info"
                 body={fill(
                   t(
-                    "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.",
+                    "This connection is for {assistant} on {host}. {assistant} will use VerifyWise as you, from its own servers. Allow it only if you just added VerifyWise as a connector in {assistant}.",
                   ),
-                  { host: request.redirectHost },
+                  { assistant: request.hostedAssistant, host: request.redirectHost },
                 )}
                 isToast={false}
                 inline
               />
+            ) : (
+              request.redirectsToWebsite && (
+                <Alert
+                  variant="warning"
+                  body={fill(
+                    t(
+                      "This client runs on a website, {host}, not on your computer. Anyone can register a client under any name, so allow it only if you trust {host} and started this connection there.",
+                    ),
+                    { host: request.redirectHost },
+                  )}
+                  isToast={false}
+                  inline
+                />
+              )
             )}
 
             <Stack

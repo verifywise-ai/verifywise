@@ -54,26 +54,13 @@ export const getSlackWebhookByIdAndOrganizationQuery = async (
 
 /**
  * Run `work` in a transaction bound to one organization for row-level
- * security (`app.current_org`, transaction-local). Slack sends run from
- * request handlers and from background jobs alike; an explicit transaction
- * does not inherit a request's RLS scope (the RLS middleware only injects its
- * transaction when none is passed), so the organization is set here in every
- * case, including the management writes in controllers/slackWebhook.ctrl.ts.
- * A managed transaction: it commits when `work` resolves and rolls back when
- * it throws. Harmless while RLS enforcement is off.
+ * security (`app.current_org`, transaction-local). Shared helper living in
+ * ./rlsScope.utils (kept re-exported here for existing importers); see its
+ * header for the full contract.
  */
-export const withOrganizationScope = <T>(
-  organizationId: number,
-  work: (transaction: Transaction) => Promise<T>,
-): Promise<T> =>
-  sequelize.transaction(async (transaction) => {
-    await sequelize.query(`SELECT set_config('app.current_org', :org, true)`, {
-      replacements: { org: String(organizationId) },
-      type: QueryTypes.SELECT,
-      transaction,
-    });
-    return work(transaction);
-  });
+import { withOrganizationScope } from "./rlsScope.utils";
+
+export { withOrganizationScope, inOrganizationScope } from "./rlsScope.utils";
 
 /**
  * The connections a Slack event goes to: active, in the event's organization,

@@ -1,26 +1,65 @@
-import { getFileById, getFileMetadataByProjectId } from "../../utils/fileUpload.utils";
+import {
+  canUserAccessFile,
+  getFileById,
+  getFileMetadataByProjectId,
+  readableByFilter,
+} from "../../utils/fileUpload.utils";
+import {
+  actingFileReader,
+  actingProjectViewer,
+  actingUserId,
+  NO_PROJECT_VIEWER,
+  type ToolParams,
+  useCaseRefusalForTool,
+} from "./useCaseScope";
+import { MODEL_WRITE_REFUSED } from "./modelWriteScope";
+import { userEffectivePermissions, userHasPermission } from "../../utils/userPermission.utils";
 import {
   createFolderQuery,
+  getFolderByIdQuery,
   assignFilesToFolderQuery,
   removeFileFromFolderQuery,
 } from "../../utils/virtualFolder.utils";
+import { getOrganizationFileIds } from "../../utils/files/file.utils";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
+import { QueryTypes } from "sequelize";
 import logger from "../../utils/logger/fileLogger";
 
 // ============================================================================
 // Read Tools
+//
+// Every list, count and detail covers only the files the acting user can open,
+// as the File Manager does. No acting user: nothing.
 // ============================================================================
 
+/** The file when the acting user can open it; null as for a missing one. */
+const openableFile = async (
+  params: ToolParams<{ file_id: number }>,
+  organizationId: number,
+): Promise<any> => {
+  const reader = await actingFileReader(params, organizationId);
+  if (
+    !reader ||
+    !(await canUserAccessFile(params.file_id, reader.userId, reader.role, organizationId))
+  ) {
+    return null;
+  }
+  return getFileById(params.file_id, organizationId);
+};
+
 const fetchFiles = async (
-  params: { project_id?: number; entity_type?: string; limit?: number },
+  params: ToolParams<{ project_id?: number; entity_type?: string; limit?: number }>,
   organizationId: number,
 ) => {
   try {
+    const reader = await actingFileReader(params, organizationId);
+    if (!reader) return { files: [], total: 0 };
+    const access = readableByFilter("f", reader);
     let files: any[] = [];
 
     if (params.project_id) {
-      files = await getFileMetadataByProjectId(params.project_id, organizationId);
+      files = await getFileMetadataByProjectId(params.project_id, organizationId, reader);
     } else {
       const [result] = (await sequelize.query(
         `SELECT
@@ -31,8 +70,9 @@ const fetchFiles = async (
         LEFT JOIN users u ON f.uploaded_by = u.id
         LEFT JOIN projects p ON f.project_id = p.id AND p.organization_id = :organizationId
         WHERE f.organization_id = :organizationId
+          ${access.clause}
         ORDER BY f.uploaded_time DESC`,
-        { replacements: { organizationId } },
+        { replacements: { ...access.replacements, organizationId } },
       )) as [any[], number];
       files = result || [];
     }
@@ -45,8 +85,15 @@ const fetchFiles = async (
         FROM files f
         LEFT JOIN users u ON f.uploaded_by = u.id
         WHERE f.organization_id = :organizationId AND f.source = :entity_type
+          ${access.clause}
         ORDER BY f.uploaded_time DESC`,
-        { replacements: { organizationId, entity_type: params.entity_type } },
+        {
+          replacements: {
+            ...access.replacements,
+            organizationId,
+            entity_type: params.entity_type,
+          },
+        },
       )) as [any[], number];
       files = entityFiles || [];
     }
@@ -67,23 +114,23 @@ const fetchFiles = async (
   }
 };
 
-const getFileDetail = async (params: { file_id: number }, organizationId: number) => {
+const getFileDetail = async (params: ToolParams<{ file_id: number }>, organizationId: number) => {
   try {
-    const file = await getFileById(params.file_id, organizationId);
+    const file = await openableFile(params, organizationId);
     if (!file) {
       return { message: "File not found.", file_id: params.file_id };
     }
     // Return metadata without binary content
     return {
-      id: (file as any).id,
-      filename: (file as any).filename,
-      type: (file as any).type,
-      size: (file as any).size,
-      project_id: (file as any).project_id,
-      uploaded_by: (file as any).uploaded_by,
-      uploaded_time: (file as any).uploaded_time,
-      source: (file as any).source,
-      file_path: (file as any).file_path,
+      id: file.id,
+      filename: file.filename,
+      type: file.type,
+      size: file.size,
+      project_id: file.project_id,
+      uploaded_by: file.uploaded_by,
+      uploaded_time: file.uploaded_time,
+      source: file.source,
+      file_path: file.file_path,
     };
   } catch (error) {
     logger.error("Error fetching file detail:", error);
@@ -94,10 +141,14 @@ const getFileDetail = async (params: { file_id: number }, organizationId: number
 };
 
 const getFilesByEntity = async (
-  params: { entity_type: string; entity_id: number },
+  params: ToolParams<{ entity_type: string; entity_id: number }>,
   organizationId: number,
 ) => {
+  const { entity_type, entity_id } = params;
   try {
+    const reader = await actingFileReader(params, organizationId);
+    if (!reader) return { entity_type, entity_id, files: [], total: 0 };
+    const access = readableByFilter("f", reader);
     const [files] = (await sequelize.query(
       `SELECT
         f.id, f.filename, f.project_id, f.uploaded_time, f.source, f.size, f.type,
@@ -106,19 +157,16 @@ const getFilesByEntity = async (
       LEFT JOIN users u ON f.uploaded_by = u.id
       WHERE f.organization_id = :organizationId AND f.source = :entity_type
         AND (f.project_id = :entity_id OR f.org_id = :entity_id OR f.model_id = :entity_id)
+        ${access.clause}
       ORDER BY f.uploaded_time DESC`,
       {
-        replacements: {
-          organizationId,
-          entity_type: params.entity_type,
-          entity_id: params.entity_id,
-        },
+        replacements: { ...access.replacements, organizationId, entity_type, entity_id },
       },
     )) as [any[], number];
 
     return {
-      entity_type: params.entity_type,
-      entity_id: params.entity_id,
+      entity_type,
+      entity_id,
       files: files || [],
       total: (files || []).length,
     };
@@ -130,9 +178,12 @@ const getFilesByEntity = async (
   }
 };
 
-const getFileChangeHistory = async (params: { file_id: number }, organizationId: number) => {
+const getFileChangeHistory = async (
+  params: ToolParams<{ file_id: number }>,
+  organizationId: number,
+) => {
   try {
-    const file = await getFileById(params.file_id, organizationId);
+    const file = await openableFile(params, organizationId);
     if (!file) {
       return { message: "File not found.", file_id: params.file_id };
     }
@@ -152,8 +203,8 @@ const getFileChangeHistory = async (params: { file_id: number }, organizationId:
 
     return {
       file_id: params.file_id,
-      filename: (file as any).filename,
-      uploaded_time: (file as any).uploaded_time,
+      filename: file.filename,
+      uploaded_time: file.uploaded_time,
       folder_assignments: folderHistory || [],
     };
   } catch (error) {
@@ -164,15 +215,29 @@ const getFileChangeHistory = async (params: { file_id: number }, organizationId:
   }
 };
 
-const getFileAnalytics = async (_params: Record<string, unknown>, organizationId: number) => {
+const getFileAnalytics = async (params: ToolParams, organizationId: number) => {
   try {
+    const reader = await actingFileReader(params, organizationId);
+    if (!reader) {
+      return {
+        totals: { total_files: 0, total_size_bytes: 0 },
+        by_project: [],
+        by_type: [],
+        by_source: [],
+        uncategorized_files: 0,
+      };
+    }
+    const access = readableByFilter("f", reader);
+    const replacements = { ...access.replacements, organizationId };
+
     const [totalResult] = (await sequelize.query(
       `SELECT
         COUNT(*)::INTEGER as total_files,
-        COALESCE(SUM(size), 0)::BIGINT as total_size_bytes
-      FROM files
-      WHERE organization_id = :organizationId`,
-      { replacements: { organizationId } },
+        COALESCE(SUM(f.size), 0)::BIGINT as total_size_bytes
+      FROM files f
+      WHERE f.organization_id = :organizationId
+        ${access.clause}`,
+      { replacements },
     )) as [any[], number];
 
     const [byProject] = (await sequelize.query(
@@ -180,27 +245,30 @@ const getFileAnalytics = async (_params: Record<string, unknown>, organizationId
       FROM files f
       LEFT JOIN projects p ON f.project_id = p.id AND p.organization_id = :organizationId
       WHERE f.organization_id = :organizationId AND f.project_id IS NOT NULL
+        ${access.clause}
       GROUP BY p.project_title
       ORDER BY file_count DESC`,
-      { replacements: { organizationId } },
+      { replacements },
     )) as [any[], number];
 
     const [byType] = (await sequelize.query(
-      `SELECT type, COUNT(*)::INTEGER as count
-      FROM files
-      WHERE organization_id = :organizationId
-      GROUP BY type
+      `SELECT f.type, COUNT(*)::INTEGER as count
+      FROM files f
+      WHERE f.organization_id = :organizationId
+        ${access.clause}
+      GROUP BY f.type
       ORDER BY count DESC`,
-      { replacements: { organizationId } },
+      { replacements },
     )) as [any[], number];
 
     const [bySource] = (await sequelize.query(
-      `SELECT source, COUNT(*)::INTEGER as count
-      FROM files
-      WHERE organization_id = :organizationId
-      GROUP BY source
+      `SELECT f.source, COUNT(*)::INTEGER as count
+      FROM files f
+      WHERE f.organization_id = :organizationId
+        ${access.clause}
+      GROUP BY f.source
       ORDER BY count DESC`,
-      { replacements: { organizationId } },
+      { replacements },
     )) as [any[], number];
 
     const [uncategorizedResult] = (await sequelize.query(
@@ -209,8 +277,9 @@ const getFileAnalytics = async (_params: Record<string, unknown>, organizationId
       WHERE f.organization_id = :organizationId AND NOT EXISTS (
         SELECT 1 FROM file_folder_mappings ffm
         WHERE ffm.organization_id = :organizationId AND ffm.file_id = f.id
-      )`,
-      { replacements: { organizationId } },
+      )
+        ${access.clause}`,
+      { replacements },
     )) as [any[], number];
 
     return {
@@ -228,21 +297,33 @@ const getFileAnalytics = async (_params: Record<string, unknown>, organizationId
   }
 };
 
-const getFileExecutiveSummary = async (
-  _params: Record<string, unknown>,
-  organizationId: number,
-) => {
+const getFileExecutiveSummary = async (params: ToolParams, organizationId: number) => {
+  const nothing = {
+    total_files: 0,
+    total_storage_bytes: 0,
+    uncategorized_files: 0,
+    recent_uploads_7d: 0,
+    total_folders: 0,
+  };
   try {
+    const reader = await actingFileReader(params, organizationId);
+    if (!reader) return { ...nothing, top_uploaders: [] };
+    const access = readableByFilter("f", reader);
+    const replacements = { ...access.replacements, organizationId };
+
     const [summary] = (await sequelize.query(
       `SELECT
-        (SELECT COUNT(*)::INTEGER FROM files WHERE organization_id = :organizationId) as total_files,
-        (SELECT COALESCE(SUM(size), 0)::BIGINT FROM files WHERE organization_id = :organizationId) as total_storage_bytes,
-        (SELECT COUNT(*)::INTEGER FROM files f WHERE f.organization_id = :organizationId AND NOT EXISTS (
+        COUNT(*)::INTEGER as total_files,
+        COALESCE(SUM(f.size), 0)::BIGINT as total_storage_bytes,
+        (COUNT(*) FILTER (WHERE NOT EXISTS (
           SELECT 1 FROM file_folder_mappings ffm WHERE ffm.organization_id = :organizationId AND ffm.file_id = f.id
-        )) as uncategorized_files,
-        (SELECT COUNT(*)::INTEGER FROM files WHERE organization_id = :organizationId AND uploaded_time >= NOW() - INTERVAL '7 days') as recent_uploads_7d,
-        (SELECT COUNT(*)::INTEGER FROM virtual_folders WHERE organization_id = :organizationId) as total_folders`,
-      { replacements: { organizationId } },
+        )))::INTEGER as uncategorized_files,
+        (COUNT(*) FILTER (WHERE f.uploaded_time >= NOW() - INTERVAL '7 days'))::INTEGER as recent_uploads_7d,
+        (SELECT COUNT(*)::INTEGER FROM virtual_folders WHERE organization_id = :organizationId) as total_folders
+      FROM files f
+      WHERE f.organization_id = :organizationId
+        ${access.clause}`,
+      { replacements },
     )) as [any[], number];
 
     const [topUploaders] = (await sequelize.query(
@@ -250,20 +331,15 @@ const getFileExecutiveSummary = async (
       FROM files f
       JOIN users u ON f.uploaded_by = u.id
       WHERE f.organization_id = :organizationId
+        ${access.clause}
       GROUP BY u.name, u.surname
       ORDER BY upload_count DESC
       LIMIT 5`,
-      { replacements: { organizationId } },
+      { replacements },
     )) as [any[], number];
 
     return {
-      ...(summary[0] || {
-        total_files: 0,
-        total_storage_bytes: 0,
-        uncategorized_files: 0,
-        recent_uploads_7d: 0,
-        total_folders: 0,
-      }),
+      ...(summary[0] || nothing),
       top_uploaders: topUploaders || [],
     };
   } catch (error) {
@@ -278,15 +354,134 @@ const getFileExecutiveSummary = async (
 // Write Tools (Human Confirmation Flow)
 // ============================================================================
 
+// The foreign keys accept any organization's row, so ids are checked here.
+
+const FILE_WRITE_REFUSED = "Your role does not allow changing files";
+
+/**
+ * Why the acting user may not move the file between folders; null when they
+ * may. As on the folder routes, it takes file.edit, and a file they cannot
+ * open reads as missing.
+ */
+async function folderMoveRefusal(
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> {
+  if (!(await userHasPermission(organizationId, actingUserId(params), "file.edit"))) {
+    return FILE_WRITE_REFUSED;
+  }
+  const fileId = params.file_id as number;
+  const reader = await actingFileReader(params, organizationId);
+  const mayOpen =
+    reader !== null &&
+    (await getOrganizationFileIds([fileId], organizationId, undefined, reader)).has(fileId);
+  return mayOpen ? null : `File #${fileId} not found.`;
+}
+
+/** Why the acting user may not create a folder; null when they may (the folder route's rule). */
+async function folderCreateRefusal(
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> {
+  const permissions = await userEffectivePermissions(organizationId, actingUserId(params));
+  return permissions.has("file.edit") || permissions.has("policy.edit")
+    ? null
+    : "Your role does not allow changing folders";
+}
+
+async function assertOwnFolder(folderId: number, organizationId: number): Promise<void> {
+  if (!(await getFolderByIdQuery(organizationId, folderId))) {
+    throw new Error(`Folder #${folderId} not found.`);
+  }
+}
+
+/**
+ * Why the acting user may not attach or detach the file; null when they may.
+ * It takes file.edit. A file's use case decides who can open it, so a file in a use case takes
+ * write access to that use case (the tool bridge's rule for a project_id). A
+ * model's files take model.edit as well.
+ */
+export async function fileMoveRefusal(
+  toolName: string,
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> {
+  const fileId = params.file_id as number;
+  const notFound = `File #${fileId} not found.`;
+  if (
+    params.entity_type === "model" &&
+    !(await userHasPermission(organizationId, actingUserId(params), "model.edit"))
+  ) {
+    return MODEL_WRITE_REFUSED;
+  }
+  if (!(await userHasPermission(organizationId, actingUserId(params), "file.edit"))) {
+    return FILE_WRITE_REFUSED;
+  }
+  if ((await actingProjectViewer(params, organizationId)) === NO_PROJECT_VIEWER) return notFound;
+
+  const [file] = (await sequelize.query(
+    `SELECT project_id FROM files WHERE id = :fileId AND organization_id = :organizationId`,
+    { replacements: { fileId, organizationId }, type: QueryTypes.SELECT },
+  )) as { project_id: number | null }[];
+  if (!file) return notFound;
+  if (file.project_id === null) return null;
+  const refusal = await useCaseRefusalForTool(
+    toolName,
+    { ...params, project_id: file.project_id },
+    organizationId,
+    true,
+  );
+  return refusal && notFound;
+}
+
+const attachRefusal = async (
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> => {
+  const toolName = "agent_attach_file_to_entity";
+  const refusal = await fileMoveRefusal(toolName, params, organizationId);
+  if (refusal) return refusal;
+
+  const entityId = params.entity_id as number;
+  switch (params.entity_type) {
+    case "project":
+      return useCaseRefusalForTool(
+        toolName,
+        { ...params, project_id: entityId },
+        organizationId,
+        true,
+      );
+    case "organization":
+      return entityId === organizationId ? null : `Organization #${entityId} not found.`;
+    case "model": {
+      const rows = await sequelize.query(
+        `SELECT id FROM model_inventories WHERE id = :entityId AND organization_id = :organizationId`,
+        { replacements: { entityId, organizationId }, type: QueryTypes.SELECT },
+      );
+      return rows.length > 0 ? null : `Model #${entityId} not found.`;
+    }
+    default:
+      return null;
+  }
+};
+
+// The target is not checked: a file can still point at a deleted model.
+const detachRefusal = (params: Record<string, unknown>, organizationId: number) =>
+  fileMoveRefusal("agent_detach_file_from_entity", params, organizationId);
+
 const agentAttachFileToEntity = createWriteToolFn({
   toolName: "agent_attach_file_to_entity",
   warningLevel: "warning",
+  precheckFn: attachRefusal,
   descriptionFn: (params) =>
     `Attach file #${params.file_id} to ${params.entity_type} #${params.entity_id}`,
   executeFn: async (params, organizationId) => {
     const fileId = params.file_id as number;
     const entityType = params.entity_type as string;
     const entityId = params.entity_id as number;
+
+    const refusal = await attachRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
 
     // Update the file's source and associated entity reference
     await sequelize.query(
@@ -315,12 +510,16 @@ const agentAttachFileToEntity = createWriteToolFn({
 const agentDetachFileFromEntity = createWriteToolFn({
   toolName: "agent_detach_file_from_entity",
   warningLevel: "warning",
+  precheckFn: detachRefusal,
   descriptionFn: (params) =>
     `Detach file #${params.file_id} from ${params.entity_type} #${params.entity_id}`,
   executeFn: async (params, organizationId) => {
     const fileId = params.file_id as number;
     const entityType = params.entity_type as string;
     const entityId = params.entity_id as number;
+
+    const refusal = await detachRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
 
     // Clear the entity association based on type
     await sequelize.query(
@@ -350,13 +549,20 @@ const agentDetachFileFromEntity = createWriteToolFn({
 const agentCreateVirtualFolder = createWriteToolFn({
   toolName: "agent_create_virtual_folder",
   warningLevel: "warning",
+  precheckFn: folderCreateRefusal,
   descriptionFn: (params) =>
     `Create virtual folder "${params.name}"${params.parent_folder_id ? ` under folder #${params.parent_folder_id}` : ""}`,
   executeFn: async (params, organizationId) => {
+    const refusal = await folderCreateRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
+
+    const parentId = (params.parent_folder_id as number) || undefined;
+    if (parentId) await assertOwnFolder(parentId, organizationId);
+
     const folder = await createFolderQuery(
       {
         name: params.name as string,
-        parent_id: (params.parent_folder_id as number) || undefined,
+        parent_id: parentId,
       },
       (params._userId as number) || 0,
       organizationId,
@@ -368,10 +574,15 @@ const agentCreateVirtualFolder = createWriteToolFn({
 const agentAssignFileToFolder = createWriteToolFn({
   toolName: "agent_assign_file_to_folder",
   warningLevel: "warning",
+  precheckFn: folderMoveRefusal,
   descriptionFn: (params) => `Assign file #${params.file_id} to folder #${params.folder_id}`,
   executeFn: async (params, organizationId) => {
     const fileId = params.file_id as number;
     const folderId = params.folder_id as number;
+
+    const refusal = await folderMoveRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
+    await assertOwnFolder(folderId, organizationId);
 
     const count = await assignFilesToFolderQuery(
       organizationId,
@@ -391,10 +602,14 @@ const agentAssignFileToFolder = createWriteToolFn({
 const agentRemoveFileFromFolder = createWriteToolFn({
   toolName: "agent_remove_file_from_folder",
   warningLevel: "warning",
+  precheckFn: folderMoveRefusal,
   descriptionFn: (params) => `Remove file #${params.file_id} from folder #${params.folder_id}`,
   executeFn: async (params, organizationId) => {
     const fileId = params.file_id as number;
     const folderId = params.folder_id as number;
+
+    const refusal = await folderMoveRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
 
     const removed = await removeFileFromFolderQuery(organizationId, folderId, fileId);
     return {

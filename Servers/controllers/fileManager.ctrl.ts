@@ -33,7 +33,7 @@ import {
   UploadOrganizationFileOptions,
   searchFilesByContent,
   FileContentSearchOptions,
-} from "../repositories/file.repository";
+} from "../utils/files/file.utils";
 import { isRetentionPolicy } from "../utils/retention.utils";
 import { isReportFileSource } from "../utils/reporting.utils";
 import { sequelize } from "../database/db";
@@ -50,6 +50,7 @@ import {
 } from "../utils/validations/fileManagerValidation.utils";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 import { getUserProjects } from "../utils/user.utils";
+import { canUserAccessFile } from "../utils/fileUpload.utils";
 import { getProjectByIdQuery } from "../utils/project.utils";
 import { trackEntityChanges, recordMultipleFieldChanges } from "../utils/changeHistory.base.utils";
 import { extractText, normalizeText } from "../services/fileIngestion/textExtractor";
@@ -504,7 +505,7 @@ export const listFiles = async (req: Request, res: Response): Promise<any> => {
   const auth = validateAndParseAuth(req, res);
   if (!auth) return; // Response already sent
 
-  const { orgId } = auth;
+  const { userId, orgId } = auth;
 
   // Parse pagination parameters
   const page = req.query.page
@@ -531,6 +532,7 @@ export const listFiles = async (req: Request, res: Response): Promise<any> => {
 
   try {
     const { files, total } = await getOrganizationFiles(req.organizationId!, {
+      onlyReadableBy: { userId, role: req.role! },
       limit: validPageSize,
       offset,
     });
@@ -725,26 +727,11 @@ export const downloadFile = async (req: Request, res: Response): Promise<any> =>
         return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
       }
     } else {
-      // Project-level file: verify user has access to the project
-      const userProjects = await getUserProjects(userId, req.organizationId!);
-      const userProjectIds = userProjects.map((p) => p.id);
-
-      // Get the project to check ownership (project_id is guaranteed non-null in this branch)
-      const projectId = file.project_id!;
-      const project = await getProjectByIdQuery(projectId, req.organizationId!);
-
-      // Allow access if:
-      // 1. User is a member of the project, OR
-      // 2. User is the owner of the project, OR
-      // 3. User is the one who uploaded/generated the file
-      const isProjectMember = userProjectIds.includes(projectId);
-      const isProjectOwner = project && Number(project.owner) === userId;
-      const isFileOwner = Number(file.uploaded_by) === userId;
-
-      if (!isProjectMember && !isProjectOwner && !isFileOwner) {
+      // Project-level file: the per-file rule every file route applies
+      if (!(await canUserAccessFile(fileId, userId, req.role!, orgId))) {
         await logFailure({
           eventType: "Error",
-          description: `Unauthorized access attempt to file ${fileId} - user doesn't have access to project ${projectId}, is not the project owner, and is not the file owner`,
+          description: `Unauthorized access attempt to file ${fileId} - user doesn't have access to project ${file.project_id} and is not the file owner`,
           functionName: "downloadFile",
           fileName: "fileManager.ctrl.ts",
           error: new Error("Access denied"),
@@ -1063,17 +1050,8 @@ export const getFileMetadata = async (req: Request, res: Response): Promise<any>
         return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
       }
     } else {
-      // Project-level file: verify user has access to the project
-      const userProjects = await getUserProjects(userId, req.organizationId!);
-      const userProjectIds = userProjects.map((p) => p.id);
-      const projectId = file.project_id!;
-      const project = await getProjectByIdQuery(projectId, req.organizationId!);
-
-      const isProjectMember = userProjectIds.includes(projectId);
-      const isProjectOwner = project && Number(project.owner) === userId;
-      const isFileOwner = Number(file.uploaded_by) === userId;
-
-      if (!isProjectMember && !isProjectOwner && !isFileOwner) {
+      // Project-level file: the per-file rule every file route applies
+      if (!(await canUserAccessFile(fileId, userId, req.role!, orgId))) {
         return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
       }
     }
@@ -1317,7 +1295,7 @@ export const listFilesWithMetadata = async (req: Request, res: Response): Promis
   const auth = validateAndParseAuth(req, res);
   if (!auth) return;
 
-  const { orgId } = auth;
+  const { userId, orgId } = auth;
 
   const page = req.query.page
     ? Number(Array.isArray(req.query.page) ? req.query.page[0] : req.query.page)
@@ -1353,6 +1331,7 @@ export const listFilesWithMetadata = async (req: Request, res: Response): Promis
 
   try {
     const { files, total } = await getOrganizationFilesWithMetadata(req.organizationId!, {
+      onlyReadableBy: { userId, role: req.role! },
       limit: validPageSize,
       offset,
       daysUntilExpiry,
@@ -1444,17 +1423,8 @@ export const previewFile = async (req: Request, res: Response): Promise<any> => 
         return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
       }
     } else {
-      // Project-level file: verify user has access to the project
-      const userProjects = await getUserProjects(userId, req.organizationId!);
-      const userProjectIds = userProjects.map((p) => p.id);
-      const projectId = fileMeta.project_id!;
-      const project = await getProjectByIdQuery(projectId, req.organizationId!);
-
-      const isProjectMember = userProjectIds.includes(projectId);
-      const isProjectOwner = project && Number(project.owner) === userId;
-      const isFileOwner = Number(fileMeta.uploaded_by) === userId;
-
-      if (!isProjectMember && !isProjectOwner && !isFileOwner) {
+      // Project-level file: the per-file rule every file route applies
+      if (!(await canUserAccessFile(fileId, userId, req.role!, orgId))) {
         return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
       }
     }
@@ -1606,6 +1576,10 @@ export const getFileVersionHistory = async (req: Request, res: Response): Promis
       return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
     }
 
+    if (!(await canUserAccessFile(fileId, userId, req.role!, orgId))) {
+      return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
+    }
+
     if (!file.file_group_id) {
       // No group ID means no version history — return just this file as a
       // single-row page so the response shape stays consistent.
@@ -1618,6 +1592,7 @@ export const getFileVersionHistory = async (req: Request, res: Response): Promis
     }
 
     const { versions, total } = await getFileVersionHistoryRepo(file.file_group_id, orgId, {
+      onlyReadableBy: { userId, role: req.role! },
       limit: validPageSize,
       offset,
     });

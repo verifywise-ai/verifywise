@@ -37,6 +37,7 @@ describe("McpAuthorize", () => {
         clientName: "Claude Code",
         redirectHost: "localhost:4567",
         redirectsToWebsite: false,
+        hostedAssistant: null,
         organizationName: "Acme",
         canAllow: true,
       },
@@ -84,6 +85,27 @@ describe("McpAuthorize", () => {
     expect(
       screen.getByText(/This client runs on a website, mcp.example.com, not on your computer/),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled();
+  });
+
+  it("names Claude or ChatGPT instead of warning when the redirect is their published callback", () => {
+    mockRequest = {
+      ...mockRequest,
+      data: {
+        ...(mockRequest.data as object),
+        clientName: "Claude",
+        redirectHost: "claude.ai",
+        redirectsToWebsite: true,
+        hostedAssistant: "Claude",
+      },
+    };
+    renderWithProviders(<McpAuthorize />, { route: ROUTE });
+    expect(
+      screen.getByText(
+        "This connection is for Claude on claude.ai. Claude will use VerifyWise as you, from its own servers. Allow it only if you just added VerifyWise as a connector in Claude.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/runs on a website/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled();
   });
 

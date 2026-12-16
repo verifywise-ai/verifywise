@@ -23,7 +23,7 @@ import {
   convertInchesToTwip,
 } from "docx";
 import { chromium, Browser } from "playwright";
-import { getFileById } from "../../repositories/file.repository";
+import { getFileById } from "../../utils/files/file.utils";
 import { resolveFileContent } from "../../services/storage";
 import { JSDOM } from "jsdom";
 import { escapeHtml, sanitizeHtmlForPdf } from "../../utils/sanitization.utils";

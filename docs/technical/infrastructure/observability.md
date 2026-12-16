@@ -70,7 +70,7 @@ Service names: `verifywise-backend`, `verifywise-eval-server`,
 - All existing structured logs (`logStructured` in
   `Servers/utils/logger/fileLogger.ts`) — file logging is unchanged; OTLP
   shipping is additive.
-- Python service logs via the OTel `LoggingHandler`.
+- Python service logs via the OTel `LoggingHandler` (from `opentelemetry-instrumentation-logging`; the SDK no longer has it).
 
 ### Telemetry must never fail a request
 

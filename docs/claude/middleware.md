@@ -46,6 +46,45 @@ is `virtualKeyProxyLimiter`, which answers `{ detail: <limiter message> }`
 (`gatewayErrorBody`) so `/v1` clients get the AI Gateway's error shape for
 every error.
 
+### Store: Redis
+
+Counts live in Redis (`rate-limit-redis`), so every backend replica shares one
+count per client and a restart does not reset it.
+
+- **Key prefix per limiter:** `rl:<config name>:` (`rl:login:`, `rl:generalApi:`, ...).
+  `buildRateLimitConfigs` sets each config's `name` from its key, and
+  `createRateLimiter` refuses a limiter on the Redis store without one, since
+  limiters sharing a prefix would spend each other's allowance.
+- **Connection:** `getRateLimitRedis()` in `database/redis.ts`, separate from the
+  shared client (which waits forever while Redis is down). Every command fails
+  after 500 ms; once the connection has been up, a command sent while it is down
+  fails at once, so an outage adds no latency. Commands go through
+  `sendRateLimitCommand`. The connection logs one error per outage and one line
+  when it is back, and is closed on shutdown.
+- **`RATE_LIMIT_STORE`:** `redis` or `memory`. Unset, it is `memory` when
+  `NODE_ENV` is `development`, `test` or `local`, and `redis` otherwise.
+  `memory` is refused (logged, Redis used) outside those values.
+
+### When Redis cannot answer
+
+Each config's `onStoreError` decides:
+
+| `onStoreError` | Limiters | Request gets |
+|----------------|----------|--------------|
+| `"allow"` | `generalApi`, `healthCheck`, `webhook`, `virtualKeyProxy`, `mrmIngestion`, `fileOperations` | Passed through uncounted, so a Redis outage is not an API outage |
+| `"reject"` (default) | every other limiter: auth, login, token refresh, email, AI risk suggestions, AI detection scans, intake, Slack | 503, `Retry-After: 10`, `{ message: "Service Unavailable", error: "Rate limiting is temporarily unavailable, please retry shortly" }` (`{ detail }` with `gatewayErrorBody`) |
+
+A new limiter rejects unless its config says `onStoreError: "allow"`; add it to
+the list in `middleware/__tests__/rateLimit.middleware.test.ts` too. Store errors
+are logged at most once a minute per limiter, with a count of those held back.
+
+### Tests
+
+`npm run test:ratelimit` needs Redis at `REDIS_URL` (CI runs a `redis:7`
+service; locally `docker run -d --rm -p 6379:6379 redis:7`). It runs the store
+contract on both stores, the header contract on Redis, and checks that two
+replicas share one count and that a count survives a restart.
+
 ---
 
 ## Access Control (RBAC)
@@ -92,6 +131,11 @@ const redisClient = new IORedis(REDIS_URL, {
 
 export default redisClient;
 ```
+
+The same file also exports `getRateLimitRedis()`, `sendRateLimitCommand()` and
+`closeRateLimitRedis()`: a second, bounded connection used only by the rate
+limiters (see "Store: Redis" above). Don't use it for anything else, and don't
+point the limiters at the shared client.
 
 ### Pub/Sub for Notifications
 

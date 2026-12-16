@@ -1,5 +1,6 @@
 import { sequelize } from "../database/db";
 import { QueryTypes, Transaction } from "sequelize";
+import { INSERT_ROWS_CHUNK } from "./insertRows.utils";
 
 export interface AgentPrimitive {
   id: number;
@@ -482,58 +483,66 @@ export const upsertAgentPrimitivesQuery = async (
   }>,
   organizationId: number,
 ): Promise<{ created: number; updated: number }> => {
+  // One row per agent: a later report of the same agent replaces an earlier
+  // one, as the row-by-row upsert did. Each extra report was counted as an
+  // update, so it still is.
+  const latest = new Map<string, (typeof primitives)[number]>();
+  for (const p of primitives) latest.set(JSON.stringify([p.source_system, p.external_id]), p);
   let created = 0;
-  let updated = 0;
-  const BATCH_SIZE = 100;
+  let updated = primitives.length - latest.size;
 
-  for (let i = 0; i < primitives.length; i += BATCH_SIZE) {
-    const batch = primitives.slice(i, i + BATCH_SIZE);
+  const rows = [...latest.values()].map((p) => ({
+    source_system: p.source_system,
+    primitive_type: p.primitive_type,
+    external_id: p.external_id,
+    display_name: p.display_name,
+    owner_id: p.owner_id || null,
+    permissions: p.permissions || [],
+    permission_categories: p.permission_categories || [],
+    last_activity: p.last_activity || null,
+    metadata: p.metadata || {},
+  }));
 
-    for (const p of batch) {
-      // Synced agents cannot be edited, so they never have owners assigned in
-      // VerifyWise: the owner reported by the source system always wins.
-      const [results] = await sequelize.query(
-        `INSERT INTO agent_primitives (
-          organization_id, source_system, primitive_type, external_id, display_name,
-          owner_id, permissions, permission_categories, last_activity, metadata,
-          created_at, updated_at
-        ) VALUES (
-          :organizationId, :source_system, :primitive_type, :external_id, :display_name,
-          :owner_id, :permissions, :permission_categories, :last_activity, :metadata,
-          NOW(), NOW()
+  for (let i = 0; i < rows.length; i += INSERT_ROWS_CHUNK) {
+    // Synced agents cannot be edited, so they never have owners assigned in
+    // VerifyWise: the owner reported by the source system always wins.
+    const [results] = await sequelize.query(
+      `INSERT INTO agent_primitives (
+        organization_id, source_system, primitive_type, external_id, display_name,
+        owner_id, permissions, permission_categories, last_activity, metadata,
+        created_at, updated_at
+      )
+      SELECT :organizationId, r.source_system, r.primitive_type, r.external_id, r.display_name,
+             r.owner_id, r.permissions, r.permission_categories, r.last_activity, r.metadata,
+             NOW(), NOW()
+        FROM jsonb_array_elements(CAST(:rows AS jsonb)) WITH ORDINALITY AS e(value, ord)
+       CROSS JOIN LATERAL jsonb_to_record(e.value) AS r(
+          source_system text, primitive_type text, external_id text, display_name text,
+          owner_id text, permissions jsonb, permission_categories jsonb,
+          last_activity timestamptz, metadata jsonb
         )
-        ON CONFLICT (organization_id, source_system, external_id) DO UPDATE SET
-          display_name = EXCLUDED.display_name,
-          primitive_type = EXCLUDED.primitive_type,
-          owner_id = EXCLUDED.owner_id,
-          permissions = EXCLUDED.permissions,
-          permission_categories = EXCLUDED.permission_categories,
-          last_activity = EXCLUDED.last_activity,
-          metadata = EXCLUDED.metadata,
-          is_stale = false,
-          updated_at = NOW()
-        RETURNING (xmax = 0) AS is_insert`,
-        {
-          replacements: {
-            organizationId,
-            source_system: p.source_system,
-            primitive_type: p.primitive_type,
-            external_id: p.external_id,
-            display_name: p.display_name,
-            owner_id: p.owner_id || null,
-            permissions: JSON.stringify(p.permissions || []),
-            permission_categories: JSON.stringify(p.permission_categories || []),
-            last_activity: p.last_activity || null,
-            metadata: JSON.stringify(p.metadata || {}),
-          },
+       ORDER BY e.ord
+      ON CONFLICT (organization_id, source_system, external_id) DO UPDATE SET
+        display_name = EXCLUDED.display_name,
+        primitive_type = EXCLUDED.primitive_type,
+        owner_id = EXCLUDED.owner_id,
+        permissions = EXCLUDED.permissions,
+        permission_categories = EXCLUDED.permission_categories,
+        last_activity = EXCLUDED.last_activity,
+        metadata = EXCLUDED.metadata,
+        is_stale = false,
+        updated_at = NOW()
+      RETURNING (xmax = 0) AS is_insert`,
+      {
+        replacements: {
+          organizationId,
+          rows: JSON.stringify(rows.slice(i, i + INSERT_ROWS_CHUNK)),
         },
-      );
-      const row = (results as any[])[0];
-      if (row?.is_insert) {
-        created++;
-      } else {
-        updated++;
-      }
+      },
+    );
+    for (const row of results as { is_insert: boolean }[]) {
+      if (row.is_insert) created++;
+      else updated++;
     }
   }
 

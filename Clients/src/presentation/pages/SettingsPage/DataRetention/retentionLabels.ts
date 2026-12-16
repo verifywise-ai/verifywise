@@ -17,7 +17,8 @@ export const AUDIT_PERIOD_MONTHS = [12, 24, 36, 60, 84, 120] as const;
 export const ROW_TITLES: Record<RetentionRecordKey, { title: string; description?: string }> = {
   audit_records: {
     title: "Audit records",
-    description: "Audit ledger, event log, change history, AI Advisor actions, file access logs",
+    description:
+      "Audit ledger, event log, change history, AI Advisor actions, file access logs, MCP calls",
   },
   ai_gateway_guardrail_logs: { title: "AI Gateway guardrail logs" },
   ai_gateway_spend_logs: { title: "AI Gateway spend logs" },
@@ -33,6 +34,10 @@ export const ROW_TITLES: Record<RetentionRecordKey, { title: string; description
   shadow_ai_events: { title: "Shadow AI events" },
   shadow_ai_daily_rollups: { title: "Shadow AI daily rollups" },
   shadow_ai_alert_history: { title: "Shadow AI alert history" },
+  copilot_usage_occurrences: {
+    title: "Copilot usage findings",
+    description: "Flagged prompts, without their text; findings keep their numbers",
+  },
   server_logs: { title: "Server logs", description: "Self-hosted application logs" },
 };
 

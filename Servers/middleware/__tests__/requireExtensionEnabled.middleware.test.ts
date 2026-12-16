@@ -16,6 +16,7 @@ jest.mock("../../utils/validations/validation.utils", () => ({
 const mockLogError = jest.fn();
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
+  logStructured: jest.fn(),
   logStructuredError: (...args: unknown[]) => mockLogError(...args),
 }));
 
@@ -216,5 +217,77 @@ describe("isExtensionEnabledForOrganization", () => {
     mockFindByKey.mockResolvedValue(null as never);
     await expect(isExtensionEnabledForOrganization("lookup-missing", 7)).resolves.toBe(false);
     expect(mockFindByExtensionId).not.toHaveBeenCalled();
+  });
+});
+
+describe("an extension that is not available on the deployment", () => {
+  const saved = { ...process.env };
+
+  beforeEach(() => {
+    mockFindByKey.mockReset();
+    mockFindByExtensionId.mockReset();
+    for (const name of Object.keys(process.env)) {
+      if (name.startsWith("COPILOT_USAGE_")) delete process.env[name];
+    }
+    mockFindByKey.mockResolvedValue({ id: 90 } as never);
+    mockFindByExtensionId.mockResolvedValue({ enabled: true } as never);
+  });
+
+  afterAll(() => {
+    process.env = saved;
+  });
+
+  it("is not enabled for the organization even with an enabled row", async () => {
+    await expect(isExtensionEnabledForOrganization("copilot-usage", 7)).resolves.toBe(false);
+  });
+
+  it("makes the gate answer 404 even with an enabled row", async () => {
+    const mw = requireExtensionEnabled("copilot-usage");
+    const res = makeRes() as Response;
+    const next = jest.fn();
+
+    await mw(makeReq(7) as Request, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("opens again, without a restart, once the credentials are set", async () => {
+    Object.assign(process.env, {
+      COPILOT_USAGE_CLIENT_ID: "id",
+      COPILOT_USAGE_CERTIFICATE: "cert",
+      COPILOT_USAGE_PRIVATE_KEY: "key",
+      COPILOT_USAGE_HASH_KEY: "hash",
+    });
+    const next = jest.fn();
+    await requireExtensionEnabled("copilot-usage")(
+      makeReq(7) as Request,
+      makeRes() as Response,
+      next,
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+
+    process.env.COPILOT_USAGE_HASH_KEY = "";
+    const res = makeRes() as Response;
+    await requireExtensionEnabled("copilot-usage")(makeReq(7) as Request, res, jest.fn());
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it("ignores a leftover COPILOT_USAGE_ORG_IDS value", async () => {
+    Object.assign(process.env, {
+      COPILOT_USAGE_CLIENT_ID: "id",
+      COPILOT_USAGE_CERTIFICATE: "cert",
+      COPILOT_USAGE_PRIVATE_KEY: "key",
+      COPILOT_USAGE_HASH_KEY: "hash",
+      COPILOT_USAGE_ORG_IDS: "3",
+    });
+    const next = jest.fn();
+    await requireExtensionEnabled("copilot-usage")(
+      makeReq(7) as Request,
+      makeRes() as Response,
+      next,
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+    await expect(isExtensionEnabledForOrganization("copilot-usage", 7)).resolves.toBe(true);
   });
 });

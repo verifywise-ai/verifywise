@@ -64,12 +64,14 @@ const ProjectList = ({
   const [users, setUsers] = useState<User[]>([]);
 
   // Column visibility management
-  type ProjectColumn = "ucId" | "title" | "risk" | "role" | "startDate" | "lastUpdated" | "actions";
+  type ProjectColumn =
+    "ucId" | "title" | "template" | "risk" | "role" | "startDate" | "lastUpdated" | "actions";
 
   const PROJECT_COLUMNS: ColumnConfig<ProjectColumn>[] = useMemo(
     () => [
       { key: "ucId", label: "Use case ID", defaultVisible: true, alwaysVisible: true },
       { key: "title", label: "Use case title", defaultVisible: true, alwaysVisible: true },
+      { key: "template", label: "Template", defaultVisible: true, addedAfterSavedState: true },
       { key: "risk", label: "AI risk level", defaultVisible: true },
       { key: "role", label: "Role", defaultVisible: true },
       { key: "startDate", label: "Start date", defaultVisible: true },

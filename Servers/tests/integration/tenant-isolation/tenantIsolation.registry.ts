@@ -178,6 +178,13 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     baseRoute: "/api/v1/projects",
   },
   {
+    // Clauses are sub-resources of a policy (no read-by-id route), so a
+    // hand-written file covers them.
+    name: "policy_clauses",
+    tables: ["policy_clauses"],
+    baseRoute: "/api/v1/policies/:id/clauses",
+  },
+  {
     name: "training_assignments",
     tables: ["training_assignments"],
     baseRoute: "/api/v1/training/assignments",
@@ -220,6 +227,29 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     tables: ["jira_incidents_config", "jira_incident_links", "jira_incident_sync_events"],
     baseRoute: "/api/extensions/jira-incidents",
     testFile: "jiraIncidents.isolation.test.ts",
+  },
+  {
+    // Copilot usage extension: connection, connect attempts, chosen teams, purposes
+    // and approvals, and the tables of the sync (people, processed prompts, findings,
+    // occurrences, daily statistics, approved use per day). Most routes are keyed by the caller's organization
+    // (/api/v1/copilot-usage/…), not by row id, so a hand-written file covers them.
+    name: "copilot_usage",
+    tables: [
+      "copilot_usage_connections",
+      "copilot_usage_connect_attempts",
+      "copilot_usage_teams",
+      "copilot_usage_purposes",
+      "copilot_usage_approvals",
+      "copilot_usage_people",
+      "copilot_usage_former_people",
+      "copilot_usage_processed",
+      "copilot_usage_findings",
+      "copilot_usage_occurrences",
+      "copilot_usage_daily_stats",
+      "copilot_usage_approved_daily",
+    ],
+    baseRoute: "/api/v1/copilot-usage",
+    testFile: "copilotUsage.isolation.test.ts",
   },
   {
     name: "eu_ai_act_classifications",
@@ -533,6 +563,22 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     name: "mcp-oauth-connections",
     tables: ["oauth_grants", "oauth_authorization_codes"],
     baseRoute: "/api/v1/oauth/connections",
+  },
+  {
+    // Organization use case templates: Admin-managed library of use case
+    // starting points (frameworks and risks), pushed to linked use cases.
+    name: "use_case_templates",
+    tables: ["use_case_templates", "use_case_template_frameworks", "use_case_template_risks"],
+    baseRoute: "/api/v1/organization-use-case-templates",
+    testFile: "use-case-templates.isolation.test.ts",
+  },
+  {
+    // The MCP call log (mcp/callLog.ts): append-only, written by the /api/mcp
+    // router, read per organization by its Admins. Rows without an
+    // organization are deployment-wide and read only by super admins.
+    name: "mcp-call-logs",
+    tables: ["mcp_call_logs"],
+    baseRoute: "/api/v1/mcp-calls",
   },
 ];
 

@@ -38,14 +38,17 @@ export const getFirstEnabledSSOConfigQuery = async (
   return result[0][0];
 };
 
+// The two lists below feed the login page's organization picker, which is
+// public. They name only organizations that turned the provider on, so an
+// organization without SSO is never listed to someone who is not signed in.
 export const getSSOCapableOrganizationsQuery = async (
   provider: SSOProvider,
 ): Promise<Array<{ id: number; name: string; ssoEnabled: boolean }>> => {
   const result = (await sequelize.query(
-    `SELECT o.id, o.name, COALESCE(s.is_enabled, FALSE) AS sso_enabled
+    `SELECT o.id, o.name, s.is_enabled AS sso_enabled
        FROM organizations o
-       LEFT JOIN sso_configurations s
-         ON s.organization_id = o.id AND s.provider = :provider
+       JOIN sso_configurations s
+         ON s.organization_id = o.id AND s.provider = :provider AND s.is_enabled = TRUE
        ORDER BY o.name ASC`,
     { replacements: { provider } },
   )) as [Array<{ id: number; name: string; sso_enabled: boolean }>, number];
@@ -60,7 +63,7 @@ export const getSSOOrganizationProvidersQuery = async (): Promise<
             COALESCE(BOOL_OR(s.is_enabled) FILTER (WHERE s.provider = 'AzureAD'), FALSE) AS azure_ad,
             COALESCE(BOOL_OR(s.is_enabled) FILTER (WHERE s.provider = 'OIDC'), FALSE) AS oidc
        FROM organizations o
-       LEFT JOIN sso_configurations s ON s.organization_id = o.id
+       JOIN sso_configurations s ON s.organization_id = o.id AND s.is_enabled = TRUE
        GROUP BY o.id, o.name
        ORDER BY o.name ASC`,
   )) as [Array<{ id: number; name: string; azure_ad: boolean; oidc: boolean }>, number];

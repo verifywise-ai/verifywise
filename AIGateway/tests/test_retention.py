@@ -607,142 +607,52 @@ async def test_spend_failure_does_not_mark_guardrail_failed(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Batch cap
+# Purges delegate to the sealed-batch prune (tested in test_log_seals.py)
 # ---------------------------------------------------------------------------
 
 
-def _counting_db(rowcounts, remaining=True):
-    """A fake session whose DELETEs report the given rowcounts in turn. The
-    "are older rows left" check answers `remaining`; it is not recorded in
-    `calls`, which holds the DELETEs only."""
+@pytest.fixture
+def prune(monkeypatch):
     calls = []
-    db = MagicMock()
-    db.exists_checks = 0
 
-    async def execute(stmt, params=None):
-        result = MagicMock()
-        if "SELECT EXISTS" in str(stmt):
-            db.exists_checks += 1
-            if isinstance(remaining, Exception):
-                raise remaining
-            result.scalar.return_value = remaining
-            return result
-        calls.append(params)
-        result.rowcount = rowcounts[len(calls) - 1]
-        return result
+    async def fake(org_id, log_type, cutoff, max_batches, batch_size=1000):
+        calls.append({"org_id": org_id, "log_type": log_type, "cutoff": cutoff, "max_batches": max_batches})
+        return {"deleted": 12, "batches": 1, "capped": True}
 
-    db.execute = execute
-    db.commit = AsyncMock()
-    return db, calls
+    monkeypatch.setattr(guardrails_crud, "prune_sealed_logs", fake)
+    monkeypatch.setattr(spend_crud, "prune_sealed_logs", fake)
+    return calls
 
 
-async def test_guardrail_purge_reports_capped_when_last_batch_is_full(monkeypatch):
-    db, calls = _counting_db([1000, 1000, 1000])
-
-    @asynccontextmanager
-    async def get_db():
-        yield db
-
-    monkeypatch.setattr(guardrails_crud, "get_db", get_db)
-
+async def test_guardrail_purge_prunes_sealed_guardrail_logs(prune):
+    before = datetime.now(tz=timezone.utc)
     out = await guardrails_crud.purge_guardrail_logs(7, 30, max_batches=3)
-    assert out == {"deleted": 3000, "capped": True}
-    assert len(calls) == 3
+    assert out == {"deleted": 12, "capped": True}
+    (call,) = prune
+    assert call["org_id"] == 7 and call["log_type"] == "guardrail" and call["max_batches"] == 3
+    assert abs(call["cutoff"] - (before - timedelta(days=30))) < timedelta(minutes=1)
 
 
-async def test_guardrail_purge_not_capped_when_the_last_full_batch_emptied_it(monkeypatch):
-    db, calls = _counting_db([1000, 1000, 1000], remaining=False)
-
-    @asynccontextmanager
-    async def get_db():
-        yield db
-
-    monkeypatch.setattr(guardrails_crud, "get_db", get_db)
-
-    out = await guardrails_crud.purge_guardrail_logs(7, 30, max_batches=3)
-    assert out == {"deleted": 3000, "capped": False}
-    assert db.exists_checks == 1
+async def test_guardrail_purge_default_keeps_manual_cap_of_50(prune):
+    await guardrails_crud.purge_guardrail_logs(7, 30)
+    assert prune[0]["max_batches"] == 50
 
 
-async def test_guardrail_purge_not_capped_when_rows_run_out(monkeypatch):
-    db, calls = _counting_db([1000, 400])
-
-    @asynccontextmanager
-    async def get_db():
-        yield db
-
-    monkeypatch.setattr(guardrails_crud, "get_db", get_db)
-
-    out = await guardrails_crud.purge_guardrail_logs(7, 30, max_batches=3)
-    assert out == {"deleted": 1400, "capped": False}
-    assert len(calls) == 2
-    # A short batch already proves nothing is left: no extra check.
-    assert db.exists_checks == 0
+async def test_spend_purge_prunes_sealed_spend_logs(prune):
+    out = await spend_crud.purge_spend_logs(None, 7, 15, max_batches=2)
+    assert out == {"deleted": 12, "batches": 1, "capped": True}
+    assert prune[0]["log_type"] == "spend" and prune[0]["max_batches"] == 2
 
 
-async def test_guardrail_purge_default_keeps_manual_cap_of_50(monkeypatch):
-    db, calls = _counting_db([1000] * 60)
-
-    @asynccontextmanager
-    async def get_db():
-        yield db
-
-    monkeypatch.setattr(guardrails_crud, "get_db", get_db)
-
-    out = await guardrails_crud.purge_guardrail_logs(7, 30)
-    assert out == {"deleted": 50000, "capped": True}
-    assert len(calls) == 50
-
-
-async def test_spend_purge_reports_capped(monkeypatch):
-    db, calls = _counting_db([1000, 1000])
-    out = await spend_crud.purge_spend_logs(db, 7, 30, max_batches=2)
-    assert out == {"deleted": 2000, "batches": 2, "capped": True}
-
-    db, calls = _counting_db([1000, 10])
-    out = await spend_crud.purge_spend_logs(db, 7, 30, max_batches=5)
-    assert out == {"deleted": 1010, "batches": 2, "capped": False}
-
-    db, calls = _counting_db([1000] * 60)
-    out = await spend_crud.purge_spend_logs(db, 7, 30)
-    assert out["batches"] == 50 and out["capped"] is True
-
-
-async def test_spend_purge_not_capped_when_the_last_full_batch_emptied_it():
-    db, calls = _counting_db([1000, 1000], remaining=False)
-    out = await spend_crud.purge_spend_logs(db, 7, 30, max_batches=2)
-    assert out == {"deleted": 2000, "batches": 2, "capped": False}
-    assert db.exists_checks == 1
-
-
-async def test_guardrail_purge_failing_remaining_check_reports_capped(monkeypatch):
-    db, calls = _counting_db([1000, 1000], remaining=RuntimeError("read timeout"))
-
-    @asynccontextmanager
-    async def get_db():
-        yield db
-
-    monkeypatch.setattr(guardrails_crud, "get_db", get_db)
-
-    # The deletes succeeded: no PartialPurgeError, and capped stays True so
-    # the caller runs the purge again.
-    out = await guardrails_crud.purge_guardrail_logs(7, 30, max_batches=2)
-    assert out == {"deleted": 2000, "capped": True}
-
-
-async def test_spend_purge_failing_remaining_check_reports_capped():
-    db, calls = _counting_db([1000, 1000], remaining=RuntimeError("read timeout"))
-    out = await spend_crud.purge_spend_logs(db, 7, 30, max_batches=2)
-    assert out == {"deleted": 2000, "batches": 2, "capped": True}
-
-
-async def test_spend_purge_commits_each_batch():
-    db, calls = _counting_db([1000, 1000, 10])
-    out = await spend_crud.purge_spend_logs(db, 7, 30, max_batches=5)
-    assert out["batches"] == 3
-    # One commit per batch, so deleted batches survive a later failure.
-    assert db.commit.await_count == 3
-
+async def test_purge_failure_carries_the_rows_already_deleted(monkeypatch):
+    fail = AsyncMock(side_effect=PartialPurgeError(2000, RuntimeError("connection lost")))
+    monkeypatch.setattr(spend_crud, "prune_sealed_logs", fail)
+    monkeypatch.setattr(guardrails_crud, "prune_sealed_logs", fail)
+    with pytest.raises(PartialPurgeError) as exc:
+        await spend_crud.purge_spend_logs(None, 7, 30)
+    assert exc.value.deleted == 2000
+    with pytest.raises(PartialPurgeError):
+        await guardrails_crud.purge_guardrail_logs(7, 30)
 
 # ---------------------------------------------------------------------------
 # Per-organization purge
@@ -815,49 +725,6 @@ def test_purge_route_requires_a_body():
 # ---------------------------------------------------------------------------
 
 
-def _failing_db(rowcounts):
-    """A fake session whose DELETEs report the given rowcounts, then fail."""
-    calls = []
-    db = MagicMock()
-
-    async def execute(stmt, params=None):
-        calls.append(params)
-        if len(calls) > len(rowcounts):
-            raise RuntimeError("connection lost")
-        result = MagicMock()
-        result.rowcount = rowcounts[len(calls) - 1]
-        return result
-
-    db.execute = execute
-    db.commit = AsyncMock()
-    return db, calls
-
-
-async def test_spend_purge_failure_carries_the_rows_already_deleted():
-    db, _ = _failing_db([1000, 1000])
-
-    with pytest.raises(PartialPurgeError) as exc:
-        await spend_crud.purge_spend_logs(db, 7, 30, max_batches=5)
-
-    assert exc.value.deleted == 2000
-    assert str(exc.value) == "connection lost"
-    assert isinstance(exc.value.__cause__, RuntimeError)
-
-
-async def test_guardrail_purge_failure_carries_the_rows_already_deleted(monkeypatch):
-    db, _ = _failing_db([1000])
-
-    @asynccontextmanager
-    async def get_db():
-        yield db
-
-    monkeypatch.setattr(guardrails_crud, "get_db", get_db)
-
-    with pytest.raises(PartialPurgeError) as exc:
-        await guardrails_crud.purge_guardrail_logs(7, 30, max_batches=5)
-    assert exc.value.deleted == 1000
-
-
 async def test_purge_reports_partial_counts_and_marks_the_type_failed(monkeypatch):
     rows = [{"organization_id": 3, "log_retention_days": 14, "spend_log_retention_days": 60}]
     get_db, _ = _fake_db(rows=rows)
@@ -885,50 +752,17 @@ async def test_purge_reports_partial_counts_and_marks_the_type_failed(monkeypatc
     assert entry["spend_error"] == "disk full"
 
 
-async def test_purges_with_the_longest_period_do_not_overflow(monkeypatch):
-    db, calls = _counting_db([0])
-    out = await spend_crud.purge_spend_logs(db, 7, MAX_RETENTION_DAYS)
-    assert out == {"deleted": 0, "batches": 1, "capped": False}
-
-    gdb, gcalls = _counting_db([0])
-
-    @asynccontextmanager
-    async def get_db():
-        yield gdb
-
-    monkeypatch.setattr(guardrails_crud, "get_db", get_db)
-    out = await guardrails_crud.purge_guardrail_logs(7, MAX_RETENTION_DAYS)
-    assert out == {"deleted": 0, "capped": False}
+async def test_purges_with_the_longest_period_do_not_overflow(prune):
+    await spend_crud.purge_spend_logs(None, 7, MAX_RETENTION_DAYS)
+    await guardrails_crud.purge_guardrail_logs(7, MAX_RETENTION_DAYS)
     expected = datetime.now(tz=timezone.utc) - timedelta(days=MAX_RETENTION_DAYS)
-    assert abs(gcalls[0]["cutoff"] - expected) < timedelta(minutes=1)
+    assert all(abs(c["cutoff"] - expected) < timedelta(minutes=1) for c in prune)
 
 
-async def test_guardrail_purge_binds_the_python_cutoff(monkeypatch):
-    db, calls = _counting_db([0])
-
-    @asynccontextmanager
-    async def get_db():
-        yield db
-
-    monkeypatch.setattr(guardrails_crud, "get_db", get_db)
-    before = datetime.now(tz=timezone.utc)
-    await guardrails_crud.purge_guardrail_logs(7, 30)
-
-    assert set(calls[0]) == {"org_id", "cutoff", "batch_size"}
-    assert isinstance(calls[0]["cutoff"], datetime)
-    assert abs(calls[0]["cutoff"] - (before - timedelta(days=30))) < timedelta(minutes=1)
-
-
-async def test_a_period_saved_before_the_cap_deletes_nothing_instead_of_failing(monkeypatch):
+async def test_a_period_saved_before_the_cap_deletes_nothing_instead_of_failing(prune):
     assert retention_cutoff(10**9) is None
-
-    db, calls = _counting_db([])
-    out = await spend_crud.purge_spend_logs(db, 7, 10**9)
+    out = await spend_crud.purge_spend_logs(None, 7, 10**9)
     assert out == {"deleted": 0, "batches": 0, "capped": False}
-    assert calls == []
-
-    get_db, executed = _fake_db()
-    monkeypatch.setattr(guardrails_crud, "get_db", get_db)
     out = await guardrails_crud.purge_guardrail_logs(7, 10**9)
     assert out == {"deleted": 0, "capped": False}
-    assert executed == []
+    assert prune == []

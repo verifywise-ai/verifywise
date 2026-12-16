@@ -6,6 +6,8 @@ import {
   getFileMetadataByProjectId,
   uploadFile,
   canUserAccessFile,
+  fileReaderIdsSql,
+  type FileReader,
 } from "../utils/fileUpload.utils";
 import { RequestWithFile, UploadedFile } from "../utils/question.utils";
 import { FileType } from "../domain.layer/models/file/file.model";
@@ -17,20 +19,30 @@ import { translateError } from "../utils/i18n.utils";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 import {
   createFileEntityLink,
+  getOrganizationFileIds,
   deleteFileEntityLink,
   getFilesWithMetadataForEntity,
   FrameworkType,
   EntityType,
   LinkType,
-} from "../repositories/file.repository";
+} from "../utils/files/file.utils";
+import { toPositiveId } from "../utils/modelReferences.utils";
+import { checkedUseCaseId } from "../middleware/projectAccess.middleware";
 import { parseBulkIds, assertOrgOwnsIds, withBulkTransaction } from "../utils/bulkAction.utils";
 import { getUserProjects } from "../utils/project.utils";
 import { resolveFileContent } from "../services/storage";
 import { withStorageCleanup } from "../services/storage/transactionRegistry";
 import {
   ForbiddenException,
+  NotFoundException,
   ValidationException,
 } from "../domain.layer/exceptions/custom.exception";
+
+/** The caller, for the rule of which files they can open. */
+const fileReader = (req: Request): FileReader => ({
+  userId: req.userId!,
+  role: req.role ?? "",
+});
 
 export async function getFileContentById(req: Request, res: Response): Promise<any> {
   const fileId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id, 10);
@@ -270,13 +282,19 @@ export async function postFileContent(req: RequestWithFile, res: Response): Prom
     const question = await withStorageCleanup(transaction, async () => {
       const filesToDelete = JSON.parse(body.delete || "[]") as number[];
       if (filesToDelete.length > 0) {
-        // Verify every file belongs to this organization before deleting, so
-        // cross-organization ids cannot be probed or removed (#4722).
+        // Only files of this use case, which this route uploads, can be deleted
+        // here, and only ones the uploader can open. Any other id, including
+        // another organization's (#4722), is answered as missing.
+        const readable = fileReaderIdsSql({ userId, role: req.role ?? "" });
         await assertOrgOwnsIds({
           table: "files",
           ids: filesToDelete,
           organizationId: req.organizationId!,
           transaction,
+          extra: {
+            sql: ` AND files.project_id = :deleteProjectId${readable?.sql ?? ""}`,
+            replacements: { deleteProjectId: projectId, ...readable?.replacements },
+          },
         });
         for (let fileToDelete of filesToDelete) {
           await deleteFileById(fileToDelete, req.organizationId!, transaction);
@@ -353,10 +371,10 @@ export async function postFileContent(req: RequestWithFile, res: Response): Prom
  * Works across all frameworks: EU AI Act, NIST AI, ISO 27001, ISO 42001, plugins
  *
  * POST /files/attach
- * Body: { file_id, framework_type, entity_type, entity_id, project_id?, link_type? }
+ * Body: { file_id, framework_type, entity_type, entity_id, link_type? }
  */
 export async function attachFileToEntity(req: Request, res: Response): Promise<any> {
-  const { file_id, framework_type, entity_type, entity_id, project_id, link_type } = req.body;
+  const { file_id, framework_type, entity_type, entity_id, link_type } = req.body;
 
   // Validate required fields
   if (!file_id || !framework_type || !entity_type || !entity_id) {
@@ -385,13 +403,24 @@ export async function attachFileToEntity(req: Request, res: Response): Promise<a
   });
 
   try {
+    // A file the caller cannot open, or of another organization, reads as missing.
+    const fileId = toPositiveId(file_id);
+    if (
+      fileId === null ||
+      !(await getOrganizationFileIds([fileId], req.organizationId, undefined, fileReader(req))).has(
+        fileId,
+      )
+    ) {
+      return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
+    }
+
     const link = await createFileEntityLink(
       {
-        file_id: parseInt(file_id, 10),
+        file_id: fileId,
         framework_type: framework_type as FrameworkType,
         entity_type: entity_type as EntityType,
         entity_id: parseInt(entity_id, 10),
-        project_id: project_id ? parseInt(project_id, 10) : undefined,
+        project_id: checkedUseCaseId(res),
         link_type: (link_type as LinkType) || "evidence",
         created_by: req.userId,
       },
@@ -414,6 +443,10 @@ export async function attachFileToEntity(req: Request, res: Response): Promise<a
       return res.status(200).json({ message: req.t!("File already attached to this entity") });
     }
   } catch (error) {
+    // Deleted between the check and the insert
+    if (error instanceof NotFoundException) {
+      return res.status(404).json(STATUS_CODE[404](translateError(req, error)));
+    }
     await logFailure({
       eventType: "Create",
       description: "Failed to attach file to entity",
@@ -464,8 +497,13 @@ export async function detachFileFromEntity(req: Request, res: Response): Promise
   });
 
   try {
+    const fileId = toPositiveId(file_id);
+    if (fileId === null) {
+      return res.status(404).json(STATUS_CODE[404](req.t!("File link not found")));
+    }
+
     const deleted = await deleteFileEntityLink(
-      parseInt(file_id, 10),
+      fileId,
       framework_type as FrameworkType,
       entity_type as EntityType,
       parseInt(entity_id, 10),
@@ -505,10 +543,10 @@ export async function detachFileFromEntity(req: Request, res: Response): Promise
  * Attaches multiple files to an entity at once
  *
  * POST /files/attach-bulk
- * Body: { file_ids: number[], framework_type, entity_type, entity_id, project_id?, link_type? }
+ * Body: { file_ids: number[], framework_type, entity_type, entity_id, link_type? }
  */
 export async function attachFilesToEntity(req: Request, res: Response): Promise<any> {
-  const { file_ids, framework_type, entity_type, entity_id, project_id, link_type } = req.body;
+  const { file_ids, framework_type, entity_type, entity_id, link_type } = req.body;
 
   // Validate required fields
   if (!file_ids || !Array.isArray(file_ids) || file_ids.length === 0) {
@@ -539,16 +577,27 @@ export async function attachFilesToEntity(req: Request, res: Response): Promise<
 
   try {
     const results: { file_id: number; success: boolean; message: string }[] = [];
+    const openableFileIds = await getOrganizationFileIds(
+      file_ids.map(toPositiveId).filter((id): id is number => id !== null),
+      req.organizationId,
+      undefined,
+      fileReader(req),
+    );
 
     for (const fileId of file_ids) {
+      const openableId = toPositiveId(fileId);
+      if (openableId === null || !openableFileIds.has(openableId)) {
+        results.push({ file_id: fileId, success: false, message: req.t!("File not found") });
+        continue;
+      }
       try {
         const link = await createFileEntityLink(
           {
-            file_id: parseInt(fileId, 10),
+            file_id: openableId,
             framework_type: framework_type as FrameworkType,
             entity_type: entity_type as EntityType,
             entity_id: parseInt(entity_id, 10),
-            project_id: project_id ? parseInt(project_id, 10) : undefined,
+            project_id: checkedUseCaseId(res),
             link_type: (link_type as LinkType) || "evidence",
             created_by: req.userId,
           },
@@ -564,7 +613,7 @@ export async function attachFilesToEntity(req: Request, res: Response): Promise<
         results.push({
           file_id: fileId,
           success: false,
-          message: (err as Error).message,
+          message: translateError(req, err),
         });
       }
     }
@@ -650,7 +699,12 @@ export async function getEntityFiles(req: Request, res: Response): Promise<any> 
       entity_type as EntityType,
       parseInt(entityIdStr, 10),
       req.organizationId!,
-      { limit: pageSize, offset },
+      {
+        limit: pageSize,
+        offset,
+        // No use case was checked (requireEntityFilesAccess): only files the caller can open.
+        onlyReadableBy: checkedUseCaseId(res) === undefined ? fileReader(req) : undefined,
+      },
     );
 
     await logSuccess({
@@ -763,11 +817,13 @@ export async function bulkUpdateFileTags(req: Request, res: Response): Promise<a
         },
       },
       async (transaction) => {
+        // A file the caller cannot open counts as missing.
         await assertOrgOwnsIds({
           table: "files",
           ids,
           organizationId: req.organizationId!,
           transaction,
+          extra: fileReaderIdsSql({ userId: req.userId!, role: req.role ?? "" }),
         });
 
         await bulkUpdateFileTagsQuery({

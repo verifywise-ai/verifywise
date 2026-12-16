@@ -8,7 +8,6 @@ import { ProjectsMembersModel } from "../projectsMembers/projectsMembers.model";
 import { VendorModel } from "../vendor/vendor.model";
 import { VendorRiskModel } from "../vendorRisk/vendorRisk.model";
 import { VendorsProjectsModel } from "../vendorsProjects/vendorsProjects.model";
-import { SubscriptionModel } from "../subscription/subscription.model";
 import { TierModel } from "../tier/tier.model";
 import { TierFeatureModel } from "../tierFeature/tierFeature.model";
 import { UserModel } from "../user/user.model";
@@ -227,28 +226,6 @@ describe("VendorsProjectsModel", () => {
 
   it("static factory returns instance", () => {
     expect(VendorsProjectsModel.createNewVendorProject(data)).toBeInstanceOf(VendorsProjectsModel);
-  });
-});
-
-describe("SubscriptionModel", () => {
-  const data = {
-    id: 1,
-    organization_id: 1,
-    tier_id: 2,
-    stripe_sub_id: "sub_123",
-    status: "active",
-    start_date: new Date(),
-    created_at: new Date(),
-    updated_at: new Date(),
-  } as unknown as SubscriptionModel;
-
-  it("constructor copies fields", () => {
-    const model = new SubscriptionModel(data);
-    expect(model.stripe_sub_id).toBe("sub_123");
-  });
-
-  it("static factory returns instance", () => {
-    expect(SubscriptionModel.createSubscription(data)).toBeInstanceOf(SubscriptionModel);
   });
 });
 

@@ -386,13 +386,13 @@ describe("ssoConfig.ctrl", () => {
         expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("secret");
       });
 
-      it("returns isEnabled false when the org config is disabled, without discovery", async () => {
+      it("answers a disabled org config like a missing one, without discovery", async () => {
         mockGetConfig.mockResolvedValue({ ...storedRow, is_enabled: false } as any);
         const res = createRes();
         await checkSSOStatus(statusReq({ provider: "OIDC", organizationId: "1" }), res);
         expect(res.json).toHaveBeenCalledWith({
           message: "OK",
-          data: { isEnabled: false, hasConfig: true },
+          data: { isEnabled: false, hasConfig: false },
         });
         expect(mockMetadata).not.toHaveBeenCalled();
       });

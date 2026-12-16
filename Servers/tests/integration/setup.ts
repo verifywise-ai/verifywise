@@ -14,6 +14,7 @@ jest.mock("../../services/slack/slackNotificationService", () => ({
 }));
 jest.mock("../../services/inAppNotification.service", () => ({
   sendInAppNotification: jest.fn().mockResolvedValue(undefined),
+  buildEntityUrl: jest.fn((entityType: string, entityId: number) => `/${entityType}/${entityId}`),
   notifyUserAssigned: jest.fn().mockResolvedValue(undefined),
   notifyTaskAssigned: jest.fn().mockResolvedValue(undefined),
   notifyTaskUpdated: jest.fn().mockResolvedValue(undefined),
@@ -96,6 +97,7 @@ import http from "http";
 import { Application, Request, Response, NextFunction } from "express";
 import supertest, { Agent } from "supertest";
 import { createApp } from "../../app";
+import "./rlsOwnerRouting";
 import { getTenantHash } from "../../tools/getTenantHash";
 
 export interface TestAppOptions {

@@ -39,6 +39,17 @@ import type { McpCaller, ToolDef } from "./tool";
 
 const superAdminTools: ToolDef[] = [...organizationTools, ...userTools];
 
+/**
+ * The tools that act on the deployment rather than one organization. A super
+ * admin's call to one is logged without an organization (mcp/callLog.ts), even
+ * when their token names one, so that organization's Admins do not read
+ * another organization's details in its arguments. toolsFor keeps the
+ * super-admin tool where a name is in both sets, so the name decides.
+ */
+export const DEPLOYMENT_TOOL_NAMES: ReadonlySet<string> = new Set(
+  superAdminTools.map((tool) => tool.name),
+);
+
 const organizationAdminTools: ToolDef[] = [
   ...organizationUserTools,
   ...useCaseTools,

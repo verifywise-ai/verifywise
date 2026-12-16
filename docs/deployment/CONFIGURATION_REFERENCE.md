@@ -92,6 +92,13 @@ DB_SSL=true
 REDIS_URL=redis://redis.internal:6379/0
 ```
 
+The backend's rate limits count in Redis, so every replica shares one count
+per client and a restart does not reset it.
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `RATE_LIMIT_STORE` | Where the backend's rate limits count: `redis` or `memory`. `memory` counts per process and forgets on restart, so it is accepted only when `NODE_ENV` is `development`, `test` or `local`; anywhere else it is refused (logged) and Redis is used. When Redis cannot answer, the login, password, email and paid-AI limits answer 503 and the high-volume ones (the global ceiling, health, webhooks, `/v1`, MRM ingestion, files) let requests through | `memory` in development/test/local, `redis` otherwise | No |
+
 ---
 
 ## File storage
@@ -130,6 +137,8 @@ S3_SECRET_ACCESS_KEY=change-me
 |----------|-------------|---------|----------|
 | `JWT_SECRET` | Secret for signing access tokens | - | Yes |
 | `REFRESH_TOKEN_SECRET` | Secret for signing refresh tokens | - | Yes |
+| `MFA_ENFORCEMENT_ENABLED` | Require Admins to enroll in TOTP MFA | `false` | No |
+| `MFA_ENFORCEMENT_GRACE_DAYS` | Grace period (days) for Admins to enroll after MFA enforcement is enabled | `7` | No |
 
 **Security requirements:**
 - Minimum 64 characters (hex format recommended)
@@ -327,6 +336,57 @@ MLflow, Azure AI Foundry, Jira Assets and Jira incidents call the address an Adm
 | `OUTBOUND_BLOCK_PRIVATE_NETWORKS` | `true` also refuses 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 and `fc00::/7`. Use it on hosted deployments where extensions should only reach the internet | off | No |
 | `OUTBOUND_ALLOW_LOOPBACK` | `true` allows loopback addresses (only loopback, never link-local or metadata) for local development and tests. Never set it on a shared deployment | off | No |
 
+### Copilot usage
+
+Connects an organization to its Microsoft 365 tenant. It is available to every organization once the deployment has a Microsoft Entra app registration that you own. It sends the text of the prompts it checks to the provider of the LLM key the organization chooses, and does not store that text. Details: [Extensions, Copilot usage](../technical/infrastructure/extensions.md#copilot-usage).
+
+| Variable | Description | Required |
+|----------|-------------|----------|
+| `COPILOT_USAGE_CLIENT_ID` | Application (client) ID of the Entra app registration | For Copilot usage |
+| `COPILOT_USAGE_CERTIFICATE` | The app's public certificate, PEM | For Copilot usage |
+| `COPILOT_USAGE_PRIVATE_KEY` | The certificate's private key, PEM, without a passphrase | For Copilot usage |
+| `COPILOT_USAGE_HASH_KEY` | A random secret for the keyed hashes that stand for people and prompts. Keep it: after a change every person and prompt counts as new | For Copilot usage |
+| `COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS` | Comma-separated organization ids whose Admins may read recent prompts of the chosen teams live from Microsoft. Nothing is stored. Only for a test tenant; never list a customer organization. There is no wildcard. It adds the Prompts tab for those organizations | No |
+
+- With the first four set, every organization sees Copilot usage in the catalog and an Admin can enable it.
+- If any of the first four is missing or blank, Copilot usage is unavailable to every organization: it does not show in the catalog and its routes answer 404. The values are read on every request, but the backend only sees a changed environment after it restarts.
+- If the certificate or key is not valid PEM, or does not match the certificate registered in Entra, the connect step fails and nothing is stored.
+- Write a PEM value on one line, with a literal `\n` between its lines. The server turns each `\n` back into a line break.
+
+```bash
+COPILOT_USAGE_CLIENT_ID=00000000-0000-0000-0000-000000000000
+COPILOT_USAGE_CERTIFICATE="-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----"
+COPILOT_USAGE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----"
+COPILOT_USAGE_HASH_KEY=<output of: openssl rand -hex 32>
+```
+
+Set them on the backend and, with the same values, on the worker, which runs the syncs. `docker-compose.yml` passes only the variables it lists to each container, so uncomment the Copilot usage block of both, or use an env file as `docker-compose.prod.yml` does. The Ansible templates, the Kubernetes manifests and the Helm chart do not pass these variables yet.
+
+#### Entra app registration
+
+Create one app registration for the deployment, in your own Microsoft Entra tenant.
+
+1. **Supported account types:** accounts in any organizational directory (multi-tenant). Each customer organization consents to it in its own tenant.
+2. **Credential:** upload the public certificate under Certificates. Do not create a client secret: the app signs in with the certificate only.
+3. **Redirect URI** (Web): `<FRONTEND_URL>/extensions/copilot-usage/callback`, for example `https://app.example.com/extensions/copilot-usage/callback`. The same address is used for the administrator sign-in and for the consent step, so register it once. It must match `FRONTEND_URL` exactly.
+4. **API permissions**, all three as application permissions (not delegated) on Microsoft Graph:
+   - `AiEnterpriseInteraction.Read.All`
+   - `GroupMember.ReadBasic.All`
+   - `User.ReadBasic.All`
+
+   Do not grant them in your own tenant on the customers' behalf. Each customer's Global Administrator or Privileged Role Administrator grants them when connecting.
+5. **Administrator role claim** (required). The connect step reads the `wids` claim of the sign-in ID token to confirm that the person is a Global Administrator or Privileged Role Administrator. Set the app registration up to send it, in one of two ways:
+   - Portal: **Token configuration**, **Add groups claim**, select **Directory roles**, then **Save**.
+   - Manifest: set `"groupMembershipClaims": "DirectoryRole"`. `"All"` also works, but it adds security groups and distribution lists, which Copilot usage does not need.
+
+   Without the claim every sign-in is refused with the error `not_admin`, and even a Global Administrator reads "Sign in with a Global Administrator or Privileged Role Administrator account of your Microsoft 365 organization". If that happens to a real administrator, check this step first.
+
+   Microsoft documents that `groupMembershipClaims` controls `wids` in its [access token claims reference](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference), and the portal and manifest steps in [optional claims](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims). That the ID token then carries `wids` too has not been confirmed on a real tenant yet.
+
+#### Proxy logs
+
+Microsoft returns to the callback page with a one-time sign-in code and state in the query string. Any proxy in front of the app must not write the query of `/extensions/copilot-usage/callback` to its logs. The frontend container's `Clients/nginx.conf` already does this: the callback location has no access log, and the page's `Referrer-Policy` is `strict-origin` there so the address is not sent on as a referrer. A host proxy, the Ansible nginx template, the Kubernetes and Helm ingress and the sample configurations in the guides do not do this by themselves. Turn off access logging for that path, or strip the query from the logged address, and check that a load balancer or CDN does the same.
+
 ### AI Gateway
 
 The backend and the EvalServer call the AI Gateway's internal API with a shared key. Set the same value on the backend, the AI Gateway and the EvalServer, including any separate worker process or container (it runs the daily retention job). Both sides trim surrounding whitespace, and a whitespace-only value counts as not set.
@@ -340,6 +400,10 @@ The backend and the EvalServer call the AI Gateway's internal API with a shared 
 | `GUARDRAILS_PRELOAD_PII` | Set on the AI Gateway. Loads the PII detection engine (Presidio and its spaCy model) in the background when the gateway starts, so the first PII guardrail scan does not wait for it. Set to `false` to load it on first use instead | No (default `true`) |
 | `LLM_REQUEST_TIMEOUT_SECONDS` | Set on the AI Gateway. Longest wait for an LLM provider, in seconds. For a non-streamed chat completion or an embeddings call it covers the whole call; for a streamed response, the wait for the response to start and for each next chunk. A call that runs out of time ends with HTTP 504 on `/v1` (after the fallback endpoint, if one is set). Because the provider may still bill a call that was cut off, its estimated cost stays counted against the budget and is logged as an estimate. Must be greater than 0. Keep it below the `/v1` read timeout of your reverse proxy (300 seconds in the bundled nginx): otherwise the proxy gives up first, the client never sees the gateway's 504, and a fallback endpoint has no time left to answer | No (default `240`) |
 | `AI_GATEWAY_WORKERS` | Set on the AI Gateway. Number of gateway processes in the container. One process uses one CPU core, so more workers raise throughput on a host with spare cores. Each worker loads its own PII detection engine and opens its own database pool, so memory and connections grow with it. On Kubernetes prefer more replicas (`replicas.aiGateway`, or `aiGateway.autoscaling` in the Helm chart) | No (default `1`) |
+| `RATE_LIMIT_FAIL_MODE` | Set on the AI Gateway. What the per-endpoint, per-key and per-agent rate limits do when Redis cannot answer: `closed` refuses the request with HTTP 503 and `Retry-After: 10`; `open` lets it through uncounted. The Agent Control hook always refuses (`deny`), whatever this says. Any other value stops the gateway at startup | No (default `closed`) |
+| `AI_GATEWAY_QUOTA_TIERS` | Set on the AI Gateway. Monthly AI spend ceilings per organization, as JSON of tier name to US dollars, for example `{"standard": 500, "enterprise": 5000}`. An organization's own budget applies as well but cannot raise its ceiling. A request that would pass the ceiling gets HTTP 402. Spend starts from zero each calendar month. Empty turns quotas off. Assign a tier to an organization in SQL: `INSERT INTO verifywise.ai_gateway_org_quotas (organization_id, tier) VALUES (12, 'enterprise') ON CONFLICT (organization_id) DO UPDATE SET tier = EXCLUDED.tier` (a `monthly_ceiling_usd` on that row overrides the tier). Each ceiling must be a positive number, or the gateway does not start | No (default empty) |
+| `LOG_SEAL_ANCHOR_DATABASE_URL` | Set on the AI Gateway. A second PostgreSQL database, for example `postgresql://gateway_anchor:<password>@anchor-host:5432/log_seals`, that keeps a copy of every seal of the gateway's spend, guardrail and Agent Control logs, so a rewrite of the logs and their seals in the main database is still detected. Set it up with `AIGateway/scripts/log_seal_anchor.sql`, run as a different role than the one in the URL: the gateway's role may only insert and read. Use a separate server or account that the main database's administrators cannot change. Empty: seals stay in the main database only | No (default empty) |
+| `AI_GATEWAY_DEFAULT_QUOTA_TIER` | Set on the AI Gateway. The tier of an organization that has none assigned. Must be one of `AI_GATEWAY_QUOTA_TIERS`. Empty: such an organization's spend is counted but not capped | No (default empty) |
 | `DB_POOL_SIZE` | Set on the AI Gateway. Database connections each gateway process keeps open | No (default `5`) |
 | `DB_MAX_OVERFLOW` | Set on the AI Gateway. Extra connections each gateway process may open under load. The gateway can hold workers × replicas × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) connections in all; keep that under the database's `max_connections`, with room for the backend | No (default `10`) |
 | `LOOKUP_CACHE_TTL_SECONDS` | Set on the AI Gateway. How long, in seconds, a gateway process may reuse a virtual key, an endpoint or an organization's guardrail configuration it has read, instead of querying the database on every request. A change made in VerifyWise (revoking a key, deactivating an endpoint, editing a guardrail) takes effect on the next request on every worker and replica, whatever this value is: the gateway raises a version counter in Redis that each request checks. The period bounds the two cases where that counter is not raised: a row edited directly in the database, and a change saved by a gateway process that could not reach Redis at that moment (it logs an error). A virtual key with a budget is always read from the database. Without Redis the gateway reads the database on every request. `0` turns the cache off | No (default `30`) |

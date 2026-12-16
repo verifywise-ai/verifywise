@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import request from "supertest";
 import express from "express";
 
@@ -17,6 +18,10 @@ jest.mock("../../../middleware/auth.middleware", () => ({
   },
 }));
 jest.mock("../../../mcp/oauth", () => ({
+  authorizationServerMetadata: jest.fn(() => ({
+    issuer: "https://vw.example.com/api/v1/oauth",
+    token_endpoint: "https://vw.example.com/api/v1/oauth/token",
+  })),
   readAuthorizationRequest: jest.fn(),
   approveAuthorizationRequest: jest.fn(async () => "http://localhost:4567/callback?code=c&state=s"),
   denyAuthorizationRequest: jest.fn(() => "http://localhost:4567/callback?error=access_denied"),
@@ -49,6 +54,7 @@ jest.mock("../../../utils/logger/fileLogger", () => ({
 import routes from "../mcpOAuth.route";
 import {
   approveAuthorizationRequest,
+  authorizationServerMetadata,
   denyAuthorizationRequest,
   mcpOAuthProvider,
   readAuthorizationRequest,
@@ -97,6 +103,7 @@ describe("/api/v1/oauth", () => {
         clientName: "Claude Code",
         redirectHost: "localhost:4567",
         redirectsToWebsite: false,
+        hostedAssistant: null,
         organizationName: "Acme",
         canAllow: true,
       });
@@ -106,6 +113,22 @@ describe("/api/v1/oauth", () => {
         .set("Authorization", "Bearer t")
         .set("x-role", "Editor");
       expect(editor.body.data.canAllow).toBe(false);
+    });
+
+    it("names the web assistant whose published callback the redirect is", async () => {
+      (readAuthorizationRequest as jest.Mock).mockResolvedValue({
+        ...pending,
+        clientName: "Claude",
+        redirectUri: "https://claude.ai/api/mcp/auth_callback",
+      });
+      const res = await request(app)
+        .get("/api/v1/oauth/authorization-requests?request=r")
+        .set("Authorization", "Bearer t");
+      expect(res.body.data).toMatchObject({
+        redirectHost: "claude.ai",
+        redirectsToWebsite: true,
+        hostedAssistant: "Claude",
+      });
     });
 
     it("issues a code for the session's organization when an Admin allows", async () => {
@@ -238,6 +261,72 @@ describe("/api/v1/oauth", () => {
         codeChallenge: "c",
         state: "s",
       });
+    });
+
+    /**
+     * A hosted connector registered as a confidential client may send its
+     * secret with HTTP Basic (RFC 6749 §2.3.1), which the SDK's handler does
+     * not read on its own.
+     */
+    it("exchanges a code for a confidential client authenticating with HTTP Basic", async () => {
+      const verifier = "v".repeat(43);
+      const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+      (mcpOAuthProvider.clientsStore.getClient as jest.Mock).mockResolvedValue({
+        client_id: "hosted",
+        client_secret: "s3cret",
+        redirect_uris: ["https://claude.ai/api/mcp/auth_callback"],
+      });
+      (mcpOAuthProvider.challengeForAuthorizationCode as jest.Mock).mockResolvedValue(challenge);
+      (mcpOAuthProvider.exchangeAuthorizationCode as jest.Mock).mockResolvedValue({
+        access_token: "a",
+        token_type: "Bearer",
+      });
+      const res = await request(app)
+        .post("/api/v1/oauth/token")
+        .set("Authorization", `Basic ${Buffer.from("hosted:s3cret").toString("base64")}`)
+        .type("form")
+        .send({
+          grant_type: "authorization_code",
+          code: "c",
+          code_verifier: verifier,
+          redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+        });
+      expect(res.status).toBe(200);
+      expect(res.body.access_token).toBe("a");
+      expect(
+        (mcpOAuthProvider.exchangeAuthorizationCode as jest.Mock).mock.calls[0][0],
+      ).toMatchObject({ client_id: "hosted" });
+    });
+
+    it("refuses Basic credentials with the wrong secret", async () => {
+      (mcpOAuthProvider.clientsStore.getClient as jest.Mock).mockResolvedValue({
+        client_id: "hosted",
+        client_secret: "s3cret",
+        redirect_uris: [],
+      });
+      const res = await request(app)
+        .post("/api/v1/oauth/token")
+        .set("Authorization", `Basic ${Buffer.from("hosted:wrong").toString("base64")}`)
+        .type("form")
+        .send({ grant_type: "authorization_code", code: "c", code_verifier: "v".repeat(43) });
+      expect(res.body.error).toBe("invalid_client");
+      expect(mcpOAuthProvider.exchangeAuthorizationCode).not.toHaveBeenCalled();
+    });
+
+    it.each(["oauth-authorization-server", "openid-configuration"])(
+      "serves the authorization server metadata at the issuer-relative %s path",
+      async (name) => {
+        const res = await request(app).get(`/api/v1/oauth/.well-known/${name}`);
+        expect(res.status).toBe(200);
+        expect(res.body.issuer).toBe("https://vw.example.com/api/v1/oauth");
+        expect(res.headers["access-control-allow-origin"]).toBe("*");
+      },
+    );
+
+    it("answers 404 at the issuer-relative paths when sign-in is not configured", async () => {
+      (authorizationServerMetadata as jest.Mock).mockReturnValueOnce(null);
+      const res = await request(app).get("/api/v1/oauth/.well-known/oauth-authorization-server");
+      expect(res.status).toBe(404);
     });
   });
 });

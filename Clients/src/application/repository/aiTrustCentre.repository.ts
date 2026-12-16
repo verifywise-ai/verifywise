@@ -232,12 +232,17 @@ export async function deleteAITrustCentreSubprocessor(subprocessorId: number): P
  * Fetches the AI Trust Center logo for a specific tenant.
  *
  * @param {string} tenantId - The tenant ID to fetch the logo for.
+ * @param {object} [options] - suppressGlobalErrorToast: the caller handles a failure itself.
  * @returns {Promise<any>} The logo data from the API.
  */
-export async function getAITrustCentreLogo(tenantId: string): Promise<any> {
+export async function getAITrustCentreLogo(
+  tenantId: string,
+  options: { suppressGlobalErrorToast?: boolean } = {},
+): Promise<any> {
   try {
     const response = await apiServices.get(`/aiTrustCentre/${tenantId}/logo`, {
       responseType: "json",
+      ...options,
     });
     return response.data;
   } catch (error: any) {
@@ -247,4 +252,37 @@ export async function getAITrustCentreLogo(tenantId: string): Promise<any> {
     }
     throw error;
   }
+}
+
+/**
+ * Fetches the public AI Trust Center page. A signed-in user's token goes along
+ * (and is refreshed when it has expired), so the organization's own people can
+ * preview a trust center that is hidden from the public.
+ *
+ * @param {string} hash - The organization's tenant hash.
+ * @returns {Promise<any>} The response body; the page shows a failure itself.
+ */
+export async function getAITrustCentrePublicPage(hash: string): Promise<any> {
+  const response = await apiServices.get(`/aiTrustCentre/${hash}`, {
+    suppressGlobalErrorToast: true,
+  });
+  return response.data;
+}
+
+/**
+ * Downloads a resource file from the public AI Trust Center page.
+ *
+ * @param {string} hash - The organization's tenant hash.
+ * @param {string} resourceId - The ID of the resource.
+ * @returns {Promise<Blob>} The file.
+ */
+export async function getAITrustCentrePublicResource(
+  hash: string,
+  resourceId: string,
+): Promise<Blob> {
+  const response = await apiServices.get<Blob>(`/aiTrustCentre/${hash}/resources/${resourceId}`, {
+    responseType: "blob",
+    suppressGlobalErrorToast: true,
+  });
+  return response.data;
 }

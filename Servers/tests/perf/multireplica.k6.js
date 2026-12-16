@@ -22,27 +22,21 @@
  *     and require >= 2 distinct upstreams.
  *
  *  2. CROSS-REPLICA RATE-LIMIT BEHAVIOR — Servers/middleware/rateLimit.middleware.ts
- *     configures express-rate-limit WITHOUT a store, i.e. the default
- *     in-process MemoryStore. Limits are therefore PER REPLICA, not shared:
+ *     keeps every limiter's counts in Redis (rate-limit-redis), so a limit is
+ *     SHARED by all replicas, not multiplied by them:
  *
- *       EXPECTED (current, in-memory store):
- *         generalApiLimiter = 600 req/min/IP PER REPLICA. With 2 replicas
- *         and least_conn/round-robin distribution, a client can sustain
- *         ~1200 req/min before seeing
- *         any 429. Sending 1000 rapid requests should produce ZERO 429s
- *         (~500 per replica, under each replica's own 600 limit).
+ *       generalApiLimiter = 600 req/min/IP across the whole deployment. It is
+ *       mounted ahead of every route, so the login and the distribution probe
+ *       below count against it too. 1000 rapid requests after those 41 must be
+ *       answered with 600 - 41 = 559 x 200 and the rest x 429, whichever
+ *       replica each one lands on.
  *
- *       IF A REDIS STORE WERE WIRED (express-rate-limit RedisStore):
- *         the budget would be SHARED across replicas: 1000 requests against a
- *         600/min limit would start yielding 429 partway through. If this
- *         test ever observes 429s during the 1000-request phase, that means
- *         the limiter became shared — update the expectations here and in
- *         docs/deployment/multi-replica-scaling.md.
+ *     Before the Redis store, counts were per process: each replica allowed
+ *     its own 600, and this probe saw no 429 at all. If it ever sees none
+ *     again, the limiters stopped sharing their counts.
  *
- *     This is a documented limitation, not silently accepted: horizontal
- *     scaling multiplies the effective abuse budget per replica. The
- *     follow-up is to back the limiters with Redis (Redis is already a
- *     dependency of this stack) and flip this test's expectations.
+ *     The replicas must run with the strict limits and the Redis store: no
+ *     NODE_ENV=development/test/local and no RATE_LIMIT_STORE=memory.
  *
  *  3. NO LOCAL IN-PROCESS STATE ASSUMPTIONS — every request in this script
  *     goes through the LB with no affinity/cookies, so any feature that
@@ -58,8 +52,10 @@ const BASE_URL = __ENV.BASE_URL || "http://localhost:8080";
 const EMAIL = __ENV.PERF_EMAIL || "admin@verifywise-test.com";
 const PASSWORD = __ENV.PERF_PASSWORD || "TestAdmin!Str0ng";
 
-// Under 2 x 600 (two replicas x generalApiLimiter prod cap) and over 600,
-// so a shared store would show 429s.
+// generalApiLimiter's production cap, shared by every replica.
+const GENERAL_API_LIMIT = 600;
+// Over the shared cap and under two replicas' worth (2 x 600), so per-replica
+// counting would show no 429 and shared counting must.
 const RATE_LIMIT_PROBE_REQUESTS = 1000;
 
 export const options = {
@@ -118,13 +114,20 @@ export default function () {
     `Rate probe: ${RATE_LIMIT_PROBE_REQUESTS} requests -> ${ok} x 200, ${throttled} x 429`,
   );
 
-  // Current expectation (per-replica in-memory limiter): every request fits
-  // under each replica's own 600/min budget, so no 429s. See header comment
-  // for what a Redis-backed shared store would change.
+  // Shared limiter: the login and the distribution probe already spent part of
+  // the 600/min budget, the probe gets the rest (559), and every request past
+  // it is a 429, on either replica. The window starts at the login and the run
+  // takes seconds; one that outlasts a minute gets a second window and fails
+  // the second check, so rerun it rather than loosen the check.
+  const alreadySpent = 1 + DISTRIBUTION_SAMPLES;
+  const budgetLeft = GENERAL_API_LIMIT - alreadySpent;
   check(throttled, {
-    "no 429s below per-replica budgets (in-memory store)": (t) => t === 0,
+    "429s once the shared budget is spent (Redis store)": (t) => t > 0,
   });
   check(ok, {
-    "all probe requests succeeded": (n) => n === RATE_LIMIT_PROBE_REQUESTS,
+    "both replicas together allow one budget, not two": (n) => n <= budgetLeft,
+  });
+  check(ok + throttled, {
+    "every probe request was a 200 or a 429": (n) => n === RATE_LIMIT_PROBE_REQUESTS,
   });
 }

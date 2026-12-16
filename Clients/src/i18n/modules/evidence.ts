@@ -50,6 +50,7 @@ export const de: Record<string, string> = {
     "Alle hochgeladenen Dateien werden hier katalogisiert. Filtern Sie nach Projekt, Uploader oder Datum, um schnell zu finden, was Sie suchen.",
   "Failed to save folder": "Speichern des Ordners fehlgeschlagen",
   "Failed to update file metadata": "Aktualisieren der Datei-Metadaten fehlgeschlagen",
+  "Failed to load the folders of this file": "Die Ordner der Datei konnten nicht geladen werden",
   "Failed to update folder assignments": "Aktualisieren der Ordnerzuweisungen fehlgeschlagen",
   "File folder assignments updated": "Datei-Ordner-Zuweisungen aktualisiert",
   "File metadata updated successfully": "Datei-Metadaten erfolgreich aktualisiert",
@@ -66,6 +67,10 @@ export const de: Record<string, string> = {
   "Retention policy": "Aufbewahrungsrichtlinie",
   "{failed} of {total} files could not be analyzed":
     "{failed} von {total} Dateien konnten nicht analysiert werden",
+  "Control links added: {count}": "Hinzugefügte Kontrollverknüpfungen: {count}",
+  "No new control links to add": "Keine neuen Kontrollverknüpfungen hinzuzufügen",
+  "The control links could not be added":
+    "Die Kontrollverknüpfungen konnten nicht hinzugefügt werden",
   "This file could not be analyzed": "Diese Datei konnte nicht analysiert werden",
 };
 
@@ -117,6 +122,7 @@ export const fr: Record<string, string> = {
     "Tous les fichiers téléversés sont catalogués ici. Filtrez par projet, téléverseur ou date pour trouver rapidement ce dont vous avez besoin.",
   "Failed to save folder": "Échec de l'enregistrement du dossier",
   "Failed to update file metadata": "Échec de la mise à jour des métadonnées du fichier",
+  "Failed to load the folders of this file": "Impossible de charger les dossiers du fichier",
   "Failed to update folder assignments": "Échec de la mise à jour des attributions de dossier",
   "File folder assignments updated": "Attributions de dossier de fichier mises à jour",
   "File metadata updated successfully": "Métadonnées du fichier mises à jour avec succès",
@@ -133,6 +139,9 @@ export const fr: Record<string, string> = {
   "Retention policy": "Politique de rétention",
   "{failed} of {total} files could not be analyzed":
     "{failed} fichiers sur {total} n'ont pas pu être analysés",
+  "Control links added: {count}": "Liens de contrôle ajoutés : {count}",
+  "No new control links to add": "Aucun nouveau lien de contrôle à ajouter",
+  "The control links could not be added": "Les liens de contrôle n'ont pas pu être ajoutés",
   "This file could not be analyzed": "Ce fichier n'a pas pu être analysé",
 };
 
@@ -184,6 +193,7 @@ export const es: Record<string, string> = {
     "Todos los archivos cargados se catalogan aquí. Filtre por proyecto, persona que los cargó o fecha para encontrar rápidamente lo que necesita.",
   "Failed to save folder": "Error al guardar la carpeta",
   "Failed to update file metadata": "Error al actualizar los metadatos del archivo",
+  "Failed to load the folders of this file": "No se pudieron cargar las carpetas del archivo",
   "Failed to update folder assignments": "Error al actualizar las asignaciones de carpetas",
   "File folder assignments updated": "Asignaciones de carpetas de archivos actualizadas",
   "File metadata updated successfully": "Metadatos del archivo actualizados correctamente",
@@ -200,5 +210,8 @@ export const es: Record<string, string> = {
   "Retention policy": "Política de retención",
   "{failed} of {total} files could not be analyzed":
     "No se pudieron analizar {failed} de {total} archivos",
+  "Control links added: {count}": "Vínculos de control añadidos: {count}",
+  "No new control links to add": "No hay nuevos vínculos de control que añadir",
+  "The control links could not be added": "No se pudieron añadir los vínculos de control",
   "This file could not be analyzed": "No se pudo analizar este archivo",
 };

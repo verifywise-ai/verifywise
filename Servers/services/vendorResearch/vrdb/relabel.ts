@@ -20,6 +20,7 @@ import {
   findFindingsToRelabelQuery,
   updateFindingCredibilityQuery,
 } from "../../../utils/vrdb.utils";
+import { inOrganizationScope } from "../../../utils/rlsScope.utils";
 import { decideCredibility, isRuleBasis } from "../credibility";
 import type { FindingRelabel, FindingToRelabel, RecordStatusChange } from "./types";
 
@@ -133,10 +134,14 @@ export async function relabelSource(
         statuses: finding.statuses,
       });
       if (update === null) continue;
-      const written = await store.updateFindingCredibility(finding.organization_id, finding.id, {
-        ...update,
-        previousBasis: finding.credibility_basis,
-      });
+      // The write is per-organization RLS-scoped: the managed transaction sets
+      // app.current_org for the finding's organization and routes the query.
+      const written = await inOrganizationScope(finding.organization_id, () =>
+        store.updateFindingCredibility(finding.organization_id, finding.id, {
+          ...update,
+          previousBasis: finding.credibility_basis,
+        }),
+      );
       if (written) relabeled += 1;
       else skipped += 1;
     }

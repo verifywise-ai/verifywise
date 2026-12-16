@@ -26,6 +26,16 @@ vi.mock("../../../../application/repository/tokens.repository", () => ({
   revokeApiToken: (...args: unknown[]) => revokeApiToken(...args),
 }));
 
+// The call log has its own tests (McpConnect/__tests__/McpCallLog.test.tsx);
+// here only the scope it is given matters.
+const callLogScopes: string[] = [];
+vi.mock("../McpConnect/McpCallLog", () => ({
+  default: ({ scope }: { scope: string }) => {
+    callLogScopes.push(scope);
+    return <div data-testid="mcp-call-log">{scope}</div>;
+  },
+}));
+
 import McpConnect from "../McpConnect";
 
 const writeText = vi.fn();
@@ -34,6 +44,23 @@ Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurab
 describe("McpConnect", () => {
   beforeEach(() => {
     mockConnections = { data: [], isLoading: false };
+  });
+
+  /** Plain-http deployments have no clipboard API: a failed copy must not show the tick. */
+  it("shows the copied tick only when the copy succeeds", async () => {
+    mockTools = { data: [], isLoading: false, isError: false };
+    renderWithProviders(<McpConnect />);
+    const copy = screen.getByTestId("mcp-sign-in-command-copy");
+    writeText.mockClear();
+
+    writeText.mockRejectedValueOnce(new Error("Clipboard unavailable"));
+    fireEvent.click(copy);
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(copy.querySelector(".lucide-check")).toBeNull();
+
+    writeText.mockResolvedValueOnce(undefined);
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy.querySelector(".lucide-check")).not.toBeNull());
   });
 
   /** Browser sign-in needs no token: the command only names the server. */
@@ -48,6 +75,31 @@ describe("McpConnect", () => {
     );
     expect(screen.getByTestId("mcp-sign-in-command")).not.toHaveTextContent("Authorization");
     expect(screen.getByText("No clients signed in yet.")).toBeInTheDocument();
+  });
+
+  /** Claude and ChatGPT connectors take the server URL and sign in through the browser. */
+  it("gives Claude and ChatGPT the server URL, and warns when they could not reach it", () => {
+    mockTools = { data: [], isLoading: false, isError: false };
+    renderWithProviders(<McpConnect />);
+    expect(screen.getByText("Connect from Claude or ChatGPT")).toBeInTheDocument();
+    expect(screen.getByTestId("mcp-server-url")).toHaveTextContent(
+      `${window.location.origin}/api/mcp`,
+    );
+    // The test page runs on http://localhost, which neither service can reach.
+    expect(screen.getByText(/they need a public https address/)).toHaveTextContent(
+      `${window.location.origin} is not one`,
+    );
+    expect(screen.getByText(/choose Add custom connector/)).toBeInTheDocument();
+    expect(screen.getByText(/choose OAuth for authentication/)).toBeInTheDocument();
+  });
+
+  it("shows the organization's call log, or the deployment's when asked", () => {
+    mockTools = { data: [], isLoading: false, isError: false };
+    const { unmount } = renderWithProviders(<McpConnect />);
+    expect(screen.getByTestId("mcp-call-log")).toHaveTextContent("organization");
+    unmount();
+    renderWithProviders(<McpConnect callLogScope="deployment" />);
+    expect(screen.getByTestId("mcp-call-log")).toHaveTextContent("deployment");
   });
 
   it("lists the signed-in clients and disconnects one", () => {

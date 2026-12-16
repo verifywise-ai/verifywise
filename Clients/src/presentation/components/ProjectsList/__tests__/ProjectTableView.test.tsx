@@ -86,6 +86,42 @@ describe("ProjectTableView", () => {
     expect(within(rows[0]).getByText("UC-2")).toBeInTheDocument();
   });
 
+  it("shows the template column with the template name", () => {
+    renderWithProviders(
+      <ProjectTableView
+        projects={[
+          makeProject(1, { use_case_template_name: "Refund agent" }),
+          makeProject(2, { use_case_template_name: null }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Template")).toBeInTheDocument();
+    expect(screen.getByText("Refund agent")).toBeInTheDocument();
+  });
+
+  it("sorts by template name with use cases that have none last in both directions", () => {
+    renderWithProviders(
+      <ProjectTableView
+        projects={[
+          makeProject(1, { use_case_template_name: null }),
+          makeProject(2, { use_case_template_name: "Zeta" }),
+          makeProject(3, { use_case_template_name: "Alpha" }),
+        ]}
+      />,
+    );
+    const header = screen.getByText("Template").closest("th")!;
+    const order = () =>
+      screen
+        .getAllByRole("button")
+        .filter((el) => el.tagName === "TR")
+        .map((row) => within(row).getByText(/^UC-\d$/).textContent);
+
+    fireEvent.keyDown(header, { key: "Enter" });
+    expect(order()).toEqual(["UC-3", "UC-2", "UC-1"]);
+    fireEvent.keyDown(header, { key: "Enter" });
+    expect(order()).toEqual(["UC-2", "UC-3", "UC-1"]);
+  });
+
   it("sorts use cases without a start date first and keeps the dated ones in order", () => {
     renderWithProviders(
       <ProjectTableView

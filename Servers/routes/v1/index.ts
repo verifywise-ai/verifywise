@@ -28,6 +28,7 @@ import intakeFormReviewTimeRoutes from "./intakeFormReviewTime.route";
 import intakeTierSuggestionRoutes from "./intakeTierSuggestion.route";
 import useCaseOrgSettingsRoutes from "./useCaseOrgSettings.route";
 import useCaseTemplatesRoutes from "./useCaseTemplates.route";
+import orgUseCaseTemplatesRoutes from "./orgUseCaseTemplates.route";
 import useCaseLifecycleRoutes from "./useCaseLifecycle.route";
 import lifecycleSettingsRoutes from "./lifecycleSettings.route";
 import aiAppsRoutes from "./aiApps.route";
@@ -57,7 +58,9 @@ import llmKeysRoutes from "./llmKeys.route";
 import tasksRoutes from "./tasks.route";
 import superAdminRoutes from "./super-admin.route";
 import mcpOAuthRoutes from "./mcpOAuth.route";
+import mcpCallsRoutes from "./mcp-calls.route";
 import frameworkEvidenceSuggestionsRoutes from "./frameworkEvidenceSuggestions.route";
+import copilotUsageRoutes from "./copilotUsage.route";
 
 const router = express.Router();
 
@@ -96,6 +99,7 @@ router.use("/use-case-org-settings", useCaseOrgSettingsRoutes);
 
 // Built-in templates that prefill the "Create use case" form (read-only).
 router.use("/use-case-templates", useCaseTemplatesRoutes);
+router.use("/organization-use-case-templates", orgUseCaseTemplatesRoutes);
 
 // Use case lifecycle and the org-wide "still live?" interval (#5187).
 router.use("/use-case-lifecycle", useCaseLifecycleRoutes);
@@ -174,5 +178,10 @@ router.use("/super-admin", superAdminRoutes);
 // Sign-in for MCP clients (the issuer of mcp/oauth.ts): OAuth endpoints, the
 // consent page's request and decision, and the user's connections.
 router.use("/oauth", mcpOAuthRoutes);
+// The log of calls to the MCP server: an organization's, or the deployment's.
+router.use("/mcp-calls", mcpCallsRoutes);
+// Copilot usage extension: the Microsoft 365 connection, teams, settings and
+// reviewers. Gated per org with requireExtensionEnabled inside the router.
+router.use("/copilot-usage", copilotUsageRoutes);
 
 export default router;

@@ -219,7 +219,7 @@ export const addingFrameworksContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Files are only analyzed when you ask',
-      text: "Adding a framework never analyzes a file. To include files that have no analysis yet, click **Analyze and match** in that line. VerifyWise analyzes up to 25 of them at a time, visible to everyone in your organization, then checks again. A file it couldn't analyze is tried again a day later. Each check covers up to 50 files, newest analyses first; a file that hasn't changed since its last check is skipped. When analyzed files are still waiting to be checked, the button shows on its own; click it to check them. The button is also there to try again after a failed check, after adding an LLM key, and for frameworks added before suggestions existed. With no LLM key, only the link to the settings shows. Analyzing never links a file to a requirement; only Accept does. Matches that come from your private analysis are shown only to you.",
+      text: "Adding a framework never analyzes a file. To include files that have no analysis yet, click **Analyze and match** in that line. VerifyWise analyzes up to 25 of them at a time, visible to everyone in your organization, then checks again. A file it couldn't analyze is tried again a day later. Each check covers up to 50 files, newest analyses first; a file that hasn't changed since its last check is skipped. When analyzed files are still waiting to be checked, the line says how many; click the button to check them. The button is also there to try again after a failed check. After adding an LLM key, and for frameworks added before suggestions existed, it shows when there are files to check; when there are none, the line doesn't show. With no LLM key, only the link to the settings shows. Analyzing never links a file to a requirement; only Accept does. Matches that come from your private analysis are shown only to you.",
     },
     {
       type: 'heading',
@@ -268,7 +268,7 @@ export const addingFrameworksContent: ArticleContent = {
       items: [
         { bold: 'Details', text: 'Read what the requirement asks for, and set the **Status**, **Owner**, **Reviewer**, **Approver** and **Due date**.' },
         { bold: 'Evidence', text: 'Add proof with **Upload new files**, or reuse files already in VerifyWise with **Attach existing files**.' },
-        { bold: 'Cross mappings', text: 'Link the risks this requirement addresses with **Add/remove risks**.' },
+        { bold: 'Cross mappings', text: 'Link the risks this requirement addresses with **Add/remove risks**. For OSFI E-23, this tab also lists **Related requirements**: the NIST AI RMF and ISO 42001 items that cover the same ground, each marked Direct (they ask for much the same thing) or Partial (they overlap), with the reason. They come with VerifyWise, the same for every organization, and are mapped for each principle, so every requirement in a principle shows the same list. ISO 42001 items use the numbering of the ISO 42001 page in VerifyWise.' },
         { bold: 'Notes', text: 'Leave notes for your team.' },
       ],
     },

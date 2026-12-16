@@ -333,34 +333,99 @@ export const getAllProjectsQuery = async (
   );
   const importedByProject = await getImportedFrameworksForProjectsQuery(projectIds, organizationId);
 
-  for (let project of projects) {
-    const projectFramework = (await sequelize.query(
-      `
+  // One query for every template name on the page, org-scoped.
+  const templateIds = [
+    ...new Set(
+      projects
+        .map((p) => p.use_case_template_id)
+        .filter((id): id is number => typeof id === "number"),
+    ),
+  ];
+  const templateNames = new Map<number, string>();
+  if (templateIds.length > 0) {
+    const templateRows = await sequelize.query<{ id: number; name: string }>(
+      `SELECT id, name FROM use_case_templates
+        WHERE organization_id = :organizationId AND id IN (:templateIds)`,
+      { replacements: { organizationId, templateIds }, type: QueryTypes.SELECT },
+    );
+    for (const row of templateRows) templateNames.set(row.id, row.name);
+  }
+
+  // Batched reads: one frameworks query and one members query for all projects
+  const frameworkRows = (
+    projectIds.length > 0
+      ? ((await sequelize.query(
+          `
         SELECT
+          pf.project_id AS project_id,
           pf.id AS project_framework_id, pf.framework_id,
           f.name AS name
         FROM projects_frameworks pf
         JOIN frameworks f ON pf.framework_id = f.id
-        WHERE pf.organization_id = :organizationId AND pf.project_id = :project_id`,
-      {
-        replacements: { organizationId, project_id: project.id },
-      },
-    )) as [{ project_framework_id: number; framework_id: number; name: string }[], number];
-    (project.dataValues as any)["framework"] = [];
-    for (let pf of projectFramework[0]) {
-      (project.dataValues as any)["framework"].push(pf);
+        WHERE pf.organization_id = :organizationId AND pf.project_id IN (:projectIds)`,
+          {
+            replacements: { organizationId, projectIds },
+            type: QueryTypes.SELECT,
+          },
+        )) as {
+          project_id: number;
+          project_framework_id: number;
+          framework_id: number;
+          name: string;
+        }[])
+      : []
+  ) as {
+    project_id: number;
+    project_framework_id: number;
+    framework_id: number;
+    name: string;
+  }[];
+  const frameworksByProject = new Map<
+    number,
+    { project_framework_id: number; framework_id: number; name: string }[]
+  >();
+  for (const row of frameworkRows) {
+    const bucket = frameworksByProject.get(row.project_id);
+    const entry = {
+      project_framework_id: row.project_framework_id,
+      framework_id: row.framework_id,
+      name: row.name,
+    };
+    if (bucket) {
+      bucket.push(entry);
+    } else {
+      frameworksByProject.set(row.project_id, [entry]);
     }
-    (project.dataValues as any)["imported_frameworks"] = importedByProject.get(project.id!) ?? [];
+  }
 
-    const members = await sequelize.query(
-      `SELECT user_id FROM projects_members WHERE organization_id = :organizationId AND project_id = :project_id`,
-      {
-        replacements: { organizationId, project_id: project.id },
-        mapToModel: true,
-        model: ProjectsMembersModel,
-      },
-    );
-    (project.dataValues as any)["members"] = members.map((m) => m.user_id);
+  const memberRows = (
+    projectIds.length > 0
+      ? await sequelize.query(
+          `SELECT project_id, user_id FROM projects_members WHERE organization_id = :organizationId AND project_id IN (:projectIds)`,
+          {
+            replacements: { organizationId, projectIds },
+            type: QueryTypes.SELECT,
+          },
+        )
+      : []
+  ) as { project_id: number; user_id: number }[];
+  const membersByProject = new Map<number, number[]>();
+  for (const row of memberRows) {
+    const bucket = membersByProject.get(row.project_id);
+    if (bucket) {
+      bucket.push(row.user_id);
+    } else {
+      membersByProject.set(row.project_id, [row.user_id]);
+    }
+  }
+
+  for (let project of projects) {
+    (project.dataValues as any)["use_case_template_name"] =
+      (project.use_case_template_id != null && templateNames.get(project.use_case_template_id)) ||
+      null;
+    (project.dataValues as any)["framework"] = frameworksByProject.get(project.id!) ?? [];
+    (project.dataValues as any)["imported_frameworks"] = importedByProject.get(project.id!) ?? [];
+    (project.dataValues as any)["members"] = membersByProject.get(project.id!) ?? [];
     (project.dataValues as any)["custom_fields"] = customFieldsByProject.get(project.id!) ?? [];
   }
 
@@ -479,6 +544,13 @@ export interface NewProjectServerFields {
   requireOwner?: boolean;
 }
 
+/**
+ * Whether a project being created is organization-wide. The v1 create body is
+ * converted to a boolean by its validator, so only true counts.
+ */
+export const isOrganizationWideProject = (project: { is_organizational?: unknown }): boolean =>
+  project.is_organizational === true;
+
 export const createNewProjectQuery = async (
   project: Partial<ProjectModel> & { enable_ai_data_insertion?: boolean },
   members: number[],
@@ -504,7 +576,7 @@ export const createNewProjectQuery = async (
   // Frameworks are optional for use cases; default to empty array
   const projectFrameworks = frameworks || [];
   const allowedFrameworks: number[] = [];
-  if (project.is_organizational === true) {
+  if (isOrganizationWideProject(project)) {
     const result = (await sequelize.query(
       `SELECT id FROM frameworks WHERE is_organizational = true;`,
       { transaction },
@@ -557,12 +629,12 @@ export const createNewProjectQuery = async (
       organization_id, uc_id, project_title, owner, external_owner_name, external_owner_email, start_date, geography, target_industry, description, ai_risk_classification,
       high_risk_roles, goal, status, last_updated, last_updated_by, is_demo, is_organizational, approval_workflow_id,
       pending_frameworks, enable_ai_data_insertion, use_case_category, use_case_purpose, use_case_audience, deployment_context,
-      lifecycle_stage, department
+      lifecycle_stage, department, use_case_template_id
     ) VALUES (
       :organization_id, :uc_id, :project_title, :owner, :external_owner_name, :external_owner_email, :start_date, :geography, :target_industry, :description, :ai_risk_classification,
       ${roles.sql}, :goal, :status, :last_updated, :last_updated_by, :is_demo, :is_organizational, :approval_workflow_id,
       :pending_frameworks, :enable_ai_data_insertion, :use_case_category, :use_case_purpose, :use_case_audience, :deployment_context,
-      :lifecycle_stage, :department
+      :lifecycle_stage, :department, :use_case_template_id
     ) RETURNING *`,
     {
       replacements: {
@@ -592,6 +664,11 @@ export const createNewProjectQuery = async (
         deployment_context: project.deployment_context || null,
         lifecycle_stage: LifecycleStage.PLANNED,
         department: department.department,
+        // Checked against the organization by createUseCaseService. An
+        // organization-wide project never takes a use case template.
+        use_case_template_id: isOrganizationWideProject(project)
+          ? null
+          : (project.use_case_template_id ?? null),
         ...roles.replacements,
       },
       mapToModel: true,

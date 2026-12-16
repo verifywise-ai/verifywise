@@ -33,6 +33,7 @@ jest.mock("../../utils/fileUpload.utils", () => ({
   getFileMetadataByProjectId: jest.fn(),
   uploadFile: jest.fn(),
   canUserAccessFile: jest.fn(),
+  fileReaderIdsSql: jest.fn(),
 }));
 jest.mock("../../utils/files/getUserFilesMetaData.utils", () => ({
   __esModule: true,
@@ -41,7 +42,7 @@ jest.mock("../../utils/files/getUserFilesMetaData.utils", () => ({
 jest.mock("../../utils/eu.utils", () => ({
   addFileToAnswerEU: jest.fn(),
 }));
-jest.mock("../../repositories/file.repository", () => ({
+jest.mock("../../utils/files/file.utils", () => ({
   createFileEntityLink: jest.fn(),
   deleteFileEntityLink: jest.fn(),
   getFilesWithMetadataForEntity: jest.fn(),

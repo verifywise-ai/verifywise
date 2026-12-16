@@ -16,12 +16,14 @@ vi.mock("../routeMapping", async () => {
   return {
     getRouteMapping: (path: string) => {
       if (labels[path]) return labels[path];
-      if (path.startsWith("/ai-detection")) return actual.getRouteMapping(path);
+      if (path.startsWith("/ai-detection") || path.startsWith("/shadow-ai"))
+        return actual.getRouteMapping(path);
       const segments = path.split("/").filter(Boolean);
       const last = segments[segments.length - 1] || "Home";
       return last.charAt(0).toUpperCase() + last.slice(1);
     },
     getRouteIcon: () => null,
+    getSidebarParent: actual.getSidebarParent,
   };
 });
 
@@ -48,6 +50,16 @@ describe("Breadcrumbs", () => {
   it("renders nothing when items array is empty", () => {
     const { container } = renderWithProviders(<Breadcrumbs items={[]} />);
     expect(container.firstChild).toBeNull();
+  });
+
+  it.each([
+    ["/shadow-ai/copilot", "User controls", /^Microsoft 365/, "Shadow AI"],
+    ["/shadow-ai/tools", "Shadow AI", "AI tools", "User controls"],
+  ])("starts %s with its place in the sidebar", (route, parent, page, other) => {
+    renderWithProviders(<Breadcrumbs autoGenerate />, { route });
+    expect(screen.getByText(parent)).toBeInTheDocument();
+    expect(screen.getByText(page)).toBeInTheDocument();
+    expect(screen.queryByText(other)).not.toBeInTheDocument();
   });
 
   it("renders auto-generated breadcrumbs from route", () => {

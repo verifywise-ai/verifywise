@@ -1602,15 +1602,7 @@ async function updateMigrationStatus(params: {
  * Idempotent — uses ON CONFLICT DO NOTHING.
  */
 async function copySharedTables(): Promise<{ tablesProcessed: number; rowsCopied: number }> {
-  const sharedTables = [
-    "roles",
-    "organizations",
-    "users",
-    "tiers",
-    "subscriptions",
-    "subscription_history",
-    "frameworks",
-  ];
+  const sharedTables = ["roles", "organizations", "users", "tiers", "frameworks"];
   let tablesProcessed = 0;
   let rowsCopied = 0;
 

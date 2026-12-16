@@ -37,6 +37,9 @@ export type Project = {
   is_demo?: boolean; // flag for demo projects seeded by the auto-driver
   description?: string;
   is_organizational?: boolean;
+  /** The organization template the use case was created from, if any. */
+  use_case_template_id?: number | null;
+  use_case_template_name?: string | null;
 
   // Regulation-agnostic use-case classification
   use_case_category?: string | null;

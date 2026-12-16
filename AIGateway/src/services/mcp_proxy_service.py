@@ -47,6 +47,7 @@ async def authenticate_agent_key(bearer_token: str) -> dict:
         result = await db.execute(
             text("""
                 SELECT id, organization_id, name, allowed_tools, blocked_tools,
+                       allowed_server_ids,
                        rate_limit_rpm, is_active, revoked_at, expires_at,
                        enforcement_mode, apply_tool_lists_to_hook
                 FROM ai_gateway_mcp_agent_keys
@@ -109,22 +110,54 @@ def enforce_tool_acls(agent_key: dict, tool_name: str) -> None:
         raise ValueError(violation)
 
 
+def allowed_servers(agent_key: dict) -> list[int]:
+    """The MCP servers an agent key may reach; empty means every server."""
+    return list(agent_key.get("allowed_server_ids") or [])
+
+
+def server_scope_violation(agent_key: dict, tool: dict) -> Optional[str]:
+    """
+    Check the key's allowed_server_ids against the server hosting a resolved tool.
+    Returns why the server is not permitted, or None when it is.
+    """
+    scope = allowed_servers(agent_key)
+    if scope and tool.get("server_id") not in scope:
+        return f"Agent key does not allow the server hosting tool: {tool.get('tool_name')}"
+    return None
+
+
 # ─── Rate Limiting ──────────────────────────────────────────────────────────
 
 
-async def enforce_mcp_rate_limits(agent_key: dict, tool_name: str) -> None:
-    """Check per-agent rate limit. Raises HTTPException(429) if exceeded."""
+async def enforce_mcp_rate_limits(
+    agent_key: dict, tool_name: str, *, fail_open: Optional[bool] = None
+) -> None:
+    """Check per-agent rate limit. Raises HTTPException(429) if exceeded.
+
+    When Redis cannot answer: raises RateLimiterUnavailable (503) when failing
+    closed, allows the call when failing open. fail_open=None follows
+    RATE_LIMIT_FAIL_MODE; the hook passes False.
+    """
     if agent_key.get("rate_limit_rpm") and agent_key["rate_limit_rpm"] > 0:
-        if not await check_rate_limit(f"mcp:ak:{agent_key['id']}", agent_key["rate_limit_rpm"]):
+        allowed = await check_rate_limit(
+            f"mcp:ak:{agent_key['id']}", agent_key["rate_limit_rpm"], fail_open=fail_open
+        )
+        if not allowed:
             raise HTTPException(status_code=429, detail="Agent key rate limit exceeded")
 
 
 # ─── Tool Resolution ───────────────────────────────────────────────────────
 
-async def resolve_tool(org_id: int, tool_name: str) -> dict:
+async def resolve_tool(
+    org_id: int, tool_name: str, *, prefer_server_ids: Optional[list[int]] = None
+) -> dict:
     """
     Look up which server hosts a tool.
     Raises ValueError if not found or server inactive.
+
+    When several servers host the name, an active server wins, then one in
+    prefer_server_ids (the calling key's allowed servers), then the lowest id.
+    The caller still checks the chosen server against the key's scope.
     """
     async with get_db() as db:
         result = await db.execute(
@@ -138,10 +171,12 @@ async def resolve_tool(org_id: int, tool_name: str) -> dict:
                 WHERE t.organization_id = :org_id
                   AND t.tool_name = :tool_name
                   AND t.is_active = true
-                ORDER BY s.is_active DESC, s.id ASC
+                ORDER BY s.is_active DESC,
+                         (s.id = ANY(CAST(:prefer_server_ids AS integer[]))) DESC,
+                         s.id ASC
                 LIMIT 1
             """),
-            {"org_id": org_id, "tool_name": tool_name},
+            {"org_id": org_id, "tool_name": tool_name, "prefer_server_ids": list(prefer_server_ids or [])},
         )
         row = result.mappings().fetchone()
         if not row:

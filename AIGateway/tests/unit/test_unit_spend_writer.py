@@ -7,6 +7,7 @@ Self-contained: the database is a FakeSession.
 import asyncio
 import os
 import sys
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -68,6 +69,29 @@ async def test_a_batch_is_one_transaction_with_one_update_per_key_and_per_budget
 
     budget_updates = _statements(db, "UPDATE ai_gateway_budgets")
     assert [(u["org_id"], round(u["adjustment"], 6)) for u in budget_updates] == [(1, -0.07), (2, 0.03)]
+
+
+async def test_a_batch_adjusts_each_organizations_quota_before_its_budget(db, monkeypatch):
+    # Without this the estimate reserved on a quota would never be swapped for
+    # the actual cost on the queued path. Quota rows go first, the order
+    # check_org_budget locks them in.
+    monkeypatch.setattr(settings, "ai_gateway_quota_tiers", {"standard": 100.0})
+    await spend_writer.write([
+        _settlement(cost=0.01, estimated=0.05, org=1, key=7),
+        _settlement(cost=0.02, estimated=0.05, org=1, key=7),
+        _settlement(cost=0.04, estimated=0.01, org=2, key=9),
+    ])
+
+    quota_updates = _statements(db, "UPDATE ai_gateway_org_quotas")
+    assert [(u["org_id"], round(u["adjustment"], 6)) for u in quota_updates] == [(1, -0.07), (2, 0.03)]
+    order = [sql for sql, _ in db.queries if "ai_gateway_org_quotas" in sql or "UPDATE ai_gateway_budgets" in sql]
+    assert ["org_quotas" in sql for sql in order] == [True, True, False, False]
+    assert db.commits == 1
+
+
+async def test_a_batch_leaves_quotas_alone_when_they_are_off(db):
+    await spend_writer.write([_settlement(org=1), _settlement(org=2)])
+    assert _statements(db, "ai_gateway_org_quotas") == []
 
 
 async def test_a_batch_skips_updates_that_would_change_nothing(db):
@@ -439,8 +463,12 @@ async def test_the_monthly_reset_locks_keys_in_the_order_the_writer_updates_them
 
     session = FakeSession()
     monkeypatch.setattr(database.db, "get_db", make_get_db(session))
-    await reset_all_virtual_key_budgets(None)
+    # A scheduled-job call: no proxy marker header.
+    await reset_all_virtual_key_budgets(SimpleNamespace(headers={}))
     statements = [sql for sql, _ in session.queries]
     assert "ORDER BY id FOR UPDATE" in statements[0]
     assert statements[1].startswith("UPDATE ai_gateway_virtual_keys")
-    assert session.commits == 1
+    # Old spend limit usage is pruned after the reset commits, so the key
+    # locks are not held while it runs.
+    assert "DELETE FROM ai_gateway_spend_limit_usage" in statements[2]
+    assert session.commits == 2

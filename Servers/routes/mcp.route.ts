@@ -5,6 +5,7 @@ import { STATUS_CODE } from "../utils/statusCode.utils";
 import { buildMcpServer } from "../mcp/server";
 import { requireMcpAccess } from "../middleware/mcpAccess.middleware";
 import { mcpOAuthUrls } from "../mcp/oauth";
+import { mcpCallRecorderOf, recordMcpCalls } from "../mcp/callLog";
 import logger from "../utils/logger/fileLogger";
 
 const router = express.Router();
@@ -31,7 +32,9 @@ function oauthChallenge(req: Request, res: Response, next: NextFunction) {
   return next();
 }
 
-router.use(oauthChallenge, authenticateJWTForMcp, requireMcpAccess);
+// recordMcpCalls comes before authentication so that a call the gate refuses
+// is logged too; it writes nothing for a request that never authenticated.
+router.use(oauthChallenge, recordMcpCalls, authenticateJWTForMcp, requireMcpAccess);
 
 /**
  * One MCP request.
@@ -52,6 +55,17 @@ async function handleMcpRequest(req: Request, res: Response) {
     role: req.role!,
     isSuperAdmin: req.isSuperAdmin === true,
   });
+
+  // Every response passes through send, so the call log sees how each
+  // request ended (mcp/callLog.ts).
+  const recorder = mcpCallRecorderOf(res);
+  if (recorder) {
+    const send = transport.send.bind(transport);
+    transport.send = (message, options) => {
+      recorder.observe(message);
+      return send(message, options);
+    };
+  }
 
   res.on("close", () => {
     void transport.close();

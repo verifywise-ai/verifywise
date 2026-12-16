@@ -7,7 +7,7 @@
  * never changes the requirement's status. See runner.ts for the job.
  */
 
-import { createFileEntityLink } from "../../repositories/file.repository";
+import { createFileEntityLink } from "../../utils/files/file.utils";
 import { canUserAccessFile } from "../../utils/fileUpload.utils";
 import { hasPendingApprovalQuery } from "../../utils/approvalRequest.utils";
 import { getLLMKeysWithKeyQuery } from "../../utils/llmKey.utils";

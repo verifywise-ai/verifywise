@@ -137,6 +137,7 @@ Recurring (cron) jobs only — see [On-Demand Jobs](#on-demand-jobs) below for j
 | `policy_review_reminder_sweep` | `0 8 * * *` | Daily at 8 AM | Policy review reminders: once within 7 days of the review date, once overdue, to owner and reviewers (in-app, email, Slack). Replaced `send_policy_due_soon_notification` and `slack-notification-policy`, whose schedulers startup removes (see [Policies](../domains/policies.md)) |
 | `approval_overdue_sweep` | `17 * * * *` | Every hour at minute 17 | Approval SLA escalation: the active step of each pending approval request whose `due_at` has passed is claimed once (`escalated_at`), and its escalation user is notified in-app and by email (`services/automations/actions/approvalOverdueSweep.ts`) |
 | `data_retention_prune` | `30 3 * * *` | Daily at 03:30 | Prunes each organization's audit records older than its `audit_retention_months`: the audit ledger from its oldest end (with checkpoints), then each audit table, in batches. Organizations without a period are skipped. See [Data retention](../domains/data-retention.md) |
+| `copilot_usage_retention` | `15 4 * * *` | Daily at 04:15 | Deletes expired Copilot usage results of every organization with a connection row, also while the extension is off. See [Data retention](../domains/data-retention.md#copilot-usage) |
 | `vendor_research_scan` (queue `vendor-research`) | `11 * * * *` (UTC) | Every hour at minute 11 | Scheduled vendor research: for each organization that chose a scan interval in Research settings, starts at most 5 due vendors while the runs of the last 24 hours are under half of the daily cap. See [Vendors → The scheduled scan](../domains/vendors.md#the-scheduled-scan) |
 
 The vendor risk database has no recurring job. At every start the backend queues one `vrdb_load` job on `vendor-risk-database`, which loads the lists that the release ships as bundles, and removes the per-list `vrdb_sync_<list>` schedulers of builds before the bundles (see [Vendor Risk Database Queue](#vendor-risk-database-queue)).
@@ -315,6 +316,9 @@ export const createAutomationWorker = () => {
         case "send_email":
           return await sendEmail(job.data);
 
+        case "send_teams_message":
+          return await sendTeamsMessage(job.data);
+
         default:
           console.log(`Unknown job type: ${job.name}`);
       }
@@ -415,6 +419,22 @@ export const sendEmail = async (data: SendEmailData) => {
   }
 };
 ```
+
+### Send Teams Message Handler
+
+`services/automations/actions/sendTeamsMessage.ts` posts the job's `subject` (card title) and `body` (one block per line) as an Adaptive Card to the action's Teams Workflows webhook (`services/teams/teamsNotification.service.ts`). Office 365 connector webhooks were retired in May 2026, so only Workflows URLs are accepted.
+
+- Each line is a `RichTextBlock` with one `TextRun`. A `TextRun` is never read as markdown, so a link or formatting in a record's name or description shows as plain text (a `TextBlock` would render it).
+- The card is kept under 24,000 bytes serialized (Teams refuses about 28 KB). Lines past the budget are dropped and the card ends with "…".
+- HTTP 429, 502, 503, 504 and failures to connect (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`) are tried again, 3 tries in all, waiting `Retry-After` (at most 30 s) or 2 s then 8 s. A timeout is not retried: Teams may have posted already.
+
+The webhook URL is a secret: anyone who has it can post to the channel. `utils/automation/teamsActionParams.utils.ts` handles it:
+
+- **Saving** (`createAutomationQuery`, `updateAutomationByIdQuery`): a typed `webhook_url` is checked (https, port 443, no credentials, host on `logic.azure.com`, `api.powerplatform.com` or `logic.azure.us`) and stored only as `webhook_url_encrypted` (AES-256-GCM, `utils/encryption.utils.ts`). An empty `webhook_url` keeps the automation's saved one. An encrypted value sent by a client is ignored. A bad or missing URL answers 400 with a field error on `actions`.
+- **Reading** (`getAutomationByIdQuery`, also used by the Advisor): params come back with `webhook_url: ""`, `webhook_url_set` and `webhook_url_hint` (`https://host/…`), never the URL.
+- **Sending**: the worker decrypts the URL, posts with no redirects and a 10 s timeout, and logs only the host. `automation_execution_logs.trigger_data` is stored without the URL, and the step's `result_data` keeps only the title.
+
+The action is linked to every trigger except `scheduled_report` (a Teams message cannot carry the report files). Create and update refuse, with a 400 on `actions`, any action the trigger does not offer in `automation_triggers_actions`, including a trigger change that would leave a saved action unoffered. The Advisor's `agent_create_automation` and `agent_update_automation` refuse a typed `webhook_url` before anything is stored for approval; the URL is entered on the Automations page.
 
 ### PMM Notification Handler
 
@@ -568,7 +588,7 @@ The AI Detection triggers are fired by `services/aiDetection/scanNotifications.t
 
 ### Seeded Actions
 
-One action is seeded and linked to every trigger: `send_email` (Send Email). Automations have no condition filters; an enabled automation runs its action on every event of its trigger type.
+Two actions are seeded: `send_email` (Send Email), linked to every trigger, and `send_teams_message` (Send Teams message, migration `20261215120000-add-send-teams-message-automation-action.js`), linked to every trigger except `scheduled_report`. An automation can hold one action of each kind. Automations have no condition filters; an enabled automation runs its action on every event of its trigger type.
 
 ## API Routes
 

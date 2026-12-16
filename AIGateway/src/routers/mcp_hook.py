@@ -55,8 +55,13 @@ from services.mcp_monitor import (
 from services.mcp_proxy_service import extract_agent_key, enforce_mcp_rate_limits, tool_acl_violation
 from utils.mcp_arguments import hash_arguments
 from utils.notifications import notify_approval_pending
+from utils.rate_limit import RateLimiterUnavailable
 
 logger = logging.getLogger("uvicorn")
+
+# Returned when the rate limit cannot be checked. Always a deny: adapters fail
+# open on "rate_limited" and on any non-200, so either would run the command.
+RATE_LIMITER_UNAVAILABLE_REASON = "rate limiter unavailable"
 
 router = APIRouter()
 
@@ -356,9 +361,14 @@ async def mcp_hook(request: Request):
     # reported as rate_limited, so the adapter's fail-open on rate_limited can
     # never release a command that a guardrail or approval rule would stop.
     # Skipped for a human-approved re-call so an approval is never wasted.
+    # Checked with fail_open=False whatever RATE_LIMIT_FAIL_MODE says: when Redis
+    # cannot answer the call is denied, not reported as rate_limited.
     if not human_approved:
         try:
-            await enforce_mcp_rate_limits(agent_key, tool_name)
+            await enforce_mcp_rate_limits(agent_key, tool_name, fail_open=False)
+        except RateLimiterUnavailable:
+            await _audit("error", "Hook deny: rate limiter unavailable", "error", is_error=True)
+            return JSONResponse(content={"decision": "deny", "reason": RATE_LIMITER_UNAVAILABLE_REASON})
         except HTTPException as e:
             if e.status_code == 429:
                 await _audit("rate_limited", "Hook rate limited", "rate_limited")
@@ -385,7 +395,8 @@ async def _monitor_hook(
     recorded as would_block when a require_approval rule matches, the one
     case where an enforce key's call is denied for that. No approval request
     is created, reused or notified. The rate limit is still enforced:
-    it protects the gateway rather than expressing policy.
+    it protects the gateway rather than expressing policy, so a limit that
+    cannot be checked (Redis down) denies the call here too.
     """
     hits = await evaluate_hook_policies(org_id, tool_name, arguments, agent_key=agent_key, first_only=False)
     outcomes = [h.as_outcome() for h in hits]
@@ -403,7 +414,13 @@ async def _monitor_hook(
     events = outcome_events(outcomes)
 
     try:
-        await enforce_mcp_rate_limits(agent_key, tool_name)
+        await enforce_mcp_rate_limits(agent_key, tool_name, fail_open=False)
+    except RateLimiterUnavailable:
+        await _audit(
+            "error", "Hook deny: rate limiter unavailable", "error",
+            is_error=True, extra_events=events,
+        )
+        return JSONResponse(content={"decision": "deny", "reason": RATE_LIMITER_UNAVAILABLE_REASON})
     except HTTPException as e:
         if e.status_code == 429:
             await _audit("rate_limited", "Hook rate limited", "rate_limited", extra_events=events)

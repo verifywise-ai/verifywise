@@ -84,6 +84,8 @@ import { aiDetectionSettingsContent } from './ai-detection/settings';
 import { insightsContent } from './shadow-ai/insights';
 import { aiToolsContent } from './shadow-ai/ai-tools';
 import { userActivityContent } from './shadow-ai/user-activity';
+import { copilotUsageContent } from './shadow-ai/copilot-usage';
+import { copilotSetupContent } from './shadow-ai/copilot-setup';
 import { rulesContent } from './shadow-ai/rules';
 import { settingsContent as shadowAiSettingsContent } from './shadow-ai/settings';
 import { integrationGuideContent } from './shadow-ai/integration-guide';
@@ -226,6 +228,8 @@ export const articleContentMap: Record<string, ArticleContent> = {
   'shadow-ai/insights': insightsContent,
   'shadow-ai/ai-tools': aiToolsContent,
   'shadow-ai/user-activity': userActivityContent,
+  'shadow-ai/copilot-usage': copilotUsageContent,
+  'shadow-ai/copilot-setup': copilotSetupContent,
   'shadow-ai/rules': rulesContent,
   'shadow-ai/settings': shadowAiSettingsContent,
   'shadow-ai/integration-guide': integrationGuideContent,

@@ -6,12 +6,14 @@ import Login from "../index";
 
 const mockLoginUser = vi.fn();
 const mockSelectLoginOrganization = vi.fn();
+const mockVerifyMfaLogin = vi.fn();
 vi.mock("../../../../../application/repository/user.repository", async () => {
   const actual = await vi.importActual("../../../../../application/repository/user.repository");
   return {
     ...actual,
     loginUser: (...args: unknown[]) => mockLoginUser(...args),
     selectLoginOrganization: (...args: unknown[]) => mockSelectLoginOrganization(...args),
+    verifyMfaLogin: (...args: unknown[]) => mockVerifyMfaLogin(...args),
   };
 });
 
@@ -41,6 +43,21 @@ describe("Login Page", () => {
     expect(screen.getByPlaceholderText("name.surname@companyname.com")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Enter your password")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
+  });
+
+  it("fills in the email and shows the notice after joining with an MFA account", () => {
+    renderWithProviders(<Login />, {
+      route: "/login",
+      routeState: {
+        email: "priya@x.io",
+        notice: "You joined the organization. Sign in to continue.",
+      },
+    });
+
+    expect(screen.getByDisplayValue("priya@x.io")).toBeInTheDocument();
+    expect(
+      screen.getByText("You joined the organization. Sign in to continue."),
+    ).toBeInTheDocument();
   });
 
   it("renders 'Forgot password' link", () => {
@@ -152,6 +169,59 @@ describe("Login Page", () => {
         await screen.findByText("Your sign-in expired. Please sign in again."),
       ).toBeInTheDocument();
       expect(screen.getByText("Log in to your account")).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a user with TOTP MFA enabled", () => {
+    beforeEach(() => {
+      mockLoginUser.mockReset();
+      mockVerifyMfaLogin.mockReset();
+      mockLoginUser.mockResolvedValue({
+        status: 202,
+        data: { data: { requiresMfa: true, mfaToken: "mfa-challenge-token" } },
+      });
+    });
+
+    it("prompts for a TOTP code and starts the session after verification", async () => {
+      mockVerifyMfaLogin.mockResolvedValue({
+        status: 202,
+        data: { data: { token: "mfa-session-token", onboarding_status: "completed" } },
+      });
+      const user = userEvent.setup();
+      const { store } = renderWithProviders(<Login />, { route: "/login" });
+
+      await user.type(screen.getByPlaceholderText("name.surname@companyname.com"), "a@b.com");
+      await user.type(screen.getByPlaceholderText("Enter your password"), "Password#1");
+      await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+      expect(await screen.findByText("Two-factor authentication")).toBeInTheDocument();
+      expect(store.getState().auth.authToken).toBeFalsy();
+
+      await user.type(screen.getByPlaceholderText("123456"), "123456");
+      await user.click(screen.getByRole("button", { name: /^verify$/i }));
+
+      expect(mockVerifyMfaLogin).toHaveBeenCalledWith({
+        mfaToken: "mfa-challenge-token",
+        code: "123456",
+      });
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/"));
+      expect(store.getState().auth.authToken).toBe("mfa-session-token");
+    });
+
+    it("shows an error and does not start a session on an invalid TOTP code", async () => {
+      mockVerifyMfaLogin.mockRejectedValue({ status: 401, message: "Invalid code" });
+      const user = userEvent.setup();
+      const { store } = renderWithProviders(<Login />, { route: "/login" });
+
+      await user.type(screen.getByPlaceholderText("name.surname@companyname.com"), "a@b.com");
+      await user.type(screen.getByPlaceholderText("Enter your password"), "Password#1");
+      await user.click(screen.getByRole("button", { name: /sign in/i }));
+      await user.type(await screen.findByPlaceholderText("123456"), "000000");
+      await user.click(screen.getByRole("button", { name: /^verify$/i }));
+
+      expect(await screen.findByText("Invalid code")).toBeInTheDocument();
+      expect(store.getState().auth.authToken).toBeFalsy();
       expect(mockNavigate).not.toHaveBeenCalled();
     });
   });

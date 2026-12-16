@@ -22,6 +22,7 @@ const mockTrigger = vi.hoisted(() => ({
   mutateAsync: vi.fn().mockResolvedValue({}),
   isPending: false,
 }));
+const mockApply = vi.hoisted(() => ({ mutate: vi.fn(), isPending: false }));
 const mockQuality = vi.hoisted(() => ({ data: [] as any[] }));
 
 const mockLLMKeyStatus = vi.hoisted(() => ({
@@ -43,6 +44,7 @@ vi.mock("../../../../../application/hooks/useBulkSelection", () => ({
 
 vi.mock("../../../../../application/hooks/useEvidenceAi", () => ({
   useTriggerAnalysis: () => mockTrigger,
+  useApplySuggestions: () => mockApply,
   useQualityScores: () => mockQuality,
 }));
 
@@ -54,7 +56,17 @@ vi.mock("../../../../../application/hooks/useLLMKeyStatus", () => ({
 }));
 
 vi.mock("../../../EvidenceAnalysisPanel", () => ({
-  default: () => <div data-testid="analysis-panel" />,
+  default: ({ onApplySuggestions }: any) => (
+    <div data-testid="analysis-panel">
+      {onApplySuggestions && (
+        <button
+          onClick={() => onApplySuggestions([{ control_id: 7, framework_type: "eu_ai_act" }])}
+        >
+          Apply all
+        </button>
+      )}
+    </div>
+  ),
 }));
 
 vi.mock("../../../EvidenceQualityBadge", () => ({
@@ -807,6 +819,32 @@ describe("FileBasicTable", () => {
     expect(screen.getByTestId("analysis-modal")).toBeInTheDocument();
     expect(screen.getByTestId("analysis-panel")).toBeInTheDocument();
   });
+
+  it("applies the suggested links of the opened file with framework.edit", async () => {
+    mockPermissions.keys = ["fileManager.contribute", "framework.edit"];
+    mockQuality.data = [{ file_id: 1, overall_quality_grade: "B" }];
+    const user = userEvent.setup();
+    renderWithProviders(<FileBasicTable {...defaultProps} />);
+    await user.click(screen.getByTestId("quality-badge"));
+    await user.click(screen.getByRole("button", { name: "Apply all" }));
+    expect(mockApply.mutate).toHaveBeenCalledWith(
+      { fileId: 1, suggestions: [{ control_id: 7, framework_type: "eu_ai_act" }] },
+      expect.anything(),
+    );
+  });
+
+  it.each([[["fileManager.contribute"]], [["framework.edit"]]])(
+    "offers no apply action with only %s",
+    async (keys) => {
+      mockPermissions.keys = keys;
+      mockQuality.data = [{ file_id: 1, overall_quality_grade: "B" }];
+      const user = userEvent.setup();
+      renderWithProviders(<FileBasicTable {...defaultProps} />);
+      await user.click(screen.getByTestId("quality-badge"));
+      expect(screen.getByTestId("analysis-panel")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Apply all" })).toBeNull();
+    },
+  );
 
   it("bulk analyze calls mutateAsync once per selected id", async () => {
     setBulkSelected([1, 2]);

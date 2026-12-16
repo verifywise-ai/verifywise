@@ -4,6 +4,7 @@ import { getAllOrganizationsQuery } from "../../../utils/organization.utils";
 import { notifyFileExpiring } from "../../inAppNotification.service";
 import logger from "../../../utils/logger/fileLogger";
 import { frontendBaseUrl } from "../../../utils/frontendUrl.utils";
+import { inOrganizationScope } from "../../../utils/rlsScope.utils";
 
 /**
  * Files — daily expiry sweep.
@@ -107,16 +108,21 @@ const formatExpiryDate = (value: unknown): string => {
 export async function runFileExpirySweepAllOrgs(): Promise<void> {
   const organizations = await getAllOrganizationsQuery();
   for (const org of organizations) {
-    if (org.id === undefined || org.id === null) continue;
+    const organizationId = org.id;
+    if (organizationId === undefined || organizationId === null) continue;
     try {
-      const { summary } = await runFileExpirySweep(org.id);
+      // RLS: run the org's queries inside a scoped transaction; the catch
+      // stays outside the scope so a failure rolls back and skips only this org.
+      const { summary } = await inOrganizationScope(organizationId, () =>
+        runFileExpirySweep(organizationId),
+      );
       if (summary.candidates > 0 || summary.notified > 0) {
         logger.info(
-          `File expiry sweep org ${org.id}: candidates=${summary.candidates} notified=${summary.notified}`,
+          `File expiry sweep org ${organizationId}: candidates=${summary.candidates} notified=${summary.notified}`,
         );
       }
     } catch (error) {
-      logger.error(`❌ File expiry sweep failed for org ${org.id}:`, error);
+      logger.error(`❌ File expiry sweep failed for org ${organizationId}:`, error);
     }
   }
 }

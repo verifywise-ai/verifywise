@@ -41,12 +41,12 @@ import {
   UpdateAnnexCategoryById,
 } from "../../../../application/repository/annexCategory_iso.repository";
 import { getEntityById } from "../../../../application/repository/entity.repository";
-import { attachFilesToEntity } from "../../../../application/repository/file.repository";
 import { useInvalidateEvidenceGaps } from "../../../../application/hooks/useEvidenceAi";
 import { useCanCheck } from "../../../../application/hooks/useCan";
 import { HistorySidebar } from "../../Common/HistorySidebar";
 import { useQueryClient } from "@tanstack/react-query";
 import { radiusPx, palette as vwPalette } from "../../../themes/palette";
+import { attachPendingEvidence, EVIDENCE_ATTACH_FAILED } from "../shared/attachPendingEvidence";
 
 const FRAMEWORK_TYPE = "iso_42001";
 const ENTITY_TYPE = "annex_category";
@@ -289,21 +289,14 @@ const VWISO42001AnnexDrawerDialog = ({
       });
 
       if (response.status === 200) {
-        if (evidence.pendingAttachFiles.length > 0 && control?.id) {
-          try {
-            const fileIds = evidence.pendingAttachFiles.map((f) => parseInt(String(f.id)));
-            await attachFilesToEntity({
-              file_ids: fileIds,
-              framework_type: FRAMEWORK_TYPE,
-              entity_type: ENTITY_TYPE,
-              entity_id: control.id,
-              project_id: project_id,
-              link_type: "evidence",
-            });
-          } catch (attachError) {
-            console.error("Failed to attach files:", attachError);
-          }
-        }
+        const allAttached =
+          !control?.id ||
+          (await attachPendingEvidence(evidence.pendingAttachFiles, {
+            framework_type: FRAMEWORK_TYPE,
+            entity_type: ENTITY_TYPE,
+            entity_id: control.id,
+            project_id: project_id,
+          }));
 
         // Evidence attached here feeds framework coverage, which is cached
         invalidateEvidenceGaps();
@@ -311,12 +304,19 @@ const VWISO42001AnnexDrawerDialog = ({
           queryKey: ["changeHistory", "annex_category", fetchedAnnex.id],
         });
 
-        handleAlert({ variant: "success", body: "Annex category saved successfully" });
-        onSaveSuccess?.(true, "Annex category saved successfully");
+        handleAlert({
+          variant: allAttached ? "success" : "error",
+          body: allAttached ? "Annex category saved successfully" : EVIDENCE_ATTACH_FAILED,
+        });
+        onSaveSuccess?.(
+          true,
+          allAttached ? "Annex category saved successfully" : EVIDENCE_ATTACH_FAILED,
+        );
         evidence.resetPending();
         risks.resetPending();
         if (fetchedAnnex?.id) await fetchLinkedRisks();
-        onClose();
+        // Stays open so the message about the files is seen.
+        if (allAttached) onClose();
       } else {
         throw new Error("Failed to save annex category");
       }

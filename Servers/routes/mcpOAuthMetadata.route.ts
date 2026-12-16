@@ -28,4 +28,13 @@ function getAuthorizationServerMetadata(_req: Request, res: Response) {
 router.get("/oauth-protected-resource/api/mcp", cors(), getProtectedResourceMetadata);
 router.get("/oauth-authorization-server/api/v1/oauth", cors(), getAuthorizationServerMetadata);
 
+// The same two documents at the bare site root, for clients that skip the
+// resource or issuer path: ones that ignore the WWW-Authenticate hint, and
+// ones written to the 2025-03-26 MCP spec, which looked only at the root. The
+// documents name the full resource and issuer, so a client that follows them
+// ends up at the same endpoints. Every proxy already sends these paths here
+// (the /.well-known/oauth- prefix).
+router.get("/oauth-protected-resource", cors(), getProtectedResourceMetadata);
+router.get("/oauth-authorization-server", cors(), getAuthorizationServerMetadata);
+
 export default router;

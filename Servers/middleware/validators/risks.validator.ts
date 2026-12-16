@@ -2,7 +2,7 @@ import { body, param } from "express-validator";
 import { handleValidationErrors } from "../validate.middleware";
 import { normalizeCurrentRiskLevel } from "../../utils/riskLevel.utils";
 
-const AI_LIFECYCLE_PHASES = [
+export const AI_LIFECYCLE_PHASES = [
   "Problem definition & planning",
   "Data collection & processing",
   "Model development & training",
@@ -12,8 +12,8 @@ const AI_LIFECYCLE_PHASES = [
   "Decommissioning & retirement",
 ];
 
-const LIKELIHOODS = ["Rare", "Unlikely", "Possible", "Likely", "Almost Certain"];
-const SEVERITIES = ["Negligible", "Minor", "Moderate", "Major", "Catastrophic"];
+export const LIKELIHOODS = ["Rare", "Unlikely", "Possible", "Likely", "Almost Certain"];
+export const SEVERITIES = ["Negligible", "Minor", "Moderate", "Major", "Catastrophic"];
 const RISK_SEVERITIES = ["Negligible", "Minor", "Moderate", "Major", "Critical"];
 const RISK_LEVELS = [
   "No risk",

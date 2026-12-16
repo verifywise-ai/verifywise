@@ -242,7 +242,10 @@ A non-empty `frameworks` list replaces the model's framework links, so the
 model form sends back linked frameworks its picker does not list (EU AI Act,
 bundled frameworks, advisor links) along with the ones picked there.
 Writes without a caller (AI Advisor, intake, seeds) skip the use case access
-check. Model risks follow their model (org-wide). Dataset writes and
+check. The access check reads all the use cases of a save in one query
+(`useCasesWithoutAccess`, the rule of `getProjectAccessQuery`), and the new use
+case and framework links are written in one statement each
+(`insertModelProjectLinks` also joins `projects` on the organization). Model risks follow their model (org-wide). Dataset writes and
 `POST /modelInventoryHistory/snapshot` need `model.edit`; an unknown snapshot
 `parameter` is a 400. Evidence writes are checked in the controller (see
 `evidence.md`): `model.edit` for evidence linked to models.
@@ -704,6 +707,17 @@ console's routes, and the user's role decides whether they are an Admin for
 the approval rule. A refusal (approval rule, a reference outside the
 organization, a missing row, an MRM-protected model) is the tool's failure
 message `{ success: false, message }`, not a thrown error.
+
+The dataset tools, the tools that attach or detach a model's files and the
+tools that link or unlink its frameworks and use cases need `model.edit` too
+(`advisor/functions/modelEditTool.ts`, and `fileMoveRefusal` for the general
+file tools when they target a model), checked when the action is requested and
+again when it runs. Models and datasets must be the organization's, and an
+attached or detached file one the acting user can open (`canUserAccessFile`).
+`agent_detach_file_from_model` removes both ways a file belongs to a model: its
+`file_entity_links` rows and `files.model_id` (a file uploaded to the model). For a
+file uploaded to the model it also needs `file.edit` and write access to the file's
+use case, as `agent_detach_file_from_entity` does.
 
 | Tool | Writes through |
 |---|---|

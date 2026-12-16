@@ -1,4 +1,5 @@
 import { getAllOrganizationsQuery } from "../../utils/organization.utils";
+import { inOrganizationScope } from "../../utils/rlsScope.utils";
 import {
   upsertAgentPrimitivesQuery,
   flagStaleAgentsQuery,
@@ -273,7 +274,12 @@ export async function runAgentDiscoverySync(): Promise<void> {
 
   for (const org of organizations) {
     try {
-      await runAgentDiscoverySyncForTenant(org.id!, "scheduled");
+      // RLS (verifywise#4618): the per-tenant sync queries hit RLS-scoped
+      // tables; inOrganizationScope opens the org's transaction and routes
+      // them through it.
+      await inOrganizationScope(org.id!, () =>
+        runAgentDiscoverySyncForTenant(org.id!, "scheduled"),
+      );
     } catch (error) {
       logger.error(`[AgentDiscoverySync] Failed for org ${org.id}: ${(error as Error).message}`);
     }

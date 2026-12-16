@@ -29,6 +29,7 @@ export enum NotificationType {
   EVIDENCE_STALE = "evidence_stale",
   RISK_INHERITANCE_STALE = "risk_inheritance_stale",
   MODEL_RISK_CANDIDATES = "model_risk_candidates",
+  USE_CASE_TEMPLATE_ITEMS_ADDED = "use_case_template_items_added",
   VENDOR_RISK_CANDIDATES = "vendor_risk_candidates",
   RISK_DEADLINE_DUE_SOON = "risk_deadline_due_soon",
   MODEL_RISK_DUE_SOON = "model_risk_due_soon",
@@ -56,6 +57,9 @@ export enum NotificationType {
 
   // Shadow AI notifications
   SHADOW_AI_ALERT = "shadow_ai_alert",
+
+  // Copilot usage notifications (extensions/copilot-usage/findingNotifications.service.ts)
+  COPILOT_USAGE_FINDING = "copilot_usage_finding",
 
   // MRM (Model Risk Management) monitoring notifications
   MRM_METRIC_BREACH = "mrm_metric_breach",

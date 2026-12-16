@@ -15,7 +15,8 @@ export type RetentionRecordType =
   | "mrm_metrics"
   | "shadow_ai_events"
   | "shadow_ai_daily_rollups"
-  | "shadow_ai_alert_history";
+  | "shadow_ai_alert_history"
+  | "copilot_usage_occurrences";
 
 export type RetentionRunStatus = "success" | "capped" | "failed";
 
@@ -52,6 +53,10 @@ export const AUDIT_RECORD_TABLES: ReadonlyArray<{ table: string; timestampColumn
   { table: "ai_action_audit_log", timestampColumn: "created_at" },
   { table: "file_access_logs", timestampColumn: "access_date" },
   { table: "jira_incident_sync_events", timestampColumn: "created_at" },
+  // Calls to the MCP server (mcp/callLog.ts). Only rows with an organization:
+  // a pure super admin's calls (organization_id null) are deployment-wide,
+  // like super_admin_activity, and kept.
+  { table: "mcp_call_logs", timestampColumn: "created_at" },
 ];
 
 type AuditTable = (typeof AUDIT_RECORD_TABLES)[number];

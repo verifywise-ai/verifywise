@@ -4,7 +4,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "fetch_files",
       description:
-        "Retrieve and filter files from the database. Use this tool to search for files associated with a specific project, entity type, or to get a general file listing. Returns file metadata without binary content.",
+        "Retrieve and filter the files the user can open. Use this tool to search for files associated with a specific project, entity type, or to get a general file listing. Returns file metadata without binary content.",
       parameters: {
         type: "object",
         properties: {
@@ -92,7 +92,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "get_file_analytics",
       description:
-        "Get comprehensive analytics about file usage across the tenant. Returns total file count, storage distribution by project, file type breakdown, upload trends, and folder categorization stats.",
+        "Get comprehensive analytics about the files the user can open. Returns total file count, storage distribution by project, file type breakdown, upload trends, and folder categorization stats.",
       parameters: {
         type: "object",
         properties: {},
@@ -105,7 +105,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "get_file_executive_summary",
       description:
-        "Get a high-level executive summary of file management across the organization. Includes total files, storage usage, uncategorized file count, recent upload activity, and top uploaders.",
+        "Get a high-level executive summary of the files the user can open. Includes total files, storage usage, uncategorized file count, recent upload activity, and top uploaders.",
       parameters: {
         type: "object",
         properties: {},

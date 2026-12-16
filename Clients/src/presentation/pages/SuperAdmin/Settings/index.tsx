@@ -99,7 +99,7 @@ export default function SuperAdminSettings() {
         </TabPanel>
 
         <TabPanel sx={{ p: 0 }} value="mcp">
-          <McpConnect />
+          <McpConnect callLogScope="deployment" />
         </TabPanel>
 
         <TabPanel sx={{ p: 0 }} value="api-keys">

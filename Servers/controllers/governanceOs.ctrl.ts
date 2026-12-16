@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { STATUS_CODE } from "../utils/statusCode.utils";
+import { getNonMemberUserIdsQuery } from "../utils/trainingAssignment.utils";
 import { logStructured } from "../utils/logger/fileLogger";
 import { sequelize } from "../database/db";
 import {
@@ -220,6 +221,8 @@ export async function createBulkMappings(req: Request, res: Response): Promise<a
   }
 }
 
+const ASSIGNED_OWNER_NOT_IN_ORGANIZATION = "Assigned owners must be members of this organization.";
+
 export async function activateScenario(req: Request, res: Response): Promise<any> {
   const FN = "activateScenario";
   logStructured("processing", "activating governance scenario", FN, FILE_NAME);
@@ -271,6 +274,16 @@ export async function activateScenario(req: Request, res: Response): Promise<any
             req.t!("ownerAssignments must be an object mapping framework IDs to user IDs"),
           ),
         );
+    }
+    // Tasks are assigned only to members of this organization.
+    const assignedUserIds = Object.values((ownerAssignments ?? {}) as Record<string, unknown>)
+      .filter((value) => Number(value) > 0)
+      .map(Number);
+    if (
+      assignedUserIds.length > 0 &&
+      (await getNonMemberUserIdsQuery([...new Set(assignedUserIds)], organizationId)).length > 0
+    ) {
+      return res.status(400).json(STATUS_CODE[400](req.t!(ASSIGNED_OWNER_NOT_IN_ORGANIZATION)));
     }
 
     const result = await createScenarioActivationQuery({

@@ -18,6 +18,10 @@ import {
 import { sendDeadlineDueSoonSlackNotification } from "../../../slack/deadlineDueSoonNotification";
 import { getAllOrganizationsQuery } from "../../../../utils/organization.utils";
 
+jest.mock("../../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
+
 jest.mock("../../../../utils/deadline.utils", () => ({
   getRisksApproachingDeadlineQuery: jest.fn(),
   getModelRisksApproachingTargetDateQuery: jest.fn(),

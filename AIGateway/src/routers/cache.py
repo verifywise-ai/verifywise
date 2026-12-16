@@ -12,7 +12,7 @@ from crud.cache import (
     get_global_cache_settings,
     update_global_cache_settings,
 )
-from utils.auth import get_org_id, require_admin
+from utils.auth import get_org_id, require_admin, require_internal_job
 
 router = APIRouter(prefix="/cache", tags=["cache"])
 
@@ -61,6 +61,7 @@ async def purge_cache(request: Request):
 @router.post("/purge-expired")
 async def purge_all_expired(request: Request):
     """System-level: purge all expired cache entries (called by BullMQ job)."""
+    require_internal_job(request)
     deleted = await purge_expired_cache(organization_id=None)
     return {"purged": True, "deleted": deleted}
 

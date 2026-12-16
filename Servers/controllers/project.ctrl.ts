@@ -34,8 +34,8 @@ import {
 import { recordMultipleFieldChanges } from "../utils/useCaseChangeHistory.utils";
 import { recordEntityChange } from "../utils/changeHistory.base.utils";
 import {
-  hasPendingApprovalQuery,
   getApprovalStatusQuery,
+  getApprovalStatusesForEntitiesQuery,
   getPendingApprovalRequestIdQuery,
   withdrawApprovalRequestQuery,
   createPendingFrameworksForApprovedUseCase,
@@ -57,6 +57,10 @@ import {
   notifyUseCaseUpdated,
 } from "../services/useCaseNotifications.service";
 import { stripExternalOwnerFields } from "../utils/externalOwner.utils";
+import { RiskModel } from "../domain.layer/models/risks/risk.model";
+import { runTemplateRisksCreatedSideEffects } from "../services/useCaseTemplateApply.service";
+import { notifyTemplateItemsAdded } from "../services/useCaseTemplateNotifications.service";
+import logger from "../utils/logger/fileLogger";
 
 import { translateError } from "../utils/i18n.utils";
 
@@ -114,31 +118,25 @@ export async function getAllProjects(req: Request, res: Response): Promise<any> 
       req.organizationId!,
     )) as IProjectAttributes[];
 
-    // Add approval status fields to each project
-
-    await Promise.all(
-      projects.map(async (project) => {
-        if (project.id) {
-          // Check if project has a pending approval request
-          const hasPendingApproval = await hasPendingApprovalQuery(
-            project.id,
-            "use_case",
-            req.organizationId!,
-          );
-
-          // Get the approval status (pending, rejected, or null)
-          const approvalStatus = await getApprovalStatusQuery(
-            project.id,
-            "use_case",
-            req.organizationId!,
-          );
-
-          // Add approval status to project response
-          ((project as any).dataValues as any).has_pending_approval = hasPendingApproval;
-          ((project as any).dataValues as any).approval_status = approvalStatus;
-        }
-      }),
+    // Add approval status fields to each project (one batched query)
+    const projectIds = projects
+      .map((project) => project.id)
+      .filter((id): id is number => typeof id === "number");
+    const approvalStatuses = await getApprovalStatusesForEntitiesQuery(
+      projectIds,
+      "use_case",
+      req.organizationId!,
     );
+    for (const project of projects) {
+      if (project.id) {
+        const approval = approvalStatuses.get(project.id) ?? {
+          hasPending: false,
+          status: null,
+        };
+        ((project as any).dataValues as any).has_pending_approval = approval.hasPending;
+        ((project as any).dataValues as any).approval_status = approval.status;
+      }
+    }
 
     await logSuccess({
       eventType: "Read",
@@ -180,24 +178,18 @@ export async function getProjectById(req: Request, res: Response): Promise<any> 
     const project = await getProjectByIdQuery(projectId, req.organizationId!);
 
     if (project) {
-      // Check if project has a pending approval request
-      const hasPendingApproval = await hasPendingApprovalQuery(
-        projectId,
+      // Pending flag and latest approval status in one query
+      const approvalStatuses = await getApprovalStatusesForEntitiesQuery(
+        [projectId],
         "use_case",
         req.organizationId!,
       );
-
-      // Get the approval status (pending, rejected, or null)
-      const approvalStatus = await getApprovalStatusQuery(
-        projectId,
-        "use_case",
-        req.organizationId!,
-      );
+      const approval = approvalStatuses.get(projectId) ?? { hasPending: false, status: null };
 
       // Add approval status to project response
       // Must add to dataValues for Sequelize model serialization
-      ((project as any).dataValues as any).has_pending_approval = hasPendingApproval;
-      ((project as any).dataValues as any).approval_status = approvalStatus;
+      ((project as any).dataValues as any).has_pending_approval = approval.hasPending;
+      ((project as any).dataValues as any).approval_status = approval.status;
 
       await logSuccess({
         eventType: "Read",
@@ -236,6 +228,42 @@ export async function getProjectById(req: Request, res: Response): Promise<any> 
   }
 }
 
+/**
+ * After a use case created from an organization template commits: the risk
+ * side effects (event log, link recompute) and the owner's one notification.
+ * Best effort: the use case is saved, so a failure here is logged, not sent.
+ */
+async function runUseCaseTemplateSideEffects(
+  useCase: ProjectModel,
+  templateName: string,
+  templateRisks: RiskModel[],
+  userId: number,
+  organizationId: number,
+): Promise<void> {
+  try {
+    await runTemplateRisksCreatedSideEffects(templateRisks, organizationId, userId);
+  } catch (error) {
+    logger.error("Failed to run use case template risk side effects:", error);
+  }
+  try {
+    await notifyTemplateItemsAdded({
+      organizationId,
+      actorUserId: userId,
+      useCase: {
+        id: useCase.id!,
+        project_title: useCase.project_title,
+        owner: useCase.owner ?? null,
+      },
+      templateName,
+      riskCount: templateRisks.length,
+      // The create form chose the frameworks, so only the risks count.
+      frameworkCount: 0,
+    });
+  } catch (error) {
+    logger.error("Failed to send use case template notification:", error);
+  }
+}
+
 export async function createProject(req: Request, res: Response): Promise<any> {
   const transaction = await sequelize.transaction();
   const projectData = {
@@ -252,14 +280,20 @@ export async function createProject(req: Request, res: Response): Promise<any> {
   });
 
   try {
-    // Only /api/v1/projects accepts external owners; the legacy body is frozen.
+    // Only /api/v1/projects accepts external owners and use case templates; the
+    // legacy body is frozen.
     const acceptsExternalOwner = res.locals?.acceptsExternalOwner === true;
-    if (!acceptsExternalOwner) stripExternalOwnerFields(projectData);
+    if (!acceptsExternalOwner) {
+      stripExternalOwnerFields(projectData);
+      delete projectData.use_case_template_id;
+    }
 
     const {
       useCase: createdProject,
       frameworks,
       approvalResult,
+      templateRisks,
+      templateName,
     } = await createUseCaseService(
       projectData,
       {
@@ -292,6 +326,16 @@ export async function createProject(req: Request, res: Response): Promise<any> {
         req.organizationId!,
         CREATE_LOG,
       );
+
+      if (templateName !== null) {
+        await runUseCaseTemplateSideEffects(
+          createdProject,
+          templateName,
+          templateRisks,
+          req.userId!,
+          req.organizationId!,
+        );
+      }
 
       return res.status(201).json(
         STATUS_CODE[201]({

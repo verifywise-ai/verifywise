@@ -71,7 +71,14 @@ import { palette, radiusPx } from "../../themes/palette";
 import { toDateOnlyString } from "../../tools/isoDateToString";
 
 type PolicyColumnKey =
-  "title" | "status" | "next_review" | "author" | "last_updated" | "updated_by" | "actions";
+  | "title"
+  | "status"
+  | "next_review"
+  | "author"
+  | "last_updated"
+  | "updated_by"
+  | "clauses"
+  | "actions";
 
 const POLICY_TABLE_COLUMNS: ColumnConfig<PolicyColumnKey>[] = [
   { key: "title", label: "Title", defaultVisible: true, alwaysVisible: true },
@@ -80,6 +87,7 @@ const POLICY_TABLE_COLUMNS: ColumnConfig<PolicyColumnKey>[] = [
   { key: "author", label: "Author", defaultVisible: true },
   { key: "last_updated", label: "Last updated", defaultVisible: true },
   { key: "updated_by", label: "Updated by", defaultVisible: true },
+  { key: "clauses", label: "Clauses", defaultVisible: true, addedAfterSavedState: true },
   { key: "actions", label: "Actions", defaultVisible: true, alwaysVisible: true },
 ];
 
@@ -502,7 +510,7 @@ const PolicyManager: React.FC<PolicyManagerProps> = ({ tags: _tags }) => {
         (col) => ({
           id: col.key,
           label: col.key === "actions" ? "" : col.label.toUpperCase(),
-          sortable: col.key !== "actions",
+          sortable: col.key !== "actions" && col.key !== "clauses",
         }),
       ),
     [visibleColumns],

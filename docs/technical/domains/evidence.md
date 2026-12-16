@@ -164,7 +164,7 @@ enum FileSource {
 | Method | Endpoint                      | Description                                  | Access                  |
 | ------ | ----------------------------- | -------------------------------------------- | ----------------------- |
 | POST   | `/file-manager/`              | Upload file                                  | Admin, Editor, Reviewer |
-| GET    | `/file-manager/`              | List all files                               | All authenticated       |
+| GET    | `/file-manager/`              | List the files the caller can open           | All authenticated       |
 | GET    | `/file-manager/with-metadata` | List files with full metadata                | All authenticated       |
 | GET    | `/file-manager/highlighted`   | Get highlighted files (due, pending, recent) | All authenticated       |
 | GET    | `/file-manager/:id`           | Download file                                | All authenticated       |
@@ -178,6 +178,34 @@ enum FileSource {
 - POST: `model_id`, `source`
 - GET list: `page`, `pageSize`
 - GET highlighted: `daysUntilExpiry` (default 30), `recentDays` (default 7)
+
+**Which files a list shows:** only files the caller can open (`canUserAccessFile`'s rule, see Evidence AI
+below). `GET /file-manager/`, `/file-manager/with-metadata` and `/file-manager/:id/versions` pass the
+caller as `onlyReadableBy`, which filters both the rows and the total; `versions` answers 403 for a file
+the caller cannot open. The folder routes (`/virtual-folders`, `/tree`, `/:id`, `/:id/files` and
+`/uncategorized`) do the same, so a folder's `file_count` matches its list. Deleting a folder that holds, in it or a
+subfolder, a file the caller cannot open answers 403. `/file-manager/search` covers
+organization-level files only.
+
+The AI Advisor's file tools follow the same rule for the person chatting: `fetch_files`, `get_file_detail`,
+`get_files_by_entity`, `get_file_change_history`, `get_file_analytics`, `get_file_executive_summary`,
+`list_files_for_model` and the folder tools (`fetch_virtual_folders`, `get_folder_tree`, `get_folder_files`,
+`get_uncategorized_files`). Totals, sizes and top uploaders cover only those files, a file the person cannot
+open answers "File not found.", and without a known user the tools return nothing (`actingFileReader` in
+`advisor/functions/useCaseScope.ts`).
+
+**Folders and history of one file:** putting files in a folder (`POST /virtual-folders/:id/files`), taking
+one out (`DELETE /virtual-folders/:id/files/:fileId`), `GET` and `PATCH /files/:id/folders` and
+`GET /file-change-history/:id` answer 404 "File not found" for a file the caller cannot open, as for a
+missing one. One such file refuses the whole `POST`. The history outlives the file, and an Admin can still
+read a deleted file's. The advisor's `agent_assign_file_to_folder` and `agent_remove_file_from_folder`
+follow the folder routes' rules: `file.edit`, and a file the acting user can open.
+`agent_create_virtual_folder` needs `file.edit` or `policy.edit`, as `POST /virtual-folders` does, and
+`agent_attach_file_to_entity` and `agent_detach_file_from_entity` need `file.edit`.
+
+**Linking files to a requirement:** `POST /files/attach` answers 404 "File not found" for a file the caller
+cannot open, as for a missing one; `POST /files/attach-bulk` reports it as failed and links the others. The
+requirement drawers (`Drawer/shared/attachPendingEvidence.ts`) then say "Saved, but some files could not be attached".
 
 ### Files
 
@@ -200,9 +228,15 @@ enum FileSource {
 
 Access: every `:fileId` route runs `requireFileAccess` (`Servers/middleware/fileAccess.middleware.ts`),
 which applies `canUserAccessFile`, the File Manager download's rule: Admins; any member for an
-organization-level file; the uploader and the project's owner and members for a project file. A
+organization-level file; the uploader and the project's owner, members and group members for a project file. A
 file the caller cannot open and a missing file both answer the same 403. `analyze` and `apply` also
-need `fileManager.contribute`, and the file table hides the analyze actions without it. Admins
+need `fileManager.contribute`, and the file table hides the analyze actions without it. `apply` also
+needs `framework.edit`, because its links count as evidence; `analyze` links its suggestions only for
+a caller with `framework.edit`, and otherwise just stores the analysis. Someone with both permissions can link
+them later with "Apply all" in the file table's analysis window (`FileBasicTable.tsx`). `apply` takes `control_id` (a
+template control, see the table below) and `framework_type` `eu_ai_act` or `iso_42001` (400
+otherwise), and skips a control the framework does not have. All links are added in one statement, so
+a failed call adds none. Admins
 pass the per-file rule but still only for their own organization's files. The middleware accepts
 plain decimal ids only and hands the parsed id to the handler as `req.fileId`.
 
@@ -390,10 +424,15 @@ of another organization answers 404.
 **UI.** Above a use case's EU AI Act or bundled framework, one line says a run is checking files,
 that the last run failed, that an LLM key is missing (the sentence links to Settings, API keys), or
 how many files were not checked because they have no analysis (files the batch would skip are not
-counted). With no LLM key now, the line is only the link, with no button. **Analyze and match**
-shows, outside a running run and with a key, when the last run failed or had no key, none ran yet,
-files are unanalyzed, or analyzed files are not yet matched (`unmatched_files`, button only); with
-nothing to analyze it only matches again. The evidence tab of the subcontrol drawer and of the bundled framework
+counted), or, to users who may start a run, how many analyzed files are not yet matched against
+this framework (`unmatched_files`).
+With no LLM key now, the line is only the link, with no button. **Analyze and match** shows,
+outside a running run and with a key, when the last run failed or there are files to check
+(`unanalyzed_files` or `unmatched_files` above zero); with nothing to analyze it only matches
+again. Every state with the button also has a sentence. Before any run, or after a run that had no
+key, both counts at zero mean the viewer has no file a run could check (before the first run every
+analyzed file the viewer may read is unmatched, as long as the framework has requirements; with
+none, `unmatched_files` is 0 and there is nothing to match against), so no line shows. The evidence tab of the subcontrol drawer and of the bundled framework
 drawer lists each suggestion as "Suggested evidence: <file> (AI match, <score>%)", with **Accept**
 and **Dismiss** for users with `framework.edit`, hidden while the use case has a pending approval
 request (the status's `pending_approval`; the suggestion stays listed).
@@ -691,6 +730,43 @@ Every model, risk and training id the write adds must be the organization's
 (`assertEvidenceLinksInOrganization` in `evidenceHub.utils.ts`, run in the
 write transaction); otherwise 400. Ids the stored row already links to are not
 re-checked, so evidence that points at a since-deleted record stays editable.
+Every file in `evidence_files` must be one of the organization's files too, or
+the answer is 400. A file the record does not link yet must also be one the caller can open, with the same
+400 as a missing file; files it already links are not checked again.
+
+The advisor's evidence tools (`agent_create_evidence`, `agent_update_evidence`,
+`agent_delete_evidence`) follow the same rules for the acting user: the write
+permission (`mayWriteEvidence` in `utils/evidencePermissions.utils.ts`, against the
+links on the stored row too), their own organization's models
+(`assertModelInOrganization`) and a sanitized description. An update keeps every
+field it was not asked to change. Both write through `services/evidenceHub.service.ts`, which
+also records the evidence and model change history. Expiry dates are not offered: they live
+on the files. The checks run when the action is requested and
+again when an approved one runs.
+
+`POST /files/attach`, `POST /files/attach-bulk` and `DELETE /files/detach` work on
+framework requirements only (`FILE_LINK_TARGETS` in `utils/fileLinkTarget.utils.ts`;
+a new framework with its own tables must be added there). They take `framework.edit`,
+or `framework.audit` for a `feedback` link on an EU AI Act subcontrol, and write access to the requirement's use
+case (403). A requirement the organization does not have is a 404. The use case stored
+on the link is the requirement's, not one from the body. FRIA, evidence hub and model
+links go through their own routes. An Admin can also detach a link whose
+requirement no longer exists.
+
+`GET /files/entity/:framework_type/:entity_type/:entity_id` takes read access to the
+requirement's use case (403). For a link that names no use case requirement (FRIA, models,
+AI-suggested template controls) it lists only the files the caller can open.
+`GET /files/by-projid/:id` takes read access to the use case.
+
+`POST /files/attach` answers 404 for a file the organization does not have;
+`POST /files/attach-bulk` reports it per file as `success: false`. Putting files
+in folders answers 404 in the same way, for the folder as well.
+
+Files the caller cannot open (`fileAccessPredicate`) count as missing, with the same answer as an
+unknown id, in the ids of `body.delete` on `POST /files` (403; these must also be files of the
+target use case), in `PATCH /files/bulk-tags` (403),
+and in evidence files linked to a policy (403). `fileReaderIdsSql` (`utils/fileUpload.utils.ts`)
+adds that rule to `assertOrgOwnsIds`; it adds nothing for an Admin.
 
 ### File Manager
 
@@ -709,7 +785,7 @@ re-checked, so evidence that points at a since-deleted record stays editable.
 
 **Project files:**
 
-- User is project member, OR
+- User is project member, or belongs to a group attached to the project, OR
 - User is project owner, OR
 - User is file uploader
 
@@ -757,7 +833,7 @@ validateFileUpload(file) {
 | `controllers/evidenceHub.ctrl.ts`                        | Evidence controller                                           |
 | `controllers/fileManager.ctrl.ts`                        | File manager controller (upload, download, metadata, preview) |
 | `controllers/file.ctrl.ts`                               | File controller                                               |
-| `repositories/file.repository.ts`                        | File database queries                                         |
+| `utils/files/file.utils.ts`                        | File database queries                                         |
 | `routes/evidenceHub.route.ts`                            | Evidence routes                                               |
 | `routes/fileManager.route.ts`                            | File manager routes                                           |
 

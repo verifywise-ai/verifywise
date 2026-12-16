@@ -10,7 +10,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Logs page has two tabs. **Request logs** records every request that passed the guardrails, whether it came from the Playground or a virtual key. **Guardrail logs** lists each guardrail detection, blocked or masked. On Request logs, each row shows the endpoint, model, cost, tokens, status and who sent it. Click any row to see latency and the full prompt and response.',
+      text: 'The Logs page has two tabs. **Request logs** records every request that passed the guardrails, whether it came from the Playground or a virtual key. **Guardrail logs** lists each guardrail detection, blocked or masked. On Request logs, each row shows the endpoint, model, cost, tokens, status and who sent it. Click any row to see latency, token counts and any error; Admins also see the full prompt and response.',
     },
     {
       type: 'heading',
@@ -91,7 +91,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Click a row to expand it. You\'ll see up to 4 sections:',
+      text: 'Click a row to expand it. You\'ll see up to 4 sections. Only Admins see the Request and Response sections, because prompts can hold personal or confidential data; other roles see a note in their place.',
     },
     {
       type: 'heading',
@@ -131,7 +131,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Custom tags the caller attached to the request (e.g., `{"department": "engineering"}`), stored as JSON. Search doesn\'t look inside metadata. Requests sent with a virtual key carry only the key\'s ID here, because the virtual-key API doesn\'t accept custom metadata.',
+      text: 'Custom tags the caller attached to the request (e.g., `{"department": "engineering"}`), stored as JSON. Search doesn\'t look inside metadata. Requests sent with a virtual key show the key\'s ID, the key\'s own tags, the request\'s `metadata` and the end user (`end_user`) the request named.',
     },
     {
       type: 'paragraph',
@@ -141,7 +141,7 @@ export const logsContent: ArticleContent = {
       type: 'callout',
       variant: 'warning',
       title: 'Request/response logging is opt-in',
-      text: 'Prompts and responses are only stored when "Log request body" and "Log response body" are turned on in Settings. If they\'re off, expanded rows won\'t have Request or Response sections.',
+      text: 'Prompts and responses are only stored when "Log request body" and "Log response body" are turned on in Settings. If they\'re off, expanded rows say that nothing was stored for the call. Turning them on doesn\'t fill in earlier requests.',
     },
     {
       type: 'heading',

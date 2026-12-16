@@ -39,6 +39,13 @@ describe("AUDIT_RECORD_TABLES", () => {
     }
   });
 
+  it("includes the MCP call log", () => {
+    expect(AUDIT_RECORD_TABLES).toContainEqual({
+      table: "mcp_call_logs",
+      timestampColumn: "created_at",
+    });
+  });
+
   it("includes the FRIA change history", () => {
     expect(AUDIT_RECORD_TABLES).toContainEqual({
       table: "fria_change_history",

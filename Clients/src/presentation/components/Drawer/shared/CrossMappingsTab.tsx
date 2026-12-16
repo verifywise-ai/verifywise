@@ -7,7 +7,8 @@ import StandardModal from "../../Modals/StandardModal";
 import AddNewRiskForm from "../../AddNewRiskForm";
 import { text, palette as vwPalette, radiusPx } from "../../../themes/palette";
 import { User } from "../../../../domain/types/User";
-import { OnAlert } from "./types";
+import { OnAlert, RequirementRelations } from "./types";
+import RelatedRequirements from "./RelatedRequirements";
 import { UseLinkedRisksReturn } from "./useLinkedRisks";
 
 interface CrossMappingsTabProps {
@@ -18,6 +19,8 @@ interface CrossMappingsTabProps {
   isEditingDisabled?: boolean;
   onAlert: OnAlert;
   onRiskUpdateSuccess?: () => void;
+  /** Other frameworks' requirements this one relates to, when VerifyWise knows them. */
+  relatedRequirements?: RequirementRelations | null;
 }
 
 const CrossMappingsTab: React.FC<CrossMappingsTabProps> = ({
@@ -28,6 +31,7 @@ const CrossMappingsTab: React.FC<CrossMappingsTabProps> = ({
   isEditingDisabled,
   onAlert,
   onRiskUpdateSuccess,
+  relatedRequirements,
 }) => {
   const theme = useTheme();
   const {
@@ -51,6 +55,9 @@ const CrossMappingsTab: React.FC<CrossMappingsTabProps> = ({
   return (
     <>
       <Stack spacing={3}>
+        {relatedRequirements && relatedRequirements.items.length > 0 && (
+          <RelatedRequirements relations={relatedRequirements} />
+        )}
         <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
           Linked risks
         </Typography>

@@ -9,14 +9,13 @@
  * before rlsEnforcement, so flag-on tests must log in like production.
  *
  * With the flag on, authenticateJWT establishes a per-request transaction
- * (`SET LOCAL app.current_org`) and commits it when the response finishes.
+ * (`SET LOCAL app.current_org`) and commits it before the response is sent.
  * These tests pin:
  *
  *   1. Zero leaks: cross-tenant read attempts on projects, tasks and risks
  *      return 0 rows / 404 while the owner's positive control succeeds.
  *   2. Commit path: an owner write is visible to the owner's very next read
- *      (the RLS transaction commits on response finish — no half-written
- *      state).
+ *      (the RLS transaction commits before the response is sent).
  *   3. Fail-closed is NOT weakened: a request with no tenant context is
  *      rejected rather than running unscoped (asserted here at unit level in
  *      middleware/__tests__/rls.middleware.test.ts; end-to-end it is the
@@ -39,6 +38,7 @@ process.env.RLS_ENFORCEMENT_ENABLED = "true";
 import type http from "node:http";
 import type { Response } from "supertest";
 
+const { Transaction } = require("sequelize");
 const { createTestApp, testRequest } = require("../setup");
 const {
   cleanupDatabase,
@@ -76,19 +76,6 @@ async function loginTenant(app: http.Server, label: string): Promise<JwtTenant> 
 }
 
 const auth = (tenant: JwtTenant) => ({ Authorization: `Bearer ${tenant.token}` });
-
-/** Poll: the RLS transaction commits asynchronously on response finish. */
-async function waitFor(
-  probe: () => Promise<boolean>,
-  { timeoutMs = 5000, intervalMs = 100 } = {},
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    if (await probe()) return;
-    if (Date.now() > deadline) throw new Error("waitFor timed out");
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
-  }
-}
 
 describe("RLS enforcement enabled (#4680)", () => {
   jest.setTimeout(60_000);
@@ -169,40 +156,30 @@ describe("RLS enforcement enabled (#4680)", () => {
     expect(after.body).toEqual(before.body);
   });
 
-  it("owner write commits inside the RLS transaction and reads back fresh", async () => {
+  it("a write is readable as soon as its response arrives, however slow the commit", async () => {
     const owner = await loginTenant(app, "commit");
-    const create: Response = await testRequest(app).post("/api/projects").set(auth(owner)).send({
-      project_title: "RLS Commit Project",
-      owner: owner.userId,
-      start_date: "2024-06-01",
-      geography: 1,
-      framework: [],
-      members: [],
-    });
-    expect(create.status).toBe(201);
-    const projectId: number = create.body.data.project.id;
+    const commit = Transaction.prototype.commit;
+    const slowCommit = jest
+      .spyOn(Transaction.prototype, "commit")
+      .mockImplementation(async function (this: unknown) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return commit.call(this);
+      });
 
-    // The POST's RLS transaction commits on response finish; the next read
-    // must observe the row (poll guards the async commit).
-    await waitFor(async () => {
-      const res: Response = await testRequest(app)
-        .get(`/api/projects/${projectId}`)
-        .set(auth(owner));
-      return res.status === 200;
-    });
+    try {
+      // A group create uses only the request's transaction. A use case create
+      // commits one of its own, so it would pass even with the request's late.
+      const create: Response = await testRequest(app)
+        .post("/api/v1/groups")
+        .set(auth(owner))
+        .send({ name: "RLS commit group" });
+      expect(create.status).toBe(201);
 
-    const patch: Response = await testRequest(app)
-      .patch(`/api/projects/${projectId}`)
-      .set(auth(owner))
-      .send({ project_title: "RLS Commit Project (updated)" });
-    expect([200, 202, 204]).toContain(patch.status);
-
-    await waitFor(async () => {
-      const res: Response = await testRequest(app)
-        .get(`/api/projects/${projectId}`)
-        .set(auth(owner));
-      const title = res.body?.data?.project?.project_title ?? res.body?.data?.project_title;
-      return title === "RLS Commit Project (updated)";
-    });
+      const list: Response = await testRequest(app).get("/api/v1/groups").set(auth(owner));
+      expect(list.status).toBe(200);
+      expect(JSON.stringify(list.body)).toContain("RLS commit group");
+    } finally {
+      slowCommit.mockRestore();
+    }
   });
 });

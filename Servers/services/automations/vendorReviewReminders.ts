@@ -2,6 +2,7 @@ import { QueryTypes } from "sequelize";
 import { sequelize } from "../../database/db";
 import { logStructuredError } from "../../utils/logger/fileLogger";
 import { getAllOrganizationsQuery } from "../../utils/organization.utils";
+import { inOrganizationScope } from "../../utils/rlsScope.utils";
 import { getVendorByIdQuery } from "../../utils/vendor.utils";
 import {
   buildVendorReplacements,
@@ -112,90 +113,96 @@ export async function sendVendorReviewDateNotification(): Promise<void> {
   for (const org of organizations) {
     const organizationId = org.id!;
     try {
-      const rows = await sequelize.query<ReminderActionRow>(REMINDER_ACTIONS_SQL, {
-        replacements: { organizationId },
-        type: QueryTypes.SELECT,
-      });
-      if (rows.length === 0) continue;
+      // RLS (verifywise#4618): the reminder/vendor lookups below hit
+      // RLS-scoped tables; inOrganizationScope opens the per-org transaction
+      // they route through. `return` inside the callback only ends this org's
+      // scope, the sweep continues with the next organization.
+      await inOrganizationScope(organizationId, async () => {
+        const rows = await sequelize.query<ReminderActionRow>(REMINDER_ACTIONS_SQL, {
+          replacements: { organizationId },
+          type: QueryTypes.SELECT,
+        });
+        if (rows.length === 0) return;
 
-      const loaded = new Map<number, IVendor | null>();
-      const notified = new Set<number>();
+        const loaded = new Map<number, IVendor | null>();
+        const notified = new Set<number>();
 
-      for (const actions of byAutomation(rows)) {
-        const automationId = actions[0].automation_id;
-        try {
-          const due = await sequelize.query<{ id: number }>(VENDORS_DUE_ON_SQL, {
-            replacements: {
-              organizationId,
-              today,
-              reviewDate: addDays(today, daysBefore(actions[0].automation_params)),
-            },
-            type: QueryTypes.SELECT,
-          });
-          if (due.length === 0) continue;
+        for (const actions of byAutomation(rows)) {
+          const automationId = actions[0].automation_id;
+          try {
+            const due = await sequelize.query<{ id: number }>(VENDORS_DUE_ON_SQL, {
+              replacements: {
+                organizationId,
+                today,
+                reviewDate: addDays(today, daysBefore(actions[0].automation_params)),
+              },
+              type: QueryTypes.SELECT,
+            });
+            if (due.length === 0) continue;
 
-          for (const { id } of due) {
-            if (!loaded.has(id)) loaded.set(id, await loadVendor(id, organizationId));
-            const vendor = loaded.get(id);
-            if (!vendor) continue;
-            try {
-              const replacements = buildVendorReplacements(vendor);
-              for (const action of actions) {
-                const params = action.params ?? {};
-                await enqueueAutomationAction(action.action_key, {
-                  ...params,
-                  subject: replaceTemplateVariables(params.subject || "", replacements),
-                  body: replaceTemplateVariables(params.body || "", replacements),
-                  automation_id: automationId,
-                  organizationId,
-                });
-              }
-
-              const recipient = vendor.reviewer || vendor.assignee;
-              if (!recipient || notified.has(vendor.id!)) continue;
-              notified.add(vendor.id!);
+            for (const { id } of due) {
+              if (!loaded.has(id)) loaded.set(id, await loadVendor(id, organizationId));
+              const vendor = loaded.get(id);
+              if (!vendor) continue;
               try {
-                await notifyVendorReviewDue(
-                  organizationId,
-                  recipient,
-                  {
-                    id: vendor.id!,
-                    name: vendor.vendor_name,
-                    reviewDate: formatVendorReviewDate(vendor.review_date),
-                    reviewDay: vendor.review_date,
-                    riskLevel:
-                      vendor.risk_score != null ? `Score: ${vendor.risk_score}` : "Not assessed",
-                    lastReviewDate: undefined,
-                    projectCount: vendor.projects?.length || 0,
-                  },
-                  baseUrl,
-                );
+                const replacements = buildVendorReplacements(vendor);
+                for (const action of actions) {
+                  const params = action.params ?? {};
+                  await enqueueAutomationAction(action.action_key, {
+                    ...params,
+                    subject: replaceTemplateVariables(params.subject || "", replacements),
+                    body: replaceTemplateVariables(params.body || "", replacements),
+                    automation_id: automationId,
+                    organizationId,
+                  });
+                }
+
+                const recipient = vendor.reviewer || vendor.assignee;
+                if (!recipient || notified.has(vendor.id!)) continue;
+                notified.add(vendor.id!);
+                try {
+                  await notifyVendorReviewDue(
+                    organizationId,
+                    recipient,
+                    {
+                      id: vendor.id!,
+                      name: vendor.vendor_name,
+                      reviewDate: formatVendorReviewDate(vendor.review_date),
+                      reviewDay: vendor.review_date,
+                      riskLevel:
+                        vendor.risk_score != null ? `Score: ${vendor.risk_score}` : "Not assessed",
+                      lastReviewDate: undefined,
+                      projectCount: vendor.projects?.length || 0,
+                    },
+                    baseUrl,
+                  );
+                } catch (error) {
+                  logStructuredError(
+                    `Vendor review notice failed for vendor ${vendor.id}`,
+                    error,
+                    FN,
+                    FILE,
+                  );
+                }
               } catch (error) {
                 logStructuredError(
-                  `Vendor review notice failed for vendor ${vendor.id}`,
+                  `Vendor review reminder automation ${automationId} failed for vendor ${id} in organization ${organizationId}`,
                   error,
                   FN,
                   FILE,
                 );
               }
-            } catch (error) {
-              logStructuredError(
-                `Vendor review reminder automation ${automationId} failed for vendor ${id} in organization ${organizationId}`,
-                error,
-                FN,
-                FILE,
-              );
             }
+          } catch (error) {
+            logStructuredError(
+              `Vendor review reminder automation ${automationId} failed in organization ${organizationId}`,
+              error,
+              FN,
+              FILE,
+            );
           }
-        } catch (error) {
-          logStructuredError(
-            `Vendor review reminder automation ${automationId} failed in organization ${organizationId}`,
-            error,
-            FN,
-            FILE,
-          );
         }
-      }
+      });
     } catch (error) {
       logStructuredError(
         `Vendor review reminders failed for organization ${organizationId}`,

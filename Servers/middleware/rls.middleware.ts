@@ -46,6 +46,26 @@ import logger from "../utils/logger/fileLogger";
 export const isRlsEnforcementEnabled = (): boolean =>
   (process.env.RLS_ENFORCEMENT_ENABLED ?? "").trim().toLowerCase() === "true";
 
+/** How a request's RLS transaction ends; see rlsEnforcement. */
+interface RequestScope {
+  organizationId: number;
+  /** Queries running on the transaction; it settles once they are done. */
+  pending: Set<Promise<unknown>>;
+  /** Set once the transaction is being committed or rolled back. */
+  settled?: Promise<boolean>;
+  /** The handler has answered, so later queries no longer belong to it. */
+  responded: boolean;
+}
+
+const requestScopes = new WeakMap<object, RequestScope>();
+
+const replaceHeaders = (res: Response, headers: ReturnType<Response["getHeaders"]>): void => {
+  for (const name of res.getHeaderNames()) res.removeHeader(name);
+  for (const [name, value] of Object.entries(headers)) {
+    if (value !== undefined) res.setHeader(name, value);
+  }
+};
+
 /**
  * Establishes the per-request RLS transaction and GUC. Invoked from
  * authenticateJWT once req.organizationId (and req.isSuperAdmin) are set.
@@ -110,30 +130,96 @@ export const rlsEnforcement = async (
     asyncLocalStorage.enterWith({ ...store, transaction });
   }
 
-  let settled = false;
-  const settle = (commit: boolean) => {
-    if (settled) return;
-    settled = true;
-    const outcome = commit ? transaction.commit() : transaction.rollback();
-    outcome.catch((error: Error) =>
-      logger.error(`Failed to ${commit ? "commit" : "rollback"} RLS transaction: ${error.message}`),
-    );
+  const scope: RequestScope = { organizationId, pending: new Set(), responded: false };
+  requestScopes.set(transaction, scope);
+
+  // Resolves to false only when a commit failed, so the handler's success
+  // answer is not true. Never rejects.
+  const settle = (commit: boolean): Promise<boolean> => {
+    scope.settled ??= (async () => {
+      await Promise.allSettled([...scope.pending]);
+      try {
+        await (commit ? transaction.commit() : transaction.rollback());
+        return true;
+      } catch (error) {
+        logger.error(
+          `Failed to ${commit ? "commit" : "rollback"} RLS transaction: ${(error as Error).message}`,
+        );
+        return !commit;
+      }
+    })();
+    return scope.settled;
   };
 
-  // Commit only when the response completed successfully; roll back on
-  // error responses or aborted connections so nothing half-written persists.
-  res.on("finish", () => settle(res.statusCode < 400));
-  res.on("close", () => settle(false));
+  // Settle before the response goes out, not on "finish": a client that has
+  // its answer must be able to read what it just wrote, and must not be told a
+  // write succeeded when the commit failed. Commit only a successful response.
+  const headersBefore = res.getHeaders();
+  const sendResponse = res.end;
+  let ended = false;
+  res.end = function (this: Response, ...args: any[]) {
+    if (ended) return res;
+    ended = true;
+    const statusCode = res.statusCode;
+    const headers = res.headersSent ? undefined : res.getHeaders();
+    // A connection closed earlier has rolled back; later queries must fail.
+    scope.responded = !scope.settled;
+
+    void settle(statusCode < 400).then((saved) => {
+      res.end = sendResponse;
+      if (!saved) {
+        if (res.headersSent) {
+          res.destroy();
+          return;
+        }
+        replaceHeaders(res, headersBefore);
+        res.status(500).json(STATUS_CODE[500](req.t!("Internal server error")));
+        return;
+      }
+      // Code running after the response may have tried to answer again.
+      if (headers && !res.headersSent) {
+        res.statusCode = statusCode;
+        replaceHeaders(res, headers);
+      }
+      (sendResponse as any).apply(res, args);
+    });
+    return res;
+  } as Response["end"];
+
+  // An aborted connection rolls back, so nothing half-written persists.
+  res.on("close", () => void settle(false));
 
   return next();
 };
 
 /**
+ * The organization an RLS-scoped context is bound to, or undefined when the
+ * context is not scoped. A per-query scope names it (`rlsOrganizationId`); a
+ * request or job scope holds a transaction next to its `organizationId`.
+ * `organizationId` alone is not enough: authentication stores 0 for a super
+ * admin, whose requests rlsEnforcement leaves unscoped.
+ */
+const validOrganizationId = (organizationId: unknown): number | undefined =>
+  typeof organizationId === "number" && Number.isInteger(organizationId) && organizationId > 0
+    ? organizationId
+    : undefined;
+
+const scopedOrganizationId = (
+  store: ReturnType<typeof asyncLocalStorage.getStore>,
+): number | undefined =>
+  validOrganizationId(
+    store?.rlsOrganizationId ?? (store?.transaction ? store.organizationId : undefined),
+  );
+
+/**
  * Wraps sequelize.query so that, when enforcement is enabled, every query
  * issued inside a request's AsyncLocalStorage context automatically runs in
  * that request's RLS-scoped transaction (unless an explicit transaction was
- * already provided). No-op when the flag is off. Called once at startup
- * from database/db.ts.
+ * already provided). Also wraps sequelize.transaction so that a transaction
+ * opened inside a scoped context starts with that context's
+ * `app.current_org`: it runs on its own connection and would otherwise carry
+ * no organization, so the policies would refuse its writes. No-op when the
+ * flag is off. Called once at startup from database/db.ts.
  *
  * @param {Sequelize} sequelizeInstance - The shared Sequelize instance
  */
@@ -143,10 +229,81 @@ export const enableRlsQueryScoping = (sequelizeInstance: Sequelize): void => {
   }
 
   const originalQuery = sequelizeInstance.query.bind(sequelizeInstance);
+  const originalTransaction = sequelizeInstance.transaction.bind(sequelizeInstance) as (
+    ...args: any[]
+  ) => Promise<any>;
+
+  const bindOrganization = (transaction: Transaction, organizationId: number) =>
+    (originalQuery as any)("SET LOCAL app.current_org = :orgId", {
+      replacements: { orgId: String(organizationId) },
+      transaction,
+    });
+
+  const queryInOwnTransaction = (organizationId: number, sql: any, options?: any) =>
+    originalTransaction(async (transaction: Transaction) => {
+      await bindOrganization(transaction, organizationId);
+      return (originalQuery as any)(sql, { ...(options ?? {}), transaction });
+    });
+
+  (sequelizeInstance as any).transaction = (optionsOrCallback?: any, maybeCallback?: any) => {
+    const callback = typeof optionsOrCallback === "function" ? optionsOrCallback : maybeCallback;
+    const options = typeof optionsOrCallback === "function" ? undefined : optionsOrCallback;
+    const organizationId = scopedOrganizationId(asyncLocalStorage.getStore());
+    // A savepoint (options.transaction) shares its parent's connection and
+    // GUC; an unscoped context has no organization to bind.
+    if (organizationId === undefined || options?.transaction) {
+      return originalTransaction(optionsOrCallback, maybeCallback);
+    }
+    if (typeof callback === "function") {
+      return originalTransaction(options ?? {}, async (transaction: Transaction) => {
+        await bindOrganization(transaction, organizationId);
+        return callback(transaction);
+      });
+    }
+    return originalTransaction(options).then(async (transaction: Transaction) => {
+      try {
+        await bindOrganization(transaction, organizationId);
+      } catch (error) {
+        await transaction.rollback().catch(() => undefined);
+        throw error;
+      }
+      return transaction;
+    });
+  };
   (sequelizeInstance as any).query = (sql: any, options?: any) => {
-    const transaction = asyncLocalStorage.getStore()?.transaction;
-    if (transaction && !options?.transaction) {
-      options = { ...(options ?? {}), transaction };
+    if (options?.transaction) {
+      return (originalQuery as any)(sql, options);
+    }
+    const store = asyncLocalStorage.getStore();
+    if (store?.transaction) {
+      const scope = requestScopes.get(store.transaction);
+      // Work a handler does after answering (an audit entry, a notification):
+      // the request's transaction is closing, so it gets its own.
+      if (scope?.responded && scope.settled) {
+        return scope.settled.then((saved) => {
+          // Nothing may be recorded about a write that was never saved.
+          if (!saved) throw new Error("The request's RLS transaction failed to commit");
+          return queryInOwnTransaction(scope.organizationId, sql, options);
+        });
+      }
+      const result = (originalQuery as any)(sql, {
+        ...(options ?? {}),
+        transaction: store.transaction,
+      });
+      if (scope) {
+        const done = () => scope.pending.delete(result);
+        scope.pending.add(result);
+        result.then(done, done);
+      }
+      return result;
+    }
+    // Per-query scope (inOrganizationQueryScope in utils/rlsScope.utils.ts):
+    // long-running work bound to one organization runs each query in its own
+    // short transaction with the GUC set, instead of holding one transaction
+    // (and its connection) for the whole run.
+    const organizationId = validOrganizationId(store?.rlsOrganizationId);
+    if (organizationId !== undefined) {
+      return queryInOwnTransaction(organizationId, sql, options);
     }
     return (originalQuery as any)(sql, options);
   };

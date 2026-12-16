@@ -13,7 +13,7 @@ import {
   ForbiddenException,
   ValidationException,
 } from "../domain.layer/exceptions/custom.exception";
-import { getProjectAccessQuery } from "./project.utils";
+import { projectVisibilitySql } from "./projectVisibility.utils";
 
 /** A positive integer, or a string of digits. Anything else is null. */
 export function toPositiveId(value: unknown): number | null {
@@ -78,6 +78,32 @@ export async function assertModelInOrganization(
     throw new ValidationException(MODEL_NOT_IN_ORGANIZATION, "model_id", value);
   }
   return modelId;
+}
+
+export const DATASET_NOT_IN_ORGANIZATION = "The dataset was not found in this organization.";
+
+/** Checks that a dataset id belongs to the organization. Returns the parsed id. */
+export async function assertDatasetInOrganization(
+  value: unknown,
+  organizationId: number,
+  transaction: Transaction | null,
+): Promise<number> {
+  const datasetId = toPositiveId(value);
+  const rows =
+    datasetId === null
+      ? []
+      : await sequelize.query<{ id: number }>(
+          `SELECT id FROM datasets WHERE id = :datasetId AND organization_id = :organizationId`,
+          {
+            replacements: { datasetId, organizationId },
+            type: QueryTypes.SELECT,
+            transaction,
+          },
+        );
+  if (datasetId === null || rows.length === 0) {
+    throw new ValidationException(DATASET_NOT_IN_ORGANIZATION, "dataset_id", value);
+  }
+  return datasetId;
 }
 
 export const USE_CASE_NOT_IN_ORGANIZATION =
@@ -156,12 +182,22 @@ export async function useCasesWithoutAccess(
   organizationId: number,
   transaction: Transaction,
 ): Promise<number[]> {
-  const denied: number[] = [];
-  for (const projectId of projectIds) {
-    const access = await getProjectAccessQuery(projectId, viewer, organizationId, transaction);
-    if (access !== "allowed") denied.push(projectId);
-  }
-  return denied;
+  if (projectIds.length === 0) return [];
+  // The rule of getProjectAccessQuery, for all ids in one query; an id that is
+  // not a use case of the organization is denied, as it was there.
+  const visibility = projectVisibilitySql("p", viewer);
+  const rows = await sequelize.query<{ id: number }>(
+    `SELECT p.id FROM projects p
+      WHERE p.organization_id = :organizationId AND p.id IN (:projectIds)
+        AND (TRUE${visibility.sql}) IS TRUE`,
+    {
+      replacements: { organizationId, projectIds, ...visibility.replacements },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  );
+  const allowed = new Set(rows.map((r) => r.id));
+  return projectIds.filter((id) => !allowed.has(id));
 }
 
 /**

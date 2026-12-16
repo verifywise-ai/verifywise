@@ -62,7 +62,7 @@ jest.mock("jsdom", () => ({
 
 const mockGetFileById = jest.fn();
 
-jest.mock("../../../repositories/file.repository", () => ({
+jest.mock("../../../utils/files/file.utils", () => ({
   getFileById: (...args: unknown[]) => mockGetFileById(...args),
 }));
 

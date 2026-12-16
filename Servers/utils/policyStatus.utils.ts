@@ -238,6 +238,21 @@ export const assertPolicyUpdateAllowed = async (params: {
 };
 
 /**
+ * Locks the policy row (FOR UPDATE, by organization) and reads its pending
+ * approval request, in the caller's transaction, for a clause write. A policy
+ * with a pending request keeps its clauses as submitted, like its title and
+ * content. Returns null when the policy is not in the organization.
+ */
+export const lockPolicyForClauseChange = async (
+  organizationId: number,
+  policyId: number,
+  transaction: Transaction,
+): Promise<{ hasPendingRequest: boolean } | null> => {
+  const [row] = await lockPolicyStatusRows(organizationId, [policyId], transaction);
+  return row ? { hasPendingRequest: row.has_pending } : null;
+};
+
+/**
  * Checks that every policy may be archived. A policy with a pending approval
  * request blocks the whole batch: one 400 names the blocked policies and
  * nothing changes. Returns each locked policy's current status, for history.

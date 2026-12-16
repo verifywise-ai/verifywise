@@ -169,6 +169,14 @@ Sent by `services/aiDetection/scanNotifications.ts` when a scan ends. Entity typ
 
 A scan is announced once: the notifier claims it by setting `ai_detection_scans.notified_at` in one conditional UPDATE before sending anything. Scans marked failed as stale after a crash or restart are announced too. The platform has no per-user email opt-out, so these emails go to every recipient listed.
 
+### Copilot usage notifications
+
+| Type | Trigger | Delivery | Recipients |
+|------|---------|----------|------------|
+| `copilot_usage_finding` | A check of Microsoft 365 Copilot prompts opened one or more findings | In-app + Email | The Admins chosen in the extension's settings (all by default), plus the owner of the sensitive use for their own findings |
+
+One message per person and check, dedup by `copilot_usage_findings.notified_at`. Rules in [Extensions](../infrastructure/extensions.md#finding-notifications). Link: `/shadow-ai/copilot?tab=findings`. `metadata`: `{ finding_ids }`.
+
 #### Deadline escalation dedup
 
 The nightly deadline sweep notifies the owner plus every org admin, so the
@@ -244,6 +252,7 @@ const rateLimitConfig = {
 | `MEMBER_ROLE_CHANGED_*` | Role changes |
 | `POLICY_REVIEW_REMINDER` | Policy review due soon or overdue (daily sweep) |
 | `AI_DETECTION_SCAN_ALERT` | AI Detection scan needs attention, or a scheduled/webhook scan failed |
+| `COPILOT_USAGE_FINDING` | New findings of Copilot usage (`findingNotifications.service.ts`), in the recipient's language |
 | `ASSIGNMENT_NOTIFICATION` | "You have been assigned" for a vendor, risk, project, model and so on (`notifyUserAssigned`) |
 
 ### Assignment emails

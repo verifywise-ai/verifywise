@@ -58,26 +58,10 @@ export const de: Record<string, string> = {
     "API-Tokens für die Super-Administrator-API erstellen",
   "Connect Claude Code to this deployment": "Claude Code mit dieser Bereitstellung verbinden",
   "Connect Claude Code to this organization": "Claude Code mit dieser Organisation verbinden",
-  "Add VerifyWise to Claude Code": "VerifyWise zu Claude Code hinzufügen",
-  "Token expires in": "Token läuft ab in",
-  "Connect with a token instead": "Stattdessen mit einem Token verbinden",
   "After you answer, your browser goes to": "Nach Ihrer Antwort wechselt Ihr Browser zu",
-  "Connected clients": "Verbundene Clients",
   "Could not send your answer.": "Ihre Antwort konnte nicht gesendet werden.",
-  "Disconnect": "Trennen",
-  "No clients signed in yet.": "Noch keine Clients angemeldet.",
   "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
     "Nur Admins und Super Admins können einen MCP-Client verbinden. Melden Sie sich mit einem solchen Konto an oder brechen Sie ab.",
-  "Check it worked": "Prüfen, ob es funktioniert hat",
-  "Your command appears here once it is created.":
-    "Ihr Befehl erscheint hier, sobald er erstellt wurde.",
-  "Tools it adds": "Hinzugefügte Tools",
-  "Couldn't load the tool list. Reload the page to try again.":
-    "Die Tool-Liste konnte nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
-  "Preparing...": "Wird vorbereitet...",
-  "Failed to create the token.": "Das Token konnte nicht erstellt werden.",
-  "Creating a command revokes the token issued to you here last time. Anything set up with the previous command, on this machine or another, stops working immediately.":
-    "Beim Erstellen eines Befehls wird das Token widerrufen, das Ihnen hier zuletzt ausgestellt wurde. Alles, was mit dem vorherigen Befehl eingerichtet wurde, auf diesem oder einem anderen Rechner, funktioniert sofort nicht mehr.",
   "Remove user": "Benutzer entfernen",
   "They lose access to this organization. If it is their only organization, their account is deleted too.":
     "Der Benutzer verliert den Zugriff auf diese Organisation. Ist es seine einzige Organisation, wird auch sein Konto gelöscht.",
@@ -225,6 +209,7 @@ export const de: Record<string, string> = {
   "Couldn't copy the link. Select it and copy it yourself.":
     "Der Link konnte nicht kopiert werden. Markieren Sie ihn und kopieren Sie ihn selbst.",
   "Failed to create the reset link": "Link zum Zurücksetzen konnte nicht erstellt werden",
+  "Loading…": "Wird geladen…",
 };
 
 export const fr: Record<string, string> = {
@@ -284,25 +269,10 @@ export const fr: Record<string, string> = {
     "Créer des tokens d'API pour l'API super administrateur",
   "Connect Claude Code to this deployment": "Connecter Claude Code à ce déploiement",
   "Connect Claude Code to this organization": "Connecter Claude Code à cette organisation",
-  "Add VerifyWise to Claude Code": "Ajouter VerifyWise à Claude Code",
-  "Token expires in": "Le jeton expire dans",
-  "Connect with a token instead": "Se connecter plutôt avec un jeton",
   "After you answer, your browser goes to": "Après votre réponse, votre navigateur ouvre",
-  "Connected clients": "Clients connectés",
   "Could not send your answer.": "Impossible d'envoyer votre réponse.",
-  "Disconnect": "Déconnecter",
-  "No clients signed in yet.": "Aucun client connecté pour l'instant.",
   "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
     "Seuls les Admins et les super admins peuvent connecter un client MCP. Connectez-vous avec un tel compte, ou annulez.",
-  "Check it worked": "Vérifier que cela fonctionne",
-  "Your command appears here once it is created.": "Votre commande apparaît ici une fois créée.",
-  "Tools it adds": "Outils ajoutés",
-  "Couldn't load the tool list. Reload the page to try again.":
-    "Impossible de charger la liste des outils. Rechargez la page pour réessayer.",
-  "Preparing...": "Préparation...",
-  "Failed to create the token.": "Impossible de créer le jeton.",
-  "Creating a command revokes the token issued to you here last time. Anything set up with the previous command, on this machine or another, stops working immediately.":
-    "Créer une commande révoque le jeton qui vous a été délivré ici la dernière fois. Tout ce qui a été configuré avec la commande précédente, sur cette machine ou une autre, cesse immédiatement de fonctionner.",
   "Remove user": "Retirer l'utilisateur",
   "They lose access to this organization. If it is their only organization, their account is deleted too.":
     "Il perd l'accès à cette organisation. Si c'est sa seule organisation, son compte est également supprimé.",
@@ -450,6 +420,7 @@ export const fr: Record<string, string> = {
   "Couldn't copy the link. Select it and copy it yourself.":
     "Impossible de copier le lien. Sélectionnez-le et copiez-le vous-même.",
   "Failed to create the reset link": "Impossible de créer le lien de réinitialisation",
+  "Loading…": "Chargement…",
 };
 
 export const es: Record<string, string> = {
@@ -507,25 +478,10 @@ export const es: Record<string, string> = {
     "Crear tokens de API para la API de superadministrador",
   "Connect Claude Code to this deployment": "Conectar Claude Code a esta implementación",
   "Connect Claude Code to this organization": "Conectar Claude Code a esta organización",
-  "Add VerifyWise to Claude Code": "Añade VerifyWise a Claude Code",
-  "Token expires in": "El token caduca en",
-  "Connect with a token instead": "Conéctate con un token",
   "After you answer, your browser goes to": "Cuando respondas, tu navegador irá a",
-  "Connected clients": "Clientes conectados",
   "Could not send your answer.": "No se pudo enviar tu respuesta.",
-  "Disconnect": "Desconectar",
-  "No clients signed in yet.": "Aún no hay clientes conectados.",
   "Only Admins and super admins can connect an MCP client. Log in with such an account, or cancel.":
     "Solo los Admins y los super admins pueden conectar un cliente MCP. Inicia sesión con una cuenta así o cancela.",
-  "Check it worked": "Comprobar que funcionó",
-  "Your command appears here once it is created.": "Tu comando aparecerá aquí una vez creado.",
-  "Tools it adds": "Herramientas que añade",
-  "Couldn't load the tool list. Reload the page to try again.":
-    "No se pudo cargar la lista de herramientas. Recarga la página para volver a intentarlo.",
-  "Preparing...": "Preparando...",
-  "Failed to create the token.": "No se pudo crear el token.",
-  "Creating a command revokes the token issued to you here last time. Anything set up with the previous command, on this machine or another, stops working immediately.":
-    "Al crear un comando se revoca el token que se te emitió aquí la última vez. Todo lo configurado con el comando anterior, en este equipo o en otro, deja de funcionar de inmediato.",
   "Remove user": "Quitar usuario",
   "They lose access to this organization. If it is their only organization, their account is deleted too.":
     "Pierde el acceso a esta organización. Si es su única organización, también se elimina su cuenta.",
@@ -672,4 +628,5 @@ export const es: Record<string, string> = {
   "Couldn't copy the link. Select it and copy it yourself.":
     "No se pudo copiar el enlace. Selecciónalo y cópialo tú mismo.",
   "Failed to create the reset link": "No se pudo crear el enlace de restablecimiento",
+  "Loading…": "Cargando…",
 };

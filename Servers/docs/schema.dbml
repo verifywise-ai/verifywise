@@ -900,18 +900,6 @@ Table slack_webhooks {
   Note: 'Create a new slack webhook with comprehensive validation'
 }
 
-Table subscriptions {
-  id integer [pk, increment]
-  organization_id integer [not null]
-  tier_id integer [not null]
-  stripe_sub_id varchar [not null]
-  status varchar [not null]
-  start_date timestamp [not null]
-  end_date timestamp
-  created_at timestamp [not null, default: 'DataType.NOW']
-  updated_at timestamp [not null, default: 'DataType.NOW']
-}
-
 Table task_assignees {
   task_id integer [pk]
   user_id integer [pk]
@@ -1083,8 +1071,6 @@ Ref: risk_history.triggered_by_user_id > users.id
 Ref: project_risks.risk_owner > users.id
 Ref: project_risks.risk_approval > users.id
 Ref: slack_webhooks.user_id > users.id
-Ref: subscriptions.organization_id > organizations.id
-Ref: subscriptions.tier_id > tiers.id
 Ref: task_assignees.task_id > tasks.id
 Ref: task_assignees.user_id > users.id
 Ref: tasks.creator_id > users.id

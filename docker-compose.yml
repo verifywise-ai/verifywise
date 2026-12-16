@@ -50,6 +50,13 @@ services:
       - DB_PASSWORD=${DB_PASSWORD:?DB_PASSWORD must be set in the env file before starting}
       - DB_NAME=$DB_NAME
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set in the env file before starting}
+      # RLS Phase 2 (verifywise#4618): non-owner runtime role + enforcement
+      # flag. Set DB_APP_PASSWORD and run migrations once with the flag off so
+      # verifywise_app is created, then set RLS_ENFORCEMENT_ENABLED=true and
+      # DB_APP_USER. See docs/technical/security/rls-rollout.md. Off by default.
+      - RLS_ENFORCEMENT_ENABLED=${RLS_ENFORCEMENT_ENABLED:-false}
+      - DB_APP_USER=${DB_APP_USER:-}
+      - DB_APP_PASSWORD=${DB_APP_PASSWORD:-}
       - SMTP_HOST=smtp.gmail.com
       - SMTP_PORT=587
       - LLM_EVALS_URL=http://eval_server:8000
@@ -68,6 +75,14 @@ services:
       # - SHADOW_AI_SYSLOG_TLS_KEY_FILE=/certs/syslog.key
       # - SHADOW_AI_SYSLOG_ALLOW_PLAINTEXT=false
       # - SHADOW_AI_SYSLOG_ALLOW_IP_ONLY=false
+      # Copilot usage (off unless all four credentials are set).
+      # PEM values on one line with a literal \n between lines. See
+      # docs/deployment/CONFIGURATION_REFERENCE.md#copilot-usage.
+      # - COPILOT_USAGE_CLIENT_ID=${COPILOT_USAGE_CLIENT_ID:-}
+      # - COPILOT_USAGE_CERTIFICATE=${COPILOT_USAGE_CERTIFICATE:-}
+      # - COPILOT_USAGE_PRIVATE_KEY=${COPILOT_USAGE_PRIVATE_KEY:-}
+      # - COPILOT_USAGE_HASH_KEY=${COPILOT_USAGE_HASH_KEY:-}
+      # - COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS=${COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS:-}
     restart: unless-stopped
   frontend:
     depends_on:
@@ -105,6 +120,15 @@ services:
       # The worker runs the daily retention purge, which calls the AI Gateway.
       - AI_GATEWAY_URL=http://ai_gateway:8100
       - AI_GATEWAY_INTERNAL_KEY=${AI_GATEWAY_INTERNAL_KEY:?AI_GATEWAY_INTERNAL_KEY must be set in the env file before starting}
+      # Copilot usage (off unless all four credentials are set).
+      # The worker runs the syncs, so it needs the same values as the backend.
+      # PEM values on one line with a literal \n between lines. See
+      # docs/deployment/CONFIGURATION_REFERENCE.md#copilot-usage.
+      # - COPILOT_USAGE_CLIENT_ID=${COPILOT_USAGE_CLIENT_ID:-}
+      # - COPILOT_USAGE_CERTIFICATE=${COPILOT_USAGE_CERTIFICATE:-}
+      # - COPILOT_USAGE_PRIVATE_KEY=${COPILOT_USAGE_PRIVATE_KEY:-}
+      # - COPILOT_USAGE_HASH_KEY=${COPILOT_USAGE_HASH_KEY:-}
+      # - COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS=${COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS:-}
     restart: unless-stopped
   eval_server:
     depends_on:
@@ -158,6 +182,16 @@ services:
       - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-10}
       - LOOKUP_CACHE_TTL_SECONDS=${LOOKUP_CACHE_TTL_SECONDS:-30}
       - SPEND_LOG_ASYNC=${SPEND_LOG_ASYNC:-true}
+      # When Redis cannot answer, "closed" refuses rate-limited requests (503)
+      # and "open" lets them through. Empty means closed.
+      - RATE_LIMIT_FAIL_MODE=${RATE_LIMIT_FAIL_MODE:-}
+      # Monthly AI spend ceilings per organization, e.g. {"standard": 500}.
+      # Empty turns quotas off. See "Rate limits and spend quotas" in AIGateway/CLAUDE.md.
+      - AI_GATEWAY_QUOTA_TIERS=${AI_GATEWAY_QUOTA_TIERS:-}
+      - AI_GATEWAY_DEFAULT_QUOTA_TIER=${AI_GATEWAY_DEFAULT_QUOTA_TIER:-}
+      # Optional second database that keeps a copy of every log seal (set up
+      # with AIGateway/scripts/log_seal_anchor.sql). Empty: off.
+      - LOG_SEAL_ANCHOR_DATABASE_URL=${LOG_SEAL_ANCHOR_DATABASE_URL:-}
     restart: unless-stopped
 
 volumes:

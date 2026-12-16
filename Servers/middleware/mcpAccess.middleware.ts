@@ -2,6 +2,18 @@ import { NextFunction, Request, Response } from "express";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 
 /**
+ * Whether the user is an Admin of the organization their session or token
+ * names: the organization side of canUseMcp, and who reads that
+ * organization's MCP call log (controllers/mcpCallLog.ctrl.ts).
+ */
+export function isMcpOrganizationAdmin(user: {
+  role?: string;
+  organizationId?: number | null;
+}): boolean {
+  return user.role === "Admin" && Boolean(user.organizationId);
+}
+
+/**
  * Who may use the MCP server: super admins, and Admins of the organization
  * their session or token names. The /api/mcp gate and the OAuth consent page
  * both ask this, so a user who could not call the server cannot connect a
@@ -12,7 +24,7 @@ export function canUseMcp(user: {
   organizationId?: number | null;
   isSuperAdmin?: boolean;
 }): boolean {
-  return user.isSuperAdmin === true || (user.role === "Admin" && Boolean(user.organizationId));
+  return user.isSuperAdmin === true || isMcpOrganizationAdmin(user);
 }
 
 /**

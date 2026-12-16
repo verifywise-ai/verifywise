@@ -109,8 +109,24 @@ describe("ssoConfig.repository", () => {
 
       const result = await UpdateSsoConfig({ routeUrl: "ssoConfig/1", body: { enabled: true } });
 
-      expect(apiServices.put).toHaveBeenCalledWith("ssoConfig/1", { enabled: true });
+      expect(apiServices.put).toHaveBeenCalledWith("ssoConfig/1", { enabled: true }, {});
       expect(result).toEqual({ updated: true });
+    });
+
+    it("passes the toast suppression option through", async () => {
+      vi.mocked(apiServices.put).mockResolvedValue({ status: 200, statusText: "OK", data: {} });
+      const { UpdateSsoConfig } = await import("../ssoConfig.repository");
+
+      await UpdateSsoConfig(
+        { routeUrl: "ssoConfig/1", body: { enabled: true } },
+        { suppressGlobalErrorToast: true },
+      );
+
+      expect(apiServices.put).toHaveBeenCalledWith(
+        "ssoConfig/1",
+        { enabled: true },
+        { suppressGlobalErrorToast: true },
+      );
     });
   });
 
@@ -128,7 +144,7 @@ describe("ssoConfig.repository", () => {
         body: { enabled: false },
       });
 
-      expect(apiServices.put).toHaveBeenCalledWith("ssoConfig/1/toggle", { enabled: false });
+      expect(apiServices.put).toHaveBeenCalledWith("ssoConfig/1/toggle", { enabled: false }, {});
       expect(result).toEqual({ enabled: false });
     });
   });

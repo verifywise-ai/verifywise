@@ -223,7 +223,7 @@ const CustomizablePolicyTable = ({
         )}
         {data.cols.map((col) => {
           const isLastColumn = col.id === "actions";
-          const sortable = !["actions", "tags"].includes(col.id);
+          const sortable = !["actions", "tags", "clauses"].includes(col.id);
 
           return (
             <TableCell

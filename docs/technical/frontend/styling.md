@@ -27,8 +27,8 @@ Clients/src/presentation/
 
 | Color | Hex | Usage |
 |-------|-----|-------|
-| Primary | `#13715B` | Brand color, buttons, links |
-| Primary Dark | `#0f604d` | Hover states |
+| Primary | `#14715B` | Brand color, buttons, links |
+| Primary Dark | `#075443` | Hover states |
 | Secondary | `#F4F4F4` | Light backgrounds |
 | Secondary Dark | `#e3e3e3` | Secondary hover |
 
@@ -36,85 +36,50 @@ Clients/src/presentation/
 
 | Color | Hex | Usage |
 |-------|-----|-------|
-| Primary | `#1c2130` | Headings, main text |
-| Secondary | `#344054` | Body text, labels |
-| Tertiary | `#475467` | Helper text |
-| Accent | `#838c99` | Muted text |
+| Primary | `#1A2E2B` | Headings, main text |
+| Secondary | `#33453F` | Body text, labels |
+| Tertiary | `#495A56` | Helper text |
+| Accent | `#8A9894` | Muted text |
 
 ### Background Colors
 
 | Color | Hex | Usage |
 |-------|-----|-------|
 | Main | `#FFFFFF` | Page background |
-| Alt | `#FCFCFD` | Cards, modals |
-| Fill | `#F4F4F4` | Hover states, fills |
-| Accent | `#f9fafb` | Table headers |
+| Alt | `#FAFAFA` | Cards, modals |
+| Fill | `#D9F2E9` | Selected tint |
+| Accent | `#FAFAFA` | Subtle highlights |
 
 ### Border Colors
 
 | Color | Hex | Usage |
 |-------|-----|-------|
-| Light | `#eaecf0` | Subtle borders |
-| Dark | `#d0d5dd` | Default borders |
+| Light | `#E4E6E6` | Subtle borders |
+| Dark | `#D1D5D5` | Default borders |
 
 ### Status Colors
 
-```typescript
-// Success
-text: "#079455"
-main: "#17b26a"
-light: "#d4f4e1"
-bg: "#ecfdf3"
+| Status | Text | Background | Border |
+|--------|------|------------|--------|
+| Success | `#17703B` | `#DCF2E4` | `#A6DDB9` |
+| Error | `#B91C1C` | `#FDE2E2` | `#F5B5B5` |
+| Warning | `#9A4D05` | `#FDEBD5` | `#F8C98F` |
+| Info | `#2D6F99` | `#E3F2FC` | `#BFE0F5` |
 
-// Error
-text: "#f04438"
-main: "#d32f2f"
-light: "#fbd1d1"
-bg: "#f9eced"
-
-// Warning
-text: "#DC6803"
-main: "#fdb022"
-light: "#ffecbc"
-bg: "#fffcf5"
-
-// Info
-text: primary
-main: tertiary
-bg: main background
-```
+`status.success.strong` is `#22A55A`, for a transient confirmation.
 
 ### Dashboard Colors
 
-Located in `Clients/src/presentation/styles/colors.ts`:
+`Clients/src/presentation/styles/colors.ts` imports `brand`, `text`, `background`, `border`, `status`, and `risk` from `themes/palette`, and `chartTheme` from `themes/chartTheme`.
 
-```typescript
-// Severity levels
-critical: "#DC2626"
-high: "#EF4444"
-medium: "#F59E0B"
-low: "#10B981"
-veryLow: "#22C55E"
-
-// Framework status
-implemented: "#13715B"
-awaitingReview: "#3B82F6"
-awaitingApproval: "#8B5CF6"
-needsRework: "#EA580C"
-notStarted: "#9CA3AF"
-
-// UI utilities
-icon: "#667085"
-line: "#d6d9dd"
-grid: "#a2a3a3"
-```
+Severity and `veryLow` come from `chartTheme.risk`. `implemented` is `brand.primary`. `inProgress` is `risk.medium.text`. `awaitingApproval` and `suspended` are `chartTheme.status.purple`. `restricted` is `chartTheme.status.orange`.
 
 ## Typography
 
 ### Font Stack
 
 ```css
-font-family: "Geist", "Inter", system-ui, -apple-system,
+font-family: "Geist", system-ui, -apple-system,
              BlinkMacSystemFont, Helvetica, Arial, sans-serif;
 ```
 
@@ -125,8 +90,9 @@ font-family: "Geist", "Inter", system-ui, -apple-system,
 | Base | 13px | Default text |
 | Small | 11px | Labels, captions |
 | Medium | 13px | Body text |
-| Large | 16px | Headings |
-| XLarge | 24px | Page titles |
+| Card title | 14px | Card titles |
+| Section title | 18px | Section titles |
+| Page title | 24px | Page titles |
 
 ### Font Weights
 
@@ -193,10 +159,10 @@ theme.spacing(12) // 24px
 // Theme default
 theme.shape.borderRadius // 2 (used as multiplier)
 
-// Common values
-2px  // Inputs, small elements
-4px  // Buttons, cards, modals
-10px // Scrollbar, pills
+// Tokens
+radiusPx.sm    // 2px: buttons, cards, and inputs
+radiusPx.pill  // pills
+radiusPx.tab   // tabs
 ```
 
 ## Box Shadow
@@ -287,11 +253,11 @@ import { buttonStyles, modalStyles, tableStyles, formStyles } from "@/presentati
 ```tsx
 import styled from "styled-components";
 
-const BpIcon = styled("span")(() => ({
+const BpIcon = styled("span")(({ theme }) => ({
   borderRadius: 3,
   width: 16,
   height: 16,
-  border: "1px solid #d0d5dd",
+  border: `1px solid ${theme.palette.border.dark}`,
 }));
 ```
 
@@ -344,7 +310,7 @@ MuiButton: {
   },
   styleOverrides: {
     root: {
-      borderRadius: "4px",
+      borderRadius: radiusPx.sm,
       textTransform: "none", // Preserve casing
     },
   },
@@ -357,15 +323,15 @@ MuiButton: {
 MuiOutlinedInput: {
   styleOverrides: {
     root: {
-      borderRadius: "2px",
+      borderRadius: radiusPx.sm,
       "& .MuiOutlinedInput-notchedOutline": {
-        borderColor: "#d0d5dd",
+        borderColor: theme.palette.border.dark,
       },
       "&:hover .MuiOutlinedInput-notchedOutline": {
-        borderColor: "#d0d5dd",
+        borderColor: theme.palette.border.dark,
       },
       "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-        borderColor: "#d0d5dd",
+        borderColor: theme.palette.border.dark,
       },
     },
   },
@@ -378,8 +344,8 @@ MuiOutlinedInput: {
 MuiPaper: {
   styleOverrides: {
     root: {
-      border: "1px solid #eaecf0",
-      borderRadius: "4px",
+      border: `1px solid ${theme.palette.border.light}`,
+      borderRadius: radiusPx.sm,
       boxShadow: "0px 4px 24px -4px rgba(16, 24, 40, 0.08)...",
     },
   },
@@ -405,9 +371,9 @@ MuiTooltip: {
   styleOverrides: {
     tooltip: {
       fontSize: "13px",
-      backgroundColor: "#1F2937",
+      backgroundColor: theme.palette.text.primary,
       padding: "8px 12px",
-      borderRadius: "4px",
+      borderRadius: radiusPx.sm,
     },
   },
 }
@@ -514,8 +480,7 @@ sx={statusMixins.error()}
 ### Don't
 
 ```tsx
-// Don't hardcode colors
-sx={{ color: "#1c2130" }}  // Use theme.palette.text.primary
+// Don't hardcode colors — use theme.palette.text.primary
 
 // Don't hardcode spacing
 sx={{ padding: "16px" }}   // Use theme.spacing(8)
@@ -531,13 +496,13 @@ disableRipple  // Already disabled globally
 
 | Property | Value |
 |----------|-------|
-| Primary color | `#13715B` |
-| Border color | `#d0d5dd` |
-| Border radius | `4px` (buttons/cards), `2px` (inputs) |
+| Primary color | `#14715B` |
+| Border color | `border.dark` |
+| Border radius | `radiusPx.sm` |
 | Button height | `34px` (medium) |
 | Base spacing | `2px` multiplier |
 | Base font size | `13px` |
-| Font family | Geist, Inter, system |
+| Font family | Geist, system |
 
 ## Key Files
 

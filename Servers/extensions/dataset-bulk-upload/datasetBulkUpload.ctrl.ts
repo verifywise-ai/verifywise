@@ -4,7 +4,7 @@ import { sequelize } from "../../database/db";
 import { DatasetModel } from "../../domain.layer/models/dataset/dataset.model";
 import { createNewDatasetQuery } from "../../utils/dataset.utils";
 import { recordDatasetCreation } from "../../utils/datasetChangeHistory.utils";
-import { uploadOrganizationFile, createFileEntityLink } from "../../repositories/file.repository";
+import { uploadOrganizationFile, createFileEntityLink } from "../../utils/files/file.utils";
 import { STATUS_CODE } from "../../utils/statusCode.utils";
 import { logStructured } from "../../utils/logger/fileLogger";
 import { logRollbackFailure } from "../../utils/logger/logHelper";

@@ -2,6 +2,20 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "Send Teams message": "Teams-Nachricht senden",
+  "Posts a message to a Microsoft Teams channel":
+    "Sendet eine Nachricht an einen Microsoft Teams-Kanal",
+  "Teams webhook URL": "Teams-Webhook-URL",
+  "Message title": "Nachrichtentitel",
+  "Enter the message title": "Nachrichtentitel eingeben",
+  "Enter the message": "Nachricht eingeben",
+  "In Teams, open the channel, choose Workflows, and use the template that posts to a channel when a webhook request is received. Paste the URL it gives you.":
+    "Öffnen Sie in Teams den Kanal, wählen Sie Workflows und verwenden Sie die Vorlage, die bei Eingang einer Webhook-Anfrage in einem Kanal postet. Fügen Sie die angezeigte URL hier ein.",
+  "A URL is saved. Leave this empty to keep it, or paste a new one to replace it.":
+    "Eine URL ist gespeichert. Lassen Sie das Feld leer, um sie beizubehalten, oder fügen Sie eine neue ein, um sie zu ersetzen.",
+  "Enter the Teams webhook URL": "Geben Sie die Teams-Webhook-URL ein",
+  "The Teams webhook URL is not a valid URL": "Die Teams-Webhook-URL ist keine gültige URL",
+  "Use the URL from the Teams Workflows app": "Verwenden Sie die URL aus der Teams-App „Workflows“",
   "Training status": "Schulungsstatus",
   "Incident status": "Vorfallstatus",
   "When an automation triggers (on schedule, via webhook, or manually), its execution is recorded here with status and duration.":
@@ -111,6 +125,19 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Send Teams message": "Envoyer un message Teams",
+  "Posts a message to a Microsoft Teams channel": "Publie un message dans un canal Microsoft Teams",
+  "Teams webhook URL": "URL du webhook Teams",
+  "Message title": "Titre du message",
+  "Enter the message title": "Saisissez le titre du message",
+  "Enter the message": "Saisissez le message",
+  "In Teams, open the channel, choose Workflows, and use the template that posts to a channel when a webhook request is received. Paste the URL it gives you.":
+    "Dans Teams, ouvrez le canal, choisissez Workflows et utilisez le modèle qui publie dans un canal à la réception d’une requête webhook. Collez l’URL qu’il vous donne.",
+  "A URL is saved. Leave this empty to keep it, or paste a new one to replace it.":
+    "Une URL est enregistrée. Laissez ce champ vide pour la conserver ou collez-en une nouvelle pour la remplacer.",
+  "Enter the Teams webhook URL": "Saisissez l’URL du webhook Teams",
+  "The Teams webhook URL is not a valid URL": "L’URL du webhook Teams n’est pas une URL valide",
+  "Use the URL from the Teams Workflows app": "Utilisez l’URL de l’application Workflows de Teams",
   "Training status": "Statut de la formation",
   "Incident status": "Statut de l'incident",
   "When an automation triggers (on schedule, via webhook, or manually), its execution is recorded here with status and duration.":
@@ -221,6 +248,20 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Send Teams message": "Enviar mensaje de Teams",
+  "Posts a message to a Microsoft Teams channel":
+    "Publica un mensaje en un canal de Microsoft Teams",
+  "Teams webhook URL": "URL del webhook de Teams",
+  "Message title": "Título del mensaje",
+  "Enter the message title": "Introduzca el título del mensaje",
+  "Enter the message": "Introduzca el mensaje",
+  "In Teams, open the channel, choose Workflows, and use the template that posts to a channel when a webhook request is received. Paste the URL it gives you.":
+    "En Teams, abra el canal, elija Workflows y use la plantilla que publica en un canal cuando se recibe una solicitud de webhook. Pegue la URL que le proporciona.",
+  "A URL is saved. Leave this empty to keep it, or paste a new one to replace it.":
+    "Hay una URL guardada. Deje este campo vacío para conservarla o pegue una nueva para sustituirla.",
+  "Enter the Teams webhook URL": "Introduzca la URL del webhook de Teams",
+  "The Teams webhook URL is not a valid URL": "La URL del webhook de Teams no es una URL válida",
+  "Use the URL from the Teams Workflows app": "Use la URL de la aplicación Workflows de Teams",
   "Training status": "Estado de la formación",
   "Incident status": "Estado del incidente",
   "When an automation triggers (on schedule, via webhook, or manually), its execution is recorded here with status and duration.":

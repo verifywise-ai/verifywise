@@ -12,6 +12,7 @@ import { createRun, persistRun, runWorkflow, startWorkflow } from "./engine";
 import { getWorkflow } from "./registry";
 import { WorkflowDefinition, WorkflowRunParams } from "./types";
 import { getAllOrganizationsQuery } from "../../utils/organization.utils";
+import { inOrganizationScope } from "../../utils/rlsScope.utils";
 
 const POLICY_LEAD_DAYS = 30;
 
@@ -169,41 +170,46 @@ async function runPolicyRenewalScan(): Promise<void> {
   for (const org of orgs as Array<{ id: number }>) {
     const orgId = org.id;
     try {
-      // Dedup: the scan runs daily and a policy stays in the 30-day window for
-      // many consecutive days, so without this guard the same policy would spawn
-      // a fresh run (and re-notify its owner) every day. Skip a policy that
-      // already has a run for it within the current lead window.
-      const policies = (await sequelize.query(
-        `SELECT p.id
-           FROM policy_manager p
-          WHERE p.organization_id = :orgId
-            AND p.next_review_date IS NOT NULL
-            AND p.next_review_date BETWEEN CURRENT_DATE AND CURRENT_DATE + (:lead || ' days')::interval
-            AND NOT EXISTS (
-              SELECT 1
-                FROM ai_workflow_runs r
-               WHERE r.organization_id = :orgId
-                 AND r.workflow_type = 'policy_renewal'
-                 AND r.trigger_payload->>'policyId' = p.id::text
-                 AND r.created_at >= CURRENT_DATE - (:lead || ' days')::interval
-            )`,
-        {
-          replacements: { orgId, lead: POLICY_LEAD_DAYS },
-          type: QueryTypes.SELECT,
-        },
-      )) as Array<{ id: number }>;
-      const wf = getWorkflow("policy_renewal");
-      if (!wf) continue;
-      for (const p of policies) {
-        try {
-          await startWorkflow(wf, {
-            organizationId: orgId,
-            triggerPayload: { policyId: p.id },
-          });
-        } catch (error) {
-          logger.error(`[workflow] policy_renewal failed for policy ${p.id}:`, error);
+      // RLS (verifywise#4618): the policy lookup below hits RLS-scoped
+      // tables; inOrganizationScope opens the org's transaction it routes
+      // through.
+      await inOrganizationScope(orgId, async () => {
+        // Dedup: the scan runs daily and a policy stays in the 30-day window for
+        // many consecutive days, so without this guard the same policy would spawn
+        // a fresh run (and re-notify its owner) every day. Skip a policy that
+        // already has a run for it within the current lead window.
+        const policies = (await sequelize.query(
+          `SELECT p.id
+             FROM policy_manager p
+            WHERE p.organization_id = :orgId
+              AND p.next_review_date IS NOT NULL
+              AND p.next_review_date BETWEEN CURRENT_DATE AND CURRENT_DATE + (:lead || ' days')::interval
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM ai_workflow_runs r
+                 WHERE r.organization_id = :orgId
+                   AND r.workflow_type = 'policy_renewal'
+                   AND r.trigger_payload->>'policyId' = p.id::text
+                   AND r.created_at >= CURRENT_DATE - (:lead || ' days')::interval
+              )`,
+          {
+            replacements: { orgId, lead: POLICY_LEAD_DAYS },
+            type: QueryTypes.SELECT,
+          },
+        )) as Array<{ id: number }>;
+        const wf = getWorkflow("policy_renewal");
+        if (!wf) return;
+        for (const p of policies) {
+          try {
+            await startWorkflow(wf, {
+              organizationId: orgId,
+              triggerPayload: { policyId: p.id },
+            });
+          } catch (error) {
+            logger.error(`[workflow] policy_renewal failed for policy ${p.id}:`, error);
+          }
         }
-      }
+      });
     } catch (error) {
       logger.error(`[workflow] policy_renewal scan failed for org ${orgId}:`, error);
     }
@@ -221,10 +227,14 @@ async function runFrameworkGapScan(): Promise<void> {
   if (!wf) return;
   for (const org of orgs as Array<{ id: number }>) {
     try {
-      await startWorkflow(wf, {
-        organizationId: org.id,
-        triggerPayload: {},
-      });
+      // RLS (verifywise#4618): the workflow run reads/writes RLS-scoped
+      // tables; inOrganizationScope opens the org's transaction.
+      await inOrganizationScope(org.id, () =>
+        startWorkflow(wf, {
+          organizationId: org.id,
+          triggerPayload: {},
+        }),
+      );
     } catch (error) {
       logger.error(`[workflow] framework_gap scan failed for org ${org.id}:`, error);
     }
@@ -242,10 +252,14 @@ async function runAuditPreparationScan(): Promise<void> {
   if (!wf) return;
   for (const org of orgs as Array<{ id: number }>) {
     try {
-      await startWorkflow(wf, {
-        organizationId: org.id,
-        triggerPayload: {},
-      });
+      // RLS (verifywise#4618): the workflow run reads/writes RLS-scoped
+      // tables; inOrganizationScope opens the org's transaction.
+      await inOrganizationScope(org.id, () =>
+        startWorkflow(wf, {
+          organizationId: org.id,
+          triggerPayload: {},
+        }),
+      );
     } catch (error) {
       logger.error(`[workflow] audit_preparation scan failed for org ${org.id}:`, error);
     }

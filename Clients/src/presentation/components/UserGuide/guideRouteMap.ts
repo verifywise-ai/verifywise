@@ -57,6 +57,7 @@ export const GUIDE_ROUTE_RULES: GuideRouteRule[] = [
   { prefix: "/shadow-ai/insights", target: "shadow-ai/insights" },
   { prefix: "/shadow-ai/tools", target: "shadow-ai/ai-tools" },
   { prefix: "/shadow-ai/user-activity", target: "shadow-ai/user-activity" },
+  { prefix: "/shadow-ai/copilot", target: "shadow-ai/copilot-usage" },
   { prefix: "/shadow-ai/rules", target: "shadow-ai/rules" },
   { prefix: "/shadow-ai/settings", target: "shadow-ai/settings" },
   { prefix: "/shadow-ai", target: "shadow-ai" },
@@ -114,6 +115,7 @@ export const GUIDE_ROUTE_RULES: GuideRouteRule[] = [
   { prefix: "/training", target: "training/training-tracking" },
   { prefix: "/reporting", target: "reporting/generating-reports" },
   { prefix: "/automations", target: "integrations/automations" },
+  { prefix: "/extensions/copilot-usage", target: "shadow-ai/copilot-setup" },
   { prefix: "/extensions", target: "integrations/extensions" },
 
   // Settings
@@ -147,6 +149,20 @@ export function parseGuidePath(path: string): GuidePath {
   if (!collectionId) return {};
   if (!articleId) return { collectionId };
   return { collectionId, articleId, sectionId: section || undefined };
+}
+
+/** The public copy of the user guide on the website. */
+export const USER_GUIDE_WEB_URL = "https://verifywise.ai/user-guide";
+
+/**
+ * Website URL of a guide page: the guide's root, a collection or an article
+ * (`/user-guide/<collectionId>/<articleId>`). The website has no heading
+ * anchors of its own, so a section id is dropped.
+ */
+export function userGuideWebUrl(collectionId?: string, articleId?: string): string {
+  if (!collectionId) return USER_GUIDE_WEB_URL;
+  if (!articleId) return `${USER_GUIDE_WEB_URL}/${collectionId}`;
+  return `${USER_GUIDE_WEB_URL}/${collectionId}/${articleId}`;
 }
 
 const matches = (pathname: string, rule: GuideRouteRule): boolean => {

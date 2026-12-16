@@ -524,6 +524,24 @@ export async function scheduleMcpGatewayCleanup() {
   );
 }
 
+export async function scheduleAiGatewayLogSeal() {
+  logger.info("Adding AI Gateway log seal job to the queue...");
+  // Every 10 minutes: seal settled AI Gateway logs (spend, guardrail and
+  // Agent Control) into hash-chained batches, so later edits are detectable.
+  await automationQueue.upsertJobScheduler(
+    "ai_gateway_log_seal",
+    { pattern: "*/10 * * * *" },
+    {
+      name: "ai_gateway_log_seal",
+      data: { type: "ai_gateway_log_seal" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
 export async function scheduleProactiveRiskAnomalyDetection() {
   logger.info("Adding Proactive Risk Anomaly Detection jobs to the queue...");
   // Detect spikes in high/critical risks every 6 hours
@@ -729,6 +747,25 @@ export async function scheduleMcpOAuthCleanup() {
     {
       name: "mcp_oauth_cleanup",
       data: { type: "mcp_oauth" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
+export async function scheduleCopilotUsageRetention() {
+  logger.info("Adding Copilot usage retention job to the queue...");
+  // Daily at 4:15 AM, after the other prunes. Deletes expired Copilot usage results of every
+  // organization that has a connection row, also while the extension is off or no longer
+  // configured (actions/copilotUsageRetention.ts). Idempotent by scheduler id; no obliterate.
+  await automationQueue.upsertJobScheduler(
+    "copilot_usage_retention",
+    { pattern: "15 4 * * *" },
+    {
+      name: "copilot_usage_retention",
+      data: { type: "copilot_usage_retention" },
       opts: {
         removeOnComplete: true,
         removeOnFail: FAILED_JOB_RETENTION,

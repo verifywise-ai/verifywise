@@ -38,6 +38,7 @@ import {
   listDueVendorsQuery,
   listScanOrganizationsQuery,
 } from "../../utils/vendorResearch.utils";
+import { inOrganizationScope } from "../../utils/rlsScope.utils";
 import { getVendorResearchConfig } from "./config";
 import { startVendorResearch } from "./trigger";
 
@@ -149,7 +150,9 @@ export async function runVendorResearchScan(
   for (const { organizationId, intervalDays } of rotated(organizations, first)) {
     if (tally.left <= 0) break;
     try {
-      await scanOrganization(organizationId, intervalDays, now, tally);
+      await inOrganizationScope(organizationId, () =>
+        scanOrganization(organizationId, intervalDays, now, tally),
+      );
     } catch (error) {
       logger.error(`vendor research scan: organization ${organizationId} failed: ${nameOf(error)}`);
     }

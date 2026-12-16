@@ -10,6 +10,7 @@ import {
   NotFoundException,
   ValidationException,
 } from "../../domain.layer/exceptions/custom.exception";
+import { isExtensionAvailable } from "../../extensions/copilot-usage/copilotUsage.availability";
 import { decrypt, encrypt } from "../../utils/encryption.utils";
 import { hasLegacyEmailShape } from "../../utils/validations/email.utils";
 import {
@@ -44,14 +45,20 @@ export class ExtensionService {
     for (const ext of extensions) {
       configFieldsByExtId.set(ext.id, await ExtensionConfigFieldModel.findByExtensionId(ext.id));
     }
-    return extensions.map((ext) =>
-      this.assemble(ext, configFieldsByExtId.get(ext.id) ?? [], byExtensionId.get(ext.id) ?? null),
-    );
+    return extensions
+      .filter((ext) => isExtensionAvailable(ext.key))
+      .map((ext) =>
+        this.assemble(
+          ext,
+          configFieldsByExtId.get(ext.id) ?? [],
+          byExtensionId.get(ext.id) ?? null,
+        ),
+      );
   }
 
   static async getByKey(key: string, organizationId: number): Promise<Record<string, unknown>> {
     const extension = await ExtensionModel.findByKey(key);
-    if (!extension) {
+    if (!extension || !isExtensionAvailable(key)) {
       throw new NotFoundException("Extension not found", "extension", key);
     }
     const [configFields, enablement] = await Promise.all([
@@ -68,7 +75,7 @@ export class ExtensionService {
     inputConfiguration: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     const extension = await ExtensionModel.findByKey(key);
-    if (!extension) {
+    if (!extension || !isExtensionAvailable(key)) {
       throw new NotFoundException("Extension not found", "extension", key);
     }
     const configFields = await ExtensionConfigFieldModel.findByExtensionId(extension.id);
@@ -121,7 +128,7 @@ export class ExtensionService {
     inputConfiguration: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     const extension = await ExtensionModel.findByKey(key);
-    if (!extension) {
+    if (!extension || !isExtensionAvailable(key)) {
       throw new NotFoundException("Extension not found", "extension", key);
     }
     const existing = await ExtensionEnablementModel.findByExtensionId(extension.id, organizationId);

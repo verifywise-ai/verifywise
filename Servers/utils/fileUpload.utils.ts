@@ -155,7 +155,9 @@ export const isFileAdminRole = (role: string) => role === "Admin" || role === "S
  * - an organization-level file (project_id IS NULL) is readable by any member
  *   of the organization. files.org_id is not consulted: migrated files and
  *   uploadFile leave it NULL, and the row's organization_id already scopes it;
- * - a project file by its uploader and the project's owner and members.
+ * - a project file by its uploader and the project's owner, members and the
+ *   members of a group attached to it (keep the last three in step with
+ *   projectAccessSql, which decides who sees the project).
  *
  * The caller must already restrict `alias.organization_id` to the caller's
  * organization.
@@ -175,6 +177,15 @@ export const fileAccessPredicate = (alias: string) => `(
            AND fa_pm.organization_id = ${alias}.organization_id
            AND fa_pm.user_id = :fileAccessUserId
       )
+      OR EXISTS (
+        SELECT 1 FROM project_groups fa_pg
+          JOIN group_members fa_gm
+            ON fa_gm.group_id = fa_pg.group_id
+           AND fa_gm.organization_id = fa_pg.organization_id
+         WHERE fa_pg.project_id = ${alias}.project_id
+           AND fa_pg.organization_id = ${alias}.organization_id
+           AND fa_gm.user_id = :fileAccessUserId
+      )
     )`;
 
 /**
@@ -192,6 +203,29 @@ export const buildFileAccessFilter = (
     clause: `AND ${alias}.id IS NOT NULL AND ${fileAccessPredicate(alias)}`,
     replacements: { fileAccessUserId: userId },
   };
+};
+
+/** The person a file list is for. */
+export interface FileReader {
+  userId: number;
+  role: string;
+}
+
+/** buildFileAccessFilter for an optional reader: no reader, no filter. */
+export const readableByFilter = (alias: string, reader?: FileReader) =>
+  reader
+    ? buildFileAccessFilter(alias, reader.userId, reader.role)
+    : { clause: "", replacements: {} };
+
+/**
+ * The rule as an `extra` for assertOrgOwnsIds on the unaliased files table:
+ * ids of files the reader cannot open then count as missing. None for an Admin.
+ */
+export const fileReaderIdsSql = (
+  reader: FileReader,
+): { sql: string; replacements: Record<string, unknown> } | undefined => {
+  const { clause, replacements } = buildFileAccessFilter("files", reader.userId, reader.role);
+  return clause ? { sql: ` ${clause}`, replacements } : undefined;
 };
 
 /**
@@ -225,7 +259,12 @@ export const canUserAccessFile = async (
   return result.length > 0;
 };
 
-export const getFileMetadataByProjectId = async (project_id: number, organizationId: number) => {
+export const getFileMetadataByProjectId = async (
+  project_id: number,
+  organizationId: number,
+  onlyReadableBy?: FileReader,
+) => {
+  const access = readableByFilter("f", onlyReadableBy);
   const query = `SELECT
   f.id,
   f.filename,
@@ -236,10 +275,11 @@ export const getFileMetadataByProjectId = async (project_id: number, organizatio
   u.surname AS uploader_surname
     FROM files f
   JOIN users u ON f.uploaded_by = u.id
-    WHERE f.organization_id = :organizationId AND project_id = :project_id
+    WHERE f.organization_id = :organizationId AND f.project_id = :project_id
+      ${access.clause}
     ORDER BY uploaded_time DESC, id ASC`;
   const result = await sequelize.query(query, {
-    replacements: { organizationId, project_id },
+    replacements: { ...access.replacements, organizationId, project_id },
     mapToModel: true,
     model: FileModel,
   });

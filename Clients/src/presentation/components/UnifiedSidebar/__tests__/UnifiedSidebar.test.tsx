@@ -60,12 +60,25 @@ vi.mock("../../../../application/contexts/AITrustIndexSidebar.context", () => ({
   useAITrustIndexSidebarContextSafe: () => trustCtx,
 }));
 
-// The sidebar footer opens the right-hand helper panel; App.tsx provides it.
-vi.mock("../../UserGuide/UserGuideSidebarContext", () => ({
-  useUserGuideSidebarContext: () => ({ open: vi.fn(), openTab: vi.fn() }),
+const extensions = new Set<string>();
+vi.mock("../../../../application/contexts/Extensions.context", async (original) => ({
+  ...(await original<object>()),
+  useExtensions: () => ({ isEnabled: (key: string) => extensions.has(key) }),
 }));
 
-import { fireEvent, screen, within } from "@testing-library/react";
+const copilot = { canOpen: false };
+vi.mock("../../../../application/hooks/useCopilotAccess", () => ({
+  useCopilotAccess: () => copilot,
+}));
+
+// The sidebar footer and the hover cards open the right-hand helper panel;
+// App.tsx provides it.
+const guideOpen = vi.fn();
+vi.mock("../../UserGuide/UserGuideSidebarContext", () => ({
+  useUserGuideSidebarContext: () => ({ open: guideOpen, openTab: vi.fn() }),
+}));
+
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useLocation } from "react-router";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 import { navGroupColor, brand } from "../../../themes/palette";
@@ -97,6 +110,7 @@ beforeEach(() => {
   authState.isSuperAdmin = false;
   authState.userRoleName = "Editor";
   permissions.clear();
+  extensions.clear();
   delete arena.data;
   arenaQueryEnabled = undefined;
   arenaQuerySilent = undefined;
@@ -828,5 +842,65 @@ describe("UnifiedSidebar: footer", () => {
   it("renders today's sidebar footer", () => {
     renderAt("/");
     expect(screen.getByRole("button", { name: "Open user options" })).toBeInTheDocument();
+  });
+});
+
+describe("hover cards", () => {
+  it("shows a top-level item's card after the delay, with its guide links", async () => {
+    guideOpen.mockClear();
+    renderAt("/");
+
+    fireEvent.mouseOver(item("ai-risks"));
+    // Not at once: moving down the list must not flash cards.
+    expect(screen.queryByTestId("nav-hover-card")).toBeNull();
+
+    const card = await screen.findByTestId("nav-hover-card", {}, { timeout: 2000 });
+    expect(within(card).getByText("AI risks")).toBeInTheDocument();
+    expect(within(card).getByText(/Identify, assess and reduce the risks/)).toBeInTheDocument();
+    expect(within(card).getByText("For example")).toBeInTheDocument();
+    expect(within(card).getAllByRole("listitem")).toHaveLength(2);
+    expect(
+      within(card).getByText("Give a privacy risk an owner and a mitigation deadline."),
+    ).toBeInTheDocument();
+
+    expect(within(card).getByTestId("nav-hover-card-website")).toHaveAttribute(
+      "href",
+      "https://verifywise.ai/user-guide/risk-management/risk-assessment",
+    );
+    expect(within(card).getByTestId("nav-hover-card-website")).toHaveAttribute("target", "_blank");
+
+    fireEvent.click(within(card).getByTestId("nav-hover-card-guide"));
+    expect(guideOpen).toHaveBeenCalledWith("risk-management/risk-assessment");
+  });
+
+  it("keeps the row's own name while the card is open, and closes it on click", async () => {
+    renderAt("/");
+    fireEvent.mouseOver(item("ai-risks"));
+    await screen.findByTestId("nav-hover-card", {}, { timeout: 2000 });
+    // The card is the row's description, not its name.
+    expect(item("ai-risks")).toHaveAccessibleName("AI risks");
+
+    fireEvent.click(item("ai-risks"));
+    await waitFor(() => expect(screen.queryByTestId("nav-hover-card")).toBeNull());
+  });
+
+  it("gives sub-items no card", async () => {
+    renderAt("/overview");
+    fireEvent.mouseOver(sub("inventory", "use-cases"));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(screen.queryByTestId("nav-hover-card")).toBeNull();
+  });
+});
+
+describe("UnifiedSidebar: Microsoft 365 Copilot", () => {
+  it.each([[true], [false]])("is there exactly when the page may be opened: %s", (canOpen) => {
+    copilot.canOpen = canOpen;
+    // Neither of these decides by itself.
+    extensions.add("copilot-usage");
+    permissions.add("extension.admin");
+    renderAt("/shadow-ai/copilot");
+    expect(screen.queryByTestId("nav-item-user-controls") !== null).toBe(canOpen);
+    expect(querySub("user-controls", "copilot") !== null).toBe(canOpen);
+    expect(querySub("ai-detection", "copilot")).toBeNull();
   });
 });

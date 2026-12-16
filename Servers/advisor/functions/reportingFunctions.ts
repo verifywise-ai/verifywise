@@ -1,15 +1,22 @@
 import { getGeneratedReportsQuery } from "../../utils/reporting.utils";
 import logger from "../../utils/logger/fileLogger";
+import { actingProjectViewer, type ToolParams } from "./useCaseScope";
 
 export interface FetchReportsParams {
   source?: string;
   limit?: number;
 }
 
-const fetchReports = async (params: FetchReportsParams, organizationId: number): Promise<any[]> => {
+// Both tools cover only the reports of use cases the acting user can see, as
+// the report list does. No acting user: nothing.
+
+const fetchReports = async (
+  params: ToolParams<FetchReportsParams>,
+  organizationId: number,
+): Promise<any[]> => {
   try {
-    // Use Admin role to get all reports for the advisor
-    let reports = await getGeneratedReportsQuery({ userId: 0, role: "Admin" }, organizationId);
+    const viewer = await actingProjectViewer(params, organizationId);
+    let reports = await getGeneratedReportsQuery(viewer, organizationId);
 
     if (!Array.isArray(reports)) reports = [];
 
@@ -44,12 +51,10 @@ const fetchReports = async (params: FetchReportsParams, organizationId: number):
   }
 };
 
-const getReportingAnalytics = async (
-  _params: Record<string, unknown>,
-  organizationId: number,
-): Promise<any> => {
+const getReportingAnalytics = async (params: ToolParams, organizationId: number): Promise<any> => {
   try {
-    let reports = await getGeneratedReportsQuery({ userId: 0, role: "Admin" }, organizationId);
+    const viewer = await actingProjectViewer(params, organizationId);
+    let reports = await getGeneratedReportsQuery(viewer, organizationId);
 
     if (!Array.isArray(reports)) reports = [];
     const total = reports.length;

@@ -25,13 +25,25 @@ export async function GetSsoConfig({
   return response;
 }
 
-export async function UpdateSsoConfig({ routeUrl, body }: RequestParams): Promise<any> {
-  const response = await apiServices.put(routeUrl, body);
+// A caller that shows the error itself passes suppressGlobalErrorToast, so the
+// same message is not also raised as a toast.
+type SsoWriteOptions = {
+  suppressGlobalErrorToast?: boolean;
+};
+
+export async function UpdateSsoConfig(
+  { routeUrl, body }: RequestParams,
+  options: SsoWriteOptions = {},
+): Promise<any> {
+  const response = await apiServices.put(routeUrl, body, options);
   return response.data;
 }
 
-export async function ToggleSsoStatus({ routeUrl, body }: RequestParams): Promise<any> {
-  const response = await apiServices.put(routeUrl, body);
+export async function ToggleSsoStatus(
+  { routeUrl, body }: RequestParams,
+  options: SsoWriteOptions = {},
+): Promise<any> {
+  const response = await apiServices.put(routeUrl, body, options);
   return response.data;
 }
 

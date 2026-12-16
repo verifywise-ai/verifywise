@@ -1,3 +1,7 @@
+jest.mock("../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
+
 jest.mock("../../../utils/vendorResearch.utils", () => ({
   STALE_RUN_MINUTES: 15,
   countRunsSinceQuery: jest.fn(),

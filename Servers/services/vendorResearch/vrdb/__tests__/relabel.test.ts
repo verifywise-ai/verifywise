@@ -4,6 +4,9 @@
  * status and the day it changed. `relabelFinding` is pure; `relabelSource` reads a store and
  * writes each finding it relabels in its own organization.
  */
+jest.mock("../../../../utils/rlsScope.utils", () => ({
+  inOrganizationScope: (_org: number, work: () => Promise<unknown>) => work(),
+}));
 jest.mock("../../../../utils/vrdb.utils", () => ({}));
 jest.mock("../../../../utils/logger/fileLogger", () => ({
   __esModule: true,

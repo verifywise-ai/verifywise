@@ -9,7 +9,7 @@ Typography system for VerifyWise. Use consistent sizes, weights, and line height
 font-family: 'Geist', system-ui, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif;
 
 /* Monospace (code blocks) */
-font-family: 'Fira Code', 'Consolas', monospace;
+font-family: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 ```
 
 Base font size: **13px**
@@ -29,7 +29,7 @@ Base font size: **13px**
 |-------|------|--------|-------------|-------|
 | Page title | 24px | 600 | 1.3 | Main page headings |
 | Section title | 18px | 600 | 1.4 | Section headings |
-| Card title | 16px | 600 | 1.4 | Card/panel headings |
+| Card title | 14px | 600 | 1.4 | Card/panel headings |
 | Subsection | 14px | 600 | 1.5 | Subsection headings |
 
 ## Body Text
@@ -45,12 +45,12 @@ Base font size: **13px**
 
 | Element | Size | Weight | Line Height | Notes |
 |---------|------|--------|-------------|-------|
-| Button text | 13px | 500 | 1 | Sentence case |
-| Form label | 13px | 500 | 22px | Above input fields |
+| Button text | 13px | 500 | 1.2 | Sentence case |
+| Form label | 13px | 500 | 1.5 | Above input fields |
 | Input text | 13px | 400 | 1.5 | Inside text fields |
 | Placeholder | 13px | 400 | 1.5 | `text.accent` color |
 | Error message | 11px | 400 | 1.4 | Below input fields |
-| Table header | 12px | 500 | 1.5 | Uppercase |
+| Table header | 11px | 500 | 1.5 | Uppercase, `0.07em` |
 | Table cell | 13px | 400 | 1.5 | Standard data |
 | Badge text | 12px | 500 | 1 | Inside chips/badges |
 | Tooltip | 13px | 400 | 1.4 | Tooltip content |
@@ -60,6 +60,7 @@ Base font size: **13px**
 | Name | Value | Usage |
 |------|-------|-------|
 | Tight | 1.2 | Headings, titles |
+| Snug | 1.3 | Page titles |
 | Normal | 1.4 | Default for most text |
 | Relaxed | 1.5 | Body text, paragraphs |
 | Loose | 1.75 | Long-form content |
@@ -74,7 +75,7 @@ Do NOT use arbitrary sizes like 15px, 17px, 19px, etc.
 
 ```tsx
 // Use sx prop with explicit values (not MUI Typography variants)
-<Typography sx={{ fontSize: 16, fontWeight: 600 }}>Card Title</Typography>
+<Typography sx={{ fontSize: 14, fontWeight: 600 }}>Card Title</Typography>
 <Typography sx={{ fontSize: 13, fontWeight: 400 }}>Body text</Typography>
 <Typography sx={{ fontSize: 12, fontWeight: 500 }}>Small label</Typography>
 

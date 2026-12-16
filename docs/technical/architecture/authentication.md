@@ -100,7 +100,7 @@ interface AccessTokenPayload {
   surname: string;         // Last name
   roleName: string;        // Role (Admin, Editor, Reviewer, Auditor)
   organizationId: number;  // Organization ID (used for data isolation)
-  tenantId: string;        // Legacy field (backward compat)
+  tenantId: string | null; // Public trust center hash (null without an organization); not used for data isolation
   expire: number;          // Expiration timestamp
 }
 
@@ -120,7 +120,7 @@ interface RefreshTokenPayload {
   surname: string;
   roleName: string;
   organizationId: number;
-  tenantId: string;        // Legacy field
+  tenantId: string | null; // Public trust center hash
   expire: number;
 }
 
@@ -321,7 +321,7 @@ The client decides which controls to show from the same keys, through one hook: 
 
 **MRM writes (2026-11-29)** needed only a login. Every `/api/mrm` write now needs a permission: `model.edit` for tiers, validations, findings, model roles, thresholds, metric keys and revalidation requests and sweep; the new `mrm.signoff` key (Admin, Reviewer, Editor) for validation sign-off; `organization.admin` for ingestion tokens (list included). `PUT /mrm/settings` takes either `model.edit` or `organization.admin` (`authorizeAny`), and the handler then needs `model.edit` for alert fields and `organization.admin` for retention. Existing custom roles holding `organization.admin`, any `*.edit` key, a contributor key or `incident.approve` were granted `mrm.signoff` by migration `20261129130000`. The MRM screens hide or disable their write controls with `useCan`.
 
-**`framework.edit` and `framework.audit`** are checked by what a save changes. The framework save routes (EU AI Act controls and answers, ISO 42001 / 27001 clauses and annexes, NIST AI RMF subcategories, bundled and imported framework impl rows) run `requireFrameworkWriteAccess` (`Servers/middleware/frameworkWriteAccess.middleware.ts`) after the multipart parser. A caller holding both keys passes; anyone else gets a per-route detector (`Servers/utils/frameworkWriteAccess.utils.ts`) that compares the request with the stored row. Implementation fields, evidence files and linked risks need `framework.edit`, auditor feedback and its files need `framework.audit`, and an unchanged save passes. Anything a detector cannot read (a body it cannot parse, an id `toId` rejects) counts as a change. The comparisons are tolerant (rich text by its text, due dates within a day), so for each class the caller lacks, the detector's `restore` then rewrites the request: fields the update query skips when absent are removed, and the EU AI Act control fields, which saveControls always writes, get the stored values. A save that passes the check therefore writes that class as stored, so an Auditor cannot change implementation HTML behind equal text or move a due date by a day. An EU AI Act answer's status stays open to every role, since the assessment tracker offers it to everyone. Adding and removing frameworks, the per-project framework deletes, the NIST status route and the imported risk replace use `authorize("framework.edit")`.
+**`framework.edit` and `framework.audit`** are checked by what a save changes. The framework save routes (EU AI Act controls and answers, ISO 42001 / 27001 clauses and annexes, NIST AI RMF subcategories, bundled and imported framework impl rows) run `requireFrameworkWriteAccess` (`Servers/middleware/frameworkWriteAccess.middleware.ts`) after the multipart parser. A caller holding both keys passes; anyone else gets a per-route detector (`Servers/utils/frameworkWriteAccess.utils.ts`) that compares the request with the stored row. Implementation fields, evidence files and linked risks need `framework.edit`, auditor feedback and its files need `framework.audit`, and an unchanged save passes. Anything a detector cannot read (a body it cannot parse, an id `toId` rejects) counts as a change. The comparisons are tolerant (rich text by its text, due dates within a day), so for each class the caller lacks, the detector's `restore` then rewrites the request: fields the update query skips when absent are removed, and the EU AI Act control fields, which saveControls always writes, get the stored values. A save that passes the check therefore writes that class as stored, so an Auditor cannot change implementation HTML behind equal text or move a due date by a day. An EU AI Act answer's status stays open to every role, since the assessment tracker offers it to everyone. Attaching an existing file to a requirement and detaching it (`/api/files/attach`, `attach-bulk`, `detach`) take the same: `framework.audit` for a feedback file on an EU AI Act subcontrol, `framework.edit` for any other, and write access to the requirement's use case (`Servers/middleware/fileLinkAccess.middleware.ts`). Adding and removing frameworks, the per-project framework deletes, the NIST status route and the imported risk replace use `authorize("framework.edit")`.
 
 **`evals.edit`, partly:** `requireEvalsEditForChanges` (`Servers/routes/deepEvalRoutes.route.ts`) refuses the EvalServer writes in `EVALS_EDIT_WRITES` (deleting projects, experiments and datasets; experiment status; scorer and saved model writes) before the catch-all proxy. Creating and changing projects and experiments and uploading datasets stay open, because the app offers them to every role.
 
@@ -770,32 +770,55 @@ the token's organization.
 
 ## MCP Sign-in (OAuth)
 
-MCP clients such as Claude Code connect to `/api/mcp` by signing in through the
-browser, following the MCP authorization spec
+MCP clients such as Claude Code, and the Claude (claude.ai, desktop) and
+ChatGPT connectors, connect to `/api/mcp` by signing in through the browser, following the MCP authorization spec
 (https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).
 The deployment is both the authorization server and the resource server. An API
 token in an `Authorization` header still works, for clients without browser
 sign-in. Code: `Servers/mcp/oauth.ts` (provider), `Servers/routes/v1/mcpOAuth.route.ts`,
 `Servers/controllers/mcpOAuth.ctrl.ts`, `Servers/routes/mcpOAuthMetadata.route.ts`,
-consent page `Clients/src/presentation/pages/McpAuthorize`.
+`Servers/mcp/oauthClientAuth.ts` (HTTP Basic client auth), `Servers/mcp/oauthRedirect.ts`
+(where a redirect goes), consent page `Clients/src/presentation/pages/McpAuthorize`.
 
 | Step | What happens |
 |------|--------------|
-| Discovery | `/api/mcp` answers a missing or rejected token with 401 and `WWW-Authenticate: Bearer resource_metadata="<FRONTEND_URL>/.well-known/oauth-protected-resource/api/mcp"`. That document names the issuer `<FRONTEND_URL>/api/v1/oauth`, whose metadata is at `/.well-known/oauth-authorization-server/api/v1/oauth`. |
-| Registration | Dynamic client registration at `/api/v1/oauth/register` (`oauth_clients`; a confidential client's secret is stored encrypted). |
+| Discovery | `/api/mcp` answers a missing or rejected token with 401 and `WWW-Authenticate: Bearer resource_metadata="<FRONTEND_URL>/.well-known/oauth-protected-resource/api/mcp"`. That document names the issuer `<FRONTEND_URL>/api/v1/oauth`, whose metadata is at `/.well-known/oauth-authorization-server/api/v1/oauth`. For clients that probe elsewhere, both documents are also served at the bare root (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`), and the authorization server metadata under the issuer (`/api/v1/oauth/.well-known/oauth-authorization-server` and `/openid-configuration`). |
+| Registration | Dynamic client registration at `/api/v1/oauth/register` (`oauth_clients`; a confidential client's secret is stored encrypted). A confidential client authenticates at `/token` and `/revoke` with `client_secret_post` or `client_secret_basic`: the SDK's handlers read only the form body, so `acceptBasicClientAuth` moves Basic credentials into it first, and refuses a request that uses both. |
 | Authorization | `/api/v1/oauth/authorize` (SDK handler: client, redirect URI, PKCE S256) redirects to `/mcp/authorize?request=<token>`, the request signed into a 10-minute JWT with `type: "mcp_authorization_request"`. |
-| Consent | The signed-in user allows or declines (`/api/v1/oauth/authorization-requests`). Only users who could call `/api/mcp` can allow (`canUseMcp`, `middleware/mcpAccess.middleware.ts`). The code is issued for the session's organization (none for a pure super admin): single use, 5 minutes, stored as a SHA-256 hash, bound to the PKCE challenge, redirect URI and resource. |
+| Consent | The signed-in user allows or declines (`/api/v1/oauth/authorization-requests`). The page names the redirect host, and warns when it is a website rather than the user's device (`redirectsToWebsite`). When the redirect URI is exactly the published callback of a hosted assistant (`hostedAssistantFor`: Claude's `https://claude.ai/api/mcp/auth_callback` and the `claude.com` one, ChatGPT's `https://chatgpt.com/connector_platform_oauth_redirect` and the platform review one), it names the assistant instead of the generic warning, since the code can only reach that assistant. Only users who could call `/api/mcp` can allow (`canUseMcp`, `middleware/mcpAccess.middleware.ts`). The code is issued for the session's organization (none for a pure super admin): single use, 5 minutes, stored as a SHA-256 hash, bound to the PKCE challenge, redirect URI and resource. |
 | Tokens | `/api/v1/oauth/token` creates a grant (`oauth_grants`, the connection) and issues a one-hour access token (JWT, `type: "mcp_access"`, `aud` = `<FRONTEND_URL>/api/mcp`, `grantId`) and a 30-day refresh token (random, hashed in `oauth_refresh_tokens`). Refresh rotates it; presenting a rotated refresh token revokes the grant. |
 | Use | `authenticateJWTForMcp`, used only on `/api/mcp`, accepts `mcp_access` tokens while their grant is active, then applies the same membership, role and super-admin checks as `authenticateJWT`. `authenticateJWT` rejects them everywhere else. An expired MCP access token gets 401 (not 406), which makes the client refresh. |
 | Revocation | `/api/v1/oauth/revoke` (RFC 7009), or **Disconnect** in the MCP tab (`/api/v1/oauth/connections`), revokes the grant: its access and refresh tokens stop working at once. |
 
 `FRONTEND_URL` must be the deployment's public address: it builds every URL
-above, and a token is only valid for the resource it names. Without it, sign-in
+above, and a token is only valid for the resource it names. The Claude and
+ChatGPT connectors call the deployment from their own servers, so for them it
+must also be reachable from the internet over https; the MCP tab warns when it
+is opened on an address that is not (`Clients/src/application/utils/publicOrigin.ts`). Without it, sign-in
 is off (no challenge, discovery 404) and API tokens keep working. The two
 `/.well-known/oauth-*` prefixes sit at the site root, outside `/api`, so every
 proxy layer sends them to the backend: `Clients/nginx.conf`, the Ansible host
 template, the Helm and Kubernetes ingresses, and the Vite dev proxy
 (`Clients/scripts/test-nginx-proxy.sh` checks the two nginx configs).
+
+## MCP Call Log
+
+Every JSON-RPC request an authenticated user sends to `/api/mcp` is logged in
+`mcp_call_logs` (columns: `docs/technical/architecture/database-schema.md`, MCP
+call log). Code: `Servers/mcp/callLog.ts` (recorder and middleware),
+`Servers/utils/mcpCallLog.utils.ts`, `Servers/controllers/mcpCallLog.ctrl.ts`,
+UI `Clients/src/presentation/pages/SettingsPage/McpConnect/McpCallLog.tsx`.
+
+| Step | What happens |
+|------|--------------|
+| Request | `recordMcpCalls` runs on the `/api/mcp` router before authentication and reads the requests in the body (messages with a method and an id). Notifications, GET and DELETE are not logged. |
+| Who | `authenticateJWTForMcp` sets `req.mcpGrantId` (an MCP sign-in) or `req.apiTokenId`; the row records the auth method, and the INSERT copies the user's email, the client's name and the token's name. |
+| Outcome | `routes/mcp.route.ts` wraps the transport's `send`, so the recorder sees each response: a result is `success`, a `tools/call` result with `isError` is `tool_error` (with the text the model got), a JSON-RPC error is `protocol_error`. A request the gate refuses (403) is `denied`; one that got no response is `failed`. |
+| Write | After the response finishes (or the client goes away), one row per request. A failed write is logged and never affects the call. A request that failed authentication writes nothing: there is no user to attribute it to, and logging it would let anyone write rows. |
+| Arguments | Only for `tools/call`: values under secret-looking keys (password, secret, token, API key, authorization, cookie, credential, private key) become `[redacted]`, and arguments over 4 KB are replaced by a preview. Results are never stored. |
+| Tenancy | The token's organization; null for a pure super admin and for any super admin's call to a deployment tool, so another organization's Admins never see those arguments. |
+| Read | `GET /api/v1/mcp-calls`: `scope=organization` (default) for the session organization's Admins, `scope=deployment` (rows without an organization) for super admins. Filters `outcome`, `tool`, `userId`; pages of up to 100. Shown under Call log in Settings → MCP and Super Admin → Settings → MCP. |
+| Retention | With the organization's audit records (`docs/technical/domains/data-retention.md`). |
 
 ## Password Reset Flow
 

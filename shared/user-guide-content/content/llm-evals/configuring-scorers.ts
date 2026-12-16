@@ -241,6 +241,10 @@ export const configuringScorersContent: ArticleContent = {
       ],
     },
     {
+      type: 'paragraph',
+      text: 'The default prompt asks the judge to reply in JSON with a `verdict` and a `reason`. If your prompt doesn\'t ask for this, VerifyWise adds the request to the end of it, and it replaces any other reply format you asked for. The judge is also told your choice labels when the JSON in your prompt leaves some out. The verdict is then read directly instead of being worked out from the judge\'s explanation.',
+    },
+    {
       type: 'heading',
       id: 'scorer-types',
       level: 2,

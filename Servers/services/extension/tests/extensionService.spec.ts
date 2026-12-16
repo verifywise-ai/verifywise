@@ -686,3 +686,77 @@ describe("isFilled (shared with the service)", () => {
     expect([0, false, " ", "x", []].map(isFilled)).toEqual([true, true, true, true, true]);
   });
 });
+
+describe("ExtensionService with an extension that is not available on the deployment", () => {
+  const COPILOT = { id: 90, key: "copilot-usage", name: "Copilot usage" };
+  const OTHER = { id: 91, key: "slack", name: "Slack" };
+  const saved = { ...process.env };
+
+  beforeEach(() => {
+    resetMocks();
+    for (const name of Object.keys(process.env)) {
+      if (name.startsWith("COPILOT_USAGE_")) delete process.env[name];
+    }
+    mockExtension.findAll.mockResolvedValue([OTHER, COPILOT] as never);
+    mockExtension.findByKey.mockImplementation((async (key: string) =>
+      key === "copilot-usage" ? COPILOT : OTHER) as never);
+    mockConfigField.findByExtensionId.mockResolvedValue([] as never);
+    mockEnablement.findAllForOrg.mockResolvedValue([
+      { extension_id: 90, enabled: true, configuration: {} },
+    ] as never);
+    mockEnablement.findByExtensionId.mockResolvedValue({
+      enabled: true,
+      configuration: {},
+    } as never);
+    mockEnablement.disable.mockResolvedValue({ enabled: false, configuration: {} } as never);
+  });
+
+  afterAll(() => {
+    process.env = saved;
+  });
+
+  it("leaves it out of listAll", async () => {
+    const result = await ExtensionService.listAll(1);
+    expect(result.map((e: any) => e.key)).toEqual(["slack"]);
+  });
+
+  it("getByKey and enable throw NotFoundException", async () => {
+    await expect(ExtensionService.getByKey("copilot-usage", 1)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(ExtensionService.enable("copilot-usage", 1, 1, {})).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(mockEnablement.enable).not.toHaveBeenCalled();
+  });
+
+  it("updateConfiguration throws NotFoundException and saves nothing", async () => {
+    mockEnablement.updateConfiguration.mockResolvedValue({
+      enabled: true,
+      configuration: {},
+    } as never);
+    await expect(
+      ExtensionService.updateConfiguration("copilot-usage", 1, {}),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(mockEnablement.updateConfiguration).not.toHaveBeenCalled();
+    await expect(ExtensionService.updateConfiguration("slack", 1, {})).resolves.toBeDefined();
+  });
+
+  it("still lets an organization disable it", async () => {
+    await expect(ExtensionService.disable("copilot-usage", 1)).resolves.toBeDefined();
+    expect(mockEnablement.disable).toHaveBeenCalledWith(90, 1);
+  });
+
+  it("shows it to any organization once the credentials are set", async () => {
+    Object.assign(process.env, {
+      COPILOT_USAGE_CLIENT_ID: "id",
+      COPILOT_USAGE_CERTIFICATE: "cert",
+      COPILOT_USAGE_PRIVATE_KEY: "key",
+      COPILOT_USAGE_HASH_KEY: "hash",
+      COPILOT_USAGE_ORG_IDS: "3",
+    });
+    const result = await ExtensionService.listAll(1);
+    expect(result.map((e: any) => e.key)).toEqual(["slack", "copilot-usage"]);
+    await expect(ExtensionService.getByKey("copilot-usage", 1)).resolves.toBeDefined();
+  });
+});

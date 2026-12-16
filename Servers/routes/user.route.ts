@@ -78,7 +78,17 @@ import {
   deleteUserProfilePhoto,
   resetPassword,
   logoutUser,
+  verifyLoginMfa,
+  startMfaSetup,
+  confirmMfaSetup,
 } from "../controllers/user.ctrl";
+import {
+  getMfaStatusHandler,
+  enrollMfaHandler,
+  confirmMfaEnrollmentHandler,
+  disableMfaHandler,
+  rotateRecoveryCodesHandler,
+} from "../controllers/mfa.ctrl";
 import resetPasswordMiddleware from "../middleware/resetPassword.middleware";
 import authenticateJWT from "../middleware/auth.middleware";
 import registerJWT from "../middleware/register.middleware";
@@ -193,6 +203,121 @@ router.post("/login", loginLimiter, loginUser);
 // Second login step for a user in several organizations: exchanges the
 // short-lived selection token from /login for a session in the chosen one.
 router.post("/login/select-organization", loginLimiter, selectLoginOrganization);
+
+/**
+ * POST /users/login/mfa
+ *
+ * Second login step for accounts with TOTP enabled: exchanges the short-lived
+ * mfa_challenge token from /login plus a 6-digit authenticator code or a
+ * single-use recovery code for a session.
+ *
+ * @name post/login/mfa
+ * @function
+ * @memberof module:routes/user.route
+ * @inner
+ * @param {express.Request} req - Express request object
+ * @param {express.Response} res - Express response object
+ */
+router.post("/login/mfa", loginLimiter, verifyLoginMfa);
+
+/**
+ * POST /users/login/mfa-setup/enroll and /users/login/mfa-setup/verify
+ *
+ * Forced TOTP enrollment when an Admin's MFA grace period has expired.
+ *
+ * @name post/login/mfa-setup/enroll
+ * @function
+ * @memberof module:routes/user.route
+ * @inner
+ * @param {express.Request} req - Express request object
+ * @param {express.Response} res - Express response object
+ */
+router.post("/login/mfa-setup/enroll", loginLimiter, startMfaSetup);
+
+/**
+ * POST /users/login/mfa-setup/verify
+ *
+ * Confirms the forced enrollment code, returns one-time recovery codes, and
+ * issues the session.
+ *
+ * @name post/login/mfa-setup/verify
+ * @function
+ * @memberof module:routes/user.route
+ * @inner
+ * @param {express.Request} req - Express request object
+ * @param {express.Response} res - Express response object
+ */
+router.post("/login/mfa-setup/verify", loginLimiter, confirmMfaSetup);
+
+/**
+ * GET /users/mfa/status
+ *
+ * Returns the current user's TOTP status and remaining recovery-code count.
+ *
+ * @name get/mfa/status
+ * @function
+ * @memberof module:routes/user.route
+ * @inner
+ * @param {express.Request} req - Express request object
+ * @param {express.Response} res - Express response object
+ */
+router.get("/mfa/status", authLimiter, authenticateJWT, getMfaStatusHandler);
+
+/**
+ * POST /users/mfa/enroll
+ *
+ * Starts TOTP enrollment for the current user and returns the otpauth URI.
+ *
+ * @name post/mfa/enroll
+ * @function
+ * @memberof module:routes/user.route
+ * @inner
+ * @param {express.Request} req - Express request object
+ * @param {express.Response} res - Express response object
+ */
+router.post("/mfa/enroll", authLimiter, authenticateJWT, enrollMfaHandler);
+
+/**
+ * POST /users/mfa/verify
+ *
+ * Confirms TOTP enrollment and returns one-time recovery codes.
+ *
+ * @name post/mfa/verify
+ * @function
+ * @memberof module:routes/user.route
+ * @inner
+ * @param {express.Request} req - Express request object
+ * @param {express.Response} res - Express response object
+ */
+router.post("/mfa/verify", authLimiter, authenticateJWT, confirmMfaEnrollmentHandler);
+
+/**
+ * POST /users/mfa/disable
+ *
+ * Disables TOTP after verifying the current password and an authenticator or recovery code.
+ *
+ * @name post/mfa/disable
+ * @function
+ * @memberof module:routes/user.route
+ * @inner
+ * @param {express.Request} req - Express request object
+ * @param {express.Response} res - Express response object
+ */
+router.post("/mfa/disable", authLimiter, authenticateJWT, disableMfaHandler);
+
+/**
+ * POST /users/mfa/recovery-codes
+ *
+ * Rotates recovery codes after verifying the current password and a code.
+ *
+ * @name post/mfa/recovery-codes
+ * @function
+ * @memberof module:routes/user.route
+ * @inner
+ * @param {express.Request} req - Express request object
+ * @param {express.Response} res - Express response object
+ */
+router.post("/mfa/recovery-codes", authLimiter, authenticateJWT, rotateRecoveryCodesHandler);
 router.post("/login-microsoft", loginLimiter, loginUserWithMicrosoft);
 router.post("/login-oidc", loginLimiter, loginUserWithOidc);
 

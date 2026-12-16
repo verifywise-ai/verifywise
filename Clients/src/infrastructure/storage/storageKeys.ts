@@ -41,6 +41,10 @@ export const KEYS = {
     raw: true,
     legacyKey: "vw_ai_gateway_analytics_period",
   },
+  aiGatewayAgentActivityDays: { key: "verifywise_ai_gateway_agent_activity_days", raw: true },
+
+  // Shadow AI, Microsoft 365 Copilot report
+  copilotUsagePeriod: { key: "verifywise_copilot_usage_period", raw: true },
 
   // Evals dashboard
   evalsLastProjectId: {
@@ -147,6 +151,8 @@ export const dynamicKeys = {
   paginationRows: (tableKey: string) => `${NAMESPACE}pagination_rows_${tableKey}`,
   sorting: (storageKey: string) => `${NAMESPACE}${storageKey}_sorting`,
   columns: (tableId: string) => `${NAMESPACE}columns_${tableId}`,
+  /** The column keys a table's saved visibility has already seen (see useColumnVisibility). */
+  columnsKnown: (tableId: string) => `${NAMESPACE}columns_known_${tableId}`,
   deadlineSnooze: (userId: number | string) => `${NAMESPACE}deadline_snooze_${userId}`,
   /** Progress saved by the retired step-by-step onboarding modal; only ever removed now. */
   legacyOnboarding: (userId: number | string) => `${NAMESPACE}onboarding_${userId}`,

@@ -64,6 +64,11 @@ export interface RequestParams {
    * caller shows its own message (read by customAxios showGlobalErrorAlert).
    */
   suppressGlobalErrorToast?: boolean;
+  /**
+   * Keep the body of a `post()` out of the development request log, for bodies
+   * with one-time secrets such as an OAuth code.
+   */
+  omitBodyFromLog?: boolean;
   [key: string]: unknown;
 }
 

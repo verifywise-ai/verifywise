@@ -13,6 +13,12 @@ export interface McpAuthorizationRequest {
    * page warns about these.
    */
   redirectsToWebsite: boolean;
+  /**
+   * The web assistant ("Claude", "ChatGPT") whose published OAuth callback the
+   * redirect is, or null. Such a redirect is still a website, but the code can
+   * only reach that assistant, so the page names it instead of warning.
+   */
+  hostedAssistant: string | null;
   /** The organization the connection will act in; null for a super admin without one. */
   organizationName: string | null;
   /** Whether this user may allow it (Admins and super admins). */

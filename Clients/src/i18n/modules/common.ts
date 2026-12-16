@@ -2,6 +2,11 @@
 // Spread into ../translations.ts alongside the domain modules.
 
 export const de: Record<string, string> = {
+  "Related requirements": "Verwandte Anforderungen",
+  "Direct": "Direkt",
+  "Mapped for the group this requirement belongs to. Direct: they ask for much the same thing. Partial: they overlap.":
+    "Zugeordnet für die Gruppe, zu der diese Anforderung gehört. Direkt: Beide verlangen im Wesentlichen dasselbe. Teilweise: Sie überschneiden sich.",
+  "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "Tage",
   "open": "offen",
   "prohibited": "verboten",
@@ -500,6 +505,7 @@ export const de: Record<string, string> = {
     "Dieses kurze Screening (7 Fragen) hilft zu bestimmen, ob Ihr System gemäß EU-KI-Verordnung, NIST AI RMF und ISO/IEC 42001 als KI-System gilt.",
   "If classified as AI, it should enter your AI inventory and follow your AI governance lifecycle.":
     "Wenn als KI eingestuft, sollte es in Ihr KI-Inventar aufgenommen werden und Ihrem KI-Governance-Lebenszyklus folgen.",
+  "Next, you can start from a template.": "Als Nächstes können Sie mit einer Vorlage beginnen.",
   "Step": "Schritt",
   "of": "von",
   "Page": "Seite",
@@ -2460,6 +2466,8 @@ export const de: Record<string, string> = {
   "An unexpected error occurred. Please try again.":
     "Ein unerwarteter Fehler ist aufgetreten. Bitte erneut versuchen.",
   "Annex category saved successfully": "Anhangskategorie erfolgreich gespeichert",
+  "Saved, but some files could not be attached":
+    "Gespeichert, aber einige Dateien konnten nicht angehängt werden",
   "Annex control saved successfully": "Anhangskontrolle erfolgreich gespeichert",
   "Annualized Loss (ALE)": "Annualisierter Verlust (ALE)",
   "Anthropic": "Anthropic",
@@ -2973,7 +2981,7 @@ export const de: Record<string, string> = {
   "Find unassessed models": "Nicht bewertete Modelle finden",
   "Find unreviewed agents": "Nicht überprüfte Agenten finden",
   "Find unused frameworks": "Nicht verwendete Rahmenwerke finden",
-  "Finding": "Befund",
+  "Finding": "Feststellung",
   "Flags when today": "Markiert, wenn heute",
   "Folder assignment updated.": "Ordnerzuweisung aktualisiert.",
   "Form builder": "Formular-Builder",
@@ -3143,6 +3151,7 @@ export const de: Record<string, string> = {
   "Less than 100": "Weniger als 100",
   "Limited risk": "Begrenztes Risiko",
   "Link copied to clipboard": "Link in die Zwischenablage kopiert",
+  "Copy link to clipboard": "Link in die Zwischenablage kopieren",
   "Link policies to risks and evidence for full traceability and compliance mapping.":
     "Verknüpfen Sie Richtlinien mit Risiken und Nachweisen für vollständige Nachverfolgbarkeit und Compliance-Zuordnung.",
   "Link vendor risks to project risks for end-to-end supply chain visibility.":
@@ -3614,6 +3623,7 @@ export const de: Record<string, string> = {
   "Technological risk": "Technologisches Risiko",
   "Technology details": "Technologiedetails",
   "Templates": "Vorlagen",
+  "Template": "Vorlage",
   "These measures ensure systems operate within their intended scope and comply with provided instructions.":
     "Diese Maßnahmen stellen sicher, dass Systeme innerhalb ihres vorgesehenen Geltungsbereichs arbeiten und den bereitgestellten Anweisungen entsprechen.",
   "Third-Party Audit Report": "Drittparteien-Auditbericht",
@@ -4592,6 +4602,8 @@ export const de: Record<string, string> = {
     "Lieferantenrecherche, Framework-Anforderungen in Berichten und Freigaben für Anwendungsfälle",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "Die EU-KI-Verordnung für die Organisation, Saudi NAII und MCP-Anmeldung",
+  "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
+    "Zwei-Faktor-Authentifizierung, Prüfung der Copilot-Nutzung und Ausgabenlimits im AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":
     "OpenID-Connect-Anmeldung, Vorlagen für Anwendungsfälle und Nachweisvorschläge",
   // Unified sidebar (phase 2)
@@ -4602,6 +4614,13 @@ export const de: Record<string, string> = {
   "Intake": "Eingang",
   "AI risks": "KI-Risiken",
   "Agent controls": "Agentensteuerung",
+  "User controls": "Nutzersteuerung",
+  "Check how the teams you chose use Microsoft 365 Copilot. Their prompts are compared with your list of sensitive uses.":
+    "Prüfen Sie, wie die ausgewählten Teams Microsoft 365 Copilot nutzen. Ihre Prompts werden mit Ihrer Liste sensibler Nutzungen abgeglichen.",
+  "Find out that a team uses Copilot to rank job applicants.":
+    "Feststellen, dass ein Team mit Copilot Bewerber in eine Rangfolge bringt.",
+  "Approve a sensitive use for one team and link it to a use case.":
+    "Eine sensible Nutzung für ein Team genehmigen und mit einem Anwendungsfall verknüpfen.",
   "Event tracker": "Ereignisverfolgung",
   "Super admin": "Super-Administrator",
   "Trust Index settings": "Einstellungen des Vertrauensindex",
@@ -4716,9 +4735,124 @@ export const de: Record<string, string> = {
   "EU AI Act (organization) was added for the organization's own obligations. Admins fill it in on the Frameworks page.":
     "EU AI Act (Organisation) wurde für die eigenen Pflichten der Organisation hinzugefügt. Admins füllen es auf der Seite Frameworks aus.",
   "Copied, needs review": "Kopiert, Prüfung nötig",
+  // Sidebar hover cards (UnifiedSidebar/navCards.ts)
+  "For example": "Zum Beispiel",
+  "On the website": "Auf der Website",
+  "On the website, opens in a new tab": "Auf der Website, öffnet sich in einem neuen Tab",
+  "Start here each day. Today lists what is waiting on you across approvals, tasks, intake, risks, policies, vendors and incidents.":
+    "Ihr Einstieg in jeden Tag. „Heute“ zeigt, was bei Genehmigungen, Aufgaben, Eingang, Risiken, Richtlinien, Anbietern und Vorfällen auf Sie wartet.",
+  "See which approvals are due before your next review meeting.":
+    "Sehen Sie, welche Genehmigungen vor Ihrem nächsten Prüftermin fällig sind.",
+  "Open the intake submissions waiting for your review.":
+    "Öffnen Sie die Einreichungen im Eingang, die auf Ihre Prüfung warten.",
+  "A snapshot of your AI governance program: the models you track, risks that need attention, compliance progress and overdue tasks.":
+    "Ein Überblick über Ihr KI-Governance-Programm: erfasste Modelle, Risiken mit Handlungsbedarf, Compliance-Fortschritt und überfällige Aufgaben.",
+  "Check where compliance stands before a board update.":
+    "Prüfen Sie den Compliance-Stand vor einem Bericht an den Vorstand.",
+  "See how many tasks are overdue.": "Sehen Sie, wie viele Aufgaben überfällig sind.",
+  "Automate repeated governance work with rules and require sign-off before changes take effect.":
+    "Automatisieren Sie wiederkehrende Governance-Arbeit mit Regeln und verlangen Sie eine Freigabe, bevor Änderungen wirksam werden.",
+  "Require approval from legal before a use case is approved.":
+    "Verlangen Sie die Freigabe der Rechtsabteilung, bevor ein Anwendungsfall genehmigt wird.",
+  "Email the risk team when a new risk is added.":
+    "Senden Sie dem Risikoteam eine E-Mail, wenn ein neues Risiko hinzugefügt wird.",
+  "Record AI incidents, follow their investigation and keep a history of how each one was resolved.":
+    "Erfassen Sie KI-Vorfälle, verfolgen Sie ihre Untersuchung und dokumentieren Sie, wie jeder gelöst wurde.",
+  "Log a chatbot that gave a customer the wrong refund terms.":
+    "Erfassen Sie einen Chatbot, der einem Kunden falsche Erstattungsbedingungen genannt hat.",
+  "Track a data leak through an AI tool until it is closed.":
+    "Verfolgen Sie ein Datenleck über ein KI-Tool, bis es abgeschlossen ist.",
+  "Assign governance work to people with due dates and follow it through to done.":
+    "Weisen Sie Governance-Arbeit mit Fälligkeitsdaten zu und verfolgen Sie sie bis zum Abschluss.",
+  "Ask a model owner to upload test results by Friday.":
+    "Bitten Sie einen Modellverantwortlichen, Testergebnisse bis Freitag hochzuladen.",
+  "See which tasks are overdue and who is assigned to them.":
+    "Sehen Sie, welche Aufgaben überfällig sind und wem sie zugewiesen sind.",
+  "The register of what you govern: use cases, models, AI apps, agents and datasets, each with an owner.":
+    "Das Verzeichnis dessen, was Sie steuern: Anwendungsfälle, Modelle, KI-Apps, Agenten und Datensätze, jeweils mit einem Verantwortlichen.",
+  "Find every model a use case depends on.":
+    "Finden Sie alle Modelle, von denen ein Anwendungsfall abhängt.",
+  "Check who owns each AI agent your teams use.":
+    "Prüfen Sie, wer für jeden KI-Agenten verantwortlich ist, den Ihre Teams nutzen.",
+  "Independent privacy and transparency scores for AI apps. Track the tools your organization uses and get a weekly digest when scores change.":
+    "Unabhängige Datenschutz- und Transparenzbewertungen für KI-Apps. Verfolgen Sie die Tools Ihrer Organisation und erhalten Sie wöchentlich eine Zusammenfassung, wenn sich Bewertungen ändern.",
+  "Compare two meeting note takers before one is approved.":
+    "Vergleichen Sie zwei Tools für Meeting-Notizen, bevor eines genehmigt wird.",
+  "Watch for a change in the privacy score of a tool your teams use.":
+    "Achten Sie auf Änderungen der Datenschutzbewertung eines Tools, das Ihre Teams nutzen.",
+  "Find AI you did not know about: AI tools in your network traffic and AI libraries in your code repositories.":
+    "Finden Sie KI, von der Sie nichts wussten: KI-Tools in Ihrem Netzwerkverkehr und KI-Bibliotheken in Ihren Code-Repositorys.",
+  "See which teams use a chatbot that hasn't been approved.":
+    "Sehen Sie, welche Teams einen nicht genehmigten Chatbot nutzen.",
+  "Find code repositories that use an LLM library.":
+    "Finden Sie Code-Repositorys, die eine LLM-Bibliothek verwenden.",
+  "Keep the files that prove your governance works, create reports for audits and publish your AI trust center.":
+    "Bewahren Sie die Dateien auf, die Ihre Governance belegen, erstellen Sie Berichte für Audits und veröffentlichen Sie Ihr KI-Vertrauenszentrum.",
+  "Create a report on a use case for an auditor.":
+    "Erstellen Sie für einen Prüfer einen Bericht zu einem Anwendungsfall.",
+  "Publish a trust center page that shows customers how you govern AI.":
+    "Veröffentlichen Sie eine Vertrauenszentrum-Seite, die Kunden zeigt, wie Sie KI steuern.",
+  "Publish forms that let business teams request a new AI use case or register a model. Submissions are scored and wait for your review.":
+    "Veröffentlichen Sie Formulare, mit denen Fachbereiche einen neuen KI-Anwendungsfall beantragen oder ein Modell registrieren können. Einreichungen werden bewertet und warten auf Ihre Prüfung.",
+  "Share a form so business teams can propose AI projects.":
+    "Teilen Sie ein Formular, damit Fachbereiche KI-Projekte vorschlagen können.",
+  "Let a team register a model they plan to use.":
+    "Lassen Sie ein Team ein Modell registrieren, das es einsetzen möchte.",
+  "Identify, assess and reduce the risks your AI systems create. Each risk has an owner and a mitigation plan you can track to closure.":
+    "Erkennen, bewerten und verringern Sie die Risiken Ihrer KI-Systeme. Jedes Risiko hat einen Verantwortlichen und einen Minderungsplan, den Sie bis zum Abschluss verfolgen.",
+  "Record a bias risk on a credit scoring model and follow its mitigation.":
+    "Erfassen Sie ein Bias-Risiko bei einem Kreditscoring-Modell und verfolgen Sie dessen Minderung.",
+  "Give a privacy risk an owner and a mitigation deadline.":
+    "Geben Sie einem Datenschutzrisiko einen Verantwortlichen und eine Frist für die Minderung.",
+  "Review the third-party AI vendors you rely on and track the risks they bring.":
+    "Prüfen Sie die KI-Anbieter, auf die Sie sich verlassen, und verfolgen Sie die Risiken, die sie mitbringen.",
+  "Review a chatbot provider before procurement signs the contract.":
+    "Prüfen Sie einen Chatbot-Anbieter, bevor der Einkauf den Vertrag unterschreibt.",
+  "Track the risks of a vendor that stores your customer data.":
+    "Verfolgen Sie die Risiken eines Anbieters, der Ihre Kundendaten speichert.",
+  "Work through the requirements of the EU AI Act, ISO 42001, NIST AI RMF and other frameworks. See how far along you are in each one.":
+    "Arbeiten Sie die Anforderungen des EU AI Act, ISO 42001, NIST AI RMF und weiterer Rahmenwerke ab. Sehen Sie Ihren Fortschritt in jedem einzelnen.",
+  "Find the EU AI Act requirements that have no evidence yet.":
+    "Finden Sie die Anforderungen des EU AI Act, für die noch keine Nachweise vorliegen.",
+  "Check your progress on ISO 42001.": "Prüfen Sie Ihren Fortschritt bei ISO 42001.",
+  "Write, approve and review the AI policies your organization follows. Track the training people need.":
+    "Verfassen, genehmigen und überprüfen Sie die KI-Richtlinien Ihrer Organisation. Verfolgen Sie die nötigen Schulungen.",
+  "Send the acceptable use policy for approval.":
+    "Senden Sie die Richtlinie zur zulässigen Nutzung zur Genehmigung.",
+  "Record who has completed AI literacy training.":
+    "Erfassen Sie, wer die Schulung zur KI-Kompetenz abgeschlossen hat.",
+  "Test your LLM applications for quality, safety and bias. Run experiments with scorers and compare results side by side.":
+    "Testen Sie Ihre LLM-Anwendungen auf Qualität, Sicherheit und Bias. Führen Sie Experimente mit Bewertern durch und vergleichen Sie Ergebnisse direkt.",
+  "Check that a new model version answers as well as the old one.":
+    "Prüfen Sie, ob eine neue Modellversion so gut antwortet wie die alte.",
+  "Test a chatbot for harmful or biased answers before release.":
+    "Testen Sie einen Chatbot vor der Freigabe auf schädliche oder voreingenommene Antworten.",
+  "Route LLM requests through one gateway with cost tracking, guardrails and logs.":
+    "Leiten Sie LLM-Anfragen über ein Gateway mit Kostenverfolgung, Guardrails und Protokollen.",
+  "Set a monthly spending limit across all your LLM endpoints.":
+    "Legen Sie ein monatliches Ausgabenlimit für alle Ihre LLM-Endpunkte fest.",
+  "Block or mask personal data in prompts before they reach a model.":
+    "Blockieren oder maskieren Sie personenbezogene Daten in Prompts, bevor sie ein Modell erreichen.",
+  "Govern what your AI agents can do. Each tool call is checked against keys, guardrails and approval rules. The gateway logs each call.":
+    "Steuern Sie, was Ihre KI-Agenten dürfen. Jeder Tool-Aufruf wird gegen Schlüssel, Guardrails und Genehmigungsregeln geprüft. Das Gateway protokolliert jeden Aufruf.",
+  "Require approval before an agent runs a command that deletes files.":
+    "Verlangen Sie eine Genehmigung, bevor ein Agent einen Befehl ausführt, der Dateien löscht.",
+  "Review the tool calls an agent made during one run.":
+    "Prüfen Sie die Tool-Aufrufe, die ein Agent während eines Laufs gemacht hat.",
+  "Set up your organization: users with their roles, branding, notifications, single sign-on and extensions.":
+    "Richten Sie Ihre Organisation ein: Benutzer mit ihren Rollen, Branding, Benachrichtigungen, Single Sign-on und Erweiterungen.",
+  "Invite a colleague and give them the Reviewer role.":
+    "Laden Sie eine Kollegin oder einen Kollegen ein und vergeben Sie die Rolle Prüfer.",
+  "Turn on single sign-on for your organization.":
+    "Aktivieren Sie Single Sign-on für Ihre Organisation.",
 };
 
 export const fr: Record<string, string> = {
+  "Related requirements": "Exigences liées",
+  "Direct": "Direct",
+  "Mapped for the group this requirement belongs to. Direct: they ask for much the same thing. Partial: they overlap.":
+    "Correspondances établies pour le groupe auquel appartient cette exigence. Direct : elles demandent pour l’essentiel la même chose. Partiel : elles se recoupent.",
+  "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "jours",
   "open": "ouvertes",
   "prohibited": "interdit",
@@ -5216,6 +5350,7 @@ export const fr: Record<string, string> = {
     "Ce filtrage rapide (7 questions) permet de déterminer si votre système est qualifié de système d'IA selon le RIA, le NIST AI RMF et l'ISO/IEC 42001.",
   "If classified as AI, it should enter your AI inventory and follow your AI governance lifecycle.":
     "S'il est classé comme IA, il doit être ajouté à votre inventaire IA et suivre votre cycle de vie de gouvernance IA.",
+  "Next, you can start from a template.": "Vous pourrez ensuite partir d'un modèle.",
   "Step": "Étape",
   "of": "sur",
   "Page": "Page",
@@ -7182,6 +7317,8 @@ export const fr: Record<string, string> = {
   "An unexpected error occurred. Please try again.":
     "Une erreur inattendue s'est produite. Veuillez réessayer.",
   "Annex category saved successfully": "Catégorie d'annexe enregistrée avec succès",
+  "Saved, but some files could not be attached":
+    "Enregistré, mais certains fichiers n'ont pas pu être joints",
   "Annex control saved successfully": "Contrôle d'annexe enregistré avec succès",
   "Annualized Loss (ALE)": "Perte annualisée (ALE)",
   "Anthropic": "Anthropic",
@@ -7696,7 +7833,7 @@ export const fr: Record<string, string> = {
   "Find unassessed models": "Trouver les modèles non évalués",
   "Find unreviewed agents": "Trouver les agents non examinés",
   "Find unused frameworks": "Trouver les référentiels inutilisés",
-  "Finding": "Résultat",
+  "Finding": "Constat",
   "Flags when today": "Signale lorsque aujourd'hui",
   "Folder assignment updated.": "Attribution de dossier mise à jour.",
   "Form builder": "Constructeur de formulaire",
@@ -7870,6 +8007,7 @@ export const fr: Record<string, string> = {
   "Less than 100": "Moins de 100",
   "Limited risk": "Risque limité",
   "Link copied to clipboard": "Lien copié dans le presse-papiers",
+  "Copy link to clipboard": "Copier le lien dans le presse-papiers",
   "Link policies to risks and evidence for full traceability and compliance mapping.":
     "Liez les politiques aux risques et preuves pour une traçabilité complète et un mappage de conformité.",
   "Link vendor risks to project risks for end-to-end supply chain visibility.":
@@ -8343,6 +8481,7 @@ export const fr: Record<string, string> = {
   "Technological risk": "Risque technologique",
   "Technology details": "Détails technologiques",
   "Templates": "Modèles",
+  "Template": "Modèle",
   "These measures ensure systems operate within their intended scope and comply with provided instructions.":
     "Ces mesures garantissent que les systèmes fonctionnent dans leur portée prévue et respectent les instructions fournies.",
   "Third-Party Audit Report": "Rapport d'audit tiers",
@@ -9310,6 +9449,8 @@ export const fr: Record<string, string> = {
     "Recherche sur les fournisseurs, exigences des référentiels dans les rapports et approbation des cas d'usage",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "L'AI Act de l'UE pour l'organisation, le NAII saoudien et la connexion MCP",
+  "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
+    "Authentification à deux facteurs, contrôle de l'utilisation de Copilot et plafonds de dépenses dans l'AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":
     "Connexion OpenID Connect, modèles de cas d'usage et suggestions de preuves",
 
@@ -9322,6 +9463,13 @@ export const fr: Record<string, string> = {
   "Intake": "Entrée",
   "AI risks": "Risques IA",
   "Agent controls": "Contrôles des agents",
+  "User controls": "Contrôles des utilisateurs",
+  "Check how the teams you chose use Microsoft 365 Copilot. Their prompts are compared with your list of sensitive uses.":
+    "Vérifiez comment les équipes choisies utilisent Microsoft 365 Copilot. Leurs prompts sont comparés à votre liste d'usages sensibles.",
+  "Find out that a team uses Copilot to rank job applicants.":
+    "Constater qu'une équipe utilise Copilot pour classer des candidats.",
+  "Approve a sensitive use for one team and link it to a use case.":
+    "Approuver un usage sensible pour une équipe et le lier à un cas d'utilisation.",
   "Event tracker": "Suivi des événements",
   "Super admin": "Super administrateur",
   "Trust Index settings": "Paramètres de l'index de confiance",
@@ -9438,9 +9586,124 @@ export const fr: Record<string, string> = {
   "EU AI Act (organization) was added for the organization's own obligations. Admins fill it in on the Frameworks page.":
     "EU AI Act (organisation) a été ajouté pour les obligations propres de l'organisation. Les administrateurs le remplissent sur la page Frameworks.",
   "Copied, needs review": "Copié, à vérifier",
+  // Sidebar hover cards (UnifiedSidebar/navCards.ts)
+  "For example": "Par exemple",
+  "On the website": "Sur le site web",
+  "On the website, opens in a new tab": "Sur le site web, s'ouvre dans un nouvel onglet",
+  "Start here each day. Today lists what is waiting on you across approvals, tasks, intake, risks, policies, vendors and incidents.":
+    "Votre point de départ chaque jour. « Aujourd'hui » liste ce qui vous attend dans les approbations, tâches, entrées, risques, politiques, fournisseurs et incidents.",
+  "See which approvals are due before your next review meeting.":
+    "Voyez quelles approbations sont à rendre avant votre prochaine réunion de revue.",
+  "Open the intake submissions waiting for your review.":
+    "Ouvrez les soumissions d'entrée qui attendent votre revue.",
+  "A snapshot of your AI governance program: the models you track, risks that need attention, compliance progress and overdue tasks.":
+    "Un aperçu de votre programme de gouvernance de l'IA : les modèles suivis, les risques à traiter, l'avancement de la conformité et les tâches en retard.",
+  "Check where compliance stands before a board update.":
+    "Vérifiez où en est la conformité avant un point avec le conseil d'administration.",
+  "See how many tasks are overdue.": "Voyez combien de tâches sont en retard.",
+  "Automate repeated governance work with rules and require sign-off before changes take effect.":
+    "Automatisez les tâches de gouvernance répétitives avec des règles et exigez une validation avant que les changements ne prennent effet.",
+  "Require approval from legal before a use case is approved.":
+    "Exigez l'accord du service juridique avant qu'un cas d'usage soit approuvé.",
+  "Email the risk team when a new risk is added.":
+    "Envoyez un e-mail à l'équipe risques quand un nouveau risque est ajouté.",
+  "Record AI incidents, follow their investigation and keep a history of how each one was resolved.":
+    "Enregistrez les incidents liés à l'IA, suivez leur investigation et gardez l'historique de leur résolution.",
+  "Log a chatbot that gave a customer the wrong refund terms.":
+    "Signalez un chatbot qui a donné à un client de mauvaises conditions de remboursement.",
+  "Track a data leak through an AI tool until it is closed.":
+    "Suivez une fuite de données via un outil d'IA jusqu'à sa clôture.",
+  "Assign governance work to people with due dates and follow it through to done.":
+    "Attribuez le travail de gouvernance avec des échéances et suivez-le jusqu'à son achèvement.",
+  "Ask a model owner to upload test results by Friday.":
+    "Demandez au responsable d'un modèle d'ajouter les résultats de tests d'ici vendredi.",
+  "See which tasks are overdue and who is assigned to them.":
+    "Voyez quelles tâches sont en retard et à qui elles sont assignées.",
+  "The register of what you govern: use cases, models, AI apps, agents and datasets, each with an owner.":
+    "Le registre de ce que vous gouvernez : cas d'usage, modèles, applications IA, agents et jeux de données, chacun avec un responsable.",
+  "Find every model a use case depends on.":
+    "Retrouvez tous les modèles dont dépend un cas d'usage.",
+  "Check who owns each AI agent your teams use.":
+    "Vérifiez qui est responsable de chaque agent IA utilisé par vos équipes.",
+  "Independent privacy and transparency scores for AI apps. Track the tools your organization uses and get a weekly digest when scores change.":
+    "Des scores indépendants de confidentialité et de transparence pour les applications IA. Suivez les outils de votre organisation et recevez un résumé hebdomadaire quand les scores changent.",
+  "Compare two meeting note takers before one is approved.":
+    "Comparez deux outils de prise de notes de réunion avant d'en approuver un.",
+  "Watch for a change in the privacy score of a tool your teams use.":
+    "Surveillez l'évolution du score de confidentialité d'un outil utilisé par vos équipes.",
+  "Find AI you did not know about: AI tools in your network traffic and AI libraries in your code repositories.":
+    "Découvrez l'IA que vous ne connaissiez pas : les outils d'IA dans votre trafic réseau et les bibliothèques d'IA dans vos dépôts de code.",
+  "See which teams use a chatbot that hasn't been approved.":
+    "Voyez quelles équipes utilisent un chatbot non approuvé.",
+  "Find code repositories that use an LLM library.":
+    "Trouvez les dépôts de code qui utilisent une bibliothèque LLM.",
+  "Keep the files that prove your governance works, create reports for audits and publish your AI trust center.":
+    "Conservez les fichiers qui prouvent votre gouvernance, créez des rapports pour les audits et publiez votre centre de confiance IA.",
+  "Create a report on a use case for an auditor.":
+    "Créez un rapport sur un cas d'usage pour un auditeur.",
+  "Publish a trust center page that shows customers how you govern AI.":
+    "Publiez une page de centre de confiance qui montre à vos clients comment vous gouvernez l'IA.",
+  "Publish forms that let business teams request a new AI use case or register a model. Submissions are scored and wait for your review.":
+    "Publiez des formulaires permettant aux équipes métier de demander un nouveau cas d'usage IA ou d'enregistrer un modèle. Les soumissions sont notées et attendent votre revue.",
+  "Share a form so business teams can propose AI projects.":
+    "Partagez un formulaire pour que les équipes métier proposent des projets d'IA.",
+  "Let a team register a model they plan to use.":
+    "Permettez à une équipe d'enregistrer un modèle qu'elle prévoit d'utiliser.",
+  "Identify, assess and reduce the risks your AI systems create. Each risk has an owner and a mitigation plan you can track to closure.":
+    "Identifiez, évaluez et réduisez les risques créés par vos systèmes d'IA. Chaque risque a un responsable et un plan d'atténuation suivi jusqu'à sa clôture.",
+  "Record a bias risk on a credit scoring model and follow its mitigation.":
+    "Enregistrez un risque de biais sur un modèle de notation de crédit et suivez son atténuation.",
+  "Give a privacy risk an owner and a mitigation deadline.":
+    "Attribuez à un risque de confidentialité un responsable et une échéance d'atténuation.",
+  "Review the third-party AI vendors you rely on and track the risks they bring.":
+    "Évaluez les fournisseurs d'IA tiers dont vous dépendez et suivez les risques qu'ils apportent.",
+  "Review a chatbot provider before procurement signs the contract.":
+    "Évaluez un fournisseur de chatbot avant que les achats ne signent le contrat.",
+  "Track the risks of a vendor that stores your customer data.":
+    "Suivez les risques d'un fournisseur qui stocke les données de vos clients.",
+  "Work through the requirements of the EU AI Act, ISO 42001, NIST AI RMF and other frameworks. See how far along you are in each one.":
+    "Traitez les exigences de l'EU AI Act, d'ISO 42001, du NIST AI RMF et d'autres référentiels. Voyez où vous en êtes pour chacun.",
+  "Find the EU AI Act requirements that have no evidence yet.":
+    "Trouvez les exigences de l'EU AI Act qui n'ont pas encore de preuves.",
+  "Check your progress on ISO 42001.": "Vérifiez votre avancement sur ISO 42001.",
+  "Write, approve and review the AI policies your organization follows. Track the training people need.":
+    "Rédigez, approuvez et révisez les politiques d'IA de votre organisation. Suivez les formations nécessaires.",
+  "Send the acceptable use policy for approval.":
+    "Soumettez la politique d'utilisation acceptable pour approbation.",
+  "Record who has completed AI literacy training.":
+    "Enregistrez qui a suivi la formation à la culture de l'IA.",
+  "Test your LLM applications for quality, safety and bias. Run experiments with scorers and compare results side by side.":
+    "Testez la qualité, la sécurité et les biais de vos applications LLM. Lancez des expériences avec des évaluateurs et comparez les résultats côte à côte.",
+  "Check that a new model version answers as well as the old one.":
+    "Vérifiez qu'une nouvelle version de modèle répond aussi bien que l'ancienne.",
+  "Test a chatbot for harmful or biased answers before release.":
+    "Testez un chatbot pour détecter les réponses nuisibles ou biaisées avant sa mise en service.",
+  "Route LLM requests through one gateway with cost tracking, guardrails and logs.":
+    "Faites passer les requêtes LLM par une seule passerelle avec suivi des coûts, garde-fous et journaux.",
+  "Set a monthly spending limit across all your LLM endpoints.":
+    "Fixez une limite de dépenses mensuelle pour tous vos points de terminaison LLM.",
+  "Block or mask personal data in prompts before they reach a model.":
+    "Bloquez ou masquez les données personnelles dans les prompts avant qu'elles n'atteignent un modèle.",
+  "Govern what your AI agents can do. Each tool call is checked against keys, guardrails and approval rules. The gateway logs each call.":
+    "Encadrez ce que vos agents IA peuvent faire. Chaque appel d'outil est vérifié selon les clés, les garde-fous et les règles d'approbation. La passerelle journalise chaque appel.",
+  "Require approval before an agent runs a command that deletes files.":
+    "Exigez une approbation avant qu'un agent exécute une commande qui supprime des fichiers.",
+  "Review the tool calls an agent made during one run.":
+    "Examinez les appels d'outils effectués par un agent pendant une exécution.",
+  "Set up your organization: users with their roles, branding, notifications, single sign-on and extensions.":
+    "Configurez votre organisation : utilisateurs et leurs rôles, image de marque, notifications, authentification unique et extensions.",
+  "Invite a colleague and give them the Reviewer role.":
+    "Invitez un collègue et attribuez-lui le rôle Relecteur.",
+  "Turn on single sign-on for your organization.":
+    "Activez l'authentification unique pour votre organisation.",
 };
 
 export const es: Record<string, string> = {
+  "Related requirements": "Requisitos relacionados",
+  "Direct": "Directo",
+  "Mapped for the group this requirement belongs to. Direct: they ask for much the same thing. Partial: they overlap.":
+    "Correspondencias definidas para el grupo al que pertenece este requisito. Directo: piden prácticamente lo mismo. Parcial: se solapan.",
+  "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "días",
   "open": "abiertas",
   "prohibited": "prohibido",
@@ -9940,6 +10203,7 @@ export const es: Record<string, string> = {
     "Esta breve evaluación (7 preguntas) ayuda a determinar si su sistema se considera un sistema de IA según el EU AI Act, el NIST AI RMF y la ISO/IEC 42001.",
   "If classified as AI, it should enter your AI inventory and follow your AI governance lifecycle.":
     "Si se clasifica como IA, debe incorporarse a su inventario de IA y seguir su ciclo de vida de gobernanza de IA.",
+  "Next, you can start from a template.": "A continuación, puede partir de una plantilla.",
   "Step": "Paso",
   "of": "de",
   "Page": "Página",
@@ -11895,6 +12159,8 @@ export const es: Record<string, string> = {
   "An unexpected error occurred. Please try again.":
     "Se produjo un error inesperado. Vuelva a intentarlo.",
   "Annex category saved successfully": "Categoría del anexo guardada correctamente",
+  "Saved, but some files could not be attached":
+    "Guardado, pero no se pudieron adjuntar algunos archivos",
   "Annex control saved successfully": "Control del anexo guardado correctamente",
   "Annualized Loss (ALE)": "Pérdida anualizada (ALE)",
   "Anthropic": "Anthropic",
@@ -12581,6 +12847,7 @@ export const es: Record<string, string> = {
   "Less than 100": "Menos de 100",
   "Limited risk": "Riesgo limitado",
   "Link copied to clipboard": "Enlace copiado al portapapeles",
+  "Copy link to clipboard": "Copiar el enlace al portapapeles",
   "Link policies to risks and evidence for full traceability and compliance mapping.":
     "Vincule las políticas a los riesgos y la evidencia para lograr una trazabilidad completa y un mapeo del cumplimiento.",
   "Link vendor risks to project risks for end-to-end supply chain visibility.":
@@ -13058,6 +13325,7 @@ export const es: Record<string, string> = {
   "Technological risk": "Riesgo tecnológico",
   "Technology details": "Detalles de la tecnología",
   "Templates": "Plantillas",
+  "Template": "Plantilla",
   "These measures ensure systems operate within their intended scope and comply with provided instructions.":
     "Estas medidas garantizan que los sistemas operen dentro de su ámbito previsto y cumplan las instrucciones proporcionadas.",
   "Third-Party Audit Report": "Informe de auditoría de terceros",
@@ -14030,6 +14298,8 @@ export const es: Record<string, string> = {
     "Investigación de proveedores, requisitos de marcos en los informes y aprobación de casos de uso",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "La Ley de IA de la UE para la organización, el NAII saudí y el inicio de sesión de MCP",
+  "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
+    "Autenticación de dos factores, control del uso de Copilot y límites de gasto en el AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":
     "Inicio de sesión con OpenID Connect, plantillas de casos de uso y sugerencias de evidencias",
   // Unified sidebar (phase 2)
@@ -14040,6 +14310,13 @@ export const es: Record<string, string> = {
   "Intake": "Admisión",
   "AI risks": "Riesgos de IA",
   "Agent controls": "Controles de agentes",
+  "User controls": "Controles de usuarios",
+  "Check how the teams you chose use Microsoft 365 Copilot. Their prompts are compared with your list of sensitive uses.":
+    "Compruebe cómo usan Microsoft 365 Copilot los equipos elegidos. Sus prompts se comparan con su lista de usos sensibles.",
+  "Find out that a team uses Copilot to rank job applicants.":
+    "Descubrir que un equipo usa Copilot para clasificar a candidatos.",
+  "Approve a sensitive use for one team and link it to a use case.":
+    "Aprobar un uso sensible para un equipo y vincularlo a un caso de uso.",
   "Event tracker": "Registro de eventos",
   "Super admin": "Superadministrador",
   "Trust Index settings": "Configuración del índice de confianza",
@@ -14155,4 +14432,114 @@ export const es: Record<string, string> = {
   "EU AI Act (organization) was added for the organization's own obligations. Admins fill it in on the Frameworks page.":
     "EU AI Act (organización) se añadió para las obligaciones propias de la organización. Los administradores lo completan en la página Frameworks.",
   "Copied, needs review": "Copiado, pendiente de revisión",
+  // Sidebar hover cards (UnifiedSidebar/navCards.ts)
+  "For example": "Por ejemplo",
+  "On the website": "En el sitio web",
+  "On the website, opens in a new tab": "En el sitio web, se abre en una pestaña nueva",
+  "Start here each day. Today lists what is waiting on you across approvals, tasks, intake, risks, policies, vendors and incidents.":
+    "Su punto de partida cada día. «Hoy» muestra lo que le espera en aprobaciones, tareas, admisión, riesgos, políticas, proveedores e incidentes.",
+  "See which approvals are due before your next review meeting.":
+    "Vea qué aprobaciones vencen antes de su próxima reunión de revisión.",
+  "Open the intake submissions waiting for your review.":
+    "Abra las solicitudes de admisión que esperan su revisión.",
+  "A snapshot of your AI governance program: the models you track, risks that need attention, compliance progress and overdue tasks.":
+    "Una vista general de su programa de gobernanza de IA: los modelos que sigue, los riesgos que requieren atención, el avance del cumplimiento y las tareas vencidas.",
+  "Check where compliance stands before a board update.":
+    "Compruebe el estado del cumplimiento antes de informar al consejo.",
+  "See how many tasks are overdue.": "Vea cuántas tareas están vencidas.",
+  "Automate repeated governance work with rules and require sign-off before changes take effect.":
+    "Automatice el trabajo de gobernanza repetitivo con reglas y exija una aprobación antes de que los cambios surtan efecto.",
+  "Require approval from legal before a use case is approved.":
+    "Exija la aprobación del área legal antes de aprobar un caso de uso.",
+  "Email the risk team when a new risk is added.":
+    "Envíe un correo al equipo de riesgos cuando se añada un nuevo riesgo.",
+  "Record AI incidents, follow their investigation and keep a history of how each one was resolved.":
+    "Registre incidentes de IA, siga su investigación y conserve el historial de cómo se resolvió cada uno.",
+  "Log a chatbot that gave a customer the wrong refund terms.":
+    "Registre un chatbot que dio a un cliente condiciones de reembolso incorrectas.",
+  "Track a data leak through an AI tool until it is closed.":
+    "Siga una fuga de datos a través de una herramienta de IA hasta que se cierre.",
+  "Assign governance work to people with due dates and follow it through to done.":
+    "Asigne trabajo de gobernanza con fechas de vencimiento y sígalo hasta completarlo.",
+  "Ask a model owner to upload test results by Friday.":
+    "Pida al responsable de un modelo que suba los resultados de las pruebas antes del viernes.",
+  "See which tasks are overdue and who is assigned to them.":
+    "Vea qué tareas están vencidas y a quién están asignadas.",
+  "The register of what you govern: use cases, models, AI apps, agents and datasets, each with an owner.":
+    "El registro de lo que gobierna: casos de uso, modelos, aplicaciones de IA, agentes y conjuntos de datos, cada uno con un responsable.",
+  "Find every model a use case depends on.":
+    "Encuentre todos los modelos de los que depende un caso de uso.",
+  "Check who owns each AI agent your teams use.":
+    "Compruebe quién es responsable de cada agente de IA que usan sus equipos.",
+  "Independent privacy and transparency scores for AI apps. Track the tools your organization uses and get a weekly digest when scores change.":
+    "Puntuaciones independientes de privacidad y transparencia para aplicaciones de IA. Siga las herramientas que usa su organización y reciba un resumen semanal cuando cambien.",
+  "Compare two meeting note takers before one is approved.":
+    "Compare dos herramientas de notas de reuniones antes de aprobar una.",
+  "Watch for a change in the privacy score of a tool your teams use.":
+    "Esté atento a cambios en la puntuación de privacidad de una herramienta que usan sus equipos.",
+  "Find AI you did not know about: AI tools in your network traffic and AI libraries in your code repositories.":
+    "Descubra la IA que no conocía: herramientas de IA en su tráfico de red y bibliotecas de IA en sus repositorios de código.",
+  "See which teams use a chatbot that hasn't been approved.":
+    "Vea qué equipos usan un chatbot que no ha sido aprobado.",
+  "Find code repositories that use an LLM library.":
+    "Encuentre los repositorios de código que usan una biblioteca de LLM.",
+  "Keep the files that prove your governance works, create reports for audits and publish your AI trust center.":
+    "Guarde los archivos que demuestran su gobernanza, cree informes para auditorías y publique su centro de confianza de IA.",
+  "Create a report on a use case for an auditor.":
+    "Cree un informe sobre un caso de uso para un auditor.",
+  "Publish a trust center page that shows customers how you govern AI.":
+    "Publique una página de centro de confianza que muestre a sus clientes cómo gobierna la IA.",
+  "Publish forms that let business teams request a new AI use case or register a model. Submissions are scored and wait for your review.":
+    "Publique formularios para que los equipos de negocio soliciten un nuevo caso de uso de IA o registren un modelo. Las solicitudes se puntúan y esperan su revisión.",
+  "Share a form so business teams can propose AI projects.":
+    "Comparta un formulario para que los equipos de negocio propongan proyectos de IA.",
+  "Let a team register a model they plan to use.":
+    "Permita que un equipo registre un modelo que piensa usar.",
+  "Identify, assess and reduce the risks your AI systems create. Each risk has an owner and a mitigation plan you can track to closure.":
+    "Identifique, evalúe y reduzca los riesgos que crean sus sistemas de IA. Cada riesgo tiene un responsable y un plan de mitigación que puede seguir hasta su cierre.",
+  "Record a bias risk on a credit scoring model and follow its mitigation.":
+    "Registre un riesgo de sesgo en un modelo de calificación crediticia y siga su mitigación.",
+  "Give a privacy risk an owner and a mitigation deadline.":
+    "Asigne a un riesgo de privacidad un responsable y una fecha límite de mitigación.",
+  "Review the third-party AI vendors you rely on and track the risks they bring.":
+    "Revise los proveedores de IA externos de los que depende y siga los riesgos que aportan.",
+  "Review a chatbot provider before procurement signs the contract.":
+    "Revise un proveedor de chatbot antes de que compras firme el contrato.",
+  "Track the risks of a vendor that stores your customer data.":
+    "Siga los riesgos de un proveedor que almacena los datos de sus clientes.",
+  "Work through the requirements of the EU AI Act, ISO 42001, NIST AI RMF and other frameworks. See how far along you are in each one.":
+    "Trabaje los requisitos de la EU AI Act, ISO 42001, NIST AI RMF y otros marcos. Vea cuánto ha avanzado en cada uno.",
+  "Find the EU AI Act requirements that have no evidence yet.":
+    "Encuentre los requisitos de la EU AI Act que todavía no tienen evidencia.",
+  "Check your progress on ISO 42001.": "Compruebe su avance en ISO 42001.",
+  "Write, approve and review the AI policies your organization follows. Track the training people need.":
+    "Redacte, apruebe y revise las políticas de IA de su organización. Siga la formación que necesita cada persona.",
+  "Send the acceptable use policy for approval.":
+    "Envíe la política de uso aceptable para su aprobación.",
+  "Record who has completed AI literacy training.":
+    "Registre quién ha completado la formación en alfabetización en IA.",
+  "Test your LLM applications for quality, safety and bias. Run experiments with scorers and compare results side by side.":
+    "Pruebe la calidad, la seguridad y el sesgo de sus aplicaciones LLM. Ejecute experimentos con evaluadores y compare los resultados lado a lado.",
+  "Check that a new model version answers as well as the old one.":
+    "Compruebe que una nueva versión del modelo responde tan bien como la anterior.",
+  "Test a chatbot for harmful or biased answers before release.":
+    "Pruebe un chatbot para detectar respuestas dañinas o sesgadas antes de su lanzamiento.",
+  "Route LLM requests through one gateway with cost tracking, guardrails and logs.":
+    "Dirija las solicitudes a LLM por una sola pasarela con seguimiento de costes, barreras de protección y registros.",
+  "Set a monthly spending limit across all your LLM endpoints.":
+    "Fije un límite de gasto mensual para todos sus endpoints de LLM.",
+  "Block or mask personal data in prompts before they reach a model.":
+    "Bloquee u oculte los datos personales de los prompts antes de que lleguen a un modelo.",
+  "Govern what your AI agents can do. Each tool call is checked against keys, guardrails and approval rules. The gateway logs each call.":
+    "Controle lo que pueden hacer sus agentes de IA. Cada llamada a una herramienta se comprueba con claves, barreras de protección y reglas de aprobación. La pasarela registra cada llamada.",
+  "Require approval before an agent runs a command that deletes files.":
+    "Exija una aprobación antes de que un agente ejecute un comando que borre archivos.",
+  "Review the tool calls an agent made during one run.":
+    "Revise las llamadas a herramientas que hizo un agente durante una ejecución.",
+  "Set up your organization: users with their roles, branding, notifications, single sign-on and extensions.":
+    "Configure su organización: usuarios con sus roles, marca, notificaciones, inicio de sesión único y extensiones.",
+  "Invite a colleague and give them the Reviewer role.":
+    "Invite a un colega y asígnele el rol Revisor.",
+  "Turn on single sign-on for your organization.":
+    "Active el inicio de sesión único para su organización.",
 };

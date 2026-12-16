@@ -10,15 +10,17 @@ import {
 } from "../mcp/oauth";
 import { getUserGrantsQuery, revokeUserGrantQuery } from "../utils/mcpOAuth.utils";
 import { getOrganizationByIdQuery } from "../utils/organization.utils";
-import { redirectDisplayHost, redirectsToWebsite } from "../mcp/oauthRedirect";
+import { hostedAssistantFor, redirectDisplayHost, redirectsToWebsite } from "../mcp/oauthRedirect";
 
 const FILE = "mcpOAuth.ctrl.ts";
 
 /**
  * What the consent page shows: the client asking, where the browser goes
  * afterwards (its host, which the MCP authorization spec requires the page to
- * show), the organization the connection will act in (the session's; none for
- * a pure super admin), and whether this user may allow it.
+ * show), the web assistant that address belongs to when it is the published
+ * callback of one (Claude, ChatGPT), the organization the connection will act
+ * in (the session's; none for a pure super admin), and whether this user may
+ * allow it.
  */
 export async function getAuthorizationRequestHandler(req: Request, res: Response) {
   const fn = "getAuthorizationRequestHandler";
@@ -48,6 +50,7 @@ export async function getAuthorizationRequestHandler(req: Request, res: Response
         clientName: request.clientName,
         redirectHost: redirectDisplayHost(request.redirectUri),
         redirectsToWebsite: redirectsToWebsite(request.redirectUri),
+        hostedAssistant: hostedAssistantFor(request.redirectUri),
         organizationName: organization?.name ?? null,
         canAllow: canUseMcp(req),
       }),

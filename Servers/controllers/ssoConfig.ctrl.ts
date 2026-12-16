@@ -201,8 +201,10 @@ export const checkSSOStatus = async (req: Request, res: Response) => {
       ? await getSSOConfigQuery(organizationId, provider)
       : await getFirstEnabledSSOConfigQuery(provider);
 
+    // This answer is public, so a turned-off configuration reads the same as
+    // none: it must not tell a caller which organizations set SSO up.
     if (!config || (organizationId && !config.is_enabled)) {
-      return res.status(200).json(STATUS_CODE[200]({ isEnabled: false, hasConfig: !!config }));
+      return res.status(200).json(STATUS_CODE[200]({ isEnabled: false, hasConfig: false }));
     }
     if (provider === "OIDC") {
       try {
