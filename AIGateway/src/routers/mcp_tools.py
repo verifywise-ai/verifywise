@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 
 from crud.mcp_tools import get_all_tools, get_tools_by_server, update_tool
 from services.mcp_tool_access import RISK_LEVELS
+from services.mcp_tool_names import exposed_name
 from utils.auth import get_org_id, require_admin
 
 logger = logging.getLogger(__name__)
@@ -20,11 +21,18 @@ VALID_RISK_LEVELS = RISK_LEVELS
 
 @router.get("", status_code=status.HTTP_200_OK)
 async def list_tools(request: Request) -> Any:
-    """List all active tools for the organization."""
+    """List all active tools for the organization.
+
+    agent_name is the name agents see and call (server-prefixed, shortened
+    when long), so the UI never re-implements the naming rule."""
     org_id = get_org_id(request)
 
     tools = await get_all_tools(org_id)
-    return {"tools": tools}
+    return {
+        "tools": [
+            {**t, "agent_name": exposed_name(t["server_slug"], t["tool_name"])} for t in tools
+        ]
+    }
 
 
 # ---------------------------------------------------------------------------
