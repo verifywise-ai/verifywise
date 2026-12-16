@@ -152,3 +152,58 @@ def test_normal_pattern_properties_failure_gives_problem():
     schema = {"patternProperties": {"^x_": {"type": "integer"}}}
     assert argument_problem(18, schema, {"x_a": "s"}) == "$.x_a: type 'integer'"
     assert argument_problem(18, schema, {"x_a": 1, "y": "s"}) is None
+
+
+def test_catastrophic_pattern_with_additional_properties_false(caplog):
+    import time
+
+    schema = {"patternProperties": {"^(a|aa)+$": {}}, "additionalProperties": False}
+    start = time.monotonic()
+    with caplog.at_level(logging.WARNING):
+        assert argument_problem(21, schema, {"a" * 5000 + "b": 1}) is None
+    assert time.monotonic() - start < 1
+    assert len(_warnings(caplog)) == 1
+
+
+def test_catastrophic_pattern_with_unevaluated_properties_false(caplog):
+    import time
+
+    schema = {"patternProperties": {"^(a|aa)+$": {}}, "unevaluatedProperties": False}
+    start = time.monotonic()
+    with caplog.at_level(logging.WARNING):
+        assert argument_problem(22, schema, {"a" * 5000 + "b": 1}) is None
+    assert time.monotonic() - start < 1
+    assert len(_warnings(caplog)) == 1
+
+
+def test_catastrophic_pattern_with_unevaluated_properties_draft2019(caplog):
+    schema = {
+        "$schema": "https://json-schema.org/draft/2019-09/schema",
+        "patternProperties": {"^(a|aa)+$": {}},
+        "unevaluatedProperties": False,
+    }
+    with caplog.at_level(logging.WARNING):
+        assert argument_problem(23, schema, {"a" * 5000 + "b": 1}) is None
+    assert len(_warnings(caplog)) == 1
+
+
+def test_additional_properties_false_failure_gives_problem():
+    schema = {"type": "object", "properties": {"a": {}}, "additionalProperties": False}
+    problem = argument_problem(24, schema, {"a": 1, "zz": 2})
+    assert problem == "$: additionalProperties False"
+    assert argument_problem(24, schema, {"a": 1}) is None
+
+
+def test_additional_properties_respects_pattern_properties():
+    schema = {"patternProperties": {"^x_": {}}, "additionalProperties": False}
+    assert argument_problem(25, schema, {"x_a": 1}) is None
+    assert argument_problem(25, schema, {"y": 1}) == "$: additionalProperties False"
+
+
+def test_unevaluated_properties_false_failure_gives_problem():
+    schema = {"properties": {"a": {}}, "unevaluatedProperties": False}
+    assert argument_problem(26, schema, {"a": 1, "b": 2}) == "$: unevaluatedProperties False"
+    assert argument_problem(26, schema, {"a": 1}) is None
+    draft2019 = dict(schema, **{"$schema": "https://json-schema.org/draft/2019-09/schema"})
+    assert argument_problem(27, draft2019, {"a": 1, "b": 2}) == "$: unevaluatedProperties False"
+    assert argument_problem(27, draft2019, {"a": 1}) is None

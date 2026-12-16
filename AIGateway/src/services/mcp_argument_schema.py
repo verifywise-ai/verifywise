@@ -16,7 +16,8 @@ from typing import Any, Optional
 import referencing
 import referencing.exceptions
 import regex
-from jsonschema import Draft202012Validator
+from referencing.jsonschema import lookup_recursive_ref
+from jsonschema import Draft201909Validator, Draft202012Validator
 from jsonschema.exceptions import SchemaError, ValidationError, best_match
 from jsonschema.validators import extend, validator_for
 
@@ -62,9 +63,172 @@ def _pattern_properties(validator, pattern_properties, instance, schema):
                 yield from validator.descend(value, subschema, path=key, schema_path=patrn)
 
 
+# The helpers below mirror jsonschema 4.26.0 (_keywords, _utils, _legacy_keywords).
+# Only the pattern match call changed: stdlib re -> _search (timeout-bounded).
+
+
+def _extras_msg(extras):
+    verb = "was" if len(extras) == 1 else "were"
+    return ", ".join(repr(extra) for extra in extras), verb
+
+
+def _is_valid(errors) -> bool:
+    return next(errors, None) is None
+
+
+def _find_additional_properties(instance, schema):
+    properties = schema.get("properties", {})
+    patterns = "|".join(schema.get("patternProperties", {}))
+    for prop in instance:
+        if prop not in properties:
+            if patterns and _search(patterns, prop):
+                continue
+            yield prop
+
+
+def _additional_properties(validator, additional, instance, schema):
+    if not validator.is_type(instance, "object"):
+        return
+    extras = set(_find_additional_properties(instance, schema))
+    if validator.is_type(additional, "object"):
+        for extra in extras:
+            yield from validator.descend(instance[extra], additional, path=extra)
+    elif not additional and extras:
+        if "patternProperties" in schema:
+            verb = "does" if len(extras) == 1 else "do"
+            joined = ", ".join(repr(each) for each in sorted(extras))
+            patterns = ", ".join(repr(each) for each in sorted(schema["patternProperties"]))
+            yield ValidationError(f"{joined} {verb} not match any of the regexes: {patterns}")
+        else:
+            error = "Additional properties are not allowed (%s %s unexpected)"
+            yield ValidationError(error % _extras_msg(sorted(extras, key=str)))
+
+
+def _evaluated_keys_2020(validator, instance, schema):
+    if validator.is_type(schema, "boolean"):
+        return []
+    evaluated_keys = []
+    for ref_keyword in ("$ref", "$dynamicRef"):
+        ref = schema.get(ref_keyword)
+        if ref is not None:
+            resolved = validator._resolver.lookup(ref)
+            evaluated_keys.extend(
+                _evaluated_keys_2020(
+                    validator.evolve(schema=resolved.contents, _resolver=resolved.resolver),
+                    instance,
+                    resolved.contents,
+                )
+            )
+    properties = schema.get("properties")
+    if validator.is_type(properties, "object"):
+        evaluated_keys += properties.keys() & instance.keys()
+    for keyword in ["additionalProperties", "unevaluatedProperties"]:
+        if (subschema := schema.get(keyword)) is None:
+            continue
+        evaluated_keys += (
+            key for key, value in instance.items() if _is_valid(validator.descend(value, subschema))
+        )
+    return evaluated_keys + _evaluated_keys_common(validator, instance, schema, _evaluated_keys_2020)
+
+
+def _evaluated_keys_2019(validator, instance, schema):
+    if validator.is_type(schema, "boolean"):
+        return []
+    evaluated_keys = []
+    ref = schema.get("$ref")
+    if ref is not None:
+        resolved = validator._resolver.lookup(ref)
+        evaluated_keys.extend(
+            _evaluated_keys_2019(
+                validator.evolve(schema=resolved.contents, _resolver=resolved.resolver),
+                instance,
+                resolved.contents,
+            )
+        )
+    if "$recursiveRef" in schema:
+        resolved = lookup_recursive_ref(validator._resolver)
+        evaluated_keys.extend(
+            _evaluated_keys_2019(
+                validator.evolve(schema=resolved.contents, _resolver=resolved.resolver),
+                instance,
+                resolved.contents,
+            )
+        )
+    for keyword in ["properties", "additionalProperties", "unevaluatedProperties"]:
+        if keyword in schema:
+            schema_value = schema[keyword]
+            if validator.is_type(schema_value, "boolean") and schema_value:
+                evaluated_keys += instance.keys()
+            elif validator.is_type(schema_value, "object"):
+                for prop in schema_value:
+                    if prop in instance:
+                        evaluated_keys.append(prop)
+    return evaluated_keys + _evaluated_keys_common(validator, instance, schema, _evaluated_keys_2019)
+
+
+def _evaluated_keys_common(validator, instance, schema, recurse):
+    """patternProperties, dependentSchemas, allOf/oneOf/anyOf and if/then/else."""
+    evaluated_keys = []
+    if "patternProperties" in schema:
+        for prop in instance:
+            for patrn in schema["patternProperties"]:
+                if _search(patrn, prop):
+                    evaluated_keys.append(prop)
+    if "dependentSchemas" in schema:
+        for prop, subschema in schema["dependentSchemas"].items():
+            if prop in instance:
+                evaluated_keys += recurse(validator, instance, subschema)
+    for keyword in ["allOf", "oneOf", "anyOf"]:
+        for subschema in schema.get(keyword, []):
+            if _is_valid(validator.descend(instance, subschema)):
+                evaluated_keys += recurse(validator, instance, subschema)
+    if "if" in schema:
+        if validator.evolve(schema=schema["if"]).is_valid(instance):
+            evaluated_keys += recurse(validator, instance, schema["if"])
+            if "then" in schema:
+                evaluated_keys += recurse(validator, instance, schema["then"])
+        elif "else" in schema:
+            evaluated_keys += recurse(validator, instance, schema["else"])
+    return evaluated_keys
+
+
+def _unevaluated_properties(find_keys):
+    def keyword(validator, unevaluated, instance, schema):
+        if not validator.is_type(instance, "object"):
+            return
+        evaluated_keys = find_keys(validator, instance, schema)
+        unevaluated_keys = []
+        for prop in instance:
+            if prop not in evaluated_keys:
+                for _ in validator.descend(
+                    instance[prop], unevaluated, path=prop, schema_path=prop
+                ):
+                    unevaluated_keys.append(prop)  # noqa: PERF401
+        if unevaluated_keys:
+            if unevaluated is False:
+                error = "Unevaluated properties are not allowed (%s %s unexpected)"
+                yield ValidationError(error % _extras_msg(sorted(unevaluated_keys, key=str)))
+            else:
+                error = (
+                    "Unevaluated properties are not valid under "
+                    "the given schema (%s %s unevaluated and invalid)"
+                )
+                yield ValidationError(error % _extras_msg(unevaluated_keys))
+
+    return keyword
+
+
 @lru_cache(maxsize=None)
 def _timed_validator(cls):
-    return extend(cls, {"pattern": _pattern, "patternProperties": _pattern_properties})
+    overrides = {
+        "pattern": _pattern,
+        "patternProperties": _pattern_properties,
+        "additionalProperties": _additional_properties,
+    }
+    if "unevaluatedProperties" in cls.VALIDATORS:
+        finder = _evaluated_keys_2019 if cls is Draft201909Validator else _evaluated_keys_2020
+        overrides["unevaluatedProperties"] = _unevaluated_properties(finder)
+    return extend(cls, overrides)
 
 
 def _path(error) -> str:
