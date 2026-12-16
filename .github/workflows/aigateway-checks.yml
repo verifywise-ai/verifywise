@@ -129,6 +129,7 @@ jobs:
             tests/test_25_mcp_token_proxy.py \
             tests/test_26_mcp_client_compat.py \
             tests/test_mcp_hook_tool_acls.py \
+            tests/unit/test_unit_mcp_tool_access.py \
             tests/test_mcp_hook_result_outcome.py \
             tests/test_mcp_hook_request_validation.py \
             tests/test_mcp_proxy_guardrail_mask.py \
