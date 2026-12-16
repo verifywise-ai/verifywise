@@ -628,7 +628,6 @@ describe("copilot usage routes", () => {
       COPILOT_USAGE_CERTIFICATE: "placeholder-certificate",
       COPILOT_USAGE_PRIVATE_KEY: "placeholder-key",
       COPILOT_USAGE_HASH_KEY: "placeholder-hash-key",
-      COPILOT_USAGE_ORG_IDS: "*",
       FRONTEND_URL: "https://app.example.test",
     });
     jest.clearAllMocks();
@@ -1005,8 +1004,8 @@ describe("copilot usage routes", () => {
     expect([off.status, off.body.data.enabled]).toEqual([200, false]);
   });
 
-  it("are closed to an organization off the pilot list, with the shared extension routes", async () => {
-    process.env.COPILOT_USAGE_ORG_IDS = String(b.orgId);
+  it("are closed to every organization while a credential is missing, with the shared extension routes", async () => {
+    process.env.COPILOT_USAGE_HASH_KEY = "";
     const shared = "/api/extensions/copilot-usage";
     const statuses = [
       await a.request.get(`${BASE}/settings`),
@@ -1020,7 +1019,45 @@ describe("copilot usage routes", () => {
       await a.request.post(`${shared}/sync`).send({}),
     ].map((res) => res.status);
     expect(statuses).toEqual(Array(9).fill(404));
-    await b.request.get(`${BASE}/settings`).expect(200);
+    await b.request.get(`${BASE}/settings`).expect(404);
+    await b.request.get(`${shared}/runs/status`).expect(404);
+
+    process.env.COPILOT_USAGE_HASH_KEY = "placeholder-hash-key";
+    await a.request.get(`${BASE}/settings`).expect(200);
     await b.request.get(`${shared}/runs/status`).expect(200);
+  });
+
+  it("stay open to every organization with a leftover COPILOT_USAGE_ORG_IDS value", async () => {
+    process.env.COPILOT_USAGE_ORG_IDS = String(b.orgId);
+    try {
+      const shared = "/api/extensions/copilot-usage";
+      await a.request.get(`${BASE}/settings`).expect(200);
+      await a.request.get(`${shared}/runs/status`).expect(200);
+      await b.request.get(`${BASE}/settings`).expect(200);
+    } finally {
+      delete process.env.COPILOT_USAGE_ORG_IDS;
+    }
+  });
+
+  it("open the live prompt preview only to the organization listed for it", async () => {
+    process.env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS = String(a.orgId);
+    try {
+      const preview = (who: typeof a) =>
+        who.request.post(`${BASE}/prompts/preview`).send({ period: "24h" });
+      for (const path of ["/settings", "/access"]) {
+        expect((await a.request.get(`${BASE}${path}`).expect(200)).body.data.prompt_preview).toBe(
+          true,
+        );
+        expect((await b.request.get(`${BASE}${path}`).expect(200)).body.data.prompt_preview).toBe(
+          false,
+        );
+      }
+      const refused = await preview(b);
+      expect([refused.status, refused.body.data?.code]).toEqual([404, "prompt_preview_off"]);
+      // Org A passes the gate; it then stops on its missing Microsoft connection.
+      expect((await preview(a)).body.data?.code).not.toBe("prompt_preview_off");
+    } finally {
+      delete process.env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS;
+    }
   });
 });

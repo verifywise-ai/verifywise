@@ -367,10 +367,10 @@ router.use(requireExtensionEnabled("mlflow"));
 The key → id lookup is cached in process. The catalog only changes through
 migrations.
 
-Copilot usage adds a check before the catalog lookup: an organization that is
-not on the pilot list gets the same 404 as a key that is not in the catalog, and
-`isExtensionEnabledForOrganization` answers false for it. The catalog service
-hides the extension from such an organization the same way (`listAll` leaves it
+Copilot usage adds a check before the catalog lookup: on a deployment without
+the Microsoft app credentials, every organization gets the same 404 as a key
+that is not in the catalog, and `isExtensionEnabledForOrganization` answers
+false. The catalog service hides the extension the same way (`listAll` leaves it
 out, `getByKey`, `enable` and `updateConfiguration` answer 404). The check
 reads the environment on every call and is never cached.
 
@@ -468,7 +468,7 @@ that always reads **Enabled** or **Disabled**.
 | `jira-incidents` | data_management | none (post-enable panel, stored in `jira_incidents_config`) | `Servers/extensions/jira-incidents/` | `Extensions/jira-incidents/` | Imported incidents; a Jira chip on the incidents table and the incident header (`components/JiraIssueChip`) |
 | `dataset-bulk-upload` | data_management | none | `Servers/extensions/dataset-bulk-upload/` | `Extensions/dataset-bulk-upload/` | Datasets → **Bulk upload** |
 | `framework-import` | data_management | none | `Servers/extensions/framework-import/` (routers in `Servers/routes/v1/frameworkImport.route.ts` and `Servers/routes/v1/importedFrameworkAssessment.route.ts`) | `Framework/Components/FrameworkImportModal.tsx` | Organizational frameworks page → **Imported frameworks** list and **Import from Excel**; a use case's Frameworks tab → add an imported framework and assess it like a bundled one. |
-| `copilot-usage` | monitoring | none (the connection is made on its settings panel) | `Servers/extensions/copilot-usage/` (router in `Servers/routes/v1/copilotUsage.route.ts`) | `Extensions/copilot-usage/` | The extension's own settings page: Microsoft 365 connection, teams, settings, automatic checks, who is notified about findings. Pilot organizations only. Sensitive uses and their approvals are edited on `/shadow-ai/copilot`. |
+| `copilot-usage` | monitoring | none (the connection is made on its settings panel) | `Servers/extensions/copilot-usage/` (router in `Servers/routes/v1/copilotUsage.route.ts`) | `Extensions/copilot-usage/` | The extension's own settings page: Microsoft 365 connection, teams, settings, automatic checks, who is notified about findings. Needs the deployment's Microsoft app credentials. Sensitive uses and their approvals are edited on `/shadow-ai/copilot`. |
 
 Client dirs are relative to `Clients/src/presentation/pages/`.
 
@@ -508,7 +508,7 @@ enabled can call the route.
 | `/api/extensions/jira-incidents` | `GET/PUT /config`, `GET /jira/projects`, `GET /jira/issue-types?project=`, `GET /jira/statuses?project=&issue_type=` (with `default_map_in` / `default_map_out`), `GET /jira/priorities` (with `default_severity_map`), `GET /jira/labels?query=`, `GET /events?limit=` (1–200, default 50), `GET /links?incident_ids=` (at most 500) | `extension.admin` (Admin) on every route, reads included, **except `GET /links`**: it is registered before the extension gate, open to any member, and returns `[]` when the extension is disabled. Errors: 400 bad input or "Connect to Jira first" on the pickers, 502 Jira's answer (401 from Jira included) or a network failure. |
 | `/api/extensions/dataset-bulk-upload` | `POST /upload` (multipart, one file per request, 30 MB, CSV/XLS/XLSX; 413/415 on error; 400 when the metadata links a model or use case outside the organization, checked in `dataset.utils.ts` for the core dataset routes too) | Admin, Editor |
 | `/api/v1/framework-import` (the first extension router under `/api/v1`; it is not mounted under `/api/extensions`) | `GET /template`, `POST /import`, `GET /imported`, `PATCH /imported/:id`, `DELETE /imported/:id` | `ext.frameworkImport.edit` (Admin, Editor) on everything except `GET /imported`. `POST /import` takes at most 5000 rows and answers 400 with the full result, per-row `errors` included, under `data` when validation fails; nothing is written then. 400 for an id that is not a positive integer or a PATCH field of the wrong type, 404 for another organization's id. A re-import updates the framework in place and reports `added` / `updated` / `retired` / `removed`. `DELETE /imported/:id` answers 409 with `use_cases` while a use case uses it. |
-| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET /findings`, `GET /findings/:id`, `POST /findings/:id/dismiss`, `GET/PUT /settings`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` for `/coverage`, the findings, the purposes and the approvals, `extension.admin` for the rest, reads included; both are held by Admin. 404 for an organization that is not on the pilot list, 403 when the extension is off. See [Copilot usage](#copilot-usage). |
+| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET /findings`, `GET /findings/:id`, `POST /findings/:id/dismiss`, `GET/PUT /settings`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` for `/coverage`, the findings, the purposes and the approvals, `extension.admin` for the rest, reads included; both are held by Admin. 404 when the deployment lacks the Microsoft app credentials, 403 when the extension is off. See [Copilot usage](#copilot-usage). |
 | `/api/v1/imported-framework-assessments` (the extension gate applies to `POST /projects/:projectId` only, so attached frameworks stay readable and assessable when the extension is turned off) | `GET/POST /projects/:projectId`, `DELETE /projects/:projectId/:linkId`, `GET /links/:linkId/tree`, `GET /links/:linkId/dashboard`, `GET/PATCH /links/:linkId/impl/:level/:implId`, `GET/PUT /links/:linkId/impl/:level/:implId/risks` | `useCase.edit` (Admin, Editor) on attach and detach; every route also needs access to the use case (403). See [Imported frameworks](../domains/compliance-frameworks.md#imported-frameworks). |
 
 The full list is in `Servers/swagger.yaml` under `/extensions/...`.
@@ -1175,13 +1175,12 @@ is never stored. See [Checks](#checks). The [Findings tab](#findings-tab) lists 
 the Overview tab counts the open ones, and the [prompt report](#live-prompt-preview) shows the
 result beside each prompt.
 
-**Availability.** Copilot usage is open only to pilot organizations
-(`copilot-usage/copilotUsage.availability.ts`). It needs all four credentials
-(`COPILOT_USAGE_CLIENT_ID`, `_CERTIFICATE`, `_PRIVATE_KEY`, `_HASH_KEY`) and the
-organization's id in `COPILOT_USAGE_ORG_IDS` (comma separated, or `*` for every
-organization). Missing or blank credentials close it for everyone. For an
-organization that is not available, the catalog list leaves it out and every
-route answers 404, even if the organization enabled it before. The values are
+**Availability.** Copilot usage is available to every organization on a
+deployment with the Microsoft app credentials set
+(`copilot-usage/copilotUsage.availability.ts`). It needs all four
+(`COPILOT_USAGE_CLIENT_ID`, `_CERTIFICATE`, `_PRIVATE_KEY`, `_HASH_KEY`).
+Missing or blank credentials close it for everyone: the catalog list leaves it
+out and every route answers 404, even for an organization that enabled it before. The values are
 read from the environment on every call and never cached, so a change applies
 once the backend has been restarted with it.
 `COPILOT_USAGE_HASH_KEY` keys the hashes that stand for people and prompts
@@ -1213,7 +1212,7 @@ for the purposes and approvals, `requireCopilotResults` for the results (also
 `authorize("extension.admin")` for all the others. The one exception is
 `GET /access`: it tells every member what they may open, and asks the same
 function as `requireCopilotResults` (`access.service.ts`). Both permissions are
-held by the Admin role, so in practice an Admin of a pilot organization that
+held by the Admin role, so in practice an Admin of an organization that
 enabled the extension gets in, but a role that holds only one of them reaches
 only that group of routes. The roles Reviewer, Editor and Auditor hold neither,
 and no list lets a person in without the permission. A new route must name its own permission. Success is `200` with `{ message: "OK", data }`.
@@ -1639,7 +1638,9 @@ Limits of what a figure would mean:
 For checking Microsoft's export against a test tenant (`prompts.service.ts`,
 client `pages/ShadowAI/CopilotPage.tsx`). It shows an Admin all prompts of the
 chosen teams, also those that nobody flagged, so it is off unless the backend
-has `COPILOT_USAGE_PROMPT_PREVIEW=true` (exactly). Off, the route answers 404
+lists the organization in `COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS` (comma-separated
+organization ids, no wildcard, so a shared deployment never opens it to every
+organization). Off, the route answers 404
 `prompt_preview_off` and the page says that there is nothing to report yet.
 
 `POST /prompts/preview` reads the members of the saved teams, then each

@@ -19,8 +19,8 @@ export const copilotSetupContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      title: 'Pilot organizations only',
-      text: 'Copilot usage is open to pilot organizations. If you don\'t see a Copilot usage card on the Extensions page, it isn\'t available to your organization yet. Contact VerifyWise to join the pilot.',
+      title: 'Needs Microsoft app credentials',
+      text: 'Copilot usage is available to every organization once the VerifyWise deployment has its Microsoft app credentials set. If you don\'t see a Copilot usage card on the Extensions page, they aren\'t set yet. Ask whoever runs your VerifyWise deployment to set them.',
     },
     {
       type: 'heading',

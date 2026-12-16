@@ -13480,7 +13480,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
     method: 'POST',
     path: '/v1/copilot-usage/prompts/preview',
     summary: "Read recent Copilot prompts of the saved teams",
-    description: "For test tenants; off unless the deployment sets COPILOT_USAGE_PROMPT_PREVIEW. Reads the chosen period live from Microsoft and answers the newest 200 prompts of up to 50 people. Each prompt has the result of its check when the viewer may open the results. Nothing is stored; each view is recorded in the audit ledger.",
+    description: "For test tenants; off unless the deployment lists the organization in COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS. Reads the chosen period live from Microsoft and answers the newest 200 prompts of up to 50 people. Each prompt has the result of its check when the viewer may open the results. Nothing is stored; each view is recorded in the audit ledger.",
     requiresAuth: true,
     requestBody: {
       "period": "24h | 7d | 30d | all (optional)",

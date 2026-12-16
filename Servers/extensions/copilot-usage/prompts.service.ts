@@ -200,7 +200,7 @@ export async function previewPrompts(
   body?: unknown,
   withResults = false,
 ): Promise<PromptPreview> {
-  if (!isPromptPreviewEnabled()) throw new CopilotUsageError("prompt_preview_off");
+  if (!isPromptPreviewEnabled(orgId)) throw new CopilotUsageError("prompt_preview_off");
   const period = validatePeriod(body);
   return inOrganizationQueryScope(orgId, async () => {
     const connection = await loadConnection(orgId);

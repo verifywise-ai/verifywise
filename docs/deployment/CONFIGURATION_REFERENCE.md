@@ -338,7 +338,7 @@ MLflow, Azure AI Foundry, Jira Assets and Jira incidents call the address an Adm
 
 ### Copilot usage
 
-Connects an organization to its Microsoft 365 tenant. It is open only to pilot organizations and needs a Microsoft Entra app registration that you own. It sends the text of the prompts it checks to the provider of the LLM key the organization chooses, and does not store that text. Details: [Extensions, Copilot usage](../technical/infrastructure/extensions.md#copilot-usage).
+Connects an organization to its Microsoft 365 tenant. It is available to every organization once the deployment has a Microsoft Entra app registration that you own. It sends the text of the prompts it checks to the provider of the LLM key the organization chooses, and does not store that text. Details: [Extensions, Copilot usage](../technical/infrastructure/extensions.md#copilot-usage).
 
 | Variable | Description | Required |
 |----------|-------------|----------|
@@ -346,11 +346,10 @@ Connects an organization to its Microsoft 365 tenant. It is open only to pilot o
 | `COPILOT_USAGE_CERTIFICATE` | The app's public certificate, PEM | For Copilot usage |
 | `COPILOT_USAGE_PRIVATE_KEY` | The certificate's private key, PEM, without a passphrase | For Copilot usage |
 | `COPILOT_USAGE_HASH_KEY` | A random secret for the keyed hashes that stand for people and prompts. Keep it: after a change every person and prompt counts as new | For Copilot usage |
-| `COPILOT_USAGE_ORG_IDS` | Organization ids that may use it, comma separated (`3,7`), or `*` for all | For Copilot usage |
-| `COPILOT_USAGE_PROMPT_PREVIEW` | `true` lets Admins read recent prompts of the chosen teams live from Microsoft. Nothing is stored. Only for a test tenant; leave it unset for customers. It adds the Prompts tab | No |
+| `COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS` | Comma-separated organization ids whose Admins may read recent prompts of the chosen teams live from Microsoft. Nothing is stored. Only for a test tenant; never list a customer organization. There is no wildcard. It adds the Prompts tab for those organizations | No |
 
-- If any of the first four is missing or blank, Copilot usage is unavailable to every organization.
-- If `COPILOT_USAGE_ORG_IDS` is empty or does not list an organization, that organization does not see the extension in the catalog and its routes answer 404. The value is read on every request, but the backend only sees a changed environment after it restarts.
+- With the first four set, every organization sees Copilot usage in the catalog and an Admin can enable it.
+- If any of the first four is missing or blank, Copilot usage is unavailable to every organization: it does not show in the catalog and its routes answer 404. The values are read on every request, but the backend only sees a changed environment after it restarts.
 - If the certificate or key is not valid PEM, or does not match the certificate registered in Entra, the connect step fails and nothing is stored.
 - Write a PEM value on one line, with a literal `\n` between its lines. The server turns each `\n` back into a line break.
 
@@ -359,7 +358,6 @@ COPILOT_USAGE_CLIENT_ID=00000000-0000-0000-0000-000000000000
 COPILOT_USAGE_CERTIFICATE="-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----"
 COPILOT_USAGE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----"
 COPILOT_USAGE_HASH_KEY=<output of: openssl rand -hex 32>
-COPILOT_USAGE_ORG_IDS=2
 ```
 
 Set them on the backend and, with the same values, on the worker, which runs the syncs. `docker-compose.yml` passes only the variables it lists to each container, so uncomment the Copilot usage block of both, or use an env file as `docker-compose.prod.yml` does. The Ansible templates, the Kubernetes manifests and the Helm chart do not pass these variables yet.

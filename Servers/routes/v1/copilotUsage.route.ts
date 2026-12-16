@@ -2,7 +2,7 @@
  * Copilot usage extension, served at /api/v1/copilot-usage: the Microsoft 365 connection,
  * the teams it covers, its settings, its purposes and their approvals, and what was and was not
  * checked. Every route needs a token, the extension enabled for the caller's
- * organization (404 for one that is not in the pilot) and a permission, reads included:
+ * organization (404 when the deployment lacks the Microsoft app credentials) and a permission, reads included:
  * organization.admin for the purposes, the approvals and the results (requireCopilotResults, for
  * its own refusal), extension.admin for everything else. The one exception is /access, which
  * tells every member what they may open. The permission is set per
@@ -61,7 +61,7 @@ router.put("/settings", extensionAdmin, updateCopilotUsageSettings);
 router.put("/teams", extensionAdmin, updateCopilotUsageTeams);
 router.post("/teams/check", extensionAdmin, checkCopilotUsageTeam);
 
-// 404 unless the deployment turned the preview on (COPILOT_USAGE_PROMPT_PREVIEW).
+// 404 unless the deployment lists the organization in COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS.
 router.post("/prompts/preview", extensionAdmin, previewCopilotUsagePrompts);
 
 router.post("/connection/notice", extensionAdmin, confirmCopilotUsageNotice);

@@ -14,7 +14,7 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'All nine extensions ship with VerifyWise, so there is nothing to download or install. Each one stays off until an Admin enables it for the organization. A tenth, Copilot usage, is open to pilot organizations only and is not listed for anyone else.',
+      text: 'All nine extensions ship with VerifyWise, so there is nothing to download or install. Each one stays off until an Admin enables it for the organization. A tenth, Copilot usage, is listed only when the VerifyWise deployment has its Microsoft app credentials set.',
     },
     {
       type: 'callout',
@@ -130,7 +130,7 @@ export const extensionsContent: ArticleContent = {
         { name: 'Jira incidents', category: 'Data management', summary: 'Imports new Jira issues as incidents and keeps their status in sync both ways' },
         { name: 'Dataset bulk upload', category: 'Data management', summary: 'Uploads many dataset files at once, with PII detection' },
         { name: 'Framework import', category: 'Data management', summary: 'Imports a compliance framework from an Excel file' },
-        { name: 'Copilot usage (pilot)', category: 'Monitoring', summary: 'Checks the Microsoft 365 Copilot prompts of chosen teams against your list of sensitive uses' },
+        { name: 'Copilot usage', category: 'Monitoring', summary: 'Checks the Microsoft 365 Copilot prompts of chosen teams against your list of sensitive uses' },
       ],
     },
     {
@@ -444,7 +444,7 @@ export const extensionsContent: ArticleContent = {
       type: 'heading',
       id: 'copilot-usage',
       level: 3,
-      text: 'Copilot usage (pilot)',
+      text: 'Copilot usage',
     },
     {
       type: 'paragraph',
