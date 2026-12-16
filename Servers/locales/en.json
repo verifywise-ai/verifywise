@@ -1911,5 +1911,13 @@
   "MFA is not enabled": "MFA is not enabled",
   "No pending MFA enrollment. Start setup again.": "No pending MFA enrollment. Start setup again.",
   "Your role does not allow changing files": "Your role does not allow changing files",
-  "Your role does not allow changing models": "Your role does not allow changing models"
+  "Your role does not allow changing models": "Your role does not allow changing models",
+  "Add a Microsoft app registration before you connect": "Add a Microsoft app registration before you connect",
+  "Send the application (client) ID, the certificate and the private key as text of up to 20,000 characters each": "Send the application (client) ID, the certificate and the private key as text of up to 20,000 characters each",
+  "Enter the application (client) ID of the app registration, for example 00000000-0000-0000-0000-000000000000.": "Enter the application (client) ID of the app registration, for example 00000000-0000-0000-0000-000000000000.",
+  "The certificate could not be read. Paste the certificate in PEM format.": "The certificate could not be read. Paste the certificate in PEM format.",
+  "The certificate has expired. Upload a certificate that is still valid.": "The certificate has expired. Upload a certificate that is still valid.",
+  "The private key could not be read. Paste the unencrypted private key in PEM format.": "The private key could not be read. Paste the unencrypted private key in PEM format.",
+  "The private key does not belong to this certificate.": "The private key does not belong to this certificate.",
+  "Disconnect Microsoft 365 before you change the app registration.": "Disconnect Microsoft 365 before you change the app registration."
 }

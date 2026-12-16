@@ -508,7 +508,7 @@ enabled can call the route.
 | `/api/extensions/jira-incidents` | `GET/PUT /config`, `GET /jira/projects`, `GET /jira/issue-types?project=`, `GET /jira/statuses?project=&issue_type=` (with `default_map_in` / `default_map_out`), `GET /jira/priorities` (with `default_severity_map`), `GET /jira/labels?query=`, `GET /events?limit=` (1–200, default 50), `GET /links?incident_ids=` (at most 500) | `extension.admin` (Admin) on every route, reads included, **except `GET /links`**: it is registered before the extension gate, open to any member, and returns `[]` when the extension is disabled. Errors: 400 bad input or "Connect to Jira first" on the pickers, 502 Jira's answer (401 from Jira included) or a network failure. |
 | `/api/extensions/dataset-bulk-upload` | `POST /upload` (multipart, one file per request, 30 MB, CSV/XLS/XLSX; 413/415 on error; 400 when the metadata links a model or use case outside the organization, checked in `dataset.utils.ts` for the core dataset routes too) | Admin, Editor |
 | `/api/v1/framework-import` (the first extension router under `/api/v1`; it is not mounted under `/api/extensions`) | `GET /template`, `POST /import`, `GET /imported`, `PATCH /imported/:id`, `DELETE /imported/:id` | `ext.frameworkImport.edit` (Admin, Editor) on everything except `GET /imported`. `POST /import` takes at most 5000 rows and answers 400 with the full result, per-row `errors` included, under `data` when validation fails; nothing is written then. 400 for an id that is not a positive integer or a PATCH field of the wrong type, 404 for another organization's id. A re-import updates the framework in place and reports `added` / `updated` / `retired` / `removed`. `DELETE /imported/:id` answers 409 with `use_cases` while a use case uses it. |
-| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET /findings`, `GET /findings/:id`, `POST /findings/:id/dismiss`, `GET/PUT /settings`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` for `/coverage`, the findings, the purposes and the approvals, `extension.admin` for the rest, reads included; both are held by Admin. 404 when the deployment lacks the Microsoft app credentials, 403 when the extension is off. See [Copilot usage](#copilot-usage). |
+| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET /findings`, `GET /findings/:id`, `POST /findings/:id/dismiss`, `GET/PUT /settings`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, `GET/PUT/DELETE /app-registration`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` for `/coverage`, the findings, the purposes and the approvals, `extension.admin` for the rest, reads included; both are held by Admin. 403 when the extension is off. See [Copilot usage](#copilot-usage). |
 | `/api/v1/imported-framework-assessments` (the extension gate applies to `POST /projects/:projectId` only, so attached frameworks stay readable and assessable when the extension is turned off) | `GET/POST /projects/:projectId`, `DELETE /projects/:projectId/:linkId`, `GET /links/:linkId/tree`, `GET /links/:linkId/dashboard`, `GET/PATCH /links/:linkId/impl/:level/:implId`, `GET/PUT /links/:linkId/impl/:level/:implId/risks` | `useCase.edit` (Admin, Editor) on attach and detach; every route also needs access to the use case (403). See [Imported frameworks](../domains/compliance-frameworks.md#imported-frameworks). |
 
 The full list is in `Servers/swagger.yaml` under `/extensions/...`.
@@ -1235,6 +1235,9 @@ and no list lets a person in without the permission. A new route must name its o
 | POST | `/connection/consent/complete` | `{ state, error? }` | `connection` |
 | POST | `/connection/check` | | `connection` |
 | DELETE | `/connection` | | `connection` |
+| GET | `/app-registration` | | `registration` |
+| PUT | `/app-registration` | `{ clientId, certificate, privateKey }`: strings of up to 20,000 characters, the certificate and the unencrypted key in PEM | `registration`; 400 `invalid_app_registration` or a check of `credentials.service`, 409 `disconnect_first` while connected |
+| DELETE | `/app-registration` | | `registration`; 409 `disconnect_first` while connected |
 | GET | `/purposes` | | `{ purposes, approvals, teams, ai_app, owners }`: everything the Sensitive uses tab shows |
 | POST | `/purposes` | `name`, and any of `description`, `examples`, `rule`, `owner_id`, `policy_id`, `enabled`; no other field | the purpose |
 | POST | `/purposes/starter` | | the purposes added |
@@ -1245,18 +1248,25 @@ and no list lets a person in without the permission. A new route must name its o
 | DELETE | `/approvals/:id` | | `{ id }` |
 
 `connection` is `{ status, status_reason, tenant_id, tenant_admin_email,
-connected_at, notice_confirmed_at }`. An error is `{ message, data: { message,
+connected_at, notice_confirmed_at }`. `registration` is `{ source, clientId,
+certificateThumbprint, certificateExpiresAt, redirectUri, canEdit }`: never the
+certificate, the private key or the hash key. An error is `{ message, data: { message,
 code } }` for a 4xx and `{ message, error: { message, code } }` for a 502, with
 a stable `code` the screen reacts to (`copilotUsage.errors.ts`): 400 for bad
 input or a refused sign-in (`invalid_earlier_days` and
 `earlier_prompts_not_confirmed` for the settings; for the new routes `invalid_purpose`,
 `invalid_owner`, `owner_required`, `invalid_policy`, `too_many_purposes`,
-`invalid_approval`, `invalid_use_case` and `too_many_approvals`), 403
+`invalid_approval`, `invalid_use_case` and `too_many_approvals`; for the app
+registration `invalid_app_registration`, `invalid_client_id`,
+`invalid_certificate`, `certificate_expired`, `invalid_private_key` and
+`key_mismatch`), 403
 `not_a_member`, 404 `group_not_found`, `prompt_preview_off`,
 `purpose_not_found` and `approval_not_found`, 409
 `not_connected`, `no_teams`, `audit_ledger_off`, `permission_missing`,
 `tenant_in_use`, `disconnect_first`, `sync_in_progress`, `duplicate_purpose`,
-`no_ai_app`, `use_case_not_approved` and `purpose_prohibited`, 502
+`no_ai_app`, `use_case_not_approved`, `purpose_prohibited` and
+`app_registration_missing` (a sign-in, consent, check or Microsoft read with no
+app registration, the organization's or the deployment's), 502
 `microsoft_unavailable`, `microsoft_error`, `period_too_long` and
 `read_too_slow`. Teams can be saved only while the
 connection is `active`. `POST /teams/check` counts the people in a group,

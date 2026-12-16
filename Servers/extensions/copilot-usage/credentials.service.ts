@@ -4,6 +4,7 @@ import { sequelize } from "../../database/db";
 import { decrypt, encrypt } from "../../utils/encryption.utils";
 import { frontendBaseUrl } from "../../utils/frontendUrl.utils";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
+import { CopilotCredentialsError, type CopilotCredentialsErrorCode } from "./copilotUsage.errors";
 
 /**
  * The Microsoft app credentials Copilot usage signs in with, and the key it hashes
@@ -38,37 +39,8 @@ export interface AppRegistrationView {
   canEdit: boolean;
 }
 
-export type CopilotCredentialsErrorCode =
-  | "invalid_client_id"
-  | "invalid_certificate"
-  | "certificate_expired"
-  | "invalid_private_key"
-  | "key_mismatch"
-  | "disconnect_first";
-
-const ERROR_MESSAGES: Record<CopilotCredentialsErrorCode, string> = {
-  invalid_client_id:
-    "Enter the application (client) ID of the app registration, for example 00000000-0000-0000-0000-000000000000.",
-  invalid_certificate: "The certificate could not be read. Paste the certificate in PEM format.",
-  certificate_expired: "The certificate has expired. Upload a certificate that is still valid.",
-  invalid_private_key:
-    "The private key could not be read. Paste the unencrypted private key in PEM format.",
-  key_mismatch: "The private key does not belong to this certificate.",
-  disconnect_first: "Disconnect Microsoft 365 before you change the app registration.",
-};
-
-/** Refusal with a fixed code and message: never carries the submitted text. */
-export class CopilotCredentialsError extends Error {
-  readonly code: CopilotCredentialsErrorCode;
-  /** 409 for disconnect_first, 400 for every invalid input. */
-  readonly status: 400 | 409;
-  constructor(code: CopilotCredentialsErrorCode) {
-    super(ERROR_MESSAGES[code]);
-    this.name = "CopilotCredentialsError";
-    this.code = code;
-    this.status = code === "disconnect_first" ? 409 : 400;
-  }
-}
+// The refusals live with the extension's other error codes, so the controller can answer them.
+export { CopilotCredentialsError, type CopilotCredentialsErrorCode };
 
 interface CredentialsRow {
   client_id: string | null;

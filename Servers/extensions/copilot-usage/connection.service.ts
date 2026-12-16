@@ -201,10 +201,15 @@ async function attemptExists(
 
 const SIGN_IN_REFUSALS = ["not_admin", "nonce_mismatch", "no_tenant", "exchange_failed"] as const;
 
-/** An outage or a fixed catch-all code; only our own error code is logged. */
+/**
+ * An outage, a missing app registration or a fixed catch-all code; only our own error code is
+ * logged.
+ */
 export function microsoftFailure(error: unknown, functionName: string): CopilotUsageError {
   const code =
     error instanceof GraphError || error instanceof MicrosoftAuthError ? error.code : "unexpected";
+  // No registration: the Admin's to fix in the settings, not a failure of Microsoft's.
+  if (code === "not_configured") return new CopilotUsageError("app_registration_missing");
   logStructured("error", `Copilot usage Microsoft call failed: ${code}`, functionName, fileName);
   return new CopilotUsageError(
     code === "unavailable" || code === "throttled" ? "microsoft_unavailable" : "microsoft_error",
