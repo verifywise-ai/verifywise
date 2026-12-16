@@ -1,17 +1,9 @@
-import {
-  Button,
-  Divider,
-  IconButton,
-  Stack,
-  Typography,
-  useTheme,
-  Box,
-  SelectChangeEvent,
-} from "@mui/material";
+import { Divider, Stack, Typography, useTheme, Box, SelectChangeEvent } from "@mui/material";
 import React, { Suspense, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { ReactComponent as Background } from "../../../assets/imgs/background-grid.svg";
 import Checkbox from "../../../components/Inputs/Checkbox";
+import { CustomizableButton } from "../../../components/button/customizable-button";
 import Field from "../../../components/Inputs/Field";
 import singleTheme from "../../../themes/v1SingleTheme";
 import { useLocation, useNavigate } from "react-router";
@@ -136,6 +128,10 @@ interface FormValues {
 }
 
 // Initial state for the form
+/** Text buttons that read as links: bold, no side padding, aligned with the text around them. */
+const linkButtonSx = { fontSize: 13, fontWeight: 600, px: "4px", minWidth: 0 };
+const backToSignInSx = { ...linkButtonSx, alignSelf: "center" };
+
 const initialState: FormValues = {
   email: isDemoApp ? "verifywise@email.com" : "",
   password: isDemoApp ? "Verifywise#1" : "",
@@ -577,14 +573,15 @@ const Login: React.FC = () => {
                 Welcome to VerifyWise! To get started, log in with your superadmin credentials to
                 create an organization and invite users.
               </Typography>
-              <IconButton
-                disableRipple
+              <CustomizableButton
+                variant="text"
+                iconOnly
+                ariaLabel="Close banner"
+                size="small"
                 onClick={() => setShowSetupBanner(false)}
-                aria-label="Close banner"
-                sx={{ padding: 0 }}
               >
                 <X size={16} color={singleTheme.alertStyles.info.text} />
-              </IconButton>
+              </CustomizableButton>
             </Stack>
           )}
           {mfaChallenge ? (
@@ -600,30 +597,23 @@ const Login: React.FC = () => {
                 value={mfaCode}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => setMfaCode(e.target.value)}
               />
-              <Button
+              <CustomizableButton
                 type="submit"
-                disableRipple
                 variant="contained"
-                disabled={!mfaCode.trim()}
-                sx={singleTheme.buttons.primary.contained}
-              >
-                Verify
-              </Button>
-              <Typography
-                sx={{
-                  color: singleTheme.buttons.primary.contained.backgroundColor,
-                  fontSize: 13,
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                  textAlign: "center",
-                }}
+                text="Verify"
+                fullWidth
+                isDisabled={!mfaCode.trim()}
+                testId="button-login-verify"
+              />
+              <CustomizableButton
+                variant="text"
+                text="Back to sign in"
+                sx={backToSignInSx}
                 onClick={() => {
                   setMfaChallenge(null);
                   setMfaCode("");
                 }}
-              >
-                Back to sign in
-              </Typography>
+              />
             </Stack>
           ) : selection ? (
             <Stack sx={{ gap: theme.spacing(7.5) }}>
@@ -643,27 +633,20 @@ const Login: React.FC = () => {
                 getOptionValue={(option) => option._id}
                 sx={{ width: 360 }}
               />
-              <Button
+              <CustomizableButton
                 type="submit"
-                disableRipple
                 variant="contained"
-                disabled={!selectedOrgId}
-                sx={singleTheme.buttons.primary.contained}
-              >
-                Continue
-              </Button>
-              <Typography
-                sx={{
-                  color: singleTheme.buttons.primary.contained.backgroundColor,
-                  fontSize: 13,
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                  textAlign: "center",
-                }}
+                text="Continue"
+                fullWidth
+                isDisabled={!selectedOrgId}
+                testId="button-login-continue"
+              />
+              <CustomizableButton
+                variant="text"
+                text="Back to sign in"
+                sx={backToSignInSx}
                 onClick={backToSignIn}
-              >
-                Back to sign in
-              </Typography>
+              />
             </Stack>
           ) : (
             <Stack sx={{ gap: theme.spacing(7.5) }}>
@@ -705,30 +688,25 @@ const Login: React.FC = () => {
                   }}
                   size="small"
                 />
-                <Typography
-                  sx={{
-                    color: singleTheme.buttons.primary.contained.backgroundColor,
-                    fontSize: 13,
-                    fontWeight: "bold",
-                    cursor: "pointer",
-                  }}
+                <CustomizableButton
+                  variant="text"
+                  text="Forgot password"
+                  sx={linkButtonSx}
+                  testId="button-login-forgot-password"
                   onClick={() => {
                     navigate("/forgot-password", {
                       state: { email: values.email },
                     });
                   }}
-                >
-                  Forgot password
-                </Typography>
+                />
               </Stack>
-              <Button
+              <CustomizableButton
                 type="submit"
-                disableRipple
                 variant="contained"
-                sx={singleTheme.buttons.primary.contained}
-              >
-                Sign in
-              </Button>
+                text="Sign in"
+                fullWidth
+                testId="button-login-sign-in"
+              />
               {ssoFeatureEnabled && (
                 <>
                   {/* Divider with "or" */}
