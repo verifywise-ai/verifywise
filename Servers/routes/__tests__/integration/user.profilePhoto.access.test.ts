@@ -30,6 +30,9 @@ jest.mock("../../../controllers/user.ctrl", () => ({
   getUserById: jest.fn((_req: any, res: any) => res.status(200).json({ id: 1 })),
   loginUser: jest.fn((_req: any, res: any) => res.status(200).json({ token: "jwt" })),
   selectLoginOrganization: jest.fn((_req: any, res: any) => res.status(202).json({ token: "jwt" })),
+  verifyLoginMfa: jest.fn((_req: any, res: any) => res.status(202).json({ token: "jwt" })),
+  startMfaSetup: jest.fn((_req: any, res: any) => res.status(200).json({ secret: "s" })),
+  confirmMfaSetup: jest.fn((_req: any, res: any) => res.status(202).json({ token: "jwt" })),
   loginUserWithMicrosoft: jest.fn((_req: any, res: any) => res.status(200).json({ token: "jwt" })),
   loginUserWithOidc: jest.fn((_req: any, res: any) => res.status(200).json({ token: "jwt" })),
   updateUserById: jest.fn((_req: any, res: any) => res.status(200).json({ updated: true })),
@@ -47,6 +50,14 @@ jest.mock("../../../controllers/user.ctrl", () => ({
   patchPreferencesForCurrentUser: jest.fn((_req: any, res: any) =>
     res.status(200).json({ date_format: "MM-DD-YYYY", language: "de" }),
   ),
+}));
+
+jest.mock("../../../controllers/mfa.ctrl", () => ({
+  getMfaStatusHandler: jest.fn((_req: any, res: any) => res.status(200).json({})),
+  enrollMfaHandler: jest.fn((_req: any, res: any) => res.status(200).json({})),
+  confirmMfaEnrollmentHandler: jest.fn((_req: any, res: any) => res.status(200).json({})),
+  disableMfaHandler: jest.fn((_req: any, res: any) => res.status(200).json({})),
+  rotateRecoveryCodesHandler: jest.fn((_req: any, res: any) => res.status(200).json({})),
 }));
 
 // Stub auth to set req.userId from a test header (simulates JWT identity)

@@ -1,28 +1,25 @@
-import {
-  Button,
-  Divider,
-  IconButton,
-  Stack,
-  Typography,
-  useTheme,
-  Box,
-  SelectChangeEvent,
-} from "@mui/material";
+import { Divider, Stack, Typography, useTheme, Box, SelectChangeEvent } from "@mui/material";
 import React, { Suspense, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { ReactComponent as Background } from "../../../assets/imgs/background-grid.svg";
 import Checkbox from "../../../components/Inputs/Checkbox";
+import { CustomizableButton } from "../../../components/button/customizable-button";
 import Field from "../../../components/Inputs/Field";
 import singleTheme from "../../../themes/v1SingleTheme";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { logEngine } from "../../../../application/tools/log.engine";
 import Alert from "../../../components/Alert";
 import { ENV_VARs } from "../../../../../env.vars";
 import {
+  confirmMfaSetup,
   loginUser,
   selectLoginOrganization,
+  startMfaSetup,
+  verifyMfaLogin,
+  type LoginSession,
   type OrganizationSelection,
 } from "../../../../application/repository/user.repository";
+import MfaEnrollmentDialog from "../../../components/Mfa/MfaEnrollmentDialog";
 import { checkOrganizationExists } from "../../../../application/repository/organization.repository";
 import { useStartLoginSession } from "../../../../application/hooks/useStartLoginSession";
 import {
@@ -131,6 +128,10 @@ interface FormValues {
 }
 
 // Initial state for the form
+/** Text buttons that read as links: bold, no side padding, aligned with the text around them. */
+const linkButtonSx = { fontSize: 13, fontWeight: 600, px: "4px", minWidth: 0 };
+const backToSignInSx = { ...linkButtonSx, alignSelf: "center" };
+
 const initialState: FormValues = {
   email: isDemoApp ? "verifywise@email.com" : "",
   password: isDemoApp ? "Verifywise#1" : "",
@@ -189,20 +190,39 @@ const loginErrorMessage = (error: LoginError): string => {
 
 const Login: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const startLoginSession = useStartLoginSession();
+  // Sent here after joining an organization with an account that has MFA.
+  const joinState = location.state as { email?: string; notice?: string } | null;
   // State for form values
-  const [values, setValues] = useState<FormValues>(initialState);
+  const [values, setValues] = useState<FormValues>(() =>
+    joinState?.email ? { ...initialState, email: joinState.email } : initialState,
+  );
   // A user in several organizations picks one after the password check.
   const [selection, setSelection] = useState<
     (OrganizationSelection & { rememberMe: boolean }) | null
   >(null);
   const [selectedOrgId, setSelectedOrgId] = useState<number | "">("");
+  const [mfaChallenge, setMfaChallenge] = useState<{
+    mfaToken: string;
+    rememberMe: boolean;
+  } | null>(null);
+  const [mfaSetup, setMfaSetup] = useState<{ mfaSetupToken: string; rememberMe: boolean } | null>(
+    null,
+  );
+  const [mfaCode, setMfaCode] = useState("");
+  const verifiedSessionRef = React.useRef<{
+    session: LoginSession | OrganizationSelection;
+    rememberMe: boolean;
+  } | null>(null);
 
-  const loginText = selection
-    ? "Choose an organization"
-    : isDemoApp
-      ? "Click on Sign in button directly to continue"
-      : "Log in to your account";
+  const loginText = mfaChallenge
+    ? "Two-factor authentication"
+    : selection
+      ? "Choose an organization"
+      : isDemoApp
+        ? "Click on Sign in button directly to continue"
+        : "Log in to your account";
 
   //disabled overlay state/modal
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -210,7 +230,7 @@ const Login: React.FC = () => {
     variant: "success" | "info" | "warning" | "error";
     title?: string;
     body: string;
-  } | null>(null);
+  } | null>(() => (joinState?.notice ? { variant: "info", body: joinState.notice } : null));
   const [showSetupBanner, setShowSetupBanner] = useState(false);
   const ssoFeatureEnabled = useSsoFeatureEnabled();
   const [ssoOrgs, setSsoOrgs] = useState<SsoOrgProviders[]>([]);
@@ -359,6 +379,15 @@ const Login: React.FC = () => {
 
         if (response.status === 202) {
           const data = response.data.data;
+          if ("requiresMfa" in data) {
+            setMfaCode("");
+            setMfaChallenge({ mfaToken: data.mfaToken, rememberMe: values.rememberMe });
+            return;
+          }
+          if ("requiresMfaSetup" in data) {
+            setMfaSetup({ mfaSetupToken: data.mfaSetupToken, rememberMe: values.rememberMe });
+            return;
+          }
           if ("requiresOrganizationSelection" in data) {
             setSelection({ ...data, rememberMe: values.rememberMe });
             return;
@@ -370,6 +399,39 @@ const Login: React.FC = () => {
         setIsSubmitting(false);
         showError(loginErrorMessage(error));
       });
+  };
+
+  const handleVerifyMfa = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!mfaChallenge) return;
+    setIsSubmitting(true);
+    try {
+      const response = await verifyMfaLogin({
+        mfaToken: mfaChallenge.mfaToken,
+        code: mfaCode.replace(/\s+/g, ""),
+      });
+      const data = response.data.data;
+      setMfaChallenge(null);
+      if ("requiresOrganizationSelection" in data) {
+        setSelection({ ...data, rememberMe: mfaChallenge.rememberMe });
+      } else {
+        startLoginSession(data, mfaChallenge.rememberMe);
+      }
+    } catch (error) {
+      showError(loginErrorMessage(error as LoginError));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const finishMfaSetup = () => {
+    const verified = verifiedSessionRef.current;
+    if (!verified) return;
+    if ("requiresOrganizationSelection" in verified.session) {
+      setSelection({ ...verified.session, rememberMe: verified.rememberMe });
+    } else {
+      startLoginSession(verified.session, verified.rememberMe);
+    }
   };
 
   const handleSelectOrganization = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -438,7 +500,34 @@ const Login: React.FC = () => {
         }}
       />
 
-      <form onSubmit={selection ? handleSelectOrganization : handleSubmit}>
+      {mfaSetup && (
+        <MfaEnrollmentDialog
+          open
+          title="Two-factor authentication required"
+          onClose={() => setMfaSetup(null)}
+          enroll={async () => {
+            const res = await startMfaSetup({ mfaSetupToken: mfaSetup.mfaSetupToken });
+            return res.data.data;
+          }}
+          verify={async (code) => {
+            const res = await confirmMfaSetup({
+              mfaSetupToken: mfaSetup.mfaSetupToken,
+              code,
+            });
+            verifiedSessionRef.current = {
+              session: res.data.data,
+              rememberMe: mfaSetup.rememberMe,
+            };
+            return { recoveryCodes: res.data.data.recoveryCodes ?? [] };
+          }}
+          onVerified={finishMfaSetup}
+        />
+      )}
+      <form
+        onSubmit={
+          selection ? handleSelectOrganization : mfaChallenge ? handleVerifyMfa : handleSubmit
+        }
+      >
         <Stack
           className="reg-admin-form"
           sx={{
@@ -484,17 +573,49 @@ const Login: React.FC = () => {
                 Welcome to VerifyWise! To get started, log in with your superadmin credentials to
                 create an organization and invite users.
               </Typography>
-              <IconButton
-                disableRipple
+              <CustomizableButton
+                variant="text"
+                iconOnly
+                ariaLabel="Close banner"
+                size="small"
                 onClick={() => setShowSetupBanner(false)}
-                aria-label="Close banner"
-                sx={{ padding: 0 }}
               >
                 <X size={16} color={singleTheme.alertStyles.info.text} />
-              </IconButton>
+              </CustomizableButton>
             </Stack>
           )}
-          {selection ? (
+          {mfaChallenge ? (
+            <Stack sx={{ gap: theme.spacing(7.5) }}>
+              <Typography sx={{ fontSize: 13, color: "text.secondary", textAlign: "center" }}>
+                Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+              </Typography>
+              <Field
+                label="Authentication or recovery code"
+                isRequired
+                placeholder="123456"
+                sx={fieldStyles}
+                value={mfaCode}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setMfaCode(e.target.value)}
+              />
+              <CustomizableButton
+                type="submit"
+                variant="contained"
+                text="Verify"
+                fullWidth
+                isDisabled={!mfaCode.trim()}
+                testId="button-login-verify"
+              />
+              <CustomizableButton
+                variant="text"
+                text="Back to sign in"
+                sx={backToSignInSx}
+                onClick={() => {
+                  setMfaChallenge(null);
+                  setMfaCode("");
+                }}
+              />
+            </Stack>
+          ) : selection ? (
             <Stack sx={{ gap: theme.spacing(7.5) }}>
               <Select
                 id="login-organization"
@@ -512,27 +633,20 @@ const Login: React.FC = () => {
                 getOptionValue={(option) => option._id}
                 sx={{ width: 360 }}
               />
-              <Button
+              <CustomizableButton
                 type="submit"
-                disableRipple
                 variant="contained"
-                disabled={!selectedOrgId}
-                sx={singleTheme.buttons.primary.contained}
-              >
-                Continue
-              </Button>
-              <Typography
-                sx={{
-                  color: singleTheme.buttons.primary.contained.backgroundColor,
-                  fontSize: 13,
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                  textAlign: "center",
-                }}
+                text="Continue"
+                fullWidth
+                isDisabled={!selectedOrgId}
+                testId="button-login-continue"
+              />
+              <CustomizableButton
+                variant="text"
+                text="Back to sign in"
+                sx={backToSignInSx}
                 onClick={backToSignIn}
-              >
-                Back to sign in
-              </Typography>
+              />
             </Stack>
           ) : (
             <Stack sx={{ gap: theme.spacing(7.5) }}>
@@ -574,30 +688,25 @@ const Login: React.FC = () => {
                   }}
                   size="small"
                 />
-                <Typography
-                  sx={{
-                    color: singleTheme.buttons.primary.contained.backgroundColor,
-                    fontSize: 13,
-                    fontWeight: "bold",
-                    cursor: "pointer",
-                  }}
+                <CustomizableButton
+                  variant="text"
+                  text="Forgot password"
+                  sx={linkButtonSx}
+                  testId="button-login-forgot-password"
                   onClick={() => {
                     navigate("/forgot-password", {
                       state: { email: values.email },
                     });
                   }}
-                >
-                  Forgot password
-                </Typography>
+                />
               </Stack>
-              <Button
+              <CustomizableButton
                 type="submit"
-                disableRipple
                 variant="contained"
-                sx={singleTheme.buttons.primary.contained}
-              >
-                Sign in
-              </Button>
+                text="Sign in"
+                fullWidth
+                testId="button-login-sign-in"
+              />
               {ssoFeatureEnabled && (
                 <>
                   {/* Divider with "or" */}

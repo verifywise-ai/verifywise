@@ -137,6 +137,8 @@ S3_SECRET_ACCESS_KEY=change-me
 |----------|-------------|---------|----------|
 | `JWT_SECRET` | Secret for signing access tokens | - | Yes |
 | `REFRESH_TOKEN_SECRET` | Secret for signing refresh tokens | - | Yes |
+| `MFA_ENFORCEMENT_ENABLED` | Require Admins to enroll in TOTP MFA | `false` | No |
+| `MFA_ENFORCEMENT_GRACE_DAYS` | Grace period (days) for Admins to enroll after MFA enforcement is enabled | `7` | No |
 
 **Security requirements:**
 - Minimum 64 characters (hex format recommended)

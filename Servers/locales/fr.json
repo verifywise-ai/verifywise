@@ -1921,6 +1921,10 @@
   "The owner must be an Admin of this organization": "Le responsable doit être un administrateur de cette organisation",
   "Only an Admin can open the Copilot usage results": "Seul un administrateur peut ouvrir les résultats de l'utilisation de Copilot",
   "Open Microsoft 365 Copilot": "Ouvrir Microsoft 365 Copilot",
+  "Invalid authentication code. Please try again.": "Code d’authentification non valide. Veuillez réessayer.",
+  "MFA disabled": "MFA désactivée",
+  "MFA is not enabled": "MFA n’est pas activée",
+  "No pending MFA enrollment. Start setup again.": "Aucune inscription MFA en attente. Recommencez la configuration.",
   "Your role does not allow changing files": "Votre rôle ne permet pas de modifier les fichiers",
   "Your role does not allow changing models": "Votre rôle ne permet pas de modifier les modèles"
 }

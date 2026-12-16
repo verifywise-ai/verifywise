@@ -11,6 +11,7 @@ import { Save as SaveIcon } from "lucide-react";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import CustomizableToast from "../../../components/Toast"; // Import CustomizableToast
 import { updatePassword } from "../../../../application/repository/user.repository";
+import MfaSettingsCard from "../../../components/Mfa/MfaSettingsCard";
 import { brand, background, radiusPx } from "../../../themes/palette";
 
 const PasswordForm: React.FC = () => {
@@ -290,6 +291,7 @@ const PasswordForm: React.FC = () => {
           proceedButtonVariant="contained"
         />
       )}
+      <MfaSettingsCard />
     </Box>
   );
 };

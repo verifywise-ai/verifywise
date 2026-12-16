@@ -12188,7 +12188,7 @@ export const userEndpoints: Endpoint[] = [
       "organizationId": "integer (required)",
     },
     responses: [
-      { status: 202, description: "Joined and logged in to the organization; the same body as a single-organization login" },
+      { status: 202, description: "Joined and logged in to the organization, with the same body as a single-organization login. For an account behind two-factor authentication the join stands but no session is issued: the body is `{ requiresSignIn: true }` and the user signs in through /users/login." },
       { status: 401, description: "Invalid email or password, or an invalid invitation link" },
       { status: 403, description: "The invitation was revoked, changed, or sent to a different email" },
       { status: 406, description: "The invitation link has expired" },
@@ -12454,6 +12454,94 @@ export const userEndpoints: Endpoint[] = [
     path: '/users/login-oidc',
     summary: "Login User With Oidc",
     requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Users",
+  },
+  {
+    method: 'POST',
+    path: '/users/login/mfa',
+    summary: "Verify Login Mfa",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Users",
+  },
+  {
+    method: 'POST',
+    path: '/users/login/mfa-setup/enroll',
+    summary: "Start Mfa Setup",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Users",
+  },
+  {
+    method: 'POST',
+    path: '/users/login/mfa-setup/verify',
+    summary: "Confirm Mfa Setup",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Users",
+  },
+  {
+    method: 'GET',
+    path: '/users/mfa/status',
+    summary: "Get Mfa Status Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Users",
+  },
+  {
+    method: 'POST',
+    path: '/users/mfa/enroll',
+    summary: "Enroll Mfa Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Users",
+  },
+  {
+    method: 'POST',
+    path: '/users/mfa/verify',
+    summary: "Confirm Mfa Enrollment Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Users",
+  },
+  {
+    method: 'POST',
+    path: '/users/mfa/disable',
+    summary: "Disable Mfa Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Users",
+  },
+  {
+    method: 'POST',
+    path: '/users/mfa/recovery-codes',
+    summary: "Rotate Recovery Codes Handler",
+    requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
       { status: 500, description: "Internal server error" },

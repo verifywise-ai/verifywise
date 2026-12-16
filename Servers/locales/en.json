@@ -1914,6 +1914,10 @@
   "The owner must be an Admin of this organization": "The owner must be an Admin of this organization",
   "Only an Admin can open the Copilot usage results": "Only an Admin can open the Copilot usage results",
   "Open Microsoft 365 Copilot": "Open Microsoft 365 Copilot",
+  "Invalid authentication code. Please try again.": "Invalid authentication code. Please try again.",
+  "MFA disabled": "MFA disabled",
+  "MFA is not enabled": "MFA is not enabled",
+  "No pending MFA enrollment. Start setup again.": "No pending MFA enrollment. Start setup again.",
   "Your role does not allow changing files": "Your role does not allow changing files",
   "Your role does not allow changing models": "Your role does not allow changing models"
 }
