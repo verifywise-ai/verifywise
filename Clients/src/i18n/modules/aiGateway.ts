@@ -855,6 +855,22 @@ export const de: Record<string, string> = {
   "No agent key uses this role.": "Kein Agentenschlüssel verwendet diese Rolle.",
   "An agent key left with no role has no risk ceiling, so its tool lists alone decide what it can call.":
     "Ein Agentenschlüssel ohne Rolle hat keine Risikoobergrenze, daher entscheiden allein seine Tool-Listen, was er aufrufen kann.",
+  "Submit server": "Server einreichen",
+  "Submit MCP server": "MCP-Server einreichen",
+  "An Admin reviews the server before agents can use it.":
+    "Ein Administrator prüft den Server, bevor Agenten ihn nutzen können.",
+  "Submitted for review. An Admin must approve it before agents can use it.":
+    "Zur Prüfung eingereicht. Ein Administrator muss ihn genehmigen, bevor Agenten ihn nutzen können.",
+  "Server approved": "Server genehmigt",
+  "Server rejected": "Server abgelehnt",
+  "Submission withdrawn": "Einreichung zurückgezogen",
+  "Could not approve the server": "Der Server konnte nicht genehmigt werden",
+  "Could not reject the server": "Der Server konnte nicht abgelehnt werden",
+  "Could not withdraw the submission": "Die Einreichung konnte nicht zurückgezogen werden",
+  "Reject server": "Server ablehnen",
+  "Slug": "Slug",
+  "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
+    "Agenten sehen die Tools dieses Servers als {slug}-<tool>. Eine Änderung des Slugs benennt sie für jeden verbundenen Agenten um.",
 };
 
 export const fr: Record<string, string> = {
@@ -1718,6 +1734,22 @@ export const fr: Record<string, string> = {
   "No agent key uses this role.": "Aucune clé d'agent n'utilise ce rôle.",
   "An agent key left with no role has no risk ceiling, so its tool lists alone decide what it can call.":
     "Une clé d'agent sans rôle n'a pas de plafond de risque : ses listes d'outils décident seules de ce qu'elle peut appeler.",
+  "Submit server": "Soumettre un serveur",
+  "Submit MCP server": "Soumettre un serveur MCP",
+  "An Admin reviews the server before agents can use it.":
+    "Un administrateur examine le serveur avant que les agents puissent l'utiliser.",
+  "Submitted for review. An Admin must approve it before agents can use it.":
+    "Soumis pour examen. Un administrateur doit l'approuver avant que les agents puissent l'utiliser.",
+  "Server approved": "Serveur approuvé",
+  "Server rejected": "Serveur rejeté",
+  "Submission withdrawn": "Soumission retirée",
+  "Could not approve the server": "Impossible d'approuver le serveur",
+  "Could not reject the server": "Impossible de rejeter le serveur",
+  "Could not withdraw the submission": "Impossible de retirer la soumission",
+  "Reject server": "Rejeter le serveur",
+  "Slug": "Identifiant (slug)",
+  "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
+    "Les agents voient les outils de ce serveur sous la forme {slug}-<outil>. Modifier l'identifiant les renomme pour chaque agent connecté.",
 };
 
 export const es: Record<string, string> = {
@@ -2576,4 +2608,20 @@ export const es: Record<string, string> = {
   "No agent key uses this role.": "Ninguna clave de agente usa este rol.",
   "An agent key left with no role has no risk ceiling, so its tool lists alone decide what it can call.":
     "Una clave de agente sin rol no tiene techo de riesgo, así que solo sus listas de herramientas deciden qué puede llamar.",
+  "Submit server": "Enviar servidor",
+  "Submit MCP server": "Enviar servidor MCP",
+  "An Admin reviews the server before agents can use it.":
+    "Un administrador revisa el servidor antes de que los agentes puedan usarlo.",
+  "Submitted for review. An Admin must approve it before agents can use it.":
+    "Enviado para revisión. Un administrador debe aprobarlo antes de que los agentes puedan usarlo.",
+  "Server approved": "Servidor aprobado",
+  "Server rejected": "Servidor rechazado",
+  "Submission withdrawn": "Envío retirado",
+  "Could not approve the server": "No se pudo aprobar el servidor",
+  "Could not reject the server": "No se pudo rechazar el servidor",
+  "Could not withdraw the submission": "No se pudo retirar el envío",
+  "Reject server": "Rechazar servidor",
+  "Slug": "Slug",
+  "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
+    "Los agentes ven las herramientas de este servidor como {slug}-<herramienta>. Cambiar el slug las renombra para cada agente conectado.",
 };

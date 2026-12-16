@@ -10,6 +10,9 @@ import {
   Activity,
   AlertTriangle,
   RotateCcw,
+  Check,
+  X,
+  Undo2,
 } from "lucide-react";
 import Toggle from "../../../components/Inputs/Toggle";
 import { EmptyState } from "../../../components/EmptyState";
@@ -34,6 +37,8 @@ import CustomizableSkeleton from "../../../components/Skeletons";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
+import { useIsAdmin } from "../../../../application/hooks/useIsAdmin";
+import { useAuth } from "../../../../application/hooks/useAuth";
 import { VWLink } from "../../../components/Link/VWLink";
 import MCPServerAuthFields, { ServerForm } from "./MCPServerAuthFields";
 
@@ -100,7 +105,25 @@ interface MCPServer {
   oauth_resource?: string;
   created_by_name: string;
   created_at: string;
+  approval_status?: ApprovalStatus;
+  submitted_by?: number | null;
+  review_notes?: string | null;
 }
+
+type ApprovalStatus = "active" | "pending_review" | "rejected";
+
+const REVIEW_NOTES_MAX = 1000;
+const SERVERS_PATH = "/ai-gateway/mcp/servers";
+
+const APPROVAL_FILTER_ITEMS = [
+  { _id: "all", name: "All" },
+  { _id: "pending_review", name: "Pending review" },
+  { _id: "rejected", name: "Rejected" },
+  { _id: "active", name: "Active" },
+];
+
+// A row from before the approval flow has no status and counts as active.
+const approvalOf = (srv: MCPServer): ApprovalStatus => srv.approval_status ?? "active";
 
 type DiscoveryChanges = { added: number; removed: number; changed: number; unchanged: number };
 
@@ -148,6 +171,13 @@ export default function MCPServersPage() {
   const formatDate = useFormattedDate();
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const isAdmin = useIsAdmin();
+  const { userRoleName, userId } = useAuth();
+  const isEditor = userRoleName === "Editor";
+  const [approvalFilter, setApprovalFilter] = useState("all");
+  const [rejectTarget, setRejectTarget] = useState<{ id: number; name: string } | null>(null);
+  const [rejectNotes, setRejectNotes] = useState("");
+  const [rejecting, setRejecting] = useState(false);
   const [servers, setServers] = useState<MCPServer[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -232,7 +262,7 @@ export default function MCPServersPage() {
     if (showSkeleton) setLoading(true);
     setLoadError(null);
     try {
-      const res = await apiServices.get<Record<string, any>>("/ai-gateway/mcp/servers");
+      const res = await apiServices.get<Record<string, any>>(SERVERS_PATH);
       if (seq === loadSeq.current) setServers(res?.data?.servers || []);
     } catch {
       if (seq === loadSeq.current) setLoadError("Failed to load MCP servers. Please try again.");
@@ -382,12 +412,18 @@ export default function MCPServersPage() {
     setIsModalOpen(true);
   };
 
+  const handleSlugChange = (value: string) => {
+    setForm((p) => ({ ...p, slug: value.toLowerCase().replace(/[^a-z0-9-]/g, "") }));
+  };
+
+  const slugChanged = isEditing && !!editingServer && form.slug !== editingServer.slug;
+
   const handleSubmit = async () => {
     if (!form.name.trim() || !form.url.trim()) {
       setFormError("Name and URL are required");
       return;
     }
-    if (editingId === null && !form.slug) {
+    if ((editingId === null || slugChanged) && !form.slug) {
       setFormError("Could not generate a valid slug from the name provided");
       return;
     }
@@ -439,12 +475,24 @@ export default function MCPServersPage() {
       let res: { data?: Record<string, any> } | undefined;
       if (editingId === null) {
         payload.slug = form.slug;
-        res = await apiServices.post("/ai-gateway/mcp/servers", payload);
+        res = await apiServices.post(
+          isAdmin ? SERVERS_PATH : `${SERVERS_PATH}/submissions`,
+          payload,
+        );
       } else {
-        res = await apiServices.patch(`/ai-gateway/mcp/servers/${editingId}`, payload);
+        if (slugChanged) payload.slug = form.slug;
+        res = await apiServices.patch(`${SERVERS_PATH}/${editingId}`, payload);
       }
       setIsModalOpen(false);
       setForm({ ...EMPTY_FORM });
+      if (!isAdmin) {
+        showAlert(
+          "success",
+          "Submitted for review. An Admin must approve it before agents can use it.",
+        );
+        await loadData();
+        return;
+      }
       reportDiscovery(
         "Server saved",
         res?.data?.server?.id ?? editingId ?? undefined,
@@ -456,6 +504,56 @@ export default function MCPServersPage() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const runReviewAction = async (
+    request: () => Promise<unknown>,
+    successTitle: string,
+    failureTitle: string,
+  ) => {
+    try {
+      await request();
+      showAlert("success", successTitle);
+    } catch (err: any) {
+      showAlert("error", failureTitle, getGatewayErrorText(err, failureTitle));
+    }
+    await loadData();
+  };
+
+  const handleApprove = (id: number) =>
+    runReviewAction(
+      () => apiServices.post(`${SERVERS_PATH}/${id}/approve`),
+      "Server approved",
+      "Could not approve the server",
+    );
+
+  const handleWithdraw = (id: number) =>
+    runReviewAction(
+      () => apiServices.delete(`${SERVERS_PATH}/submissions/${id}`),
+      "Submission withdrawn",
+      "Could not withdraw the submission",
+    );
+
+  const openRejectModal = (srv: MCPServer) => {
+    setRejectNotes("");
+    setRejectTarget({ id: srv.id, name: srv.name });
+  };
+
+  const handleReject = async () => {
+    if (!rejectTarget) return;
+    setRejecting(true);
+    const notes = rejectNotes.trim();
+    await runReviewAction(
+      () =>
+        apiServices.post(
+          `${SERVERS_PATH}/${rejectTarget.id}/reject`,
+          notes ? { notes } : undefined,
+        ),
+      "Server rejected",
+      "Could not reject the server",
+    );
+    setRejecting(false);
+    setRejectTarget(null);
   };
 
   const handleDelete = async () => {
@@ -531,6 +629,9 @@ export default function MCPServersPage() {
     return "Unknown";
   };
 
+  const visibleServers =
+    approvalFilter === "all" ? servers : servers.filter((s) => approvalOf(s) === approvalFilter);
+
   return (
     <PageHeaderExtended
       title="MCP Servers"
@@ -538,11 +639,13 @@ export default function MCPServersPage() {
       tipBoxEntity="mcp-servers"
       helpArticlePath="ai-gateway/mcp-servers"
       actionButton={
-        <CustomizableButton
-          text="Add server"
-          icon={<CirclePlus size={14} strokeWidth={1.5} />}
-          onClick={openCreateModal}
-        />
+        isAdmin || isEditor ? (
+          <CustomizableButton
+            text={isAdmin ? "Add server" : "Submit server"}
+            icon={<CirclePlus size={14} strokeWidth={1.5} />}
+            onClick={openCreateModal}
+          />
+        ) : undefined
       }
     >
       {alert && (
@@ -585,42 +688,66 @@ export default function MCPServersPage() {
         </EmptyState>
       ) : (
         <Box sx={{ px: 3, pb: 3 }}>
+          <Box sx={{ width: "200px", mb: "16px" }}>
+            <Select
+              id="mcp-approval-filter"
+              label="Approval"
+              value={approvalFilter}
+              items={APPROVAL_FILTER_ITEMS}
+              onChange={(e) => setApprovalFilter(e.target.value as string)}
+              getOptionValue={(item) => item._id}
+            />
+          </Box>
           <MCPTable
             id="mcp-servers-table"
             columns={[
               { label: "Name", width: 220 },
-              { label: "Health", width: 110 },
+              { label: "Health", width: 170 },
               { label: "Tools", width: 90 },
               { label: "Endpoint" },
               { label: "Added", width: 200 },
               { label: "Active", width: 80, align: "center" },
               { label: "", width: 90, align: "right" },
             ]}
-            rows={servers}
+            rows={visibleServers}
             rowKey={(srv) => srv.id}
-            onRowClick={(srv) => openEditModal(srv)}
+            onRowClick={isAdmin ? (srv) => openEditModal(srv) : undefined}
             renderRow={(srv) => [
               <Stack direction="row" alignItems="center" gap="8px">
                 <Server size={14} strokeWidth={1.5} color={palette.text.tertiary} />
                 <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{srv.name}</Typography>
               </Stack>,
-              <Tooltip
-                title={
-                  srv.health_status === "unhealthy" && srv.last_discovery_error
-                    ? srv.last_discovery_error
-                    : ""
-                }
-                arrow
-              >
-                <span>
-                  <Chip
-                    label={getHealthLabel(srv.health_status)}
-                    variant={getHealthChipVariant(srv.health_status)}
-                    size="small"
-                    uppercase={false}
-                  />
-                </span>
-              </Tooltip>,
+              <Stack direction="row" alignItems="center" gap="4px" flexWrap="wrap">
+                <Tooltip
+                  title={
+                    srv.health_status === "unhealthy" && srv.last_discovery_error
+                      ? srv.last_discovery_error
+                      : ""
+                  }
+                  arrow
+                >
+                  <span>
+                    <Chip
+                      label={getHealthLabel(srv.health_status)}
+                      variant={getHealthChipVariant(srv.health_status)}
+                      size="small"
+                      uppercase={false}
+                    />
+                  </span>
+                </Tooltip>
+                {approvalOf(srv) !== "active" && (
+                  <Tooltip title={srv.review_notes || ""} arrow>
+                    <span>
+                      <Chip
+                        label={approvalOf(srv) === "rejected" ? "Rejected" : "Pending review"}
+                        variant={approvalOf(srv) === "rejected" ? "error" : "warning"}
+                        size="small"
+                        uppercase={false}
+                      />
+                    </span>
+                  </Tooltip>
+                )}
+              </Stack>,
               srv.tool_count > 0 ? (
                 <VWLink
                   ariaLabel={
@@ -660,6 +787,7 @@ export default function MCPServersPage() {
                   checked={srv.is_active}
                   onChange={() => handleToggleActive(srv.id, srv.is_active)}
                   size="small"
+                  disabled={!isAdmin}
                 />
               </Box>,
               <Stack
@@ -669,40 +797,83 @@ export default function MCPServersPage() {
                 gap="2px"
                 onClick={(e) => e.stopPropagation()}
               >
-                <Tooltip title="Discover tools" arrow>
-                  <span>
+                {isAdmin && approvalOf(srv) !== "active" && (
+                  <Tooltip title="Approve" arrow>
                     <IconButton
                       size="small"
-                      onClick={() => handleDiscover(srv.id)}
-                      disabled={discoveringIds.has(srv.id)}
+                      onClick={() => handleApprove(srv.id)}
                       sx={{ p: 0.5 }}
-                      aria-label="Discover tools"
-                      aria-busy={discoveringIds.has(srv.id)}
+                      aria-label="Approve"
                     >
-                      {discoveringIds.has(srv.id) ? (
-                        <CircularProgress size={14} sx={{ color: palette.text.tertiary }} />
-                      ) : (
-                        <Search size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-                      )}
+                      <Check size={14} strokeWidth={1.5} color={palette.text.tertiary} />
                     </IconButton>
-                  </span>
-                </Tooltip>
-                <IconButton
-                  size="small"
-                  onClick={() => openEditModal(srv)}
-                  sx={{ p: 0.5 }}
-                  aria-label="Edit server"
-                >
-                  <Pencil size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-                </IconButton>
-                <IconButton
-                  size="small"
-                  onClick={() => setDeleteTarget({ id: srv.id, name: srv.name })}
-                  sx={{ p: 0.5 }}
-                  aria-label="Delete server"
-                >
-                  <Trash2 size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-                </IconButton>
+                  </Tooltip>
+                )}
+                {isAdmin && approvalOf(srv) !== "rejected" && (
+                  <Tooltip title="Reject" arrow>
+                    <IconButton
+                      size="small"
+                      onClick={() => openRejectModal(srv)}
+                      sx={{ p: 0.5 }}
+                      aria-label="Reject"
+                    >
+                      <X size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                    </IconButton>
+                  </Tooltip>
+                )}
+                {isEditor &&
+                  approvalOf(srv) !== "active" &&
+                  userId !== null &&
+                  srv.submitted_by === userId && (
+                    <Tooltip title="Withdraw" arrow>
+                      <IconButton
+                        size="small"
+                        onClick={() => handleWithdraw(srv.id)}
+                        sx={{ p: 0.5 }}
+                        aria-label="Withdraw"
+                      >
+                        <Undo2 size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                {isAdmin && (
+                  <>
+                    <Tooltip title="Discover tools" arrow>
+                      <span>
+                        <IconButton
+                          size="small"
+                          onClick={() => handleDiscover(srv.id)}
+                          disabled={discoveringIds.has(srv.id)}
+                          sx={{ p: 0.5 }}
+                          aria-label="Discover tools"
+                          aria-busy={discoveringIds.has(srv.id)}
+                        >
+                          {discoveringIds.has(srv.id) ? (
+                            <CircularProgress size={14} sx={{ color: palette.text.tertiary }} />
+                          ) : (
+                            <Search size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                          )}
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                    <IconButton
+                      size="small"
+                      onClick={() => openEditModal(srv)}
+                      sx={{ p: 0.5 }}
+                      aria-label="Edit server"
+                    >
+                      <Pencil size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      onClick={() => setDeleteTarget({ id: srv.id, name: srv.name })}
+                      sx={{ p: 0.5 }}
+                      aria-label="Delete server"
+                    >
+                      <Trash2 size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                    </IconButton>
+                  </>
+                )}
               </Stack>,
             ]}
           />
@@ -713,14 +884,16 @@ export default function MCPServersPage() {
       <StandardModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={isEditing ? "Edit server" : "Add MCP server"}
+        title={isEditing ? "Edit server" : isAdmin ? "Add MCP server" : "Submit MCP server"}
         description={
           isEditing
             ? "Update this server's configuration."
-            : "Register a new MCP-compatible tool server."
+            : isAdmin
+              ? "Register a new MCP-compatible tool server."
+              : "An Admin reviews the server before agents can use it."
         }
         onSubmit={handleSubmit}
-        submitButtonText={isEditing ? "Save changes" : "Add server"}
+        submitButtonText={isEditing ? "Save changes" : isAdmin ? "Add server" : "Submit server"}
         isSubmitting={isSubmitting}
         maxWidth="480px"
       >
@@ -734,9 +907,23 @@ export default function MCPServersPage() {
           />
 
           {isEditing ? (
-            <Typography sx={{ fontSize: 11, color: palette.text.tertiary }}>
-              Slug: <strong>{form.slug}</strong> (cannot be changed)
-            </Typography>
+            <>
+              <Field
+                label="Slug"
+                value={form.slug}
+                onChange={(e) => handleSlugChange(e.target.value)}
+              />
+              {slugChanged && (
+                <Typography sx={{ fontSize: 12, color: palette.status.warning.text }}>
+                  {fill(
+                    t(
+                      "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.",
+                    ),
+                    { slug: form.slug },
+                  )}
+                </Typography>
+              )}
+            </>
           ) : (
             form.slug && (
               <Typography sx={{ fontSize: 11, color: palette.text.tertiary }}>
@@ -786,6 +973,26 @@ export default function MCPServersPage() {
             </Typography>
           )}
         </Stack>
+      </StandardModal>
+
+      <StandardModal
+        isOpen={!!rejectTarget}
+        onClose={() => setRejectTarget(null)}
+        title="Reject server"
+        description=""
+        onSubmit={handleReject}
+        submitButtonText="Reject"
+        isSubmitting={rejecting}
+        maxWidth="400px"
+      >
+        <Field
+          label="Notes"
+          isOptional
+          type="description"
+          rows={3}
+          value={rejectNotes}
+          onChange={(e) => setRejectNotes(e.target.value.slice(0, REVIEW_NOTES_MAX))}
+        />
       </StandardModal>
 
       {/* Delete confirmation modal */}
