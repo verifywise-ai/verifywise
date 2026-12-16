@@ -19,6 +19,7 @@ from routers.proxy import router as proxy_router, wait_for_stream_accounting
 from routers.api_keys import router as api_keys_router
 from routers.budget import router as budget_router
 from routers.spend_limits import router as spend_limits_router
+from routers.log_integrity import router as log_integrity_router
 from routers.endpoints import router as endpoints_router
 from routers.spend import router as spend_router
 from routers.guardrails_crud import router as guardrails_crud_router
@@ -174,6 +175,7 @@ include_internal_router(app, prompts_router, tags=["CRUD"])
 include_internal_router(app, risk_router, tags=["CRUD"])
 include_internal_router(app, cache_router, tags=["CRUD"])
 include_internal_router(app, retention_router, tags=["CRUD"])
+include_internal_router(app, log_integrity_router, tags=["CRUD"])
 
 # MCP Gateway CRUD routes (internal)
 include_internal_router(app, mcp_agent_keys_router, tags=["MCP CRUD"])

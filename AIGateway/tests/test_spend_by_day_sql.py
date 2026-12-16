@@ -1,5 +1,4 @@
 import asyncio
-import inspect
 import os
 import re
 import sys
@@ -14,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 # Add src to path so imports work
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-import crud.guardrails as guardrails_crud
+import crud.log_seals as log_seals
 import routers.spend as spend_router
 from crud.spend import get_spend_by_day
 
@@ -54,13 +53,15 @@ async def test_hourly_labels_formatted_in_python():
 
 
 # Same bug class: `INTERVAL ':retention_days days'` put the bind parameter
-# inside a string literal, so the guardrail log purge could never run.
-def test_purge_sql_has_no_bind_param_inside_a_literal():
-    source = inspect.getsource(guardrails_crud.purge_guardrail_logs)
-    sql = text(re.findall(r'"""(.*?)"""', source, re.S)[1])
-    compiled = str(sql.compile(dialect=postgresql.dialect()))
-    assert _compiled_params(sql) == {"org_id", "cutoff", "batch_size"}
-    assert not re.search(r"'[^']*%\(\w+\)s[^']*'", compiled)
+# inside a string literal, so the guardrail log purge could never run. The
+# purges now delete through crud.log_seals.
+@pytest.mark.parametrize("log_type", ["spend", "guardrail", "agent_control"])
+def test_purge_sql_has_no_bind_param_inside_a_literal(log_type):
+    for statements in (log_seals._PRUNE_DELETE_SQL, log_seals._PRUNE_REMAIN_SQL):
+        sql = text(statements[log_type])
+        compiled = str(sql.compile(dialect=postgresql.dialect()))
+        assert _compiled_params(sql) <= {"org_id", "bound", "batch_size"}
+        assert not re.search(r"'[^']*%\(\w+\)s[^']*'", compiled)
 
 
 # Regression: the summary route ran its sub-queries with asyncio.gather on one

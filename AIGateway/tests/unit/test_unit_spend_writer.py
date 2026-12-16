@@ -7,6 +7,7 @@ Self-contained: the database is a FakeSession.
 import asyncio
 import os
 import sys
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -462,7 +463,8 @@ async def test_the_monthly_reset_locks_keys_in_the_order_the_writer_updates_them
 
     session = FakeSession()
     monkeypatch.setattr(database.db, "get_db", make_get_db(session))
-    await reset_all_virtual_key_budgets(None)
+    # A scheduled-job call: no proxy marker header.
+    await reset_all_virtual_key_budgets(SimpleNamespace(headers={}))
     statements = [sql for sql, _ in session.queries]
     assert "ORDER BY id FOR UPDATE" in statements[0]
     assert statements[1].startswith("UPDATE ai_gateway_virtual_keys")

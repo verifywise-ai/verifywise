@@ -177,7 +177,10 @@ describe("AI Gateway proxy (#4505)", () => {
         // authenticated JWT tenant context.
         .set("x-organization-id", "999")
         .set("x-user-id", "999")
-        .set("x-role", "SuperAdmin");
+        .set("x-role", "SuperAdmin")
+        // The gateway's scheduled-job routes refuse requests carrying this
+        // marker; a client must not be able to blank it.
+        .set("x-verifywise-proxy", "");
 
       expect(res.status).toBe(200);
 
@@ -194,6 +197,7 @@ describe("AI Gateway proxy (#4505)", () => {
       expect(upstream.headers["x-organization-id"]).toBe("7");
       expect(upstream.headers["x-user-id"]).toBe("42");
       expect(upstream.headers["x-role"]).toBe("Admin");
+      expect(upstream.headers["x-verifywise-proxy"]).toBe("1");
     });
 
     it("response bodies pass through unchanged for the other dashboard panels", async () => {

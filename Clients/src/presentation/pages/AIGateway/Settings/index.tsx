@@ -43,6 +43,7 @@ import CustomizableSkeleton from "../../../components/Skeletons";
 import Alert from "../../../components/Alert";
 import VirtualKeysTab from "../VirtualKeys/index";
 import SpendLimits from "./SpendLimits";
+import LogIntegrity from "./LogIntegrity";
 import { validateApiKeyFormat } from "../../../../application/utils/apiKeyValidation";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { getGatewayErrorText } from "../../../../application/utils/apiErrorReason";
@@ -1014,6 +1015,8 @@ export default function AIGatewaySettingsPage() {
                     </Box>
                   </Stack>
                 </Box>
+
+                <LogIntegrity />
 
                 {/* Request body logging card */}
                 <Box sx={cardSx}>

@@ -10,7 +10,7 @@ from crud.virtual_keys import (
     revoke_virtual_key,
     update_virtual_key,
 )
-from utils.auth import get_org_id, get_role_id, get_user_id, require_admin
+from utils.auth import get_org_id, get_role_id, get_user_id, require_admin, require_internal_job
 from utils.endpoint_model import normalize_acl_models
 from utils.notifications import config_event, notify_config_change
 
@@ -312,6 +312,7 @@ async def delete_key(key_id: int, request: Request):
 @router.post("/reset-budgets", status_code=status.HTTP_200_OK)
 async def reset_all_virtual_key_budgets(request: Request):
     """Reset current_spend_usd to 0 for all virtual keys. Called by BullMQ monthly job."""
+    require_internal_job(request)
     from sqlalchemy import text
     from database.db import get_db
 

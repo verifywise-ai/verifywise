@@ -10,7 +10,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Settings page has five tabs: API keys for LLM providers, Budget (with spend limits), Virtual keys, Guardrail settings (which also covers log retention and request body logging) and Suggested risks. Changes take effect immediately.',
+      text: 'The Settings page has five tabs: API keys for LLM providers, Budget (with spend limits), Virtual keys, Guardrail settings (which also covers log retention, log integrity and request body logging) and Suggested risks. Changes take effect immediately.',
     },
     {
       type: 'heading',
@@ -185,6 +185,26 @@ export const aiGatewaySettingsContent: ArticleContent = {
       variant: 'warning',
       title: 'Log purge is irreversible',
       text: 'Purged logs cannot be recovered. Ensure your retention period meets your organization\'s compliance requirements before reducing it.',
+    },
+    {
+      type: 'heading',
+      id: 'log-integrity',
+      level: 3,
+      text: 'Log integrity',
+    },
+    {
+      type: 'paragraph',
+      text: 'Spend logs (with the prompts and responses, when body logging is on), guardrail logs and Agent Control logs are sealed in hash-chained batches every 10 minutes, once they have settled: after an hour, or a day for Agent Control logs, which get the tool result later. A sealed log cannot be edited, and it can only be deleted by retention or with the demo data, which is recorded. Retention deletes whole sealed batches, so a log can stay a little past its retention period until its whole batch is old enough.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The Log integrity card shows, for each kind of log, what is sealed and up to when, how many logs are waiting to be sealed, and the latest seal hash. Click "Verify logs" to recompute every seal. "Intact" means no sealed log was changed or deleted outside retention; "Changed" names the time range of the first batch that no longer matches its seal. Admins and Auditors see the card.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'What verification covers',
+      text: 'Verification detects logs changed or deleted through VerifyWise or by mistake. Seals are stored in the same database as the logs, so someone with full access to that database could rewrite both together.',
     },
     {
       type: 'article-links',

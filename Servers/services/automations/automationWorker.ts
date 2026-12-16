@@ -685,6 +685,22 @@ export const createAutomationWorker = () => {
           } catch (err) {
             console.error(`MCP Gateway cleanup failed: ${err}`);
           }
+        } else if (name === "ai_gateway_log_seal") {
+          try {
+            const result = await callAIGatewayJob("POST", "/internal/log-integrity/seal");
+            const sealed = result?.sealed ?? {};
+            const total = Object.values(sealed).reduce(
+              (sum: number, n) => sum + (Number(n) || 0),
+              0,
+            );
+            if (total > 0 || result?.errors) {
+              logger.info(
+                `AI Gateway log seal: ${total} rows sealed, ${result?.errors ?? 0} errors`,
+              );
+            }
+          } catch (err) {
+            logger.error(`AI Gateway log seal failed: ${err}`);
+          }
         } else if (name === "proactive_risk_anomaly_detection") {
           await handleRiskAnomalyJob();
         } else if (name === "proactive_compliance_score_check") {

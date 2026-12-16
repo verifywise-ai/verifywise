@@ -157,6 +157,8 @@ PostToolUse → POST /v1/mcp/hook/result  -- find row by (org, session_id, tool_
   " (PII scanner unavailable)" added when Presidio is not available. Returns `forbidden` → 403,
   `error` → 500, and `ok`/`no_match` → 200. A missing row (deny, rate-limited, or an old
   adapter that never sends the result) is a benign `no_match`, not an error.
+  `sealed` → 200 as well: the row was sealed for tamper evidence (24 hours after it was
+  written) before the result arrived, so the result is not stored.
 - **Per-tool outcome event.** `tool_response` shape differs per tool and has no exit code, so
   the result is stored as a generic `result_response` JSONB and the outcome event is derived:
   a dict with a non-null `"error"` key → `failed` for any tool (how the SDKs report a raised
