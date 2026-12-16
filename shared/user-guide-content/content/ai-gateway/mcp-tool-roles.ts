@@ -38,7 +38,7 @@ export const mcpToolRolesContent: ArticleContent = {
         { field: 'Description', required: 'No', description: 'What the role is for.' },
         { field: 'Highest risk level', required: 'Yes', description: 'Low, Medium, High or Critical. The role grants only tools at this level or below.' },
         { field: 'Servers', required: 'No', description: 'The MCP servers the role reaches. Leave empty for every server.' },
-        { field: 'Tools', required: 'No', description: 'Comma-separated tool names. A bare name (`search`) applies on every server the role reaches. A name with the server slug in front (`github-list_issues`) targets one server. A `*` at the end matches a prefix. Leave empty to cover every tool on those servers.' },
+        { field: 'Tools', required: 'No', description: 'Comma-separated tool names. A bare name (`search`) applies on every server the role reaches. A name with the server slug in front (`github-list_issues`) targets one server. A `*` at the end matches a prefix, and it matches prefixed names too: `search-*` also matches every tool on a server whose slug is `search`. Check role and key lists after you add or rename a server. Leave empty to cover every tool on those servers.' },
       ],
     },
     {
@@ -56,6 +56,7 @@ export const mcpToolRolesContent: ArticleContent = {
         { bold: 'No role, no ceiling', text: 'A key with no role has no risk ceiling. Its own lists decide, as they did before roles existed.' },
         { bold: 'Above the ceiling is blocked', text: 'A tool above a role\'s highest risk level is refused. It isn\'t sent for approval. A tool flagged "Requires approval" goes to approval once a role grants it.' },
         { bold: 'Unknown risk counts as Critical', text: 'A tool whose stored risk level is not one of the four levels is treated as Critical.' },
+        { bold: 'New tools start at Low', text: 'A tool the gateway discovers gets risk level Low until an Admin changes it. A role with no server list reaches the Low tools of every server, including a server approved later, so set risk levels when you approve a server.' },
       ],
     },
     {
@@ -98,14 +99,15 @@ export const mcpToolRolesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The gateway lists each tool as `<server slug>-<tool name>`, for example `github-search_issues`. This keeps two servers that offer a tool with the same name apart. Names longer than 64 characters are cut to the first 55 characters plus an underscore and 8 characters taken from a hash of the full name. The agent uses the name it is shown.',
+      text: 'The gateway lists each tool as `<server slug>-<tool name>`, for example `github-search_issues`. This keeps two servers that offer a tool with the same name apart. Names longer than 64 characters are cut to the first 55 characters plus an underscore and 8 characters taken from a hash of the full name. The agent uses the name it is shown. In role and key tool lists, write the full prefixed name: the shortened form does not match there.',
     },
     {
       type: 'bullet-list',
       items: [
         { bold: 'Bare names work', text: 'A call that uses the plain tool name is accepted when exactly one server the key can reach has that tool.' },
         { bold: 'Two servers, one name', text: 'When several reachable servers have the tool, the call is refused with an error that lists the prefixed names to choose from.' },
-        { bold: 'Not found', text: 'A name that no server has, or that several servers have but the key can reach none of, gets "Tool not found". When exactly one server has the tool and the key can\'t reach it, the call gets "Tool not allowed" with the reason.' },
+        { bold: 'Not found', text: 'A name that no server has, or that several servers have but the key can reach none of, is refused with "Invalid params". Activity shows "Tool not found".' },
+        { bold: 'Not allowed', text: 'When exactly one server has the tool and the key can\'t reach it, the call gets "Tool not allowed". Called by its plain name, the message gives only that name. Called by its prefixed name, it also gives the reason. Activity always records the reason.' },
         { bold: 'Records keep the plain name', text: 'Activity, approvals, rate limits, guardrail scans and the call to the server all use the plain tool name together with the server. Existing records and key lists remain valid.' },
       ],
     },
@@ -129,7 +131,8 @@ export const mcpToolRolesContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Monitor only keys', text: 'The call goes through and Activity records "Would have been blocked: arguments did not match the tool\'s schema".' },
-        { bold: 'Limits', text: 'The gateway refuses arguments over 1 MiB or nested deeper than 64 levels before the schema check starts. The schema check runs in a separate worker process and has 2 seconds. A check that runs out of time, a schema and arguments that recurse too deeply to check, and a check that can\'t get a free worker within 10 seconds also refuse the call.' },
+        { bold: 'Limits', text: 'The gateway refuses arguments over 1 MiB or nested deeper than 64 levels before the schema check starts. The schema check runs in a separate worker process and has 2 seconds. A check that runs out of time, or a schema and arguments that recurse too deeply to check, also refuse the call. After a check for a tool runs out of time, calls to that tool are refused at once for 30 seconds.' },
+        { bold: 'No free worker', text: 'A check that can\'t get a free worker within 10 seconds is refused with JSON-RPC error `-32603` and "Argument check unavailable, try again later". The agent can retry. One organization can use all but one of the workers at a time, so other organizations\' calls still find one.' },
         { bold: 'Schemas that can\'t be used', text: 'A tool with no schema, or one the gateway can\'t use, is not checked.' },
         { bold: 'No remote lookups', text: 'The gateway never fetches a schema reference from another address.' },
       ],

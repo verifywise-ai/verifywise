@@ -690,7 +690,10 @@ User text: guide article `ai-gateway/mcp-tool-roles`.
   `requires_approval` goes to approval after the role grants it. The hook path
   (`routers/mcp_hook.py`) is unchanged.
 - **Refusals.** An enforce key's refusal is JSON-RPC `-32003` `Tool not allowed: <reason>` (this
-  now covers the key's own lists too) and an audit row `blocked`. A monitor key sees every tool,
+  now covers the key's own lists too) and an audit row `blocked`. When the tool was resolved from
+  its bare name (the agent did not send the prefixed one), the message is `Tool not allowed:
+  <requested name>` with no reason, since the reason names the server's slug; the audit row keeps
+  the reason. A monitor key sees every tool,
   the call goes through, and a `would_block` outcome is recorded with source `tool_role` or
   `tool_acl`.
 - **Tool names** (`services/mcp_tool_names.py`, `resolve_tool` in `services/mcp_proxy_service.py`).
@@ -698,26 +701,41 @@ User text: guide article `ai-gateway/mcp-tool-roles`.
   becomes `<first 55 characters>_<first 8 hex of sha256(full name)>`. `tools/call` resolves an
   exposed name first (on a collision the longer slug wins, as in the list), then a bare name: it
   is accepted when exactly one reachable server has the tool, refused with the prefixed names to
-  choose from when several do (`AmbiguousToolName`), and `Tool not found: <name>` otherwise.
+  choose from when several do (`AmbiguousToolName`), and not found otherwise (the agent gets
+  `-32602` "Invalid params"; the audit row says `Tool not found: <name>`).
   When only one server carries a bare name but the key cannot reach it, the call resolves and the
   access check refuses with its reason; several unreachable carriers answer "not found", so
   slugs are not disclosed. Audit rows, approvals, rate-limit keys, guardrail scans and the call
   to the upstream use the bare name plus `server_id`. Key and role entries may be bare or
-  `<slug>-<tool>`. Client-side permission lists (Claude Code `mcp__verifywise__<tool>`) must use
+  `<slug>-<tool>`, always the full name: the shortened form of a long name does not match in a
+  list. An entry ending in `*` also matches prefixed names, so `search-*` matches every tool on a
+  server whose slug is `search`; check lists after adding or renaming servers. Discovered tools
+  start at risk `low` (column default), so a role with no server list reaches a newly approved
+  server's low-risk tools. Client-side permission lists (Claude Code `mcp__verifywise__<tool>`) must use
   the prefixed name.
 - **Argument checks** (`services/mcp_argument_schema.py`, `services/mcp_argument_worker.py`). Every
   proxied `tools/call` is checked against the tool's stored `input_schema` after the access check
   and before approval, guardrails and the upstream call, on the original (unmasked) arguments.
   A failure is `-32602` `Invalid arguments: <path>: <what failed>`, audit status `blocked`; on
   a monitor key a `would_block` outcome with source `schema`. The message is built from the schema
-  side only and never contains argument values. Checks run in worker processes with a hard 2 s
-  limit each. These refuse the call: arguments over 1 MiB, nesting deeper than 64 levels, a check
+  side only and never contains argument values; the stored summary (audit row and `would_block`
+  reason) is masked like an error text, since the path can carry property names the agent chose.
+  A missing or null `arguments` is checked and forwarded as `{}`. Checks run in worker processes
+  with a hard 2 s limit each. These refuse the call: arguments over 1 MiB, nesting deeper than 64 levels, a check
   that times out (also a regex that exceeds its own budget), recursion too deep, and no free
-  worker within 10 s (logged as an error, at most once a minute). A missing, empty or invalid
+  worker within 10 s (logged as an error, at most once a minute). After a check for a tool times
+  out, that tool's calls are refused at once with "timed out" for 30 s (`COOLDOWN_SECONDS`)
+  without taking a worker. The pool is shared by every organization: one organization holds at
+  most pool size - 1 workers at a time (a per-organization semaphore; its waiting counts toward
+  the same 10 s), so other organizations still get one. With one worker no fairness is possible,
+  so run at least two. "Unavailable" is a gateway problem, not bad input: an enforce key gets
+  `-32603` "Argument check unavailable, try again later" and an audit row `error` with summary
+  `Schema: $: argument check unavailable` (monitor keys record `would_block` as for other schema
+  failures). Every other check failure, "timed out" included, stays `-32602`. A missing, empty or invalid
   schema, a pattern that cannot be compiled and a reference that cannot be resolved offline are
   not checked; a warning is logged once per tool. Remote `$ref`s are never fetched. The number of
   worker processes per gateway process is `MCP_ARGUMENT_CHECK_WORKERS` (default 2; a value that is
-  not a whole number of at least 1 falls back to 2).
+  not a whole number of at least 1 falls back to 2). Each worker uses about 25 MB of memory.
 - **Server approval** (`routers/mcp_servers.py`, `approval_status` `active|pending_review|rejected`,
   plus `submitted_by`, `submitted_at`, `reviewed_by`, `reviewed_at`, `review_notes`). Existing
   servers are `active`; an Admin's `POST /mcp/servers` is `active` at once. An Admin or Editor
@@ -725,7 +743,9 @@ User text: guide article `ai-gateway/mcp-tool-roles`.
   callable). Admins approve (`POST /{id}/approve`, then discovery runs as for a new server) or
   reject (`POST /{id}/reject`, optional notes up to 1000 characters; rejecting an active server
   takes its tools out of use at once). A rejected server can be approved again. The submitter
-  withdraws a not-approved submission with `DELETE /mcp/servers/submissions/{id}`. `GET /mcp/servers`
+  withdraws a submission while it is `pending_review` with `DELETE /mcp/servers/submissions/{id}`
+  (404 "Pending submission not found" otherwise); a rejected submission stays until an Admin
+  deletes it. A slug edit to a slug another server has answers 409 "Slug '<slug>' already exists". `GET /mcp/servers`
   shows Admins every server and other roles approved servers plus their own submissions. Tool
   queries for agents (`resolve_tool`, `get_all_tools`) filter on `approval_status = 'active'`
   as well as `is_active`; discovery on an unapproved server answers 409.
@@ -733,6 +753,10 @@ User text: guide article `ai-gateway/mcp-tool-roles`.
   an agent key's allowed or blocked list holds an entry written `<old slug>-<tool>`
   (`prefixed_references`), since those entries would stop matching.
 - **Risk level** is now enforced through the role ceiling; Admins still edit it in the tool catalog.
+- **Rollback.** Downgrading `a0023` first sets `is_active = false` on every server whose
+  `approval_status` is not `active`, so no pending or rejected server opens to agents, then drops
+  the approval columns and the tool-role tables: keys keep only their own lists, with no role
+  ceiling.
 
 ## Not yet built (Phase 4+)
 
