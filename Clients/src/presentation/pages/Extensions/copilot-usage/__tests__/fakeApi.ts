@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw/http";
 import { server } from "../../../../../test/mocks/server";
 import type {
+  CopilotUsageAppRegistration,
   CopilotUsageConnection,
   CopilotUsageCoverage,
   CopilotUsageOverview,
@@ -31,6 +32,32 @@ export const ACTIVE: CopilotUsageConnection = {
   tenant_admin_email: "admin@contoso.example",
   connected_at: "2026-12-10T12:00:00.000Z",
   notice_confirmed_at: "2026-12-09T12:00:00.000Z",
+};
+
+export const REDIRECT_URI = "https://app.example.test/extensions/copilot-usage/callback";
+
+export const NO_REGISTRATION: CopilotUsageAppRegistration = {
+  source: "none",
+  clientId: null,
+  certificateThumbprint: null,
+  certificateExpiresAt: null,
+  redirectUri: REDIRECT_URI,
+  canEdit: true,
+};
+
+export const OWN_REGISTRATION: CopilotUsageAppRegistration = {
+  source: "organization",
+  clientId: "99999999-8888-4777-8666-555555555555",
+  certificateThumbprint: "ab12cd34",
+  certificateExpiresAt: "2027-06-01T00:00:00.000Z",
+  redirectUri: REDIRECT_URI,
+  canEdit: true,
+};
+
+export const DEPLOYMENT_REGISTRATION: CopilotUsageAppRegistration = {
+  ...OWN_REGISTRATION,
+  source: "deployment",
+  canEdit: false,
 };
 
 export function overview(changes: Partial<CopilotUsageOverview> = {}): CopilotUsageOverview {

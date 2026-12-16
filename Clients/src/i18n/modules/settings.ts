@@ -1050,6 +1050,28 @@ export const de: Record<string, string> = {
     "Die Verbindung konnte nicht geprüft werden. Versuchen Sie es erneut.",
   "Could not disconnect Microsoft 365. Try again.":
     "Microsoft 365 konnte nicht getrennt werden. Versuchen Sie es erneut.",
+  "Microsoft app registration": "Microsoft-App-Registrierung",
+  "This deployment has no Microsoft app of its own. Register an app in Microsoft Entra for your organization and add it here.":
+    "Diese Bereitstellung hat keine eigene Microsoft-App. Registrieren Sie in Microsoft Entra eine App für Ihre Organisation und fügen Sie sie hier hinzu.",
+  "Application (client) ID": "Anwendungs-ID (Client)",
+  "Certificate (PEM)": "Zertifikat (PEM)",
+  "Private key (PEM)": "Privater Schlüssel (PEM)",
+  "Redirect URI to add to the app:": "Umleitungs-URI, die der App hinzugefügt werden muss:",
+  "Certificate thumbprint": "Zertifikat-Fingerabdruck",
+  "Certificate expires": "Zertifikat läuft ab",
+  "Save app registration": "App-Registrierung speichern",
+  "Remove app registration": "App-Registrierung entfernen",
+  "Remove the app registration? Copilot usage can't connect until you add one again.":
+    "App-Registrierung entfernen? Die Copilot-Nutzung kann sich erst wieder verbinden, wenn Sie eine neue hinzufügen.",
+  "Disconnect Microsoft 365 before you change the app registration.":
+    "Trennen Sie Microsoft 365, bevor Sie die App-Registrierung ändern.",
+  "Add an app registration first": "Fügen Sie zuerst eine App-Registrierung hinzu",
+  "Could not save the app registration. Try again.":
+    "Die App-Registrierung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+  "Could not remove the app registration. Try again.":
+    "Die App-Registrierung konnte nicht entfernt werden. Versuchen Sie es erneut.",
+  "Copy is not available here. Select the address and copy it yourself.":
+    "Kopieren ist hier nicht verfügbar. Markieren Sie die Adresse und kopieren Sie sie selbst.",
   "Tenant ID": "Mandanten-ID",
   "Connected by": "Verbunden von",
   "Connected on": "Verbunden am",
@@ -2282,6 +2304,28 @@ export const fr: Record<string, string> = {
   "Could not check the connection. Try again.": "Impossible de vérifier la connexion. Réessayez.",
   "Could not disconnect Microsoft 365. Try again.":
     "Impossible de déconnecter Microsoft 365. Réessayez.",
+  "Microsoft app registration": "Enregistrement d'application Microsoft",
+  "This deployment has no Microsoft app of its own. Register an app in Microsoft Entra for your organization and add it here.":
+    "Ce déploiement n'a pas d'application Microsoft propre. Enregistrez une application dans Microsoft Entra pour votre organisation et ajoutez-la ici.",
+  "Application (client) ID": "ID de l'application (client)",
+  "Certificate (PEM)": "Certificat (PEM)",
+  "Private key (PEM)": "Clé privée (PEM)",
+  "Redirect URI to add to the app:": "URI de redirection à ajouter à l'application :",
+  "Certificate thumbprint": "Empreinte du certificat",
+  "Certificate expires": "Le certificat expire le",
+  "Save app registration": "Enregistrer l'enregistrement d'application",
+  "Remove app registration": "Retirer l'enregistrement d'application",
+  "Remove the app registration? Copilot usage can't connect until you add one again.":
+    "Retirer l'enregistrement d'application ? L'utilisation de Copilot ne pourra pas se connecter tant que vous n'en aurez pas ajouté un nouveau.",
+  "Disconnect Microsoft 365 before you change the app registration.":
+    "Déconnectez Microsoft 365 avant de modifier l'enregistrement d'application.",
+  "Add an app registration first": "Ajoutez d'abord un enregistrement d'application",
+  "Could not save the app registration. Try again.":
+    "Impossible d'enregistrer l'enregistrement d'application. Réessayez.",
+  "Could not remove the app registration. Try again.":
+    "Impossible de retirer l'enregistrement d'application. Réessayez.",
+  "Copy is not available here. Select the address and copy it yourself.":
+    "La copie n'est pas disponible ici. Sélectionnez l'adresse et copiez-la vous-même.",
   "Tenant ID": "ID du locataire",
   "Connected by": "Connecté par",
   "Connected on": "Connecté le",
@@ -3504,6 +3548,28 @@ export const es: Record<string, string> = {
     "No se pudo comprobar la conexión. Inténtalo de nuevo.",
   "Could not disconnect Microsoft 365. Try again.":
     "No se pudo desconectar Microsoft 365. Inténtalo de nuevo.",
+  "Microsoft app registration": "Registro de aplicación de Microsoft",
+  "This deployment has no Microsoft app of its own. Register an app in Microsoft Entra for your organization and add it here.":
+    "Esta implementación no tiene una aplicación de Microsoft propia. Registra una aplicación en Microsoft Entra para tu organización y añádela aquí.",
+  "Application (client) ID": "ID de aplicación (cliente)",
+  "Certificate (PEM)": "Certificado (PEM)",
+  "Private key (PEM)": "Clave privada (PEM)",
+  "Redirect URI to add to the app:": "URI de redirección que se debe añadir a la aplicación:",
+  "Certificate thumbprint": "Huella del certificado",
+  "Certificate expires": "El certificado caduca",
+  "Save app registration": "Guardar registro de aplicación",
+  "Remove app registration": "Quitar registro de aplicación",
+  "Remove the app registration? Copilot usage can't connect until you add one again.":
+    "¿Quitar el registro de aplicación? El uso de Copilot no podrá conectarse hasta que añadas uno de nuevo.",
+  "Disconnect Microsoft 365 before you change the app registration.":
+    "Desconecta Microsoft 365 antes de cambiar el registro de aplicación.",
+  "Add an app registration first": "Añade primero un registro de aplicación",
+  "Could not save the app registration. Try again.":
+    "No se pudo guardar el registro de aplicación. Inténtalo de nuevo.",
+  "Could not remove the app registration. Try again.":
+    "No se pudo quitar el registro de aplicación. Inténtalo de nuevo.",
+  "Copy is not available here. Select the address and copy it yourself.":
+    "Copiar no está disponible aquí. Selecciona la dirección y cópiala tú mismo.",
   "Tenant ID": "ID del inquilino",
   "Connected by": "Conectado por",
   "Connected on": "Conectado el",

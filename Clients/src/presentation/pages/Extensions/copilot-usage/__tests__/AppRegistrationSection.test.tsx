@@ -1,0 +1,130 @@
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithProviders } from "../../../../../test/renderWithProviders";
+import type { CopilotUsageOverview } from "../../../../../application/repository/copilotUsage.repository";
+import CopilotUsageConfiguration from "../CopilotUsageConfiguration";
+import {
+  ACTIVE,
+  ADMIN_TOKEN,
+  DEPLOYMENT_REGISTRATION,
+  fakeCopilotUsageApi,
+  NO_REGISTRATION,
+  OWN_REGISTRATION,
+  overview,
+  REDIRECT_URI,
+  refusal,
+} from "./fakeApi";
+
+vi.mock("../../../../../application/hooks/useFormattedDate", () => ({
+  default: () => (date: string) => `on-${String(date).slice(0, 10)}`,
+}));
+
+function mount(
+  registration: object,
+  state: Partial<CopilotUsageOverview> = {},
+  routes: Record<string, (body: any) => Response | object> = {},
+) {
+  const current = overview(state);
+  const calls = fakeCopilotUsageApi({
+    "GET /settings": () => current,
+    "GET /app-registration": () => registration,
+    ...routes,
+  });
+  renderWithProviders(<CopilotUsageConfiguration />, {
+    route: "/extensions/copilot-usage/settings",
+    preloadedAuth: { authToken: ADMIN_TOKEN },
+  });
+  return calls;
+}
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe("App registration section", () => {
+  it("shows the form and the redirect URI when source is none", async () => {
+    mount(NO_REGISTRATION);
+    expect(await screen.findByText("Microsoft app registration")).toBeInTheDocument();
+    expect(screen.getByLabelText("Application (client) ID")).toBeInTheDocument();
+    expect(screen.getByLabelText("Certificate (PEM)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Private key (PEM)")).toHaveValue("");
+    expect(screen.getByText("Redirect URI to add to the app:")).toBeInTheDocument();
+    expect(screen.getByText(REDIRECT_URI)).toBeInTheDocument();
+    expect(button("Save app registration")).toBeDisabled();
+  });
+
+  it("saving sends the three values and shows the thumbprint", async () => {
+    const calls = mount(NO_REGISTRATION, {}, { "PUT /app-registration": () => OWN_REGISTRATION });
+    await screen.findByText("Microsoft app registration");
+    type("Application (client) ID", " 99999999-8888-4777-8666-555555555555 ");
+    type("Certificate (PEM)", "CERT");
+    type("Private key (PEM)", "KEY");
+    fireEvent.click(button("Save app registration"));
+    expect(await screen.findByText("ab12cd34")).toBeInTheDocument();
+    expect(calls.find(({ route }) => route === "PUT /app-registration")?.body).toEqual({
+      clientId: "99999999-8888-4777-8666-555555555555",
+      certificate: "CERT",
+      privateKey: "KEY",
+    });
+    expect(screen.getByText("on-2027-06-01")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Private key (PEM)")).not.toBeInTheDocument();
+  });
+
+  it("shows the server's message when the registration is refused", async () => {
+    mount(
+      NO_REGISTRATION,
+      {},
+      { "PUT /app-registration": () => refusal(400, "key_mismatch", "The key does not match.") },
+    );
+    await screen.findByText("Microsoft app registration");
+    type("Application (client) ID", "id");
+    type("Certificate (PEM)", "CERT");
+    type("Private key (PEM)", "KEY");
+    fireEvent.click(button("Save app registration"));
+    expect(await screen.findByText("The key does not match.")).toBeInTheDocument();
+  });
+
+  it("removes the registration after a confirmation", async () => {
+    const calls = mount(
+      OWN_REGISTRATION,
+      {},
+      { "DELETE /app-registration": () => NO_REGISTRATION },
+    );
+    await screen.findByText("Microsoft app registration");
+    fireEvent.click(button("Remove"));
+    expect(
+      screen.getByText(
+        "Remove the app registration? Copilot usage can't connect until you add one again.",
+      ),
+    ).toBeInTheDocument();
+    const removes = screen.getAllByRole("button", { name: "Remove" });
+    fireEvent.click(removes[removes.length - 1]);
+    await waitFor(() =>
+      expect(calls.some(({ route }) => route === "DELETE /app-registration")).toBe(true),
+    );
+    expect(await screen.findByLabelText("Private key (PEM)")).toBeInTheDocument();
+  });
+
+  it("Replace and Remove are disabled while connected, with the locked note", async () => {
+    mount(OWN_REGISTRATION, { connection: ACTIVE });
+    await screen.findByText("Microsoft app registration");
+    expect(button("Replace")).toBeDisabled();
+    expect(button("Remove")).toBeDisabled();
+    expect(
+      screen.getByText("Disconnect Microsoft 365 before you change the app registration."),
+    ).toBeInTheDocument();
+  });
+
+  it("Connect is disabled until a registration exists", async () => {
+    mount(NO_REGISTRATION);
+    expect(await screen.findByText("Add an app registration first")).toBeInTheDocument();
+    expect(button("Connect Microsoft 365")).toBeDisabled();
+  });
+
+  it("hidden when the deployment provides the app", async () => {
+    mount(DEPLOYMENT_REGISTRATION);
+    await screen.findByTestId("copilot-connection-status");
+    await waitFor(() => expect(button("Connect Microsoft 365")).toBeInTheDocument());
+    expect(screen.queryByText("Microsoft app registration")).not.toBeInTheDocument();
+    expect(screen.queryByText("Add an app registration first")).not.toBeInTheDocument();
+  });
+});
