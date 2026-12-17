@@ -40,22 +40,25 @@
 
 **Files:**
 - Modify: `AIGateway/src/crud/mcp_approvals.py` (`decide_approval`, ~line 313)
+- Modify: `AIGateway/src/crud/mcp_audit.py` (`get_audit_stats` ~165, `get_audit_stats_by_tool` ~199, `get_audit_stats_by_agent` ~228, `get_agent_activity` ~260: decision rows are not tool calls, so these counts exclude them; `crud/mcp_runs.py` already skips them because it requires `agent_run_id`)
 - Test: `AIGateway/tests/test_mcp_approval_decision_audit.py` (new; style of `tests/test_mcp_server_approval.py`: fake `get_db` that captures statements and params)
 - Modify: `.github/workflows/aigateway-checks.yml` (add the new test file)
 - Modify: `docs/technical/domains/agent-control.md` (approvals section: decisions are logged), `AIGateway/CLAUDE.md` (Agent Control log statuses)
 
 **Interfaces:**
 - Produces: Agent Control log rows with `result_status` `"approval_approved"` | `"approval_denied"`; `metadata` = `{"approval_id": int, "decided_by": int, "decision_reason": str | None}`. Task 2 labels these two statuses.
+- Produces: `DECISION_STATUSES = ("approval_approved", "approval_denied")` in `crud/mcp_audit.py`, used by `decide_approval` and the stats exclusions.
 
 - [ ] **Step 1: Write the failing tests** in the new file:
   - `test_approve_inserts_audit_row_in_same_transaction`: fake session; UPDATE returns a row `{id: 41, organization_id: 1, agent_key_id: 5, tool_id: 9, tool_name: "Bash", arguments: {"command": "ls"}, status: "approved", decided_by: 7, decision_reason: "ok", ...}`. Assert: second statement is `INSERT INTO ai_gateway_mcp_audit_logs`; params `result_status == "approval_approved"`, `agent_key_id == 5`, `tool_name == "Bash"`, `is_error is False`, `json.loads(metadata) == {"approval_id": 41, "decided_by": 7, "decision_reason": "ok"}`; `commit` called exactly once and after both statements.
   - `test_deny_writes_approval_denied`: same with status `"denied"`, reason `None`; `result_status == "approval_denied"`, metadata `decision_reason is None`.
   - `test_no_row_written_when_request_not_pending`: UPDATE returns no row → no INSERT executed, function returns `None`.
   - `test_summary_names_the_decider`: `result_summary` param starts with `"Approved by "` (deny: `"Denied by "`) and contains `": ok"` when a reason is given.
+  - `test_stats_exclude_decision_rows`: the SQL captured from each of `get_audit_stats`, `get_audit_stats_by_tool`, `get_audit_stats_by_agent`, `get_agent_activity` filters out `DECISION_STATUSES` (param or literal present in every statement that counts calls).
 - [ ] **Step 2: Run** `~/verifywise/AIGateway/venv/bin/python -m pytest tests/test_mcp_approval_decision_audit.py -q` → FAIL (no INSERT).
-- [ ] **Step 3: Implement** in `decide_approval(org_id: int, request_id: int, data: dict) -> Optional[dict]`: after the UPDATE, if a row came back, execute the INSERT on the same session before the existing `await db.commit()`. Columns: `organization_id`, `agent_key_id`, `server_id` = `(SELECT server_id FROM ai_gateway_mcp_tools WHERE id = :tool_id AND organization_id = :org_id)` (NULL when no tool), `tool_name`, `arguments` (the row's stored masked copy, `CAST(:arguments AS jsonb)`), `result_status`, `result_summary` = `"Approved by <name>"` / `"Denied by <name>"` + `": <reason>"` when a reason is given, where `<name>` comes from `users` (`name || ' ' || surname`, fallback `"user <id>"`, as `crud/mcp_approvals.py:120` already joins users), `is_error` false, `metadata` as above. Return value unchanged.
+- [ ] **Step 3: Implement** in `decide_approval(org_id: int, request_id: int, data: dict) -> Optional[dict]`: after the UPDATE, if a row came back, execute the INSERT on the same session before the existing `await db.commit()`. Columns: `organization_id`, `agent_key_id`, `server_id` = `(SELECT server_id FROM ai_gateway_mcp_tools WHERE id = :tool_id AND organization_id = :org_id)` (NULL when no tool), `tool_name`, `arguments` (the row's stored masked copy, `CAST(:arguments AS jsonb)`), `result_status`, `result_summary` = `"Approved by <name>"` / `"Denied by <name>"` + `": <reason>"` when a reason is given, where `<name>` comes from `users` (`trim(coalesce(name,'') || ' ' || coalesce(surname,''))`, fallback `"user <id>"` when empty or no user; the existing join at `crud/mcp_approvals.py:120` reads only `u.name`), `is_error` false, `metadata` as above. Return value unchanged. Then add `AND result_status NOT IN (DECISION_STATUSES)` (bound parameters, not string-built) to the four stats queries.
 - [ ] **Step 4: Run** the new test file → PASS; then the full CI pytest list from `aigateway-checks.yml` → all pass (adjust any test that counted audit rows only if it now legitimately sees the extra row; note it in the commit).
-- [ ] **Step 5: Real-DB check** on a scratch DB (`createdb verifywise_it_b4_audit`; `alembic upgrade head` in `AIGateway/src` with `DATABASE_URL` pointing at it; seed one org, user, agent key, pending approval request). Call approve; confirm the audit row exists, run the seal job for `agent_control` with settle 0 (as the seal tests do) and `POST /internal/log-integrity/verify` logic (`crud/log_seals.verify`) reports no failure. Drop the scratch DB.
+- [ ] **Step 5: Real-DB check** on a scratch DB cloned from the existing scratch DB (never the dev DB `verifywise`, never the sequelize CLI): `createdb -T verifywise_it_b4_seals verifywise_it_b4_audit`, then `alembic upgrade head` in `AIGateway/src` with the gateway's DB env pointing at `verifywise_it_b4_audit`. Seed one pending approval request for an existing org, user and agent key. Call `decide_approval` (approve); confirm the audit row exists with the expected columns; seal `agent_control` with settle 0 (as the seal tests do) and run verification (`crud/log_seals.py`): no failure. Then `dropdb verifywise_it_b4_audit`.
 - [ ] **Step 6: Docs**: one paragraph in `agent-control.md` approvals section and the status list in `AIGateway/CLAUDE.md`.
 - [ ] **Step 7: Commit** `feat(ai-gateway): log approve and deny decisions on agent actions in Agent Control activity`.
 
@@ -91,6 +94,7 @@
 - Modify: `Servers/utils/auditLedgerExport.utils.ts:25` (`LEDGER_ENTRY_TYPES` adds `"notification"`)
 - Modify: `Clients/src/application/repository/auditLedger.repository.ts:12`, `Clients/src/presentation/pages/SettingsPage/AuditLedger/index.tsx:68-69,387-388` (filter option "Notification", chip label by type map), Clients i18n module for that page (de/fr/es)
 - Test: existing AuditLedger page and ledger controller tests (add cases)
+- No change needed: ledger readers (list, export, `advisor/functions/auditLedgerFunctions.ts`, `verifyChain`) select `entry_type` without branching on it; checked 2026-12-17.
 
 **Interfaces:**
 - Produces:
@@ -166,12 +170,13 @@
 - [ ] **Step 1: Write failing tests:**
   - `sendEmail records a sent entry when audit is given`: provider resolves → one call, `channel "email"`, `recipient` = the address, `ok: true`.
   - `sendEmail records failed and rethrows`: provider rejects → `ok: false` recorded, the same error rejects to the caller.
+  - `sendEmail records failed when the provider returns an error`: provider resolves `{ error: { name: "X", message: "rejected" } }` (providers report some failures this way; `notificationService.ts` checks `result.error`) → `ok: false`, error `"rejected"`, and the result is returned unchanged.
   - `sendEmail without audit records nothing`.
   - `sendAutomationEmail records one entry per recipient` (2 addresses → 2 calls).
   - `sendEmailWithTemplate passes audit through the queue` (mock `sendEmail`, assert 5th argument).
   - Teams action: success → `channel "teams"`, `ok: true`; failure → `ok: false` with the error; stringified call arguments contain neither the webhook URL nor its query string.
 - [ ] **Step 2: Run** → FAIL.
-- [ ] **Step 3: Implement** the parameters, recording after the provider call (in a `finally`-style path that sees success or the error), then update every caller in the list. Grep afterwards: `git grep -n "sendEmailWithTemplate(\|sendAutomationEmail(" Servers` — every call except password reset and the test script passes an audit context.
+- [ ] **Step 3: Implement** the parameters, recording after the provider call: `ok` is true only when the call did not throw and the result has no `error`; then update every caller in the list. Grep afterwards: `git grep -n "sendEmailWithTemplate(\|sendAutomationEmail(" Servers` — every call except password reset and the test script passes an audit context.
 - [ ] **Step 4: Run** the new tests, then the full Servers unit suite (`NODE_OPTIONS=--max-old-space-size=6144 npm run test -- --maxWorkers=2`) → pass; Servers build + format-check.
 - [ ] **Step 5: Commit** `feat(notifications): record emails and Teams messages in the audit ledger`.
 
