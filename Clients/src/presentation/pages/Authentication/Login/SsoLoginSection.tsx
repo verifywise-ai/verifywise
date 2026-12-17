@@ -37,7 +37,7 @@ type StartView =
   | { kind: "loading" }
   | { kind: "off" }
   | ({ kind: "single" } & Organization)
-  | ({ kind: "linked"; remembered: boolean } & Organization)
+  | ({ kind: "linked" } & Organization)
   | { kind: "email" };
 
 /** The answer for the email it was asked for; shown only while that email is entered. */
@@ -121,8 +121,9 @@ const SsoLoginSection = ({
   setIsSubmitting,
   onError,
 }: SsoLoginSectionProps) => {
-  const [searchParams] = useSearchParams();
-  const linkedParam = searchParams.get(LINKED_ORG_PARAM);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Read once: dropping the parameter later must not start the lookup again.
+  const [linkedParam] = useState(() => searchParams.get(LINKED_ORG_PARAM));
   const [start, setStart] = useState<StartView>({ kind: "loading" });
   const [legacyOrganizations, setLegacyOrganizations] = useState<{ id: number; name: string }[]>(
     [],
@@ -175,7 +176,7 @@ const SsoLoginSection = ({
         const providers = await providersForOrganization(linkedId);
         if (cancelled) return;
         if (hasProviders(providers)) {
-          setStart({ kind: "linked", remembered: false, organizationId: linkedId, providers });
+          setStart({ kind: "linked", organizationId: linkedId, providers });
           return;
         }
       }
@@ -185,7 +186,7 @@ const SsoLoginSection = ({
         const providers = await providersForOrganization(rememberedId);
         if (cancelled) return;
         if (hasProviders(providers)) {
-          setStart({ kind: "linked", remembered: true, organizationId: rememberedId, providers });
+          setStart({ kind: "linked", organizationId: rememberedId, providers });
           return;
         }
         forgetRememberedOrganization();
@@ -246,6 +247,16 @@ const SsoLoginSection = ({
 
   const switchToEmailStep = () => {
     forgetRememberedOrganization();
+    if (searchParams.has(LINKED_ORG_PARAM)) {
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete(LINKED_ORG_PARAM);
+          return next;
+        },
+        { replace: true },
+      );
+    }
     setStart({ kind: "email" });
   };
 
@@ -290,15 +301,13 @@ const SsoLoginSection = ({
       {start.kind === "linked" && (
         <>
           {buttonsFor(start)}
-          {start.remembered && (
-            <CustomizableButton
-              variant="text"
-              text="Use a different email"
-              sx={linkButtonSx}
-              testId="button-login-sso-different-email"
-              onClick={switchToEmailStep}
-            />
-          )}
+          <CustomizableButton
+            variant="text"
+            text="Use a different email"
+            sx={linkButtonSx}
+            testId="button-login-sso-different-email"
+            onClick={switchToEmailStep}
+          />
         </>
       )}
 

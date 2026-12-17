@@ -2,6 +2,7 @@ import { useState } from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { useLocation } from "react-router";
 import { server } from "../../../../../test/mocks/server";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import SsoLoginSection from "../SsoLoginSection";
@@ -42,8 +43,10 @@ const checkStatus = (enabled: Record<number, { AzureAD?: boolean; OIDC?: boolean
 function Harness({ initialEmail = "" }: { initialEmail?: string }) {
   const [email, setEmail] = useState(initialEmail);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const location = useLocation();
   return (
     <>
+      <span data-testid="search">{location.search}</span>
       <input aria-label="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
       <SsoLoginSection
         email={email}
@@ -119,11 +122,13 @@ describe("SsoLoginSection", () => {
 
   it("shows nothing new when discovery fails", async () => {
     let sent = false;
+    let asked = false;
     server.use(
       discoverMode(),
-      http.post("*/ssoConfig/discover", () =>
-        HttpResponse.json({ message: "Internal server error" }, { status: 500 }),
-      ),
+      http.post("*/ssoConfig/discover", () => {
+        asked = true;
+        return HttpResponse.json({ message: "Internal server error" }, { status: 500 });
+      }),
       http.post("*/ssoConfig/send-options", () => {
         sent = true;
         return HttpResponse.json({ data: {} });
@@ -132,7 +137,9 @@ describe("SsoLoginSection", () => {
     renderSection("/login", "jane@acme.com");
     const button = await screen.findByRole("button", { name: "Continue with SSO" });
     await userEvent.click(button);
+    await waitFor(() => expect(asked).toBe(true));
     await waitFor(() => expect(button).not.toBeDisabled());
+    await act(async () => {});
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
     expect(sent).toBe(false);
   });
@@ -175,6 +182,25 @@ describe("SsoLoginSection", () => {
       await screen.findByRole("button", { name: "Sign in with Microsoft" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue with SSO" })).not.toBeInTheDocument();
+  });
+
+  it("goes from the ?sso_org organization to the email step and drops the parameter", async () => {
+    localStorage.setItem(LAST_ORG_KEY, "5");
+    server.use(discoverMode(), checkStatus({ 7: { AzureAD: true }, 5: { OIDC: true } }));
+    renderSection("/login?sso_org=7&next=x");
+    expect(
+      await screen.findByRole("button", { name: "Sign in with Microsoft" }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Use a different email" }));
+    expect(screen.getByRole("button", { name: "Continue with SSO" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Sign in with Microsoft" }),
+    ).not.toBeInTheDocument();
+    expect(localStorage.getItem(LAST_ORG_KEY)).toBeNull();
+    expect(screen.getByTestId("search").textContent).toBe("?next=x");
+    // Dropping the parameter does not start the lookup again.
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Continue with SSO" })).toBeInTheDocument();
   });
 
   it("shows the remembered organization and goes back to the email step on request", async () => {
