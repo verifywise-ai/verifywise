@@ -1292,6 +1292,11 @@ export const de: Record<string, string> = {
   "The DNS record you added, if any, is no longer needed.":
     "Der von Ihnen hinzugefügte DNS-Eintrag wird nicht mehr benötigt.",
   "Enter a valid domain, like example.com": "Geben Sie eine gültige Domain ein, z. B. example.com",
+  "Free email domains can't be used for single sign-on":
+    "Kostenlose E-Mail-Domains können nicht für Single Sign-on verwendet werden",
+  "You can add up to 20 domains": "Sie können bis zu 20 Domains hinzufügen",
+  "This domain is already added": "Diese Domain wurde bereits hinzugefügt",
+  "Domain not found": "Domain nicht gefunden",
   "Could not add the domain": "Die Domain konnte nicht hinzugefügt werden",
   "Could not check the domain": "Die Domain konnte nicht geprüft werden",
   "Could not remove the domain": "Die Domain konnte nicht entfernt werden",
@@ -2580,6 +2585,11 @@ export const fr: Record<string, string> = {
   "The DNS record you added, if any, is no longer needed.":
     "L'enregistrement DNS que vous avez ajouté, le cas échéant, n'est plus nécessaire.",
   "Enter a valid domain, like example.com": "Saisissez un domaine valide, comme example.com",
+  "Free email domains can't be used for single sign-on":
+    "Les domaines de messagerie gratuits ne peuvent pas être utilisés pour l'authentification unique",
+  "You can add up to 20 domains": "Vous pouvez ajouter jusqu'à 20 domaines",
+  "This domain is already added": "Ce domaine est déjà ajouté",
+  "Domain not found": "Domaine introuvable",
   "Could not add the domain": "Impossible d'ajouter le domaine",
   "Could not check the domain": "Impossible de vérifier le domaine",
   "Could not remove the domain": "Impossible de retirer le domaine",
@@ -3863,6 +3873,11 @@ export const es: Record<string, string> = {
   "The DNS record you added, if any, is no longer needed.":
     "El registro DNS que añadió, si lo hay, ya no es necesario.",
   "Enter a valid domain, like example.com": "Introduzca un dominio válido, como example.com",
+  "Free email domains can't be used for single sign-on":
+    "Los dominios de correo electrónico gratuitos no se pueden usar para el inicio de sesión único",
+  "You can add up to 20 domains": "Puede añadir hasta 20 dominios",
+  "This domain is already added": "Este dominio ya está añadido",
+  "Domain not found": "Dominio no encontrado",
   "Could not add the domain": "No se pudo añadir el dominio",
   "Could not check the domain": "No se pudo comprobar el dominio",
   "Could not remove the domain": "No se pudo quitar el dominio",
