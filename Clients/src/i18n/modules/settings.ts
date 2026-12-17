@@ -1260,6 +1260,45 @@ export const de: Record<string, string> = {
   "Delete records": "Datensätze löschen",
   "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
     "Die Prüfung der Prompts stoppt, und die Copilot-Seite und die Einstellungen werden ausgeblendet. Noch nicht geprüfte Prompts und solche, die in dieser Zeit gesendet werden, werden nie geprüft, auch nicht nach dem erneuten Einschalten. Bei Personen, die bereits geprüft werden, werden Prompts aus der Zeit vor ihrer ersten Prüfung dann noch geprüft, falls die Einstellungen sie einschließen. Bei später hinzugefügten Personen wird nichts aus der Zeit vor dem erneuten Einschalten geprüft. Die Microsoft-365-Verbindung, Teams, Einstellungen, sensiblen Nutzungen und Feststellungen bleiben erhalten.",
+  "Domain": "Domain",
+  "Add domain": "Domain hinzufügen",
+  "Email domains": "E-Mail-Domains",
+  "People who type an email on these domains are sent to your single sign-on. Verify each domain with a DNS record.":
+    "Personen, die eine E-Mail-Adresse mit diesen Domains eingeben, werden zu Ihrem Single Sign-on weitergeleitet. Bestätigen Sie jede Domain mit einem DNS-Eintrag.",
+  "No domains yet. Add the domain your people sign in with.":
+    "Noch keine Domains. Fügen Sie die Domain hinzu, mit der sich Ihre Leute anmelden.",
+  "Verified": "Bestätigt",
+  "Verify": "Bestätigen",
+  "Verify {domain}": "{domain} bestätigen",
+  "Remove {domain}": "{domain} entfernen",
+  "Add this TXT record at your DNS provider, then select Verify.":
+    "Fügen Sie diesen TXT-Eintrag bei Ihrem DNS-Anbieter hinzu und wählen Sie dann Bestätigen.",
+  "Copy record name for {domain}": "Eintragsnamen für {domain} kopieren",
+  "Copy record value for {domain}": "Eintragswert für {domain} kopieren",
+  "Last checked {time}:": "Zuletzt geprüft {time}:",
+  "record not found.": "Eintrag nicht gefunden.",
+  "DNS lookup failed. Try again in a few minutes.":
+    "DNS-Abfrage fehlgeschlagen. Versuchen Sie es in einigen Minuten erneut.",
+  "another organization has verified this domain.":
+    "eine andere Organisation hat diese Domain bestätigt.",
+  "Add and verify your email domain. The organization list on the login page is going away.":
+    "Fügen Sie Ihre E-Mail-Domain hinzu und bestätigen Sie sie. Die Organisationsliste auf der Anmeldeseite entfällt bald.",
+  "Another organization has verified {domain}. Single sign-on by that domain no longer reaches this organization.":
+    "Eine andere Organisation hat {domain} bestätigt. Single Sign-on über diese Domain erreicht diese Organisation nicht mehr.",
+  "Remove domain": "Domain entfernen",
+  "Remove {domain} from this organization?": "{domain} aus dieser Organisation entfernen?",
+  "People on this domain will no longer find single sign-on from their email. They can still sign in with a password.":
+    "Personen mit dieser Domain finden Single Sign-on nicht mehr über ihre E-Mail-Adresse. Sie können sich weiterhin mit einem Passwort anmelden.",
+  "The DNS record you added, if any, is no longer needed.":
+    "Der von Ihnen hinzugefügte DNS-Eintrag wird nicht mehr benötigt.",
+  "Enter a valid domain, like example.com": "Geben Sie eine gültige Domain ein, z. B. example.com",
+  "Could not add the domain": "Die Domain konnte nicht hinzugefügt werden",
+  "Could not check the domain": "Die Domain konnte nicht geprüft werden",
+  "Could not remove the domain": "Die Domain konnte nicht entfernt werden",
+  "Too many checks. Try again in a few minutes.":
+    "Zu viele Prüfungen. Versuchen Sie es in einigen Minuten erneut.",
+  "Could not load the email domains. Reload the page to try again.":
+    "Die E-Mail-Domains konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
 };
 
 export const fr: Record<string, string> = {
@@ -2510,6 +2549,44 @@ export const fr: Record<string, string> = {
   "Delete records": "Supprimer les enregistrements",
   "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
     "La vérification des prompts s'arrête, et la page et les paramètres de Copilot sont masqués. Les prompts pas encore vérifiés et ceux envoyés pendant la désactivation ne sont jamais vérifiés, même après une réactivation. Pour les personnes déjà vérifiées, les prompts antérieurs à leur première vérification le sont encore, si les paramètres les incluent. Pour les personnes ajoutées plus tard, rien d'antérieur à la réactivation n'est vérifié. La connexion Microsoft 365, les équipes, les paramètres, les usages sensibles et les constats sont conservés.",
+  "Domain": "Domaine",
+  "Add domain": "Ajouter le domaine",
+  "Email domains": "Domaines e-mail",
+  "People who type an email on these domains are sent to your single sign-on. Verify each domain with a DNS record.":
+    "Les personnes qui saisissent une adresse e-mail de ces domaines sont dirigées vers votre authentification unique. Vérifiez chaque domaine avec un enregistrement DNS.",
+  "No domains yet. Add the domain your people sign in with.":
+    "Aucun domaine pour l'instant. Ajoutez le domaine avec lequel vos collaborateurs se connectent.",
+  "Verified": "Vérifié",
+  "Verify": "Vérifier",
+  "Verify {domain}": "Vérifier {domain}",
+  "Remove {domain}": "Retirer {domain}",
+  "Add this TXT record at your DNS provider, then select Verify.":
+    "Ajoutez cet enregistrement TXT chez votre fournisseur DNS, puis sélectionnez Vérifier.",
+  "Copy record name for {domain}": "Copier le nom de l'enregistrement pour {domain}",
+  "Copy record value for {domain}": "Copier la valeur de l'enregistrement pour {domain}",
+  "Last checked {time}:": "Dernière vérification {time} :",
+  "record not found.": "enregistrement introuvable.",
+  "DNS lookup failed. Try again in a few minutes.":
+    "La recherche DNS a échoué. Réessayez dans quelques minutes.",
+  "another organization has verified this domain.": "une autre organisation a vérifié ce domaine.",
+  "Add and verify your email domain. The organization list on the login page is going away.":
+    "Ajoutez et vérifiez votre domaine e-mail. La liste des organisations sur la page de connexion va disparaître.",
+  "Another organization has verified {domain}. Single sign-on by that domain no longer reaches this organization.":
+    "Une autre organisation a vérifié {domain}. L'authentification unique par ce domaine n'atteint plus cette organisation.",
+  "Remove domain": "Retirer le domaine",
+  "Remove {domain} from this organization?": "Retirer {domain} de cette organisation ?",
+  "People on this domain will no longer find single sign-on from their email. They can still sign in with a password.":
+    "Les personnes de ce domaine ne trouveront plus l'authentification unique à partir de leur e-mail. Elles peuvent toujours se connecter avec un mot de passe.",
+  "The DNS record you added, if any, is no longer needed.":
+    "L'enregistrement DNS que vous avez ajouté, le cas échéant, n'est plus nécessaire.",
+  "Enter a valid domain, like example.com": "Saisissez un domaine valide, comme example.com",
+  "Could not add the domain": "Impossible d'ajouter le domaine",
+  "Could not check the domain": "Impossible de vérifier le domaine",
+  "Could not remove the domain": "Impossible de retirer le domaine",
+  "Too many checks. Try again in a few minutes.":
+    "Trop de vérifications. Réessayez dans quelques minutes.",
+  "Could not load the email domains. Reload the page to try again.":
+    "Impossible de charger les domaines e-mail. Rechargez la page pour réessayer.",
 };
 
 export const es: Record<string, string> = {
@@ -3755,4 +3832,42 @@ export const es: Record<string, string> = {
   "Delete records": "Eliminar registros",
   "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
     "La comprobación de los prompts se detiene, y la página y la configuración de Copilot se ocultan. Los prompts aún sin comprobar y los enviados mientras está desactivada nunca se comprueban, ni siquiera al volver a activarla. Para las personas que ya se comprueban, los prompts anteriores a su primera comprobación se siguen comprobando, si la configuración los incluye. Para las personas añadidas más tarde, no se comprueba nada anterior a la reactivación. La conexión de Microsoft 365, los equipos, la configuración, los usos sensibles y los hallazgos se conservan.",
+  "Domain": "Dominio",
+  "Add domain": "Añadir dominio",
+  "Email domains": "Dominios de correo",
+  "People who type an email on these domains are sent to your single sign-on. Verify each domain with a DNS record.":
+    "Las personas que escriben un correo de estos dominios son dirigidas a su inicio de sesión único. Verifique cada dominio con un registro DNS.",
+  "No domains yet. Add the domain your people sign in with.":
+    "Aún no hay dominios. Añada el dominio con el que inician sesión sus usuarios.",
+  "Verified": "Verificado",
+  "Verify": "Verificar",
+  "Verify {domain}": "Verificar {domain}",
+  "Remove {domain}": "Quitar {domain}",
+  "Add this TXT record at your DNS provider, then select Verify.":
+    "Añada este registro TXT en su proveedor de DNS y luego seleccione Verificar.",
+  "Copy record name for {domain}": "Copiar el nombre del registro de {domain}",
+  "Copy record value for {domain}": "Copiar el valor del registro de {domain}",
+  "Last checked {time}:": "Última comprobación {time}:",
+  "record not found.": "registro no encontrado.",
+  "DNS lookup failed. Try again in a few minutes.":
+    "La consulta DNS falló. Inténtelo de nuevo en unos minutos.",
+  "another organization has verified this domain.": "otra organización ha verificado este dominio.",
+  "Add and verify your email domain. The organization list on the login page is going away.":
+    "Añada y verifique su dominio de correo. La lista de organizaciones de la página de inicio de sesión va a desaparecer.",
+  "Another organization has verified {domain}. Single sign-on by that domain no longer reaches this organization.":
+    "Otra organización ha verificado {domain}. El inicio de sesión único por ese dominio ya no llega a esta organización.",
+  "Remove domain": "Quitar dominio",
+  "Remove {domain} from this organization?": "¿Quitar {domain} de esta organización?",
+  "People on this domain will no longer find single sign-on from their email. They can still sign in with a password.":
+    "Las personas de este dominio ya no encontrarán el inicio de sesión único desde su correo. Aún pueden iniciar sesión con una contraseña.",
+  "The DNS record you added, if any, is no longer needed.":
+    "El registro DNS que añadió, si lo hay, ya no es necesario.",
+  "Enter a valid domain, like example.com": "Introduzca un dominio válido, como example.com",
+  "Could not add the domain": "No se pudo añadir el dominio",
+  "Could not check the domain": "No se pudo comprobar el dominio",
+  "Could not remove the domain": "No se pudo quitar el dominio",
+  "Too many checks. Try again in a few minutes.":
+    "Demasiadas comprobaciones. Inténtelo de nuevo en unos minutos.",
+  "Could not load the email domains. Reload the page to try again.":
+    "No se pudieron cargar los dominios de correo. Recargue la página para volver a intentarlo.",
 };

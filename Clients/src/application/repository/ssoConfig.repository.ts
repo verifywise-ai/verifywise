@@ -109,3 +109,44 @@ export async function DiscoverSso(email: string): Promise<SsoDiscoveryResult> {
 export async function SendSsoOptions(email: string): Promise<void> {
   await apiServices.post("ssoConfig/send-options", { email }, { suppressGlobalErrorToast: true });
 }
+
+export type SsoDomainCheckError = "not_found" | "dns_error" | "taken";
+
+/** An email domain of the organization, as the Admin settings list it. */
+export interface SsoDomain {
+  id: number;
+  domain: string;
+  verified: boolean;
+  verifiedAt: string | null;
+  lastCheckAt: string | null;
+  lastCheckError: SsoDomainCheckError | null;
+  /** The DNS TXT record to add; sent only while the domain is pending. */
+  recordName?: string;
+  recordValue?: string;
+}
+
+// The Email domains section shows these errors next to the control that
+// caused them, so the global error toast is suppressed.
+const SSO_DOMAIN_OPTIONS = { suppressGlobalErrorToast: true };
+
+export async function GetSsoDomains(): Promise<SsoDomain[]> {
+  const response = await apiServices.get("ssoConfig/domains", SSO_DOMAIN_OPTIONS);
+  return unwrap(response.data);
+}
+
+export async function AddSsoDomain(domain: string): Promise<SsoDomain> {
+  const response = await apiServices.post("ssoConfig/domains", { domain }, SSO_DOMAIN_OPTIONS);
+  return unwrap(response.data);
+}
+
+/** Checks the DNS record now. The row comes back with the outcome in `result`. */
+export async function VerifySsoDomain(
+  id: number,
+): Promise<SsoDomain & { result: "verified" | SsoDomainCheckError }> {
+  const response = await apiServices.post(`ssoConfig/domains/${id}/verify`, {}, SSO_DOMAIN_OPTIONS);
+  return unwrap(response.data);
+}
+
+export async function RemoveSsoDomain(id: number): Promise<void> {
+  await apiServices.delete(`ssoConfig/domains/${id}`, SSO_DOMAIN_OPTIONS);
+}

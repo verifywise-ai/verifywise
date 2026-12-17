@@ -9,6 +9,7 @@ vi.mock("../../../../../application/repository/ssoConfig.repository", () => ({
   GetSsoConfig: vi.fn().mockResolvedValue({ data: { data: null } }),
   UpdateSsoConfig: vi.fn(),
   ToggleSsoStatus: vi.fn(),
+  GetSsoDomains: vi.fn().mockResolvedValue([]),
 }));
 
 import EntraIdConfig from "../index";
