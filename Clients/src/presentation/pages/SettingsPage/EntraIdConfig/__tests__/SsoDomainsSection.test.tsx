@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
+import { setLanguage } from "../../../../../test/i18nHelpers";
 
 vi.mock("../../../../../application/hooks/useAuth", () => ({
   useAuth: () => ({ organizationId: 1 }),
@@ -187,5 +188,21 @@ describe("SsoDomainsSection", () => {
     renderWithProviders(<SsoDomainsSection />);
     await screen.findByText("acme.co.uk");
     expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+  });
+
+  it("words the last check time in the interface language", async () => {
+    await setLanguage("de", true);
+    try {
+      mockGetDomains.mockResolvedValue([
+        pending({
+          lastCheckAt: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
+          lastCheckError: "not_found",
+        }),
+      ]);
+      renderWithProviders(<SsoDomainsSection />);
+      expect(await screen.findByText(/Zuletzt geprüft vor 3 Tagen:/)).toBeInTheDocument();
+    } finally {
+      await setLanguage("en", true);
+    }
   });
 });

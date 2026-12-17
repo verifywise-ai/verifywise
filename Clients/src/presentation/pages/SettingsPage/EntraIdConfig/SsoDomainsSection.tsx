@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Box, CircularProgress, Stack, Typography, useTheme } from "@mui/material";
 import { Copy } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
 import Field from "../../../components/Inputs/Field";
 import Alert from "../../../components/Alert";
 import Chip from "../../../components/Chip";
@@ -10,6 +9,7 @@ import { CustomizableButton } from "../../../components/button/customizable-butt
 import { palette, radiusPx } from "../../../themes/palette";
 import { useAuth } from "../../../../application/hooks/useAuth";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
+import { formatRelativeDate } from "../../../../application/utils/dateFormatter";
 import { fill } from "../../../../i18n/fill";
 import {
   AddSsoDomain,
@@ -39,7 +39,7 @@ const loadSsoEnabled = async (): Promise<boolean> => {
 };
 
 const SsoDomainsSection: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const { organizationId } = useAuth();
   const theme = useTheme();
 
@@ -167,7 +167,7 @@ const SsoDomainsSection: React.FC = () => {
       dns_error: t("DNS lookup failed. Try again in a few minutes."),
       taken: t("another organization has verified this domain."),
     };
-    const time = formatDistanceToNow(new Date(domain.lastCheckAt), { addSuffix: true });
+    const time = formatRelativeDate(domain.lastCheckAt, lang);
     return `${fill(t("Last checked {time}:"), { time })} ${reasons[domain.lastCheckError]}`;
   };
 
