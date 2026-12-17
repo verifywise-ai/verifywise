@@ -124,6 +124,13 @@ approved → run, denied → block, timeout → `VW_APPROVAL_FAIL_MODE` (default
   scoped by `native=True/False` so a native-hook approval can never authorize a proxy call of
   the same name+args. (Migration `a0006` made `tool_id` nullable.)
 - An already-approved re-call **skips** the rate limiter so an approval is never wasted.
+- A person's decision is logged. `decide_approval` (`crud/mcp_approvals.py`) writes one Agent Control
+  log row in the same transaction as the status change: `result_status` `approval_approved` or
+  `approval_denied`, `result_summary` `Approved by <full name>` / `Denied by <full name>` plus
+  `: <reason>` when one was given, and `metadata` `{approval_id, decided_by, decision_reason}`. The row is
+  sealed with the rest of the log (`ai_gateway_mcp_audit_logs`), so the decision cannot be edited
+  afterwards, unlike the approval request row. It has no run or tool-call id and is not a tool call:
+  `DECISION_STATUSES` (`crud/mcp_audit.py`) keeps it out of the stats and per-agent activity counts.
 
 ## Tool result capture & events timeline (PR #4103)
 

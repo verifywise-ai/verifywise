@@ -81,6 +81,8 @@ export const de: Record<string, string> = {
     "Guardrails und Genehmigungsregeln werden weiterhin geprüft, bei Aufrufen über den MCP-Proxy auch die Tool-Listen des Schlüssels, und bei nativen Tool-Aufrufen ebenfalls, wenn die Einstellung „Tool-Listen auch auf native Tool-Aufrufe anwenden“ des Schlüssels aktiviert ist. Jeder Treffer wird unter „Aktivität“ als „Würde blockieren“ oder „Würde Genehmigung erfordern“ protokolliert. Es werden keine Genehmigungsanfragen erstellt. Ratenlimits gelten weiterhin.",
   "Would block": "Würde blockieren",
   "Would need approval": "Würde Genehmigung erfordern",
+  "Approved by reviewer": "Vom Prüfer genehmigt",
+  "Denied by reviewer": "Vom Prüfer abgelehnt",
   "{count} would block": "{count} würden blockiert",
   "{count} would need approval": "{count} würden Genehmigung erfordern",
   "Also apply tool lists to native tool calls (hooks and SDK)":
@@ -954,6 +956,8 @@ export const fr: Record<string, string> = {
     "Les garde-fous et les règles d'approbation sont toujours vérifiés, ainsi que les listes d'outils de la clé pour les appels passant par le proxy MCP, et pour les appels d'outils natifs lorsque le paramètre « Appliquer aussi les listes d'outils aux appels d'outils natifs » de la clé est activé. Chaque correspondance est journalisée dans Activité comme « Bloquerait » ou « Nécessiterait une approbation ». Aucune demande d'approbation n'est créée. Les limites de débit s'appliquent toujours.",
   "Would block": "Bloquerait",
   "Would need approval": "Nécessiterait une approbation",
+  "Approved by reviewer": "Approuvé par le réviseur",
+  "Denied by reviewer": "Refusé par le réviseur",
   "{count} would block": "{count} bloqueraient",
   "{count} would need approval": "{count} nécessiteraient une approbation",
   "Also apply tool lists to native tool calls (hooks and SDK)":
@@ -1831,6 +1835,8 @@ export const es: Record<string, string> = {
     "Las barreras de protección y las reglas de aprobación se siguen comprobando, y también las listas de herramientas de la clave en las llamadas a través del proxy MCP, y en las llamadas a herramientas nativas cuando la opción «Aplicar también las listas de herramientas a las llamadas nativas» de la clave está activada. Cada coincidencia se registra en Actividad como «Bloquearía» o «Requeriría aprobación». No se crean solicitudes de aprobación. Los límites de frecuencia siguen aplicándose.",
   "Would block": "Bloquearía",
   "Would need approval": "Requeriría aprobación",
+  "Approved by reviewer": "Aprobado por el revisor",
+  "Denied by reviewer": "Rechazado por el revisor",
   "{count} would block": "{count} se bloquearían",
   "{count} would need approval": "{count} requerirían aprobación",
   "Also apply tool lists to native tool calls (hooks and SDK)":

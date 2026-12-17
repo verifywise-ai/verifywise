@@ -35,6 +35,9 @@ export const MCP_STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   pending: { bg: vwPalette.status.warning.bg, text: vwPalette.status.warning.text },
   rate_limited: { bg: vwPalette.status.warning.bg, text: vwPalette.status.warning.text },
   approval_required: { bg: vwPalette.accent.purple.bg, text: vwPalette.accent.purple.text },
+  // A person's decision on a held action, logged when they approve or deny it.
+  approval_approved: { bg: vwPalette.status.success.bg, text: vwPalette.status.success.text },
+  approval_denied: { bg: vwPalette.status.error.bg, text: vwPalette.status.error.text },
   // Monitor-only keys: the call went through, so these use softer tones than
   // the blocked / denied / approval colours above.
   would_block: { bg: palette.status.warning.bg, text: palette.status.warning.text },
@@ -49,6 +52,8 @@ export const MCP_STATUS_FALLBACK = {
 const MCP_STATUS_LABELS: Record<string, string> = {
   would_block: "Would block",
   would_need_approval: "Would need approval",
+  approval_approved: "Approved by reviewer",
+  approval_denied: "Denied by reviewer",
 };
 
 /** A stored tool-call status ("approval_required") as screen text ("approval required"). */
