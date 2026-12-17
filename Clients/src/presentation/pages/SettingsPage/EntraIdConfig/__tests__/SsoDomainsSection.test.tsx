@@ -136,7 +136,7 @@ describe("SsoDomainsSection", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Another organization has verified acme.co.uk. Single sign-on by that domain no longer reaches this organization.",
+        "Another organization has verified acme.co.uk. Single sign-on by that domain goes to that organization.",
       ),
     ).toBeInTheDocument();
   });

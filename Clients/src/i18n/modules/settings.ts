@@ -1283,8 +1283,8 @@ export const de: Record<string, string> = {
     "eine andere Organisation hat diese Domain bestätigt.",
   "Add and verify your email domain. The organization list on the login page is going away.":
     "Fügen Sie Ihre E-Mail-Domain hinzu und bestätigen Sie sie. Die Organisationsliste auf der Anmeldeseite entfällt bald.",
-  "Another organization has verified {domain}. Single sign-on by that domain no longer reaches this organization.":
-    "Eine andere Organisation hat {domain} bestätigt. Single Sign-on über diese Domain erreicht diese Organisation nicht mehr.",
+  "Another organization has verified {domain}. Single sign-on by that domain goes to that organization.":
+    "Eine andere Organisation hat {domain} bestätigt. Single Sign-on über diese Domain führt zu dieser Organisation.",
   "Remove domain": "Domain entfernen",
   "Remove {domain} from this organization?": "{domain} aus dieser Organisation entfernen?",
   "People on this domain will no longer find single sign-on from their email. They can still sign in with a password.":
@@ -2571,8 +2571,8 @@ export const fr: Record<string, string> = {
   "another organization has verified this domain.": "une autre organisation a vérifié ce domaine.",
   "Add and verify your email domain. The organization list on the login page is going away.":
     "Ajoutez et vérifiez votre domaine e-mail. La liste des organisations sur la page de connexion va disparaître.",
-  "Another organization has verified {domain}. Single sign-on by that domain no longer reaches this organization.":
-    "Une autre organisation a vérifié {domain}. L'authentification unique par ce domaine n'atteint plus cette organisation.",
+  "Another organization has verified {domain}. Single sign-on by that domain goes to that organization.":
+    "Une autre organisation a vérifié {domain}. L'authentification unique par ce domaine mène à cette organisation.",
   "Remove domain": "Retirer le domaine",
   "Remove {domain} from this organization?": "Retirer {domain} de cette organisation ?",
   "People on this domain will no longer find single sign-on from their email. They can still sign in with a password.":
@@ -3854,8 +3854,8 @@ export const es: Record<string, string> = {
   "another organization has verified this domain.": "otra organización ha verificado este dominio.",
   "Add and verify your email domain. The organization list on the login page is going away.":
     "Añada y verifique su dominio de correo. La lista de organizaciones de la página de inicio de sesión va a desaparecer.",
-  "Another organization has verified {domain}. Single sign-on by that domain no longer reaches this organization.":
-    "Otra organización ha verificado {domain}. El inicio de sesión único por ese dominio ya no llega a esta organización.",
+  "Another organization has verified {domain}. Single sign-on by that domain goes to that organization.":
+    "Otra organización ha verificado {domain}. El inicio de sesión único por ese dominio lleva a esa organización.",
   "Remove domain": "Quitar dominio",
   "Remove {domain} from this organization?": "¿Quitar {domain} de esta organización?",
   "People on this domain will no longer find single sign-on from their email. They can still sign in with a password.":

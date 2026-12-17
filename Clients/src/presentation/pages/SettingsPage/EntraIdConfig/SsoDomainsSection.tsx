@@ -256,7 +256,7 @@ const SsoDomainsSection: React.FC = () => {
               variant="warning"
               body={fill(
                 t(
-                  "Another organization has verified {domain}. Single sign-on by that domain no longer reaches this organization.",
+                  "Another organization has verified {domain}. Single sign-on by that domain goes to that organization.",
                 ),
                 { domain: takenDomain.domain },
               )}
