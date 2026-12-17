@@ -3,7 +3,7 @@
 - **Branch:** `feature/4619-jsx-a11y-lint` (off `develop`)
 - **Size:** Small
 - **Gate mode:** Interactive — stop for review after every task. Do not auto-advance.
-- **Status:** Tasks 1–2 done.
+- **Status:** Tasks 1–3 done.
 
 Config only. Add `eslint-plugin-jsx-a11y` and turn on its recommended rules at `warn`. No product component edits. No rule is set to `error`. Harsh’s `no-explicit-any` ratchet ([#4618](https://github.com/verifywise-ai/verifywise/issues/4618) item 11) also edits `Clients/eslint.config.js`; leave that rule as it is.
 
@@ -117,7 +117,19 @@ npm run lint -- --quiet
 
 ## Wave 3 — Docs and review
 
-### Task 3 — Record the warn backlog and check the criteria
+### Task 3 — Record the warn backlog and check the criteria ☒
+
+Done. No deviation. `Clients/CLAUDE.md` Last Updated is 2026-12-17, and the lint paragraph records the jsx-a11y warn backlog. `npm run format-check`, `npm run typecheck`, and `npm run lint -- --quiet` all exit 0.
+
+## Review record
+
+| # | Criterion | Result |
+| --- | --- | --- |
+| 1 | DevDependency and recommended rules enabled | Pass. `eslint-plugin-jsx-a11y@^6.10.2` in `devDependencies`. `eslint.config.js` spreads `flatConfigs.recommended.rules` after the warn rewrite. Resolved config: 34 `jsx-a11y/*` rules, `alt-text` warn. |
+| 2 | Warn, off stays off, nothing is error | Pass. Print-config ranks every `jsx-a11y/*` rule at warn or off. `label-has-for` and `anchor-ambiguous-text` are off. `control-has-associated-label` stays `['off', options]`. |
+| 3 | New `*.ts` / `*.tsx` is linted | Pass. Rules sit on the existing `files: ["**/*.{ts,tsx}"]` block. |
+| 4 | Quiet lint exits 0 | Pass. `npm run lint -- --quiet` exits 0 after the config change and again in this task. |
+| 5 | No `Clients/src/` edits | Pass. Branch diff is `Clients/package.json`, `Clients/package-lock.json`, `Clients/eslint.config.js`, `Clients/CLAUDE.md`, and this plan. |
 
 **File:** `Clients/CLAUDE.md`
 
