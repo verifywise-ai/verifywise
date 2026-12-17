@@ -21,7 +21,7 @@ export const singleSignOnContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'You can turn on both at once, which helps while you change providers. On the login page, people choose their organization. They then see one button for each method that organization has turned on.',
+      text: 'You can turn on both at once, which helps while you change providers. On the login page, people type their work email. VerifyWise finds their organization from the email domain and shows one button for each method that organization has turned on. To make that work, you add and verify your email domains (see Email domains below).',
     },
     {
       type: 'heading',
@@ -197,17 +197,86 @@ export const singleSignOnContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'email-domains',
+      level: 2,
+      text: 'Email domains',
+    },
+    {
+      type: 'paragraph',
+      text: 'VerifyWise sends people to your single sign-on based on the domain of their email address, the part after the @. Before it does, you prove that your organization owns the domain by adding a DNS record. The **Email domains** section is on the **SSO** tab.',
+    },
+    {
+      type: 'heading',
+      id: 'add-email-domain',
+      level: 3,
+      text: 'Add and verify a domain',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: 'In **Email domains**, enter the domain, for example `example.com`, and select **Add domain**' },
+        { text: 'The domain appears with the status **Pending** and a TXT record. Copy its **Name** and **Value** with the **Copy** buttons' },
+        { text: 'At your DNS provider, add a TXT record with that name and value' },
+        { text: 'Once the record is live, select **Verify**. The status changes to **Verified**' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The record has this shape:',
+    },
+    {
+      type: 'code',
+      code: 'Name:  _verifywise-challenge.example.com\nValue: verifywise-domain-verification=<token shown in VerifyWise>',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'DNS changes take time', text: 'If **Verify** says the record was not found, wait a few minutes and try again. The status line shows when VerifyWise last checked and what it found.' },
+        { bold: 'Keep the record in place', text: 'Leave the TXT record at your DNS provider after the domain is verified. It is what proves you still own the domain, and another organization can take the domain over if it disappears (see below).' },
+        { bold: 'Free email domains are not accepted', text: 'Public mailbox domains such as gmail.com or outlook.com can\'t be added, because no single organization owns them.' },
+        { bold: 'Up to 20 domains', text: 'An organization can add up to 20 domains. To drop one, select **Remove**. People on that domain can still sign in with a password.' },
+      ],
+    },
+    {
+      type: 'heading',
+      id: 'domain-ownership',
+      level: 3,
+      text: 'When two organizations claim one domain',
+    },
+    {
+      type: 'paragraph',
+      text: 'Only one organization can hold a verified domain at a time. Several can add it, but only one can verify it.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'The holder\'s record is still there', text: 'The second organization can\'t verify the domain. Its status line says another organization has verified it.' },
+        { bold: 'The holder\'s record is gone', text: 'When the second organization selects **Verify** and has its own record in place, the domain moves to it. VerifyWise emails the Admins of the organization that lost the domain.' },
+        { bold: 'DNS is not answering', text: 'If VerifyWise can\'t get a clear answer for the current holder\'s record, for example because of a DNS error, the holder keeps the domain. Try again later.' },
+      ],
+    },
+    {
+      type: 'callout',
+      variant: 'warning',
+      text: 'If your verified domain moves to another organization, single sign-on by that domain no longer reaches yours. Settings shows a warning when that happens. Keep your TXT record in place to avoid it.',
+    },
+    {
+      type: 'heading',
       id: 'signing-in',
       level: 2,
       text: 'How people sign in',
     },
     {
       type: 'paragraph',
-      text: 'On the login page, a person picks their organization, then selects **Sign in with Microsoft** or **Sign in with** your OpenID Connect label. Sign-in finishes in a pop-up window. The list shows only organizations that turned SSO on.',
+      text: 'On the login page, a person types their work email and selects **Continue with SSO**. If the email domain is verified for an organization with single sign-on turned on, they see that organization\'s buttons: **Sign in with Microsoft**, or **Sign in with** your OpenID Connect label. Sign-in finishes in a pop-up window.',
     },
     {
       type: 'bullet-list',
       items: [
+        { bold: 'No match', text: 'The page always shows the same message: "If you have access, we\'ve sent your sign-in options to that address." It never says whether the domain is known. A person who belongs to, or is invited to, an organization with single sign-on gets an email with a sign-in button for each one. They can also sign in with their password.' },
+        { bold: 'Invitations', text: 'Invitation emails from an organization that uses single sign-on include a **Sign in with single sign-on** button that opens the login page with that organization\'s buttons already shown.' },
+        { bold: 'Remembered organization', text: 'After a person signs in, the browser remembers the organization, so the next visit shows its buttons straight away. **Use a different email** goes back to the email step.' },
+        { bold: 'One organization only', text: 'On a deployment with a single organization, the login page skips the email step and shows the buttons directly.' },
         { bold: 'First sign-in', text: 'Creates the person\'s VerifyWise account in that organization. If they were invited, they get the role from the invitation; otherwise they get their mapped role, or the default role.' },
         { bold: 'Verified email', text: 'For OpenID Connect, the provider must send a verified email address. Otherwise sign-in is refused.' },
         { bold: 'Existing accounts', text: 'People who already sign in to VerifyWise with a password, or with Microsoft, keep signing in that way. Signing in through OpenID Connect with the same email address is refused.' },
@@ -217,6 +286,16 @@ export const singleSignOnContent: ArticleContent = {
     {
       type: 'paragraph',
       text: 'If a person loses access at your provider, they can no longer sign in to VerifyWise. Their VerifyWise account remains until an Admin removes it from **Settings → Team**.',
+    },
+    {
+      type: 'heading',
+      id: 'organization-list',
+      level: 3,
+      text: 'Organizations without a verified domain',
+    },
+    {
+      type: 'paragraph',
+      text: 'The login page used to ask people to pick their organization from a list. That list is going away. For now, an organization that has single sign-on on but no verified domain still appears under **Choose your organization from a list**, so its people can keep signing in. Settings shows a warning on the **SSO** tab until you verify a domain. Verify your domains soon so people aren\'t affected when the list is removed.',
     },
     {
       type: 'heading',
