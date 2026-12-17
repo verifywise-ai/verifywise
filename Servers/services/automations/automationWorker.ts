@@ -773,6 +773,7 @@ export const createAutomationWorker = () => {
                 to: [recipientEmail],
                 subject,
                 body: htmlBody,
+                organizationId: job.data.organizationId,
               });
             }
           }

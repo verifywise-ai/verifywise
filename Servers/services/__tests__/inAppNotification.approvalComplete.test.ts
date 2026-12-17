@@ -111,6 +111,7 @@ describe("notifyApprovalComplete", () => {
       expect.any(String),
       EMAIL_TEMPLATES.APPROVAL_COMPLETE,
       expect.objectContaining({ use_case_url: "https://app.test/project-view?projectId=9" }),
+      expect.objectContaining({ organizationId: 2 }),
     );
   });
 
@@ -207,6 +208,7 @@ describe("notifyApprovalRequested", () => {
       expect.any(String),
       EMAIL_TEMPLATES.APPROVAL_REQUESTED,
       expect.objectContaining({ approval_url: "https://app.test/approval-workflows?request=7" }),
+      expect.objectContaining({ organizationId: 2 }),
     );
   });
 
@@ -268,6 +270,7 @@ describe("notifyApprovalAutoApproved", () => {
       expect.any(String),
       EMAIL_TEMPLATES.APPROVAL_COMPLETE,
       expect.objectContaining({ use_case_url: "https://app.test/project-view?projectId=58" }),
+      expect.objectContaining({ organizationId: 2 }),
     );
   });
 

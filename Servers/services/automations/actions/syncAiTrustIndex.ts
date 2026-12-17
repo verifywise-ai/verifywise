@@ -247,7 +247,9 @@ export async function syncAiTrustIndex(deps?: { feed?: unknown }): Promise<{
       const recipients = await resolveRecipients(orgId);
       if (!recipients.length) continue;
       const html = await renderDigest(changed, removed);
-      await sendAutomationEmail(recipients, "AI Trust Index — weekly update", html, undefined);
+      await sendAutomationEmail(recipients, "AI Trust Index — weekly update", html, undefined, {
+        organizationId: orgId,
+      });
       orgsEmailed++;
     }
   }

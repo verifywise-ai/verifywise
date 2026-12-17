@@ -437,6 +437,7 @@ function startIntakeAssessment(params: {
         lang,
         undefined,
         laneText,
+        organizationId,
       );
     } catch (err) {
       logger.error("Failed to send admin notification:", err);
@@ -2894,6 +2895,7 @@ async function approve(
         submissionId,
         submission.entityType,
         req.lang,
+        req.organizationId!,
       ).catch((err) => logger.error("Failed to send approval email:", err));
     }
 
@@ -3105,6 +3107,7 @@ export async function rejectSubmission(req: Request, res: Response) {
           tenantSlug || "",
           formSlug,
           req.lang,
+          req.organizationId!,
         ).catch((err) => logger.error("Failed to send rejection email:", err));
       } else {
         logger.warn(

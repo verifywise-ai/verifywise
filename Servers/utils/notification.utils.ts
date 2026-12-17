@@ -9,6 +9,45 @@ import {
   IBulkNotification,
   NotificationEntityType,
 } from "../domain.layer/interfaces/i.notification";
+import { recordNotificationSent } from "./notificationAudit.utils";
+import { asyncLocalStorage } from "./context/context";
+
+/**
+ * Record created in-app notifications in the audit ledger. Metadata only (no
+ * message body). Never throws or blocks; recordNotificationSent queues the
+ * appends per organization, so a bulk send cannot starve the pool.
+ *
+ * The entries are written after commit of the caller's transaction, or, with
+ * none passed, of the request's RLS transaction (RLS enforcement on), so a
+ * rolled-back insert leaves none. With no transaction at all the entries are
+ * written at once.
+ */
+const recordInAppNotifications = (
+  rows: INotificationJSON[],
+  organizationId: number,
+  transaction?: Transaction,
+): void => {
+  const record = () => {
+    for (const row of rows) {
+      void recordNotificationSent({
+        organizationId,
+        channel: "in_app",
+        recipient: `user ${row.user_id}`,
+        subject: row.title,
+        entityType: row.entity_type,
+        entityId: row.entity_id,
+        ok: true,
+      });
+    }
+  };
+  const owner =
+    transaction ?? (asyncLocalStorage.getStore()?.transaction as Transaction | undefined);
+  if (owner) {
+    owner.afterCommit(record);
+  } else {
+    record();
+  }
+};
 
 /**
  * Convert a notification record to JSON format
@@ -67,7 +106,9 @@ export const createNotificationQuery = async (
     },
   );
 
-  return toJSON(result[0]);
+  const created = toJSON(result[0]);
+  recordInAppNotifications([created], organizationId, transaction);
+  return created;
 };
 
 /**
@@ -261,7 +302,9 @@ export const createBulkNotificationsQuery = async (
     },
   );
 
-  return result.map(toJSON);
+  const created = result.map(toJSON);
+  recordInAppNotifications(created, organizationId, transaction);
+  return created;
 };
 
 /**
