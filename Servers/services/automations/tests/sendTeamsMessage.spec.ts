@@ -82,4 +82,23 @@ describe("sendTeamsMessage action audit", () => {
     expect(recorded).not.toContain("api-version");
     expect(recorded).not.toContain("Body text");
   });
+
+  it("records a failed message and rethrows the same error when the post throws", async () => {
+    const boom = new Error(`connect failed ${WEBHOOK_URL}`);
+    mockPost.mockRejectedValue(boom);
+
+    await expect(sendTeamsMessage(DATA)).rejects.toBe(boom);
+
+    expect(mockRecord).toHaveBeenCalledTimes(1);
+    expect(mockRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: 5,
+        channel: "teams",
+        subject: "Risk raised",
+        ok: false,
+        error: "connect failed [url]",
+      }),
+    );
+    expect(JSON.stringify(mockRecord.mock.calls)).not.toContain("SECRETSIG");
+  });
 });

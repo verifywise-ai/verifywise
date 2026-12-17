@@ -3,6 +3,9 @@ import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 jest.mock("../auditLedger.utils", () => ({
   appendToAuditLedger: jest.fn(),
 }));
+jest.mock("../rlsScope.utils", () => ({
+  inOrganizationQueryScope: jest.fn((_organizationId: number, work: () => unknown) => work()),
+}));
 jest.mock("../logger/fileLogger", () => ({
   __esModule: true,
   default: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() },
@@ -10,7 +13,8 @@ jest.mock("../logger/fileLogger", () => ({
 
 import { appendToAuditLedger } from "../auditLedger.utils";
 import logger from "../logger/fileLogger";
-import { recordNotificationSent } from "../notificationAudit.utils";
+import { inOrganizationQueryScope } from "../rlsScope.utils";
+import { notificationErrorText, recordNotificationSent } from "../notificationAudit.utils";
 
 const append = appendToAuditLedger as unknown as jest.Mock<(...a: any[]) => Promise<any>>;
 
@@ -85,5 +89,27 @@ describe("recordNotificationSent", () => {
     expect(append.mock.calls[0][0].description).toBe(
       `Email to a@b.co: Task assigned (failed: ${"e".repeat(200)})`,
     );
+  });
+
+  it("appends inside a query scope bound to the input's organization", async () => {
+    const scope = inOrganizationQueryScope as unknown as jest.Mock;
+    scope.mockImplementationOnce((_organizationId: any, work: any) => {
+      expect(append).not.toHaveBeenCalled();
+      return work();
+    });
+    await recordNotificationSent({ ...base, organizationId: 42 });
+    expect(scope).toHaveBeenCalledTimes(1);
+    expect(scope.mock.calls[0][0]).toBe(42);
+    expect(append).toHaveBeenCalledTimes(1);
+    expect(append.mock.calls[0][0].organizationId).toBe(42);
+  });
+});
+
+describe("notificationErrorText", () => {
+  it("replaces URLs without swallowing a closing bracket", () => {
+    expect(notificationErrorText(new Error("failed (https://x.example/a?b=c)"))).toBe(
+      "failed ([url])",
+    );
+    expect(notificationErrorText(new Error("failed [https://x.example/a]"))).toBe("failed [[url]]");
   });
 });

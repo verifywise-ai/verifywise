@@ -76,6 +76,20 @@ const ENTRY_TYPE_CHIPS = {
   notification: { label: "Notification", variant: "success" },
 } as const;
 
+// An entry type this screen does not know yet (a newer server) shows its raw
+// name on a neutral chip.
+function entryTypeChip(entryType: string): {
+  label: string;
+  variant: "info" | "warning" | "success" | "default";
+} {
+  return (
+    ENTRY_TYPE_CHIPS[entryType as keyof typeof ENTRY_TYPE_CHIPS] ?? {
+      label: entryType,
+      variant: "default",
+    }
+  );
+}
+
 function getUserDisplay(name: string | null, surname: string | null): string {
   if (name || surname) {
     return `${name ?? ""} ${surname ?? ""}`.trim();
@@ -391,8 +405,8 @@ export default function AuditLedger() {
                       </TableCell>
                       <TableCell sx={singleTheme.tableStyles.primary.body.cell}>
                         <Chip
-                          label={ENTRY_TYPE_CHIPS[entry.entry_type].label}
-                          variant={ENTRY_TYPE_CHIPS[entry.entry_type].variant}
+                          label={entryTypeChip(entry.entry_type).label}
+                          variant={entryTypeChip(entry.entry_type).variant}
                           uppercase={false}
                         />
                       </TableCell>

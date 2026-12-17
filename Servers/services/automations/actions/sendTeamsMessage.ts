@@ -26,19 +26,29 @@ const sendTeamsMessage = async (
     };
   }
   const subject = String(data.subject ?? "");
-  const result = await postTeamsMessage(webhookUrl, {
-    title: subject,
-    text: String(data.body ?? ""),
-  });
-  void recordNotificationSent({
-    organizationId: data.organizationId,
-    channel: "teams",
-    recipient: `Teams workflow (${teamsWebhookHint(webhookUrl)})`,
-    subject,
-    ...(result.success
+  const record = (outcome: { ok: true } | { ok: false; error: string }) =>
+    void recordNotificationSent({
+      organizationId: data.organizationId,
+      channel: "teams",
+      recipient: `Teams workflow (${teamsWebhookHint(webhookUrl)})`,
+      subject,
+      ...outcome,
+    });
+  let result: { success: boolean; error?: string };
+  try {
+    result = await postTeamsMessage(webhookUrl, {
+      title: subject,
+      text: String(data.body ?? ""),
+    });
+  } catch (error) {
+    record({ ok: false, error: notificationErrorText(error) });
+    throw error;
+  }
+  record(
+    result.success
       ? { ok: true }
-      : { ok: false, error: notificationErrorText({ message: result.error }) }),
-  });
+      : { ok: false, error: notificationErrorText({ message: result.error }) },
+  );
   return result;
 };
 

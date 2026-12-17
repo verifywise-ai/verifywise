@@ -297,6 +297,26 @@ describe("slackNotificationService", () => {
       expect(logged).not.toContain("Body text");
     });
 
+    it("records a message without a title as 'Slack message', never its text", async () => {
+      const integration = {
+        id: 1,
+        organization_id: 7,
+        access_token: "xoxb-secret-token",
+        access_token_iv: "iv",
+        channel: "general",
+        channel_id: "C123",
+      } as any;
+      mockPostMessage.mockResolvedValueOnce({ ts: "1234.567", channel: "C123" });
+
+      await sendImmediateMessage(integration, { message: "Private body text" });
+
+      expect(recordNotificationSent).toHaveBeenCalledWith(
+        expect.objectContaining({ subject: "Slack message" }),
+      );
+      const logged = JSON.stringify((recordNotificationSent as jest.Mock).mock.calls);
+      expect(logged).not.toContain("Private body text");
+    });
+
     it("records a failed Slack message and still rethrows", async () => {
       const integration = {
         id: 1,

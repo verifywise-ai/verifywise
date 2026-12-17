@@ -25,6 +25,9 @@ const row = (user_id: number) => ({
   is_read: false,
 });
 
+// Lets a detached recording chain run to the end.
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
 const fakeTransaction = () => {
   const callbacks: Array<() => void> = [];
   return {
@@ -68,6 +71,7 @@ describe("notification audit entries", () => {
   it("createBulkNotificationsQuery records one entry per recipient", async () => {
     query.mockResolvedValue([row(1), row(2), row(3)]);
     await createBulkNotificationsQuery({ ...single, user_ids: [1, 2, 3] } as any, 3);
+    await flush();
     expect(record).toHaveBeenCalledTimes(3);
     expect(record.mock.calls.map((c: any[]) => c[0].recipient)).toEqual([
       "user 1",
@@ -90,6 +94,7 @@ describe("notification audit entries", () => {
     await createBulkNotificationsQuery({ ...single, user_ids: [1, 2] } as any, 3, tx2 as any);
     expect(record).not.toHaveBeenCalled();
     tx2.commit();
+    await flush();
     expect(record).toHaveBeenCalledTimes(2);
   });
 
@@ -98,5 +103,26 @@ describe("notification audit entries", () => {
     const tx = fakeTransaction();
     await createNotificationQuery(single, 3, tx as any);
     expect(record).not.toHaveBeenCalled();
+  });
+
+  it("records a bulk send one row at a time, so it cannot starve the pool", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    record.mockImplementation(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setImmediate(resolve));
+      inFlight -= 1;
+    });
+    const ids = Array.from({ length: 20 }, (_, i) => i + 1);
+    query.mockResolvedValue(ids.map(row));
+    await createBulkNotificationsQuery({ ...single, user_ids: ids } as any, 3);
+    for (let i = 0; i < 25; i += 1) await flush();
+    expect(maxInFlight).toBe(1);
+    expect(record).toHaveBeenCalledTimes(20);
+    expect(record.mock.calls.map((c: any[]) => c[0].recipient)).toEqual(
+      ids.map((id) => `user ${id}`),
+    );
+    record.mockReset();
   });
 });

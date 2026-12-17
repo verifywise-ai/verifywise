@@ -15,6 +15,10 @@ import { recordNotificationSent } from "./notificationAudit.utils";
  * Record created in-app notifications in the audit ledger. Metadata only (no
  * message body). Inside a caller's transaction the entries are written after
  * commit, so a rolled-back insert leaves none. Never throws or blocks.
+ *
+ * Rows are recorded one after another on one detached chain: each append
+ * holds a pooled connection while it waits on the organization's ledger
+ * lock, so recording a bulk send concurrently would starve the pool.
  */
 const recordInAppNotifications = (
   rows: INotificationJSON[],
@@ -22,17 +26,19 @@ const recordInAppNotifications = (
   transaction?: Transaction,
 ): void => {
   const record = () => {
-    for (const row of rows) {
-      void recordNotificationSent({
-        organizationId,
-        channel: "in_app",
-        recipient: `user ${row.user_id}`,
-        subject: row.title,
-        entityType: row.entity_type,
-        entityId: row.entity_id,
-        ok: true,
-      });
-    }
+    void (async () => {
+      for (const row of rows) {
+        await recordNotificationSent({
+          organizationId,
+          channel: "in_app",
+          recipient: `user ${row.user_id}`,
+          subject: row.title,
+          entityType: row.entity_type,
+          entityId: row.entity_id,
+          ok: true,
+        });
+      }
+    })().catch(() => undefined);
   };
   if (transaction) {
     transaction.afterCommit(record);

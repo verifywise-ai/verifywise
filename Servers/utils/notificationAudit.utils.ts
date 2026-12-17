@@ -1,5 +1,6 @@
 import { appendToAuditLedger } from "./auditLedger.utils";
 import logger from "./logger/fileLogger";
+import { inOrganizationQueryScope } from "./rlsScope.utils";
 
 export type NotificationChannel = "in_app" | "email" | "slack" | "teams";
 
@@ -27,7 +28,7 @@ export function notificationErrorText(error: unknown, fallback = "Send failed"):
     typeof (error as any)?.message === "string" && (error as any).message
       ? (error as any).message
       : fallback;
-  return message.replace(/https?:\/\/\S+/gi, "[url]");
+  return message.replace(/https?:\/\/[^\s)\]]+/gi, "[url]");
 }
 
 /**
@@ -52,16 +53,20 @@ export async function recordNotificationSent(
     if (!ok) {
       description += ` (failed: ${(error ?? "").slice(0, MAX_TEXT_LENGTH)})`;
     }
-    await appendToAuditLedger({
-      organizationId,
-      entryType: "notification",
-      userId: null,
-      eventType: channel,
-      action: ok ? "sent" : "failed",
-      entityType: input.entityType ?? null,
-      entityId: input.entityId ?? null,
-      description,
-    });
+    // Recordings run detached from the send, so they may start inside another
+    // organization's RLS context (a queue loop, a request): bind this one.
+    await inOrganizationQueryScope(organizationId, () =>
+      appendToAuditLedger({
+        organizationId,
+        entryType: "notification",
+        userId: null,
+        eventType: channel,
+        action: ok ? "sent" : "failed",
+        entityType: input.entityType ?? null,
+        entityId: input.entityId ?? null,
+        description,
+      }),
+    );
   } catch (err) {
     logger.error(
       `Failed to record ${channel} notification in the audit ledger: ${

@@ -150,4 +150,33 @@ describe("emailService audit entries", () => {
       expect.objectContaining({ recipient: "b@example.com", ok: false, error: "bounced" }),
     );
   });
+
+  it("sendAutomationEmail records every recipient as failed when it fails before the first send", async () => {
+    delete process.env.EMAIL_ID;
+
+    await expect(
+      sendAutomationEmail(["a@example.com", "b@example.com"], "Weekly", "<p>x</p>", undefined, {
+        organizationId: 7,
+      }),
+    ).rejects.toThrow("Email ID is not set in environment variables");
+
+    expect(mockProvider.sendEmail).not.toHaveBeenCalled();
+    expect(mockRecord).toHaveBeenCalledTimes(2);
+    for (const [n, recipient] of [
+      [1, "a@example.com"],
+      [2, "b@example.com"],
+    ] as const) {
+      expect(mockRecord).toHaveBeenNthCalledWith(
+        n,
+        expect.objectContaining({
+          organizationId: 7,
+          channel: "email",
+          recipient,
+          subject: "Weekly",
+          ok: false,
+          error: "Email ID is not set in environment variables",
+        }),
+      );
+    }
+  });
 });

@@ -275,4 +275,13 @@ describe("AuditLedger", () => {
     renderWithProviders(<AuditLedger />);
     expect(screen.getAllByText("Notification").length).toBeGreaterThan(0);
   });
+
+  it("shows an unknown entry type as its raw name instead of crashing", () => {
+    mockHookState = {
+      ...defaultHookState,
+      entries: [buildEntry({ entry_type: "future_type" as AuditLedgerEntry["entry_type"] })],
+    };
+    renderWithProviders(<AuditLedger />);
+    expect(screen.getByText("future_type")).toBeInTheDocument();
+  });
 });

@@ -545,6 +545,25 @@ describe("intakeFormEmail.service", () => {
         undefined,
       );
     });
+    it("passes the caller's organization to the email's audit context", async () => {
+      mockSendEmailWithTemplate.mockResolvedValue(undefined);
+
+      await sendSubmissionApprovedEmail(
+        "user@test.com",
+        "John",
+        "AI Model Intake",
+        42,
+        IntakeEntityType.MODEL,
+        "en",
+        9,
+      );
+
+      expect(mockSendEmailWithTemplate.mock.calls[0][4]).toEqual({
+        organizationId: 9,
+        entityType: "intake_submission",
+        entityId: 42,
+      });
+    });
   });
 
   describe("sendSubmissionRejectedEmail", () => {
@@ -571,6 +590,30 @@ describe("intakeFormEmail.service", () => {
         }),
         undefined,
       );
+    });
+
+    it("passes the caller's organization to the email's audit context", async () => {
+      mockSendEmailWithTemplate.mockResolvedValue(undefined);
+
+      await sendSubmissionRejectedEmail(
+        "user@test.com",
+        "John",
+        "Form",
+        42,
+        "Incomplete data",
+        "token123",
+        "pub-id-1",
+        undefined,
+        undefined,
+        "en",
+        9,
+      );
+
+      expect(mockSendEmailWithTemplate.mock.calls[0][4]).toEqual({
+        organizationId: 9,
+        entityType: "intake_submission",
+        entityId: 42,
+      });
     });
   });
 });

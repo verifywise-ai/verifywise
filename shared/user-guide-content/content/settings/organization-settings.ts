@@ -246,7 +246,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The **Audit ledger** section in Settings also lists the notifications VerifyWise sends for your organization. Choose **Notification** under entry type to see only those. Each entry shows the channel (in-app, email, Slack or Teams), whether it was sent or failed, the recipient and the subject, and the type and ID of the related item when there is one. The audit ledger export can be limited to notifications the same way.',
+      text: 'The **Audit ledger** section in Settings also lists the notifications VerifyWise sends for your organization. Choose **Notification** in the entry type filter (it shows **All entry types** until you pick one) to see only those. Each entry shows the channel (in-app, email, Slack or Teams), whether it was sent or failed, the recipient and the subject, and the type and ID of the related item when there is one. The audit ledger export can be limited to notifications the same way.',
     },
     {
       type: 'paragraph',

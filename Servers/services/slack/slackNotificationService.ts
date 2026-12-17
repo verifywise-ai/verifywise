@@ -154,7 +154,7 @@ const recordSlackSend = (
     organizationId,
     channel: "slack",
     recipient: `#${integration.channel}`,
-    subject: String(message?.title ?? message?.message ?? "Slack message"),
+    subject: String(message?.title || "Slack message"),
     ...outcome,
   });
 };
