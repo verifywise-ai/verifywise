@@ -9,6 +9,37 @@ import {
   IBulkNotification,
   NotificationEntityType,
 } from "../domain.layer/interfaces/i.notification";
+import { recordNotificationSent } from "./notificationAudit.utils";
+
+/**
+ * Record created in-app notifications in the audit ledger. Metadata only (no
+ * message body). Inside a caller's transaction the entries are written after
+ * commit, so a rolled-back insert leaves none. Never throws or blocks.
+ */
+const recordInAppNotifications = (
+  rows: INotificationJSON[],
+  organizationId: number,
+  transaction?: Transaction,
+): void => {
+  const record = () => {
+    for (const row of rows) {
+      void recordNotificationSent({
+        organizationId,
+        channel: "in_app",
+        recipient: `user ${row.user_id}`,
+        subject: row.title,
+        entityType: row.entity_type,
+        entityId: row.entity_id,
+        ok: true,
+      });
+    }
+  };
+  if (transaction) {
+    transaction.afterCommit(record);
+  } else {
+    record();
+  }
+};
 
 /**
  * Convert a notification record to JSON format
@@ -67,7 +98,9 @@ export const createNotificationQuery = async (
     },
   );
 
-  return toJSON(result[0]);
+  const created = toJSON(result[0]);
+  recordInAppNotifications([created], organizationId, transaction);
+  return created;
 };
 
 /**
@@ -261,7 +294,9 @@ export const createBulkNotificationsQuery = async (
     },
   );
 
-  return result.map(toJSON);
+  const created = result.map(toJSON);
+  recordInAppNotifications(created, organizationId, transaction);
+  return created;
 };
 
 /**

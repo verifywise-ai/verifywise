@@ -36,6 +36,10 @@ jest.mock("../../../middleware/requireExtensionEnabled.middleware", () => ({
   isExtensionEnabledForOrganization: jest.fn(),
 }));
 
+jest.mock("../../../utils/notificationAudit.utils", () => ({
+  recordNotificationSent: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock("../../../utils/logger/fileLogger", () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
   __esModule: true,
@@ -54,6 +58,7 @@ import {
 import { isExtensionEnabledForOrganization } from "../../../middleware/requireExtensionEnabled.middleware";
 import { SlackNotificationRoutingType } from "../../../domain.layer/enums/slack.enum";
 import logger from "../../../utils/logger/fileLogger";
+import { recordNotificationSent } from "../../../utils/notificationAudit.utils";
 
 const mockGetSlackWebhook = getDeliverableSlackWebhooksQuery as jest.MockedFunction<
   typeof getDeliverableSlackWebhooksQuery
@@ -260,6 +265,66 @@ describe("slackNotificationService", () => {
       );
       expect(result.success).toBe(true);
       expect(result.messageId).toBe("1234.567");
+    });
+
+    it("records the Slack message in the audit ledger without secrets", async () => {
+      const integration = {
+        id: 1,
+        organization_id: 7,
+        access_token: "xoxb-secret-token",
+        access_token_iv: "iv",
+        channel: "general",
+        channel_id: "C123",
+        url: "https://hooks.example.com/services/SECRET",
+        configuration_url: "https://example.com/config",
+      } as any;
+      mockPostMessage.mockResolvedValueOnce({ ts: "1234.567", channel: "C123" });
+
+      await sendImmediateMessage(integration, { title: "Title", message: "Body text" });
+
+      expect(recordNotificationSent).toHaveBeenCalledTimes(1);
+      expect(recordNotificationSent).toHaveBeenCalledWith({
+        organizationId: 7,
+        channel: "slack",
+        recipient: "#general",
+        subject: "Title",
+        ok: true,
+      });
+      const logged = JSON.stringify((recordNotificationSent as jest.Mock).mock.calls);
+      expect(logged).not.toContain("xoxb-secret-token");
+      expect(logged).not.toContain("hooks.example.com");
+      expect(logged).not.toContain("Body text");
+    });
+
+    it("records a failed Slack message and still rethrows", async () => {
+      const integration = {
+        id: 1,
+        organization_id: 7,
+        access_token: "xoxb-secret-token",
+        access_token_iv: "iv",
+        channel: "general",
+        channel_id: "C123",
+      } as any;
+      const err = Object.assign(
+        new Error("An API error occurred: ratelimited https://slack.com/api/x"),
+        {
+          data: { error: "ratelimited" },
+        },
+      );
+      mockPostMessage.mockRejectedValueOnce(err);
+
+      await expect(sendImmediateMessage(integration, { title: "T", message: "M" })).rejects.toBe(
+        err,
+      );
+
+      expect(recordNotificationSent).toHaveBeenCalledWith({
+        organizationId: 7,
+        channel: "slack",
+        recipient: "#general",
+        subject: "T",
+        ok: false,
+        error: "ratelimited",
+      });
     });
 
     it("should disable activity on channel_not_found error", async () => {

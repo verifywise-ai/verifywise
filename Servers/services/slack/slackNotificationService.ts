@@ -7,6 +7,7 @@ import {
   getDeliverableSlackWebhooksQuery,
 } from "../../utils/slackWebhook.utils";
 import { isExtensionEnabledForOrganization } from "../../middleware/requireExtensionEnabled.middleware";
+import { recordNotificationSent } from "../../utils/notificationAudit.utils";
 import { isSlackRoutingType } from "../../domain.layer/enums/slack.enum";
 
 const SLACK_EXTENSION_KEY = "slack";
@@ -135,6 +136,30 @@ export const sendSlackNotification = async (
   }
 };
 
+// Ledger text only: Slack's error code, else the message with any URL removed.
+const slackErrorLabel = (error: any): string => {
+  const code = error?.data?.error;
+  if (typeof code === "string" && code) return code;
+  const message = typeof error?.message === "string" ? error.message : "Slack send failed";
+  return message.replace(/https?:\/\/\S+/gi, "[url]");
+};
+
+const recordSlackSend = (
+  integration: ISlackWebhook,
+  message: any,
+  outcome: { ok: true } | { ok: false; error: string },
+): void => {
+  const organizationId = integration.organization_id;
+  if (typeof organizationId !== "number") return;
+  void recordNotificationSent({
+    organizationId,
+    channel: "slack",
+    recipient: `#${integration.channel}`,
+    subject: String(message?.title ?? message?.message ?? "Slack message"),
+    ...outcome,
+  });
+};
+
 export const sendImmediateMessage = async (integration: ISlackWebhook, message: any) => {
   try {
     const client = getClient(integration.access_token, integration.access_token_iv as string);
@@ -152,6 +177,8 @@ export const sendImmediateMessage = async (integration: ISlackWebhook, message: 
       channel: result.channel,
     });
 
+    recordSlackSend(integration, message, { ok: true });
+
     return {
       success: true,
       messageId: result.ts,
@@ -159,6 +186,7 @@ export const sendImmediateMessage = async (integration: ISlackWebhook, message: 
     };
   } catch (error: any) {
     logger.error("Error sending Slack message:", error);
+    recordSlackSend(integration, message, { ok: false, error: slackErrorLabel(error) });
     const NOT_ACTIVE_ERRORS = ["channel_not_found", "is_archived"];
     if (NOT_ACTIVE_ERRORS.includes(error?.data?.error)) {
       if (integration.id && integration.organization_id) {
