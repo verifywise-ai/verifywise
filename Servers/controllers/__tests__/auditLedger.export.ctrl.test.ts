@@ -276,6 +276,19 @@ describe("auditLedger.ctrl - exportAuditLedger", () => {
 });
 
 describe("getAuditLedger", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("accepts entry_type=notification", async () => {
+    const query = sequelize.query as unknown as jest.MockedFunction<any>;
+    query.mockResolvedValueOnce([{ count: "0" }]).mockResolvedValueOnce([]);
+    const res = createRes();
+    await getAuditLedger(createReq({ entry_type: "notification" }), res);
+    expect(res.status).not.toHaveBeenCalledWith(400);
+    expect(query).toHaveBeenCalled();
+  });
+
   it("rejects an invalid entry_type with 400, like the export", async () => {
     const res = createRes();
     await getAuditLedger(createReq({ entry_type: "nope" }), res);

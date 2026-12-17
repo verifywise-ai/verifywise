@@ -10,7 +10,7 @@ export { AUDIT_LEDGER_LOCK_NS, GENESIS_HASH };
 
 interface AuditLedgerEntry {
   organizationId: number;
-  entryType: "event_log" | "change_history";
+  entryType: "event_log" | "change_history" | "notification";
   userId: number | null;
   eventType?: string | null;
   entityType?: string | null;

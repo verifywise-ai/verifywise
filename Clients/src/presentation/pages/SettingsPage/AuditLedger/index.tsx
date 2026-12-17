@@ -67,7 +67,14 @@ const ENTRY_TYPE_ITEMS = [
   { _id: "", name: "All entry types" },
   { _id: "event_log", name: "Event log" },
   { _id: "change_history", name: "Change history" },
+  { _id: "notification", name: "Notification" },
 ];
+
+const ENTRY_TYPE_CHIPS = {
+  event_log: { label: "Event log", variant: "info" },
+  change_history: { label: "Change history", variant: "warning" },
+  notification: { label: "Notification", variant: "success" },
+} as const;
 
 function getUserDisplay(name: string | null, surname: string | null): string {
   if (name || surname) {
@@ -384,8 +391,8 @@ export default function AuditLedger() {
                       </TableCell>
                       <TableCell sx={singleTheme.tableStyles.primary.body.cell}>
                         <Chip
-                          label={entry.entry_type === "event_log" ? "Event log" : "Change history"}
-                          variant={entry.entry_type === "event_log" ? "info" : "warning"}
+                          label={ENTRY_TYPE_CHIPS[entry.entry_type].label}
+                          variant={ENTRY_TYPE_CHIPS[entry.entry_type].variant}
                           uppercase={false}
                         />
                       </TableCell>

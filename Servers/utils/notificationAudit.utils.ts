@@ -1,0 +1,60 @@
+import { appendToAuditLedger } from "./auditLedger.utils";
+import logger from "./logger/fileLogger";
+
+export type NotificationChannel = "in_app" | "email" | "slack" | "teams";
+
+export interface NotificationAuditContext {
+  organizationId: number;
+  entityType?: string | null;
+  entityId?: number | null;
+}
+
+const CHANNEL_LABELS: Record<NotificationChannel, string> = {
+  in_app: "In-app notification",
+  email: "Email",
+  slack: "Slack message",
+  teams: "Teams message",
+};
+
+const MAX_TEXT_LENGTH = 200;
+
+/**
+ * Record a sent (or failed) notification in the organization's audit ledger.
+ * Metadata only: the channel, recipient and subject, never the body, webhook
+ * URL or token. Never throws, so a ledger problem cannot block a send.
+ */
+export async function recordNotificationSent(
+  input: NotificationAuditContext & {
+    channel: NotificationChannel;
+    recipient: string;
+    subject: string;
+    ok: boolean;
+    error?: string;
+  },
+): Promise<void> {
+  const { organizationId, channel, recipient, subject, ok, error } = input;
+  if (!Number.isInteger(organizationId) || organizationId <= 0) return;
+
+  try {
+    let description = `${CHANNEL_LABELS[channel]} to ${recipient}: ${subject.slice(0, MAX_TEXT_LENGTH)}`;
+    if (!ok) {
+      description += ` (failed: ${(error ?? "").slice(0, MAX_TEXT_LENGTH)})`;
+    }
+    await appendToAuditLedger({
+      organizationId,
+      entryType: "notification",
+      userId: null,
+      eventType: channel,
+      action: ok ? "sent" : "failed",
+      entityType: input.entityType ?? null,
+      entityId: input.entityId ?? null,
+      description,
+    });
+  } catch (err) {
+    logger.error(
+      `Failed to record ${channel} notification in the audit ledger: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
+    );
+  }
+}
