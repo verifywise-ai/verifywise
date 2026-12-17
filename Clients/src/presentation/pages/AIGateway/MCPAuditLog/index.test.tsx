@@ -199,6 +199,44 @@ describe("MCPAuditLogPage", () => {
     });
   });
 
+  it("shows a denied decision row as Denied by reviewer", async () => {
+    mockLoad({
+      logs: [
+        {
+          id: 3,
+          agent_key_id: 5,
+          agent_key_name: "Prod agent",
+          tool_name: "Bash",
+          result_status: "approval_denied",
+          result_summary: "Denied by Sam: too risky",
+          is_error: false,
+          latency_ms: 0,
+          created_at: "2025-06-03T12:00:00Z",
+        },
+      ],
+    });
+    renderWithProviders(<MCPAuditLogPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Denied by reviewer")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Denied by Sam: too risky")).toBeInTheDocument();
+  });
+
+  it("lists both decision statuses in the status filter", async () => {
+    mockLoad();
+    renderWithProviders(<MCPAuditLogPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("120")).toBeInTheDocument();
+    });
+
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[1]);
+
+    expect(await screen.findByRole("option", { name: "Approved by reviewer" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Denied by reviewer" })).toBeInTheDocument();
+  });
+
   it("opens the invocation drawer when a row is clicked", async () => {
     mockLoad();
     renderWithProviders(<MCPAuditLogPage />);

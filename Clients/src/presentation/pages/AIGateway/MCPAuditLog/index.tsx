@@ -91,6 +91,8 @@ const STATUS_ITEMS = [
   { _id: "blocked", name: "Blocked" },
   { _id: "rate_limited", name: "Rate limited" },
   { _id: "approval_required", name: "Approval required" },
+  { _id: "approval_approved", name: "Approved by reviewer" },
+  { _id: "approval_denied", name: "Denied by reviewer" },
   { _id: "would_block", name: "Would block" },
   { _id: "would_need_approval", name: "Would need approval" },
 ];
