@@ -145,3 +145,24 @@ async def test_stats_exclude_decision_rows(monkeypatch):
         for _, sql, params in stmts:
             assert "result_status <> ALL" in sql, fn.__name__
             assert tuple(params["decision_statuses"]) == audit.DECISION_STATUSES
+
+
+async def test_oversized_arguments_are_capped(monkeypatch):
+    row = _row()
+    row["arguments"] = {"data": "x" * 20_000}
+    session = _Session(row)
+    _patch(monkeypatch, approvals, session)
+    await approvals.decide_approval(1, 41, _data())
+    stored = session.calls[1][2]["arguments"]
+    assert json.loads(stored).get("_truncated") is True
+    assert len(stored) < 1_000
+
+
+async def test_long_reason_is_truncated_in_the_log_row(monkeypatch):
+    session = _Session(_row("denied", "r" * 5_000))
+    _patch(monkeypatch, approvals, session)
+    out = await approvals.decide_approval(1, 41, _data("denied", "r" * 5_000))
+    assert out is not None
+    p = session.calls[1][2]
+    assert len(p["reason"]) == 2_000
+    assert len(json.loads(p["metadata"])["decision_reason"]) == 2_000

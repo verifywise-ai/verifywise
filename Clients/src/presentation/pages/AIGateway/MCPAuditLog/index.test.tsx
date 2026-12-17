@@ -223,6 +223,32 @@ describe("MCPAuditLogPage", () => {
     expect(screen.getByText("Denied by Sam: too risky")).toBeInTheDocument();
   });
 
+  it("shows a dash, not a bare ms, when a row has no latency", async () => {
+    mockLoad({
+      logs: [
+        {
+          id: 4,
+          agent_key_id: 5,
+          agent_key_name: "Prod agent",
+          tool_name: "Bash",
+          result_status: "approval_approved",
+          result_summary: "Approved by Sam",
+          is_error: false,
+          latency_ms: null,
+          created_at: "2025-06-03T12:00:00Z",
+        },
+      ],
+    });
+    renderWithProviders(<MCPAuditLogPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Approved by Sam")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("ms")).not.toBeInTheDocument();
+    const row = screen.getByText("Approved by Sam").closest("tr");
+    expect(row).toHaveTextContent("—");
+  });
+
   it("lists both decision statuses in the status filter", async () => {
     mockLoad();
     renderWithProviders(<MCPAuditLogPage />);

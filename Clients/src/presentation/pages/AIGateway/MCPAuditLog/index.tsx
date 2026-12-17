@@ -57,7 +57,7 @@ interface AuditLog {
   result_status: string;
   result_summary: string | null;
   is_error: boolean;
-  latency_ms: number;
+  latency_ms: number | null;
   created_at: string;
 }
 
@@ -506,7 +506,7 @@ export default function MCPAuditLogPage() {
                         textColor={colors.text}
                       />,
                       <Typography variant="body2" color="text.secondary">
-                        {log.latency_ms}ms
+                        {log.latency_ms == null ? "—" : `${log.latency_ms}ms`}
                       </Typography>,
                       <Typography variant="body2" color="text.secondary">
                         {log.result_summary || "—"}

@@ -10,6 +10,7 @@ def _text(sql: str):
 
 from database.db import get_db
 from crud.mcp_audit import DECISION_STATUSES
+from services.mcp_audit_service import _cap_arguments
 
 
 async def create_approval_request(org_id: int, data: dict) -> dict:
@@ -312,9 +313,18 @@ async def get_approval_status(org_id: int, request_id: int) -> Optional[dict]:
     return None
 
 
+MAX_LOGGED_REASON_CHARS = 2000
+
+
 async def decide_approval(
     org_id: int, request_id: int, data: dict
 ) -> Optional[dict]:
+    """Record an approve or deny decision on a pending approval request.
+
+    Also writes the decision as a row in the Agent Control log
+    (ai_gateway_mcp_audit_logs) in the same transaction. Returns None when the
+    request is not pending or has expired.
+    """
     async with get_db() as db:
         result = await db.execute(
             text("""
@@ -356,7 +366,9 @@ async def decide_approval(
             return None
         decided = dict(row)
         approved = decided["status"] == "approved"
-        reason = decided.get("decision_reason") or None
+        reason = (decided.get("decision_reason") or None)
+        if reason is not None:
+            reason = reason[:MAX_LOGGED_REASON_CHARS]
         # The decision is also a sealed Agent Control log row, written in the
         # same transaction as the status change, so it cannot be edited later.
         await db.execute(
@@ -390,7 +402,7 @@ async def decide_approval(
                 "agent_key_id": decided["agent_key_id"],
                 "tool_id": decided["tool_id"],
                 "tool_name": decided["tool_name"],
-                "arguments": json.dumps(decided.get("arguments") or {}),
+                "arguments": _cap_arguments(decided.get("arguments")),
                 "result_status": DECISION_STATUSES[0] if approved else DECISION_STATUSES[1],
                 "summary_prefix": "Approved by " if approved else "Denied by ",
                 "is_error": False,

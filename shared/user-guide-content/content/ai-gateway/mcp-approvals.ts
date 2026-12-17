@@ -116,7 +116,7 @@ export const mcpApprovalsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The History tab shows decided requests (approved and denied) in a table, newest decision first. Each row shows the tool, a status chip ("approved" or "denied"), the agent key, a preview of the arguments, who decided and when, and the reason entered at decision time, if any. Each decision is also logged in Activity as "Approved by reviewer" or "Denied by reviewer", with who decided and the reason,. These entries are not counted in the Activity stats. Expired requests stay in the Pending tab, marked "Expired", and do not appear in History.',
+      text: 'The History tab shows decided requests (approved and denied) in a table, newest decision first. Each row shows the tool, a status chip ("approved" or "denied"), the agent key, a preview of the arguments, who decided and when, and the reason entered at decision time, if any. Each decision is also logged in Activity as "Approved by reviewer" or "Denied by reviewer", with who decided and the reason. These entries are not counted in the Activity stats. Expired requests stay in the Pending tab, marked "Expired", and do not appear in History.',
     },
     {
       type: 'paragraph',

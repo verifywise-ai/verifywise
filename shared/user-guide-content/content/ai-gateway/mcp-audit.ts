@@ -189,7 +189,7 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The export uses the tool and status filters you set on the log table, and includes every matching entry, oldest first, not only the current page. The time period selector doesn\'t limit it.',
+      text: 'The export uses the tool and status filters you set on the log table, and includes every matching entry, oldest first, not only the current page. The time period selector doesn\'t limit it. Approval decisions ("Approved by reviewer" and "Denied by reviewer") are included too; they have no latency.',
     },
     {
       type: 'paragraph',
