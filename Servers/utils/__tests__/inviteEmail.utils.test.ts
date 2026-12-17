@@ -22,7 +22,10 @@ jest.mock("../userPreference.utils", () => ({
   getUserLanguage: jest.fn<() => Promise<string>>(),
 }));
 
+jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
+
 import fs from "fs/promises";
+import { sequelize } from "../../database/db";
 import { generateInviteTokenUntil } from "../jwt.utils";
 import { sendEmail } from "../../services/emailService";
 import { getUserByEmailQuery } from "../user.utils";
@@ -58,8 +61,11 @@ describe("inviteEmail.utils", () => {
     expiresAt: new Date("2026-11-05T12:00:00Z"),
   };
 
+  const mockSsoQuery = sequelize.query as unknown as jest.Mock<() => Promise<unknown[]>>;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSsoQuery.mockResolvedValue([]);
     mockGetUserByEmail.mockResolvedValue(null);
     mockGetUserLanguage.mockResolvedValue("en");
   });
@@ -103,6 +109,21 @@ describe("inviteEmail.utils", () => {
         link: "https://app.example.com/user-reg?token=mock-token-123",
         ...englishCopy,
       });
+    });
+
+    it("adds the SSO sign-in link when the organization has SSO enabled", async () => {
+      mockSsoQuery.mockResolvedValue([{ id: 4 }]);
+      await sendInviteEmail(params);
+      const data = mockSendEmail.mock.calls[0][3] as Record<string, string>;
+      expect(data.ssoLink).toBe("https://app.example.com/login?sso_org=10");
+      expect(data.ssoButtonHtml).toContain("sso_org=10");
+    });
+
+    it("leaves the SSO link out when the organization has no enabled SSO", async () => {
+      await sendInviteEmail(params);
+      const data = mockSendEmail.mock.calls[0][3] as Record<string, string>;
+      expect(data).not.toHaveProperty("ssoLink");
+      expect(data.ssoButtonHtml).toBe("");
     });
 
     it("sends a known recipient the join link, in their saved language", async () => {

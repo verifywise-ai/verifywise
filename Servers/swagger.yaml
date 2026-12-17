@@ -33013,3 +33013,14 @@ paths:
       tags:
         - 'SSO Config'
       operationId: discoverSSO
+  /ssoConfig/send-options:
+    post:
+      summary: 'Send S S O Options'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: sendSSOOptions

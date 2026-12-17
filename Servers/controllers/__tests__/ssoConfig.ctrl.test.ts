@@ -24,6 +24,7 @@ jest.mock("../../services/ssoLoginOptions.service", () => ({
   ...(jest.requireActual("../../services/ssoLoginOptions.service") as object),
   discoverSsoOrganization: jest.fn(),
   getSsoLoginMode: jest.fn(),
+  sendSsoSignInOptions: jest.fn(),
 }));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
@@ -47,9 +48,14 @@ import {
   getSSOConfig,
   getSSOLoginMode,
   saveSSOConfig,
+  sendSSOOptions,
 } from "../ssoConfig.ctrl";
 import { getSSOConfigQuery, saveSSOConfigQuery } from "../../utils/ssoConfig.utils";
-import { discoverSsoOrganization, getSsoLoginMode } from "../../services/ssoLoginOptions.service";
+import {
+  discoverSsoOrganization,
+  getSsoLoginMode,
+  sendSsoSignInOptions,
+} from "../../services/ssoLoginOptions.service";
 import { decryptSecret } from "../../utils/secretEncryption.utils";
 import { validateOidcConfigInput } from "../../services/oidcConfig.service";
 import {
@@ -509,6 +515,43 @@ describe("ssoConfig.ctrl", () => {
         await discoverSSO(createReq({ body: { email: "jane@acme.example" } }), res);
         expect(res.status).toHaveBeenCalledWith(500);
         expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("secret-internal-detail");
+      });
+    });
+
+    describe("sendSSOOptions", () => {
+      const mockSend = sendSsoSignInOptions as jest.Mock<any>;
+
+      it.each(["sent", "none", "capped"])(
+        "answers 200 {} before the service resolves (%s)",
+        async (outcome) => {
+          let resolve!: (v: string) => void;
+          mockSend.mockReturnValue(new Promise((r) => (resolve = r)));
+          const res = createRes();
+          sendSSOOptions(createReq({ body: { email: "jane@acme.example" } }), res);
+          expect(res.status).toHaveBeenCalledWith(200);
+          expect(res.json).toHaveBeenCalledWith({ message: "OK", data: {} });
+          expect(mockSend).not.toHaveBeenCalled();
+          await new Promise((r) => setImmediate(r));
+          expect(mockSend).toHaveBeenCalledWith("jane@acme.example");
+          resolve(outcome);
+        },
+      );
+
+      it("answers 200 {} and sends nothing for a non-string email", async () => {
+        const res = createRes();
+        sendSSOOptions(createReq({ body: { email: 42 } }), res);
+        await new Promise((r) => setImmediate(r));
+        expect(res.json).toHaveBeenCalledWith({ message: "OK", data: {} });
+        expect(mockSend).not.toHaveBeenCalled();
+      });
+
+      it("answers 200 {} even when sending fails", async () => {
+        mockSend.mockRejectedValue(new Error("smtp down"));
+        const res = createRes();
+        sendSSOOptions(createReq({ body: { email: "jane@acme.example" } }), res);
+        await new Promise((r) => setImmediate(r));
+        expect(res.status).toHaveBeenCalledTimes(1);
+        expect(res.status).toHaveBeenCalledWith(200);
       });
     });
 

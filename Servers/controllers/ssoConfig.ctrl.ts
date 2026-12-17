@@ -16,6 +16,7 @@ import { discoverOidc, normalizeIssuerUrl, OidcError } from "../services/oidc.se
 import {
   azureAdProvider,
   discoverSsoOrganization,
+  sendSsoSignInOptions,
   getSsoLoginMode,
   oidcProvider,
 } from "../services/ssoLoginOptions.service";
@@ -251,6 +252,27 @@ export const discoverSSO = async (req: Request, res: Response) => {
     logger.error("Error in discoverSSO:", error);
     return res.status(500).json(STATUS_CODE[500](req.t!("Internal server error")));
   }
+};
+
+/**
+ * Answers 200 {} before any work and whatever the address is, so the response
+ * never says whether it belongs to an organization or was rate capped.
+ */
+export const sendSSOOptions = (req: Request, res: Response) => {
+  const email = (req.body as { email?: unknown } | undefined)?.email;
+  res.status(200).json(STATUS_CODE[200]({}));
+  if (typeof email !== "string") return;
+  setImmediate(() => {
+    sendSsoSignInOptions(email).catch((error) => {
+      logStructured(
+        "error",
+        "failed to send SSO sign-in options",
+        "sendSSOOptions",
+        "ssoConfig.ctrl.ts",
+      );
+      logger.error("Error in sendSSOOptions:", error);
+    });
+  });
 };
 
 export const getSSOLoginMode = async (req: Request, res: Response) => {

@@ -11314,6 +11314,17 @@ export const ssoConfigEndpoints: Endpoint[] = [
     ],
     tag: "SSO Config",
   },
+  {
+    method: 'POST',
+    path: '/ssoConfig/send-options',
+    summary: "Send S S O Options",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
 ];
 
 // Subscriptions endpoints

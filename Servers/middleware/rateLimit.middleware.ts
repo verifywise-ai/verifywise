@@ -45,6 +45,7 @@
  *   5/min each — outbound email
  * - ssoDomainVerifyLimiter: 10/min, keyed by organization — SSO domain DNS checks
  * - ssoDiscoveryLimiter: 10/min, keyed by IP — public SSO lookup by email domain
+ * - ssoSendOptionsLimiter: 5/min, keyed by IP — public "email me my sign-in options"
  * - slackWorkspaceCreateLimiter: 10/hour — connecting a Slack workspace
  * - healthCheckLimiter: 1000/min — probe endpoint
  * - intakeLiveChecksVisitorLimiter: 10/min, intakePrefillVisitorLimiter: 3/10min —
@@ -325,6 +326,12 @@ const unnamedRateLimitConfigs = (relaxed: boolean): Record<string, RateLimitConf
     maxRequests: 10,
     message: "Too many sign-in lookups from this IP, please try again in a minute",
   },
+  // Each request can send an email, so tighter than the lookup.
+  ssoSendOptions: {
+    windowMinutes: 1,
+    maxRequests: 5,
+    message: "Too many sign-in option requests from this IP, please try again in a minute",
+  },
   // Load-balancer and uptime probes are legitimately frequent, so this ceiling is
   // generous — it exists to stop /health being used as a free amplification
   // endpoint, not to throttle monitoring.
@@ -554,6 +561,12 @@ export const ssoDomainVerifyLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.ssoDo
  * Keyed per IP.
  */
 export const ssoDiscoveryLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.ssoDiscovery);
+
+/**
+ * Rate limiter for the public sign-in options email (POST /ssoConfig/send-options).
+ * Keyed per IP.
+ */
+export const ssoSendOptionsLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.ssoSendOptions);
 
 /**
  * Rate limiter for AI-generated risk suggestions (POST /projectRisks/suggest-ai).

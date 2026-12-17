@@ -5,6 +5,7 @@ import {
   checkSSOStatus,
   disableSSO,
   discoverSSO,
+  sendSSOOptions,
   enableSSO,
   getSSOConfig,
   getSSOFeatureStatus,
@@ -17,7 +18,11 @@ import {
   listSsoDomains,
   verifySsoDomainHandler,
 } from "../controllers/ssoDomain.ctrl";
-import { ssoDiscoveryLimiter, ssoDomainVerifyLimiter } from "../middleware/rateLimit.middleware";
+import {
+  ssoDiscoveryLimiter,
+  ssoDomainVerifyLimiter,
+  ssoSendOptionsLimiter,
+} from "../middleware/rateLimit.middleware";
 import { isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
 const router = express.Router();
@@ -34,6 +39,7 @@ router.use((_req, res, next) => {
 router.get("/check-status", checkSSOStatus);
 router.get("/login-mode", getSSOLoginMode);
 router.post("/discover", ssoDiscoveryLimiter, discoverSSO);
+router.post("/send-options", ssoSendOptionsLimiter, sendSSOOptions);
 
 router.get("/domains", authenticateJWT, authorize("ssoConfig.admin"), listSsoDomains);
 router.post("/domains", authenticateJWT, authorize("ssoConfig.admin"), addSsoDomain);

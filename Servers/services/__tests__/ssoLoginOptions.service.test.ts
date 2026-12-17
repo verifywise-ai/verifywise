@@ -16,6 +16,12 @@ jest.mock("../oidc.service", () => ({
   ...(jest.requireActual("../oidc.service") as object),
   getOidcLoginMetadata: jest.fn(),
 }));
+jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
+jest.mock("../../database/redis", () => ({ __esModule: true, default: { set: jest.fn() } }));
+jest.mock("../emailService", () => ({ sendEmail: jest.fn() }));
+jest.mock("../../utils/frontendUrl.utils", () => ({
+  frontendBaseUrl: () => "https://app.example.com",
+}));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
   default: { error: jest.fn() },
@@ -26,7 +32,11 @@ import {
   buildSsoProviders,
   discoverSsoOrganization,
   getSsoLoginMode,
+  sendSsoSignInOptions,
 } from "../ssoLoginOptions.service";
+import { sequelize } from "../../database/db";
+import redisClient from "../../database/redis";
+import { sendEmail } from "../emailService";
 import { getSSOConfigQuery } from "../../utils/ssoConfig.utils";
 import {
   findVerifiedDomainOrganizationQuery,
@@ -236,6 +246,68 @@ describe("ssoLoginOptions.service", () => {
         legacyOrganizations: [{ id: 3, name: "Beta" }],
       });
       expect(mockGetConfig).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("sendSsoSignInOptions", () => {
+    const mockQuery = sequelize.query as unknown as jest.Mock<any>;
+    const mockSet = redisClient.set as unknown as jest.Mock<any>;
+    const mockEmail = sendEmail as jest.Mock<any>;
+
+    beforeEach(() => {
+      mockSet.mockResolvedValue("OK");
+      mockEmail.mockResolvedValue({});
+    });
+
+    it("emails a link per SSO organization the address belongs to", async () => {
+      mockQuery.mockResolvedValue([
+        { id: 7, name: "Acme <Corp>" },
+        { id: 9, name: "Beta" },
+      ]);
+      await expect(sendSsoSignInOptions("  Jane@Acme.Example ")).resolves.toBe("sent");
+      expect(mockEmail).toHaveBeenCalledTimes(1);
+      const [to, , , data] = mockEmail.mock.calls[0];
+      expect(to).toBe("jane@acme.example");
+      expect(data.optionsHtml).toContain("Acme &lt;Corp&gt;");
+      expect(data.optionsHtml).toContain("https://app.example.com/login?sso_org=7");
+      expect(data.optionsHtml).toContain("https://app.example.com/login?sso_org=9");
+      expect(mockQuery.mock.calls[0][1].replacements).toEqual({ email: "jane@acme.example" });
+      expect(mockQuery.mock.calls[0][0]).toMatch(
+        /i\.status = 'pending' AND i\.expires_at > now\(\)/,
+      );
+    });
+
+    it("sends to an invitee who is not a member yet", async () => {
+      mockQuery.mockResolvedValue([{ id: 3, name: "Invited Org" }]);
+      await expect(sendSsoSignInOptions("new@acme.example")).resolves.toBe("sent");
+      expect(mockEmail.mock.calls[0][3].optionsHtml).toContain("sso_org=3");
+    });
+
+    it("sends nothing when no SSO organization matches", async () => {
+      mockQuery.mockResolvedValue([]);
+      await expect(sendSsoSignInOptions("nobody@acme.example")).resolves.toBe("none");
+      expect(mockEmail).not.toHaveBeenCalled();
+    });
+
+    it("sends one email per address per window", async () => {
+      mockQuery.mockResolvedValue([{ id: 7, name: "Acme" }]);
+      mockSet.mockResolvedValueOnce("OK").mockResolvedValueOnce(null);
+      await expect(sendSsoSignInOptions("jane@acme.example")).resolves.toBe("sent");
+      await expect(sendSsoSignInOptions("jane@acme.example")).resolves.toBe("capped");
+      expect(mockEmail).toHaveBeenCalledTimes(1);
+      expect(mockSet).toHaveBeenCalledWith(
+        expect.stringMatching(/^sso-options:[0-9a-f]{64}$/),
+        "1",
+        "EX",
+        600,
+        "NX",
+      );
+    });
+
+    it("does not touch Redis or the database for something that is not an email", async () => {
+      await expect(sendSsoSignInOptions("not-an-email")).resolves.toBe("none");
+      expect(mockSet).not.toHaveBeenCalled();
+      expect(mockQuery).not.toHaveBeenCalled();
     });
   });
 });
