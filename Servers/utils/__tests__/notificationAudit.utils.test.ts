@@ -14,7 +14,11 @@ jest.mock("../logger/fileLogger", () => ({
 import { appendToAuditLedger } from "../auditLedger.utils";
 import logger from "../logger/fileLogger";
 import { inOrganizationQueryScope } from "../rlsScope.utils";
-import { notificationErrorText, recordNotificationSent } from "../notificationAudit.utils";
+import {
+  notificationErrorText,
+  pendingLedgerQueueCount,
+  recordNotificationSent,
+} from "../notificationAudit.utils";
 
 const append = appendToAuditLedger as unknown as jest.Mock<(...a: any[]) => Promise<any>>;
 
@@ -102,6 +106,79 @@ describe("recordNotificationSent", () => {
     expect(scope.mock.calls[0][0]).toBe(42);
     expect(append).toHaveBeenCalledTimes(1);
     expect(append.mock.calls[0][0].organizationId).toBe(42);
+  });
+});
+
+describe("recordNotificationSent per-organization queue", () => {
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  const trackInFlight = () => {
+    const state = { inFlight: 0, max: 0, order: [] as string[] };
+    append.mockImplementation(async (arg: any) => {
+      state.inFlight += 1;
+      state.max = Math.max(state.max, state.inFlight);
+      await tick();
+      state.order.push(`${arg.organizationId}:${arg.description}`);
+      state.inFlight -= 1;
+      return true;
+    });
+    return state;
+  };
+
+  it("runs one organization's appends one at a time, in call order", async () => {
+    const state = trackInFlight();
+    const calls = Array.from({ length: 30 }, (_, i) =>
+      recordNotificationSent({ ...base, subject: `s${i}` }),
+    );
+    await Promise.all(calls);
+    expect(state.max).toBe(1);
+    expect(append).toHaveBeenCalledTimes(30);
+    expect(state.order).toEqual(Array.from({ length: 30 }, (_, i) => `3:Email to a@b.co: s${i}`));
+  });
+
+  it("lets different organizations append concurrently", async () => {
+    const state = trackInFlight();
+    await Promise.all([
+      recordNotificationSent({ ...base, organizationId: 1 }),
+      recordNotificationSent({ ...base, organizationId: 2 }),
+      recordNotificationSent({ ...base, organizationId: 1 }),
+      recordNotificationSent({ ...base, organizationId: 2 }),
+    ]);
+    expect(state.max).toBe(2);
+    expect(append).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the queue going after an append rejects", async () => {
+    append.mockRejectedValueOnce(new Error("db down")).mockResolvedValue(true);
+    const results = await Promise.all([
+      recordNotificationSent({ ...base, subject: "first" }),
+      recordNotificationSent({ ...base, subject: "second" }),
+      recordNotificationSent({ ...base, subject: "third" }),
+    ]);
+    expect(results).toEqual([undefined, undefined, undefined]);
+    expect(append).toHaveBeenCalledTimes(3);
+    expect(append.mock.calls.map((c) => c[0].description)).toEqual([
+      "Email to a@b.co: first",
+      "Email to a@b.co: second",
+      "Email to a@b.co: third",
+    ]);
+    expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets an organization once its queue drains", async () => {
+    append.mockResolvedValue(true);
+    const pending = [
+      recordNotificationSent({ ...base, organizationId: 8 }),
+      recordNotificationSent({ ...base, organizationId: 9 }),
+    ];
+    expect(pendingLedgerQueueCount()).toBe(2);
+    await Promise.all(pending);
+    await tick();
+    expect(pendingLedgerQueueCount()).toBe(0);
   });
 });
 

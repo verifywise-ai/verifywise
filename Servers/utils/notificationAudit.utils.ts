@@ -31,23 +31,28 @@ export function notificationErrorText(error: unknown, fallback = "Send failed"):
   return message.replace(/https?:\/\/[^\s)\]]+/gi, "[url]");
 }
 
-/**
- * Record a sent (or failed) notification in the organization's audit ledger.
- * Metadata only: the channel, recipient and subject, never the body, webhook
- * URL or token. Never throws, so a ledger problem cannot block a send.
- */
-export async function recordNotificationSent(
-  input: NotificationAuditContext & {
-    channel: NotificationChannel;
-    recipient: string;
-    subject: string;
-    ok: boolean;
-    error?: string;
-  },
-): Promise<void> {
-  const { organizationId, channel, recipient, subject, ok, error } = input;
-  if (!Number.isInteger(organizationId) || organizationId <= 0) return;
+type NotificationRecord = NotificationAuditContext & {
+  channel: NotificationChannel;
+  recipient: string;
+  subject: string;
+  ok: boolean;
+  error?: string;
+};
 
+/**
+ * The last queued append per organization. Each organization's appends run
+ * one after another, so a bulk send or a burst of sends cannot hold every
+ * pooled connection waiting on the ledger's per-organization lock.
+ * Organizations do not wait on each other. An entry is removed once its
+ * queue drains.
+ */
+const ledgerQueues = new Map<number, Promise<void>>();
+
+/** Organizations with appends still queued or running (for tests). */
+export const pendingLedgerQueueCount = (): number => ledgerQueues.size;
+
+const appendNotification = async (input: NotificationRecord): Promise<void> => {
+  const { organizationId, channel, recipient, subject, ok, error } = input;
   try {
     let description = `${CHANNEL_LABELS[channel]} to ${recipient}: ${subject.slice(0, MAX_TEXT_LENGTH)}`;
     if (!ok) {
@@ -74,4 +79,26 @@ export async function recordNotificationSent(
       }`,
     );
   }
+};
+
+/**
+ * Record a sent (or failed) notification in the organization's audit ledger.
+ * Metadata only: the channel, recipient and subject, never the body, webhook
+ * URL or token. Appends for one organization are queued and run in call
+ * order. Resolves once this call's append has finished and never rejects, so
+ * a ledger problem cannot block a send.
+ */
+export function recordNotificationSent(input: NotificationRecord): Promise<void> {
+  const { organizationId } = input;
+  if (!Number.isInteger(organizationId) || organizationId <= 0) return Promise.resolve();
+
+  const previous = ledgerQueues.get(organizationId) ?? Promise.resolve();
+  const current = previous.then(() => appendNotification(input));
+  ledgerQueues.set(organizationId, current);
+  void current.then(() => {
+    if (ledgerQueues.get(organizationId) === current) {
+      ledgerQueues.delete(organizationId);
+    }
+  });
+  return current;
 }

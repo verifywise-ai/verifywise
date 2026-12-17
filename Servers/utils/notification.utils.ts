@@ -10,15 +10,17 @@ import {
   NotificationEntityType,
 } from "../domain.layer/interfaces/i.notification";
 import { recordNotificationSent } from "./notificationAudit.utils";
+import { asyncLocalStorage } from "./context/context";
 
 /**
  * Record created in-app notifications in the audit ledger. Metadata only (no
- * message body). Inside a caller's transaction the entries are written after
- * commit, so a rolled-back insert leaves none. Never throws or blocks.
+ * message body). Never throws or blocks; recordNotificationSent queues the
+ * appends per organization, so a bulk send cannot starve the pool.
  *
- * Rows are recorded one after another on one detached chain: each append
- * holds a pooled connection while it waits on the organization's ledger
- * lock, so recording a bulk send concurrently would starve the pool.
+ * The entries are written after commit of the caller's transaction, or, with
+ * none passed, of the request's RLS transaction (RLS enforcement on), so a
+ * rolled-back insert leaves none. With no transaction at all the entries are
+ * written at once.
  */
 const recordInAppNotifications = (
   rows: INotificationJSON[],
@@ -26,22 +28,22 @@ const recordInAppNotifications = (
   transaction?: Transaction,
 ): void => {
   const record = () => {
-    void (async () => {
-      for (const row of rows) {
-        await recordNotificationSent({
-          organizationId,
-          channel: "in_app",
-          recipient: `user ${row.user_id}`,
-          subject: row.title,
-          entityType: row.entity_type,
-          entityId: row.entity_id,
-          ok: true,
-        });
-      }
-    })().catch(() => undefined);
+    for (const row of rows) {
+      void recordNotificationSent({
+        organizationId,
+        channel: "in_app",
+        recipient: `user ${row.user_id}`,
+        subject: row.title,
+        entityType: row.entity_type,
+        entityId: row.entity_id,
+        ok: true,
+      });
+    }
   };
-  if (transaction) {
-    transaction.afterCommit(record);
+  const owner =
+    transaction ?? (asyncLocalStorage.getStore()?.transaction as Transaction | undefined);
+  if (owner) {
+    owner.afterCommit(record);
   } else {
     record();
   }

@@ -571,8 +571,8 @@ Notifications sent for an organization through the in-app, email, Slack and Team
 
 - Subject and error are cut to 200 characters. Errors come from `notificationErrorText`, which keeps the message only and replaces any URL with `[url]`.
 - Recipients: in-app `user <id>`; email the address; Slack `#<channel>`; Teams `Teams workflow (https://<host>/…)`. The webhook path, query, tokens and message bodies are never stored.
-- In-app entries written inside a transaction are recorded only after it commits.
-- A bulk in-app send records its rows one at a time on one detached chain, so it never holds more than one pooled connection for the ledger.
+- In-app entries written inside a transaction are recorded only after it commits: the caller's transaction, or with none passed the request's RLS transaction (RLS enforcement on). With no transaction they are recorded at once.
+- `recordNotificationSent` queues appends per organization and runs them in call order, so a bulk send or a burst from any channel holds at most one pooled connection per organization for the ledger. Organizations do not wait on each other.
 - Each append runs in an RLS scope bound to the notification's organization (`inOrganizationQueryScope`), not whatever request or queue context the send started in.
 - A ledger write never blocks or fails a send: `recordNotificationSent` catches and logs its own errors.
 - Not recorded: password reset emails, organizations whose audit ledger is off, and Slack connections with no organization (legacy rows, which never deliver).

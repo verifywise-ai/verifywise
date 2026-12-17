@@ -9,6 +9,7 @@ jest.mock("../notificationAudit.utils", () => ({
 
 import { sequelize } from "../../database/db";
 import { recordNotificationSent } from "../notificationAudit.utils";
+import { asyncLocalStorage } from "../context/context";
 import { createNotificationQuery, createBulkNotificationsQuery } from "../notification.utils";
 
 const query = sequelize.query as unknown as jest.Mock<(...a: any[]) => Promise<any>>;
@@ -105,24 +106,55 @@ describe("notification audit entries", () => {
     expect(record).not.toHaveBeenCalled();
   });
 
-  it("records a bulk send one row at a time, so it cannot starve the pool", async () => {
-    let inFlight = 0;
-    let maxInFlight = 0;
-    record.mockImplementation(async () => {
-      inFlight += 1;
-      maxInFlight = Math.max(maxInFlight, inFlight);
-      await new Promise((resolve) => setImmediate(resolve));
-      inFlight -= 1;
-    });
+  it("hands every bulk row to the ledger queue at once, in order", async () => {
     const ids = Array.from({ length: 20 }, (_, i) => i + 1);
     query.mockResolvedValue(ids.map(row));
     await createBulkNotificationsQuery({ ...single, user_ids: ids } as any, 3);
-    for (let i = 0; i < 25; i += 1) await flush();
-    expect(maxInFlight).toBe(1);
     expect(record).toHaveBeenCalledTimes(20);
     expect(record.mock.calls.map((c: any[]) => c[0].recipient)).toEqual(
       ids.map((id) => `user ${id}`),
     );
-    record.mockReset();
+  });
+
+  it("records after the request's RLS transaction commits when none is passed", async () => {
+    query.mockResolvedValue([row(5)]);
+    const tx = fakeTransaction();
+    await asyncLocalStorage.run({ organizationId: 3, transaction: tx as any }, () =>
+      createNotificationQuery(single, 3),
+    );
+    expect(tx.afterCommit).toHaveBeenCalledTimes(1);
+    expect(record).not.toHaveBeenCalled();
+    tx.commit();
+    expect(record).toHaveBeenCalledTimes(1);
+
+    record.mockClear();
+    query.mockResolvedValue([row(1), row(2)]);
+    const tx2 = fakeTransaction();
+    await asyncLocalStorage.run({ organizationId: 3, transaction: tx2 as any }, () =>
+      createBulkNotificationsQuery({ ...single, user_ids: [1, 2] } as any, 3),
+    );
+    expect(record).not.toHaveBeenCalled();
+    tx2.commit();
+    expect(record).toHaveBeenCalledTimes(2);
+  });
+
+  it("records nothing when the request's RLS transaction never commits", async () => {
+    query.mockResolvedValue([row(5)]);
+    const tx = fakeTransaction();
+    await asyncLocalStorage.run({ organizationId: 3, transaction: tx as any }, () =>
+      createNotificationQuery(single, 3),
+    );
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("prefers an explicit transaction over the request's", async () => {
+    query.mockResolvedValue([row(5)]);
+    const requestTx = fakeTransaction();
+    const explicitTx = fakeTransaction();
+    await asyncLocalStorage.run({ organizationId: 3, transaction: requestTx as any }, () =>
+      createNotificationQuery(single, 3, explicitTx as any),
+    );
+    expect(requestTx.afterCommit).not.toHaveBeenCalled();
+    expect(explicitTx.afterCommit).toHaveBeenCalledTimes(1);
   });
 });
