@@ -156,6 +156,7 @@ interface ApproverInfo {
 }
 
 interface ApprovalContext {
+  requester_id: number;
   requester_name: string;
   workflow_name: string;
   total_steps: number;
@@ -199,6 +200,7 @@ const getApprovalContext = async (
 ): Promise<ApprovalContext | null> => {
   const result = (await sequelize.query(
     `SELECT
+       ar.requested_by as requester_id,
        u.name as requester_name,
        aw.workflow_title as workflow_name,
        (SELECT COUNT(*) FROM approval_workflow_steps WHERE organization_id = ar.organization_id AND workflow_id = ar.workflow_id) as total_steps,
@@ -236,28 +238,32 @@ export const notifyStepApprovers = async (
     const requestPath = approvalRequestPath(requestId);
     const approvalUrl = `${frontendBaseUrl()}${requestPath}`;
 
-    // Send notification to each approver with full context
-    const notificationPromises = approvers.map((approver) =>
-      sendNotificationWithContext(
-        organizationId,
-        approver.approver_id,
-        {
-          title: "New Approval Request",
-          message: `${requestName} - You are an approver for Step ${stepNumber}`,
-          type: "approval_request",
-          actionUrl: requestPath,
-        },
-        {
-          step_number: String(stepNumber),
-          approver_name: approver.approver_name || "Approver",
-          use_case_name: context?.use_case_name || requestName,
-          requester_name: context?.requester_name || "Unknown",
-          workflow_name: context?.workflow_name || "Approval Workflow",
-          total_steps: String(context?.total_steps || 1),
-          approval_url: approvalUrl,
-        },
-      ),
-    );
+    // Send notification to each approver with full context. A requester who
+    // also approves this step is not told about their own request, as in
+    // notifyFirstStepApprovers.
+    const notificationPromises = approvers
+      .filter((approver) => approver.approver_id !== context?.requester_id)
+      .map((approver) =>
+        sendNotificationWithContext(
+          organizationId,
+          approver.approver_id,
+          {
+            title: "New Approval Request",
+            message: `${requestName} - You are an approver for Step ${stepNumber}`,
+            type: "approval_request",
+            actionUrl: requestPath,
+          },
+          {
+            step_number: String(stepNumber),
+            approver_name: approver.approver_name || "Approver",
+            use_case_name: context?.use_case_name || requestName,
+            requester_name: context?.requester_name || "Unknown",
+            workflow_name: context?.workflow_name || "Approval Workflow",
+            total_steps: String(context?.total_steps || 1),
+            approval_url: approvalUrl,
+          },
+        ),
+      );
 
     await Promise.all(notificationPromises);
   } catch (error) {
