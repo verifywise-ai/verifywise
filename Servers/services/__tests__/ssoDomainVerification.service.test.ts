@@ -142,4 +142,16 @@ describe("verifySsoDomain", () => {
       expect.objectContaining({ domain: "acme.com" }),
     );
   });
+
+  it("returns not_found when the own row was deleted during the check", async () => {
+    m.lockDomainRowsQuery.mockResolvedValue([holderRow] as never);
+    expect(await verifySsoDomain(1, 10, queue(present("tok"), []))).toEqual({
+      status: "not_found",
+    });
+    expect(rollback).toHaveBeenCalledTimes(1);
+    expect(commit).not.toHaveBeenCalled();
+    expect(m.markPendingQuery).not.toHaveBeenCalled();
+    expect(m.markVerifiedQuery).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
 });

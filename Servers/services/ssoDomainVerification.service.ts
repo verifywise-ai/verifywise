@@ -99,6 +99,11 @@ export const verifySsoDomain = async (
   let movedFromOrganizationId: number | null = null;
   try {
     const rows = await lockDomainRowsQuery(row.domain, transaction);
+    // The row may have been deleted during the DNS check: change nothing.
+    if (!rows.some((r) => r.id === row.id && r.organization_id === organizationId)) {
+      await transaction.rollback();
+      return { status: "not_found" };
+    }
     const holder = rows.find((r) => r.verified_at && r.organization_id !== organizationId);
 
     if (holder) {
