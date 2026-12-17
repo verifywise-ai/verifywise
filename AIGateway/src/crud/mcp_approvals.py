@@ -9,6 +9,7 @@ def _text(sql: str):
 
 
 from database.db import get_db
+from crud.mcp_audit import DECISION_STATUSES
 
 
 async def create_approval_request(org_id: int, data: dict) -> dict:
@@ -349,11 +350,63 @@ async def decide_approval(
                 "reason": data.get("reason"),
             },
         )
-        await db.commit()
         row = result.mappings().first()
         if row is None:
+            await db.commit()
             return None
-        return dict(row)
+        decided = dict(row)
+        approved = decided["status"] == "approved"
+        reason = decided.get("decision_reason") or None
+        # The decision is also a sealed Agent Control log row, written in the
+        # same transaction as the status change, so it cannot be edited later.
+        await db.execute(
+            text("""
+                INSERT INTO ai_gateway_mcp_audit_logs
+                    (organization_id, agent_key_id, server_id, tool_name,
+                     arguments, result_status, result_summary, is_error, metadata)
+                SELECT
+                    :org_id,
+                    :agent_key_id,
+                    (SELECT t.server_id FROM ai_gateway_mcp_tools t
+                      WHERE t.id = :tool_id AND t.organization_id = :org_id),
+                    :tool_name,
+                    CAST(:arguments AS jsonb),
+                    :result_status,
+                    LEFT(
+                        CAST(:summary_prefix AS text)
+                        || COALESCE(
+                            NULLIF(TRIM(COALESCE(u.name, '') || ' ' || COALESCE(u.surname, '')), ''),
+                            'user ' || CAST(:user_id AS text))
+                        || CASE WHEN CAST(:reason AS text) IS NULL THEN ''
+                                ELSE ': ' || CAST(:reason AS text) END,
+                        500),
+                    :is_error,
+                    CAST(:metadata AS jsonb)
+                FROM (SELECT 1) AS one
+                LEFT JOIN users u ON u.id = :user_id
+            """),
+            {
+                "org_id": org_id,
+                "agent_key_id": decided["agent_key_id"],
+                "tool_id": decided["tool_id"],
+                "tool_name": decided["tool_name"],
+                "arguments": json.dumps(decided.get("arguments") or {}),
+                "result_status": DECISION_STATUSES[0] if approved else DECISION_STATUSES[1],
+                "summary_prefix": "Approved by " if approved else "Denied by ",
+                "is_error": False,
+                "user_id": decided["decided_by"],
+                "reason": reason,
+                "metadata": json.dumps(
+                    {
+                        "approval_id": decided["id"],
+                        "decided_by": decided["decided_by"],
+                        "decision_reason": reason,
+                    }
+                ),
+            },
+        )
+        await db.commit()
+        return decided
     return None
 
 

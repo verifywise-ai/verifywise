@@ -10,6 +10,11 @@ logger = logging.getLogger(__name__)
 # an upstream outage, not a policy denial, so per-agent "denied" counts skip it.
 CIRCUIT_BREAKER_SUMMARY = "Circuit breaker open: upstream MCP server unavailable"
 
+# A person's approve or deny of an agent action is logged as its own row
+# (written by crud/mcp_approvals.decide_approval). It is not a tool call, so the
+# call counts below leave it out.
+DECISION_STATUSES = ("approval_approved", "approval_denied")
+
 
 def _audit_logs_where(org_id: int, filters: Optional[dict]) -> tuple[str, dict]:
     """WHERE clause and bind params for the Activity filters. Shared by the
@@ -174,10 +179,11 @@ async def get_audit_stats(org_id: int, days: int = 7) -> dict:
         FROM ai_gateway_mcp_audit_logs
         WHERE organization_id = :org_id
           AND created_at >= NOW() - INTERVAL '1 day' * :days
+          AND result_status <> ALL(:decision_statuses)
     """
 
     async with get_db() as db:
-        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days)})
+        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days), "decision_statuses": list(DECISION_STATUSES)})
         row = result.mappings().first()
         if row is None:
             return {
@@ -207,12 +213,13 @@ async def get_audit_stats_by_tool(org_id: int, days: int = 7) -> list[dict]:
         FROM ai_gateway_mcp_audit_logs
         WHERE organization_id = :org_id
           AND created_at >= NOW() - INTERVAL '1 day' * :days
+          AND result_status <> ALL(:decision_statuses)
         GROUP BY tool_name
         ORDER BY count DESC
     """
 
     async with get_db() as db:
-        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days)})
+        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days), "decision_statuses": list(DECISION_STATUSES)})
         rows = result.mappings().all()
         return [
             {
@@ -238,12 +245,13 @@ async def get_audit_stats_by_agent(org_id: int, days: int = 7) -> list[dict]:
         LEFT JOIN ai_gateway_mcp_agent_keys ak ON ak.id = al.agent_key_id
         WHERE al.organization_id = :org_id
           AND al.created_at >= NOW() - INTERVAL '1 day' * :days
+          AND al.result_status <> ALL(:decision_statuses)
         GROUP BY al.agent_key_id, ak.name
         ORDER BY count DESC
     """
 
     async with get_db() as db:
-        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days)})
+        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days), "decision_statuses": list(DECISION_STATUSES)})
         rows = result.mappings().all()
         return [
             {
@@ -267,6 +275,7 @@ async def get_agent_activity(org_id: int, agent_key_id: int, days: int = 30) -> 
         "akid": agent_key_id,
         "days": int(days),
         "circuit_breaker": CIRCUIT_BREAKER_SUMMARY,
+        "decision_statuses": list(DECISION_STATUSES),
     }
 
     async with get_db() as db:
@@ -292,6 +301,7 @@ async def get_agent_activity(org_id: int, agent_key_id: int, days: int = 30) -> 
                 FROM ai_gateway_mcp_audit_logs
                 WHERE organization_id = :org_id AND agent_key_id = :akid
                   AND created_at >= NOW() - INTERVAL '1 day' * :days
+                  AND result_status <> ALL(:decision_statuses)
             """),
             params,
         )).mappings().fetchone()
@@ -309,6 +319,7 @@ async def get_agent_activity(org_id: int, agent_key_id: int, days: int = 30) -> 
                 FROM ai_gateway_mcp_audit_logs
                 WHERE organization_id = :org_id AND agent_key_id = :akid
                   AND created_at >= NOW() - INTERVAL '1 day' * :days
+                  AND result_status <> ALL(:decision_statuses)
                 GROUP BY tool_name ORDER BY count DESC
             """),
             params,
@@ -321,6 +332,7 @@ async def get_agent_activity(org_id: int, agent_key_id: int, days: int = 30) -> 
                 FROM ai_gateway_mcp_audit_logs
                 WHERE organization_id = :org_id AND agent_key_id = :akid
                   AND created_at >= NOW() - INTERVAL '1 day' * :days
+                  AND result_status <> ALL(:decision_statuses)
                 ORDER BY created_at DESC LIMIT 50
             """),
             params,
