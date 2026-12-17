@@ -126,6 +126,9 @@ export function consumeSsoAttempt(
 }
 
 /** True when the endpoint may be opened in the sign-in popup (see buildOidcAuthorizeUrl). */
+/** The organization whose single sign-on last succeeded in this browser (login page shortcut). */
+export const SSO_LAST_ORG_STORAGE_KEY = "vw_sso_last_org";
+
 export function isSafeAuthorizationEndpoint(endpoint: string): boolean {
   try {
     const url = new URL(endpoint);
