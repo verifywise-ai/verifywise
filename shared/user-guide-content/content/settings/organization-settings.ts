@@ -30,6 +30,10 @@ export const organizationSettingsContent: ArticleContent = {
       ],
     },
     {
+      type: 'paragraph',
+      text: 'The page is split into four cards: **Organization details** (name and logo), **File retention**, **Defaults for new use cases** and **Still-live check**. Each card has its own save button and saves only its own settings. A new logo is saved as soon as you upload it.',
+    },
+    {
       type: 'callout',
       variant: 'info',
       text: 'Only Admins, or custom roles with the organization permission, can change the organization name, the logo and the defaults on this page. Other users can see them but can\'t make changes.',
@@ -181,7 +185,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Use the **MCP** section under **Settings** to connect Claude Code, Claude, ChatGPT or another MCP client to VerifyWise. Only Admins see this section. The server runs in your VerifyWise deployment, so there is nothing to install. The connection is limited to your own organization.',
+      text: 'Use the **MCP** section under **Settings** to connect Claude Code, Claude, ChatGPT or another MCP client to VerifyWise. Only Admins see this section. It has two tabs: **Connect**, with the setup steps below, and **Call log**. The server runs in your VerifyWise deployment, so there is nothing to install. The connection is limited to your own organization.',
     },
     {
       type: 'ordered-list',
@@ -228,7 +232,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The **Call log** at the bottom of the MCP section lists every call MCP clients made in your organization, newest first, including calls that were refused. Each row shows who made the call, the tool, the client, the outcome and how long it took. Select a row to see the arguments, any error, the IP address and the user agent. You can filter the list by outcome or by tool.',
+      text: 'The **Call log** tab of the MCP section lists every call MCP clients made in your organization, newest first, including calls that were refused. Each row shows who made the call, the tool, the client, the outcome and how long it took. Select a row to see the arguments, any error, the IP address and the user agent. You can filter the list by outcome or by tool.',
     },
     {
       type: 'paragraph',

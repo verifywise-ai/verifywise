@@ -1,11 +1,4 @@
-import {
-  Stack,
-  useTheme,
-  Box,
-  CircularProgress,
-  Typography,
-  Button as MUIButton,
-} from "@mui/material";
+import { Stack, Box, CircularProgress, Typography, Button as MUIButton } from "@mui/material";
 import Field from "../../../components/Inputs/Field";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import { Save as SaveIcon } from "lucide-react";
@@ -31,6 +24,10 @@ import FileRetentionSection from "./FileRetentionSection";
 import UseCaseDefaultsSection from "./UseCaseDefaultsSection";
 import LifecycleCheckSection from "./LifecycleCheckSection";
 import { palette } from "../../../themes/palette";
+import SettingsCard, {
+  SettingsCardStack,
+  SETTINGS_FIELD_MAX_WIDTH,
+} from "../../../components/SettingsCard";
 
 interface AlertState {
   variant: "success" | "info" | "warning" | "error";
@@ -65,7 +62,6 @@ const Organization = () => {
 
   // Refs
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const theme = useTheme();
   const [alert, setAlert] = useState<AlertState | null>(null);
 
   // Utility function to show alerts
@@ -344,7 +340,7 @@ const Organization = () => {
   }, [clearLogoPreview, logoUrl]);
 
   return (
-    <Stack className="organization-container" sx={{ mt: 3, maxWidth: 790 }}>
+    <Stack className="organization-container">
       {alert && (
         <Alert
           variant={alert.variant}
@@ -354,38 +350,16 @@ const Organization = () => {
           onClick={() => setAlert(null)}
         />
       )}
-      <Stack className="organization-form" sx={{ pt: theme.spacing(20) }}>
-        <Box
-          sx={{
-            display: "flex",
-            justifyContent: "space-between",
-            flexDirection: { xs: "column", md: "row" },
-            mb: 3,
-            width: "100%",
-          }}
-        >
-          {/* Organization Name Section */}
-          <Stack sx={{ width: { xs: "100%", md: "40%" } }}>
-            <Field
-              id="Organization name"
-              label="Organization name"
-              value={organizationName}
-              onChange={handleOrganizationNameChange}
-              sx={{ mb: 2, backgroundColor: "background.main" }}
-              error={organizationNameError || undefined}
-              disabled={isEditingDisabled}
-              placeholder="e.g. My Organization"
-            />
+      <SettingsCardStack>
+        <SettingsCard
+          title="Organization details"
+          description="Your organization's name and logo."
+          testId="organization-details-card"
+          footer={
             <CustomizableButton
               variant="contained"
               text="Save"
-              sx={{
-                width: 90,
-                backgroundColor: "brand.primary",
-                border: "1px solid",
-                gap: 2,
-                mt: 3,
-              }}
+              sx={{ gap: 2 }}
               icon={isLoading ? <CircularProgress size={20} /> : <SaveIcon size={16} />}
               onClick={organizationExists ? handleUpdate : handleCreate}
               isDisabled={
@@ -396,176 +370,201 @@ const Organization = () => {
                 isLoading
               }
             />
-          </Stack>
+          }
+        >
+          <Box
+            className="organization-form"
+            sx={{
+              display: "flex",
+              justifyContent: "space-between",
+              flexDirection: { xs: "column", md: "row" },
+              gap: "24px",
+            }}
+          >
+            <Stack sx={{ width: "100%", maxWidth: SETTINGS_FIELD_MAX_WIDTH }}>
+              <Field
+                id="Organization name"
+                label="Organization name"
+                value={organizationName}
+                onChange={handleOrganizationNameChange}
+                sx={{ backgroundColor: "background.main" }}
+                error={organizationNameError || undefined}
+                disabled={isEditingDisabled}
+                placeholder="e.g. My Organization"
+              />
+            </Stack>
 
-          {/* Organization Logo Section */}
-          <Stack sx={{ width: { xs: "100%", md: "40%", alignItems: "center" } }}>
-            <Typography sx={{ fontSize: 13, fontWeight: 500, mb: 1 }}>Organization Logo</Typography>
-            <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 2 }}>
-              <Box
-                sx={{
-                  "width": 100,
-                  "height": 100,
-                  "display": "flex",
-                  "alignItems": "center",
-                  "justifyContent": "center",
-                  "borderRadius": "50%",
-                  "border": `2px dashed ${palette.border.light}`,
-                  "backgroundColor": palette.background.alt,
-                  "position": "relative",
-                  "overflow": "hidden",
-                  "&:hover": {
-                    borderColor: palette.border.dark,
-                    backgroundColor: "background.surface",
-                  },
-                }}
-              >
-                {logoUploading || logoLoading ? (
-                  <CircularProgress size={24} />
-                ) : selectedLogoPreview ? (
-                  <Box
-                    component="img"
-                    src={selectedLogoPreview}
-                    alt="Selected Logo Preview"
-                    onError={handleLogoError}
-                    onLoad={handleLogoLoad}
-                    sx={{
-                      maxWidth: "100%",
-                      maxHeight: "100%",
-                      objectFit: "contain",
-                      borderRadius: 1,
-                      display: logoLoadError ? "none" : "block",
-                    }}
-                  />
-                ) : logoUrl && !logoLoadError ? (
-                  <Box
-                    component="img"
-                    src={logoUrl}
-                    alt="Organization Logo"
-                    onError={handleLogoError}
-                    onLoad={handleLogoLoad}
-                    sx={{
-                      maxWidth: "100%",
-                      maxHeight: "100%",
-                      objectFit: "contain",
-                      borderRadius: 1,
-                    }}
-                  />
-                ) : (
-                  <Box
-                    sx={{
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: 1,
-                    }}
-                  >
-                    <Typography
-                      sx={{ fontSize: 10, color: palette.text.accent, textAlign: "center" }}
+            {/* Organization Logo Section */}
+            <Stack sx={{ alignItems: "center", flexShrink: 0, maxWidth: 240 }}>
+              <Typography sx={{ fontSize: 13, fontWeight: 500, mb: 1 }}>
+                Organization logo
+              </Typography>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 2 }}>
+                <Box
+                  sx={{
+                    "width": 100,
+                    "height": 100,
+                    "display": "flex",
+                    "alignItems": "center",
+                    "justifyContent": "center",
+                    "borderRadius": "50%",
+                    "border": `2px dashed ${palette.border.light}`,
+                    "backgroundColor": palette.background.alt,
+                    "position": "relative",
+                    "overflow": "hidden",
+                    "&:hover": {
+                      borderColor: palette.border.dark,
+                      backgroundColor: "background.surface",
+                    },
+                  }}
+                >
+                  {logoUploading || logoLoading ? (
+                    <CircularProgress size={24} />
+                  ) : selectedLogoPreview ? (
+                    <Box
+                      component="img"
+                      src={selectedLogoPreview}
+                      alt="Selected Logo Preview"
+                      onError={handleLogoError}
+                      onLoad={handleLogoLoad}
+                      sx={{
+                        maxWidth: "100%",
+                        maxHeight: "100%",
+                        objectFit: "contain",
+                        borderRadius: 1,
+                        display: logoLoadError ? "none" : "block",
+                      }}
+                    />
+                  ) : logoUrl && !logoLoadError ? (
+                    <Box
+                      component="img"
+                      src={logoUrl}
+                      alt="Organization Logo"
+                      onError={handleLogoError}
+                      onLoad={handleLogoLoad}
+                      sx={{
+                        maxWidth: "100%",
+                        maxHeight: "100%",
+                        objectFit: "contain",
+                        borderRadius: 1,
+                      }}
+                    />
+                  ) : (
+                    <Box
+                      sx={{
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: 1,
+                      }}
                     >
-                      {logoLoadError ? "Failed to load logo" : "Logo"}
-                    </Typography>
-                  </Box>
-                )}
+                      <Typography
+                        sx={{ fontSize: 10, color: palette.text.accent, textAlign: "center" }}
+                      >
+                        {logoLoadError ? "Failed to load logo" : "Logo"}
+                      </Typography>
+                    </Box>
+                  )}
+                </Box>
               </Box>
-            </Box>
-            <Box sx={{ display: "flex", gap: 1 }}>
-              <MUIButton
-                variant="text"
+              <Box sx={{ display: "flex", gap: 1 }}>
+                <MUIButton
+                  variant="text"
+                  sx={{
+                    "fontSize": 12,
+                    "textTransform": "none",
+                    "color": logoUrl ? palette.text.tertiary : palette.border.dark,
+                    "&:hover": {
+                      backgroundColor: logoUrl ? "rgba(102, 102, 102, 0.04)" : "transparent",
+                    },
+                  }}
+                  onClick={handleRemoveLogo}
+                  disabled={!logoUrl || logoRemoving || logoUploading || logoLoading}
+                >
+                  {logoRemoving ? (
+                    <>
+                      <CircularProgress size={16} sx={{ mr: 1 }} />
+                      Removing...
+                    </>
+                  ) : (
+                    "Delete"
+                  )}
+                </MUIButton>
+                <MUIButton
+                  variant="text"
+                  component="label"
+                  disableRipple
+                  sx={{
+                    "fontSize": 12,
+                    "textTransform": "none",
+                    "color": "brand.primary",
+                    "&:hover": {
+                      backgroundColor: "transparent !important",
+                    },
+                    "&:active": {
+                      backgroundColor: "transparent !important",
+                    },
+                  }}
+                  disabled={logoUploading || logoLoading}
+                >
+                  {logoUploading ? (
+                    <>
+                      <CircularProgress size={16} sx={{ mr: 1 }} />
+                      Uploading...
+                    </>
+                  ) : logoLoading ? (
+                    <>
+                      <CircularProgress size={16} sx={{ mr: 1 }} />
+                      Loading...
+                    </>
+                  ) : (
+                    "Change"
+                  )}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/jpg,image/gif,image/svg+xml"
+                    hidden
+                    ref={fileInputRef}
+                    onChange={handleLogoChange}
+                  />
+                </MUIButton>
+              </Box>
+              {/* Logo requirements info */}
+              <Typography
                 sx={{
-                  "fontSize": 12,
-                  "textTransform": "none",
-                  "color": logoUrl ? palette.text.tertiary : palette.border.dark,
-                  "&:hover": {
-                    backgroundColor: logoUrl ? "rgba(102, 102, 102, 0.04)" : "transparent",
-                  },
+                  fontSize: 11,
+                  color: palette.text.tertiary,
+                  textAlign: "center",
+                  mt: 1,
+                  lineHeight: 1.4,
                 }}
-                onClick={handleRemoveLogo}
-                disabled={!logoUrl || logoRemoving || logoUploading || logoLoading}
               >
-                {logoRemoving ? (
-                  <>
-                    <CircularProgress size={16} sx={{ mr: 1 }} />
-                    Removing...
-                  </>
-                ) : (
-                  "Delete"
-                )}
-              </MUIButton>
-              <MUIButton
-                variant="text"
-                component="label"
-                disableRipple
-                sx={{
-                  "fontSize": 12,
-                  "textTransform": "none",
-                  "color": "brand.primary",
-                  "&:hover": {
-                    backgroundColor: "transparent !important",
-                  },
-                  "&:active": {
-                    backgroundColor: "transparent !important",
-                  },
-                }}
-                disabled={logoUploading || logoLoading}
-              >
-                {logoUploading ? (
-                  <>
-                    <CircularProgress size={16} sx={{ mr: 1 }} />
-                    Uploading...
-                  </>
-                ) : logoLoading ? (
-                  <>
-                    <CircularProgress size={16} sx={{ mr: 1 }} />
-                    Loading...
-                  </>
-                ) : (
-                  "Change"
-                )}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/jpg,image/gif,image/svg+xml"
-                  hidden
-                  ref={fileInputRef}
-                  onChange={handleLogoChange}
-                />
-              </MUIButton>
-            </Box>
-            {/* Logo requirements info */}
-            <Typography
-              sx={{
-                fontSize: 11,
-                color: palette.text.tertiary,
-                textAlign: "center",
-                mt: 1,
-                lineHeight: 1.4,
-              }}
-            >
-              Recommended: 200×200px • Max size: 5MB • Formats: PNG, JPG, GIF, SVG
-            </Typography>
-          </Stack>
-        </Box>
-      </Stack>
+                Recommended: 200×200px • Max size: 5MB • Formats: PNG, JPG, GIF, SVG
+              </Typography>
+            </Stack>
+          </Box>
+        </SettingsCard>
 
-      {/* Org-wide default file retention policy */}
-      <FileRetentionSection
-        isDisabled={isEditingDisabled}
-        onError={(message) => showAlert("error", "Error", message)}
-        onSuccess={(message) => showAlert("success", "Success", message)}
-      />
+        {/* Org-wide default file retention policy */}
+        <FileRetentionSection
+          isDisabled={isEditingDisabled}
+          onError={(message) => showAlert("error", "Error", message)}
+          onSuccess={(message) => showAlert("success", "Success", message)}
+        />
 
-      {/* What a new use case starts with (region, frameworks) */}
-      <UseCaseDefaultsSection
-        isDisabled={isEditingDisabled}
-        onError={(message) => showAlert("error", "Error", message)}
-        onSuccess={(message) => showAlert("success", "Success", message)}
-      />
+        {/* What a new use case starts with (region, frameworks) */}
+        <UseCaseDefaultsSection
+          isDisabled={isEditingDisabled}
+          onError={(message) => showAlert("error", "Error", message)}
+          onSuccess={(message) => showAlert("success", "Success", message)}
+        />
 
-      {/* Org-wide "still live?" interval for use cases (#5187) */}
-      <LifecycleCheckSection
-        onError={(message) => showAlert("error", "Error", message)}
-        onSuccess={(message) => showAlert("success", "Success", message)}
-      />
+        {/* Org-wide "still live?" interval for use cases (#5187) */}
+        <LifecycleCheckSection
+          onError={(message) => showAlert("error", "Error", message)}
+          onSuccess={(message) => showAlert("success", "Success", message)}
+        />
+      </SettingsCardStack>
 
       {/* Remove Logo Confirmation Modal */}
       {isRemoveLogoModalOpen && (

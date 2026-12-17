@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useCan } from "../../../../application/hooks/useCan";
-import { Box, Typography } from "@mui/material";
+import { Box } from "@mui/material";
+import SettingsCard, { SETTINGS_FIELD_MAX_WIDTH } from "../../../components/SettingsCard";
 import SelectComponent from "../../../components/Inputs/Select";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import {
@@ -47,14 +48,21 @@ const LifecycleCheckSection = ({ onError, onSuccess }: LifecycleCheckSectionProp
   };
 
   return (
-    <Box sx={{ mt: "48px" }} data-testid="lifecycle-check-section">
-      <Typography sx={{ fontSize: 15, fontWeight: 600, mb: "8px" }}>Still-live check</Typography>
-      <Typography sx={{ fontSize: 13, color: "text.secondary", mb: "24px", maxWidth: 560 }}>
-        How often owners confirm their live use cases and AI apps are still in use. Entries nobody
-        confirms are marked stale and their owners get an email.
-      </Typography>
-
-      <Box sx={{ maxWidth: "360px", mb: "24px" }}>
+    <SettingsCard
+      title="Still-live check"
+      description="How often owners confirm their live use cases and AI apps are still in use. Entries nobody confirms are marked stale and their owners get an email."
+      testId="lifecycle-check-section"
+      footer={
+        <CustomizableButton
+          variant="contained"
+          text="Save check interval"
+          onClick={handleSave}
+          isDisabled={isDisabled || update.isPending}
+          testId="lifecycle-save-interval-btn"
+        />
+      }
+    >
+      <Box sx={{ maxWidth: SETTINGS_FIELD_MAX_WIDTH }}>
         <SelectComponent
           id="lifecycle-confirmation-interval"
           label="Ask owners to confirm"
@@ -65,15 +73,7 @@ const LifecycleCheckSection = ({ onError, onSuccess }: LifecycleCheckSectionProp
           sx={{ width: "100%" }}
         />
       </Box>
-
-      <CustomizableButton
-        variant="contained"
-        text="Save check interval"
-        onClick={handleSave}
-        isDisabled={isDisabled || update.isPending}
-        testId="lifecycle-save-interval-btn"
-      />
-    </Box>
+    </SettingsCard>
   );
 };
 

@@ -108,6 +108,15 @@ export const de: Record<string, string> = {
   "Every create, update, and delete action across your workspace is recorded here with a timestamp, user, and entity reference.":
     "Jede Erstell-, Aktualisierungs- und Löschaktion in Ihrem Arbeitsbereich wird hier mit Zeitstempel, Benutzer und Entitätsreferenz aufgezeichnet.",
   "Organization Logo": "Organisationslogo",
+  "Organization details": "Organisationsdetails",
+  "Your organization's name and logo.": "Name und Logo Ihrer Organisation.",
+  "Personal details": "Persönliche Daten",
+  "Change password": "Passwort ändern",
+  "Display": "Anzeige",
+  "Applied to every new file upload that does not set its own retention or expiry. Uploaders can override this per file from the File Manager metadata editor at any time.":
+    "Gilt für jeden neuen Datei-Upload, der keine eigene Aufbewahrung oder kein eigenes Ablaufdatum festlegt. Hochladende können dies jederzeit pro Datei im Metadaten-Editor des File Managers überschreiben.",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Beachten Sie, dass beim Löschen Ihres Kontos alle Daten aus unserem System entfernt werden. Dies ist dauerhaft und kann nicht rückgängig gemacht werden.",
   "Selected Logo Preview": "Vorschau des ausgewählten Logos",
   "e.g. My Organization": "z. B. Meine Organisation",
   "e.g. Production API Key": "z. B. Produktions-API-Schlüssel",
@@ -1368,6 +1377,15 @@ export const fr: Record<string, string> = {
   "Every create, update, and delete action across your workspace is recorded here with a timestamp, user, and entity reference.":
     "Chaque action de création, mise à jour et suppression dans votre espace de travail est enregistrée ici avec un horodatage, un utilisateur et une référence d'entité.",
   "Organization Logo": "Logo de l'organisation",
+  "Organization details": "Détails de l'organisation",
+  "Your organization's name and logo.": "Le nom et le logo de votre organisation.",
+  "Personal details": "Informations personnelles",
+  "Change password": "Changer le mot de passe",
+  "Display": "Affichage",
+  "Applied to every new file upload that does not set its own retention or expiry. Uploaders can override this per file from the File Manager metadata editor at any time.":
+    "S'applique à chaque nouveau fichier téléversé qui ne définit pas sa propre conservation ou expiration. Les personnes qui téléversent peuvent le modifier pour chaque fichier, à tout moment, dans l'éditeur de métadonnées du File Manager.",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Notez que la suppression de votre compte efface toutes vos données de notre système. Cette action est définitive et irréversible.",
   "Selected Logo Preview": "Aperçu du logo sélectionné",
   "e.g. My Organization": "ex. Mon organisation",
   "e.g. Production API Key": "ex. Clé API de production",
@@ -2618,6 +2636,15 @@ export const es: Record<string, string> = {
   "Every create, update, and delete action across your workspace is recorded here with a timestamp, user, and entity reference.":
     "Cada acción de creación, actualización y eliminación en su espacio de trabajo se registra aquí con una marca de tiempo, el usuario y una referencia a la entidad.",
   "Organization Logo": "Logotipo de la organización",
+  "Organization details": "Detalles de la organización",
+  "Your organization's name and logo.": "El nombre y el logotipo de su organización.",
+  "Personal details": "Datos personales",
+  "Change password": "Cambiar contraseña",
+  "Display": "Visualización",
+  "Applied to every new file upload that does not set its own retention or expiry. Uploaders can override this per file from the File Manager metadata editor at any time.":
+    "Se aplica a cada archivo nuevo que no defina su propia retención o caducidad. Quien sube el archivo puede cambiarlo en cualquier momento desde el editor de metadatos del File Manager.",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Tenga en cuenta que eliminar su cuenta borrará todos sus datos de nuestro sistema. Esto es permanente y no se puede recuperar.",
   "Selected Logo Preview": "Vista previa del logotipo seleccionado",
   "e.g. My Organization": "p. ej. Mi organización",
   "e.g. Production API Key": "p. ej. API key de producción",

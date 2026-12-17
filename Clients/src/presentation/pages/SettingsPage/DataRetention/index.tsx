@@ -30,6 +30,12 @@ import {
 
 const cellStyle = singleTheme.tableStyles.primary.body.cell;
 const headerCellStyle = singleTheme.tableStyles.primary.header.cell;
+// Rows open nothing (each has its own Edit button), so they drop the theme's pointer and hover tint.
+const rowStyle = {
+  ...singleTheme.tableStyles.primary.body.row,
+  "&:hover": { cursor: "default" },
+  "&:hover td": { backgroundColor: "inherit" },
+};
 
 export default function DataRetention() {
   const theme = useTheme();
@@ -126,11 +132,7 @@ export default function DataRetention() {
             {rows.map((row) => {
               const { title, description } = ROW_TITLES[row.key];
               return (
-                <TableRow
-                  key={row.key}
-                  sx={singleTheme.tableStyles.primary.body.row}
-                  data-testid={`retention-row-${row.key}`}
-                >
+                <TableRow key={row.key} sx={rowStyle} data-testid={`retention-row-${row.key}`}>
                   <TableCell sx={cellStyle}>
                     <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{t(title)}</Typography>
                     {description && (

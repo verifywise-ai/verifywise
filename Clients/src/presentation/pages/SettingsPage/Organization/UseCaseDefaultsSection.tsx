@@ -4,6 +4,7 @@ import SelectComponent from "../../../components/Inputs/Select";
 import CustomizableMultiSelect from "../../../components/Inputs/Select/Multi";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import Toggle from "../../../components/Inputs/Toggle";
+import SettingsCard, { SETTINGS_FIELD_MAX_WIDTH } from "../../../components/SettingsCard";
 import useFrameworks from "../../../../application/hooks/useFrameworks";
 import {
   useUpdateUseCaseOrgSettings,
@@ -94,21 +95,26 @@ const UseCaseDefaultsSection = ({
   };
 
   return (
-    <Box sx={{ mt: "48px" }} data-testid="use-case-defaults-section">
-      <Typography sx={{ fontSize: 15, fontWeight: 600, mb: "8px" }}>
-        Defaults for new use cases
-      </Typography>
-      <Typography sx={{ fontSize: 13, color: "text.secondary", mb: "24px", maxWidth: 560 }}>
-        New use cases start with this region and these frameworks. People can change them on each
-        use case.
-      </Typography>
-
+    <SettingsCard
+      title="Defaults for new use cases"
+      description="New use cases start with this region and these frameworks. People can change them on each use case."
+      testId="use-case-defaults-section"
+      footer={
+        <CustomizableButton
+          variant="contained"
+          text="Save use case defaults"
+          onClick={handleSave}
+          isDisabled={isDisabled || saving || !settings}
+          testId="use-case-defaults-save-btn"
+        />
+      }
+    >
       <Box
         sx={{
           display: "flex",
           flexDirection: "column",
           gap: "16px",
-          maxWidth: "360px",
+          maxWidth: SETTINGS_FIELD_MAX_WIDTH,
           mb: "24px",
         }}
       >
@@ -133,9 +139,7 @@ const UseCaseDefaultsSection = ({
         />
       </Box>
 
-      <Box
-        sx={{ display: "flex", alignItems: "flex-start", gap: "16px", maxWidth: 560, mb: "24px" }}
-      >
+      <Box sx={{ display: "flex", alignItems: "flex-start", gap: "16px" }}>
         <Box sx={{ flexGrow: 1 }}>
           <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{SUGGEST_EVIDENCE_LABEL}</Typography>
           <Typography sx={{ fontSize: 13, color: "text.secondary", mt: "4px" }}>
@@ -150,15 +154,7 @@ const UseCaseDefaultsSection = ({
           data-testid="toggle-suggest-evidence-on-add"
         />
       </Box>
-
-      <CustomizableButton
-        variant="contained"
-        text="Save use case defaults"
-        onClick={handleSave}
-        isDisabled={isDisabled || saving || !settings}
-        testId="use-case-defaults-save-btn"
-      />
-    </Box>
+    </SettingsCard>
   );
 };
 
