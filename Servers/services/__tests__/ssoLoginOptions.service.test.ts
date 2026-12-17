@@ -162,6 +162,40 @@ describe("ssoLoginOptions.service", () => {
       );
     });
 
+    it("leaves out a provider that throws unexpectedly and keeps the rest", async () => {
+      mockFindDomain.mockResolvedValue(7);
+      configsAre({ AzureAD: azureRow, OIDC: oidcRow });
+      mockMetadata.mockRejectedValue(new Error("socket hang up"));
+      await expect(discoverSsoOrganization("jane@acme.example")).resolves.toEqual({
+        found: true,
+        organizationId: 7,
+        providers: { AzureAD: { tenantId: "tenant-1", clientId: "azure-client" } },
+      });
+      expect(logStructured).toHaveBeenCalledWith(
+        "error",
+        "SSO provider OIDC unavailable for organization 7",
+        expect.any(String),
+        expect.any(String),
+      );
+    });
+
+    it("answers found:false when the only provider throws unexpectedly", async () => {
+      mockFindDomain.mockResolvedValue(7);
+      configsAre({ OIDC: oidcRow });
+      mockMetadata.mockRejectedValue(new Error("socket hang up"));
+      expect(JSON.stringify(await discoverSsoOrganization("jane@acme.example"))).toBe(
+        JSON.stringify({ found: false }),
+      );
+    });
+
+    it("answers found:false when reading the configuration fails after a match", async () => {
+      mockFindDomain.mockResolvedValue(7);
+      mockGetConfig.mockRejectedValue(new Error("connection terminated"));
+      expect(JSON.stringify(await discoverSsoOrganization("jane@acme.example"))).toBe(
+        JSON.stringify({ found: false }),
+      );
+    });
+
     it.each(["", "not-an-email", "jane@", "@", "a".repeat(400) + "@acme.example"])(
       "answers found:false without a lookup for malformed input %#",
       async (email) => {

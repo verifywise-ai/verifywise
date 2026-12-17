@@ -17,7 +17,7 @@ import {
 } from "../utils/ssoDomain.utils";
 import { decryptSecret } from "../utils/secretEncryption.utils";
 import { UnsafeOutboundUrlError } from "../utils/safeOutboundUrl";
-import { logStructured } from "../utils/logger/fileLogger";
+import logger, { logStructured } from "../utils/logger/fileLogger";
 import { getOidcLoginMetadata, OidcError } from "./oidc.service";
 
 export type SsoProviders = {
@@ -85,19 +85,50 @@ export async function oidcProvider(
   }
 }
 
+async function readAzureAd(organizationId: number): Promise<SsoProviders["AzureAD"]> {
+  const config = await getSSOConfigQuery(organizationId, "AzureAD");
+  return config?.is_enabled ? azureAdProvider(config) : undefined;
+}
+
+async function readOidc(organizationId: number): Promise<SsoProviders["OIDC"]> {
+  const config = await getSSOConfigQuery(organizationId, "OIDC");
+  return config?.is_enabled ? oidcProvider(config) : undefined;
+}
+
+function toProviders(azure: SsoProviders["AzureAD"], oidc: SsoProviders["OIDC"]): SsoProviders {
+  const providers: SsoProviders = {};
+  if (azure) providers.AzureAD = azure;
+  if (oidc) providers.OIDC = oidc;
+  return providers;
+}
+
 /** The organization's enabled providers; a failing OpenID Connect is left out. */
 export async function buildSsoProviders(organizationId: number): Promise<SsoProviders> {
+  const [azure, oidc] = await Promise.all([readAzureAd(organizationId), readOidc(organizationId)]);
+  return toProviders(azure, oidc);
+}
+
+/**
+ * Like buildSsoProviders, but any error while building one provider is logged
+ * and that provider left out. Discovery runs only after a domain matched, so a
+ * 500 there would tell a caller the domain is known.
+ */
+async function buildSsoProvidersForDiscovery(organizationId: number): Promise<SsoProviders> {
+  const unavailable = (provider: string) => (error: unknown) => {
+    logStructured(
+      "error",
+      `SSO provider ${provider} unavailable for organization ${organizationId}`,
+      "buildSsoProvidersForDiscovery",
+      "ssoLoginOptions.service.ts",
+    );
+    logger.error(`Error building SSO provider ${provider}:`, error);
+    return undefined;
+  };
   const [azure, oidc] = await Promise.all([
-    getSSOConfigQuery(organizationId, "AzureAD"),
-    getSSOConfigQuery(organizationId, "OIDC"),
+    readAzureAd(organizationId).catch(unavailable("AzureAD")),
+    readOidc(organizationId).catch(unavailable("OIDC")),
   ]);
-  const providers: SsoProviders = {};
-  if (azure?.is_enabled) providers.AzureAD = azureAdProvider(azure);
-  if (oidc?.is_enabled) {
-    const entry = await oidcProvider(oidc);
-    if (entry) providers.OIDC = entry;
-  }
-  return providers;
+  return toProviders(azure, oidc);
 }
 
 /** The organization that verified the email's domain, when it offers a usable provider. */
@@ -107,7 +138,7 @@ export async function discoverSsoOrganization(email: string): Promise<SsoDiscove
   if (!domain) return { found: false };
   const organizationId = await findVerifiedDomainOrganizationQuery(domain);
   if (!organizationId) return { found: false };
-  const providers = await buildSsoProviders(organizationId);
+  const providers = await buildSsoProvidersForDiscovery(organizationId);
   if (Object.keys(providers).length === 0) return { found: false };
   return { found: true, organizationId, providers };
 }
