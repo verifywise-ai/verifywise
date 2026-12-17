@@ -9,6 +9,7 @@ import { sequelize } from "../database/db";
 import { QueryTypes } from "sequelize";
 import { escapeHtml } from "./sanitization.utils";
 import { getUserLanguage } from "./userPreference.utils";
+import { isSSOFeatureEnabled } from "./ssoConfig.utils";
 
 interface InviteEmailParams {
   email: string;
@@ -65,6 +66,7 @@ const existingRecipient = async (
  * password. A failed lookup means no link, never a failed invitation.
  */
 const ssoLinkFor = async (organizationId: number): Promise<string | undefined> => {
+  if (!isSSOFeatureEnabled()) return undefined;
   try {
     const rows = await sequelize.query<{ id: number }>(
       `SELECT id FROM sso_configurations

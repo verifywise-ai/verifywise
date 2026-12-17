@@ -287,6 +287,7 @@ describe("ssoLoginOptions.service", () => {
       mockQuery.mockResolvedValue([]);
       await expect(sendSsoSignInOptions("nobody@acme.example")).resolves.toBe("none");
       expect(mockEmail).not.toHaveBeenCalled();
+      expect(mockSet).not.toHaveBeenCalled();
     });
 
     it("sends one email per address per window", async () => {

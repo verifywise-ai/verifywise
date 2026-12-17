@@ -197,11 +197,10 @@ export async function sendSsoSignInOptions(email: string): Promise<"sent" | "non
   const address = email.trim().toLowerCase();
   if (!address.includes("@") || address.length > MAX_EMAIL_LENGTH) return "none";
   const key = `sso-options:${createHash("sha256").update(address).digest("hex")}`;
-  const claimed = await redisClient.set(key, "1", "EX", OPTIONS_EMAIL_WINDOW_SECONDS, "NX");
-  if (claimed !== "OK") return "capped";
-
   const organizations = await ssoOrganizationsForEmail(address);
   if (organizations.length === 0) return "none";
+  const claimed = await redisClient.set(key, "1", "EX", OPTIONS_EMAIL_WINDOW_SECONDS, "NX");
+  if (claimed !== "OK") return "capped";
 
   const base = frontendBaseUrl();
   const optionsHtml = organizations

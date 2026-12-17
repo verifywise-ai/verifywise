@@ -24,6 +24,10 @@ jest.mock("../userPreference.utils", () => ({
 
 jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
 
+jest.mock("../ssoConfig.utils", () => ({
+  isSSOFeatureEnabled: jest.fn<() => boolean>(),
+}));
+
 import fs from "fs/promises";
 import { sequelize } from "../../database/db";
 import { generateInviteTokenUntil } from "../jwt.utils";
@@ -31,6 +35,7 @@ import { sendEmail } from "../../services/emailService";
 import { getUserByEmailQuery } from "../user.utils";
 import { getUserLanguage } from "../userPreference.utils";
 import { sendInviteEmail } from "../inviteEmail.utils";
+import { isSSOFeatureEnabled } from "../ssoConfig.utils";
 
 const mockGenerateInviteToken = generateInviteTokenUntil as jest.MockedFunction<
   typeof generateInviteTokenUntil
@@ -39,6 +44,8 @@ const mockSendEmail = sendEmail as jest.MockedFunction<typeof sendEmail>;
 const mockReadFile = fs.readFile as jest.MockedFunction<typeof fs.readFile>;
 const mockGetUserByEmail = getUserByEmailQuery as jest.MockedFunction<typeof getUserByEmailQuery>;
 const mockGetUserLanguage = getUserLanguage as jest.MockedFunction<typeof getUserLanguage>;
+
+const mockSsoFeature = isSSOFeatureEnabled as jest.MockedFunction<typeof isSSOFeatureEnabled>;
 
 const englishCopy = {
   heading: "Welcome to VerifyWise",
@@ -66,6 +73,7 @@ describe("inviteEmail.utils", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSsoQuery.mockResolvedValue([]);
+    mockSsoFeature.mockReturnValue(true);
     mockGetUserByEmail.mockResolvedValue(null);
     mockGetUserLanguage.mockResolvedValue("en");
   });
@@ -124,6 +132,16 @@ describe("inviteEmail.utils", () => {
       const data = mockSendEmail.mock.calls[0][3] as Record<string, string>;
       expect(data).not.toHaveProperty("ssoLink");
       expect(data.ssoButtonHtml).toBe("");
+    });
+
+    it("leaves the SSO link out when single sign-on is off for the deployment", async () => {
+      mockSsoFeature.mockReturnValue(false);
+      mockSsoQuery.mockResolvedValue([{ id: 4 }]);
+      await sendInviteEmail(params);
+      const data = mockSendEmail.mock.calls[0][3] as Record<string, string>;
+      expect(data).not.toHaveProperty("ssoLink");
+      expect(data.ssoButtonHtml).toBe("");
+      expect(mockSsoQuery).not.toHaveBeenCalled();
     });
 
     it("sends a known recipient the join link, in their saved language", async () => {
