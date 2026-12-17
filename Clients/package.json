@@ -148,6 +148,7 @@
     "concurrently": "^10.1.0",
     "dotenv-webpack": "^10.0.0",
     "eslint": "^10.16.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
     "jsdom": "^31.1.0",
     "lint-staged": "^17.7.0",
     "msw": "^3.0.10",
