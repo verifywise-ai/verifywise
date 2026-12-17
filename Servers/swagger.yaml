@@ -32947,3 +32947,58 @@ paths:
       security:
         -
           bearerAuth: []
+  /ssoConfig/domains:
+    get:
+      summary: 'List Sso Domains'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: listSsoDomains
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Add Sso Domain'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: addSsoDomain
+      security:
+        -
+          bearerAuth: []
+  '/ssoConfig/domains/{id}/verify':
+    post:
+      summary: 'Verify Sso Domain Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: verifySsoDomainHandler
+      security:
+        -
+          bearerAuth: []
+  '/ssoConfig/domains/{id}':
+    delete:
+      summary: 'Delete Sso Domain'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: deleteSsoDomain
+      security:
+        -
+          bearerAuth: []

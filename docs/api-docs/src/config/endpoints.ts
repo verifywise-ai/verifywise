@@ -11259,6 +11259,50 @@ export const ssoConfigEndpoints: Endpoint[] = [
     ],
     tag: "SSO Config",
   },
+  {
+    method: 'GET',
+    path: '/ssoConfig/domains',
+    summary: "List Sso Domains",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'POST',
+    path: '/ssoConfig/domains',
+    summary: "Add Sso Domain",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'POST',
+    path: '/ssoConfig/domains/{id}/verify',
+    summary: "Verify Sso Domain Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'DELETE',
+    path: '/ssoConfig/domains/{id}',
+    summary: "Delete Sso Domain",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
 ];
 
 // Subscriptions endpoints
