@@ -100,6 +100,7 @@ describe("intakeFormEmail.service", () => {
           submissionId: "42",
           resubmitLink: "https://app.example.com/pub-id-1/use-case-form-intake?token=token123",
         }),
+        undefined,
       );
     });
 
@@ -124,6 +125,7 @@ describe("intakeFormEmail.service", () => {
         expect.objectContaining({
           resubmitLink: "https://app.example.com/intake/tenant-slug/form-slug?token=token",
         }),
+        undefined,
       );
     });
 
@@ -139,6 +141,7 @@ describe("intakeFormEmail.service", () => {
         expect.objectContaining({
           resubmitLink: "https://app.example.com/intake-forms",
         }),
+        undefined,
       );
     });
 
@@ -306,6 +309,7 @@ describe("intakeFormEmail.service", () => {
         expect.objectContaining({
           entityType: "Model",
         }),
+        undefined,
       );
     });
 
@@ -331,6 +335,7 @@ describe("intakeFormEmail.service", () => {
         expect.objectContaining({
           entityType: "Use Case",
         }),
+        undefined,
       );
     });
 
@@ -472,6 +477,7 @@ describe("intakeFormEmail.service", () => {
           approverName: "Sam",
           reviewLink: "https://app.example.com/intake-forms/submissions?submission=11",
         }),
+        { organizationId: 7, entityType: "intake_submission", entityId: 11 },
       );
       expect(mockSendEmailWithTemplate.mock.calls[1][3]).toMatchObject({ reviewerName: "bo" });
     });
@@ -536,6 +542,7 @@ describe("intakeFormEmail.service", () => {
           submitterName: "John",
           entityType: "Model",
         }),
+        undefined,
       );
     });
   });
@@ -562,6 +569,7 @@ describe("intakeFormEmail.service", () => {
           rejectionReason: "Incomplete data",
           resubmitLink: "https://app.example.com/pub-id-1/use-case-form-intake?token=token123",
         }),
+        undefined,
       );
     });
   });

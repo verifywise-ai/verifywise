@@ -37,6 +37,7 @@ jest.mock("../../../middleware/requireExtensionEnabled.middleware", () => ({
 }));
 
 jest.mock("../../../utils/notificationAudit.utils", () => ({
+  ...jest.requireActual("../../../utils/notificationAudit.utils"),
   recordNotificationSent: jest.fn().mockResolvedValue(undefined),
 }));
 

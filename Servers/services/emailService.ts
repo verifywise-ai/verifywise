@@ -2,6 +2,11 @@ import { compileMjmlToHtml } from "../tools/mjmlCompiler";
 import { EmailProviderFactory } from "./email/providers/EmailProviderFactory";
 import { EmailProvider, validateEmailOptions, RefreshableCredentials } from "./email/types";
 import { getTenantAwareLogger, logStructuredError } from "../utils/logger/fileLogger";
+import {
+  NotificationAuditContext,
+  notificationErrorText,
+  recordNotificationSent,
+} from "../utils/notificationAudit.utils";
 
 // Initialize email provider based on configuration
 let emailProvider: EmailProvider;
@@ -35,8 +40,27 @@ const refreshCredentialsIfNeeded = async (provider: EmailProvider): Promise<void
 
 const TEMPLATE_FILE_NAME = /^[\w./-]+\.mjml$/i;
 
-// Function to send an email
-export const sendEmail = async (
+type SendOutcome = { ok: true } | { ok: false; error: string };
+
+/** The outcome of one provider call: a provider can report a failure without throwing. */
+const outcomeOf = (result: { error?: { message?: string } } | undefined): SendOutcome =>
+  result?.error ? { ok: false, error: notificationErrorText(result.error) } : { ok: true };
+
+/**
+ * Record one email in the ledger when the caller gave an audit context: the
+ * address and subject only. Fire and forget, so the ledger never blocks a send.
+ */
+const recordEmail = (
+  audit: NotificationAuditContext | undefined,
+  to: string,
+  subject: string,
+  outcome: SendOutcome,
+): void => {
+  if (!audit) return;
+  void recordNotificationSent({ ...audit, channel: "email", recipient: to, subject, ...outcome });
+};
+
+const deliverEmail = async (
   to: string,
   subject: string,
   template: string,
@@ -77,6 +101,28 @@ export const sendEmail = async (
   return await provider.sendEmail(emailOptions);
 };
 
+/**
+ * Send an email. With `audit`, the send is recorded in that organization's
+ * audit ledger; the organization is passed in, never read from request
+ * context, because the email queue sends other callers' items.
+ */
+export const sendEmail = async (
+  to: string,
+  subject: string,
+  template: string,
+  data: Record<string, string>,
+  audit?: NotificationAuditContext,
+) => {
+  try {
+    const result = await deliverEmail(to, subject, template, data);
+    recordEmail(audit, to, subject, outcomeOf(result));
+    return result;
+  } catch (error) {
+    recordEmail(audit, to, subject, { ok: false, error: notificationErrorText(error) });
+    throw error;
+  }
+};
+
 export const sendAutomationEmail = async (
   to: string[],
   subject: string,
@@ -87,31 +133,45 @@ export const sendAutomationEmail = async (
     contentType?: string;
     path?: string;
   }[],
+  audit?: NotificationAuditContext,
 ) => {
-  // Initialize provider if not already done
-  const provider = initializeEmailProvider();
+  // The recipient being sent when an error is thrown; none means the error
+  // came before the first send, so every recipient failed.
+  let current: string | undefined;
+  try {
+    // Initialize provider if not already done
+    const provider = initializeEmailProvider();
 
-  // Refresh credentials if needed before sending email
-  await refreshCredentialsIfNeeded(provider);
+    // Refresh credentials if needed before sending email
+    await refreshCredentialsIfNeeded(provider);
 
-  if (!process.env.EMAIL_ID) {
-    throw new Error("Email ID is not set in environment variables");
-  }
+    if (!process.env.EMAIL_ID) {
+      throw new Error("Email ID is not set in environment variables");
+    }
 
-  for (let recipient of to) {
-    const emailOptions = {
-      to: recipient,
-      subject,
-      html: body,
-      from: process.env.EMAIL_ID,
-      attachments: attachments || [],
-    };
+    for (const recipient of to) {
+      current = recipient;
+      const emailOptions = {
+        to: recipient,
+        subject,
+        html: body,
+        from: process.env.EMAIL_ID,
+        attachments: attachments || [],
+      };
 
-    // Validate email options to prevent security issues
-    validateEmailOptions(emailOptions);
+      // Validate email options to prevent security issues
+      validateEmailOptions(emailOptions);
 
-    // Send email using the configured provider
-    await provider.sendEmail(emailOptions);
+      // Send email using the configured provider
+      const result = await provider.sendEmail(emailOptions);
+      recordEmail(audit, recipient, subject, outcomeOf(result));
+    }
+  } catch (error) {
+    const outcome: SendOutcome = { ok: false, error: notificationErrorText(error) };
+    for (const recipient of current === undefined ? to : [current]) {
+      recordEmail(audit, recipient, subject, outcome);
+    }
+    throw error;
   }
 };
 

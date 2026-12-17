@@ -176,6 +176,7 @@ describe("sendSubmitterConfirmationOnce", () => {
       "de",
       // English, like the rest of the email body, whatever the language.
       "Ann Lee and Ben Ross will review your submission within 3 business days, by Thursday, November 5, 2026.",
+      ORG,
     );
     expect(h.deps.createToken).toHaveBeenCalledWith({
       submissionId: 11,

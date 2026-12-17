@@ -19,6 +19,18 @@ const CHANNEL_LABELS: Record<NotificationChannel, string> = {
 const MAX_TEXT_LENGTH = 200;
 
 /**
+ * Error text that is safe to put in the ledger: the error's message only,
+ * with any URL removed, since a webhook or API URL can carry a token.
+ */
+export function notificationErrorText(error: unknown, fallback = "Send failed"): string {
+  const message =
+    typeof (error as any)?.message === "string" && (error as any).message
+      ? (error as any).message
+      : fallback;
+  return message.replace(/https?:\/\/\S+/gi, "[url]");
+}
+
+/**
  * Record a sent (or failed) notification in the organization's audit ledger.
  * Metadata only: the channel, recipient and subject, never the body, webhook
  * URL or token. Never throws, so a ledger problem cannot block a send.

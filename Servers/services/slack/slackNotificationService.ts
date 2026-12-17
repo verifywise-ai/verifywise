@@ -7,7 +7,7 @@ import {
   getDeliverableSlackWebhooksQuery,
 } from "../../utils/slackWebhook.utils";
 import { isExtensionEnabledForOrganization } from "../../middleware/requireExtensionEnabled.middleware";
-import { recordNotificationSent } from "../../utils/notificationAudit.utils";
+import { notificationErrorText, recordNotificationSent } from "../../utils/notificationAudit.utils";
 import { isSlackRoutingType } from "../../domain.layer/enums/slack.enum";
 
 const SLACK_EXTENSION_KEY = "slack";
@@ -140,8 +140,7 @@ export const sendSlackNotification = async (
 const slackErrorLabel = (error: any): string => {
   const code = error?.data?.error;
   if (typeof code === "string" && code) return code;
-  const message = typeof error?.message === "string" ? error.message : "Slack send failed";
-  return message.replace(/https?:\/\/\S+/gi, "[url]");
+  return notificationErrorText(error, "Slack send failed");
 };
 
 const recordSlackSend = (

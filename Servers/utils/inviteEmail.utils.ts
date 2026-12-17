@@ -135,11 +135,18 @@ export const sendInviteEmail = async (params: InviteEmailParams): Promise<Invite
     const subject = recipient.hasAccount
       ? translate(lang, "Join an organization on VerifyWise")
       : translate(lang, "Create your account");
-    const info = await sendEmail(email, subject, template, {
-      name,
-      link,
-      ...(recipient.hasAccount ? joinCopy(lang, name) : inviteCopy(lang, name)),
-    });
+    // The ledger gets the address and subject only, never the signed link.
+    const info = await sendEmail(
+      email,
+      subject,
+      template,
+      {
+        name,
+        link,
+        ...(recipient.hasAccount ? joinCopy(lang, name) : inviteCopy(lang, name)),
+      },
+      { organizationId },
+    );
 
     return { link, info };
   } catch (error) {

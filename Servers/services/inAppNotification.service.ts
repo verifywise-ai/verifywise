@@ -160,6 +160,11 @@ export const sendInAppNotification = async (
             emailSubject(emailConfig, lang),
             emailConfig.template,
             emailConfig.variables,
+            {
+              organizationId,
+              entityType: storedNotification.entity_type,
+              entityId: storedNotification.entity_id,
+            },
           );
           logger.info(`📧 Email notification sent to ${user.email}`);
         }
@@ -223,6 +228,7 @@ export const sendBulkInAppNotifications = async (
               ...emailConfig.variables,
               recipient_name: `${user.name} ${user.surname}`,
             },
+            { organizationId, entityType: bulk.entity_type, entityId: bulk.entity_id },
           );
         } catch (emailError) {
           logger.error(
@@ -2013,12 +2019,18 @@ export const notifyAiAppAssessmentsAssigned = async (
 
   const baseUrl = frontendBaseUrl();
   notificationService
-    .sendEmailWithTemplate(owner.email, title, EMAIL_TEMPLATES.AI_APP_ASSESSMENTS_ASSIGNED, {
-      summary_title: title,
-      recipient_name: owner.name || "there",
-      requester_name: requesterName,
-      assessments_url: `${baseUrl}${actionUrl}`,
-    })
+    .sendEmailWithTemplate(
+      owner.email,
+      title,
+      EMAIL_TEMPLATES.AI_APP_ASSESSMENTS_ASSIGNED,
+      {
+        summary_title: title,
+        recipient_name: owner.name || "there",
+        requester_name: requesterName,
+        assessments_url: `${baseUrl}${actionUrl}`,
+      },
+      { organizationId, entityType: NotificationEntityType.AI_APP },
+    )
     .catch((error: unknown) => {
       logger.error(
         `Failed to email owner ${owner.id} about AI app assessments: ${
@@ -2081,6 +2093,7 @@ export const notifyTrainingAssigned = async (
         training_due_date: training.dueDate || "No due date",
         training_url: `${baseUrl}${actionPath}`,
       },
+      { organizationId, entityType: NotificationEntityType.TRAINING, entityId: training.id },
     )
     .catch((error: unknown) => {
       logger.error(
@@ -2125,6 +2138,7 @@ export const notifyTrainingReminder = async (
       training_due_date: training.dueDate,
       training_url: `${baseUrl}${MY_TRAINING_PATH}`,
     },
+    { organizationId, entityType: NotificationEntityType.TRAINING, entityId: training.id },
   );
 
   await sendInAppNotification(organizationId, {
