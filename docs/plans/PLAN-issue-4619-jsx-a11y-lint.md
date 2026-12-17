@@ -3,7 +3,7 @@
 - **Branch:** `feature/4619-jsx-a11y-lint` (off `develop`)
 - **Size:** Small
 - **Gate mode:** Interactive — stop for review after every task. Do not auto-advance.
-- **Status:** Task 1 done.
+- **Status:** Tasks 1–2 done.
 
 Config only. Add `eslint-plugin-jsx-a11y` and turn on its recommended rules at `warn`. No product component edits. No rule is set to `error`. Harsh’s `no-explicit-any` ratchet ([#4618](https://github.com/verifywise-ai/verifywise/issues/4618) item 11) also edits `Clients/eslint.config.js`; leave that rule as it is.
 
@@ -63,7 +63,9 @@ node -e "const p=require('./package.json'); if(!p.devDependencies['eslint-plugin
 
 ## Wave 2 — Config
 
-### Task 2 — Enable recommended rules at warn
+### Task 2 — Enable recommended rules at warn ☒
+
+Done. No deviation. Default import exposes `flatConfigs`. All 34 recommended rules resolve to warn or off. `alt-text` is warn. `label-has-for`, `anchor-ambiguous-text`, and `control-has-associated-label` stay off (the last one is `['off', options]`, so the rewrite keeps an off array as off). `npm run lint -- --quiet` exits 0. `@typescript-eslint/no-explicit-any` and the React Compiler warn list were not changed.
 
 **File:** `Clients/eslint.config.js`
 
