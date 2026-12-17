@@ -273,9 +273,9 @@ export const singleSignOnContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'No match', text: 'The page always shows the same message: "If you have access, we\'ve sent your sign-in options to that address." It never says whether the domain is known. A person who belongs to, or is invited to, an organization with single sign-on gets an email with a sign-in button for each one. They can also sign in with their password.' },
+        { bold: 'No match', text: 'The page always shows the same message: "If you have access, we\'ve sent your sign-in options to that address. You can also sign in with your password." It never says whether the domain is known. A person who belongs to, or is invited to, an organization with single sign-on gets an email with a sign-in button for each one.' },
         { bold: 'Invitations', text: 'Invitation emails from an organization that uses single sign-on include a **Sign in with single sign-on** button that opens the login page with that organization\'s buttons already shown.' },
-        { bold: 'Remembered organization', text: 'After a person signs in, the browser remembers the organization, so the next visit shows its buttons straight away. **Use a different email** goes back to the email step.' },
+        { bold: 'Remembered organization', text: 'After a person signs in with single sign-on, the browser remembers the organization, so the next visit shows its buttons straight away. **Use a different email** goes back to the email step.' },
         { bold: 'One organization only', text: 'On a deployment with a single organization, the login page skips the email step and shows the buttons directly.' },
         { bold: 'First sign-in', text: 'Creates the person\'s VerifyWise account in that organization. If they were invited, they get the role from the invitation; otherwise they get their mapped role, or the default role.' },
         { bold: 'Verified email', text: 'For OpenID Connect, the provider must send a verified email address. Otherwise sign-in is refused.' },
