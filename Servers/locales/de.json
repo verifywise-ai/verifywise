@@ -1918,5 +1918,13 @@
   "MFA is not enabled": "MFA ist nicht aktiviert",
   "No pending MFA enrollment. Start setup again.": "Keine ausstehende MFA-Einrichtung. Starten Sie die Einrichtung erneut.",
   "Your role does not allow changing files": "Ihre Rolle erlaubt keine Änderungen an Dateien",
-  "Your role does not allow changing models": "Ihre Rolle erlaubt keine Änderungen an Modellen"
+  "Your role does not allow changing models": "Ihre Rolle erlaubt keine Änderungen an Modellen",
+  "Add a Microsoft app registration before you connect": "Fügen Sie eine Microsoft-App-Registrierung hinzu, bevor Sie die Verbindung herstellen",
+  "Send the application (client) ID, the certificate and the private key as text of up to 20,000 characters each": "Senden Sie die Anwendungs-ID (Client-ID), das Zertifikat und den privaten Schlüssel als Text mit jeweils bis zu 20.000 Zeichen",
+  "Enter the application (client) ID of the app registration, for example 00000000-0000-0000-0000-000000000000.": "Geben Sie die Anwendungs-ID (Client-ID) der App-Registrierung ein, zum Beispiel 00000000-0000-0000-0000-000000000000.",
+  "The certificate could not be read. Paste the certificate in PEM format.": "Das Zertifikat konnte nicht gelesen werden. Fügen Sie das Zertifikat im PEM-Format ein.",
+  "The certificate has expired. Upload a certificate that is still valid.": "Das Zertifikat ist abgelaufen. Laden Sie ein Zertifikat hoch, das noch gültig ist.",
+  "The private key could not be read. Paste the unencrypted private key in PEM format.": "Der private Schlüssel konnte nicht gelesen werden. Fügen Sie den unverschlüsselten privaten Schlüssel im PEM-Format ein.",
+  "The private key does not belong to this certificate.": "Der private Schlüssel gehört nicht zu diesem Zertifikat.",
+  "Disconnect Microsoft 365 before you change the client ID or remove the app registration.": "Trennen Sie Microsoft 365, bevor Sie die Client-ID ändern oder die App-Registrierung entfernen."
 }

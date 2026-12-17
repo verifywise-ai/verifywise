@@ -33,9 +33,8 @@ export async function isExtensionEnabledForOrganization(
   extensionKey: string,
   organizationId: number,
 ): Promise<boolean> {
-  // Availability is read from the environment on every call (not cached with the
-  // extension id), so changed credentials apply once the backend has restarted
-  // with them, and scheduled jobs stop when the credentials are removed.
+  // Every extension in the catalog is available (isExtensionAvailable); Copilot usage
+  // needs no deployment credentials, since an organization can add its own.
   if (!isExtensionAvailable(extensionKey)) return false;
   const extensionId = await resolveExtensionId(extensionKey);
   if (extensionId === null) return false;

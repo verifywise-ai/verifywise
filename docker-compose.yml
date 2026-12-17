@@ -75,12 +75,15 @@ services:
       # - SHADOW_AI_SYSLOG_TLS_KEY_FILE=/certs/syslog.key
       # - SHADOW_AI_SYSLOG_ALLOW_PLAINTEXT=false
       # - SHADOW_AI_SYSLOG_ALLOW_IP_ONLY=false
-      # Copilot usage (off unless all four credentials are set).
+      # Copilot usage: optional default Microsoft app for every organization. Without it, an
+      # Admin adds the organization's own app registration in the app. Set all three or none.
       # PEM values on one line with a literal \n between lines. See
       # docs/deployment/CONFIGURATION_REFERENCE.md#copilot-usage.
       # - COPILOT_USAGE_CLIENT_ID=${COPILOT_USAGE_CLIENT_ID:-}
       # - COPILOT_USAGE_CERTIFICATE=${COPILOT_USAGE_CERTIFICATE:-}
       # - COPILOT_USAGE_PRIVATE_KEY=${COPILOT_USAGE_PRIVATE_KEY:-}
+      # Optional. When set it becomes each organization's key the first time one is needed;
+      # after that the stored key is used and changing this has no effect.
       # - COPILOT_USAGE_HASH_KEY=${COPILOT_USAGE_HASH_KEY:-}
       # - COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS=${COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS:-}
     restart: unless-stopped
@@ -120,13 +123,16 @@ services:
       # The worker runs the daily retention purge, which calls the AI Gateway.
       - AI_GATEWAY_URL=http://ai_gateway:8100
       - AI_GATEWAY_INTERNAL_KEY=${AI_GATEWAY_INTERNAL_KEY:?AI_GATEWAY_INTERNAL_KEY must be set in the env file before starting}
-      # Copilot usage (off unless all four credentials are set).
+      # Copilot usage: optional default Microsoft app for every organization. Without it, an
+      # Admin adds the organization's own app registration in the app. Set all three or none.
       # The worker runs the syncs, so it needs the same values as the backend.
       # PEM values on one line with a literal \n between lines. See
       # docs/deployment/CONFIGURATION_REFERENCE.md#copilot-usage.
       # - COPILOT_USAGE_CLIENT_ID=${COPILOT_USAGE_CLIENT_ID:-}
       # - COPILOT_USAGE_CERTIFICATE=${COPILOT_USAGE_CERTIFICATE:-}
       # - COPILOT_USAGE_PRIVATE_KEY=${COPILOT_USAGE_PRIVATE_KEY:-}
+      # Optional. When set it becomes each organization's key the first time one is needed;
+      # after that the stored key is used and changing this has no effect.
       # - COPILOT_USAGE_HASH_KEY=${COPILOT_USAGE_HASH_KEY:-}
       # - COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS=${COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS:-}
     restart: unless-stopped

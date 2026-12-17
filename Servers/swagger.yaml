@@ -31879,7 +31879,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization, or Microsoft 365 has no such group: data is { message, code } with code group_not_found'
         '409':
-          description: 'data is { message, code } with code not_connected'
+          description: 'data is { message, code } with code not_connected or app_registration_missing'
         '500':
           description: 'Internal server error'
         '502':
@@ -31926,7 +31926,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization, or data is { message, code } with code prompt_preview_off or group_not_found'
         '409':
-          description: 'data is { message, code } with code not_connected, no_teams, audit_ledger_off or permission_missing'
+          description: 'data is { message, code } with code not_connected, no_teams, audit_ledger_off, permission_missing or app_registration_missing'
         '500':
           description: 'Internal server error'
         '502':
@@ -31987,6 +31987,8 @@ paths:
           description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
         '404':
           description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32035,7 +32037,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization'
         '409':
-          description: 'data is { message, code } with code disconnect_first'
+          description: 'data is { message, code } with code disconnect_first or app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32083,7 +32085,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization'
         '409':
-          description: 'data is { message, code } with code tenant_in_use or disconnect_first'
+          description: 'data is { message, code } with code tenant_in_use, disconnect_first or app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32115,7 +32117,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization'
         '409':
-          description: 'data is { message, code } with code not_connected'
+          description: 'data is { message, code } with code not_connected or app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32153,6 +32155,118 @@ paths:
       tags:
         - 'v1: V1/Copilot Usage'
       operationId: disconnectCopilotUsage
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/app-registration:
+    get:
+      summary: 'Get the Microsoft app registration of Copilot usage'
+      description: 'Answers which app registration applies (the organization''s own wins over the deployment''s), its client ID, certificate thumbprint and expiry, and the redirect URI. Never the certificate, the private key or the hash key.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {source: {type: string, enum: [organization, deployment, none], description: 'Whose registration applies: the organization''s own, the deployment''s, or none'}, clientId: {type: string, format: uuid, nullable: true}, certificateThumbprint: {type: string, nullable: true, description: 'SHA-256 of the certificate, lowercase hex', example: 3f2a...}, certificateExpiresAt: {type: string, format: date-time, nullable: true}, redirectUri: {type: string, description: 'The redirect URI to add to the app registration'}, canEdit: {type: boolean, description: 'Whether the organization may save or remove its own registration'}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: getCopilotUsageAppRegistration
+      security:
+        -
+          bearerAuth: []
+    put:
+      summary: 'Save the organization''s own Microsoft app registration'
+      description: 'Saves or replaces the organization''s own app registration, checked first: a GUID client ID, a PEM certificate that has not expired and the unencrypted PEM private key that belongs to it. The certificate and the key are stored encrypted and never returned. While Microsoft 365 is connected, only a new certificate and key for the organization''s own saved registration with the same client ID are accepted. Answers the registration as GET does.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - clientId
+                - certificate
+                - privateKey
+              properties:
+                clientId:
+                  type: string
+                  maxLength: 20000
+                  description: 'Application (client) ID of the app registration'
+                  example: 00000000-0000-0000-0000-000000000000
+                certificate:
+                  type: string
+                  maxLength: 20000
+                  description: 'The certificate in PEM format'
+                privateKey:
+                  type: string
+                  maxLength: 20000
+                  description: 'The unencrypted private key of the certificate in PEM format'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {source: {type: string, enum: [organization, deployment, none], description: 'Whose registration applies: the organization''s own, the deployment''s, or none'}, clientId: {type: string, format: uuid, nullable: true}, certificateThumbprint: {type: string, nullable: true, description: 'SHA-256 of the certificate, lowercase hex', example: 3f2a...}, certificateExpiresAt: {type: string, format: date-time, nullable: true}, redirectUri: {type: string, description: 'The redirect URI to add to the app registration'}, canEdit: {type: boolean, description: 'Whether the organization may save or remove its own registration'}}}
+        '400':
+          description: 'data is { message, code } with code invalid_app_registration (a field missing, not text or over 20,000 characters), invalid_client_id, invalid_certificate, certificate_expired, invalid_private_key or key_mismatch'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code disconnect_first (Microsoft 365 is connected and the client ID differs or the organization has no saved registration of its own)'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: saveCopilotUsageAppRegistration
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Remove the organization''s own Microsoft app registration'
+      description: 'Removes the organization''s own app registration; the deployment''s, if any, applies again. The hash key stays. Refused while Microsoft 365 is connected. Answers the registration as GET does.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {source: {type: string, enum: [organization, deployment, none], description: 'Whose registration applies: the organization''s own, the deployment''s, or none'}, clientId: {type: string, format: uuid, nullable: true}, certificateThumbprint: {type: string, nullable: true, description: 'SHA-256 of the certificate, lowercase hex', example: 3f2a...}, certificateExpiresAt: {type: string, format: date-time, nullable: true}, redirectUri: {type: string, description: 'The redirect URI to add to the app registration'}, canEdit: {type: boolean, description: 'Whether the organization may save or remove its own registration'}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code disconnect_first (Microsoft 365 is connected)'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: removeCopilotUsageAppRegistration
       security:
         -
           bearerAuth: []

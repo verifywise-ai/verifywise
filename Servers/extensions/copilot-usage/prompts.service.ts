@@ -216,7 +216,7 @@ export async function previewPrompts(
     let reading: Reading;
     try {
       reading = await withinMicrosoftLimit((signal) =>
-        readPreview(createGraphClient(tenantId), teams, period, showNames, signal),
+        readPreview(createGraphClient(orgId, tenantId), teams, period, showNames, signal),
       );
     } catch (error) {
       if (error instanceof GraphError && error.code === "not_found") {

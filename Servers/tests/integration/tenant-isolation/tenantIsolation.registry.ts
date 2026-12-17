@@ -238,6 +238,7 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
       "copilot_usage_connections",
       "copilot_usage_connect_attempts",
       "copilot_usage_teams",
+      "copilot_usage_credentials",
       "copilot_usage_purposes",
       "copilot_usage_approvals",
       "copilot_usage_people",

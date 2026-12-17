@@ -367,12 +367,14 @@ router.use(requireExtensionEnabled("mlflow"));
 The key → id lookup is cached in process. The catalog only changes through
 migrations.
 
-Copilot usage adds a check before the catalog lookup: on a deployment without
-the Microsoft app credentials, every organization gets the same 404 as a key
-that is not in the catalog, and `isExtensionEnabledForOrganization` answers
-false. The catalog service hides the extension the same way (`listAll` leaves it
-out, `getByKey`, `enable` and `updateConfiguration` answer 404). The check
-reads the environment on every call and is never cached.
+Copilot usage also goes through `isExtensionAvailable`
+(`copilot-usage/copilotUsage.availability.ts`), which the middleware and the
+catalog service call before the catalog lookup. It answers true for every
+extension, so Copilot usage is listed for every organization even on a
+deployment without the Microsoft app credentials. What it still does for Copilot
+usage is log, once per variable, that a variable an older release read
+(`COPILOT_USAGE_ORG_IDS`, `COPILOT_USAGE_PROMPT_PREVIEW`) is set and no longer
+does anything.
 
 ### Test connection
 
@@ -468,7 +470,7 @@ that always reads **Enabled** or **Disabled**.
 | `jira-incidents` | data_management | none (post-enable panel, stored in `jira_incidents_config`) | `Servers/extensions/jira-incidents/` | `Extensions/jira-incidents/` | Imported incidents; a Jira chip on the incidents table and the incident header (`components/JiraIssueChip`) |
 | `dataset-bulk-upload` | data_management | none | `Servers/extensions/dataset-bulk-upload/` | `Extensions/dataset-bulk-upload/` | Datasets → **Bulk upload** |
 | `framework-import` | data_management | none | `Servers/extensions/framework-import/` (routers in `Servers/routes/v1/frameworkImport.route.ts` and `Servers/routes/v1/importedFrameworkAssessment.route.ts`) | `Framework/Components/FrameworkImportModal.tsx` | Organizational frameworks page → **Imported frameworks** list and **Import from Excel**; a use case's Frameworks tab → add an imported framework and assess it like a bundled one. |
-| `copilot-usage` | monitoring | none (the connection is made on its settings panel) | `Servers/extensions/copilot-usage/` (router in `Servers/routes/v1/copilotUsage.route.ts`) | `Extensions/copilot-usage/` | The extension's own settings page: Microsoft 365 connection, teams, settings, automatic checks, who is notified about findings. Needs the deployment's Microsoft app credentials. Sensitive uses and their approvals are edited on `/shadow-ai/copilot`. |
+| `copilot-usage` | monitoring | none (the connection is made on its settings panel) | `Servers/extensions/copilot-usage/` (router in `Servers/routes/v1/copilotUsage.route.ts`) | `Extensions/copilot-usage/` | The extension's own settings page: Microsoft 365 connection, teams, settings, automatic checks, who is notified about findings. Uses the deployment's Microsoft app credentials when set, otherwise the app registration an Admin adds on the page. Sensitive uses and their approvals are edited on `/shadow-ai/copilot`. |
 
 Client dirs are relative to `Clients/src/presentation/pages/`.
 
@@ -508,7 +510,7 @@ enabled can call the route.
 | `/api/extensions/jira-incidents` | `GET/PUT /config`, `GET /jira/projects`, `GET /jira/issue-types?project=`, `GET /jira/statuses?project=&issue_type=` (with `default_map_in` / `default_map_out`), `GET /jira/priorities` (with `default_severity_map`), `GET /jira/labels?query=`, `GET /events?limit=` (1–200, default 50), `GET /links?incident_ids=` (at most 500) | `extension.admin` (Admin) on every route, reads included, **except `GET /links`**: it is registered before the extension gate, open to any member, and returns `[]` when the extension is disabled. Errors: 400 bad input or "Connect to Jira first" on the pickers, 502 Jira's answer (401 from Jira included) or a network failure. |
 | `/api/extensions/dataset-bulk-upload` | `POST /upload` (multipart, one file per request, 30 MB, CSV/XLS/XLSX; 413/415 on error; 400 when the metadata links a model or use case outside the organization, checked in `dataset.utils.ts` for the core dataset routes too) | Admin, Editor |
 | `/api/v1/framework-import` (the first extension router under `/api/v1`; it is not mounted under `/api/extensions`) | `GET /template`, `POST /import`, `GET /imported`, `PATCH /imported/:id`, `DELETE /imported/:id` | `ext.frameworkImport.edit` (Admin, Editor) on everything except `GET /imported`. `POST /import` takes at most 5000 rows and answers 400 with the full result, per-row `errors` included, under `data` when validation fails; nothing is written then. 400 for an id that is not a positive integer or a PATCH field of the wrong type, 404 for another organization's id. A re-import updates the framework in place and reports `added` / `updated` / `retired` / `removed`. `DELETE /imported/:id` answers 409 with `use_cases` while a use case uses it. |
-| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET /findings`, `GET /findings/:id`, `POST /findings/:id/dismiss`, `GET/PUT /settings`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` for `/coverage`, the findings, the purposes and the approvals, `extension.admin` for the rest, reads included; both are held by Admin. 404 when the deployment lacks the Microsoft app credentials, 403 when the extension is off. See [Copilot usage](#copilot-usage). |
+| `/api/v1/copilot-usage` (an `/api/v1` router, like framework import) | `GET /access`, `GET /coverage`, `GET /findings`, `GET /findings/:id`, `POST /findings/:id/dismiss`, `GET/PUT /settings`, `PUT /teams`, `POST /teams/check`, `POST /prompts/preview`, `POST /connection/notice`, `/connection/sign-in`, `/connection/sign-in/complete`, `/connection/consent/complete`, `/connection/check`, `DELETE /connection`, `GET/PUT/DELETE /app-registration`, plus `GET/POST /purposes`, `POST /purposes/starter`, `PUT/DELETE /purposes/:id`, `POST /approvals`, `PUT/DELETE /approvals/:id` | Nothing further for `/access`, `organization.admin` for `/coverage`, the findings, the purposes and the approvals, `extension.admin` for the rest, reads included; both are held by Admin. 403 when the extension is off. See [Copilot usage](#copilot-usage). |
 | `/api/v1/imported-framework-assessments` (the extension gate applies to `POST /projects/:projectId` only, so attached frameworks stay readable and assessable when the extension is turned off) | `GET/POST /projects/:projectId`, `DELETE /projects/:projectId/:linkId`, `GET /links/:linkId/tree`, `GET /links/:linkId/dashboard`, `GET/PATCH /links/:linkId/impl/:level/:implId`, `GET/PUT /links/:linkId/impl/:level/:implId/risks` | `useCase.edit` (Admin, Editor) on attach and detach; every route also needs access to the use case (403). See [Imported frameworks](../domains/compliance-frameworks.md#imported-frameworks). |
 
 The full list is in `Servers/swagger.yaml` under `/extensions/...`.
@@ -517,9 +519,9 @@ The full list is in `Servers/swagger.yaml` under `/extensions/...`.
 
 Slack and Copilot usage need deployment-level settings. Slack:
 `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` and `SLACK_API_URL` on the server, and
-`VITE_SLACK_CLIENT_ID` and `VITE_SLACK_URL` on the client. Copilot usage: five
-`COPILOT_USAGE_*` variables on the server, which also decide which organizations
-see it (see [Copilot usage](#copilot-usage) and the
+`VITE_SLACK_CLIENT_ID` and `VITE_SLACK_URL` on the client. Copilot usage: optional
+`COPILOT_USAGE_*` variables on the server, a default Microsoft app for every
+organization (see [Copilot usage](#copilot-usage) and the
 [configuration reference](../../deployment/CONFIGURATION_REFERENCE.md#copilot-usage)).
 The other extensions are configured per organization in the UI.
 
@@ -1175,16 +1177,44 @@ is never stored. See [Checks](#checks). The [Findings tab](#findings-tab) lists 
 the Overview tab counts the open ones, and the [prompt report](#live-prompt-preview) shows the
 result beside each prompt.
 
-**Availability.** Copilot usage is available to every organization on a
-deployment with the Microsoft app credentials set
-(`copilot-usage/copilotUsage.availability.ts`). It needs all four
-(`COPILOT_USAGE_CLIENT_ID`, `_CERTIFICATE`, `_PRIVATE_KEY`, `_HASH_KEY`).
-Missing or blank credentials close it for everyone: the catalog list leaves it
-out and every route answers 404, even for an organization that enabled it before. The values are
-read from the environment on every call and never cached, so a change applies
-once the backend has been restarted with it.
-`COPILOT_USAGE_HASH_KEY` keys the hashes that stand for people and prompts
-(`hash.ts`); after a change of it every person and prompt counts as new.
+**Availability.** Copilot usage is listed for every organization on every
+deployment (`copilot-usage/copilotUsage.availability.ts`). What an organization
+signs in to Microsoft with is decided per organization by
+`credentials.service.ts`: its own saved app registration, else the deployment's
+(`COPILOT_USAGE_CLIENT_ID`, `_CERTIFICATE`, `_PRIVATE_KEY`, all three), else
+none, and then connecting fails with `not_configured`. The environment is read
+on every call and never cached, so a change applies once the backend has been
+restarted with it.
+
+**Organization app registration.** An Admin adds the organization's own Microsoft
+app on the settings page (client ID, certificate PEM, private key PEM) with
+`GET`, `PUT` and `DELETE /api/v1/copilot-usage/app-registration`, all behind
+`authorize("extension.admin")`. The row in `copilot_usage_credentials` (one per
+organization, row-level security, in the tenant-isolation registry) holds the
+client ID, the certificate and the private key encrypted with `ENCRYPTION_KEY`.
+The responses carry the client ID, the certificate's SHA-256 thumbprint and its
+expiry, and the redirect URI to add to the app
+(`<FRONTEND_URL>/extensions/copilot-usage/callback`), never the certificate body
+or the key. The form is offered only when the deployment has no credentials or the
+organization has already saved its own. A saved registration wins over the
+deployment's. While the connection is anything but `not_connected`, a save is
+accepted only when the organization already has its own registration and the
+client ID is unchanged (a certificate and key renewal; the MSAL clients are cached
+by client ID and certificate thumbprint, so the new certificate is used at the
+next sign-in). Any other save, and every removal, answers 409 `disconnect_first`
+then, since disconnecting deletes the teams, people and processed records.
+Removing it leaves the row, because it also holds the hash key.
+
+**Hash key.** The key behind the hashes that stand for people and prompts
+(`hash.ts`) is stored per organization, encrypted in the same row, and every
+process (API and BullMQ worker) reads it from there. The first time an
+organization needs one, `COPILOT_USAGE_HASH_KEY`, if set, becomes its key;
+otherwise it gets 32 random bytes. After that the stored key is used and changing
+the variable has no effect (a process whose variable differs logs a warning once
+per organization). A stored key must never change: after a change every person
+and prompt counts as new, so they are checked again (LLM spend) and findings
+repeat.
+
 See the [configuration reference](../../deployment/CONFIGURATION_REFERENCE.md#copilot-usage)
 for the variables and the Microsoft app registration.
 
@@ -1235,6 +1265,9 @@ and no list lets a person in without the permission. A new route must name its o
 | POST | `/connection/consent/complete` | `{ state, error? }` | `connection` |
 | POST | `/connection/check` | | `connection` |
 | DELETE | `/connection` | | `connection` |
+| GET | `/app-registration` | | `registration` |
+| PUT | `/app-registration` | `{ clientId, certificate, privateKey }`: strings of up to 20,000 characters, the certificate and the unencrypted key in PEM | `registration`; 400 `invalid_app_registration` or a check of `credentials.service`, 409 `disconnect_first` while connected |
+| DELETE | `/app-registration` | | `registration`; 409 `disconnect_first` while connected |
 | GET | `/purposes` | | `{ purposes, approvals, teams, ai_app, owners }`: everything the Sensitive uses tab shows |
 | POST | `/purposes` | `name`, and any of `description`, `examples`, `rule`, `owner_id`, `policy_id`, `enabled`; no other field | the purpose |
 | POST | `/purposes/starter` | | the purposes added |
@@ -1245,18 +1278,25 @@ and no list lets a person in without the permission. A new route must name its o
 | DELETE | `/approvals/:id` | | `{ id }` |
 
 `connection` is `{ status, status_reason, tenant_id, tenant_admin_email,
-connected_at, notice_confirmed_at }`. An error is `{ message, data: { message,
+connected_at, notice_confirmed_at }`. `registration` is `{ source, clientId,
+certificateThumbprint, certificateExpiresAt, redirectUri, canEdit }`: never the
+certificate, the private key or the hash key. An error is `{ message, data: { message,
 code } }` for a 4xx and `{ message, error: { message, code } }` for a 502, with
 a stable `code` the screen reacts to (`copilotUsage.errors.ts`): 400 for bad
 input or a refused sign-in (`invalid_earlier_days` and
 `earlier_prompts_not_confirmed` for the settings; for the new routes `invalid_purpose`,
 `invalid_owner`, `owner_required`, `invalid_policy`, `too_many_purposes`,
-`invalid_approval`, `invalid_use_case` and `too_many_approvals`), 403
+`invalid_approval`, `invalid_use_case` and `too_many_approvals`; for the app
+registration `invalid_app_registration`, `invalid_client_id`,
+`invalid_certificate`, `certificate_expired`, `invalid_private_key` and
+`key_mismatch`), 403
 `not_a_member`, 404 `group_not_found`, `prompt_preview_off`,
 `purpose_not_found` and `approval_not_found`, 409
 `not_connected`, `no_teams`, `audit_ledger_off`, `permission_missing`,
 `tenant_in_use`, `disconnect_first`, `sync_in_progress`, `duplicate_purpose`,
-`no_ai_app`, `use_case_not_approved` and `purpose_prohibited`, 502
+`no_ai_app`, `use_case_not_approved`, `purpose_prohibited` and
+`app_registration_missing` (a sign-in, consent, check or Microsoft read with no
+app registration, the organization's or the deployment's), 502
 `microsoft_unavailable`, `microsoft_error`, `period_too_long` and
 `read_too_slow`. Teams can be saved only while the
 connection is `active`. `POST /teams/check` counts the people in a group,
@@ -1691,7 +1731,7 @@ not in time order, and `from.user.displayName` is an id, so names come from
 `manual`, `scheduled` and `disconnect`. `copilotUsageReadiness` (`sync.ts`) names
 the first missing step: an active connection, the confirmed employee notice, a
 team, an LLM key, a sensitive use that is on. The worker does the reading, so it
-needs the same `COPILOT_USAGE_*` values as the backend.
+needs the same `COPILOT_USAGE_*` values as the backend, when the deployment sets them.
 
 - **What is read.** Each person is read from a day before their watermark,
   because Microsoft can deliver a prompt late, but never from before they were
@@ -1793,7 +1833,7 @@ The code is `syncEarlier.ts`.
 - **Coverage.** `earlier_left` is true while part of the days is not read for
   somebody, `earlier_read` once earlier prompts of somebody were read, `earlier_cut` while
   `earlier_from` shortens the days of somebody.
-- **Limits.** An earlier prompt that Microsoft delivers more than 24 hours late can be missed. A changed `COPILOT_USAGE_HASH_KEY` makes everybody
+- **Limits.** An earlier prompt that Microsoft delivers more than 24 hours late can be missed. A changed hash key (see Availability) makes everybody
   new, so their earlier prompts are read again.
 
 #### Finding notifications
