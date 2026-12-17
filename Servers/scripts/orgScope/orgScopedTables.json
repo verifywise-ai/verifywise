@@ -336,6 +336,7 @@
   "soc2_controls",
   "soc2_controls__risks",
   "sso_configurations",
+  "sso_domains",
   "subclauses_iso",
   "subclauses_iso27001",
   "subclauses_iso27001__risks",
