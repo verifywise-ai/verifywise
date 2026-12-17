@@ -235,3 +235,13 @@ export const organizationsWithoutVerifiedDomainQuery = async (): Promise<
     { type: QueryTypes.SELECT },
   );
 };
+
+/** The organization's id when the deployment has exactly one; otherwise null. */
+export const getSoleOrganizationIdQuery = async (): Promise<number | null> => {
+  // org-scope: the login page skips the email step only when one organization exists
+  const rows = await sequelize.query<{ id: number }>(
+    `SELECT id FROM organizations ORDER BY id ASC LIMIT 2`,
+    { type: QueryTypes.SELECT },
+  );
+  return rows.length === 1 ? rows[0].id : null;
+};

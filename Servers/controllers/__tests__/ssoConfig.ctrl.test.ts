@@ -5,9 +5,6 @@ jest.mock("../../utils/ssoConfig.utils", () => ({
   MASKED_SECRET: "********",
   isSSOFeatureEnabled: jest.fn(),
   getSSOConfigQuery: jest.fn(),
-  getFirstEnabledSSOConfigQuery: jest.fn(),
-  getSSOCapableOrganizationsQuery: jest.fn(),
-  getSSOOrganizationProvidersQuery: jest.fn(),
   saveSSOConfigQuery: jest.fn(),
   setSSOEnabledQuery: jest.fn(),
 }));
@@ -22,6 +19,11 @@ jest.mock("../../services/oidc.service", () => ({
   normalizeIssuerUrl: jest.fn((v: string) => v),
   discoverOidc: jest.fn(),
   getOidcLoginMetadata: jest.fn(),
+}));
+jest.mock("../../services/ssoLoginOptions.service", () => ({
+  ...(jest.requireActual("../../services/ssoLoginOptions.service") as object),
+  discoverSsoOrganization: jest.fn(),
+  getSsoLoginMode: jest.fn(),
 }));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
@@ -40,18 +42,14 @@ jest.mock("../../utils/statusCode.utils", () => ({
 
 import {
   checkSSOStatus,
+  discoverSSO,
   enableSSO,
   getSSOConfig,
-  listSSOOrgs,
+  getSSOLoginMode,
   saveSSOConfig,
 } from "../ssoConfig.ctrl";
-import {
-  getFirstEnabledSSOConfigQuery,
-  getSSOCapableOrganizationsQuery,
-  getSSOConfigQuery,
-  getSSOOrganizationProvidersQuery,
-  saveSSOConfigQuery,
-} from "../../utils/ssoConfig.utils";
+import { getSSOConfigQuery, saveSSOConfigQuery } from "../../utils/ssoConfig.utils";
+import { discoverSsoOrganization, getSsoLoginMode } from "../../services/ssoLoginOptions.service";
 import { decryptSecret } from "../../utils/secretEncryption.utils";
 import { validateOidcConfigInput } from "../../services/oidcConfig.service";
 import {
@@ -69,9 +67,8 @@ const mockValidate = validateOidcConfigInput as jest.Mock<any>;
 const mockDiscover = discoverOidc as jest.Mock<any>;
 const mockMetadata = getOidcLoginMetadata as jest.Mock<any>;
 const mockNormalize = normalizeIssuerUrl as jest.Mock<any>;
-const mockFirstEnabled = getFirstEnabledSSOConfigQuery as jest.Mock<any>;
-const mockLegacyOrgs = getSSOCapableOrganizationsQuery as jest.Mock<any>;
-const mockProviderOrgs = getSSOOrganizationProvidersQuery as jest.Mock<any>;
+const mockDiscoverOrg = discoverSsoOrganization as jest.Mock<any>;
+const mockLoginMode = getSsoLoginMode as jest.Mock<any>;
 
 function createReq(overrides?: Partial<Request>): Request {
   return {
@@ -439,18 +436,36 @@ describe("ssoConfig.ctrl", () => {
         expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("secret-internal-detail");
       });
 
-      it("uses the first enabled config without an organizationId", async () => {
-        mockFirstEnabled.mockResolvedValue(storedRow as any);
-        mockMetadata.mockResolvedValue({
-          authorizationEndpoint: "a",
-          clientId: "cid",
-          scopes: "s",
-          displayName: "SSO",
-        });
+      it.each([{ provider: "OIDC" }, { provider: "AzureAD" }, { organizationId: "abc" }])(
+        "answers not enabled without a usable organizationId and reads no config (%o)",
+        async (query) => {
+          const res = createRes();
+          await checkSSOStatus(statusReq(query), res);
+          expect(res.status).toHaveBeenCalledWith(200);
+          expect(res.json).toHaveBeenCalledWith({
+            message: "OK",
+            data: { isEnabled: false, hasConfig: false },
+          });
+          expect(mockGetConfig).not.toHaveBeenCalled();
+        },
+      );
+
+      it("keeps the Azure AD fields for an enabled org", async () => {
+        mockGetConfig.mockResolvedValue({ ...rawRow, is_enabled: true } as any);
         const res = createRes();
-        await checkSSOStatus(statusReq({ provider: "OIDC" }), res);
-        expect(mockFirstEnabled).toHaveBeenCalledWith("OIDC");
-        expect(res.json.mock.calls[0][0].data.organizationId).toBe(1);
+        await checkSSOStatus(statusReq({ provider: "AzureAD", organizationId: "1" }), res);
+        expect(mockGetConfig).toHaveBeenCalledWith(1, "AzureAD");
+        expect(res.json).toHaveBeenCalledWith({
+          message: "OK",
+          data: {
+            isEnabled: true,
+            hasConfig: true,
+            organizationId: 1,
+            tenantId: "tenant-1",
+            clientId: "client-1",
+          },
+        });
+        expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("top-secret");
       });
 
       it("returns 400 for provider=Okta", async () => {
@@ -460,23 +475,59 @@ describe("ssoConfig.ctrl", () => {
       });
     });
 
-    describe("listSSOOrgs", () => {
-      it("returns per-provider flags without a provider", async () => {
-        const orgs = [{ id: 1, name: "Acme", providers: { AzureAD: false, OIDC: true } }];
-        mockProviderOrgs.mockResolvedValue(orgs);
+    describe("discoverSSO", () => {
+      it("passes the email through and answers 200 with the result", async () => {
+        const result = { found: true, organizationId: 1, providers: { AzureAD: {} } };
+        mockDiscoverOrg.mockResolvedValue(result);
         const res = createRes();
-        await listSSOOrgs(createReq({ query: {} } as any), res);
-        expect(res.json).toHaveBeenCalledWith({ message: "OK", data: orgs });
-        expect(mockLegacyOrgs).not.toHaveBeenCalled();
+        await discoverSSO(createReq({ body: { email: "jane@acme.example" } }), res);
+        expect(mockDiscoverOrg).toHaveBeenCalledWith("jane@acme.example");
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(res.json).toHaveBeenCalledWith({ message: "OK", data: result });
       });
 
-      it("keeps the legacy shape with provider=AzureAD", async () => {
-        const orgs = [{ id: 1, name: "Acme", ssoEnabled: true }];
-        mockLegacyOrgs.mockResolvedValue(orgs);
+      it.each([undefined, null, 42, ["a@b.c"], { email: "a@b.c" }])(
+        "answers found:false for a non-string email (%p) without a lookup",
+        async (email) => {
+          const res = createRes();
+          await discoverSSO(createReq({ body: { email } }), res);
+          expect(mockDiscoverOrg).not.toHaveBeenCalled();
+          expect(res.status).toHaveBeenCalledWith(200);
+          expect(res.json).toHaveBeenCalledWith({ message: "OK", data: { found: false } });
+        },
+      );
+
+      it("answers found:false without a body", async () => {
         const res = createRes();
-        await listSSOOrgs(createReq({ query: { provider: "AzureAD" } } as any), res);
-        expect(mockLegacyOrgs).toHaveBeenCalledWith("AzureAD");
-        expect(res.json).toHaveBeenCalledWith({ message: "OK", data: orgs });
+        await discoverSSO(createReq({ body: undefined }), res);
+        expect(res.json).toHaveBeenCalledWith({ message: "OK", data: { found: false } });
+      });
+
+      it("does not leak the error message on a 500", async () => {
+        mockDiscoverOrg.mockRejectedValue(new Error("secret-internal-detail"));
+        const res = createRes();
+        await discoverSSO(createReq({ body: { email: "jane@acme.example" } }), res);
+        expect(res.status).toHaveBeenCalledWith(500);
+        expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("secret-internal-detail");
+      });
+    });
+
+    describe("getSSOLoginMode", () => {
+      it("answers 200 with the login mode", async () => {
+        const mode = { mode: "discover", legacyOrganizations: [{ id: 2, name: "Beta" }] };
+        mockLoginMode.mockResolvedValue(mode);
+        const res = createRes();
+        await getSSOLoginMode(createReq(), res);
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(res.json).toHaveBeenCalledWith({ message: "OK", data: mode });
+      });
+
+      it("does not leak the error message on a 500", async () => {
+        mockLoginMode.mockRejectedValue(new Error("secret-internal-detail"));
+        const res = createRes();
+        await getSSOLoginMode(createReq(), res);
+        expect(res.status).toHaveBeenCalledWith(500);
+        expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("secret-internal-detail");
       });
     });
   });

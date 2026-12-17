@@ -7,20 +7,18 @@ import {
 } from "../domain.layer/interfaces/i.ssoConfig";
 import {
   MASKED_SECRET,
-  getFirstEnabledSSOConfigQuery,
-  getSSOCapableOrganizationsQuery,
   getSSOConfigQuery,
-  getSSOOrganizationProvidersQuery,
   isSSOFeatureEnabled,
   saveSSOConfigQuery,
   setSSOEnabledQuery,
 } from "../utils/ssoConfig.utils";
+import { discoverOidc, normalizeIssuerUrl, OidcError } from "../services/oidc.service";
 import {
-  discoverOidc,
-  getOidcLoginMetadata,
-  normalizeIssuerUrl,
-  OidcError,
-} from "../services/oidc.service";
+  azureAdProvider,
+  discoverSsoOrganization,
+  getSsoLoginMode,
+  oidcProvider,
+} from "../services/ssoLoginOptions.service";
 import { validateOidcConfigInput } from "../services/oidcConfig.service";
 import { decryptSecret } from "../utils/secretEncryption.utils";
 import { UnsafeOutboundUrlError } from "../utils/safeOutboundUrl";
@@ -196,67 +194,37 @@ export const checkSSOStatus = async (req: Request, res: Response) => {
     if (!provider) return unsupportedProvider(req, res);
     const orgIdRaw = req.query.organizationId as string | undefined;
     const organizationId = orgIdRaw ? parseInt(orgIdRaw, 10) : undefined;
-
-    const config = organizationId
-      ? await getSSOConfigQuery(organizationId, provider)
-      : await getFirstEnabledSSOConfigQuery(provider);
+    const notEnabled = () =>
+      res.status(200).json(STATUS_CODE[200]({ isEnabled: false, hasConfig: false }));
+    if (!organizationId) return notEnabled();
 
     // This answer is public, so a turned-off configuration reads the same as
     // none: it must not tell a caller which organizations set SSO up.
-    if (!config || (organizationId && !config.is_enabled)) {
-      return res.status(200).json(STATUS_CODE[200]({ isEnabled: false, hasConfig: false }));
-    }
+    const config = await getSSOConfigQuery(organizationId, provider);
+    if (!config || !config.is_enabled) return notEnabled();
+
     if (provider === "OIDC") {
-      try {
-        // Discovery is cached per secret, so use the decrypted one the
-        // sign-in uses; the stored one is ciphertext.
-        const stored = config.config_data as unknown as OidcConfigData;
-        let secret: string;
-        try {
-          secret = decryptSecret(stored.client_secret);
-        } catch {
-          throw new OidcError("discovery_failed");
-        }
-        const metadata = await getOidcLoginMetadata({ ...stored, client_secret: secret });
-        return res.status(200).json(
-          STATUS_CODE[200]({
-            isEnabled: !!config.is_enabled,
-            hasConfig: true,
-            organizationId: config.organization_id,
-            authorizationEndpoint: metadata.authorizationEndpoint,
-            clientId: metadata.clientId,
-            scopes: metadata.scopes,
-            displayName: metadata.displayName,
-          }),
-        );
-      } catch (error) {
-        if (!(error instanceof OidcError) && !(error instanceof UnsafeOutboundUrlError)) {
-          throw error;
-        }
-        logStructured(
-          "error",
-          `OpenID Connect discovery failed for organization ${config.organization_id}`,
-          "checkSSOStatus",
-          "ssoConfig.ctrl.ts",
-        );
+      const oidc = await oidcProvider(config);
+      if (!oidc) {
         return res
           .status(200)
           .json(STATUS_CODE[200]({ isEnabled: false, hasConfig: true, error: "discovery_failed" }));
       }
+      return res.status(200).json(
+        STATUS_CODE[200]({
+          isEnabled: true,
+          hasConfig: true,
+          organizationId: config.organization_id,
+          ...oidc,
+        }),
+      );
     }
-    const data = config.config_data as AzureADConfigData;
-    // Minimal exposure for the pre-login flow. tenantId/clientId are NOT
-    // secrets: they are public OAuth identifiers that appear in the browser's
-    // address bar during the Microsoft authorize redirect, and the SPA needs
-    // them to build that redirect URL client-side. The client_secret is never
-    // returned here.
     return res.status(200).json(
       STATUS_CODE[200]({
-        isEnabled: !!config.is_enabled,
+        isEnabled: true,
         hasConfig: true,
         organizationId: config.organization_id,
-        tenantId: data.tenant_id,
-        clientId: data.client_id,
+        ...azureAdProvider(config),
       }),
     );
   } catch (error) {
@@ -266,29 +234,35 @@ export const checkSSOStatus = async (req: Request, res: Response) => {
   }
 };
 
-export const getSSOFeatureStatus = (_req: Request, res: Response) => {
-  return res.status(200).json(STATUS_CODE[200]({ enabled: isSSOFeatureEnabled() }));
-};
-
-export const listSSOOrgs = async (req: Request, res: Response) => {
+export const discoverSSO = async (req: Request, res: Response) => {
   try {
-    // Without a provider, the per-provider flags the login page needs; with
-    // one, the original single-provider shape.
-    if (!req.query.provider) {
-      return res.status(200).json(STATUS_CODE[200](await getSSOOrganizationProvidersQuery()));
+    const email = (req.body as { email?: unknown } | undefined)?.email;
+    if (typeof email !== "string") {
+      return res.status(200).json(STATUS_CODE[200]({ found: false }));
     }
-    const provider = parseProvider(req);
-    if (!provider) return unsupportedProvider(req, res);
-    const orgs = await getSSOCapableOrganizationsQuery(provider);
-    return res.status(200).json(STATUS_CODE[200](orgs));
+    return res.status(200).json(STATUS_CODE[200](await discoverSsoOrganization(email)));
   } catch (error) {
     logStructured(
       "error",
-      "failed to list organizations for SSO selection",
-      "listSSOOrgs",
+      "failed to discover SSO organization",
+      "discoverSSO",
       "ssoConfig.ctrl.ts",
     );
-    logger.error("Error in listSSOOrgs:", error);
+    logger.error("Error in discoverSSO:", error);
     return res.status(500).json(STATUS_CODE[500](req.t!("Internal server error")));
   }
+};
+
+export const getSSOLoginMode = async (req: Request, res: Response) => {
+  try {
+    return res.status(200).json(STATUS_CODE[200](await getSsoLoginMode()));
+  } catch (error) {
+    logStructured("error", "failed to get SSO login mode", "getSSOLoginMode", "ssoConfig.ctrl.ts");
+    logger.error("Error in getSSOLoginMode:", error);
+    return res.status(500).json(STATUS_CODE[500](req.t!("Internal server error")));
+  }
+};
+
+export const getSSOFeatureStatus = (_req: Request, res: Response) => {
+  return res.status(200).json(STATUS_CODE[200]({ enabled: isSSOFeatureEnabled() }));
 };

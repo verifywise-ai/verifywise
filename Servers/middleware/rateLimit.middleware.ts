@@ -44,6 +44,7 @@
  * - passwordResetEmailLimiter / inviteEmailLimiter / invitationResendLimiter:
  *   5/min each — outbound email
  * - ssoDomainVerifyLimiter: 10/min, keyed by organization — SSO domain DNS checks
+ * - ssoDiscoveryLimiter: 10/min, keyed by IP — public SSO lookup by email domain
  * - slackWorkspaceCreateLimiter: 10/hour — connecting a Slack workspace
  * - healthCheckLimiter: 1000/min — probe endpoint
  * - intakeLiveChecksVisitorLimiter: 10/min, intakePrefillVisitorLimiter: 3/10min —
@@ -317,6 +318,13 @@ const unnamedRateLimitConfigs = (relaxed: boolean): Record<string, RateLimitConf
       return organizationId !== undefined ? `org:${organizationId}` : ipKeyGenerator(req.ip ?? "");
     },
   },
+  // Public and unauthenticated, so keyed per IP (the default): enough for a
+  // person retyping an email, not for walking a list of domains.
+  ssoDiscovery: {
+    windowMinutes: 1,
+    maxRequests: 10,
+    message: "Too many sign-in lookups from this IP, please try again in a minute",
+  },
   // Load-balancer and uptime probes are legitimately frequent, so this ceiling is
   // generous — it exists to stop /health being used as a free amplification
   // endpoint, not to throttle monitoring.
@@ -540,6 +548,12 @@ export const aiDetectionScanLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.aiDet
  * Keyed per organization.
  */
 export const ssoDomainVerifyLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.ssoDomainVerify);
+
+/**
+ * Rate limiter for the public SSO lookup by email domain (POST /ssoConfig/discover).
+ * Keyed per IP.
+ */
+export const ssoDiscoveryLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.ssoDiscovery);
 
 /**
  * Rate limiter for AI-generated risk suggestions (POST /projectRisks/suggest-ai).

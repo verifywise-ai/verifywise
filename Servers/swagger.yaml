@@ -27570,17 +27570,6 @@ paths:
       tags:
         - 'SSO Config'
       operationId: checkSSOStatus
-  /ssoConfig/orgs:
-    get:
-      summary: 'List S S O Orgs'
-      responses:
-        '200':
-          description: Success
-        '500':
-          description: 'Internal server error'
-      tags:
-        - 'SSO Config'
-      operationId: listSSOOrgs
   /ssoConfig:
     get:
       summary: 'Get S S O Config'
@@ -33002,3 +32991,25 @@ paths:
       security:
         -
           bearerAuth: []
+  /ssoConfig/login-mode:
+    get:
+      summary: 'Get S S O Login Mode'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: getSSOLoginMode
+  /ssoConfig/discover:
+    post:
+      summary: 'Discover S S O'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: discoverSSO

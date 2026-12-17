@@ -11202,17 +11202,6 @@ export const ssoConfigEndpoints: Endpoint[] = [
   },
   {
     method: 'GET',
-    path: '/ssoConfig/orgs',
-    summary: "List S S O Orgs",
-    requiresAuth: false,
-    responses: [
-      { status: 200, description: "Success" },
-      { status: 500, description: "Internal server error" },
-    ],
-    tag: "SSO Config",
-  },
-  {
-    method: 'GET',
     path: '/ssoConfig',
     summary: "Get S S O Config",
     description: "Requires role: Admin",
@@ -11297,6 +11286,28 @@ export const ssoConfigEndpoints: Endpoint[] = [
     path: '/ssoConfig/domains/{id}',
     summary: "Delete Sso Domain",
     requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'GET',
+    path: '/ssoConfig/login-mode',
+    summary: "Get S S O Login Mode",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'POST',
+    path: '/ssoConfig/discover',
+    summary: "Discover S S O",
+    requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
       { status: 500, description: "Internal server error" },

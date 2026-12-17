@@ -3,9 +3,11 @@ import {
   challengeRecordValue,
   domainFromEmail,
   generateVerificationToken,
+  getSoleOrganizationIdQuery,
   normalizeDomain,
   validateNewDomain,
 } from "../ssoDomain.utils";
+import { sequelize } from "../../database/db";
 
 describe("normalizeDomain", () => {
   it("trims, lowercases and strips one trailing dot", () => {
@@ -54,5 +56,26 @@ describe("challenge record", () => {
   });
   it("generates a 43 character URL-safe token", () => {
     expect(generateVerificationToken()).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+});
+
+describe("getSoleOrganizationIdQuery", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  const rowsAre = (rows: { id: number }[]) =>
+    jest.spyOn(sequelize, "query").mockResolvedValue(rows as never);
+
+  it("returns the id when there is exactly one organization", async () => {
+    const spy = rowsAre([{ id: 7 }]);
+    await expect(getSoleOrganizationIdQuery()).resolves.toBe(7);
+    expect(spy.mock.calls[0][0]).toMatch(/FROM organizations[\s\S]*LIMIT 2/);
+  });
+
+  it("returns null when there are several organizations or none", async () => {
+    rowsAre([{ id: 7 }, { id: 8 }]);
+    await expect(getSoleOrganizationIdQuery()).resolves.toBeNull();
+    jest.restoreAllMocks();
+    rowsAre([]);
+    await expect(getSoleOrganizationIdQuery()).resolves.toBeNull();
   });
 });
