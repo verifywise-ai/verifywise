@@ -6,7 +6,7 @@ Admins see and set how long each kind of record is kept in **Settings → Data r
 
 | Records | Where it is set | Deleted by |
 |---|---|---|
-| Audit records (audit ledger, event log, change history tables, AI Advisor action log, file access logs) | `data_retention_settings.audit_retention_months` | `data_retention_prune` |
+| Audit records (audit ledger, including its notification entries, event log, change history tables, AI Advisor action log, file access logs) | `data_retention_settings.audit_retention_months` | `data_retention_prune` |
 | AI Gateway guardrail logs | `ai_gateway_guardrail_settings.log_retention_days` | gateway purge (manual button, or the daily job when `auto_purge_enabled`) |
 | AI Gateway spend logs | `ai_gateway_guardrail_settings.spend_log_retention_days` | same |
 | Agent Control logs | `ai_gateway_guardrail_settings.mcp_audit_retention_days` per organization (null = deployment default `MCP_AUDIT_RETENTION_DAYS`; floor `MCP_AUDIT_RETENTION_MIN_DAYS`) | daily job `mcp_audit_cleanup` (calls the gateway) |

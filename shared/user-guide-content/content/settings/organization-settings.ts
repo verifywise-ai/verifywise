@@ -240,6 +240,20 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'audit-ledger-notifications',
+      level: 2,
+      text: 'Notifications in the audit ledger',
+    },
+    {
+      type: 'paragraph',
+      text: 'The **Audit ledger** section in Settings also lists the notifications VerifyWise sends for your organization. Choose **Notification** under entry type to see only those. Each entry shows the channel (in-app, email, Slack or Teams), whether it was sent or failed, the recipient and the subject, and the type and ID of the related item when there is one. The audit ledger export can be limited to notifications the same way.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The message text is not stored. A Slack entry shows the channel name, and a Teams entry shows only the host of the workflow URL, never the rest of it. A failed send keeps a short error with any web addresses removed. Password reset emails are not recorded, and nothing is recorded while the audit ledger is turned off for your organization.',
+    },
+    {
+      type: 'heading',
       id: 'search-api-key',
       level: 2,
       text: 'Search API key for vendor research',

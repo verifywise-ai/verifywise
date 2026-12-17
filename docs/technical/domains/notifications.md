@@ -558,6 +558,24 @@ await notifyTaskAssigned(
 );
 ```
 
+## Audit ledger entries
+
+Every notification sent for an organization is recorded in its audit ledger as an entry of type `notification` (`recordNotificationSent` in `Servers/utils/notificationAudit.utils.ts`). Entries are metadata only.
+
+| Field | Value |
+|-------|-------|
+| `event_type` | the channel: `in_app`, `email`, `slack` or `teams` |
+| `action` | `sent` or `failed` |
+| `entity_type` / `entity_id` | the related item, when the caller knows it |
+| `description` | `<Channel> to <recipient>: <subject>`; failures append `(failed: <error>)` |
+
+- Subject and error are cut to 200 characters. Errors come from `notificationErrorText`, which keeps the message only and replaces any URL with `[url]`.
+- Recipients: in-app `user <id>`; email the address; Slack `#<channel>`; Teams `Teams workflow (https://<host>/…)`. The webhook path, query, tokens and message bodies are never stored.
+- In-app entries written inside a transaction are recorded only after it commits.
+- A ledger write never blocks or fails a send: `recordNotificationSent` catches and logs its own errors.
+- Not recorded: password reset emails, organizations whose audit ledger is off, and Slack connections with no organization (legacy rows, which never deliver).
+- The Audit ledger page has a Notification filter and chip, and `GET /api/audit-ledger` and its export accept `entry_type=notification`.
+
 ## Related Documentation
 
 - [Automations](../infrastructure/automations.md)
