@@ -817,6 +817,60 @@ export const de: Record<string, string> = {
   "Day": "Tag",
   "Week": "Woche",
   "Month": "Monat",
+  "Tool roles": "Tool-Rollen",
+  "No role": "Keine Rolle",
+  "No role: the key's own tool lists apply with no risk ceiling.":
+    "Keine Rolle: Es gelten die eigenen Tool-Listen des Schlüssels ohne Risikoobergrenze.",
+  "Role #{id}": "Rolle #{id}",
+  "Tool roles reach this tool only when their highest risk level is at or above this one.":
+    "Tool-Rollen erreichen dieses Tool nur, wenn ihre höchste Risikostufe mindestens dieser entspricht.",
+  "Would have been blocked by this key's tool roles":
+    "Wäre durch die Tool-Rollen dieses Schlüssels blockiert worden",
+  "Would have been blocked: arguments did not match the tool's schema":
+    "Wäre blockiert worden: Die Argumente entsprachen nicht dem Schema des Tools",
+  "Add tool role": "Tool-Rolle hinzufügen",
+  "Edit tool role": "Tool-Rolle bearbeiten",
+  "Delete tool role": "Tool-Rolle löschen",
+  "Highest risk level": "Höchste Risikostufe",
+  "Servers": "Server",
+  "Delete role": "Rolle löschen",
+  "Reusable tool sets for agent keys. A tool is allowed when any of a key's roles grants it.":
+    "Wiederverwendbare Tool-Sets für Agentenschlüssel. Ein Tool ist erlaubt, wenn es von einer der Rollen eines Schlüssels gewährt wird.",
+  "No tool roles yet. A tool role is a reusable set of tools and a risk ceiling that you assign to agent keys.":
+    "Noch keine Tool-Rollen. Eine Tool-Rolle ist ein wiederverwendbares Set aus Tools und einer Risikoobergrenze, das Sie Agentenschlüsseln zuweisen.",
+  "A tool is allowed when any of a key's roles grants it. A role never allows a tool above its risk level.":
+    "Ein Tool ist erlaubt, wenn es von einer der Rollen eines Schlüssels gewährt wird. Eine Rolle erlaubt nie ein Tool oberhalb ihrer Risikostufe.",
+  "Comma-separated. Bare names apply on every server; server-slug-tool targets one server; * at the end matches a prefix. Leave empty to allow every tool within the risk level.":
+    "Kommagetrennt. Einfache Namen gelten auf jedem Server; server-slug-tool gilt für einen Server; * am Ende steht für ein Präfix. Leer lassen, um jedes Tool innerhalb der Risikostufe zu erlauben.",
+  "e.g., Support reader": "z. B. Support-Leser",
+  "What this role is for": "Wofür diese Rolle gedacht ist",
+  "e.g., search, github-list_*": "z. B. search, github-list_*",
+  "Failed to load tool roles. Please try again.":
+    "Tool-Rollen konnten nicht geladen werden. Bitte versuchen Sie es erneut.",
+  "Failed to save tool role": "Tool-Rolle konnte nicht gespeichert werden",
+  "Failed to delete tool role": "Tool-Rolle konnte nicht gelöscht werden",
+  'Are you sure you want to delete "{name}"?': "Möchten Sie „{name}“ wirklich löschen?",
+  "These agent keys lose this role: {keys}.":
+    "Diese Agentenschlüssel verlieren diese Rolle: {keys}.",
+  "No agent key uses this role.": "Kein Agentenschlüssel verwendet diese Rolle.",
+  "An agent key left with no role has no risk ceiling, so its tool lists alone decide what it can call.":
+    "Ein Agentenschlüssel ohne Rolle hat keine Risikoobergrenze, daher entscheiden allein seine Tool-Listen, was er aufrufen kann.",
+  "Submit server": "Server einreichen",
+  "Submit MCP server": "MCP-Server einreichen",
+  "An Admin reviews the server before agents can use it.":
+    "Ein Administrator prüft den Server, bevor Agenten ihn nutzen können.",
+  "Submitted for review. An Admin must approve it before agents can use it.":
+    "Zur Prüfung eingereicht. Ein Administrator muss ihn genehmigen, bevor Agenten ihn nutzen können.",
+  "Server approved": "Server genehmigt",
+  "Server rejected": "Server abgelehnt",
+  "Submission withdrawn": "Einreichung zurückgezogen",
+  "Could not approve the server": "Der Server konnte nicht genehmigt werden",
+  "Could not reject the server": "Der Server konnte nicht abgelehnt werden",
+  "Could not withdraw the submission": "Die Einreichung konnte nicht zurückgezogen werden",
+  "Reject server": "Server ablehnen",
+  "Slug": "Slug",
+  "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
+    "Agenten sehen die Tools dieses Servers als {slug}-<tool>. Eine Änderung des Slugs benennt sie für jeden verbundenen Agenten um.",
 };
 
 export const fr: Record<string, string> = {
@@ -1643,6 +1697,59 @@ export const fr: Record<string, string> = {
   "Day": "Jour",
   "Week": "Semaine",
   "Month": "Mois",
+  "Tool roles": "Rôles d'outils",
+  "No role": "Aucun rôle",
+  "No role: the key's own tool lists apply with no risk ceiling.":
+    "Aucun rôle : les listes d'outils propres à la clé s'appliquent, sans plafond de risque.",
+  "Role #{id}": "Rôle n° {id}",
+  "Tool roles reach this tool only when their highest risk level is at or above this one.":
+    "Les rôles d'outils n'atteignent cet outil que si leur niveau de risque maximal est égal ou supérieur à celui-ci.",
+  "Would have been blocked by this key's tool roles":
+    "Aurait été bloqué par les rôles d'outils de cette clé",
+  "Would have been blocked: arguments did not match the tool's schema":
+    "Aurait été bloqué : les arguments ne correspondaient pas au schéma de l'outil",
+  "Add tool role": "Ajouter un rôle d'outils",
+  "Edit tool role": "Modifier le rôle d'outils",
+  "Delete tool role": "Supprimer le rôle d'outils",
+  "Highest risk level": "Niveau de risque maximal",
+  "Servers": "Serveurs",
+  "Delete role": "Supprimer le rôle",
+  "Reusable tool sets for agent keys. A tool is allowed when any of a key's roles grants it.":
+    "Ensembles d'outils réutilisables pour les clés d'agent. Un outil est autorisé dès que l'un des rôles d'une clé l'accorde.",
+  "No tool roles yet. A tool role is a reusable set of tools and a risk ceiling that you assign to agent keys.":
+    "Aucun rôle d'outils pour l'instant. Un rôle d'outils est un ensemble réutilisable d'outils et un plafond de risque que vous attribuez aux clés d'agent.",
+  "A tool is allowed when any of a key's roles grants it. A role never allows a tool above its risk level.":
+    "Un outil est autorisé dès que l'un des rôles d'une clé l'accorde. Un rôle n'autorise jamais un outil au-dessus de son niveau de risque.",
+  "Comma-separated. Bare names apply on every server; server-slug-tool targets one server; * at the end matches a prefix. Leave empty to allow every tool within the risk level.":
+    "Séparés par des virgules. Un nom simple s'applique sur chaque serveur ; serveur-slug-outil cible un seul serveur ; * à la fin correspond à un préfixe. Laissez vide pour autoriser tous les outils dans la limite du niveau de risque.",
+  "e.g., Support reader": "p. ex. Lecteur du support",
+  "What this role is for": "À quoi sert ce rôle",
+  "e.g., search, github-list_*": "p. ex. search, github-list_*",
+  "Failed to load tool roles. Please try again.":
+    "Impossible de charger les rôles d'outils. Veuillez réessayer.",
+  "Failed to save tool role": "Impossible d'enregistrer le rôle d'outils",
+  "Failed to delete tool role": "Impossible de supprimer le rôle d'outils",
+  'Are you sure you want to delete "{name}"?': "Voulez-vous vraiment supprimer « {name} » ?",
+  "These agent keys lose this role: {keys}.": "Ces clés d'agent perdent ce rôle : {keys}.",
+  "No agent key uses this role.": "Aucune clé d'agent n'utilise ce rôle.",
+  "An agent key left with no role has no risk ceiling, so its tool lists alone decide what it can call.":
+    "Une clé d'agent sans rôle n'a pas de plafond de risque : ses listes d'outils décident seules de ce qu'elle peut appeler.",
+  "Submit server": "Soumettre un serveur",
+  "Submit MCP server": "Soumettre un serveur MCP",
+  "An Admin reviews the server before agents can use it.":
+    "Un administrateur examine le serveur avant que les agents puissent l'utiliser.",
+  "Submitted for review. An Admin must approve it before agents can use it.":
+    "Soumis pour examen. Un administrateur doit l'approuver avant que les agents puissent l'utiliser.",
+  "Server approved": "Serveur approuvé",
+  "Server rejected": "Serveur rejeté",
+  "Submission withdrawn": "Soumission retirée",
+  "Could not approve the server": "Impossible d'approuver le serveur",
+  "Could not reject the server": "Impossible de rejeter le serveur",
+  "Could not withdraw the submission": "Impossible de retirer la soumission",
+  "Reject server": "Rejeter le serveur",
+  "Slug": "Identifiant (slug)",
+  "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
+    "Les agents voient les outils de ce serveur sous la forme {slug}-<outil>. Modifier l'identifiant les renomme pour chaque agent connecté.",
 };
 
 export const es: Record<string, string> = {
@@ -2464,4 +2571,57 @@ export const es: Record<string, string> = {
   "Day": "Día",
   "Week": "Semana",
   "Month": "Mes",
+  "Tool roles": "Roles de herramientas",
+  "No role": "Sin rol",
+  "No role: the key's own tool lists apply with no risk ceiling.":
+    "Sin rol: se aplican las listas de herramientas propias de la clave, sin límite de riesgo.",
+  "Role #{id}": "Rol n.º {id}",
+  "Tool roles reach this tool only when their highest risk level is at or above this one.":
+    "Los roles de herramientas solo alcanzan esta herramienta cuando su nivel de riesgo máximo es igual o superior a este.",
+  "Would have been blocked by this key's tool roles":
+    "Habría sido bloqueado por los roles de herramientas de esta clave",
+  "Would have been blocked: arguments did not match the tool's schema":
+    "Habría sido bloqueado: los argumentos no coincidían con el esquema de la herramienta",
+  "Add tool role": "Añadir rol de herramientas",
+  "Edit tool role": "Editar rol de herramientas",
+  "Delete tool role": "Eliminar rol de herramientas",
+  "Highest risk level": "Nivel de riesgo máximo",
+  "Servers": "Servidores",
+  "Delete role": "Eliminar rol",
+  "Reusable tool sets for agent keys. A tool is allowed when any of a key's roles grants it.":
+    "Conjuntos de herramientas reutilizables para claves de agente. Una herramienta está permitida cuando cualquiera de los roles de una clave la concede.",
+  "No tool roles yet. A tool role is a reusable set of tools and a risk ceiling that you assign to agent keys.":
+    "Aún no hay roles de herramientas. Un rol de herramientas es un conjunto reutilizable de herramientas y un techo de riesgo que se asigna a las claves de agente.",
+  "A tool is allowed when any of a key's roles grants it. A role never allows a tool above its risk level.":
+    "Una herramienta está permitida cuando cualquiera de los roles de una clave la concede. Un rol nunca permite una herramienta por encima de su nivel de riesgo.",
+  "Comma-separated. Bare names apply on every server; server-slug-tool targets one server; * at the end matches a prefix. Leave empty to allow every tool within the risk level.":
+    "Separadas por comas. Los nombres simples se aplican en todos los servidores; servidor-slug-herramienta apunta a un solo servidor; * al final coincide con un prefijo. Déjelo vacío para permitir todas las herramientas dentro del nivel de riesgo.",
+  "e.g., Support reader": "p. ej., Lector de soporte",
+  "What this role is for": "Para qué sirve este rol",
+  "e.g., search, github-list_*": "p. ej., search, github-list_*",
+  "Failed to load tool roles. Please try again.":
+    "No se pudieron cargar los roles de herramientas. Inténtelo de nuevo.",
+  "Failed to save tool role": "No se pudo guardar el rol de herramientas",
+  "Failed to delete tool role": "No se pudo eliminar el rol de herramientas",
+  'Are you sure you want to delete "{name}"?': "¿Seguro que quiere eliminar «{name}»?",
+  "These agent keys lose this role: {keys}.": "Estas claves de agente pierden este rol: {keys}.",
+  "No agent key uses this role.": "Ninguna clave de agente usa este rol.",
+  "An agent key left with no role has no risk ceiling, so its tool lists alone decide what it can call.":
+    "Una clave de agente sin rol no tiene techo de riesgo, así que solo sus listas de herramientas deciden qué puede llamar.",
+  "Submit server": "Enviar servidor",
+  "Submit MCP server": "Enviar servidor MCP",
+  "An Admin reviews the server before agents can use it.":
+    "Un administrador revisa el servidor antes de que los agentes puedan usarlo.",
+  "Submitted for review. An Admin must approve it before agents can use it.":
+    "Enviado para revisión. Un administrador debe aprobarlo antes de que los agentes puedan usarlo.",
+  "Server approved": "Servidor aprobado",
+  "Server rejected": "Servidor rechazado",
+  "Submission withdrawn": "Envío retirado",
+  "Could not approve the server": "No se pudo aprobar el servidor",
+  "Could not reject the server": "No se pudo rechazar el servidor",
+  "Could not withdraw the submission": "No se pudo retirar el envío",
+  "Reject server": "Rechazar servidor",
+  "Slug": "Slug",
+  "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
+    "Los agentes ven las herramientas de este servidor como {slug}-<herramienta>. Cambiar el slug las renombra para cada agente conectado.",
 };

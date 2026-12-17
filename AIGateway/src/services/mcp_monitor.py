@@ -32,6 +32,8 @@ SOURCE_APPROVAL_RULE = "approval_rule"  # a require_approval rule (native hook)
 # hook when the key has apply_tool_lists_to_hook on.
 SOURCE_TOOL_ACL = "tool_acl"
 SOURCE_TOOL_REQUIRES_APPROVAL = "tool_requires_approval"  # tool flagged requires_approval (MCP proxy)
+SOURCE_TOOL_ROLE = "tool_role"  # the key's tool roles do not grant the tool (MCP proxy)
+SOURCE_SCHEMA = "schema"  # the call's arguments do not match the tool's input schema (MCP proxy)
 
 # Most severe first.
 _SEVERITY = (WOULD_BLOCK, WOULD_NEED_APPROVAL)

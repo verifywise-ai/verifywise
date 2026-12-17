@@ -76,12 +76,14 @@ _CONFIG_ENTITIES: dict[str, tuple[str, str, str]] = {
     "mcp_agent_key": ("Agent key", "/ai-gateway/mcp/agent-keys", "View agent keys"),
     "mcp_guardrail": ("Agent Control guardrail", "/ai-gateway/mcp/guardrails", "View guardrails"),
     "mcp_approval": ("Approval request", "/ai-gateway/mcp/approvals", "View approvals"),
+    "mcp_tool_role": ("Tool role", "/ai-gateway/mcp/tool-roles", "View tool roles"),
 }
 
 
 # Changes that also email admins. Every config change gets an in-app notice;
 # email is kept for changes that weaken or remove a control or change what the
-# gateway can reach, so routine edits and approval decisions do not flood
+# gateway can reach, and for MCP server submissions an Admin must review (and
+# rejections), so routine edits and tool-call approval decisions do not flood
 # admin inboxes.
 _EMAIL_EVENTS: frozenset[tuple[str, str]] = frozenset({
     ("mcp_agent_key", "revoked"),
@@ -93,9 +95,12 @@ _EMAIL_EVENTS: frozenset[tuple[str, str]] = frozenset({
     ("api_key", "deleted"),
     ("mcp_server", "created"),
     ("mcp_server", "deleted"),
+    ("mcp_server", "submitted"),
+    ("mcp_server", "rejected"),
     ("guardrail", "deleted"),
     ("guardrail", "disabled"),
     ("mcp_guardrail", "deleted"),
+    ("mcp_tool_role", "deleted"),
 })
 
 

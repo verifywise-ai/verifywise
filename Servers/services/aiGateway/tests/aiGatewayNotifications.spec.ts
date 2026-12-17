@@ -286,6 +286,28 @@ describe("aiGatewayNotifications", () => {
       expect(call[1].message).toBe('Jane Doe revoked the agent key "build-bot".');
     });
 
+    it.each([
+      ["submitted", 'Jane Doe submitted the mcp server "Docs" for review.'],
+      ["rejected", 'Jane Doe rejected the mcp server "Docs".'],
+      ["withdrawn", 'Jane Doe withdrew the mcp server "Docs".'],
+    ])("words an MCP server %s", async (action, message) => {
+      mockQuery
+        .mockResolvedValueOnce([{ id: 1, name: "Admin One" }] as any)
+        .mockResolvedValueOnce([{ name: "Jane", surname: "Doe" }] as any);
+
+      await notifyConfigChange(1, 99, {
+        entityType: "MCP server",
+        entityName: "Docs",
+        action,
+        actionUrl: "/ai-gateway/mcp/servers",
+        actionLabel: "View MCP servers",
+      });
+
+      const call = mockSendInApp.mock.calls[0];
+      expect(call[1].title).toBe(`MCP server ${action}`);
+      expect(call[1].message).toBe(message);
+    });
+
     it("leaves out the quotes when there is no name", async () => {
       mockQuery
         .mockResolvedValueOnce([{ id: 1, name: "Admin One" }] as any)

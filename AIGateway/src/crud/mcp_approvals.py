@@ -137,9 +137,24 @@ async def get_approval_history(
     return []
 
 
+def _tool_id_clause(native: bool, tool_id: Optional[int]) -> str:
+    """Native approvals have no tool_id; proxy ones do. A proxy lookup given
+    the resolved tool's id matches only that tool, so an approval on one
+    server is never reused for the same bare name on another."""
+    if native:
+        return "AND tool_id IS NULL"
+    if tool_id is not None:
+        return "AND tool_id = :tool_id"
+    return "AND tool_id IS NOT NULL"
+
+
+def _tool_id_param(native: bool, tool_id: Optional[int]) -> dict:
+    return {"tool_id": tool_id} if tool_id is not None and not native else {}
+
+
 async def get_pending_request(
     org_id: int, agent_key_id: int, tool_name: str, arguments_hash: str,
-    native: bool = False,
+    native: bool = False, tool_id: Optional[int] = None,
 ) -> Optional[dict]:
     """Return an existing pending, non-expired approval request for this exact call.
 
@@ -148,7 +163,7 @@ async def get_pending_request(
     to native (tool_id IS NULL) vs proxy (tool_id IS NOT NULL) approvals so the
     two surfaces never share a row.
     """
-    tool_id_clause = "AND tool_id IS NULL" if native else "AND tool_id IS NOT NULL"
+    tool_id_clause = _tool_id_clause(native, tool_id)
     sql = (
         "SELECT id, status, expires_at\n"
         "FROM ai_gateway_mcp_approval_requests\n"
@@ -170,6 +185,7 @@ async def get_pending_request(
                 "agent_key_id": agent_key_id,
                 "tool_name": tool_name,
                 "arguments_hash": arguments_hash,
+                **_tool_id_param(native, tool_id),
             },
         )
         row = result.mappings().first()
@@ -180,7 +196,7 @@ async def get_pending_request(
 
 async def get_approved_request(
     org_id: int, agent_key_id: int, tool_name: str, arguments_hash: str,
-    native: bool = False,
+    native: bool = False, tool_id: Optional[int] = None,
 ) -> Optional[dict]:
     """Check if an approved, non-expired approval request exists for this exact call.
 
@@ -189,7 +205,7 @@ async def get_approved_request(
     restricts to native (tool_id IS NULL) vs proxy (tool_id IS NOT NULL) approvals
     so the two surfaces never share a row.
     """
-    tool_id_clause = "AND tool_id IS NULL" if native else "AND tool_id IS NOT NULL"
+    tool_id_clause = _tool_id_clause(native, tool_id)
     sql = (
         "SELECT id, status, expires_at\n"
         "FROM ai_gateway_mcp_approval_requests\n"
@@ -211,6 +227,7 @@ async def get_approved_request(
                 "agent_key_id": agent_key_id,
                 "tool_name": tool_name,
                 "arguments_hash": arguments_hash,
+                **_tool_id_param(native, tool_id),
             },
         )
         row = result.mappings().first()
