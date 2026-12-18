@@ -62,6 +62,7 @@ import mcpCallsRoutes from "./mcp-calls.route";
 import frameworkEvidenceSuggestionsRoutes from "./frameworkEvidenceSuggestions.route";
 import copilotUsageRoutes from "./copilotUsage.route";
 import vendorQuestionnaireTemplatesRoutes from "./vendorQuestionnaireTemplates.route";
+import vendorAssessmentsRoutes from "./vendorAssessments.route";
 
 const router = express.Router();
 
@@ -184,8 +185,9 @@ router.use("/mcp-calls", mcpCallsRoutes);
 // Copilot usage extension: the Microsoft 365 connection, teams, settings and
 // reviewers. Gated per org with requireExtensionEnabled inside the router.
 router.use("/copilot-usage", copilotUsageRoutes);
-// Vendor assessments extension: questionnaire templates. Gated per org with
+// Vendor assessments extension: questionnaire templates and assessments. Gated per org with
 // requireExtensionEnabled inside the router.
 router.use("/vendor-questionnaire-templates", vendorQuestionnaireTemplatesRoutes);
+router.use("/vendor-assessments", vendorAssessmentsRoutes);
 
 export default router;

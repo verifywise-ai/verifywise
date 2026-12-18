@@ -8124,6 +8124,8 @@ tags:
   -
     name: 'v1: V1/Use Case Lifecycle'
   -
+    name: 'v1: V1/Vendor Assessments'
+  -
     name: 'v1: V1/Vendor Questionnaire Templates'
   -
     name: 'v1: V1/Vendor Risks'
@@ -33118,6 +33120,116 @@ paths:
       tags:
         - 'v1: V1/Vendor Questionnaire Templates'
       operationId: duplicateVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+  /v1/vendor-assessments:
+    get:
+      summary: 'List Vendor Assessments'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: listVendorAssessments
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Create Vendor Assessment'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: createVendorAssessment
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}':
+    get:
+      summary: 'Get Vendor Assessment'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: getVendorAssessment
+      security:
+        -
+          bearerAuth: []
+    patch:
+      summary: 'Update Vendor Assessment'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: updateVendorAssessment
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}/send':
+    post:
+      summary: 'Send Vendor Assessment'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: sendVendorAssessment
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}/invitation/resend':
+    post:
+      summary: 'Resend Vendor Assessment Invitation'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: resendVendorAssessmentInvitation
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}/invitation/revoke':
+    post:
+      summary: 'Revoke Vendor Assessment Invitation'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: revokeVendorAssessmentInvitation
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}/cancel':
+    post:
+      summary: 'Cancel Vendor Assessment'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: cancelVendorAssessment
       security:
         -
           bearerAuth: []

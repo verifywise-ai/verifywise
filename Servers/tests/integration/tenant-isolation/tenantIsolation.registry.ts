@@ -260,6 +260,13 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     baseRoute: "/api/v1/vendor-questionnaire-templates",
   },
   {
+    // Vendor assessments extension: assessments, their rounds and their evidence files,
+    // through the staff routes (send, resend, revoke and cancel are not CRUD).
+    name: "vendor_assessments",
+    tables: ["vendor_assessments", "vendor_assessment_responses", "vendor_assessment_files"],
+    baseRoute: "/api/v1/vendor-assessments",
+  },
+  {
     name: "eu_ai_act_classifications",
     tables: ["eu_ai_act_classifications"],
     baseRoute: "/api/projects/:id/eu-ai-act-classification",

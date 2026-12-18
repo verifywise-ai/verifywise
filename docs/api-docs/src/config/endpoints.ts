@@ -15394,6 +15394,98 @@ export const v1V1useCaseLifecycleEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Vendor Assessments endpoints
+export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/vendor-assessments',
+    summary: "List Vendor Assessments",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments',
+    summary: "Create Vendor Assessment",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'GET',
+    path: '/v1/vendor-assessments/{id}',
+    summary: "Get Vendor Assessment",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/vendor-assessments/{id}',
+    summary: "Update Vendor Assessment",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/send',
+    summary: "Send Vendor Assessment",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/invitation/resend',
+    summary: "Resend Vendor Assessment Invitation",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/invitation/revoke',
+    summary: "Revoke Vendor Assessment Invitation",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/cancel',
+    summary: "Cancel Vendor Assessment",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+];
+
 // v1: V1/Vendor Questionnaire Templates endpoints
 export const v1V1vendorQuestionnaireTemplatesEndpoints: Endpoint[] = [
   {
@@ -16120,6 +16212,7 @@ export const allEndpoints = {
   v1V1tasks: v1V1tasksEndpoints,
   v1V1training: v1V1trainingEndpoints,
   v1V1useCaseLifecycle: v1V1useCaseLifecycleEndpoints,
+  v1V1vendorAssessments: v1V1vendorAssessmentsEndpoints,
   v1V1vendorQuestionnaireTemplates: v1V1vendorQuestionnaireTemplatesEndpoints,
   v1V1vendorRisks: v1V1vendorRisksEndpoints,
   vendor: vendorEndpoints,
