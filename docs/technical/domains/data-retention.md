@@ -17,6 +17,7 @@ Admins see and set how long each kind of record is kept in **Settings → Data r
 | Super admin activity (`super_admin_activity`) | not configurable | never deleted (kept indefinitely), see below |
 | MCP call log (`mcp_call_logs`) | the audit records period (it is in `AUDIT_RECORD_TABLES`) | `data_retention_prune`; rows without an organization (a pure super admin's calls, and super admins' calls to the deployment tools) are deployment-wide and kept, like super admin activity |
 | MCP sign-in (`oauth_clients`, `oauth_authorization_codes`, `oauth_grants`, `oauth_refresh_tokens`) | not configurable: codes a day past expiry, refresh tokens at expiry, connections 30 days after revocation or once no live refresh token is left, clients 30 days old that no connection or code uses | daily job `mcp_oauth_cleanup` at 3:45 (`actions/mcpOAuthCleanup.ts`) |
+| Vendor portal sign-in secrets (`vendor_assessments.code_hash`, `token_hash`) | not configurable: a code once expired, the hash of a link 7 days after it expired or was revoked | daily job `vendor_assessment_cleanup` at 3:50 (`actions/vendorAssessmentCleanup.ts`). Assessments, answers and evidence are never removed |
 | Server logs | `LOG_RETENTION_DAYS` env (default 14), see [CONFIGURATION_REFERENCE.md](../../deployment/CONFIGURATION_REFERENCE.md) | winston daily rotation |
 
 Each row saves through its feature's existing endpoint; only audit records use the new one. The tab is shown with the Audit ledger tab (`Clients/src/presentation/pages/SettingsPage/index.tsx`).
