@@ -15399,7 +15399,8 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
   {
     method: 'GET',
     path: '/v1/vendor-assessments',
-    summary: "List Vendor Assessments",
+    summary: "List vendor assessments",
+    description: "The organization's assessments with vendor, template, contact, status, due date and invitation state. Filters: `vendorId`, `status`, `due=overdue`. Needs the vendor assessments extension enabled for the organization (403 otherwise).",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15410,7 +15411,8 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-assessments',
-    summary: "Create Vendor Assessment",
+    summary: "Create a vendor assessment draft",
+    description: "Creates a draft for a vendor and a template, with an optional AI app, contact name and email, and due date. Nothing is sent to the vendor.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15421,7 +15423,8 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
   {
     method: 'GET',
     path: '/v1/vendor-assessments/{id}',
-    summary: "Get Vendor Assessment",
+    summary: "Get a vendor assessment",
+    description: "The assessment with the questions it was sent with, its rounds, the evidence files and the invitation state. A round the vendor has not submitted shows no answers.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15432,7 +15435,8 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
   {
     method: 'PATCH',
     path: '/v1/vendor-assessments/{id}',
-    summary: "Update Vendor Assessment",
+    summary: "Update a vendor assessment draft",
+    description: "Saves the fields sent. Answers 409 once the assessment has been sent.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15443,7 +15447,8 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-assessments/{id}/send',
-    summary: "Send Vendor Assessment",
+    summary: "Send a vendor assessment",
+    description: "Freezes the template's questions on the assessment and emails the invitation link to the contact. Needs a contact name, a contact email and a due date. If the email cannot be sent, the assessment stays a draft and the call answers 503.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15454,7 +15459,8 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-assessments/{id}/invitation/resend',
-    summary: "Resend Vendor Assessment Invitation",
+    summary: "Send a new invitation link",
+    description: "Emails a new link, valid for 30 days. The link sent before stops working and open portal sessions end.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15465,7 +15471,8 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-assessments/{id}/invitation/revoke',
-    summary: "Revoke Vendor Assessment Invitation",
+    summary: "Revoke the invitation link",
+    description: "The link stops working and open portal sessions end on their next request. Saved answers are kept.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15476,7 +15483,8 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-assessments/{id}/cancel',
-    summary: "Cancel Vendor Assessment",
+    summary: "Cancel a vendor assessment",
+    description: "Closes the assessment for the vendor. Cannot be undone.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15487,7 +15495,8 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
   {
     method: 'GET',
     path: '/v1/vendor-assessments/{id}/files/{fileId}',
-    summary: "Download Vendor Assessment File",
+    summary: "Download an evidence file",
+    description: "The bytes of a file the vendor contact uploaded for this assessment, as an attachment. Files are not scanned for malware.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15502,7 +15511,8 @@ export const v1V1vendorPortalEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-portal/invitation',
-    summary: "Read Invitation",
+    summary: "Open an invitation",
+    description: "Vendor portal, no staff session. Body `{ token }`: the token from the invitation link. Answers the masked email address of the contact and how long a code works. Every link that cannot be opened (unknown, expired, revoked, cancelled, extension off) answers the same 404 with code `invitation_not_found`.",
     requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
@@ -15513,7 +15523,8 @@ export const v1V1vendorPortalEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-portal/invitation/code',
-    summary: "Request Invitation Code",
+    summary: "Email a sign-in code",
+    description: "Vendor portal. Body `{ token }`. Emails a 6-digit code, valid for 10 minutes, to the contact's address. At most 5 codes an hour per invitation (429, code `too_many_codes`).",
     requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
@@ -15524,7 +15535,8 @@ export const v1V1vendorPortalEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-portal/invitation/verify',
-    summary: "Verify Invitation Code",
+    summary: "Exchange a code for a portal session",
+    description: "Vendor portal. Body `{ token, code }`. Answers a session token for this one assessment, valid for 2 hours, to send as `Authorization: Bearer`. A wrong code answers `code_wrong` with the tries `remaining`; after 5 wrong tries the code is void (`code_locked`). It is not a staff token and no staff route accepts it.",
     requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
@@ -15535,7 +15547,8 @@ export const v1V1vendorPortalEndpoints: Endpoint[] = [
   {
     method: 'GET',
     path: '/v1/vendor-portal/assessment',
-    summary: "Get Assessment",
+    summary: "Get the contact's assessment",
+    description: "Vendor portal session. The questions without staff-only fields, the answers and notes saved so far, the files and the status.",
     requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
@@ -15546,7 +15559,8 @@ export const v1V1vendorPortalEndpoints: Endpoint[] = [
   {
     method: 'PUT',
     path: '/v1/vendor-portal/assessment/answers',
-    summary: "Put Answers",
+    summary: "Save answers",
+    description: "Vendor portal session. Body `{ answers }`, keyed by question id. Replaces the saved answers of the open round. 400 with code `answers_invalid` and `problems` when a value does not fit its question; 409 `not_open` once submitted.",
     requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
@@ -15557,7 +15571,8 @@ export const v1V1vendorPortalEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-portal/assessment/submit',
-    summary: "Post Submit",
+    summary: "Submit the assessment",
+    description: "Vendor portal session. Checks that every required question has an answer and every required file is there (400, code `incomplete`, with `problems`), then closes the round to changes and tells staff.",
     requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
@@ -15568,7 +15583,8 @@ export const v1V1vendorPortalEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-portal/assessment/files',
-    summary: "Post File",
+    summary: "Upload an evidence file",
+    description: "Vendor portal session. Multipart: `file` and `question_id`. PDF, PNG, JPG, DOCX, XLSX, TXT or CSV whose bytes match the type, up to 10 MB, 10 files a question and 100 MB an assessment (415 `file_type`, 413 `file_too_large` or `assessment_too_large`). Files are not scanned for malware.",
     requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
@@ -15579,7 +15595,8 @@ export const v1V1vendorPortalEndpoints: Endpoint[] = [
   {
     method: 'GET',
     path: '/v1/vendor-portal/assessment/files/{id}',
-    summary: "Get File",
+    summary: "Download an own evidence file",
+    description: "Vendor portal session. A file of this assessment only.",
     requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
@@ -15590,7 +15607,8 @@ export const v1V1vendorPortalEndpoints: Endpoint[] = [
   {
     method: 'DELETE',
     path: '/v1/vendor-portal/assessment/files/{id}',
-    summary: "Delete File",
+    summary: "Remove an evidence file",
+    description: "Vendor portal session. Only while the assessment is open to the vendor.",
     requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
@@ -15605,7 +15623,8 @@ export const v1V1vendorQuestionnaireTemplatesEndpoints: Endpoint[] = [
   {
     method: 'GET',
     path: '/v1/vendor-questionnaire-templates',
-    summary: "List Vendor Questionnaire Templates",
+    summary: "List vendor questionnaire templates",
+    description: "The organization's questionnaire templates, each with its question count and the number of assessments that use it. Archived templates are left out unless `includeArchived=true`. Needs the vendor assessments extension enabled for the organization (403 otherwise).",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15616,7 +15635,8 @@ export const v1V1vendorQuestionnaireTemplatesEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-questionnaire-templates',
-    summary: "Create Vendor Questionnaire Template",
+    summary: "Create a vendor questionnaire template",
+    description: "Creates a template from a name, an optional description and a schema of sections and questions. A schema that breaks a rule is refused with 400 and the list of problems in `errors`.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15627,7 +15647,8 @@ export const v1V1vendorQuestionnaireTemplatesEndpoints: Endpoint[] = [
   {
     method: 'GET',
     path: '/v1/vendor-questionnaire-templates/{id}',
-    summary: "Get Vendor Questionnaire Template",
+    summary: "Get a vendor questionnaire template",
+    description: "One template with its full schema.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15638,7 +15659,8 @@ export const v1V1vendorQuestionnaireTemplatesEndpoints: Endpoint[] = [
   {
     method: 'PATCH',
     path: '/v1/vendor-questionnaire-templates/{id}',
-    summary: "Update Vendor Questionnaire Template",
+    summary: "Update a vendor questionnaire template",
+    description: "Saves the fields sent. Assessments already sent keep the questions they were sent with.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15649,7 +15671,8 @@ export const v1V1vendorQuestionnaireTemplatesEndpoints: Endpoint[] = [
   {
     method: 'DELETE',
     path: '/v1/vendor-questionnaire-templates/{id}',
-    summary: "Delete Vendor Questionnaire Template",
+    summary: "Delete a vendor questionnaire template",
+    description: "Deletes a template no assessment uses. Answers 409 with the `assessments` count when one does, and 409 for the built-in template; archive those instead.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15660,7 +15683,8 @@ export const v1V1vendorQuestionnaireTemplatesEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-questionnaire-templates/{id}/archive',
-    summary: "Archive Vendor Questionnaire Template",
+    summary: "Archive or restore a vendor questionnaire template",
+    description: "Body `{ archived: boolean }`. An archived template cannot be chosen for a new assessment; existing assessments are not affected.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -15671,7 +15695,8 @@ export const v1V1vendorQuestionnaireTemplatesEndpoints: Endpoint[] = [
   {
     method: 'POST',
     path: '/v1/vendor-questionnaire-templates/{id}/duplicate',
-    summary: "Duplicate Vendor Questionnaire Template",
+    summary: "Duplicate a vendor questionnaire template",
+    description: "Creates an editable copy of the template, the built-in one included, under a new name.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },

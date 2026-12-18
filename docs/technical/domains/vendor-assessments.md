@@ -233,6 +233,72 @@ expired codes, and the hash of a link 7 days after it expired or was revoked. Th
 so an assessment still shows its invitation as expired or revoked. Assessments, answers and
 evidence are never removed.
 
+## Frontend
+
+### Staff pages
+
+| Page | Route | Code |
+|------|-------|------|
+| Assessments tab of Vendors | `/vendors/assessments` | `Clients/src/presentation/pages/Vendors/VendorAssessments/index.tsx` |
+| Assessment (answers and files, read only) | `/vendors/assessments/:id` | `AssessmentDetailPage.tsx` |
+| Questionnaires | `/vendors/assessments/questionnaires` | `QuestionnairesPage.tsx` |
+| Questionnaire builder | `/vendors/assessments/questionnaires/:id` (`new` for a new one) | `QuestionnaireBuilderPage.tsx` |
+
+The tab is shown when `useExtensions().isEnabled("vendor-assessments")`; with the extension
+off and loaded, the Vendors page sends the tab's route back to the first tab. Writing is gated
+with `useCan("vendor.edit")`, the key the server routes authorize on: a user without it gets
+the tables and the assessment page, and is sent from the builder back to the list.
+
+Calls go through `application/repository/vendorAssessment.repository.ts` and the React Query
+hooks in `application/hooks/useVendorAssessments.ts`. The repository turns off the global
+error toast; pages show the server's message, read with `readVendorAssessmentError`
+(`errors` holds the schema problems of a template, `assessments` the count that blocks a
+delete).
+
+The builder reuses the intake form builder components (`pages/IntakeFormBuilder`:
+`FieldPalette`, `FormCanvas`, `FieldCard`, `FieldEditor`) through their `mode` prop.
+`mode="vendor"` offers the seven vendor question types only and hides what a vendor question
+does not have: guidance text, length and value limits, entity mapping, show-if rules and risk
+scoring. The vendor settings (section, evidence, framework references) are `QuestionSettings`,
+passed to `FieldEditor` as `extraSections`. The default mode is `"intake"`, so the intake
+builder is unchanged. `questionnaireDraft.ts` converts between the builder's fields and the
+template schema and lists a draft's problems before a save.
+
+"Preview as vendor" renders the portal's own `QuestionnaireForm` with `preview`, which saves,
+uploads and submits nothing.
+
+A change notice (`vendor-assessments-2026-12`) tells existing users about the tab.
+
+### Portal pages
+
+`/vendor-portal` is a public route (`PUBLIC_ROUTE_PATTERNS` in `App.tsx`), outside
+`ProtectedRoute` and the dashboard, in `Clients/src/presentation/pages/VendorPortal/`.
+
+- **Its own client.** `infrastructure/api/vendorPortalClient.ts` uses `fetch` with
+  `credentials: "omit"`. It never sends the staff token or cookies, and it imports neither
+  `customAxios` nor the Redux store; `vendorPortalClient.test.ts` fails if it does. Errors are
+  a `VendorPortalError` with the HTTP status and the server's `code`.
+- **The token.** Read once from `window.location.hash`, kept in memory and sent in request
+  bodies only. It is not written to storage.
+- **The session.** The session token is kept in `sessionStorage` (`vw-vendor-portal-session`)
+  next to a hash mark of the link it was issued for, so a session is not reused for another
+  link. A 401 on any call clears it and shows the code page again.
+- **Stages.** `index.tsx` moves between loading, link not found, service unreachable, sign-in
+  (`SignIn.tsx`) and the assessment. A writable assessment renders `QuestionnaireForm`; any
+  other status renders a status message and `ReadOnlyAnswers`.
+- **Saving.** `QuestionnaireForm` saves 1.2 seconds after the last change, when the tab is
+  hidden and when the form unmounts. The review step lists what the server would refuse
+  (`findProblems` in `portalLogic.ts`, the same rules as `readiness.ts` on the server); the
+  server stays the judge and its `problems` are shown when it disagrees.
+- **Checkbox.** An unticked checkbox is sent as no answer, so a required checkbox must be
+  ticked.
+- **Language.** The header offers English, German, French and Spanish. The choice is the
+  app's `localStorage.language`, shared with the staff app on the same origin. Questions show
+  as the staff wrote them.
+
+Portal strings are in the i18n module `vendorPortal`, loaded for `/vendor-portal` and for the
+builder route (preview) in `i18n/routeModules.ts`.
+
 ## Deployment
 
 `Clients/nginx.conf` keeps `/api/v1/vendor-portal/` out of the access log. A proxy in front of
@@ -245,4 +311,7 @@ that container should do the same.
 | Schema checks, seeded template, services | `Servers/services/vendorAssessments/__tests__/` |
 | Portal authentication | `Servers/middleware/__tests__/vendorPortal.middleware.test.ts` |
 | File exclusion guard | `Servers/utils/files/__tests__/vendorEvidenceExclusion.test.ts` |
+| Staff pages, builder helpers | `Clients/src/presentation/pages/Vendors/VendorAssessments/__tests__/`, `pages/IntakeFormBuilder/__tests__/vendorMode.test.tsx` |
+| Portal pages, portal logic, translated text | `Clients/src/presentation/pages/VendorPortal/__tests__/` |
+| Portal client sends no staff credentials | `Clients/src/infrastructure/api/__tests__/vendorPortalClient.test.ts` |
 | Tenant isolation and the portal's acceptance list (real database) | `Servers/tests/integration/tenant-isolation/vendor-questionnaire-templates.isolation.test.ts`, `vendor-assessments.isolation.test.ts`, `vendor-portal.isolation.test.ts` |
