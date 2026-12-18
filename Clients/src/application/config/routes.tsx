@@ -40,6 +40,15 @@ const JoinOrganization = lazyRoute(
 // ── Core dashboard routes ─────────────────────────────────────────────
 const VWHome = lazyRoute(() => import("../../presentation/pages/Home/1.0Home"));
 const Vendors = lazyRoute(() => import("../../presentation/pages/Vendors"));
+const VendorAssessmentDetail = lazyRoute(
+  () => import("../../presentation/pages/Vendors/VendorAssessments/AssessmentDetailPage"),
+);
+const VendorQuestionnaires = lazyRoute(
+  () => import("../../presentation/pages/Vendors/VendorAssessments/QuestionnairesPage"),
+);
+const VendorQuestionnaireBuilder = lazyRoute(
+  () => import("../../presentation/pages/Vendors/VendorAssessments/QuestionnaireBuilderPage"),
+);
 const Setting = lazyRoute(() => import("../../presentation/pages/SettingsPage"));
 const Organization = lazyRoute(() => import("../../presentation/pages/SettingsPage/Organization"));
 const FileManager = lazyRoute(() => import("../../presentation/pages/FileManager"));
@@ -323,7 +332,42 @@ export const createRoutes = (
         }
       />{" "}
       {/* Insights tab */}
+      <Route
+        path="assessments"
+        element={
+          <Suspense fallback={<LazyFallback />}>
+            <Vendors />
+          </Suspense>
+        }
+      />{" "}
+      {/* Assessments tab (vendor assessments extension) */}
     </Route>
+    {/* Vendor assessments extension: pages under the Assessments tab. Each one sends a visitor
+        back to the vendors list while the extension is off. */}
+    <Route
+      path="/vendors/assessments/questionnaires"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <VendorQuestionnaires />
+        </Suspense>
+      }
+    />
+    <Route
+      path="/vendors/assessments/questionnaires/:id"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <VendorQuestionnaireBuilder />
+        </Suspense>
+      }
+    />
+    <Route
+      path="/vendors/assessments/:id"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <VendorAssessmentDetail />
+        </Suspense>
+      }
+    />
 
     <Route
       path="/settings"

@@ -133,6 +133,10 @@ const CLIENT_LITERALS = [
   "AI risks → Add new risk → Import from Excel",
   "Datasets → Bulk upload",
   "Frameworks → Manage frameworks → Import framework from Excel",
+  "Vendors → Assessments",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set, so invitation links cannot be built. Ask the person who runs this deployment to set it.",
+  "Vendor assessments cannot be enabled yet. Email is not set up, so invitations and sign-in codes cannot be sent. Ask the person who runs this deployment to set it up.",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set and email is not set up, so invitations cannot be sent. Ask the person who runs this deployment to set both.",
   "Ask an Admin to set up MLflow.",
   "Ask an Admin to set up Azure AI Foundry.",
   "{count} item",
@@ -157,8 +161,8 @@ const TRANSLATED = [
 ];
 
 describe("extension catalog copy", () => {
-  it("lists the ten extensions with a sentence for each", () => {
-    expect(catalog).toHaveLength(10);
+  it("lists the eleven extensions with a sentence for each", () => {
+    expect(catalog).toHaveLength(11);
     for (const [key] of catalog) {
       expect(EXTENSION_ENABLED_MESSAGE[key]).toBeTruthy();
       expect(EXTENSION_DISABLED_MESSAGE[key]).toBeTruthy();

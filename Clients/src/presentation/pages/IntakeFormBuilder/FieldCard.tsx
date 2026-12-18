@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Box, Typography, IconButton, Tooltip, useTheme } from "@mui/material";
 import { Trash2, Copy, ChevronUp, ChevronDown, Info } from "lucide-react";
 import Field from "../../components/Inputs/Field";
@@ -38,6 +39,8 @@ interface FieldCardProps {
   fields: FormField[];
   /** Outline the card when the schema checks found a problem on this field. */
   hasLogicError?: boolean;
+  /** More badges after the card's own, for a builder with settings this card does not know. */
+  extraBadges?: ReactNode;
 }
 
 /**
@@ -298,6 +301,7 @@ export function FieldCard({
   onMoveDown,
   fields,
   hasLogicError = false,
+  extraBadges,
 }: FieldCardProps) {
   const theme = useTheme();
 
@@ -374,6 +378,7 @@ export function FieldCard({
             uppercase={false}
           />
         )}
+        {extraBadges}
       </Box>
 
       {/* Action toolbar — appears on hover/selection */}
