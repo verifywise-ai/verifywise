@@ -8124,6 +8124,8 @@ tags:
   -
     name: 'v1: V1/Use Case Lifecycle'
   -
+    name: 'v1: V1/Vendor Questionnaire Templates'
+  -
     name: 'v1: V1/Vendor Risks'
   -
     name: 'v1: Vendor Research'
@@ -33024,3 +33026,98 @@ paths:
       tags:
         - 'SSO Config'
       operationId: sendSSOOptions
+  /v1/vendor-questionnaire-templates:
+    get:
+      summary: 'List Vendor Questionnaire Templates'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: listVendorQuestionnaireTemplates
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Create Vendor Questionnaire Template'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: createVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-questionnaire-templates/{id}':
+    get:
+      summary: 'Get Vendor Questionnaire Template'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: getVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+    patch:
+      summary: 'Update Vendor Questionnaire Template'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: updateVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Delete Vendor Questionnaire Template'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: deleteVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-questionnaire-templates/{id}/archive':
+    post:
+      summary: 'Archive Vendor Questionnaire Template'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: archiveVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-questionnaire-templates/{id}/duplicate':
+    post:
+      summary: 'Duplicate Vendor Questionnaire Template'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: duplicateVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []

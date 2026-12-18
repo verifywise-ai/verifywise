@@ -15394,6 +15394,87 @@ export const v1V1useCaseLifecycleEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Vendor Questionnaire Templates endpoints
+export const v1V1vendorQuestionnaireTemplatesEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/vendor-questionnaire-templates',
+    summary: "List Vendor Questionnaire Templates",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-questionnaire-templates',
+    summary: "Create Vendor Questionnaire Template",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'GET',
+    path: '/v1/vendor-questionnaire-templates/{id}',
+    summary: "Get Vendor Questionnaire Template",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/vendor-questionnaire-templates/{id}',
+    summary: "Update Vendor Questionnaire Template",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/vendor-questionnaire-templates/{id}',
+    summary: "Delete Vendor Questionnaire Template",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-questionnaire-templates/{id}/archive',
+    summary: "Archive Vendor Questionnaire Template",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-questionnaire-templates/{id}/duplicate',
+    summary: "Duplicate Vendor Questionnaire Template",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+];
+
 // v1: V1/Vendor Risks endpoints
 export const v1V1vendorRisksEndpoints: Endpoint[] = [
   {
@@ -16039,6 +16120,7 @@ export const allEndpoints = {
   v1V1tasks: v1V1tasksEndpoints,
   v1V1training: v1V1trainingEndpoints,
   v1V1useCaseLifecycle: v1V1useCaseLifecycleEndpoints,
+  v1V1vendorQuestionnaireTemplates: v1V1vendorQuestionnaireTemplatesEndpoints,
   v1V1vendorRisks: v1V1vendorRisksEndpoints,
   vendor: vendorEndpoints,
   vendorResearch: vendorResearchEndpoints,

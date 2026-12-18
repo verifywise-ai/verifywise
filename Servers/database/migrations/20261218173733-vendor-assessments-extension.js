@@ -110,6 +110,9 @@ module.exports = {
           CONSTRAINT vendor_questionnaire_templates_org_name_unique UNIQUE (organization_id, name),
           CONSTRAINT vendor_questionnaire_templates_schema_chk CHECK (jsonb_typeof(schema) = 'object')
         );
+        -- One system template per organization, so two first lists at once copy it once.
+        CREATE UNIQUE INDEX IF NOT EXISTS vendor_questionnaire_templates_system_uniq
+          ON verifywise.vendor_questionnaire_templates (organization_id) WHERE is_system;
       `);
 
       await run(`
