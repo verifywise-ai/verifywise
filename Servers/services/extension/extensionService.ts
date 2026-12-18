@@ -7,9 +7,11 @@ import {
   IExtensionEnablement,
 } from "../../domain.layer/interfaces/i.extension";
 import {
+  ConflictException,
   NotFoundException,
   ValidationException,
 } from "../../domain.layer/exceptions/custom.exception";
+import { vendorAssessmentsBlockers } from "../vendorAssessments/readiness";
 import { isExtensionAvailable } from "../../extensions/copilot-usage/copilotUsage.availability";
 import { decrypt, encrypt } from "../../utils/encryption.utils";
 import { hasLegacyEmailShape } from "../../utils/validations/email.utils";
@@ -19,6 +21,25 @@ import {
   isFilled,
   withoutKeys,
 } from "./storedSecretGuard";
+
+/**
+ * Deployment settings an extension needs before any organization can enable it. Refused
+ * with a 409 that names what is missing (`metadata.missing`), so the Extensions page can
+ * explain it. Enabling is the only thing refused: an extension that is already on stays on.
+ */
+function assertCanEnable(key: string): void {
+  if (key !== "vendor-assessments") return;
+  const missing = vendorAssessmentsBlockers();
+  if (missing.length === 0) return;
+  throw new ConflictException(
+    missing[0] === "app_address"
+      ? "Set FRONTEND_URL to the address of this app before enabling vendor assessments: invitation links are built from it."
+      : "Set up an email provider before enabling vendor assessments: sign-in codes are sent to vendors by email.",
+    "extension",
+    undefined,
+    { metadata: { missing } },
+  );
+}
 
 /**
  * Registry-layer service. Reads the extensions catalog + per-org enablements,
@@ -78,6 +99,7 @@ export class ExtensionService {
     if (!extension || !isExtensionAvailable(key)) {
       throw new NotFoundException("Extension not found", "extension", key);
     }
+    assertCanEnable(key);
     const configFields = await ExtensionConfigFieldModel.findByExtensionId(extension.id);
     const existing = await ExtensionEnablementModel.findByExtensionId(extension.id, organizationId);
 

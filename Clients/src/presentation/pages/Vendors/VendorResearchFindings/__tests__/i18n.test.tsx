@@ -666,7 +666,7 @@ const START_OUTCOMES: Array<{
     arrange: () =>
       mocks.start.mockResolvedValueOnce({ run: run({ status: "queued" }), alreadyRunning: false }),
     variant: "success",
-    key: "Research started for {vendorName}. Findings appear on the Research findings tab.",
+    key: "Research started for {vendorName}. Findings appear on the Suggested risks tab.",
     values: { vendorName: "Acme Cloud" },
   },
   {
@@ -816,7 +816,7 @@ describe.each(LANGS)("research findings in %s", (lang) => {
     ).toBeInTheDocument();
     expect(screen.getByText(tr(lang, "Vendor"))).toBeInTheDocument();
     expect(
-      await screen.findByRole("list", { name: tr(lang, "Pending research findings") }),
+      await screen.findByRole("list", { name: tr(lang, "Pending suggested risks") }),
     ).toBeInTheDocument();
 
     // The summary: how many are pending and how many of them are high, then what most are about.
@@ -2160,7 +2160,7 @@ describe.each(LANGS)("research findings in %s", (lang) => {
     mocks.list.mockReturnValue(new Promise(() => {}));
     renderSection();
     expect(
-      await screen.findByRole("status", { name: tr(lang, "Loading research findings") }),
+      await screen.findByRole("status", { name: tr(lang, "Loading suggested risks") }),
     ).toBeInTheDocument();
     expectNoUntranslatedText(lang, FIXTURES);
   });
@@ -2170,7 +2170,7 @@ describe.each(LANGS)("research findings in %s", (lang) => {
     renderSection();
 
     expect(
-      await screen.findByText(tr(lang, "Could not load research findings.")),
+      await screen.findByText(tr(lang, "Could not load the suggested risks.")),
     ).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: tr(lang, "Retry") }).length).toBeGreaterThan(0);
 
@@ -2181,7 +2181,7 @@ describe.each(LANGS)("research findings in %s", (lang) => {
     mocks.list.mockResolvedValue({ rows: [], total: 0 });
     renderSection();
 
-    expect(await screen.findByText(tr(lang, "No pending research findings."))).toBeInTheDocument();
+    expect(await screen.findByText(tr(lang, "No pending suggested risks."))).toBeInTheDocument();
 
     expectNoUntranslatedText(lang, FIXTURES);
   });

@@ -31,6 +31,7 @@ import { parseDocument, isSupportedMimeType } from "../advisor/parsers";
 import { trackAIContent } from "../middleware/aiContentTracker.middleware";
 import { analyzeEvidence, type AnalyzerResult } from "../advisor/evidenceAnalyzer/analyzer.service";
 import { resolveFileContent } from "./storage";
+import { notVendorEvidence } from "../utils/files/vendorEvidence";
 import { getLLMKeysWithKeyQuery, getLLMProviderUrl } from "../utils/llmKey.utils";
 import type { LLMProvider } from "../domain.layer/interfaces/i.llmKey";
 import type {
@@ -204,7 +205,8 @@ export async function analyzeFileForUser(input: AnalyzeFileInput): Promise<Analy
   // ---- File metadata + content ---------------------------------
   const [fileRows] = await sequelize.query(
     `SELECT id, filename, type FROM files
-     WHERE id = :fileId AND organization_id = :organizationId`,
+     WHERE id = :fileId AND organization_id = :organizationId
+       AND ${notVendorEvidence("")}`,
     { replacements: { fileId, organizationId } },
   );
   const file = (fileRows as any[])[0];
@@ -223,7 +225,8 @@ export async function analyzeFileForUser(input: AnalyzeFileInput): Promise<Analy
   const [contentRows] = await sequelize.query(
     `SELECT content, storage_provider, storage_key, octet_length(content) AS size_bytes,
             uploaded_time AS upload_date
-     FROM files WHERE id = :fileId AND organization_id = :organizationId`,
+     FROM files WHERE id = :fileId AND organization_id = :organizationId
+       AND ${notVendorEvidence("")}`,
     { replacements: { fileId, organizationId } },
   );
   const contentRow = (contentRows as any[])[0];

@@ -1,6 +1,6 @@
 # VerifyWise - Development Guide
 
-> **Last Updated:** 2026-12-16
+> **Last Updated:** 2026-12-18
 
 This document contains cross-cutting rules for the VerifyWise codebase. Directory-scoped guides load automatically when working in each area:
 
@@ -36,7 +36,7 @@ Everything is in this repository. There is no separate plugin repository. The fo
 |------|-------|-----------|
 | Core frameworks (EU AI Act, ISO 42001, ISO 27001, NIST AI RMF; ids 1–4), and EU AI Act (organization) (id 29): EU AI Act controls and questions held on the organizational project | Hand-built tables, routes and pages (EU AI Act (organization) uses the EU AI Act ones) | `docs/technical/domains/compliance-frameworks.md` |
 | 25 bundled frameworks (SOC 2, GDPR, HIPAA, EN 18286, ...; ids 5–28 and 30) | `Servers/structures/<Name>/*.structure.ts`, registry `Servers/structures/index.ts` | `docs/technical/guides/adding-new-framework.md` |
-| 10 extensions (Slack, MLflow, Azure AI Foundry, Model lifecycle, Risk import, Jira Assets, Jira incidents, Dataset bulk upload, Framework import, Copilot usage: every organization, on a deployment with the Microsoft app credentials set; checks the Microsoft 365 Copilot prompts of chosen teams against a list of sensitive uses) | `Servers/extensions/<key>/` + `Clients/src/presentation/pages/Extensions/` (Framework import: `Framework/Components/FrameworkImportModal.tsx`) | `docs/technical/infrastructure/extensions.md` |
+| 11 extensions (Slack, MLflow, Azure AI Foundry, Model lifecycle, Risk import, Jira Assets, Jira incidents, Dataset bulk upload, Framework import, Vendor assessments: questionnaires sent to vendor contacts, who answer in the vendor portal without an account; Copilot usage: every organization, on a deployment with the Microsoft app credentials set; checks the Microsoft 365 Copilot prompts of chosen teams against a list of sensitive uses) | `Servers/extensions/<key>/` + `Clients/src/presentation/pages/Extensions/` (Framework import: `Framework/Components/FrameworkImportModal.tsx`) | `docs/technical/infrastructure/extensions.md` |
 
 ---
 
@@ -226,6 +226,7 @@ Read the relevant file BEFORE implementing changes in that area:
 | Risk management | `docs/technical/domains/risk-management.md` |
 | Vendors | `docs/technical/domains/vendors.md` |
 | Vendor risk database (VRDB): mirrored official lists, read-through databases, gated sources, the status job, credibility labels, the backfill of the label (maintainer script) | `docs/technical/domains/vendors.md` |
+| Vendor assessments and the vendor portal (questionnaire templates, assessments, invitation link and code sign-in, evidence files and their exclusion from file code, portal API) | `docs/technical/domains/vendor-assessments.md` |
 | Policies | `docs/technical/domains/policies.md` |
 | Use cases / projects | `docs/technical/domains/use-cases.md` |
 | Models / model inventory | `docs/technical/domains/models.md` |

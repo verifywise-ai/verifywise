@@ -78,6 +78,7 @@ const PUBLIC_ROUTE_PATTERNS = [
   /^\/intake\//, // Legacy intake form routes
   /^\/shared\//, // Share link views
   /\/aiTrustCentre\//, // Public AI Trust Centre
+  /^\/vendor-portal/, // Vendor portal (vendor assessments extension)
 ];
 
 // Component for User Guide Sidebar that uses the context

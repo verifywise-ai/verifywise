@@ -1781,7 +1781,7 @@ export const notifyRiskOfVendorCandidates = async (
 
 /**
  * Tell a vendor's assignee that an automatic research run stored `count` risk findings for the
- * vendor. In-app only. The link opens the findings of the vendor on the Research findings tab of
+ * vendor. In-app only. The link opens the findings of the vendor on the Suggested risks tab of
  * the Vendors page, not the vendor modal that buildEntityUrl(VENDOR) opens. Returns false when
  * nothing was sent: the vendor has no assignee, or this run was announced already.
  */
@@ -1804,12 +1804,12 @@ export const notifyAssigneeOfVendorResearch = async (
           count === 1
             ? translate(
                 lang,
-                '{count} potential risk found for "{vendorName}". Review it in Vendors > Research findings.',
+                '{count} potential risk found for "{vendorName}". Review it in Vendors > Suggested risks.',
                 { count, vendorName: vendor.name },
               )
             : translate(
                 lang,
-                '{count} potential risks found for "{vendorName}". Review them in Vendors > Research findings.',
+                '{count} potential risks found for "{vendorName}". Review them in Vendors > Suggested risks.',
                 { count, vendorName: vendor.name },
               ),
         entity_type: NotificationEntityType.VENDOR,

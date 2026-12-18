@@ -10,7 +10,11 @@
  * events that the sources report (see clusters.ts): one event is at most one finding, whatever
  * words each candidate uses for its side of it.
  */
-import { IVendorRiskFinding, NewFinding } from "../../domain.layer/interfaces/i.vendorResearch";
+import {
+  isResearchSource,
+  IVendorRiskFinding,
+  NewFinding,
+} from "../../domain.layer/interfaces/i.vendorResearch";
 import { jaccard, tokenise } from "../vendors/textSimilarity";
 
 /** A candidate this similar to an active risk of the vendor is dropped. */
@@ -80,7 +84,8 @@ export function dropDuplicates(
   const priors = priorFindings.map((finding) => ({
     category: finding.category,
     tokens: tokensOf(finding),
-    urls: new Set(finding.sources.map((source) => source.url)),
+    // A finding from a questionnaire cites answers, which have no address.
+    urls: new Set(finding.sources.filter(isResearchSource).map((source) => source.url)),
   }));
 
   const kept: NewFinding[] = [];

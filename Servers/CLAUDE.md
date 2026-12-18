@@ -1,6 +1,6 @@
 # Servers — Backend Development Guide
 
-> **Last Updated:** 2026-12-16
+> **Last Updated:** 2026-12-18
 
 ---
 
@@ -16,6 +16,8 @@ Shared-schema isolation with `organization_id` column on all tenant-scoped table
 **Access:** `req.organizationId` from auth middleware. Queries use unqualified table names (resolved by `search_path`): `SELECT * FROM projects WHERE organization_id = :orgId AND id = :id`.
 
 **Organization scope check:** `npm run check:org-scope` (CI, Lint and Build) fails on a new query or Sequelize call on a table with `organization_id` that never names the organization. Scope it, or put `// org-scope: <reason>` on the line before it. Details: tenant-isolation runbook §7.1.
+
+**Vendor evidence in `files`:** files uploaded by vendor contacts (vendor assessments extension) are `files` rows with the source `Vendor assessment evidence`, and no staff path may return or change one. A new query on `files` adds `notVendorEvidence(alias)` (`utils/files/vendorEvidence.ts`) or is listed, with its reason, in `utils/files/__tests__/vendorEvidenceExclusion.test.ts`, which fails otherwise. Details: `docs/technical/domains/vendor-assessments.md`.
 
 **Security runbook:** `docs/technical/security/tenant-isolation.md` defines the deny-by-default policy, SuperAdmin exception rules, context propagation rules, and the isolation test matrix. Read it before adding or modifying tenant-scoped endpoints.
 

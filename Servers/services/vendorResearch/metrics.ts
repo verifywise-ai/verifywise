@@ -11,7 +11,7 @@
 import { metrics, type Meter } from "@opentelemetry/api";
 import type {
   DismissReason,
-  ResearchCategory,
+  FindingCategory,
 } from "../../domain.layer/interfaces/i.vendorResearch";
 import type { CacheKind, CacheOutcome } from "../webResearch/webCache";
 
@@ -22,7 +22,8 @@ export interface ResearchMetrics {
   /** A person accepted or dismissed a finding: the measure of how useful the agent's findings are. */
   findingDecided(decision: {
     decision: "accepted" | "dismissed";
-    category: ResearchCategory;
+    /** `questionnaire` for a finding suggested from a vendor's answers. */
+    category: FindingCategory;
     /** Why it was dismissed; absent for an accepted finding. */
     reason?: DismissReason;
   }): void;

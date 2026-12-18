@@ -9,6 +9,7 @@
 
 import type {
   CredibilityLabel,
+  FindingCategory,
   ResearchCategory,
   VendorRiskFinding,
 } from "../../domain/interfaces/i.vendorResearch";
@@ -76,7 +77,7 @@ export interface FindingGroup {
   /** Unique among the groups of one list. */
   key: string;
   /** The category of the group, when the findings are grouped by category. */
-  category: ResearchCategory | null;
+  category: FindingCategory | null;
   /** The vendor of the group, when the findings are grouped by vendor. */
   vendorId: number | null;
   /** The vendor's name as the list has it; null for a vendor whose rows carry none. */
@@ -140,7 +141,7 @@ export interface PendingSummary {
    * The two categories with the most rows, the larger first. Empty when every row is in one
    * category: the list's own heading says it then.
    */
-  topics: Array<{ category: ResearchCategory; count: number }>;
+  topics: Array<{ category: FindingCategory; count: number }>;
   /** How many of the rows carry their earlier confidence as the credibility label. */
   earlier: number;
 }
@@ -150,7 +151,7 @@ export function summarizeFindings(
   rows: readonly VendorRiskFinding[],
   total: number,
 ): PendingSummary {
-  const counts = new Map<ResearchCategory, number>();
+  const counts = new Map<FindingCategory, number>();
   for (const finding of rows) {
     counts.set(finding.category, (counts.get(finding.category) ?? 0) + 1);
   }

@@ -74,7 +74,7 @@ export const routeMapping: Record<string, string> = {
   "/vendors": "Vendor management",
   // The tabs of the Vendors page, which the dynamic pattern for a vendor would call "Vendor details".
   "/vendors/risks": "Vendor risks",
-  "/vendors/research-findings": "Research findings",
+  "/vendors/research-findings": "Suggested risks",
   "/vendors/insights": "Insights",
 
   // Settings

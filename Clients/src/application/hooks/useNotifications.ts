@@ -56,6 +56,8 @@ export type NotificationType =
   | "training_due_soon"
   | "training_overdue"
   | "vendor_review_due"
+  | "vendor_assessment_submitted"
+  | "vendor_assessment_analysis_ready"
   | "file_uploaded"
   | "comment_added"
   | "mention"
@@ -349,6 +351,8 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
         training_due_soon: "warning",
         training_overdue: "error",
         vendor_review_due: "warning",
+        vendor_assessment_submitted: "info",
+        vendor_assessment_analysis_ready: "info",
         file_uploaded: "info",
         comment_added: "info",
         mention: "info",

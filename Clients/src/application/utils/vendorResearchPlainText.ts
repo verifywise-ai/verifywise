@@ -10,6 +10,7 @@
  */
 
 import { fill } from "../../i18n/fill";
+import { researchSources } from "../../domain/interfaces/i.vendorResearch";
 import type {
   FindingSource,
   RecordStatus,
@@ -185,8 +186,7 @@ export function credibilityLine(
   if (label === null) return null;
   const basis = finding.credibility_basis ?? null;
   if (basis !== null && typeof basis === "object" && basis.rule === "legacy_confidence") {
-    const sources = Array.isArray(finding.sources) ? finding.sources : [];
-    return { text: earlierLine(label, sources, t), earlier: true };
+    return { text: earlierLine(label, researchSources(finding), t), earlier: true };
   }
   const worded =
     options.full === true || basis === null || typeof basis !== "object"
@@ -228,11 +228,7 @@ export function rowCautions(finding: VendorRiskFinding, t: Translate): string[] 
   const nameOnly = nameOnlyNote(basis, t);
   if (nameOnly !== null) cautions.push(nameOnly);
   if (rule !== "inactive") {
-    const statuses = new Set(
-      (Array.isArray(finding.sources) ? finding.sources : []).map(
-        (source) => source?.record?.status,
-      ),
-    );
+    const statuses = new Set(researchSources(finding).map((source) => source.record?.status));
     for (const status of Object.keys(INACTIVE_RECORD_CAUTIONS) as Array<
       keyof typeof INACTIVE_RECORD_CAUTIONS
     >) {

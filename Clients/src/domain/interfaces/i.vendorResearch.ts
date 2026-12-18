@@ -405,13 +405,31 @@ export type DismissReason =
   | "outdated"
   | "other";
 
+/** What a finding can have as its category: a research category, or `questionnaire`. */
+export type FindingCategory = ResearchCategory | "questionnaire";
+
+/** Where a finding comes from: a research run, or the answers of a vendor questionnaire. */
+export type FindingOrigin = "research" | "questionnaire";
+
+/** What a finding from a questionnaire cites: a question and the part of its answer it rests on. */
+export interface QuestionnaireFindingSource {
+  questionId: string;
+  quote: string;
+}
+
 /** A risk candidate waiting to be accepted into the register or dismissed. */
 export interface VendorRiskFinding {
   id: number;
   organization_id: number;
   vendor_id: number;
-  run_id: number;
-  category: ResearchCategory;
+  /** Absent in a list cached before the field existed; read as `research`. */
+  source?: FindingOrigin;
+  /** The run of a research finding; null for one from a questionnaire. */
+  run_id: number | null;
+  /** The vendor assessment and the round whose answers gave a questionnaire finding. */
+  assessment_id?: number | null;
+  round?: number | null;
+  category: FindingCategory;
   risk_description: string;
   impact_description: string;
   action_plan: string;
@@ -437,8 +455,12 @@ export interface VendorRiskFinding {
    * for the findings of runs from before the sentence existed. Untrusted plain text.
    */
   rationale: string | null;
-  /** A finding cites at least one source. */
-  sources: FindingSource[];
+  /**
+   * A finding cites at least one source: pages and records for a research finding, answers
+   * (`QuestionnaireFindingSource`) for one from a questionnaire. Read them with
+   * `researchSources` and `questionnaireSources`.
+   */
+  sources: Array<FindingSource | QuestionnaireFindingSource>;
   /**
    * True when no page confirmed the quotes of the finding: they come from search results, and the
    * page of the best source did not hold the quote or could not be read. Absent in a list that was
@@ -556,3 +578,22 @@ export interface AcceptedVendorRisk {
   created_at: string;
   updated_at: string;
 }
+
+/** True for a finding suggested from the answers of a vendor questionnaire. */
+export const isQuestionnaireFinding = (finding: Pick<VendorRiskFinding, "source">): boolean =>
+  finding.source === "questionnaire";
+
+/** The pages and records a finding cites; none for a finding from a questionnaire. */
+export const researchSources = (finding: Pick<VendorRiskFinding, "sources">): FindingSource[] =>
+  (finding.sources ?? []).filter(
+    (source): source is FindingSource => typeof (source as FindingSource).url === "string",
+  );
+
+/** The answers a finding from a questionnaire cites; none for a research finding. */
+export const questionnaireSources = (
+  finding: Pick<VendorRiskFinding, "sources">,
+): QuestionnaireFindingSource[] =>
+  (finding.sources ?? []).filter(
+    (source): source is QuestionnaireFindingSource =>
+      typeof (source as QuestionnaireFindingSource).questionId === "string",
+  );

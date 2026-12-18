@@ -5,6 +5,7 @@ import { logStructuredError } from "../../utils/logger/fileLogger";
 import { appendToAuditLedger } from "../../utils/auditLedger.utils";
 import { GENERIC_FORMATTERS } from "../../config/changeHistory.config";
 import { findUsersNotInOrganization, parseReferencedIds } from "../../utils/user.utils";
+import { notVendorEvidence } from "../../utils/files/vendorEvidence";
 import {
   ForbiddenException,
   ValidationException,
@@ -583,6 +584,7 @@ export async function getLifecycleForModel(
                 f.filename, f.type AS mimetype
            FROM model_lifecycle_item_files lf
            JOIN files f ON lf.file_id = f.id AND f.organization_id = lf.organization_id
+            AND ${notVendorEvidence("f")}
           WHERE lf.organization_id = :organizationId AND lf.value_id IN (:valueIds);`,
         {
           replacements: { organizationId, valueIds },
@@ -788,7 +790,7 @@ const userLabel = (organizationId: number, userId: number): Promise<string> =>
 async function fileLabel(organizationId: number, fileId: number): Promise<string> {
   try {
     const rows = (await sequelize.query(
-      `SELECT filename FROM files WHERE id = :fileId AND organization_id = :organizationId;`,
+      `SELECT filename FROM files WHERE id = :fileId AND organization_id = :organizationId AND ${notVendorEvidence("")};`,
       { replacements: { fileId, organizationId }, type: QueryTypes.SELECT },
     )) as Array<{ filename: string | null }>;
     return rows[0]?.filename || `File #${fileId}`;
@@ -877,7 +879,7 @@ export async function attachFile(
   fileId: number,
 ): Promise<any | null> {
   const owned = (await sequelize.query(
-    `SELECT 1 FROM files WHERE id = :fileId AND organization_id = :organizationId;`,
+    `SELECT 1 FROM files WHERE id = :fileId AND organization_id = :organizationId AND ${notVendorEvidence("")};`,
     { replacements: { fileId, organizationId }, type: QueryTypes.SELECT },
   )) as unknown[];
   if (owned.length === 0) return null;

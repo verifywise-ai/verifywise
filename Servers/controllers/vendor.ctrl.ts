@@ -11,6 +11,7 @@ import {
 } from "../utils/vendor.utils";
 import { logFailure, logProcessing, logSuccess } from "../utils/logger/logHelper";
 import {
+  ConflictException,
   ValidationException,
   BusinessLogicException,
 } from "../domain.layer/exceptions/custom.exception";
@@ -491,6 +492,10 @@ export async function deleteVendorById(req: Request, res: Response): Promise<any
     });
     return res.status(404).json(STATUS_CODE[404]({}));
   } catch (error) {
+    // A vendor with assessments is kept (vendor assessments extension): a refusal, not a failure.
+    if (error instanceof ConflictException) {
+      return res.status(409).json(STATUS_CODE[409](translateError(req, error)));
+    }
     await logFailure({
       eventType: "Delete",
       description: "Failed to delete vendor",

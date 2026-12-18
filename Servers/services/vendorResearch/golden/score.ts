@@ -17,6 +17,7 @@
  */
 import {
   CREDIBILITY_LABELS,
+  isResearchSource,
   RESEARCH_CATEGORIES,
   type VrdbSourceId,
 } from "../../../domain.layer/interfaces/i.vendorResearch";
@@ -126,7 +127,10 @@ function totalsOf(scores: readonly RunScore[]): RunTotals {
 const citesNameOnlySanctionsEntry = (finding: GoldenFinding): boolean =>
   (Array.isArray(finding.sources) ? finding.sources : []).some(
     (source) =>
-      source?.record !== undefined &&
+      source !== null &&
+      source !== undefined &&
+      isResearchSource(source) &&
+      source.record !== undefined &&
       SANCTIONS_LISTS.has(source.record.source_id) &&
       source.record.match_strength === "weak",
   );

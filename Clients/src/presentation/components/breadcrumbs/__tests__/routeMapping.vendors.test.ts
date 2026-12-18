@@ -6,7 +6,7 @@ describe("breadcrumbs of the Vendors page", () => {
   it.each([
     ["/vendors", "Vendor management"],
     ["/vendors/risks", "Vendor risks"],
-    ["/vendors/research-findings", "Research findings"],
+    ["/vendors/research-findings", "Suggested risks"],
     ["/vendors/insights", "Insights"],
   ])("names %s %s", (path, label) => {
     expect(getRouteMapping(path)).toBe(label);

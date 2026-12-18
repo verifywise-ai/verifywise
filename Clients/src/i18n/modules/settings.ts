@@ -2,6 +2,32 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "Suggest risks with AI": "Risiken mit KI vorschlagen",
+  "When on, the answers of each submitted questionnaire are sent to the language model of your organization's LLM key, which suggests risks for a person to accept or dismiss. Each submission is one model call, billed to that key. The vendor is told that an AI system may process the answers. The contact's name and email are never sent.":
+    "Wenn eingeschaltet, werden die Antworten jedes eingereichten Fragebogens an das Sprachmodell des LLM-Schlüssels Ihrer Organisation gesendet, das Risiken vorschlägt, die ein Mensch annimmt oder verwirft. Jede Einreichung ist ein Modellaufruf, der über diesen Schlüssel abgerechnet wird. Dem Anbieter wird mitgeteilt, dass ein KI-System die Antworten verarbeiten kann. Name und E-Mail-Adresse der Kontaktperson werden nie gesendet.",
+  "Keep closed assessments for": "Abgeschlossene Bewertungen aufbewahren für",
+  "Approved, rejected and cancelled assessments are deleted this long after they were closed, with their answers and evidence files. Open assessments are never deleted.":
+    "Genehmigte, abgelehnte und abgebrochene Bewertungen werden nach dieser Zeit ab ihrem Abschluss gelöscht, samt Antworten und Nachweisdateien. Offene Bewertungen werden nie gelöscht.",
+  "1 year": "1 Jahr",
+  "2 years": "2 Jahre",
+  "3 years": "3 Jahre",
+  "5 years": "5 Jahre",
+  "7 years": "7 Jahre",
+  "10 years": "10 Jahre",
+  "Vendor assessments": "Anbieterbewertungen",
+  "Send a due diligence questionnaire to a vendor contact, who answers it and uploads evidence in a separate portal.":
+    "Senden Sie einen Due-Diligence-Fragebogen an eine Kontaktperson beim Anbieter, die ihn in einem separaten Portal beantwortet und Nachweise hochlädt.",
+  "Vendor assessments enabled.": "Anbieterbewertungen aktiviert.",
+  "Vendor assessments disabled.": "Anbieterbewertungen deaktiviert.",
+  "The Assessments tab is hidden in Vendors, and invitation links stop working for vendor contacts. Questionnaires, assessments, answers and evidence are kept.":
+    "Der Tab „Bewertungen“ wird unter Anbieter ausgeblendet, und Einladungslinks funktionieren für Kontaktpersonen der Anbieter nicht mehr. Fragebögen, Bewertungen, Antworten und Nachweise bleiben erhalten.",
+  "Vendors → Assessments": "Anbieter → Bewertungen",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set, so invitation links cannot be built. Ask the person who runs this deployment to set it.":
+    "Anbieterbewertungen können noch nicht aktiviert werden. Die App-Adresse (FRONTEND_URL) ist nicht festgelegt, daher können keine Einladungslinks erstellt werden. Bitten Sie die Person, die diese Installation betreibt, sie festzulegen.",
+  "Vendor assessments cannot be enabled yet. Email is not set up, so invitations and sign-in codes cannot be sent. Ask the person who runs this deployment to set it up.":
+    "Anbieterbewertungen können noch nicht aktiviert werden. E-Mail ist nicht eingerichtet, daher können keine Einladungen und Anmeldecodes gesendet werden. Bitten Sie die Person, die diese Installation betreibt, E-Mail einzurichten.",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set and email is not set up, so invitations cannot be sent. Ask the person who runs this deployment to set both.":
+    "Anbieterbewertungen können noch nicht aktiviert werden. Die App-Adresse (FRONTEND_URL) ist nicht festgelegt und E-Mail ist nicht eingerichtet, daher können keine Einladungen gesendet werden. Bitten Sie die Person, die diese Installation betreibt, beides einzurichten.",
   "Choose": "Auswählen",
   "Choose a project and issue type to map statuses.":
     "Wählen Sie ein Projekt und einen Vorgangstyp, um Status zuzuordnen.",
@@ -1313,6 +1339,32 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Suggest risks with AI": "Suggérer des risques avec l'IA",
+  "When on, the answers of each submitted questionnaire are sent to the language model of your organization's LLM key, which suggests risks for a person to accept or dismiss. Each submission is one model call, billed to that key. The vendor is told that an AI system may process the answers. The contact's name and email are never sent.":
+    "Lorsque cette option est activée, les réponses de chaque questionnaire soumis sont envoyées au modèle de langage de la clé LLM de votre organisation, qui suggère des risques qu'une personne accepte ou rejette. Chaque soumission correspond à un appel au modèle, facturé sur cette clé. Le fournisseur est informé qu'un système d'IA peut traiter les réponses. Le nom et l'e-mail du contact ne sont jamais envoyés.",
+  "Keep closed assessments for": "Conserver les évaluations clôturées pendant",
+  "Approved, rejected and cancelled assessments are deleted this long after they were closed, with their answers and evidence files. Open assessments are never deleted.":
+    "Les évaluations approuvées, rejetées et annulées sont supprimées après ce délai à compter de leur clôture, avec leurs réponses et leurs fichiers justificatifs. Les évaluations ouvertes ne sont jamais supprimées.",
+  "1 year": "1 an",
+  "2 years": "2 ans",
+  "3 years": "3 ans",
+  "5 years": "5 ans",
+  "7 years": "7 ans",
+  "10 years": "10 ans",
+  "Vendor assessments": "Évaluations des fournisseurs",
+  "Send a due diligence questionnaire to a vendor contact, who answers it and uploads evidence in a separate portal.":
+    "Envoyez un questionnaire de diligence raisonnable à un contact chez le fournisseur, qui y répond et importe des justificatifs dans un portail séparé.",
+  "Vendor assessments enabled.": "Évaluations des fournisseurs activées.",
+  "Vendor assessments disabled.": "Évaluations des fournisseurs désactivées.",
+  "The Assessments tab is hidden in Vendors, and invitation links stop working for vendor contacts. Questionnaires, assessments, answers and evidence are kept.":
+    "L'onglet Évaluations est masqué dans Fournisseurs, et les liens d'invitation ne fonctionnent plus pour les contacts des fournisseurs. Les questionnaires, évaluations, réponses et justificatifs sont conservés.",
+  "Vendors → Assessments": "Fournisseurs → Évaluations",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set, so invitation links cannot be built. Ask the person who runs this deployment to set it.":
+    "Les évaluations des fournisseurs ne peuvent pas encore être activées. L'adresse de l'application (FRONTEND_URL) n'est pas définie, les liens d'invitation ne peuvent donc pas être créés. Demandez à la personne qui gère ce déploiement de la définir.",
+  "Vendor assessments cannot be enabled yet. Email is not set up, so invitations and sign-in codes cannot be sent. Ask the person who runs this deployment to set it up.":
+    "Les évaluations des fournisseurs ne peuvent pas encore être activées. L'e-mail n'est pas configuré, les invitations et les codes de connexion ne peuvent donc pas être envoyés. Demandez à la personne qui gère ce déploiement de le configurer.",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set and email is not set up, so invitations cannot be sent. Ask the person who runs this deployment to set both.":
+    "Les évaluations des fournisseurs ne peuvent pas encore être activées. L'adresse de l'application (FRONTEND_URL) n'est pas définie et l'e-mail n'est pas configuré, les invitations ne peuvent donc pas être envoyées. Demandez à la personne qui gère ce déploiement de configurer les deux.",
   "Choose": "Choisir",
   "Choose a project and issue type to map statuses.":
     "Choisissez un projet et un type de ticket pour mapper les statuts.",
@@ -2612,6 +2664,32 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Suggest risks with AI": "Sugerir riesgos con IA",
+  "When on, the answers of each submitted questionnaire are sent to the language model of your organization's LLM key, which suggests risks for a person to accept or dismiss. Each submission is one model call, billed to that key. The vendor is told that an AI system may process the answers. The contact's name and email are never sent.":
+    "Cuando está activado, las respuestas de cada cuestionario enviado se mandan al modelo de lenguaje de la clave LLM de su organización, que sugiere riesgos para que una persona los acepte o los descarte. Cada envío es una llamada al modelo, facturada a esa clave. Se informa al proveedor de que un sistema de IA puede procesar las respuestas. El nombre y el correo electrónico del contacto nunca se envían.",
+  "Keep closed assessments for": "Conservar las evaluaciones cerradas durante",
+  "Approved, rejected and cancelled assessments are deleted this long after they were closed, with their answers and evidence files. Open assessments are never deleted.":
+    "Las evaluaciones aprobadas, rechazadas y canceladas se eliminan pasado este tiempo desde su cierre, con sus respuestas y archivos de evidencia. Las evaluaciones abiertas nunca se eliminan.",
+  "1 year": "1 año",
+  "2 years": "2 años",
+  "3 years": "3 años",
+  "5 years": "5 años",
+  "7 years": "7 años",
+  "10 years": "10 años",
+  "Vendor assessments": "Evaluaciones de proveedores",
+  "Send a due diligence questionnaire to a vendor contact, who answers it and uploads evidence in a separate portal.":
+    "Envíe un cuestionario de diligencia debida a un contacto del proveedor, que lo responde y sube evidencias en un portal independiente.",
+  "Vendor assessments enabled.": "Evaluaciones de proveedores activadas.",
+  "Vendor assessments disabled.": "Evaluaciones de proveedores deshabilitadas.",
+  "The Assessments tab is hidden in Vendors, and invitation links stop working for vendor contacts. Questionnaires, assessments, answers and evidence are kept.":
+    "La pestaña Evaluaciones se oculta en Proveedores y los enlaces de invitación dejan de funcionar para los contactos de los proveedores. Los cuestionarios, las evaluaciones, las respuestas y las evidencias se conservan.",
+  "Vendors → Assessments": "Proveedores → Evaluaciones",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set, so invitation links cannot be built. Ask the person who runs this deployment to set it.":
+    "Las evaluaciones de proveedores aún no se pueden activar. La dirección de la aplicación (FRONTEND_URL) no está definida, por lo que no se pueden crear enlaces de invitación. Pida a la persona que gestiona esta instalación que la defina.",
+  "Vendor assessments cannot be enabled yet. Email is not set up, so invitations and sign-in codes cannot be sent. Ask the person who runs this deployment to set it up.":
+    "Las evaluaciones de proveedores aún no se pueden activar. El correo electrónico no está configurado, por lo que no se pueden enviar invitaciones ni códigos de acceso. Pida a la persona que gestiona esta instalación que lo configure.",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set and email is not set up, so invitations cannot be sent. Ask the person who runs this deployment to set both.":
+    "Las evaluaciones de proveedores aún no se pueden activar. La dirección de la aplicación (FRONTEND_URL) no está definida y el correo electrónico no está configurado, por lo que no se pueden enviar invitaciones. Pida a la persona que gestiona esta instalación que configure ambos.",
   "Choose": "Elegir",
   "Choose a project and issue type to map statuses.":
     "Elija un proyecto y un tipo de incidencia para asignar los estados.",

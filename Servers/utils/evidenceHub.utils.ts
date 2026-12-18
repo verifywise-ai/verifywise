@@ -8,6 +8,7 @@ import {
   deleteFileEntityLinksBatch,
 } from "./files/evidenceFiles.utils";
 import { getOrganizationFileIds } from "./files/file.utils";
+import { notVendorEvidence } from "./files/vendorEvidence";
 import type { FileReader } from "./fileUpload.utils";
 import { toPositiveId } from "./modelReferences.utils";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
@@ -529,6 +530,7 @@ export const getStaleEvidenceRiskIdsQuery = async (
             SELECT 1
               FROM file_entity_links fel
               JOIN files f ON f.id = fel.file_id AND f.organization_id = fel.organization_id
+               AND ${notVendorEvidence("f")}
              WHERE fel.organization_id = e.organization_id
                AND fel.framework_type = 'evidence_hub'
                AND fel.entity_type = 'evidence'

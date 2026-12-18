@@ -1,0 +1,32 @@
+<mjml>
+<mj-include path="./partials/email-head.mjml" />
+  <mj-body background-color="{{colorPageBackground}}">
+    <mj-section padding="32px 20px 20px">
+      <mj-column width="100%">
+        <mj-text align="center" padding="0 0 24px 0">
+          <span style="color: {{colorBrandPrimary}}; font-size: 22px; font-weight: 600; letter-spacing: -0.5px;">VerifyWise</span>
+        </mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-wrapper css-class="email-card" padding="40px">
+      <mj-section>
+        <mj-column width="100%">
+          <mj-text>
+                <h2 class="email-heading">A reviewer has questions about your answers</h2><p class="email-body">Hi {{contact_name}},</p><p class="email-body">{{organization_name}} read the questionnaire you submitted about {{vendor_name}} and asks you to look at some answers again.</p><p class="email-body"><strong>Message from the reviewer</strong></p><p class="email-body">{{message}}</p><table class="data-table">
+                <tr><td class="data-label">Questionnaire</td><td class="data-value">{{template_name}}</td></tr>
+                <tr><td class="data-label">Questions marked</td><td class="data-value">{{question_count}}</td></tr>
+                <tr><td class="data-label">Link valid until</td><td class="data-value">{{expires_on}}</td></tr>
+                </table><p class="email-body">Your earlier answers are filled in. The marked questions show what the reviewer asks. Change what is needed and submit again. {{ai_notice}}</p><p style="margin: 28px 0 24px 0;"><a href="{{portal_url}}" class="btn btn-primary">Open the questionnaire</a></p><p class="email-body">This is a new link, for you only. The link in the earlier email no longer works.</p>
+          </mj-text>
+        </mj-column>
+      </mj-section>
+    </mj-wrapper>
+    <mj-section padding="32px 20px">
+      <mj-column width="100%">
+        <mj-text css-class="email-footer" align="center">
+          Sent with VerifyWise on behalf of {{organization_name}}
+        </mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

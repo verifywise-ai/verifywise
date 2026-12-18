@@ -50,6 +50,8 @@ import {
 } from "../domain.layer/exceptions/custom.exception";
 import {
   DISMISS_REASONS,
+  FINDING_ORIGINS,
+  FindingOrigin,
   DismissReason,
   FindingStatus,
   IVendorResearchRun,
@@ -915,8 +917,11 @@ export async function deleteResearchSearchKey(req: Request, res: Response): Prom
 }
 
 interface FindingsFilter {
-  status: FindingStatus;
+  /** Absent for `status=all`: every finding, whatever was decided. */
+  status?: FindingStatus;
   vendorId?: number;
+  source?: FindingOrigin;
+  assessmentId?: number;
   limit: number;
   offset: number;
 }
@@ -926,10 +931,23 @@ interface FindingsFilter {
  * parameter that is given twice arrives as an array and is not valid either.
  */
 function parseFindingsFilter(req: Request): { filter: FindingsFilter } | { error: string } {
-  const { status, vendorId, limit, offset } = req.query;
+  const { status, vendorId, source, assessmentId, limit, offset } = req.query;
 
+  // `all` lists the findings whatever was decided: an assessment shows its suggestions so.
   const wantedStatus = status === undefined ? "pending" : status;
-  if (!isFindingStatus(wantedStatus)) return { error: req.t!("Invalid status filter") };
+  if (wantedStatus !== "all" && !isFindingStatus(wantedStatus)) {
+    return { error: req.t!("Invalid status filter") };
+  }
+
+  if (source !== undefined && !(FINDING_ORIGINS as readonly unknown[]).includes(source)) {
+    return { error: req.t!("Invalid source filter") };
+  }
+
+  let wantedAssessmentId: number | undefined;
+  if (assessmentId !== undefined) {
+    wantedAssessmentId = positiveId(assessmentId);
+    if (isNaN(wantedAssessmentId)) return { error: req.t!("Invalid assessment ID") };
+  }
 
   let wantedVendorId: number | undefined;
   if (vendorId !== undefined) {
@@ -948,8 +966,10 @@ function parseFindingsFilter(req: Request): { filter: FindingsFilter } | { error
 
   return {
     filter: {
-      status: wantedStatus,
+      status: wantedStatus === "all" ? undefined : wantedStatus,
       vendorId: wantedVendorId,
+      source: source as FindingOrigin | undefined,
+      assessmentId: wantedAssessmentId,
       limit: Math.min(wantedLimit, MAX_LIMIT),
       offset: wantedOffset,
     },
@@ -976,7 +996,7 @@ export async function listVendorRiskFindings(req: Request, res: Response): Promi
 
     await logSuccess({
       eventType: "Read",
-      description: `retrieved ${page.rows.length} of ${page.total} ${parsed.filter.status} vendor risk findings`,
+      description: `retrieved ${page.rows.length} of ${page.total} ${parsed.filter.status ?? ""} vendor risk findings`,
       functionName,
       fileName: FILE_NAME,
       userId: req.userId!,
