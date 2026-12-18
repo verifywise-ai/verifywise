@@ -56,6 +56,9 @@ export const EMAIL_TEMPLATES = {
   VENDOR_ASSESSMENT_INVITATION: "vendor-assessment-invitation.mjml",
   VENDOR_ASSESSMENT_CODE: "vendor-assessment-code.mjml",
   VENDOR_ASSESSMENT_SUBMITTED: "vendor-assessment-submitted.mjml",
+  VENDOR_ASSESSMENT_CLARIFICATION: "vendor-assessment-clarification.mjml",
+  VENDOR_ASSESSMENT_DECISION: "vendor-assessment-decision.mjml",
+  VENDOR_ASSESSMENT_REMINDER: "vendor-assessment-reminder.mjml",
 
   // Incident templates
   INCIDENT_CRITICAL_ESCALATION: "incident-critical-escalation.mjml",

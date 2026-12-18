@@ -204,12 +204,24 @@ export interface IVendorAnswer {
   note?: string;
 }
 
+/**
+ * What a reviewer asked when they sent a submitted round back. Stored on the round the
+ * request opened. `requested_by` is a user id and never reaches the vendor.
+ */
+export interface IVendorClarifications {
+  message: string;
+  questions: Array<{ questionId: string; message: string }>;
+  requested_by: number | null;
+  /** ISO time. */
+  requested_at: string;
+}
+
 export interface IVendorAssessmentResponse {
   id: number;
   assessment_id: number;
   round: number;
   answers: Record<string, IVendorAnswer>;
-  clarifications: unknown | null;
+  clarifications: IVendorClarifications | null;
   status: VendorResponseStatus;
   submitted_by_contact_ref: string | null;
   submitted_at: Date | null;

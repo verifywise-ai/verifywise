@@ -24,6 +24,16 @@ const mockGetTemplate = jest.fn();
 jest.mock("../../../utils/vendorAssessments/template.utils", () => ({
   getTemplateByIdQuery: (...args: unknown[]) => mockGetTemplate(...args),
 }));
+const mockLastAnswers = jest.fn();
+jest.mock("../../../utils/vendorAssessments/review.utils", () => ({
+  getLastSubmittedAnswersQuery: (...args: unknown[]) => mockLastAnswers(...args),
+}));
+// The portal's side of response.service is not under test here; only carryOverAnswers is used.
+jest.mock("../portalAudit.service", () => ({ recordVendorEvent: jest.fn() }));
+jest.mock("../submissionNotice.service", () => ({ notifyStaffOfSubmission: jest.fn() }));
+jest.mock("../../../utils/vendorAssessments/portal.utils", () => ({}));
+jest.mock("../../../utils/rlsScope.utils", () => ({ inOrganizationScope: jest.fn() }));
+jest.mock("../portalAccess.service", () => ({}));
 const mockSendInvitation = jest.fn();
 jest.mock("../email.service", () => ({
   sendInvitationEmail: (...args: unknown[]) => mockSendInvitation(...args),
@@ -80,6 +90,7 @@ const assessment = (overrides: Record<string, unknown> = {}) => ({
   status: "draft",
   current_round: 1,
   due_date: "2027-01-15",
+  previous_assessment_id: null,
   has_token: false,
   token_expires_at: null,
   token_revoked_at: null,
@@ -255,6 +266,32 @@ describe("sendAssessment", () => {
     expect(hashInvitationToken(token)).toBe(stored.tokenHash);
     expect(JSON.stringify(mockUtils.markSentQuery.mock.calls)).not.toContain(token);
     expect(mockUtils.revertSendQuery).not.toHaveBeenCalled();
+  });
+
+  it("fills round 1 of a reassessment from the earlier answers that still fit", async () => {
+    mockUtils.getAssessmentByIdQuery.mockResolvedValue(assessment({ previous_assessment_id: 20 }));
+    mockLastAnswers.mockResolvedValue({
+      q1: { value: "A chatbot", note: "As last year" },
+      gone: { value: "An answer to a question that was removed" },
+    });
+
+    await sendAssessment(ORG, 21, NOW);
+
+    expect(mockLastAnswers).toHaveBeenCalledWith(ORG, 20);
+    expect(mockUtils.insertDraftRoundQuery).toHaveBeenCalledWith(
+      ORG,
+      21,
+      1,
+      { q1: { value: "A chatbot", note: "As last year" } },
+      expect.anything(),
+    );
+  });
+
+  it("starts a reassessment empty when the earlier assessment was never submitted", async () => {
+    mockUtils.getAssessmentByIdQuery.mockResolvedValue(assessment({ previous_assessment_id: 20 }));
+    mockLastAnswers.mockResolvedValue(null);
+    await sendAssessment(ORG, 21, NOW);
+    expect(mockUtils.insertDraftRoundQuery).toHaveBeenCalledWith(ORG, 21, 1, {}, expect.anything());
   });
 
   it("takes the send back when the email cannot be sent", async () => {

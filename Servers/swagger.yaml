@@ -33372,3 +33372,48 @@ paths:
       tags:
         - 'v1: V1/Vendor Portal'
       operationId: deleteFile
+  '/v1/vendor-assessments/{id}/history':
+    get:
+      summary: 'Get the history of a vendor assessment'
+      description: 'The rounds of the assessment, each with the reviewer''s questions that opened it and the ids of the questions whose answer, note or files changed against the round before, and the earlier assessments this one follows (reassessments), nearest first.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: getVendorAssessmentHistory
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}/decision':
+    post:
+      summary: 'Decide a submitted vendor assessment'
+      description: 'Body `{ outcome, note?, sharedNote?, reviewDate?, clarifications? }`. `approve` stores the decision and marks the vendor reviewed, with the caller as reviewer and `reviewDate` (default 12 months ahead) as the next review date. `reject` needs a `note` and marks the vendor as requiring follow-up. `clarify` needs `clarifications: { message, questions?: [{ questionId, message }] }`; it opens the next round filled with the answers of the round sent back and emails the contact a new link. `note` stays with staff; `sharedNote` is shown and emailed to the contact. Answers 409 when the assessment is not waiting for a decision, so of two decisions at once one is refused. `contact_notified` is false when the decision is stored but its email could not be sent.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: decideVendorAssessment
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}/reassess':
+    post:
+      summary: 'Start a reassessment'
+      description: 'Creates a draft for the same vendor and contact, linked to this approved or rejected assessment by `previous_assessment_id`. The due date is open. When the draft is sent, its first round is filled with the earlier answers that still fit the questions. 409 for an assessment that is not approved or rejected.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: reassessVendorAssessment
+      security:
+        -
+          bearerAuth: []

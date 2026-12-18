@@ -15,6 +15,7 @@ import {
 } from "../../domain.layer/exceptions/custom.exception";
 import {
   IVendorAnswer,
+  IVendorClarifications,
   IVendorQuestion,
   IVendorQuestionnaireSchema,
   VENDOR_WRITABLE_STATUSES,
@@ -145,6 +146,29 @@ export function checkAnswers(
   return answers;
 }
 
+/**
+ * The earlier answers that still fit these questions, for a reassessment: a question that
+ * is gone, or whose type or options changed so the old answer no longer fits, starts empty.
+ */
+export function carryOverAnswers(
+  questions: IVendorQuestionnaireSchema,
+  earlier: Record<string, IVendorAnswer>,
+): Record<string, IVendorAnswer> {
+  const kept: Record<string, IVendorAnswer> = {};
+  for (const question of questions.fields) {
+    if (earlier[question.id] === undefined) continue;
+    try {
+      Object.assign(
+        kept,
+        checkAnswers({ ...questions, fields: [question] }, { [question.id]: earlier[question.id] }),
+      );
+    } catch (error) {
+      if (!(error instanceof AnswersInvalidError)) throw error;
+    }
+  }
+  return kept;
+}
+
 /** A required checkbox must be ticked, as in the intake forms; anything else needs a value. */
 const isAnswered = (question: IVendorQuestion, answer: IVendorAnswer | undefined): boolean => {
   const value = answer?.value;
@@ -186,7 +210,7 @@ export function findSubmitProblems(
 }
 
 /** JSON with object keys sorted at every level, so equal answers give equal text. */
-function canonicalJson(value: unknown): string {
+export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
   if (value !== null && typeof value === "object") {
     const record = value as Record<string, unknown>;
@@ -236,6 +260,14 @@ const VENDOR_STATUS: Record<string, "open" | "submitted" | "approved" | "rejecte
   rejected: "rejected",
 };
 
+/** What the reviewer asked, as the vendor gets it: who asked stays with staff. */
+export const toVendorClarifications = (clarifications: IVendorClarifications | null) =>
+  clarifications && {
+    message: clarifications.message,
+    questions: clarifications.questions.map(({ questionId, message }) => ({ questionId, message })),
+    requested_at: clarifications.requested_at,
+  };
+
 export const toVendorFile = (file: PortalFile) => ({
   id: file.id,
   question_id: file.question_id,
@@ -269,7 +301,7 @@ export async function getPortalAssessment(session: PortalSession) {
       round: assessment.current_round,
       questions: toVendorQuestions(assessment.questions_snapshot),
       answers: round?.answers ?? {},
-      clarifications: round?.clarifications ?? null,
+      clarifications: toVendorClarifications(round?.clarifications ?? null),
       files: files.map(toVendorFile),
       saved_at: round?.status === "draft" ? round.updated_at : null,
       submitted_at: assessment.submitted_at,

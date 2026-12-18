@@ -15,6 +15,7 @@ import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import {
   IVendorAnswer,
+  IVendorClarifications,
   IVendorQuestionnaireSchema,
   VENDOR_WRITABLE_STATUSES,
   VendorAssessmentStatus,
@@ -222,7 +223,7 @@ export interface PortalRound {
   id: number;
   round: number;
   answers: Record<string, IVendorAnswer>;
-  clarifications: unknown | null;
+  clarifications: IVendorClarifications | null;
   status: "draft" | "submitted";
   submitted_at: Date | null;
   updated_at: Date;
@@ -540,9 +541,9 @@ export const submitRoundQuery = async (
     );
     if (!round || round.status !== "draft") return { status: "not_open" };
 
-    const files = (await listPortalFilesQuery(organizationId, assessmentId, transaction)).filter(
-      (file) => file.round === round.round,
-    );
+    // Files of every round: evidence uploaded before a clarification still stands for its
+    // question, so the contact is not asked for the same document twice.
+    const files = await listPortalFilesQuery(organizationId, assessmentId, transaction);
     const verdict = review(open.questions_snapshot, round.answers, files, round.round);
     if ("problems" in verdict) return { status: "incomplete", problems: verdict.problems };
 

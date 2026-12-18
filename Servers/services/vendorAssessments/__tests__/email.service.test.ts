@@ -12,7 +12,10 @@ import {
   VendorEmailNotSentError,
   claimEmailQuota,
   dailyEmailCap,
+  sendClarificationEmail,
+  sendDecisionEmail,
   sendInvitationEmail,
+  sendReminderEmail,
 } from "../email.service";
 
 const EMAIL = {
@@ -96,5 +99,57 @@ describe("sendInvitationEmail", () => {
 
     mockSendEmail.mockResolvedValueOnce({ error: { message: "bad" } });
     await expect(sendInvitationEmail(EMAIL)).rejects.toBeInstanceOf(VendorEmailNotSentError);
+  });
+});
+
+describe("review and reminder emails", () => {
+  /** Every `{{key}}` of the template is given, and no key passes raw HTML. */
+  const expectComplete = () => {
+    const [, , template, data] = mockSendEmail.mock.calls[0];
+    const used = [...template.matchAll(/{{(\w+)}}/g)]
+      .map((match: RegExpMatchArray) => match[1])
+      .filter((key: string) => !key.startsWith("color"));
+    for (const key of used) expect(Object.keys(data)).toContain(key);
+    expect(Object.keys(data).some((key) => /(Html|_html)$/.test(key))).toBe(false);
+    expect(mockSendEmail.mock.calls[0]).toHaveLength(4);
+    return data;
+  };
+
+  it("sends the clarification with the reviewer's message and the new link", async () => {
+    await sendClarificationEmail({ ...EMAIL, message: "Two <i>points</i>", questionCount: 2 });
+    expect(mockSendEmail.mock.calls[0][1]).toBe("Globex has questions about your answers");
+    expect(expectComplete()).toMatchObject({
+      message: "Two <i>points</i>",
+      question_count: "2",
+      portal_url: EMAIL.portalUrl,
+    });
+  });
+
+  it("sends the decision with the shared note and no link", async () => {
+    await sendDecisionEmail({ ...EMAIL, outcome: "rejected", sharedNote: null });
+    const data = expectComplete();
+    expect(data).toMatchObject({
+      heading: "Your questionnaire was not approved",
+      outcome: "Not approved",
+      shared_note: "The reviewer added no note.",
+    });
+    expect(JSON.stringify(data)).not.toContain("vendor-portal");
+
+    mockSendEmail.mockClear();
+    await sendDecisionEmail({ ...EMAIL, outcome: "approved", sharedNote: "Thanks" });
+    expect(mockSendEmail.mock.calls[0][3]).toMatchObject({
+      heading: "Your questionnaire was approved",
+      shared_note: "Thanks",
+    });
+  });
+
+  it.each([
+    ["due_soon", "Your questionnaire is due in 3 days"],
+    ["due_today", "Your questionnaire is due today"],
+    ["overdue", "Your questionnaire is overdue"],
+  ] as const)("sends the %s reminder, counted against the cap", async (kind, heading) => {
+    await sendReminderEmail({ ...EMAIL, kind });
+    expect(expectComplete()).toMatchObject({ heading, due_date: "2027-01-15" });
+    expect(mockRedis.incr).toHaveBeenCalledTimes(1);
   });
 });

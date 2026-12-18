@@ -15504,6 +15504,42 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
     ],
     tag: "v1: V1/Vendor Assessments",
   },
+  {
+    method: 'GET',
+    path: '/v1/vendor-assessments/{id}/history',
+    summary: "Get the history of a vendor assessment",
+    description: "The rounds of the assessment, each with the reviewer's questions that opened it and the ids of the questions whose answer, note or files changed against the round before, and the earlier assessments this one follows (reassessments), nearest first.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/decision',
+    summary: "Decide a submitted vendor assessment",
+    description: "Body `{ outcome, note?, sharedNote?, reviewDate?, clarifications? }`. `approve` stores the decision and marks the vendor reviewed, with the caller as reviewer and `reviewDate` (default 12 months ahead) as the next review date. `reject` needs a `note` and marks the vendor as requiring follow-up. `clarify` needs `clarifications: { message, questions?: [{ questionId, message }] }`; it opens the next round filled with the answers of the round sent back and emails the contact a new link. `note` stays with staff; `sharedNote` is shown and emailed to the contact. Answers 409 when the assessment is not waiting for a decision, so of two decisions at once one is refused. `contact_notified` is false when the decision is stored but its email could not be sent.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/reassess',
+    summary: "Start a reassessment",
+    description: "Creates a draft for the same vendor and contact, linked to this approved or rejected assessment by `previous_assessment_id`. The due date is open. When the draft is sent, its first round is filled with the earlier answers that still fit the questions. 409 for an assessment that is not approved or rejected.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
 ];
 
 // v1: V1/Vendor Portal endpoints

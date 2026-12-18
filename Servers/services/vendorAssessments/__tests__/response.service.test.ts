@@ -1,11 +1,13 @@
 import {
   AnswersInvalidError,
+  carryOverAnswers,
   checkAnswers,
   evidenceIsRequired,
   findSubmitProblems,
   hashAnswers,
   MAX_NOTE_LENGTH,
   MAX_TEXT_LENGTH,
+  toVendorClarifications,
   toVendorQuestions,
 } from "../response.service";
 import {
@@ -232,5 +234,58 @@ describe("toVendorQuestions", () => {
         { value: "no", label: "No" },
       ],
     });
+  });
+});
+
+describe("carryOverAnswers", () => {
+  const questions: IVendorQuestionnaireSchema = {
+    version: "1",
+    sections: [],
+    fields: [
+      question("kept", {}),
+      question("retyped", { type: "number" }),
+      question("choice", {
+        type: "select",
+        options: [
+          { value: "yes", label: "Yes" },
+          { value: "no", label: "No" },
+        ],
+      }),
+      question("new", {}),
+    ],
+  };
+
+  it("keeps the answers that still fit and drops the rest", () => {
+    expect(
+      carryOverAnswers(questions, {
+        kept: { value: "A chatbot", note: "As before" },
+        retyped: { value: "was text" },
+        choice: { value: "maybe" },
+        removed: { value: "gone" },
+      }),
+    ).toEqual({ kept: { value: "A chatbot", note: "As before" } });
+  });
+
+  it("keeps a choice that is still offered", () => {
+    expect(carryOverAnswers(questions, { choice: { value: "no" } })).toEqual({
+      choice: { value: "no" },
+    });
+  });
+});
+
+describe("toVendorClarifications", () => {
+  it("leaves out who asked", () => {
+    const shown = toVendorClarifications({
+      message: "Two points",
+      questions: [{ questionId: "q2", message: "Which region?" }],
+      requested_by: 4,
+      requested_at: "2026-12-18T10:00:00.000Z",
+    });
+    expect(shown).toEqual({
+      message: "Two points",
+      questions: [{ questionId: "q2", message: "Which region?" }],
+      requested_at: "2026-12-18T10:00:00.000Z",
+    });
+    expect(toVendorClarifications(null)).toBeNull();
   });
 });

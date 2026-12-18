@@ -28,6 +28,12 @@ import {
   sendAssessment,
   updateDraft,
 } from "../services/vendorAssessments/assessment.service";
+import {
+  decideAssessment,
+  getAssessmentHistory,
+  parseDecision,
+  reassess,
+} from "../services/vendorAssessments/review.service";
 import { readEvidenceForStaff, sendEvidence } from "../services/vendorAssessments/evidence.service";
 import {
   VendorEmailCapError,
@@ -264,6 +270,73 @@ export async function cancelVendorAssessment(req: Request, res: Response): Promi
       failure: `failed to cancel vendor assessment ID ${id}`,
     },
     () => cancelAssessment(req.organizationId!, id),
+  );
+}
+
+const DECISION_WORDS = {
+  approve: "approved",
+  reject: "rejected",
+  clarify: "asked the vendor to clarify",
+} as const;
+
+/**
+ * A reviewer's decision on a submitted assessment: approve, reject or clarify. The notes
+ * are not written to the event log or the ledger; they stay on the assessment.
+ */
+export async function decideVendorAssessment(req: Request, res: Response): Promise<Response> {
+  const id = assessmentId(req, res);
+  if (id === null) return res;
+  const outcome = (req.body ?? {}).outcome as keyof typeof DECISION_WORDS;
+  return run(
+    req,
+    res,
+    {
+      functionName: "decideVendorAssessment",
+      eventType: "Update",
+      describe: (decided) =>
+        `${DECISION_WORDS[outcome]} vendor assessment ID ${id}` +
+        (outcome === "clarify" ? `: round ${decided.current_round} opened` : "") +
+        (decided.contact_notified ? "" : "; the email to the contact was not sent"),
+      failure: `failed to decide vendor assessment ID ${id}`,
+    },
+    async () =>
+      decideAssessment(req.organizationId!, req.userId!, id, parseDecision(req.body ?? {})),
+  );
+}
+
+/** The rounds with what changed in each, and the assessments this one follows. */
+export async function getVendorAssessmentHistory(req: Request, res: Response): Promise<Response> {
+  const id = assessmentId(req, res);
+  if (id === null) return res;
+  return run(
+    req,
+    res,
+    {
+      functionName: "getVendorAssessmentHistory",
+      eventType: "Read",
+      describe: () => "",
+      failure: `failed to read the history of vendor assessment ID ${id}`,
+    },
+    () => getAssessmentHistory(req.organizationId!, id),
+  );
+}
+
+/** Starts a reassessment: a new draft linked to this decided assessment. */
+export async function reassessVendorAssessment(req: Request, res: Response): Promise<Response> {
+  const id = assessmentId(req, res);
+  if (id === null) return res;
+  return run(
+    req,
+    res,
+    {
+      functionName: "reassessVendorAssessment",
+      eventType: "Create",
+      describe: (created) =>
+        `started reassessment ID ${created.id} of vendor assessment ID ${id} for vendor ID ${created.vendor_id}`,
+      failure: `failed to start a reassessment of vendor assessment ID ${id}`,
+      successStatus: 201,
+    },
+    () => reassess(req.organizationId!, req.userId!, id),
   );
 }
 

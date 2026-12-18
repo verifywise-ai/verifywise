@@ -150,3 +150,107 @@ export async function sendCodeEmail(email: CodeEmail): Promise<void> {
     { code: email.code, minutes: String(email.minutes) },
   );
 }
+
+export interface ClarificationEmail {
+  organizationId: number;
+  to: string;
+  contactName: string;
+  organizationName: string;
+  vendorName: string;
+  templateName: string;
+  /** The reviewer's overall message. The per-question ones are shown in the portal. */
+  message: string;
+  questionCount: number;
+  expiresAt: Date;
+  portalUrl: string;
+}
+
+/** A reviewer sent the round back. Carries a new link: the earlier one stopped working. */
+export async function sendClarificationEmail(email: ClarificationEmail): Promise<void> {
+  await send(
+    email.organizationId,
+    email.to,
+    `${email.organizationName} has questions about your answers`,
+    EMAIL_TEMPLATES.VENDOR_ASSESSMENT_CLARIFICATION,
+    {
+      contact_name: email.contactName,
+      organization_name: email.organizationName,
+      vendor_name: email.vendorName,
+      template_name: email.templateName,
+      message: email.message,
+      question_count: String(email.questionCount),
+      expires_on: email.expiresAt.toISOString().slice(0, 10),
+      portal_url: email.portalUrl,
+    },
+  );
+}
+
+export interface DecisionEmail {
+  organizationId: number;
+  to: string;
+  contactName: string;
+  organizationName: string;
+  vendorName: string;
+  templateName: string;
+  outcome: "approved" | "rejected";
+  /** The note the reviewer wrote for the vendor, if any. The internal note is never sent. */
+  sharedNote: string | null;
+}
+
+/** The outcome of the review. No link: the link is known only to the invitation email. */
+export async function sendDecisionEmail(email: DecisionEmail): Promise<void> {
+  const approved = email.outcome === "approved";
+  await send(
+    email.organizationId,
+    email.to,
+    `${email.organizationName} reviewed your questionnaire`,
+    EMAIL_TEMPLATES.VENDOR_ASSESSMENT_DECISION,
+    {
+      heading: approved ? "Your questionnaire was approved" : "Your questionnaire was not approved",
+      contact_name: email.contactName,
+      organization_name: email.organizationName,
+      vendor_name: email.vendorName,
+      template_name: email.templateName,
+      outcome: approved ? "Approved" : "Not approved",
+      shared_note: email.sharedNote ?? "The reviewer added no note.",
+    },
+  );
+}
+
+export type ReminderKind = "due_soon" | "due_today" | "overdue";
+
+export interface ReminderEmail {
+  organizationId: number;
+  to: string;
+  contactName: string;
+  organizationName: string;
+  vendorName: string;
+  templateName: string;
+  /** `YYYY-MM-DD`. */
+  dueDate: string;
+  kind: ReminderKind;
+}
+
+const REMINDER_HEADING: Record<ReminderKind, string> = {
+  due_soon: "Your questionnaire is due in 3 days",
+  due_today: "Your questionnaire is due today",
+  overdue: "Your questionnaire is overdue",
+};
+
+/** A reminder of the due date. No link, for the same reason as the decision email. */
+export async function sendReminderEmail(email: ReminderEmail): Promise<void> {
+  await send(
+    email.organizationId,
+    email.to,
+    `Reminder: questionnaire for ${email.organizationName}`,
+    EMAIL_TEMPLATES.VENDOR_ASSESSMENT_REMINDER,
+    {
+      heading: REMINDER_HEADING[email.kind],
+      contact_name: email.contactName,
+      organization_name: email.organizationName,
+      vendor_name: email.vendorName,
+      template_name: email.templateName,
+      due_date: email.dueDate,
+    },
+  );
+}

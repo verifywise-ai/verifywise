@@ -23,6 +23,7 @@ import {
   IVendorAssessment,
   IVendorAssessmentFile,
   IVendorAssessmentWithNames,
+  IVendorClarifications,
   IVendorQuestionnaireSchema,
   VENDOR_ASSESSMENT_STATUSES,
   VendorAssessmentStatus,
@@ -47,7 +48,9 @@ import {
   revokeTokenQuery,
   updateDraftQuery,
 } from "../../utils/vendorAssessments/assessment.utils";
+import { getLastSubmittedAnswersQuery } from "../../utils/vendorAssessments/review.utils";
 import { getTemplateByIdQuery } from "../../utils/vendorAssessments/template.utils";
+import { carryOverAnswers } from "./response.service";
 import { sendInvitationEmail } from "./email.service";
 import {
   InvitationState,
@@ -105,7 +108,7 @@ export interface RoundResponse {
   round: number;
   status: "draft" | "submitted";
   answers: Record<string, unknown> | null;
-  clarifications: unknown | null;
+  clarifications: IVendorClarifications | null;
   submitted_at: Date | null;
   answers_hash: string | null;
   updated_at: Date;
@@ -234,7 +237,7 @@ export async function listAssessments(
   return rows.map((row) => omit(toAssessmentResponse(row), ["questions_snapshot"]));
 }
 
-async function requireAssessment(
+export async function requireAssessment(
   organizationId: number,
   id: number,
 ): Promise<IVendorAssessmentWithNames> {
@@ -394,6 +397,13 @@ export async function sendAssessment(
   }
   const { snapshot } = await snapshotFor(organizationId, draft);
 
+  // A reassessment starts from what the vendor answered last time, where it still fits.
+  const earlier =
+    draft.previous_assessment_id === null
+      ? null
+      : await getLastSubmittedAnswersQuery(organizationId, draft.previous_assessment_id);
+  const prefill = earlier ? carryOverAnswers(snapshot, earlier) : {};
+
   const invitation = createInvitation(now);
   const sent = await sequelize.transaction(async (transaction) => {
     const row = await markSentQuery(
@@ -403,7 +413,7 @@ export async function sendAssessment(
       transaction,
     );
     if (!row) return null;
-    await insertDraftRoundQuery(organizationId, id, 1, {}, transaction);
+    await insertDraftRoundQuery(organizationId, id, 1, prefill, transaction);
     return row;
   });
   if (!sent) throw wrongStatus();
