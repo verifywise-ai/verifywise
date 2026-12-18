@@ -774,6 +774,44 @@ export async function scheduleVendorAssessmentCleanup() {
   );
 }
 
+export async function scheduleVendorAssessmentReminders() {
+  logger.info("Adding vendor assessment reminders job to the queue...");
+  // Daily at 7:10 AM UTC. Emails vendor contacts 3 days before, on and 7 days after the due
+  // date of an open assessment, once each, in organizations with the extension enabled
+  // (actions/vendorAssessmentReminders.ts). Idempotent by scheduler id; no obliterate.
+  await automationQueue.upsertJobScheduler(
+    "vendor_assessment_reminders",
+    { pattern: "10 7 * * *" },
+    {
+      name: "vendor_assessment_reminders",
+      data: { type: "vendor_assessment_reminders" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
+export async function scheduleVendorAssessmentRetention() {
+  logger.info("Adding vendor assessment retention job to the queue...");
+  // Daily at 4:20 AM, after the Copilot usage retention. Deletes closed vendor assessments
+  // older than the period an organization chose; organizations that chose none are not
+  // touched (actions/vendorAssessmentRetention.ts). Idempotent by scheduler id; no obliterate.
+  await automationQueue.upsertJobScheduler(
+    "vendor_assessment_retention",
+    { pattern: "20 4 * * *" },
+    {
+      name: "vendor_assessment_retention",
+      data: { type: "vendor_assessment_retention" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
 export async function scheduleCopilotUsageRetention() {
   logger.info("Adding Copilot usage retention job to the queue...");
   // Daily at 4:15 AM, after the other prunes. Deletes expired Copilot usage results of every

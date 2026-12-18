@@ -33,6 +33,8 @@ import {
   scheduleDataRetentionPrune,
   scheduleMcpOAuthCleanup,
   scheduleVendorAssessmentCleanup,
+  scheduleVendorAssessmentReminders,
+  scheduleVendorAssessmentRetention,
   scheduleCopilotUsageRetention,
   scheduleFileExpirySweep,
   scheduleIntakeConfirmationSweep,
@@ -94,6 +96,8 @@ export async function addAllJobs(): Promise<void> {
   await safeSchedule("data-retention-prune", scheduleDataRetentionPrune);
   await safeSchedule("mcp-oauth-cleanup", scheduleMcpOAuthCleanup);
   await safeSchedule("vendor-assessment-cleanup", scheduleVendorAssessmentCleanup);
+  await safeSchedule("vendor-assessment-reminders", scheduleVendorAssessmentReminders);
+  await safeSchedule("vendor-assessment-retention", scheduleVendorAssessmentRetention);
   await safeSchedule("copilot-usage-retention", scheduleCopilotUsageRetention);
   await safeSchedule("file-expiry-sweep", scheduleFileExpirySweep);
   await safeSchedule("intake-confirmation-sweep", scheduleIntakeConfirmationSweep);

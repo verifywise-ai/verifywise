@@ -20,12 +20,14 @@ const mockSendInvitation = jest.fn();
 const mockSendCode = jest.fn();
 const mockSendClarification = jest.fn();
 const mockSendDecision = jest.fn();
+const mockSendReminder = jest.fn();
 jest.mock("../../../services/vendorAssessments/email.service", () => ({
   ...jest.requireActual("../../../services/vendorAssessments/email.service"),
   sendInvitationEmail: (...args: unknown[]) => mockSendInvitation(...args),
   sendCodeEmail: (...args: unknown[]) => mockSendCode(...args),
   sendClarificationEmail: (...args: unknown[]) => mockSendClarification(...args),
   sendDecisionEmail: (...args: unknown[]) => mockSendDecision(...args),
+  sendReminderEmail: (...args: unknown[]) => mockSendReminder(...args),
 }));
 
 jest.setTimeout(90000);
@@ -37,6 +39,9 @@ import { enableExtension } from "../jira-incidents/fixtures";
 import { createTestVendor } from "../../factories";
 import { createTestApp, testRequest } from "../setup";
 import { hashAnswers } from "../../../services/vendorAssessments/response.service";
+import { runVendorAssessmentRemindersAllOrgs } from "../../../services/automations/actions/vendorAssessmentReminders";
+import { runVendorAssessmentRetentionAllOrgs } from "../../../services/automations/actions/vendorAssessmentRetention";
+import { VENDOR_EVIDENCE_SOURCE } from "../../../utils/files/vendorEvidence";
 import { buildTenantContext, seedTwoTenantContexts } from "./tenantIsolation.harness";
 import type { TenantContext } from "./tenantIsolation.harness";
 
@@ -144,7 +149,13 @@ const CLARIFY = {
 };
 
 beforeEach(() => {
-  for (const mock of [mockSendInvitation, mockSendCode, mockSendClarification, mockSendDecision]) {
+  for (const mock of [
+    mockSendInvitation,
+    mockSendCode,
+    mockSendClarification,
+    mockSendDecision,
+    mockSendReminder,
+  ]) {
     mock.mockReset().mockResolvedValue(undefined);
   }
 });
@@ -438,5 +449,112 @@ describe("vendor assessment review across organizations", () => {
     );
     const history = await owner.request.get(`${path}/history`);
     expect(history.body.data.earlier_assessments).toEqual([]);
+  });
+});
+
+describe("vendor assessment daily jobs", () => {
+  const today = () => new Date().toISOString().slice(0, 10);
+
+  it("reminds the contact of the due date once, and only with the extension on", async () => {
+    const { owner, attacker } = await seedTwoTenantContexts(1);
+    await enableExtension(owner.orgId, owner.userId, KEY);
+    await enableExtension(attacker.orgId, attacker.userId, KEY);
+    const mine = await submittedAssessment(owner);
+    const theirs = await submittedAssessment(attacker);
+    // Open again and due today in both organizations; the second then turns the extension off.
+    await sequelize.query(
+      `UPDATE vendor_assessments SET status = 'in_progress', due_date = :today
+        WHERE id IN (:ids)`,
+      { replacements: { today: today(), ids: [mine.assessmentId, theirs.assessmentId] } },
+    );
+    await sequelize.query(
+      `UPDATE extension_enablements SET enabled = false WHERE organization_id = :orgId`,
+      { replacements: { orgId: attacker.orgId } },
+    );
+
+    await runVendorAssessmentRemindersAllOrgs();
+    await runVendorAssessmentRemindersAllOrgs();
+
+    expect(mockSendReminder).toHaveBeenCalledTimes(1);
+    expect(mockSendReminder.mock.calls[0][0]).toMatchObject({
+      organizationId: owner.orgId,
+      kind: "due_today",
+      dueDate: today(),
+    });
+    const sent = await rows(
+      `SELECT id, reminders_sent FROM vendor_assessments WHERE id IN (:ids) ORDER BY id`,
+      { ids: [mine.assessmentId, theirs.assessmentId] },
+    );
+    expect(sent.find((row) => row.id === mine.assessmentId)?.reminders_sent).toEqual(["due_today"]);
+    expect(sent.find((row) => row.id === theirs.assessmentId)?.reminders_sent).toEqual([]);
+  });
+
+  it("deletes closed assessments past the chosen period with their files, and nothing else", async () => {
+    const admin = await buildTenantContext(1);
+    await enableExtension(admin.orgId, admin.userId, KEY);
+    const old = await submittedAssessment(admin);
+    const recent = await submittedAssessment(admin);
+    const open = await submittedAssessment(admin);
+    for (const seeded of [old, recent]) {
+      const decided = await admin.request
+        .post(`${STAFF}/${seeded.assessmentId}/decision`)
+        .send({ outcome: "approve" });
+      expect(decided.status).toBe(200);
+    }
+    // An evidence file on the old one, and both "old" and "open" dated three years back.
+    const [response] = await rows<{ id: number }>(
+      `SELECT id FROM vendor_assessment_responses WHERE assessment_id = :id`,
+      { id: old.assessmentId },
+    );
+    const [file] = await rows<{ id: number }>(
+      `INSERT INTO files (organization_id, filename, content, type, source, uploaded_time)
+       VALUES (:orgId, 'report.pdf', :content, 'application/pdf', :source, now()) RETURNING id`,
+      { orgId: admin.orgId, content: Buffer.from("%PDF-1.7"), source: VENDOR_EVIDENCE_SOURCE },
+    );
+    await sequelize.query(
+      `INSERT INTO vendor_assessment_files
+         (organization_id, assessment_id, response_id, question_id, file_id, uploaded_by_contact_ref)
+       SELECT organization_id, id, :responseId, 'q_name', :fileId, contact_ref
+         FROM vendor_assessments WHERE id = :id`,
+      { replacements: { responseId: response.id, fileId: file.id, id: old.assessmentId } },
+    );
+    await sequelize.query(
+      `UPDATE vendor_assessments
+          SET decided_at = CASE WHEN decided_at IS NULL THEN NULL ELSE now() - interval '3 years' END,
+              updated_at = now() - interval '3 years'
+        WHERE id IN (:ids)`,
+      { replacements: { ids: [old.assessmentId, open.assessmentId] } },
+    );
+    const remaining = async () =>
+      (
+        await rows<{ id: number }>(
+          `SELECT id FROM vendor_assessments WHERE organization_id = :orgId ORDER BY id`,
+          { orgId: admin.orgId },
+        )
+      ).map((row) => row.id);
+
+    // No period chosen: nothing is deleted.
+    await runVendorAssessmentRetentionAllOrgs();
+    expect(await remaining()).toHaveLength(3);
+
+    const saved = await admin.request
+      .patch(`/api/extensions/${KEY}/configuration`)
+      .send({ configuration: { retention_months: "24" } });
+    expect(saved.status).toBe(200);
+    await runVendorAssessmentRetentionAllOrgs();
+
+    expect(await remaining()).toEqual(
+      [recent.assessmentId, open.assessmentId].sort((a, b) => a - b),
+    );
+    expect(await rows(`SELECT id FROM files WHERE id = :id`, { id: file.id })).toEqual([]);
+    expect(
+      await rows(`SELECT id FROM vendor_assessment_responses WHERE assessment_id = :id`, {
+        id: old.assessmentId,
+      }),
+    ).toEqual([]);
+    // The vendor stays, and can now be deleted like any vendor without assessments.
+    expect(await rows(`SELECT id FROM vendors WHERE id = :id`, { id: old.vendorId })).toHaveLength(
+      1,
+    );
   });
 });
