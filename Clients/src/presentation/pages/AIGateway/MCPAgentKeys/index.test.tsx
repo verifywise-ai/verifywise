@@ -97,7 +97,10 @@ describe("MCPAgentKeysPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     await waitFor(() => {
-      expect(apiServices.get).toHaveBeenCalledTimes(2);
+      const keyCalls = (apiServices.get as any).mock.calls.filter(
+        (c: unknown[]) => c[0] === "/ai-gateway/mcp/agent-keys",
+      );
+      expect(keyCalls).toHaveLength(2);
     });
   });
 
@@ -523,7 +526,7 @@ describe("MCPAgentKeysPage", () => {
       expect(await screen.findByText(/^Monitor only since .* · by Ada$/)).toBeInTheDocument();
       // The name comes with the keys; no separate users request.
       const urls = (apiServices.get as any).mock.calls.map((c: unknown[]) => c[0]);
-      expect(urls).toEqual(["/ai-gateway/mcp/agent-keys"]);
+      expect(urls).toEqual(["/ai-gateway/mcp/agent-keys", "/ai-gateway/mcp/tool-roles"]);
     });
 
     it("marks monitor only keys in the list with the date the mode was set", async () => {
@@ -643,6 +646,93 @@ describe("MCPAgentKeysPage", () => {
 
       expect(await screen.findByText("MCP proxy and native calls")).toBeInTheDocument();
       expect(screen.getByText("MCP proxy only")).toBeInTheDocument();
+    });
+  });
+
+  describe("tool roles", () => {
+    const roles = [
+      { id: 7, name: "Read only" },
+      { id: 8, name: "Operator" },
+    ];
+    const mockLoad = (keys: unknown[]) => {
+      (apiServices.get as any).mockImplementation((url: string) =>
+        Promise.resolve({
+          data: { data: url === "/ai-gateway/mcp/tool-roles" ? roles : keys },
+        }),
+      );
+    };
+    const roleSelect = () =>
+      within(screen.getByRole("dialog"))
+        .getAllByRole("combobox")
+        .find((el) => el.id.startsWith("mcp-agent-key-roles")) as HTMLElement;
+    const pickRole = (name: string) => {
+      fireEvent.mouseDown(roleSelect());
+      fireEvent.click(screen.getByRole("option", { name }));
+    };
+
+    it("shows the roles of each key as chips, or None", async () => {
+      mockLoad([
+        { ...mockKeys[0], role_ids: [7, 8] },
+        { ...mockKeys[1], role_ids: [] },
+      ]);
+      renderWithProviders(<MCPAgentKeysPage />);
+
+      expect(await screen.findByText("Read only")).toBeInTheDocument();
+      expect(screen.getByText("Operator")).toBeInTheDocument();
+      expect(screen.getByText("None")).toBeInTheDocument();
+    });
+
+    it("sends the chosen role ids when a key is created", async () => {
+      mockLoad([]);
+      (apiServices.post as any).mockResolvedValue({ data: { data: { id: 5, plain_key: "k" } } });
+      const user = userEvent.setup();
+      renderWithProviders(<MCPAgentKeysPage />);
+
+      await user.click(await screen.findByRole("button", { name: /Create agent key/i }));
+      await user.type(screen.getByLabelText(/^Name/), "Roled");
+      expect(
+        screen.getByText("No role: the key's own tool lists apply with no risk ceiling."),
+      ).toBeInTheDocument();
+      pickRole("Read only");
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("button", { name: "Create key" }));
+
+      await waitFor(() => {
+        expect(apiServices.post).toHaveBeenCalledWith("/ai-gateway/mcp/agent-keys", {
+          name: "Roled",
+          enforcement_mode: "enforce",
+          role_ids: [7],
+        });
+      });
+    });
+
+    it("patches role_ids when roles change and sends [] to clear them", async () => {
+      mockLoad([{ ...mockKeys[0], role_ids: [7] }]);
+      (apiServices.patch as any).mockResolvedValue({ data: {} });
+      const user = userEvent.setup();
+      renderWithProviders(<MCPAgentKeysPage />);
+
+      await screen.findByText("Production agent key");
+      await user.click(screen.getByRole("button", { name: "Enforcement settings" }));
+      pickRole("Operator");
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => {
+        expect(apiServices.patch).toHaveBeenCalledWith("/ai-gateway/mcp/agent-keys/1", {
+          role_ids: [7, 8],
+        });
+      });
+
+      (apiServices.patch as any).mockClear();
+      await user.click(await screen.findByRole("button", { name: "Enforcement settings" }));
+      pickRole("Read only");
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => {
+        expect(apiServices.patch).toHaveBeenCalledWith("/ai-gateway/mcp/agent-keys/1", {
+          role_ids: [],
+        });
+      });
     });
   });
 });

@@ -35,6 +35,9 @@ export const MCP_STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   pending: { bg: vwPalette.status.warning.bg, text: vwPalette.status.warning.text },
   rate_limited: { bg: vwPalette.status.warning.bg, text: vwPalette.status.warning.text },
   approval_required: { bg: vwPalette.accent.purple.bg, text: vwPalette.accent.purple.text },
+  // A person's decision on a held action, logged when they approve or deny it.
+  approval_approved: { bg: vwPalette.status.success.bg, text: vwPalette.status.success.text },
+  approval_denied: { bg: vwPalette.status.error.bg, text: vwPalette.status.error.text },
   // Monitor-only keys: the call went through, so these use softer tones than
   // the blocked / denied / approval colours above.
   would_block: { bg: palette.status.warning.bg, text: palette.status.warning.text },
@@ -49,6 +52,8 @@ export const MCP_STATUS_FALLBACK = {
 const MCP_STATUS_LABELS: Record<string, string> = {
   would_block: "Would block",
   would_need_approval: "Would need approval",
+  approval_approved: "Approved by reviewer",
+  approval_denied: "Denied by reviewer",
 };
 
 /** A stored tool-call status ("approval_required") as screen text ("approval required"). */
@@ -64,11 +69,12 @@ export const formatMcpEventType = (type: string) => MCP_STATUS_LABELS[type] ?? t
 /**
  * Which check produced a monitor only outcome, as recorded by the gateway on
  * each would_* event: a guardrail, a require_approval rule (native hook), the
- * key's tool lists (MCP proxy, and native calls when the key opts in) or a
- * tool's requires-approval flag (MCP proxy only).
+ * key's tool lists (MCP proxy, and native calls when the key opts in), the
+ * key's tool roles, a tool's input schema, or a tool's requires-approval flag
+ * (MCP proxy only).
  */
 export type MonitorOutcomeSource =
-  "guardrail" | "approval_rule" | "tool_acl" | "tool_requires_approval";
+  "guardrail" | "approval_rule" | "tool_acl" | "tool_requires_approval" | "tool_role" | "schema";
 
 /**
  * The decision-provenance line for an invocation: which rule blocked, paused,
@@ -89,9 +95,11 @@ export function describeMcpDecision(
   });
   if (status === "would_block") {
     if (ruleName) return monitor("Would have been blocked by {rule}", { rule: ruleName });
-    return source === "tool_acl"
-      ? monitor("Would have been blocked by this key's tool list")
-      : monitor("Would have been blocked by a guardrail");
+    if (source === "tool_acl") return monitor("Would have been blocked by this key's tool list");
+    if (source === "tool_role") return monitor("Would have been blocked by this key's tool roles");
+    if (source === "schema")
+      return monitor("Would have been blocked: arguments did not match the tool's schema");
+    return monitor("Would have been blocked by a guardrail");
   }
   if (status === "would_need_approval") {
     if (ruleName) return monitor("Would have needed approval: {rule}", { rule: ruleName });
@@ -584,3 +592,10 @@ export const FROM_MCP_SERVERS = { from: "mcp-servers" } as const;
 
 export const cameFromMcpServers = (state: unknown): boolean =>
   (state as { from?: unknown } | null)?.from === FROM_MCP_SERVERS.from;
+
+/** Splits a comma-separated tool list from a form field into trimmed, non-empty names. */
+export const parseToolList = (value: string): string[] =>
+  value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);

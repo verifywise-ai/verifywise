@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback } from "react";
-import { Box, Typography, Stack } from "@mui/material";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { Box, Typography, Stack, Popover, MenuList, MenuItem, useTheme } from "@mui/material";
 import {
   Activity,
   AlertTriangle,
+  Download,
   Clock,
   Wrench,
   BarChart3,
@@ -19,6 +20,7 @@ import { StatCard } from "../../../components/Cards/StatCard";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import { PageHeaderExtended } from "../../../components/Layout/PageHeaderExtended";
 import { EmptyState } from "../../../components/EmptyState";
+import Alert from "../../../components/Alert";
 import EmptyStateTip from "../../../components/EmptyState/EmptyStateTip";
 import { Tooltip as MuiTooltip } from "@mui/material";
 import { apiServices } from "../../../../infrastructure/api/networkServices";
@@ -37,6 +39,14 @@ import CustomizableSkeleton from "../../../components/Skeletons";
 import MCPTable from "../MCPTable";
 import MCPInvocationDrawer from "../MCPInvocationDrawer";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
+import { useAuth } from "../../../../application/hooks/useAuth";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
+import {
+  exportAgentControlActivity,
+  type AgentControlExportFormat,
+} from "../../../../application/repository/agentControlAudit.repository";
+import { triggerBrowserDownload } from "../../../utils/browserDownload.utils";
+import { radiusPx } from "../../../themes/palette";
 
 interface AuditLog {
   id: number;
@@ -47,7 +57,7 @@ interface AuditLog {
   result_status: string;
   result_summary: string | null;
   is_error: boolean;
-  latency_ms: number;
+  latency_ms: number | null;
   created_at: string;
 }
 
@@ -81,15 +91,28 @@ const STATUS_ITEMS = [
   { _id: "blocked", name: "Blocked" },
   { _id: "rate_limited", name: "Rate limited" },
   { _id: "approval_required", name: "Approval required" },
+  { _id: "approval_approved", name: "Approved by reviewer" },
+  { _id: "approval_denied", name: "Denied by reviewer" },
   { _id: "would_block", name: "Would block" },
   { _id: "would_need_approval", name: "Would need approval" },
 ];
 
 const PAGE_SIZE = 20;
 
+// Roles the gateway lets export activity (GET /mcp/audit/export).
+const EXPORT_ROLES = ["Admin", "Auditor"];
+const EXPORT_FORMATS: { id: AgentControlExportFormat; label: string }[] = [
+  { id: "csv", label: "CSV" },
+  { id: "json", label: "JSON" },
+];
+
 export default function MCPAuditLogPage() {
   const formatDate = useFormattedDate();
   const cardSx = useCardSx();
+  const theme = useTheme();
+  const { t } = useTranslation();
+  const { userRoleName } = useAuth();
+  const canExport = EXPORT_ROLES.includes(userRoleName);
 
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [stats, setStats] = useState<AuditStats | null>(null);
@@ -104,6 +127,37 @@ export default function MCPAuditLogPage() {
   const [filterTool, setFilterTool] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
   const [drawerLogId, setDrawerLogId] = useState<number | null>(null);
+  const [exportAnchor, setExportAnchor] = useState<HTMLElement | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState(false);
+  // Cancels a running export when the page unmounts, so it neither keeps
+  // streaming nor downloads a file after the user has left.
+  const exportAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => exportAbort.current?.abort(), []);
+
+  // Exports with the table's filters; the period only drives the stats.
+  const handleExport = async (format: AgentControlExportFormat) => {
+    setExportAnchor(null);
+    setExportError(false);
+    const controller = new AbortController();
+    exportAbort.current = controller;
+    setIsExporting(true);
+    try {
+      const { blob, filename } = await exportAgentControlActivity(
+        format,
+        {
+          tool_name: filterTool || undefined,
+          result_status: filterStatus !== "all" ? filterStatus : undefined,
+        },
+        controller.signal,
+      );
+      if (!controller.signal.aborted) triggerBrowserDownload(blob, filename);
+    } catch {
+      if (!controller.signal.aborted) setExportError(true);
+    } finally {
+      if (!controller.signal.aborted) setIsExporting(false);
+    }
+  };
 
   const loadStats = useCallback(async () => {
     setLoadError(null);
@@ -168,20 +222,73 @@ export default function MCPAuditLogPage() {
       description="Every tool call your AI agents make, MCP tools and native tools like Bash, with outcome, latency and which agent."
       helpArticlePath="ai-gateway/mcp-audit"
       actionButton={
-        <Box sx={{ width: 160 }}>
-          <Select
-            id="mcp-audit-period"
-            items={PERIOD_ITEMS}
-            value={days}
-            onChange={(e) => {
-              const value = e.target.value as string;
-              setDays(value);
-              storageService.set(PERIOD_STORAGE_KEY, value);
-            }}
-          />
-        </Box>
+        <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
+          {canExport && (
+            <>
+              <CustomizableButton
+                variant="outlined"
+                text={isExporting ? t("Exporting...") : t("Export")}
+                icon={<Download size={16} strokeWidth={1.5} />}
+                isDisabled={isExporting}
+                aria-haspopup="menu"
+                aria-expanded={Boolean(exportAnchor)}
+                onClick={(e: React.MouseEvent<HTMLElement>) => setExportAnchor(e.currentTarget)}
+              />
+              <Popover
+                open={Boolean(exportAnchor)}
+                anchorEl={exportAnchor}
+                onClose={() => setExportAnchor(null)}
+                anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+                transformOrigin={{ vertical: "top", horizontal: "right" }}
+                slotProps={{
+                  paper: {
+                    sx: {
+                      mt: "4px",
+                      minWidth: 120,
+                      borderRadius: radiusPx.sm,
+                      border: `1px solid ${theme.palette.border.light}`,
+                      boxShadow: theme.boxShadow,
+                    },
+                  },
+                }}
+              >
+                <MenuList autoFocusItem aria-label={t("Export format")} dense>
+                  {EXPORT_FORMATS.map((f) => (
+                    <MenuItem
+                      key={f.id}
+                      onClick={() => handleExport(f.id)}
+                      sx={{ fontSize: "13px" }}
+                    >
+                      {f.label}
+                    </MenuItem>
+                  ))}
+                </MenuList>
+              </Popover>
+            </>
+          )}
+          <Box sx={{ width: 160 }}>
+            <Select
+              id="mcp-audit-period"
+              items={PERIOD_ITEMS}
+              value={days}
+              onChange={(e) => {
+                const value = e.target.value as string;
+                setDays(value);
+                storageService.set(PERIOD_STORAGE_KEY, value);
+              }}
+            />
+          </Box>
+        </Stack>
       }
     >
+      {exportError && (
+        <Alert
+          variant="error"
+          body={t("Could not export activity. Try again.")}
+          isToast
+          onClick={() => setExportError(false)}
+        />
+      )}
       {loading ? (
         <CustomizableSkeleton variant="rectangular" width="100%" height={400} />
       ) : loadError ? (
@@ -399,7 +506,7 @@ export default function MCPAuditLogPage() {
                         textColor={colors.text}
                       />,
                       <Typography variant="body2" color="text.secondary">
-                        {log.latency_ms}ms
+                        {log.latency_ms == null ? "—" : `${log.latency_ms}ms`}
                       </Typography>,
                       <Typography variant="body2" color="text.secondary">
                         {log.result_summary || "—"}

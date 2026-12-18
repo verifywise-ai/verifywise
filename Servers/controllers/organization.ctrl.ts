@@ -187,6 +187,12 @@ export async function getOrganizationById(req: Request, res: Response): Promise<
     "organization.ctrl.ts",
   );
   logger.debug(`🔍 Looking up organization with ID: ${organizationId}`);
+
+  // A caller may read only the organization of their own session.
+  if (req.organizationId !== organizationId) {
+    return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
+  }
+
   try {
     const organization = await getOrganizationByIdQuery(organizationId);
     if (organization) {
@@ -477,6 +483,12 @@ export async function createOrganization(req: Request, res: Response): Promise<a
  */
 export async function updateOrganizationById(req: Request, res: Response): Promise<any> {
   const organizationId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
+
+  // An Admin may update only the organization of their own session.
+  if (req.organizationId !== organizationId) {
+    return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
+  }
+
   const transaction = await sequelize.transaction();
   logStructured(
     "processing",
@@ -627,6 +639,12 @@ export async function updateOrganizationById(req: Request, res: Response): Promi
  */
 export async function deleteOrganizationById(req: Request, res: Response): Promise<any> {
   const organizationId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
+
+  // A caller may delete only the organization of their own session.
+  if (req.organizationId !== organizationId) {
+    return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
+  }
+
   const transaction = await sequelize.transaction();
   logStructured(
     "processing",

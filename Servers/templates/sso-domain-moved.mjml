@@ -1,0 +1,32 @@
+<mjml>
+<mj-include path="./partials/email-head.mjml" />
+  <mj-body background-color="{{colorPageBackground}}">
+    <mj-section padding="32px 20px 20px">
+      <mj-column width="100%">
+        <mj-text align="center" padding="0 0 24px 0">
+          <span style="color: {{colorBrandPrimary}}; font-size: 22px; font-weight: 600; letter-spacing: -0.5px;">VerifyWise</span>
+        </mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-wrapper css-class="email-card" padding="40px">
+      <mj-section>
+        <mj-column width="100%">
+          <mj-text>
+            <h2 class="email-heading">Email domain {{domain}} moved</h2>
+            <p class="email-body">Hi {{name}},</p>
+            <p class="email-body">Another organization verified the email domain {{domain}}, and your organization's DNS record for it is no longer in place. SSO sign-in by that domain no longer reaches your organization.</p>
+            <p class="email-body">To get it back, add the DNS TXT record again and verify the domain in your organization's settings.</p>
+            <p class="email-body"><a href="{{link}}">Open settings</a></p>
+          </mj-text>
+        </mj-column>
+      </mj-section>
+    </mj-wrapper>
+    <mj-section padding="32px 20px">
+      <mj-column width="100%">
+        <mj-text css-class="email-footer" align="center">
+          Sent with care from VerifyWise
+        </mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

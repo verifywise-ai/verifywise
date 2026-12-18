@@ -21,6 +21,9 @@ jest.mock("../../utils/iso27001.utils", () => ({
 jest.mock("../../utils/nist_ai_rmf.subcategory.utils", () => ({
   countNISTAIRMFSubcategoriesProgress: jest.fn(),
 }));
+jest.mock("../../utils/frameworkImpl.utils", () => ({
+  getFrameworkDashboardQuery: jest.fn(),
+}));
 jest.mock("../scope", () => ({
   requireOrganization: jest.fn<any>().mockResolvedValue(undefined),
 }));
@@ -45,6 +48,7 @@ import {
 } from "../../utils/iso27001.utils";
 import { countNISTAIRMFSubcategoriesProgress } from "../../utils/nist_ai_rmf.subcategory.utils";
 import { listFrameworkRefs } from "../frameworks";
+import { getFrameworkDashboardQuery } from "../../utils/frameworkImpl.utils";
 import { requireOrganization } from "../scope";
 import { complianceTools } from "../tools/compliance";
 
@@ -235,7 +239,36 @@ describe("get_compliance_posture", () => {
     });
   });
 
-  it("says a bundled framework tracks progress elsewhere rather than reporting zero", async () => {
+  it("counts a bundled framework's implementation items, as its dashboard does", async () => {
+    (getFrameworkDashboardQuery as unknown as jest.Mock).mockResolvedValue({
+      progress: { total: 8, done: 2 },
+    } as never);
+    mockQuery.mockResolvedValue([row(10, "ALTAI")] as never);
+
+    const res = await tool("get_compliance_posture").handler({ organizationId: 3 }, CALLER);
+
+    expect(getFrameworkDashboardQuery).toHaveBeenCalledWith(10, expect.any(Number), 3);
+    expect(payload(res).useCases[0].frameworks[0].progress).toEqual({
+      items: { total: 8, done: 2, percent: 25 },
+    });
+  });
+
+  it("reports a note for a bundled framework whose count fails, and keeps the rest", async () => {
+    (getFrameworkDashboardQuery as unknown as jest.Mock).mockRejectedValue(
+      new Error("relation does not exist") as never,
+    );
+    mockQuery.mockResolvedValue([row(10, "ALTAI")] as never);
+
+    const res = await tool("get_compliance_posture").handler({ organizationId: 3 }, CALLER);
+
+    expect(payload(res).useCases[0].frameworks[0].progress).toEqual({
+      note: "Progress for this framework could not be counted.",
+    });
+    expect(payload(res).overallScore).toBeDefined();
+  });
+
+  it("says a framework without a bundled structure tracks progress elsewhere rather than reporting zero", async () => {
+    (getFrameworkDashboardQuery as unknown as jest.Mock).mockResolvedValue(null as never);
     mockQuery.mockResolvedValue([row(10, "ALTAI")] as never);
 
     const res = await tool("get_compliance_posture").handler({ organizationId: 3 }, CALLER);

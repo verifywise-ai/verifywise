@@ -256,6 +256,7 @@ describe("NAV_GROUPS: item map", () => {
       "Approvals /ai-gateway/mcp/approvals",
       "Guardrails /ai-gateway/mcp/guardrails",
       "Agent keys /ai-gateway/mcp/agent-keys",
+      "Tool roles /ai-gateway/mcp/tool-roles",
       "MCP servers /ai-gateway/mcp/servers",
       "MCP tools /ai-gateway/mcp/tools",
     ]);

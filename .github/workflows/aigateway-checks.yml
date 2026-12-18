@@ -115,10 +115,14 @@ jobs:
             tests/test_agent_policy_scope.py \
             tests/test_retention.py \
             tests/test_agent_control_retention.py \
+            tests/test_log_seals.py \
+            tests/test_mcp_audit_export.py \
+            tests/test_job_routes.py \
             tests/test_internal_key.py \
             tests/test_18_mcp_credentials.py \
             tests/test_19_mcp_discovery.py \
             tests/test_20_mcp_servers_router.py \
+            tests/test_mcp_tool_roles_router.py \
             tests/test_21_safe_outbound_url.py \
             tests/test_22_monitor_mode.py \
             tests/test_23_mcp_token_service.py \
@@ -126,9 +130,13 @@ jobs:
             tests/test_25_mcp_token_proxy.py \
             tests/test_26_mcp_client_compat.py \
             tests/test_mcp_hook_tool_acls.py \
+            tests/unit/test_unit_mcp_tool_access.py \
             tests/test_mcp_hook_result_outcome.py \
             tests/test_mcp_hook_request_validation.py \
             tests/test_mcp_proxy_guardrail_mask.py \
+            tests/test_mcp_tool_roles_proxy.py \
+            tests/test_mcp_server_approval.py \
+            tests/test_mcp_approval_decision_audit.py \
             tests/test_config_change_notifications.py \
             tests/test_endpoint_role_visibility.py \
             tests/test_invalid_unicode_body.py \

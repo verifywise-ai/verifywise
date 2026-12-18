@@ -417,4 +417,59 @@ export const mockActionTemplates: ActionTemplate[] = [
       "scheduled_report",
     ],
   },
+  {
+    type: "send_teams_message",
+    name: "Send Teams message",
+    description: "Posts a message to a Microsoft Teams channel",
+    category: "notification",
+    icon: "MessageSquare",
+    defaultConfiguration: {
+      webhook_url: "",
+      subject: "Notification",
+      body: "This is an automated notification.",
+    },
+    configurationSchema: [
+      {
+        key: "webhook_url",
+        label: "Teams webhook URL",
+        type: "text",
+        required: true,
+        placeholder: "https://...logic.azure.com/workflows/...",
+        helpText:
+          "In Teams, open the channel, choose Workflows, and use the template that posts to a channel when a webhook request is received. Paste the URL it gives you.",
+      },
+      {
+        key: "subject",
+        label: "Message title",
+        type: "text",
+        required: true,
+        placeholder: "Enter the message title",
+        helpText: "Use {{variable_name}} for dynamic content",
+      },
+      {
+        key: "body",
+        label: "Message",
+        type: "textarea",
+        required: true,
+        placeholder: "Enter the message",
+        helpText:
+          "Use {{variable_name}} for dynamic content. Available variables depend on the trigger.",
+      },
+    ],
+    // Every trigger but scheduled_report: a Teams message cannot carry the report files.
+    compatibleTriggers: [
+      "vendor_updated",
+      "model_updated",
+      "project_updated",
+      "task_updated",
+      "risk_updated",
+      "training_updated",
+      "policy_updated",
+      "incident_updated",
+      "vendor_review_date_approaching",
+      "ai_detection_scan_completed",
+      "ai_detection_high_risk_finding",
+      "ai_detection_scan_failed",
+    ],
+  },
 ];

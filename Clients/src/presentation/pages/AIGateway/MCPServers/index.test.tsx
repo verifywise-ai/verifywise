@@ -3,6 +3,19 @@ import { renderWithProviders } from "../../../../test/renderWithProviders";
 
 const mockNavigate = vi.fn();
 
+const auth = vi.hoisted(() => ({ role: "Admin", userId: 7 as number | null }));
+vi.mock("../../../../application/hooks/useIsAdmin", () => ({
+  useIsAdmin: () => auth.role === "Admin",
+}));
+vi.mock("../../../../application/hooks/useAuth", () => ({
+  useAuth: () => ({
+    userRoleName: auth.role,
+    userId: auth.userId,
+    isAuthenticated: false,
+    organizationId: null,
+  }),
+}));
+
 vi.mock("react-router", async () => {
   const actual: any = await vi.importActual("react-router");
   return { ...actual, useNavigate: () => mockNavigate };
@@ -57,6 +70,9 @@ function makeServer(overrides: Record<string, any> = {}) {
 describe("MCPServersPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.role = "Admin";
+    // A signed-in user id makes the preferences hook fetch, which these tests count.
+    auth.userId = null;
   });
 
   it("shows a loading skeleton initially", () => {
@@ -288,7 +304,7 @@ describe("MCPServersPage", () => {
 
     expect(screen.getByText("Edit server")).toBeInTheDocument();
     expect(screen.getByLabelText(/^Server name/)).toHaveValue("Search Server");
-    expect(screen.getByText("search-server")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Slug/)).toHaveValue("search-server");
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -1131,5 +1147,168 @@ describe("MCPServersPage", () => {
         });
       });
     });
+  });
+});
+
+describe("MCPServersPage server approval", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.role = "Admin";
+    auth.userId = 7;
+  });
+
+  const pending = (o: Record<string, any> = {}) =>
+    makeServer({
+      id: 5,
+      name: "Pending One",
+      slug: "pending-one",
+      approval_status: "pending_review",
+      submitted_by: 7,
+      ...o,
+    });
+
+  async function load(servers: any[]) {
+    mockGet.mockResolvedValue({ data: { servers } });
+    renderWithProviders(<MCPServersPage />, { route: "/ai-gateway/mcp/servers" });
+    await waitFor(() => {
+      expect(screen.getByText(servers[0]?.name ?? "x")).toBeInTheDocument();
+    });
+  }
+
+  it("shows an Editor Submit server and not Add server, and posts to submissions", async () => {
+    auth.role = "Editor";
+    mockGet.mockResolvedValue({ data: { servers: [] } });
+    mockPost.mockResolvedValue({ data: {} });
+    renderWithProviders(<MCPServersPage />, { route: "/ai-gateway/mcp/servers" });
+    await waitFor(() => {
+      expect(screen.getByText(/No MCP servers registered yet/)).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: "Add server" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit server" }));
+    fireEvent.change(screen.getByLabelText(/^Server name/), { target: { value: "Ed Server" } });
+    fireEvent.change(screen.getByLabelText(/^URL/), { target: { value: "https://e.example.com" } });
+    const buttons = screen.getAllByRole("button", { name: "Submit server" });
+    fireEvent.click(buttons[buttons.length - 1]);
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/mcp/servers/submissions",
+        expect.objectContaining({ name: "Ed Server", slug: "ed-server" }),
+      );
+    });
+    expect(
+      await screen.findByText(
+        "Submitted for review. An Admin must approve it before agents can use it.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows an Auditor neither Add server nor Submit server", async () => {
+    auth.role = "Auditor";
+    await load([makeServer()]);
+    expect(screen.queryByRole("button", { name: "Add server" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Submit server" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
+  });
+
+  it("shows the approval chips", async () => {
+    await load([
+      pending(),
+      makeServer({ id: 6, name: "Rej", approval_status: "rejected", review_notes: "No" }),
+    ]);
+    expect(screen.getByText("Pending review")).toBeInTheDocument();
+    expect(screen.getByText("Rejected")).toBeInTheDocument();
+  });
+
+  it("lets an Admin approve a pending row", async () => {
+    mockPost.mockResolvedValue({ data: {} });
+    await load([pending()]);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/mcp/servers/5/approve");
+    });
+    expect(await screen.findByText("Server approved")).toBeInTheDocument();
+  });
+
+  it("offers Approve only on pending or rejected rows and Reject only on pending or active", async () => {
+    await load([
+      pending({ id: 1, name: "A" }),
+      makeServer({ id: 2, name: "B", approval_status: "active" }),
+      makeServer({ id: 3, name: "C", approval_status: "rejected" }),
+    ]);
+    expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Reject" })).toHaveLength(2);
+  });
+
+  it("sends the reject notes", async () => {
+    mockPost.mockResolvedValue({ data: {} });
+    await load([pending()]);
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    fireEvent.change(screen.getByLabelText(/^Notes/), { target: { value: "Not trusted" } });
+    const buttons = screen.getAllByRole("button", { name: "Reject" });
+    fireEvent.click(buttons[buttons.length - 1]);
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/mcp/servers/5/reject", {
+        notes: "Not trusted",
+      });
+    });
+    expect(await screen.findByText("Server rejected")).toBeInTheDocument();
+  });
+
+  it("shows Withdraw only on the Editor's own pending row", async () => {
+    auth.role = "Editor";
+    await load([
+      pending({ id: 1, name: "Mine", submitted_by: 7 }),
+      pending({ id: 2, name: "Theirs", submitted_by: 9 }),
+      makeServer({ id: 3, name: "Live", approval_status: "active", submitted_by: 7 }),
+      makeServer({ id: 4, name: "Turned down", approval_status: "rejected", submitted_by: 7 }),
+    ]);
+    expect(screen.getAllByRole("button", { name: "Withdraw" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+
+    mockDelete.mockResolvedValue({ data: {} });
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    await waitFor(() => {
+      expect(mockDelete).toHaveBeenCalledWith("/ai-gateway/mcp/servers/submissions/1");
+    });
+    expect(await screen.findByText("Submission withdrawn")).toBeInTheDocument();
+  });
+
+  it("warns about the slug only after it changes, and shows a 409 message", async () => {
+    mockPatch.mockRejectedValue(
+      new CustomException("Conflict", 409, {
+        detail: "Tool lists still name tools as 'search-server-…': a. Update them first.",
+      }),
+    );
+    await load([makeServer({ approval_status: "active" })]);
+    fireEvent.click(screen.getByText("Search Server"));
+    expect(screen.queryByText(/Changing the slug renames them/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^Slug/), { target: { value: "search-two" } });
+    expect(
+      screen.getByText(
+        "Agents see this server's tools as search-two-<tool>. Changing the slug renames them for every connected agent.",
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText(/Tool lists still name tools as/)).toBeInTheDocument();
+    expect(mockPatch).toHaveBeenCalledWith(
+      "/ai-gateway/mcp/servers/1",
+      expect.objectContaining({ slug: "search-two" }),
+    );
+  });
+
+  it("filters by approval status", async () => {
+    await load([
+      pending({ name: "P1" }),
+      makeServer({ id: 2, name: "A1", approval_status: "active" }),
+    ]);
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(await screen.findByRole("option", { name: "Rejected" }));
+    expect(screen.queryByText("P1")).not.toBeInTheDocument();
+    expect(screen.queryByText("A1")).not.toBeInTheDocument();
   });
 });

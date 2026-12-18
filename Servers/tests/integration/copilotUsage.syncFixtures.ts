@@ -38,7 +38,6 @@ export function setCopilotEnvironment(): void {
   process.env.COPILOT_USAGE_CERTIFICATE = "placeholder-certificate";
   process.env.COPILOT_USAGE_PRIVATE_KEY = "placeholder-key";
   process.env.COPILOT_USAGE_HASH_KEY = "placeholder-hash-key";
-  process.env.COPILOT_USAGE_ORG_IDS = "*";
 }
 
 export interface ReadyOrganization {

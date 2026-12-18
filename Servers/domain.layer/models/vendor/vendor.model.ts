@@ -26,11 +26,7 @@ import {
   validateSecCik,
 } from "../../../utils/validations/vendorValidation.utils";
 import type { ValidationResult } from "../../../utils/validations/validation.utils";
-import {
-  ValidationException,
-  BusinessLogicException,
-  NotFoundException,
-} from "../../exceptions/custom.exception";
+import { ValidationException, BusinessLogicException } from "../../exceptions/custom.exception";
 
 /** Each identifier with the form it is stored in (vendorValidation.utils.ts). */
 const IDENTIFIER_RULES = [
@@ -853,22 +849,6 @@ export class VendorModel extends Model<VendorModel> implements IVendor {
    */
   static fromJSON(json: any): VendorModel {
     return new VendorModel(json);
-  }
-
-  /**
-   * Static method to find vendor by ID with validation
-   */
-  static async findByIdWithValidation(id: number): Promise<VendorModel> {
-    if (!numberValidation(id, 1)) {
-      throw new ValidationException("Valid ID is required (must be >= 1)", "id", id);
-    }
-
-    const vendor = await VendorModel.findByPk(id);
-    if (!vendor) {
-      throw new NotFoundException("Vendor not found", "Vendor", id);
-    }
-
-    return vendor;
   }
 
   constructor(init?: Partial<IVendor>) {

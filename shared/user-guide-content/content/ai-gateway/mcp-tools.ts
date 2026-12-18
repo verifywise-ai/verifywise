@@ -30,7 +30,7 @@ export const mcpToolsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Tool name', text: 'The name exposed by the MCP server (e.g., `search`, `run_query`, `get_weather`).' },
-        { bold: 'Risk level badge', text: 'Color-coded: green for low, amber for medium, red for high.' },
+        { bold: 'Risk level badge', text: 'Color-coded: green for low, amber for medium, red for high and a separate badge for critical.' },
         { bold: 'Description', text: 'The tool\'s description as reported by the server.' },
         { bold: 'Approval', text: 'A toggle that shows whether the tool needs human sign-off before it runs. Click it to turn approval on or off.' },
       ],
@@ -49,7 +49,7 @@ export const mcpToolsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Filter by server', text: 'Show tools from a specific server or all servers.' },
-        { bold: 'Filter by risk', text: 'Show tools at a specific risk level (low, medium, high) or all.' },
+        { bold: 'Filter by risk', text: 'Show tools at a specific risk level (low, medium, high, critical) or all.' },
       ],
     },
     {
@@ -64,7 +64,7 @@ export const mcpToolsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Every tool has a risk level that you assign. It\'s a label for your own review: it doesn\'t change how calls are handled and isn\'t recorded in Activity. Use it to decide which tools should require approval.',
+      text: 'Every tool has a risk level that you assign. It decides which tool roles can reach the tool: a role grants a tool only when the role\'s highest risk level is at or above the tool\'s. A tool above the ceiling of every role a key holds is refused, not sent for approval. Keys with no role have no ceiling. Use the level to decide which tools should require approval as well.',
     },
     {
       type: 'table',
@@ -77,6 +77,7 @@ export const mcpToolsContent: ArticleContent = {
         { level: 'Low', color: 'Green', when: 'Read-only tools that don\'t access sensitive data. Examples: search, get_weather, list_items.' },
         { level: 'Medium', color: 'Amber', when: 'Tools that modify data or access internal systems. Examples: update_record, send_email, create_ticket.' },
         { level: 'High', color: 'Red', when: 'Tools that delete data, access PII or perform irreversible actions. Examples: delete_record, drop_table, transfer_funds.' },
+        { level: 'Critical', color: 'Own badge', when: 'Tools whose misuse could cause severe or irreversible harm. Only a role with a highest risk level of Critical reaches them. A tool whose stored level isn\'t one of the four counts as Critical.' },
       ],
     },
     {
@@ -127,7 +128,7 @@ export const mcpToolsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Tool info box', text: 'Read-only section showing the tool name, description and which server it belongs to.' },
-        { bold: 'Risk level', text: 'Dropdown to select low, medium or high.' },
+        { bold: 'Risk level', text: 'Dropdown to select low, medium, high or critical.' },
         { bold: 'Requires approval', text: 'Toggle with a description: "When enabled, tool invocations must be approved before execution."' },
       ],
     },
@@ -172,7 +173,7 @@ export const mcpToolsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Manage tool risk levels', text: 'Each discovered tool can be assigned a risk level (low, medium, high), and high-risk tools can require approval before execution.' },
+        { bold: 'Manage tool risk levels', text: 'Each discovered tool can be assigned a risk level (low, medium, high, critical), and high-risk tools can require approval before execution.' },
         { bold: 'Approval workflows', text: 'Require approval on sensitive tools so a person reviews them before the agent runs them.' },
       ],
     },

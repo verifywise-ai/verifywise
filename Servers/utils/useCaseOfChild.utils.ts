@@ -90,6 +90,12 @@ export const useCaseOfEuAnswer = resolverFromSql(
       WHERE a.organization_id = :organizationId AND a.id = :id`,
 );
 
+/** An assessment (assessments): the use case it is attached to. */
+export const useCaseOfAssessment = resolverFromSql(
+  `SELECT project_id FROM assessments
+      WHERE organization_id = :organizationId AND id = :id`,
+);
+
 /** A FRIA (fria_assessments). */
 export const useCaseOfFria = resolverFromSql(
   `SELECT project_id FROM fria_assessments

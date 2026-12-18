@@ -22,12 +22,20 @@ jest.mock("../userPreference.utils", () => ({
   getUserLanguage: jest.fn<() => Promise<string>>(),
 }));
 
+jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
+
+jest.mock("../ssoConfig.utils", () => ({
+  isSSOFeatureEnabled: jest.fn<() => boolean>(),
+}));
+
 import fs from "fs/promises";
+import { sequelize } from "../../database/db";
 import { generateInviteTokenUntil } from "../jwt.utils";
 import { sendEmail } from "../../services/emailService";
 import { getUserByEmailQuery } from "../user.utils";
 import { getUserLanguage } from "../userPreference.utils";
 import { sendInviteEmail } from "../inviteEmail.utils";
+import { isSSOFeatureEnabled } from "../ssoConfig.utils";
 
 const mockGenerateInviteToken = generateInviteTokenUntil as jest.MockedFunction<
   typeof generateInviteTokenUntil
@@ -36,6 +44,8 @@ const mockSendEmail = sendEmail as jest.MockedFunction<typeof sendEmail>;
 const mockReadFile = fs.readFile as jest.MockedFunction<typeof fs.readFile>;
 const mockGetUserByEmail = getUserByEmailQuery as jest.MockedFunction<typeof getUserByEmailQuery>;
 const mockGetUserLanguage = getUserLanguage as jest.MockedFunction<typeof getUserLanguage>;
+
+const mockSsoFeature = isSSOFeatureEnabled as jest.MockedFunction<typeof isSSOFeatureEnabled>;
 
 const englishCopy = {
   heading: "Welcome to VerifyWise",
@@ -58,8 +68,12 @@ describe("inviteEmail.utils", () => {
     expiresAt: new Date("2026-11-05T12:00:00Z"),
   };
 
+  const mockSsoQuery = sequelize.query as unknown as jest.Mock<() => Promise<unknown[]>>;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSsoQuery.mockResolvedValue([]);
+    mockSsoFeature.mockReturnValue(true);
     mockGetUserByEmail.mockResolvedValue(null);
     mockGetUserLanguage.mockResolvedValue("en");
   });
@@ -96,6 +110,7 @@ describe("inviteEmail.utils", () => {
         "Create your account",
         "<mjml>template</mjml>",
         expect.any(Object),
+        { organizationId: 10 },
       );
       const callArgs = mockSendEmail.mock.calls[0];
       expect(callArgs[3]).toMatchObject({
@@ -103,6 +118,31 @@ describe("inviteEmail.utils", () => {
         link: "https://app.example.com/user-reg?token=mock-token-123",
         ...englishCopy,
       });
+    });
+
+    it("adds the SSO sign-in link when the organization has SSO enabled", async () => {
+      mockSsoQuery.mockResolvedValue([{ id: 4 }]);
+      await sendInviteEmail(params);
+      const data = mockSendEmail.mock.calls[0][3] as Record<string, string>;
+      expect(data.ssoLink).toBe("https://app.example.com/login?sso_org=10");
+      expect(data.ssoButtonHtml).toContain("sso_org=10");
+    });
+
+    it("leaves the SSO link out when the organization has no enabled SSO", async () => {
+      await sendInviteEmail(params);
+      const data = mockSendEmail.mock.calls[0][3] as Record<string, string>;
+      expect(data).not.toHaveProperty("ssoLink");
+      expect(data.ssoButtonHtml).toBe("");
+    });
+
+    it("leaves the SSO link out when single sign-on is off for the deployment", async () => {
+      mockSsoFeature.mockReturnValue(false);
+      mockSsoQuery.mockResolvedValue([{ id: 4 }]);
+      await sendInviteEmail(params);
+      const data = mockSendEmail.mock.calls[0][3] as Record<string, string>;
+      expect(data).not.toHaveProperty("ssoLink");
+      expect(data.ssoButtonHtml).toBe("");
+      expect(mockSsoQuery).not.toHaveBeenCalled();
     });
 
     it("sends a known recipient the join link, in their saved language", async () => {
@@ -133,6 +173,7 @@ describe("inviteEmail.utils", () => {
           thanks: "Vielen Dank.",
           footer: "Mit Sorgfalt gesendet von VerifyWise",
         }),
+        { organizationId: 10 },
       );
     });
 
@@ -151,6 +192,7 @@ describe("inviteEmail.utils", () => {
           thanks: "Merci.",
           footer: "Envoyé avec soin depuis VerifyWise",
         }),
+        { organizationId: 10 },
       );
     });
 
@@ -165,6 +207,7 @@ describe("inviteEmail.utils", () => {
         "Erstellen Sie Ihr Konto",
         "<mjml>template</mjml>",
         expect.objectContaining({ greeting: "Hallo John," }),
+        { organizationId: 10 },
       );
     });
 
@@ -181,6 +224,7 @@ describe("inviteEmail.utils", () => {
         "Treten Sie einer Organisation auf VerifyWise bei",
         "<mjml>template</mjml>",
         expect.objectContaining({ link: "https://app.example.com/join?token=mock-token-123" }),
+        { organizationId: 10 },
       );
     });
 

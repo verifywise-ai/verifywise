@@ -524,6 +524,24 @@ export async function scheduleMcpGatewayCleanup() {
   );
 }
 
+export async function scheduleAiGatewayLogSeal() {
+  logger.info("Adding AI Gateway log seal job to the queue...");
+  // Every 10 minutes: seal settled AI Gateway logs (spend, guardrail and
+  // Agent Control) into hash-chained batches, so later edits are detectable.
+  await automationQueue.upsertJobScheduler(
+    "ai_gateway_log_seal",
+    { pattern: "*/10 * * * *" },
+    {
+      name: "ai_gateway_log_seal",
+      data: { type: "ai_gateway_log_seal" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
 export async function scheduleProactiveRiskAnomalyDetection() {
   logger.info("Adding Proactive Risk Anomaly Detection jobs to the queue...");
   // Detect spikes in high/critical risks every 6 hours

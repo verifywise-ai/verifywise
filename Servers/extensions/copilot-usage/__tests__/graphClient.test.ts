@@ -17,6 +17,7 @@ jest.mock("../microsoftAuth", () => {
 import { GraphError, createGraphClient } from "../graphClient";
 import { MicrosoftAuthError } from "../microsoftAuth";
 
+const ORG = 7;
 const TENANT = "11111111-2222-3333-4444-555555555555";
 const GROUP = "22222222-2222-3333-4444-555555555555";
 const TOKEN = "bearer-secret-token";
@@ -37,7 +38,7 @@ function make(extra: { sleep?: jest.Mock; getToken?: jest.Mock } = {}) {
   return {
     sleep,
     getToken,
-    client: createGraphClient(TENANT, {
+    client: createGraphClient(ORG, TENANT, {
       fetch: mockSafeFetch as never,
       sleep,
       getToken,
@@ -76,7 +77,7 @@ describe("getGroupMembers", () => {
     await expect(client.getGroupMembers(GROUP)).resolves.toEqual(["u1", "u2"]);
     expect(urls()[0]).toMatch(`${BASE}/groups/${GROUP}/transitiveMembers`);
     expect(mockSafeFetch.mock.calls[0][1].headers.Authorization).toBe(`Bearer ${TOKEN}`);
-    expect(getToken).toHaveBeenCalledWith(TENANT, undefined);
+    expect(getToken).toHaveBeenCalledWith(ORG, TENANT, undefined);
   });
 
   it("follows @odata.nextLink and de-duplicates", async () => {
@@ -120,7 +121,7 @@ describe("getGroupMembers", () => {
   });
 
   it("refuses a tenant that is not a UUID", () => {
-    expect(() => createGraphClient("x/y")).toThrow(MicrosoftAuthError);
+    expect(() => createGraphClient(ORG, "x/y")).toThrow(MicrosoftAuthError);
   });
 
   it.each([
@@ -453,7 +454,7 @@ describe("token failures", () => {
     const { client } = make({ getToken });
     await expect(client.checkAccess()).resolves.toBeUndefined();
     expect(getToken).toHaveBeenCalledTimes(3);
-    expect(getToken).toHaveBeenLastCalledWith(TENANT, { fresh: true });
+    expect(getToken).toHaveBeenLastCalledWith(ORG, TENANT, { fresh: true });
   });
 
   it("ends checkAccess as unavailable after 5 token failures", async () => {
@@ -469,7 +470,7 @@ describe("checkAccess", () => {
     const getToken = jest.fn(async () => tokenWithRoles(ALL_ROLES));
     const { client } = make({ getToken });
     await expect(client.checkAccess()).resolves.toBeUndefined();
-    expect(getToken).toHaveBeenCalledWith(TENANT, { fresh: true });
+    expect(getToken).toHaveBeenCalledWith(ORG, TENANT, { fresh: true });
     expect(mockSafeFetch).not.toHaveBeenCalled();
   });
 

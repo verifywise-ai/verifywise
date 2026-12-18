@@ -1,6 +1,5 @@
 import { sendInAppNotification } from "./inAppNotification.service";
 import { sendSlackNotification } from "./slack/slackNotificationService";
-import { sendTeamsNotification } from "./teams/teamsNotification.service";
 import {
   ICreateNotification,
   IEmailNotificationConfig,
@@ -44,13 +43,11 @@ async function resolveInAppRecipients(
  * - `email`  — also send an email; the config is forwarded to the in-app
  *              service which owns the email delivery (rate-limited).
  * - `slack`  — send to the organization's Slack connections routed for the type.
- * - `teams`  — POST to a Microsoft Teams incoming webhook.
  */
 export interface IProactiveChannels {
   inApp?: boolean;
   email?: IEmailNotificationConfig;
   slack?: { userId: number; routingType: string };
-  teams?: { webhookUrl?: string | null };
 }
 
 /**
@@ -67,7 +64,7 @@ export interface IProactiveNotifyPayload {
 
 /**
  * Dispatch a notification to the requested channels (in-app, email,
- * Slack, Teams). Each channel sender is wrapped in its own try/catch so
+ * Slack). Each channel sender is wrapped in its own try/catch so
  * that a failure in one channel never blocks the others, and the whole
  * call never rejects.
  *
@@ -122,18 +119,6 @@ export const notifyProactive = async (
       );
     } catch (error) {
       logger.error("proactiveNotify: slack channel failed:", error);
-    }
-  }
-
-  // Microsoft Teams.
-  if (channels.teams) {
-    try {
-      await sendTeamsNotification(channels.teams.webhookUrl, {
-        title: payload.title,
-        text: payload.body,
-      });
-    } catch (error) {
-      logger.error("proactiveNotify: teams channel failed:", error);
     }
   }
 };

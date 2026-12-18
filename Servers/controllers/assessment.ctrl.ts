@@ -7,6 +7,7 @@ import {
   getAllAssessmentsQuery,
   getAssessmentByIdQuery,
   getAssessmentByProjectIdQuery,
+  isProjectInOrganizationQuery,
 } from "../utils/assessment.utils";
 import { getTopicByAssessmentIdQuery } from "../utils/topic.utils";
 import { getSubTopicsByTopicIdsQuery } from "../utils/subtopic.utils";
@@ -108,8 +109,11 @@ export async function createAssessment(req: Request, res: Response): Promise<any
   });
 
   try {
-    const assessmentData = req.body;
-    assessmentData.organization_id = req.organizationId!;
+    // Only project_id comes from the body; the organization is the caller's.
+    const assessmentData = {
+      project_id: req.body?.project_id,
+      organization_id: req.organizationId!,
+    };
 
     // Validate required fields
     if (!assessmentData.project_id) {
@@ -120,6 +124,13 @@ export async function createAssessment(req: Request, res: Response): Promise<any
           field: "project_id",
         }),
       );
+    }
+
+    if (
+      !(await isProjectInOrganizationQuery(Number(assessmentData.project_id), req.organizationId!))
+    ) {
+      await transaction.rollback();
+      return res.status(404).json(STATUS_CODE[404](req.t!("Project not found")));
     }
 
     const createdAssessment = await AssessmentModel.CreateNewAssessment(assessmentData);
@@ -193,7 +204,8 @@ export async function updateAssessmentById(req: Request, res: Response): Promise
   });
 
   try {
-    const assessmentData = req.body;
+    // Only project_id may change; the organization and other columns are not the caller's to set.
+    const assessmentData = { project_id: req.body?.project_id };
 
     if (!assessmentData.project_id) {
       await transaction.rollback();
@@ -205,8 +217,16 @@ export async function updateAssessmentById(req: Request, res: Response): Promise
       );
     }
 
+    if (
+      !(await isProjectInOrganizationQuery(Number(assessmentData.project_id), req.organizationId!))
+    ) {
+      await transaction.rollback();
+      return res.status(404).json(STATUS_CODE[404](req.t!("Project not found")));
+    }
+
     const [updatedCount, updatedAssessments] = await AssessmentModel.UpdateAssessment(
       assessmentId,
+      req.organizationId!,
       assessmentData,
     );
 

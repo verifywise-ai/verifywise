@@ -4,6 +4,7 @@ vi.mock("../../../infrastructure/api/networkServices", () => ({
   apiServices: {
     get: vi.fn(),
     put: vi.fn(),
+    post: vi.fn(),
   },
 }));
 
@@ -193,32 +194,62 @@ describe("ssoConfig.repository", () => {
     });
   });
 
-  describe("GetSsoOrgs", () => {
-    it("makes a get request with the default provider when none is given", async () => {
+  describe("GetSsoLoginMode", () => {
+    it("reads the login mode without a global error toast", async () => {
+      const mode = { mode: "discover", legacyOrganizations: [{ id: 1, name: "Org" }] };
       vi.mocked(apiServices.get).mockResolvedValue({
         status: 200,
         statusText: "OK",
-        data: { data: [{ id: 1, name: "Org" }] },
+        data: { data: mode },
       });
-      const { GetSsoOrgs } = await import("../ssoConfig.repository");
+      const { GetSsoLoginMode } = await import("../ssoConfig.repository");
 
-      const result = await GetSsoOrgs();
+      const result = await GetSsoLoginMode();
 
-      expect(apiServices.get).toHaveBeenCalledWith("ssoConfig/orgs?provider=AzureAD");
-      expect(result).toEqual([{ id: 1, name: "Org" }]);
+      expect(apiServices.get).toHaveBeenCalledWith("ssoConfig/login-mode", {
+        suppressGlobalErrorToast: true,
+      });
+      expect(result).toEqual(mode);
     });
+  });
 
-    it("makes a get request with the given provider", async () => {
-      vi.mocked(apiServices.get).mockResolvedValue({
+  describe("DiscoverSso", () => {
+    it("posts the email and returns the match", async () => {
+      const match = {
+        found: true,
+        organizationId: 4,
+        providers: { AzureAD: { tenantId: "t", clientId: "c" } },
+      };
+      vi.mocked(apiServices.post).mockResolvedValue({
         status: 200,
         statusText: "OK",
-        data: { data: [] },
+        data: { data: match },
       });
-      const { GetSsoOrgs } = await import("../ssoConfig.repository");
+      const { DiscoverSso } = await import("../ssoConfig.repository");
 
-      await GetSsoOrgs("Okta");
+      const result = await DiscoverSso("jane@acme.com");
 
-      expect(apiServices.get).toHaveBeenCalledWith("ssoConfig/orgs?provider=Okta");
+      expect(apiServices.post).toHaveBeenCalledWith(
+        "ssoConfig/discover",
+        { email: "jane@acme.com" },
+        { suppressGlobalErrorToast: true },
+      );
+      expect(result).toEqual(match);
+    });
+  });
+
+  describe("SendSsoOptions", () => {
+    it("posts the email", async () => {
+      vi.mocked(apiServices.post).mockResolvedValue({ status: 200, statusText: "OK", data: {} });
+      const { SendSsoOptions } = await import("../ssoConfig.repository");
+
+      await SendSsoOptions("jane@acme.com");
+
+      expect(apiServices.post).toHaveBeenCalledWith(
+        "ssoConfig/send-options",
+        { email: "jane@acme.com" },
+        { suppressGlobalErrorToast: true },
+      );
     });
   });
 });

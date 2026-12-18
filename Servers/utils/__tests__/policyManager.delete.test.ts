@@ -14,19 +14,19 @@ jest.mock("../changeHistory.base.utils", () => ({
   recordEntityDeletion: jest.fn(),
 }));
 jest.mock("../customField.utils", () => ({
-  deleteAllCustomFieldValuesForEntityQuery: jest.fn(),
+  deleteAllCustomFieldValuesForEntitiesQuery: jest.fn(),
   fetchCustomFieldsForEntities: jest.fn(),
 }));
 jest.mock("../notification.utils", () => ({
-  deleteNotificationsByEntityQuery: jest.fn(),
+  deleteNotificationsByEntitiesQuery: jest.fn(),
 }));
 
 import { sequelize } from "../../database/db";
 import { deletePolicyByIdQuery, deletePolicyLeftoversQuery } from "../policyManager.utils";
 import { runInSavepoint } from "../../config/changeHistory.config";
 import { recordEntityDeletion } from "../changeHistory.base.utils";
-import { deleteAllCustomFieldValuesForEntityQuery } from "../customField.utils";
-import { deleteNotificationsByEntityQuery } from "../notification.utils";
+import { deleteAllCustomFieldValuesForEntitiesQuery } from "../customField.utils";
+import { deleteNotificationsByEntitiesQuery } from "../notification.utils";
 import { NotificationEntityType } from "../../domain.layer/interfaces/i.notification";
 
 const mockQuery = sequelize.query as jest.MockedFunction<typeof sequelize.query>;
@@ -44,8 +44,8 @@ describe("deletePolicyByIdQuery", () => {
     const issued = mockQuery.mock.calls.map((c) => String(c[0]));
     expect(issued.some((sql) => sql.trim().startsWith("DELETE"))).toBe(false);
     expect(recordEntityDeletion).not.toHaveBeenCalled();
-    expect(deleteAllCustomFieldValuesForEntityQuery).not.toHaveBeenCalled();
-    expect(deleteNotificationsByEntityQuery).not.toHaveBeenCalled();
+    expect(deleteAllCustomFieldValuesForEntitiesQuery).not.toHaveBeenCalled();
+    expect(deleteNotificationsByEntitiesQuery).not.toHaveBeenCalled();
   });
 
   it("removes the leftovers org-scoped on the transaction, then records the deletion", async () => {
@@ -77,11 +77,11 @@ describe("deletePolicyByIdQuery", () => {
     expect(String(deletes[3][0])).toContain("resource_type = 'policy'");
     expect(tables).not.toContain("policy_change_history");
 
-    expect(deleteAllCustomFieldValuesForEntityQuery).toHaveBeenCalledWith("policy", 10, 4, tx);
+    expect(deleteAllCustomFieldValuesForEntitiesQuery).toHaveBeenCalledWith("policy", [10], 4, tx);
     // The policy's in-app notifications go too, org-scoped, in the same transaction.
-    expect(deleteNotificationsByEntityQuery).toHaveBeenCalledWith(
+    expect(deleteNotificationsByEntitiesQuery).toHaveBeenCalledWith(
       NotificationEntityType.POLICY,
-      10,
+      [10],
       4,
       tx,
     );
@@ -118,8 +118,8 @@ describe("deletePolicyLeftoversQuery", () => {
   it("does nothing for an empty list", async () => {
     await deletePolicyLeftoversQuery(4, [], tx);
     expect(mockQuery).not.toHaveBeenCalled();
-    expect(deleteNotificationsByEntityQuery).not.toHaveBeenCalled();
-    expect(deleteAllCustomFieldValuesForEntityQuery).not.toHaveBeenCalled();
+    expect(deleteNotificationsByEntitiesQuery).not.toHaveBeenCalled();
+    expect(deleteAllCustomFieldValuesForEntitiesQuery).not.toHaveBeenCalled();
   });
 
   it("removes every listed policy's leftovers, org-scoped, on the transaction", async () => {
@@ -138,14 +138,20 @@ describe("deletePolicyLeftoversQuery", () => {
       expect((call[1] as any).replacements).toEqual({ organizationId: 4, ids: [10, 11] });
       expect((call[1] as any).transaction).toBe(tx);
     }
-    for (const id of [10, 11]) {
-      expect(deleteNotificationsByEntityQuery).toHaveBeenCalledWith(
-        NotificationEntityType.POLICY,
-        id,
-        4,
-        tx,
-      );
-      expect(deleteAllCustomFieldValuesForEntityQuery).toHaveBeenCalledWith("policy", id, 4, tx);
-    }
+    // One batched call each for all listed policies, not one per policy.
+    expect(deleteNotificationsByEntitiesQuery).toHaveBeenCalledTimes(1);
+    expect(deleteNotificationsByEntitiesQuery).toHaveBeenCalledWith(
+      NotificationEntityType.POLICY,
+      [10, 11],
+      4,
+      tx,
+    );
+    expect(deleteAllCustomFieldValuesForEntitiesQuery).toHaveBeenCalledTimes(1);
+    expect(deleteAllCustomFieldValuesForEntitiesQuery).toHaveBeenCalledWith(
+      "policy",
+      [10, 11],
+      4,
+      tx,
+    );
   });
 });

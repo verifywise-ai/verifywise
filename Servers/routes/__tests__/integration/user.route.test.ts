@@ -15,6 +15,9 @@ jest.mock("../../../controllers/user.ctrl", () => ({
   getUserById: jest.fn((_req: any, res: any) => res.status(200).json({ id: 1, email: "a@b.com" })),
   loginUser: jest.fn((_req: any, res: any) => res.status(200).json({ token: "jwt" })),
   selectLoginOrganization: jest.fn((_req: any, res: any) => res.status(202).json({ token: "jwt" })),
+  verifyLoginMfa: jest.fn((_req: any, res: any) => res.status(202).json({ token: "jwt" })),
+  startMfaSetup: jest.fn((_req: any, res: any) => res.status(200).json({ secret: "s" })),
+  confirmMfaSetup: jest.fn((_req: any, res: any) => res.status(202).json({ token: "jwt" })),
   loginUserWithMicrosoft: jest.fn((_req: any, res: any) => res.status(200).json({ token: "jwt" })),
   loginUserWithOidc: jest.fn((_req: any, res: any) => res.status(200).json({ token: "jwt" })),
   updateUserById: jest.fn((_req: any, res: any) => res.status(200).json({ updated: true })),
@@ -33,6 +36,18 @@ jest.mock("../../../controllers/user.ctrl", () => ({
   ),
   patchPreferencesForCurrentUser: jest.fn((_req: any, res: any) =>
     res.status(200).json({ date_format: "MM-DD-YYYY", language: "de" }),
+  ),
+}));
+
+jest.mock("../../../controllers/mfa.ctrl", () => ({
+  getMfaStatusHandler: jest.fn((_req: any, res: any) => res.status(200).json({ enabled: false })),
+  enrollMfaHandler: jest.fn((_req: any, res: any) => res.status(200).json({ secret: "s" })),
+  confirmMfaEnrollmentHandler: jest.fn((_req: any, res: any) =>
+    res.status(200).json({ recoveryCodes: [] }),
+  ),
+  disableMfaHandler: jest.fn((_req: any, res: any) => res.status(200).json({ message: "ok" })),
+  rotateRecoveryCodesHandler: jest.fn((_req: any, res: any) =>
+    res.status(200).json({ recoveryCodes: [] }),
   ),
 }));
 
@@ -101,6 +116,24 @@ describe("POST /api/users/login", () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty("token");
+  });
+});
+
+describe("MFA routes", () => {
+  it("wires the login MFA and authenticated MFA endpoints", async () => {
+    const app = createUserTestApp();
+    expect((await request(app).post("/api/users/login/mfa").send({})).status).toBe(202);
+    expect((await request(app).post("/api/users/login/mfa-setup/enroll").send({})).status).toBe(
+      200,
+    );
+    expect((await request(app).post("/api/users/login/mfa-setup/verify").send({})).status).toBe(
+      202,
+    );
+    expect((await request(app).get("/api/users/mfa/status")).status).toBe(200);
+    expect((await request(app).post("/api/users/mfa/enroll").send({})).status).toBe(200);
+    expect((await request(app).post("/api/users/mfa/verify").send({})).status).toBe(200);
+    expect((await request(app).post("/api/users/mfa/disable").send({})).status).toBe(200);
+    expect((await request(app).post("/api/users/mfa/recovery-codes").send({})).status).toBe(200);
   });
 });
 

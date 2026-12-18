@@ -747,6 +747,10 @@ export const de: Record<string, string> = {
   "Create new LLM key": "Neuen LLM-Schlüssel erstellen",
   "Create treatment plans": "Behandlungspläne erstellen",
   "Delete account": "Konto löschen",
+  "Personal details": "Persönliche Daten",
+  "Change password": "Passwort ändern",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Beachten Sie, dass beim Löschen Ihres Kontos alle Daten aus unserem System entfernt werden. Dies ist dauerhaft und kann nicht rückgängig gemacht werden.",
   "Delete API key": "API-Schlüssel löschen",
   "Delete chat": "Chat löschen",
   "Delete demo data": "Demodaten löschen",
@@ -4602,6 +4606,8 @@ export const de: Record<string, string> = {
     "Lieferantenrecherche, Framework-Anforderungen in Berichten und Freigaben für Anwendungsfälle",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "Die EU-KI-Verordnung für die Organisation, Saudi NAII und MCP-Anmeldung",
+  "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
+    "Zwei-Faktor-Authentifizierung, Prüfung der Copilot-Nutzung und Ausgabenlimits im AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":
     "OpenID-Connect-Anmeldung, Vorlagen für Anwendungsfälle und Nachweisvorschläge",
   // Unified sidebar (phase 2)
@@ -5594,6 +5600,10 @@ export const fr: Record<string, string> = {
   "Create new LLM key": "Créer une nouvelle clé LLM",
   "Create treatment plans": "Créer des plans de traitement",
   "Delete account": "Supprimer le compte",
+  "Personal details": "Informations personnelles",
+  "Change password": "Changer le mot de passe",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Notez que la suppression de votre compte efface toutes vos données de notre système. Cette action est définitive et irréversible.",
   "Delete API key": "Supprimer la clé API",
   "Delete chat": "Supprimer le chat",
   "Delete demo data": "Supprimer les données de démonstration",
@@ -9447,6 +9457,8 @@ export const fr: Record<string, string> = {
     "Recherche sur les fournisseurs, exigences des référentiels dans les rapports et approbation des cas d'usage",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "L'AI Act de l'UE pour l'organisation, le NAII saoudien et la connexion MCP",
+  "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
+    "Authentification à deux facteurs, contrôle de l'utilisation de Copilot et plafonds de dépenses dans l'AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":
     "Connexion OpenID Connect, modèles de cas d'usage et suggestions de preuves",
 
@@ -10441,6 +10453,10 @@ export const es: Record<string, string> = {
   "Create new LLM key": "Crear nueva clave de LLM",
   "Create treatment plans": "Crear planes de tratamiento",
   "Delete account": "Eliminar cuenta",
+  "Personal details": "Datos personales",
+  "Change password": "Cambiar contraseña",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Tenga en cuenta que eliminar su cuenta borrará todos sus datos de nuestro sistema. Esto es permanente y no se puede recuperar.",
   "Delete API key": "Eliminar clave de API",
   "Delete chat": "Eliminar chat",
   "Delete demo data": "Eliminar datos de demostración",
@@ -14294,6 +14310,8 @@ export const es: Record<string, string> = {
     "Investigación de proveedores, requisitos de marcos en los informes y aprobación de casos de uso",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "La Ley de IA de la UE para la organización, el NAII saudí y el inicio de sesión de MCP",
+  "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
+    "Autenticación de dos factores, control del uso de Copilot y límites de gasto en el AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":
     "Inicio de sesión con OpenID Connect, plantillas de casos de uso y sugerencias de evidencias",
   // Unified sidebar (phase 2)

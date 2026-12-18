@@ -56,7 +56,7 @@ export type TriggerType =
   | "ai_detection_scan_failed"
   | "scheduled_report";
 
-export type ActionType = "send_email";
+export type ActionType = "send_email" | "send_teams_message";
 
 export interface TriggerTemplate {
   type: TriggerType;

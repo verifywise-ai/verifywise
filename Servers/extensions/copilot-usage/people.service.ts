@@ -125,11 +125,13 @@ async function readEarlierFloor(orgId: number, transaction: Transaction): Promis
 export async function refreshPeople(p: {
   orgId: number;
   tenantId: string;
+  /** The organization's hash key (hashKeyFor). */
+  hashKey: string;
   members: TeamMembers[];
   now: Date;
   transaction: Transaction;
 }): Promise<void> {
-  const { orgId, tenantId, now, transaction } = p;
+  const { orgId, tenantId, hashKey, now, transaction } = p;
   await lockConnection(orgId, transaction);
 
   const read = new Map(p.members.map(({ team, userIds }) => [team.group_id, userIds]));
@@ -152,7 +154,7 @@ export async function refreshPeople(p: {
   const added: Array<{ person_hash: string; user_id_encrypted: string; group_id: string }> = [];
   const known = new Set(stored.map((person) => person.person_hash));
   for (const [userId, team] of teamOf) {
-    const hash = personHash(tenantId, userId);
+    const hash = personHash(hashKey, tenantId, userId);
     if (known.has(hash)) groupOf.set(hash, team.group_id);
     else {
       added.push({

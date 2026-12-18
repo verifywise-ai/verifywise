@@ -8,7 +8,9 @@ import { getAllProjectsQuery, updateProjectUpdatedByIdQuery } from "../utils/pro
 import { RequestWithFile, UploadedFile } from "../utils/question.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import {
+  countAnswersEUByProjectFrameworkIds,
   countAnswersEUByProjectId,
+  countSubControlsEUByProjectFrameworkIds,
   countSubControlsEUByProjectId,
   deleteAssessmentEUByProjectIdQuery,
   deleteComplianeEUByProjectIdQuery,
@@ -1103,25 +1105,24 @@ export async function getAllProjectsAssessmentProgress(req: Request, res: Respon
 
     const projects = await getAllProjectsQuery({ userId, role }, req.organizationId!);
     if (projects && projects.length > 0) {
-      await Promise.all(
-        projects.map(async (project) => {
-          // calculating assessments
-          const projectFrameworkId = (
-            project as unknown as { dataValues: IProjectAttributes }
-          ).dataValues.framework
-            ?.filter((f) => f.framework_id === 1)
-            .map((f) => f.project_framework_id)[0];
-          if (!projectFrameworkId) {
-            return;
-          }
-          const { totalAssessments, answeredAssessments } = await countAnswersEUByProjectId(
-            projectFrameworkId,
-            req.organizationId!,
-          );
-          totalNumberOfQuestions += parseInt(totalAssessments);
-          totalNumberOfAnsweredQuestions += parseInt(answeredAssessments);
-        }),
+      // [0] assuming that the project has only one EU framework (if it has)
+      const projectFrameworkIds = projects
+        .map(
+          (project) =>
+            (project as unknown as { dataValues: IProjectAttributes }).dataValues.framework
+              ?.filter((f) => f.framework_id === 1)
+              .map((f) => f.project_framework_id)[0],
+        )
+        .filter((id): id is number => typeof id === "number");
+      // one batched count instead of one query per project framework
+      const counts = await countAnswersEUByProjectFrameworkIds(
+        projectFrameworkIds,
+        req.organizationId!,
       );
+      for (const count of counts.values()) {
+        totalNumberOfQuestions += count.totalAssessments;
+        totalNumberOfAnsweredQuestions += count.answeredAssessments;
+      }
 
       await logSuccess({
         eventType: "Read",
@@ -1193,25 +1194,24 @@ export async function getAllProjectsComplianceProgress(req: Request, res: Respon
 
     const projects = await getAllProjectsQuery({ userId, role }, req.organizationId!);
     if (projects && projects.length > 0) {
-      await Promise.all(
-        projects.map(async (project) => {
-          // [0] assuming that the project has only one EU framework (if it has))
-          const projectFrameworkId = (
-            project as unknown as { dataValues: IProjectAttributes }
-          ).dataValues.framework
-            ?.filter((f) => f.framework_id === 1)
-            .map((f) => f.project_framework_id)[0];
-          if (!projectFrameworkId) {
-            return;
-          }
-          const { totalSubcontrols, doneSubcontrols } = await countSubControlsEUByProjectId(
-            projectFrameworkId,
-            req.organizationId!,
-          );
-          totalNumberOfSubcontrols += parseInt(totalSubcontrols);
-          totalNumberOfDoneSubcontrols += parseInt(doneSubcontrols);
-        }),
+      // [0] assuming that the project has only one EU framework (if it has)
+      const projectFrameworkIds = projects
+        .map(
+          (project) =>
+            (project as unknown as { dataValues: IProjectAttributes }).dataValues.framework
+              ?.filter((f) => f.framework_id === 1)
+              .map((f) => f.project_framework_id)[0],
+        )
+        .filter((id): id is number => typeof id === "number");
+      // one batched visibility + count pass instead of ~3 queries per project
+      const counts = await countSubControlsEUByProjectFrameworkIds(
+        projectFrameworkIds,
+        req.organizationId!,
       );
+      for (const count of counts.values()) {
+        totalNumberOfSubcontrols += count.totalSubcontrols;
+        totalNumberOfDoneSubcontrols += count.doneSubcontrols;
+      }
 
       await logSuccess({
         eventType: "Read",
