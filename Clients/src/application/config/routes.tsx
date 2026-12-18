@@ -240,6 +240,7 @@ const SubmissionSuccess = lazyRoute(
   () => import("../../presentation/pages/PublicIntakeForm/SubmissionSuccess"),
 );
 const AITrustCentrePublic = lazyRoute(() => import("../../presentation/pages/AITrustCentrePublic"));
+const VendorPortal = lazyRoute(() => import("../../presentation/pages/VendorPortal"));
 const SharedView = lazyRoute(() => import("../../presentation/pages/SharedView"));
 
 // ── Dev-only routes ───────────────────────────────────────────────────
@@ -1438,6 +1439,17 @@ export const createRoutes = (
     element={
       <Suspense fallback={<LazyFallback />}>
         <AITrustCentrePublic />
+      </Suspense>
+    }
+  />,
+  // Vendor portal (vendor assessments extension): a vendor contact signs in with the link of an
+  // invitation and an emailed code. Not behind ProtectedRoute: it has no staff session.
+  <Route
+    key="vendorPortal"
+    path="/vendor-portal"
+    element={
+      <Suspense fallback={<LazyFallback />}>
+        <VendorPortal />
       </Suspense>
     }
   />,

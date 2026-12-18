@@ -9,7 +9,7 @@ import {
   Typography,
   useTheme,
 } from "@mui/material";
-import { ArrowLeft, ChevronLeft, ChevronRight, FileText, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Eye, FileText, Plus, Trash2 } from "lucide-react";
 import { PageBreadcrumbs } from "../../../components/breadcrumbs/PageBreadcrumbs";
 import Alert from "../../../components/Alert";
 import Chip from "../../../components/Chip";
@@ -32,9 +32,12 @@ import { FieldEditor } from "../../IntakeFormBuilder/FieldEditor";
 import { FieldPalette } from "../../IntakeFormBuilder/FieldPalette";
 import { FormCanvas, type FormCanvasHandle } from "../../IntakeFormBuilder/FormCanvas";
 import type { FormField } from "../../IntakeFormBuilder/types";
+import StandardModal from "../../../components/Modals/StandardModal";
+import QuestionnaireForm from "../../VendorPortal/QuestionnaireForm";
 import QuestionSettings from "./QuestionSettings";
 import {
   draftProblems,
+  previewQuestions,
   moveWithinSection,
   newQuestionId,
   newSectionId,
@@ -77,6 +80,7 @@ export default function QuestionnaireBuilderPage() {
   const [saved, setSaved] = useState(false);
   const [deletingSection, setDeletingSection] = useState<VendorQuestionSection | null>(null);
   const [ready, setReady] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const canvasRef = useRef<FormCanvasHandle>(null);
 
   // The template is copied into the builder once; the builder owns it from then on.
@@ -315,6 +319,14 @@ export default function QuestionnaireBuilderPage() {
                     </Typography>
                   )}
                   <CustomizableButton
+                    variant="outlined"
+                    icon={<Eye size={16} />}
+                    isDisabled={questions.length === 0}
+                    onClick={() => setPreviewing(true)}
+                  >
+                    Preview as vendor
+                  </CustomizableButton>
+                  <CustomizableButton
                     variant="contained"
                     isDisabled={save.isPending || (!isDirty && !isNew)}
                     onClick={handleSave}
@@ -497,6 +509,25 @@ export default function QuestionnaireBuilderPage() {
           )}
         </Box>
       </Box>
+      {previewing && (
+        <StandardModal
+          isOpen
+          onClose={() => setPreviewing(false)}
+          title="Preview as vendor"
+          description="The questionnaire as the vendor contact sees it in the portal. Nothing you enter here is saved."
+          maxWidth="860px"
+          hideSubmitButton
+          cancelButtonText="Close"
+        >
+          <QuestionnaireForm
+            preview
+            questions={previewQuestions(toSchema(sections, questions))}
+            answers={{}}
+            files={[]}
+            round={1}
+          />
+        </StandardModal>
+      )}
       {deletingSection && (
         <ConfirmationModal
           title="Delete this section?"

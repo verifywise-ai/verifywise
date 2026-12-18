@@ -3,6 +3,7 @@ import {
   VendorQuestionSection,
   VendorQuestionnaireSchema,
 } from "../../../../domain/interfaces/i.vendorAssessment";
+import type { PortalQuestions } from "../../../../domain/interfaces/i.vendorPortal";
 import type { FormField } from "../../IntakeFormBuilder/types";
 
 export const SCHEMA_VERSION = "1";
@@ -125,5 +126,29 @@ export function toSchema(
         ...(clauses.length > 0 ? { clauses } : {}),
       };
     }),
+  };
+}
+
+/**
+ * A questionnaire as the vendor portal gets it: what the server sends a vendor contact, so
+ * without the framework references and the risks on options, which are for staff.
+ */
+export function previewQuestions(schema: VendorQuestionnaireSchema): PortalQuestions {
+  return {
+    sections: schema.sections,
+    fields: schema.fields.map((question) => ({
+      id: question.id,
+      type: question.type,
+      label: question.label,
+      order: question.order,
+      sectionId: question.sectionId,
+      helpText: question.helpText,
+      placeholder: question.placeholder,
+      required: question.validation?.required === true,
+      options: question.options?.map(({ value, label }) => ({ value, label })),
+      evidence: question.evidence,
+      evidenceRequiredFor: question.evidenceRequiredFor,
+      evidenceHint: question.evidenceHint,
+    })),
   };
 }
