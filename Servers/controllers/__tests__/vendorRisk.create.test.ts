@@ -476,4 +476,18 @@ describe("createVendorRisk", () => {
 
     expect(transaction.rollback).toHaveBeenCalledTimes(1);
   });
+
+  it("answers 400 for an empty risk description before opening a transaction", async () => {
+    const res = makeRes();
+
+    await createVendorRisk(makeReq({ body: { ...requestBody, risk_description: "" } }), res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "Bad Request",
+      data: "risk_description is required",
+    });
+    expect(sequelize.transaction).not.toHaveBeenCalled();
+    expect(createNewVendorRiskQuery).not.toHaveBeenCalled();
+  });
 });
