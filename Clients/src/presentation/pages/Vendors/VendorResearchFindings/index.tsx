@@ -44,7 +44,11 @@ import type {
   VendorRiskFormDetails,
   VendorRiskPreview,
 } from "../../../../domain/interfaces/i.vendor";
-import type { VendorRiskFinding } from "../../../../domain/interfaces/i.vendorResearch";
+import {
+  isQuestionnaireFinding,
+  type FindingOrigin,
+  type VendorRiskFinding,
+} from "../../../../domain/interfaces/i.vendorResearch";
 import { fill } from "../../../../i18n/fill";
 import DismissFindingModal, { type DismissalBody } from "./DismissFindingModal";
 import FindingRow, { type RowAction } from "./FindingRow";
@@ -73,7 +77,14 @@ interface VendorResearchFindingsProps {
   onOpenRisk: (vendorRiskId: number) => void;
   /** Hands a toast to the page. */
   onNotify: (alert: ResearchAlert) => void;
+  /**
+   * Whether the organization uses vendor assessments: the list can then be narrowed to one source,
+   * and a suggestion from a questionnaire links to its assessment.
+   */
+  questionnaires?: boolean;
 }
+
+const ALL_SOURCES = "all";
 
 /**
  * The risks the research agent suggested for the vendors, waiting to be added to the register
@@ -90,7 +101,7 @@ interface VendorResearchFindingsProps {
  * saving there accepts it with what is on screen, in one request. Closing the form changes
  * nothing, and the finding stays pending.
  *
- * It is the content of the Research findings tab of the Vendors page, which holds its title and
+ * It is the content of the Suggested risks tab of the Vendors page, which holds its title and
  * the count of what is pending. The findings are AI-written from web sources, so the top of the
  * tab always says to verify them.
  */
@@ -98,6 +109,7 @@ export default function VendorResearchFindings({
   vendors,
   onOpenRisk,
   onNotify,
+  questionnaires = false,
 }: VendorResearchFindingsProps) {
   const { t } = useTranslation();
   const canEdit = useCan("vendor.edit");
@@ -115,6 +127,8 @@ export default function VendorResearchFindings({
   const [seenUrlVendorId, setSeenUrlVendorId] = useState(urlVendorId);
   const [vendorId, setVendorId] = useState(initialVendorId);
   const [lastAcceptedRiskId, setLastAcceptedRiskId] = useState<number | null>(null);
+  // Every source unless the person narrows the list: research, or questionnaire answers.
+  const [source, setSource] = useState<FindingOrigin | null>(null);
   // The start on the vendors table can be answered after the person has come here: the run is
   // followed then too, as the one that was there when the section opened would have been.
   useFollowedResearchVendorWhileOpen((followed) => {
@@ -152,6 +166,7 @@ export default function VendorResearchFindings({
   const findings = useVendorRiskFindingPages({
     status: "pending",
     ...(vendorId !== null ? { vendorId } : {}),
+    ...(source !== null ? { source } : {}),
     limit: FINDINGS_LIMIT,
   });
   const accept = useAcceptFinding();
@@ -263,9 +278,13 @@ export default function VendorResearchFindings({
   const previewOf = (finding: VendorRiskFinding): VendorRiskPreview => ({
     key: finding.id,
     title: t("Review suggested risk"),
-    description: t(
-      "Suggested by the research agent from web sources. Check the details, change what is not right, then save to add this risk to the vendor risk register.",
-    ),
+    description: isQuestionnaireFinding(finding)
+      ? t(
+          "Suggested from the vendor's questionnaire answers. Check the details, change what is not right, then save to add this risk to the vendor risk register.",
+        )
+      : t(
+          "Suggested by the research agent from web sources. Check the details, change what is not right, then save to add this risk to the vendor risk register.",
+        ),
     values: {
       vendor_id: finding.vendor_id,
       risk_description: finding.risk_description,
@@ -374,7 +393,7 @@ export default function VendorResearchFindings({
     if (findings.isError) {
       return (
         <InlineError
-          message="Could not load research findings."
+          message="Could not load the suggested risks."
           onRetry={() => void findings.refetch()}
         />
       );
@@ -382,7 +401,7 @@ export default function VendorResearchFindings({
     // An empty list is only called empty or not set up once the settings are known.
     if (findings.data === undefined || (rows.length === 0 && config.isPending)) {
       return (
-        <Stack role="status" aria-label="Loading research findings">
+        <Stack role="status" aria-label="Loading suggested risks">
           <CustomizableSkeleton variant="rounded" width="100%" height={120} />
           <CustomizableSkeleton variant="rounded" width="100%" height={120} />
         </Stack>
@@ -392,7 +411,7 @@ export default function VendorResearchFindings({
       return (
         <Stack
           component="ul"
-          aria-label="Pending research findings"
+          aria-label="Pending suggested risks"
           sx={{ gap: "16px", m: 0, p: 0, listStyle: "none" }}
         >
           {groups.map((group) => {
@@ -426,6 +445,7 @@ export default function VendorResearchFindings({
                       showCategory={vendorId === null}
                       onPreview={setPreviewing}
                       onDismiss={setDismissing}
+                      linkToAssessment={questionnaires}
                       rowRef={(element) => {
                         if (element) rowElements.current.set(finding.id, element);
                         else rowElements.current.delete(finding.id);
@@ -441,7 +461,7 @@ export default function VendorResearchFindings({
     }
     return (
       <Stack sx={{ alignItems: "center", gap: "4px", py: "24px", textAlign: "center" }}>
-        {notConfigured ? (
+        {notConfigured && source !== "questionnaire" ? (
           <>
             <Typography ref={emptyElement} tabIndex={-1} sx={emptyTextSx}>
               Vendor research is not set up.
@@ -461,7 +481,7 @@ export default function VendorResearchFindings({
           </>
         ) : (
           <Typography ref={emptyElement} tabIndex={-1} sx={emptyTextSx}>
-            No pending research findings.
+            No pending suggested risks.
           </Typography>
         )}
       </Stack>
@@ -502,7 +522,7 @@ export default function VendorResearchFindings({
 
         {/* Before research is set up there is nothing to filter, unless findings from an earlier
             key are still pending. */}
-        {!(notConfigured && rows.length === 0 && vendorId === null) && (
+        {!(notConfigured && rows.length === 0 && vendorId === null && source === null) && (
           <Stack
             direction="row"
             sx={{
@@ -512,18 +532,38 @@ export default function VendorResearchFindings({
               flexWrap: "wrap",
             }}
           >
-            <Select
-              id="research-findings-vendor"
-              label="Vendor"
-              value={vendorId ?? ALL_VENDORS}
-              items={vendorOptions}
-              sx={{ width: "260px" }}
-              onChange={(event) => {
-                const next = event.target.value;
-                setVendorId(next === ALL_VENDORS ? null : Number(next));
-                setLastAcceptedRiskId(null);
-              }}
-            />
+            <Stack direction="row" sx={{ alignItems: "flex-end", gap: "12px", flexWrap: "wrap" }}>
+              <Select
+                id="research-findings-vendor"
+                label="Vendor"
+                value={vendorId ?? ALL_VENDORS}
+                items={vendorOptions}
+                sx={{ width: "260px" }}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setVendorId(next === ALL_VENDORS ? null : Number(next));
+                  setLastAcceptedRiskId(null);
+                }}
+              />
+              {questionnaires && (
+                <Select
+                  id="suggested-risks-source"
+                  label="Source"
+                  value={source ?? ALL_SOURCES}
+                  items={[
+                    { _id: ALL_SOURCES, name: t("All sources") },
+                    { _id: "research", name: t("Research") },
+                    { _id: "questionnaire", name: t("Questionnaires") },
+                  ]}
+                  sx={{ width: "200px" }}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setSource(next === ALL_SOURCES ? null : (next as FindingOrigin));
+                    setLastAcceptedRiskId(null);
+                  }}
+                />
+              )}
+            </Stack>
             {canChooseKeys && (
               <CustomizableButton
                 variant="outlined"

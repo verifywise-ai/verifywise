@@ -37,7 +37,7 @@ export function alertForStarted(
   return {
     variant: "success",
     body: fill(
-      t("Research started for {vendorName}. Findings appear on the Research findings tab."),
+      t("Research started for {vendorName}. Findings appear on the Suggested risks tab."),
       {
         vendorName,
       },

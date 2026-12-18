@@ -53,6 +53,8 @@ vi.mock("../../../../components/Layout/PageHeaderExtended", () => ({
     </div>
   ),
 }));
+// The suggested risks have their own tests (AssessmentSuggestions.test.tsx).
+vi.mock("../AssessmentSuggestions", () => ({ default: () => null }));
 vi.mock("react-router", async (original) => ({
   ...(await original<object>()),
   useNavigate: () => mocks.navigate,

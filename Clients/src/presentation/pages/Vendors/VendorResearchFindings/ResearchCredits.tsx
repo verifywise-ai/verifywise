@@ -4,6 +4,7 @@ import { VWLink } from "../../../components/Link";
 import { textStyles } from "../../../themes/typography";
 import useTranslation from "../../../../application/hooks/useTranslation";
 import { coverageLines, joinAttributions } from "../../../../application/utils/vendorResearchText";
+import { researchSources } from "../../../../domain/interfaces/i.vendorResearch";
 import type {
   CoverageSource,
   RecordSourceId,
@@ -62,8 +63,8 @@ const isListId = (id: RecordSourceId): id is VrdbSourceId => id !== "hibp" && id
 function citedLists(findings: readonly VendorRiskFinding[]): VrdbSourceId[] {
   const ids = new Set<VrdbSourceId>();
   for (const finding of findings) {
-    for (const source of Array.isArray(finding.sources) ? finding.sources : []) {
-      const id = source?.record?.source_id;
+    for (const source of researchSources(finding)) {
+      const id = source.record?.source_id;
       if (typeof id === "string" && isListId(id)) ids.add(id);
     }
     const basis = finding.credibility_basis;

@@ -72,6 +72,8 @@ export interface PortalAssessment {
   submitted_at: string | null;
   decided_at: string | null;
   shared_note: string | null;
+  /** Whether the organization has the answers analysed by an AI system. Absent means no. */
+  ai_processing?: boolean;
 }
 
 export type PortalProblemKind = "answer_required" | "evidence_required" | "answer_invalid";

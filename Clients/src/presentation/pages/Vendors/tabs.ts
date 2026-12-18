@@ -25,7 +25,7 @@ const OTHER_TABS = [TAB_RISKS, TAB_FINDINGS, TAB_INSIGHTS, TAB_ASSESSMENTS];
 
 /**
  * A path as the router matches it: each segment decoded (`/vendors/research%2Dfindings` is the
- * Research findings route). A segment that is not valid encoding is left as it is.
+ * Suggested risks route). A segment that is not valid encoding is left as it is.
  */
 const decodePath = (pathname: string): string =>
   pathname
@@ -67,9 +67,9 @@ export const TAB_HEADERS: Record<string, { title: string; description: string }>
       "This table includes a list of risks related to a vendor. You can create and manage all vendor risks here.",
   },
   [TAB_FINDINGS]: {
-    title: "Research findings",
+    title: "Suggested risks",
     description:
-      "Risks that the research agent suggested for your vendors. Review each finding, then add it to the vendor risk register or dismiss it.",
+      "Risks suggested for your vendors, by the research agent and from questionnaire answers. They are suggestions to verify: review each one, then add it to the vendor risk register or dismiss it.",
   },
   [TAB_INSIGHTS]: {
     title: "Vendor risk insights",
@@ -98,8 +98,8 @@ export const TAB_TEXT: Record<string, { label: string; tooltip: string }> = {
     tooltip: "Security and compliance risks from vendor relationships",
   },
   [TAB_FINDINGS]: {
-    label: "Research findings",
-    tooltip: "Risks the research agent suggested, waiting for your decision",
+    label: "Suggested risks",
+    tooltip: "Risks suggested by research and questionnaires, waiting for your decision",
   },
   [TAB_INSIGHTS]: {
     label: "Insights",

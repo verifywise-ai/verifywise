@@ -14,6 +14,7 @@ import {
   listVendorAssessments,
   listVendorQuestionnaireTemplates,
   reassessVendorAssessment,
+  retryVendorAssessmentAnalysis,
   runVendorAssessmentAction,
   updateVendorAssessment,
   updateVendorQuestionnaireTemplate,
@@ -22,6 +23,7 @@ import {
   VendorAssessmentDetail,
   VendorAssessmentHistory,
   VendorAssessmentInput,
+  VendorAssessmentAnalysis,
   VendorAssessmentSummary,
   VendorDecisionInput,
   VendorDecisionResult,
@@ -164,6 +166,14 @@ export function useDecideVendorAssessment() {
       queryClient.invalidateQueries({ queryKey: VENDOR_ASSESSMENTS_KEY });
       queryClient.invalidateQueries({ queryKey: ["vendors"] });
     },
+  });
+}
+
+export function useRetryVendorAssessmentAnalysis() {
+  const onSettled = useInvalidate();
+  return useMutation<{ analysis: VendorAssessmentAnalysis }, APIError, number>({
+    mutationFn: (id) => retryVendorAssessmentAnalysis(id),
+    onSettled,
   });
 }
 

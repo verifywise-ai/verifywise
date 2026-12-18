@@ -326,6 +326,21 @@ describe("vendor portal", () => {
     expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
   });
 
+  it("tells the contact about the AI system only when the organization uses one", async () => {
+    api.getPortalAssessment.mockResolvedValue(assessment({ ai_processing: true }));
+    await signIn();
+    expect(
+      await screen.findByText(/may use an AI system to help review your answers/),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing about an AI system otherwise", async () => {
+    api.getPortalAssessment.mockResolvedValue(assessment());
+    await signIn();
+    await screen.findByRole("heading", { name: "AI vendor due diligence" });
+    expect(screen.queryByText(/may use an AI system/)).not.toBeInTheDocument();
+  });
+
   it("shows what the reviewer asks in a clarification round and leads to the marked question", async () => {
     api.getPortalAssessment.mockResolvedValue(
       assessment({

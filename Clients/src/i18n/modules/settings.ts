@@ -2,6 +2,9 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "Suggest risks with AI": "Risiken mit KI vorschlagen",
+  "When on, the answers of each submitted questionnaire are sent to the language model of your organization's LLM key, which suggests risks for a person to accept or dismiss. Each submission is one model call, billed to that key. The vendor is told that an AI system may process the answers. The contact's name and email are never sent.":
+    "Wenn eingeschaltet, werden die Antworten jedes eingereichten Fragebogens an das Sprachmodell des LLM-Schlüssels Ihrer Organisation gesendet, das Risiken vorschlägt, die ein Mensch annimmt oder verwirft. Jede Einreichung ist ein Modellaufruf, der über diesen Schlüssel abgerechnet wird. Dem Anbieter wird mitgeteilt, dass ein KI-System die Antworten verarbeiten kann. Name und E-Mail-Adresse der Kontaktperson werden nie gesendet.",
   "Keep closed assessments for": "Abgeschlossene Bewertungen aufbewahren für",
   "Approved, rejected and cancelled assessments are deleted this long after they were closed, with their answers and evidence files. Open assessments are never deleted.":
     "Genehmigte, abgelehnte und abgebrochene Bewertungen werden nach dieser Zeit ab ihrem Abschluss gelöscht, samt Antworten und Nachweisdateien. Offene Bewertungen werden nie gelöscht.",
@@ -1336,6 +1339,9 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Suggest risks with AI": "Suggérer des risques avec l'IA",
+  "When on, the answers of each submitted questionnaire are sent to the language model of your organization's LLM key, which suggests risks for a person to accept or dismiss. Each submission is one model call, billed to that key. The vendor is told that an AI system may process the answers. The contact's name and email are never sent.":
+    "Lorsque cette option est activée, les réponses de chaque questionnaire soumis sont envoyées au modèle de langage de la clé LLM de votre organisation, qui suggère des risques qu'une personne accepte ou rejette. Chaque soumission correspond à un appel au modèle, facturé sur cette clé. Le fournisseur est informé qu'un système d'IA peut traiter les réponses. Le nom et l'e-mail du contact ne sont jamais envoyés.",
   "Keep closed assessments for": "Conserver les évaluations clôturées pendant",
   "Approved, rejected and cancelled assessments are deleted this long after they were closed, with their answers and evidence files. Open assessments are never deleted.":
     "Les évaluations approuvées, rejetées et annulées sont supprimées après ce délai à compter de leur clôture, avec leurs réponses et leurs fichiers justificatifs. Les évaluations ouvertes ne sont jamais supprimées.",
@@ -2658,6 +2664,9 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Suggest risks with AI": "Sugerir riesgos con IA",
+  "When on, the answers of each submitted questionnaire are sent to the language model of your organization's LLM key, which suggests risks for a person to accept or dismiss. Each submission is one model call, billed to that key. The vendor is told that an AI system may process the answers. The contact's name and email are never sent.":
+    "Cuando está activado, las respuestas de cada cuestionario enviado se mandan al modelo de lenguaje de la clave LLM de su organización, que sugiere riesgos para que una persona los acepte o los descarte. Cada envío es una llamada al modelo, facturada a esa clave. Se informa al proveedor de que un sistema de IA puede procesar las respuestas. El nombre y el correo electrónico del contacto nunca se envían.",
   "Keep closed assessments for": "Conservar las evaluaciones cerradas durante",
   "Approved, rejected and cancelled assessments are deleted this long after they were closed, with their answers and evidence files. Open assessments are never deleted.":
     "Las evaluaciones aprobadas, rechazadas y canceladas se eliminan pasado este tiempo desde su cierre, con sus respuestas y archivos de evidencia. Las evaluaciones abiertas nunca se eliminan.",

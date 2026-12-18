@@ -172,7 +172,7 @@ describe("the summary of what is pending", () => {
     listOf([]);
     renderSection(ALL_VENDORS);
 
-    expect(await screen.findByText("No pending research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
     expect(screen.queryByText(/possible risks? to review/)).not.toBeInTheDocument();
   });
 
@@ -389,7 +389,7 @@ describe("how the vendor was researched, behind one button", () => {
     listOf([]);
     renderSection();
 
-    expect(await screen.findByText("No pending research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
     expect(await screen.findByText("Last researched: 10 Oct 2026")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Research again" })).toBeEnabled();
     expect(await detailsButton()).toBeInTheDocument();
@@ -430,7 +430,7 @@ describe("the credits a licence asks for", () => {
     mocks.latest.mockResolvedValue(credited());
     renderSection();
 
-    expect(await screen.findByText("No pending research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "GDELT Project" })).toBeInTheDocument();
     expect(screen.getByText(DATA_SOURCES)).toBeInTheDocument();
   });
@@ -575,7 +575,7 @@ describe("the findings in groups, the most severe first", () => {
     renderSection();
     await screen.findByText("Outage");
 
-    const pending = screen.getByRole("list", { name: "Pending research findings" });
+    const pending = screen.getByRole("list", { name: "Pending suggested risks" });
     for (const risk of ["Outage", "Old breach", "Lawsuit", "New breach"]) {
       expect(within(pending).getByText(risk)).toBeInTheDocument();
     }

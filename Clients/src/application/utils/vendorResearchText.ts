@@ -38,6 +38,7 @@ import type {
   CredibilityRule,
   CredibilitySource,
   DismissReason,
+  FindingCategory,
   RecordSourceId,
   RecordStatus,
   ResearchCategory,
@@ -89,8 +90,13 @@ const DISMISS_REASON_LABELS: Record<DismissReason, string> = {
   other: "Other",
 };
 
-export const categoryLabel = (category: ResearchCategory, t: Translate = translateKey): string =>
-  t(labelFor(CATEGORY_LABELS, category) ?? "Other");
+/** `questionnaire` is the category of a finding suggested from a vendor's answers. */
+export const categoryLabel = (category: FindingCategory, t: Translate = translateKey): string =>
+  t(
+    category === "questionnaire"
+      ? "Questionnaire"
+      : (labelFor(CATEGORY_LABELS, category) ?? "Other"),
+  );
 
 export const outcomeLabel = (
   outcome: CategorySummaryEntry["outcome"],

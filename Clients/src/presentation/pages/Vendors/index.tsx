@@ -1413,6 +1413,7 @@ const Vendors = () => {
             vendors={allVendors}
             onOpenRisk={(id) => handleEditRisk(id)}
             onNotify={handleResearchNotify}
+            questionnaires={assessmentsOn}
           />
         </TabPanel>
         {assessmentsOn && (

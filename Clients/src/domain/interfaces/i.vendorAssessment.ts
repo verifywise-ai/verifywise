@@ -18,13 +18,29 @@ export type VendorQuestionType = (typeof VENDOR_QUESTION_TYPES)[number];
 
 export type VendorEvidenceMode = "none" | "allowed" | "required";
 
-/** The vendor risk an answer option suggests. Kept when a template is saved; edited in a later release. */
+/** The likelihoods and severities of the vendor risk register, as it spells them. */
+export const VENDOR_RISK_LIKELIHOODS = [
+  "Rare",
+  "Unlikely",
+  "Possible",
+  "Likely",
+  "Almost certain",
+] as const;
+export const VENDOR_RISK_SEVERITIES = [
+  "Negligible",
+  "Minor",
+  "Moderate",
+  "Major",
+  "Catastrophic",
+] as const;
+
+/** The vendor risk an answer option suggests when the vendor picks it. Staff only. */
 export interface VendorOptionRisk {
   description: string;
   impact: string;
   actionPlan: string;
-  likelihood: string;
-  severity: string;
+  likelihood: (typeof VENDOR_RISK_LIKELIHOODS)[number];
+  severity: (typeof VENDOR_RISK_SEVERITIES)[number];
 }
 
 export interface VendorQuestionOption {
@@ -181,7 +197,24 @@ export interface VendorAssessmentFile {
   created_at: string;
 }
 
+/** Where the AI analysis of a submitted round stands. It runs in the background. */
+export type VendorAnalysisStatus =
+  "off" | "pending" | "running" | "complete" | "ai_not_configured" | "ai_failed";
+
+export interface VendorAssessmentAnalysis {
+  status: VendorAnalysisStatus;
+  /** The round the analysis is of. */
+  round?: number;
+  model?: string;
+  suggestionCount?: number;
+  stageStartedAt?: string;
+}
+
 export interface VendorAssessmentDetail extends VendorAssessmentSummary {
+  /** Absent in an answer cached before the field existed; read as off. */
+  analysis?: VendorAssessmentAnalysis;
+  /** Whether the organization has the AI analysis of submitted answers switched on. */
+  analysis_enabled?: boolean;
   /** The questions as they were when the assessment was sent; `null` on a draft. */
   questions_snapshot: VendorQuestionnaireSchema | null;
   rounds: VendorAssessmentRound[];

@@ -507,7 +507,7 @@ describe("Vendors, messages from the vendors table", () => {
     expect(notify).toBeTypeOf("function");
 
     for (const [variant, body] of [
-      ["success", "Research started for Acme Cloud. Findings appear on the Research findings tab."],
+      ["success", "Research started for Acme Cloud. Findings appear on the Suggested risks tab."],
       ["warning", "Research ran recently. Try again in 9 min."],
       ["error", "The research could not be started. Try again."],
       ["info", "Research is already running for Acme Cloud."],
@@ -560,7 +560,7 @@ describe("Vendors, research findings on their own tab", () => {
     renderPage(NOTIFICATION_LINK);
 
     expect(await screen.findByText(FIRST)).toBeInTheDocument();
-    expect(tab(/^Research findings/)).toHaveAttribute("aria-selected", "true");
+    expect(tab(/^Suggested risks/)).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("combobox")).toHaveTextContent("Acme Cloud");
     expect(research.list).toHaveBeenCalledWith({ status: "pending", vendorId: 7, limit: 200 });
     expect(research.latest).toHaveBeenCalledWith(7);
@@ -679,7 +679,7 @@ describe("Vendors, research findings on their own tab", () => {
       expect(registerState.reads).toContainEqual(expect.objectContaining({ projectId: "3" })),
     );
     // The filter is kept when the person goes on to the findings.
-    await userEvent.click(tab(/^Research findings/));
+    await userEvent.click(tab(/^Suggested risks/));
     const row = (await screen.findByText(FIRST)).closest("li") as HTMLElement;
 
     await addThroughTheForm(row);
@@ -729,7 +729,7 @@ describe("Vendors, research findings on their own tab", () => {
     await waitFor(() =>
       expect(registerState.reads).toContainEqual(expect.objectContaining({ projectId: "3" })),
     );
-    await userEvent.click(tab(/^Research findings/));
+    await userEvent.click(tab(/^Suggested risks/));
     const row = (await screen.findByText(FIRST)).closest("li") as HTMLElement;
     await userEvent.click(within(row).getByRole("button", { name: "Preview suggested risk" }));
     const dialog = await screen.findByRole("dialog", { name: "Review suggested risk" });
@@ -848,14 +848,14 @@ describe("Vendors, the tabs", () => {
 
     await screen.findByTestId("vendor-table");
     expect(screen.getAllByRole("tab").map((node) => node.textContent?.replace(/\d+$/, ""))).toEqual(
-      ["Vendors", "Risks", "Research findings", "Insights"],
+      ["Vendors", "Risks", "Suggested risks", "Insights"],
     );
   });
 
   it.each([
     ["/vendors", /^Vendors/],
     ["/vendors/risks", /^Risks/],
-    ["/vendors/research-findings", /^Research findings/],
+    ["/vendors/research-findings", /^Suggested risks/],
     ["/vendors/insights", /^Insights/],
   ])("opens %s on its own tab", async (route, name) => {
     renderPage(route);
@@ -870,7 +870,7 @@ describe("Vendors, the tabs", () => {
     renderPage("/vendors");
     await screen.findByTestId("vendor-table");
 
-    await userEvent.click(tab(/^Research findings/));
+    await userEvent.click(tab(/^Suggested risks/));
     expect(currentLocation()).toBe("/vendors/research-findings");
 
     await userEvent.click(tab(/^Insights/));
@@ -891,7 +891,7 @@ describe("Vendors, the tabs", () => {
     expect(screen.queryByTestId("vendor-table")).not.toBeInTheDocument();
     expect(screen.queryByText(finding().risk_description)).not.toBeInTheDocument();
 
-    await userEvent.click(tab(/^Research findings/));
+    await userEvent.click(tab(/^Suggested risks/));
     expect(await screen.findByText(finding().risk_description)).toBeInTheDocument();
     expect(screen.queryByTestId("risk-table")).not.toBeInTheDocument();
     expect(screen.queryByTestId("vendor-risk-insights")).not.toBeInTheDocument();
@@ -909,7 +909,7 @@ describe("Vendors, the tabs", () => {
     // [tab, which toolbar is on screen]
     const tabs = [
       [/^Risks/, "risks"],
-      [/^Research findings/, "none"],
+      [/^Suggested risks/, "none"],
       [/^Insights/, "none"],
       [/^Vendors/, "vendors"],
     ] as const;
@@ -951,11 +951,11 @@ describe("Vendors, the tabs", () => {
       screen.getByText(/This table includes a list of risks related to a vendor/),
     ).toBeInTheDocument();
 
-    await userEvent.click(tab(/^Research findings/));
-    expect(title("Research findings")).toBeInTheDocument();
+    await userEvent.click(tab(/^Suggested risks/));
+    expect(title("Suggested risks")).toBeInTheDocument();
     expect(
       await screen.findByText(
-        "Risks that the research agent suggested for your vendors. Review each finding, then add it to the vendor risk register or dismiss it.",
+        "Risks suggested for your vendors, by the research agent and from questionnaire answers. They are suggestions to verify: review each one, then add it to the vendor risk register or dismiss it.",
       ),
     ).toBeInTheDocument();
 
@@ -978,7 +978,8 @@ describe("Vendors, the tabs", () => {
     const descriptions = {
       vendors: /This table includes a list of external entities that provide AI-related/,
       risks: /This table includes a list of risks related to a vendor/,
-      findings: /Risks that the research agent suggested for your vendors\./,
+      findings:
+        /Risks suggested for your vendors, by the research agent and from questionnaire answers\./,
       insights: /Heat map, blast radius, duplicates and framework coverage of vendor risks\./,
     };
     const onlyThisOneIsSeen = (open: keyof typeof descriptions) => {
@@ -1000,8 +1001,8 @@ describe("Vendors, the tabs", () => {
     await userEvent.click(tab(/^Risks/));
     onlyThisOneIsSeen("risks");
 
-    await userEvent.click(tab(/^Research findings/));
-    await screen.findByRole("heading", { level: 5, name: "Research findings" });
+    await userEvent.click(tab(/^Suggested risks/));
+    await screen.findByRole("heading", { level: 5, name: "Suggested risks" });
     onlyThisOneIsSeen("findings");
 
     await userEvent.click(tab(/^Insights/));
@@ -1013,9 +1014,11 @@ describe("Vendors, the tabs", () => {
     renderPage("/vendors");
     await screen.findByTestId("vendor-table");
 
-    await userEvent.hover(within(tab(/^Research findings/)).getByText("Research findings"));
+    await userEvent.hover(within(tab(/^Suggested risks/)).getByText("Suggested risks"));
     expect(
-      await screen.findByText("Risks the research agent suggested, waiting for your decision"),
+      await screen.findByText(
+        "Risks suggested by research and questionnaires, waiting for your decision",
+      ),
     ).toBeInTheDocument();
 
     await userEvent.hover(within(tab(/^Insights/)).getByText("Insights"));
@@ -1026,13 +1029,13 @@ describe("Vendors, the tabs", () => {
     ).toBeInTheDocument();
   });
 
-  describe("the count of the Research findings tab", () => {
+  describe("the count of the Suggested risks tab", () => {
     it("is the number of findings pending over every vendor, asked for with one row", async () => {
       research.list.mockResolvedValue({ rows: [finding()], total: 4 });
       renderPage("/vendors");
 
       await waitFor(() =>
-        expect(within(tab(/^Research findings/)).getByText("4")).toBeInTheDocument(),
+        expect(within(tab(/^Suggested risks/)).getByText("4")).toBeInTheDocument(),
       );
       expect(research.list).toHaveBeenCalledWith(
         { status: "pending", limit: 1 },
@@ -1059,13 +1062,13 @@ describe("Vendors, the tabs", () => {
           .find((query) => query.queryKey.includes("pendingCount"));
         expect(count?.state.status).toBe("error");
       });
-      expect(within(tab(/^Research findings/)).queryByText(/^\d+$/)).not.toBeInTheDocument();
+      expect(within(tab(/^Suggested risks/)).queryByText(/^\d+$/)).not.toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
       // The tabs, with and without a count, still work.
       await userEvent.click(tab(/^Risks/));
       expect(tab(/^Risks/)).toHaveAttribute("aria-selected", "true");
-      expect(within(tab(/^Research findings/)).queryByText(/^\d+$/)).not.toBeInTheDocument();
+      expect(within(tab(/^Suggested risks/)).queryByText(/^\d+$/)).not.toBeInTheDocument();
     });
 
     it("is 0 when nothing is pending", async () => {
@@ -1073,7 +1076,7 @@ describe("Vendors, the tabs", () => {
       renderPage("/vendors");
 
       await waitFor(() =>
-        expect(within(tab(/^Research findings/)).getByText("0")).toBeInTheDocument(),
+        expect(within(tab(/^Suggested risks/)).getByText("0")).toBeInTheDocument(),
       );
     });
 
@@ -1082,7 +1085,7 @@ describe("Vendors, the tabs", () => {
       renderPage("/vendors");
 
       await waitFor(() =>
-        expect(within(tab(/^Research findings/)).getByText("4")).toBeInTheDocument(),
+        expect(within(tab(/^Suggested risks/)).getByText("4")).toBeInTheDocument(),
       );
       expect(within(tab(/^Insights/)).queryByText(/^\d+$/)).not.toBeInTheDocument();
     });
@@ -1093,7 +1096,7 @@ describe("Vendors, the tabs", () => {
       research.list.mockResolvedValue({ rows: [finding()], total: 4 });
       renderPage("/vendors");
       await waitFor(() =>
-        expect(within(tab(/^Research findings/)).getByText("4")).toBeInTheDocument(),
+        expect(within(tab(/^Suggested risks/)).getByText("4")).toBeInTheDocument(),
       );
       const countReads = () =>
         research.list.mock.calls.filter(([filter]) => filter.limit === 1).length;
@@ -1103,7 +1106,7 @@ describe("Vendors, the tabs", () => {
       await userEvent.click(tab(/^Risks/));
 
       await waitFor(() =>
-        expect(within(tab(/^Research findings/)).getByText("7")).toBeInTheDocument(),
+        expect(within(tab(/^Suggested risks/)).getByText("7")).toBeInTheDocument(),
       );
       expect(countReads()).toBeGreaterThan(before);
       expect(research.list).toHaveBeenLastCalledWith(
@@ -1116,7 +1119,7 @@ describe("Vendors, the tabs", () => {
       research.list.mockResolvedValue({ rows: [finding()], total: 4 });
       renderPage("/vendors");
       await waitFor(() =>
-        expect(within(tab(/^Research findings/)).getByText("4")).toBeInTheDocument(),
+        expect(within(tab(/^Suggested risks/)).getByText("4")).toBeInTheDocument(),
       );
       const reads = research.list.mock.calls.length;
 
@@ -1130,7 +1133,7 @@ describe("Vendors, the tabs", () => {
     const ROUTES = {
       "Vendors": "/vendors",
       "Risks": "/vendors/risks",
-      "Research findings": "/vendors/research-findings",
+      "Suggested risks": "/vendors/research-findings",
       "Insights": "/vendors/insights",
     } as const;
     type TabName = keyof typeof ROUTES;
@@ -1152,7 +1155,7 @@ describe("Vendors, the tabs", () => {
       research.list.mockResolvedValue({ rows: [finding()], total: 4 });
       renderPage(ROUTES[from]);
       await waitFor(() =>
-        expect(within(tab(/^Research findings/)).getByText("4")).toBeInTheDocument(),
+        expect(within(tab(/^Suggested risks/)).getByText("4")).toBeInTheDocument(),
       );
       await settle();
       const before = countReads();
@@ -1161,7 +1164,7 @@ describe("Vendors, the tabs", () => {
       await userEvent.click(tab(new RegExp(`^${to}`)));
 
       await waitFor(() =>
-        expect(within(tab(/^Research findings/)).getByText("7")).toBeInTheDocument(),
+        expect(within(tab(/^Suggested risks/)).getByText("7")).toBeInTheDocument(),
       );
       await settle();
       expect(countReads()).toBe(before + 1);
@@ -1171,7 +1174,7 @@ describe("Vendors, the tabs", () => {
       research.list.mockResolvedValue({ rows: [finding()], total: 4 });
       const { rerender } = renderPage("/vendors");
       await waitFor(() =>
-        expect(within(tab(/^Research findings/)).getByText("4")).toBeInTheDocument(),
+        expect(within(tab(/^Suggested risks/)).getByText("4")).toBeInTheDocument(),
       );
       await settle();
       const before = countReads();
@@ -1243,7 +1246,7 @@ describe("Vendors, the tabs", () => {
       await choose();
       expect(await screen.findByText(NOTICE)).toBeInTheDocument();
 
-      for (const name of [/^Vendors/, /^Research findings/, /^Insights/]) {
+      for (const name of [/^Vendors/, /^Suggested risks/, /^Insights/]) {
         await userEvent.click(tab(name));
         expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
       }
@@ -1690,7 +1693,7 @@ describe("Vendors, the tabs", () => {
       );
       expect(await screen.findByText(finding().risk_description)).toBeInTheDocument();
       expect(screen.getByRole("combobox")).toHaveTextContent("Acme Cloud");
-      expect(tab(/^Research findings/)).toHaveAttribute("aria-selected", "true");
+      expect(tab(/^Suggested risks/)).toHaveAttribute("aria-selected", "true");
       // A replacement, so that Back does not return to the old link and send the person on again.
       expect(navigationType()).toBe("REPLACE");
     });
@@ -2056,13 +2059,13 @@ describe("Vendors, the tabs", () => {
 
   // A run started on the vendors table leaves the vendor for the findings to follow. That tab is
   // mounted only while it is open, so it picks the vendor up when it is opened, not before.
-  it("opens the Research findings tab on the vendor a run was started for on the vendors table", async () => {
+  it("opens the Suggested risks tab on the vendor a run was started for on the vendors table", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     followResearch(queryClient, 7);
     renderPage("/vendors", queryClient);
     await screen.findByTestId("vendor-table");
 
-    await userEvent.click(tab(/^Research findings/));
+    await userEvent.click(tab(/^Suggested risks/));
 
     expect(await screen.findByRole("combobox")).toHaveTextContent("Acme Cloud");
     expect(research.latest).toHaveBeenCalledWith(7);
@@ -2071,11 +2074,11 @@ describe("Vendors, the tabs", () => {
 
   // The start is answered some time after the click. The person may have gone to the findings by
   // then, and the tab has to follow the run all the same, not leave the hint for a visit of its own.
-  it("follows a run whose start was answered after the Research findings tab was opened", async () => {
+  it("follows a run whose start was answered after the Suggested risks tab was opened", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     renderPage("/vendors", queryClient);
     await screen.findByTestId("vendor-table");
-    await userEvent.click(tab(/^Research findings/));
+    await userEvent.click(tab(/^Suggested risks/));
     expect(await screen.findByRole("combobox")).toHaveTextContent("All vendors");
 
     act(() => followResearch(queryClient, 7));

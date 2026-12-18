@@ -242,6 +242,16 @@ export default function VendorPortal() {
               ? ` ${fill(t("Due {date}."), { date: formatDate(assessment.due_date) })}`
               : ""}
           </Typography>
+          {assessment.ai_processing === true && (
+            <Typography sx={{ fontSize: 12, color: "text.tertiary" }}>
+              {fill(
+                t(
+                  "{organization} may use an AI system to help review your answers. A person makes every decision.",
+                ),
+                { organization: assessment.organization_name },
+              )}
+            </Typography>
+          )}
         </Stack>
 
         {assessment.writable && handlers ? (

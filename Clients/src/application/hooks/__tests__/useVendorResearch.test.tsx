@@ -1837,7 +1837,7 @@ describe("useStartVendorResearch", () => {
   });
 });
 
-// A run started on the vendors table is followed on the Research findings tab, which is another
+// A run started on the vendors table is followed on the Suggested risks tab, which is another
 // screen: the start leaves a one-shot hint in the query cache for the findings section to pick up.
 describe("following a run started on another screen", () => {
   it("remembers the vendor under a key of its own, which refreshing the research data leaves alone", async () => {
@@ -1942,7 +1942,7 @@ describe("following a run started on another screen", () => {
   });
 });
 
-// The start on the vendors table can answer after the person has moved on to the Research findings
+// The start on the vendors table can answer after the person has moved on to the Suggested risks
 // tab: the section is mounted already and read its hint (none) when it mounted. It has to hear of a
 // start that comes later, or the run is not followed and the hint is left for a visit of its own.
 describe("following a run that is started while the screen is open", () => {

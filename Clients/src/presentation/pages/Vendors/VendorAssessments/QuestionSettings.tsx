@@ -8,6 +8,7 @@ import {
   VendorQuestion,
   VendorQuestionSection,
 } from "../../../../domain/interfaces/i.vendorAssessment";
+import OptionRisks from "./OptionRisks";
 import { hasOptions } from "./questionnaireDraft";
 
 const EVIDENCE_ITEMS: Array<{ _id: VendorEvidenceMode; name: string }> = [
@@ -24,8 +25,8 @@ interface QuestionSettingsProps {
 
 /**
  * The settings only a vendor question has, shown in the field editor after Validation: its
- * section, whether the vendor uploads evidence with the answer, and the framework references
- * staff see next to it.
+ * section, whether the vendor uploads evidence with the answer, the risk an answer suggests,
+ * and the framework references staff see next to it.
  */
 export default function QuestionSettings({ question, sections, onChange }: QuestionSettingsProps) {
   const theme = useTheme();
@@ -113,6 +114,18 @@ export default function QuestionSettings({ question, sections, onChange }: Quest
           )}
         </Box>
       </Box>
+      {hasOptions(question) && (question.options ?? []).length > 0 && (
+        <>
+          <Divider sx={{ borderColor: theme.palette.border.dark }} />
+          <Box>
+            <Typography sx={headingSx}>Suggested risks</Typography>
+            <OptionRisks
+              options={question.options ?? []}
+              onChange={(options) => onChange({ options })}
+            />
+          </Box>
+        </>
+      )}
       <Divider sx={{ borderColor: theme.palette.border.dark }} />
       <Box>
         <Typography sx={headingSx}>Framework references</Typography>

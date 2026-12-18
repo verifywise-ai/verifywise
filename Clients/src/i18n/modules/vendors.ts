@@ -2,6 +2,47 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "AI suggestions are written by a language model from the answers of the vendor. Check the quoted answers before you add a risk.":
+    "KI-Vorschläge werden von einem Sprachmodell aus den Antworten des Anbieters formuliert. Prüfen Sie die zitierten Antworten, bevor Sie ein Risiko hinzufügen.",
+  "All sources": "Alle Quellen",
+  "Research": "Recherche",
+  "An answer in the questionnaire": "Eine Antwort im Fragebogen",
+  "Answers it rests on": "Antworten, auf denen es beruht",
+  "No risks are suggested from these answers.":
+    "Aus diesen Antworten werden keine Risiken vorgeschlagen.",
+  "Open the assessment": "Bewertung öffnen",
+  "Run AI analysis": "KI-Analyse ausführen",
+  "Suggested by AI from the vendor's answers. Check the quoted answers before you add it.":
+    "Von der KI aus den Antworten des Anbieters vorgeschlagen. Prüfen Sie die zitierten Antworten, bevor Sie es hinzufügen.",
+  "Suggested from the vendor's questionnaire answers. Check the details, change what is not right, then save to add this risk to the vendor risk register.":
+    "Aus den Fragebogenantworten des Anbieters vorgeschlagen. Prüfen Sie die Angaben, ändern Sie, was nicht stimmt, und speichern Sie dann, um dieses Risiko in das Anbieterrisikoregister aufzunehmen.",
+  "The AI analysis could not be completed. The suggestions below come from the answer options only.":
+    "Die KI-Analyse konnte nicht abgeschlossen werden. Die Vorschläge unten stammen nur aus den Antwortoptionen.",
+  "The AI analysis did not finish. You can run it again.":
+    "Die KI-Analyse wurde nicht abgeschlossen. Sie können sie erneut ausführen.",
+  "The AI analysis did not run: your organization has no LLM key. Add one in Settings, then run it again.":
+    "Die KI-Analyse wurde nicht ausgeführt: Ihre Organisation hat keinen LLM-Schlüssel. Fügen Sie in den Einstellungen einen hinzu und führen Sie sie dann erneut aus.",
+  "The AI analysis has started.": "Die KI-Analyse wurde gestartet.",
+  "The AI analysis of the answers is running. Its suggestions appear here when it is done.":
+    "Die KI-Analyse der Antworten läuft. Ihre Vorschläge erscheinen hier, sobald sie fertig ist.",
+  "The AI analysis was switched on after these answers were submitted. You can run it now.":
+    "Die KI-Analyse wurde eingeschaltet, nachdem diese Antworten eingereicht wurden. Sie können sie jetzt ausführen.",
+  "The suggested risks could not be loaded.":
+    "Die vorgeschlagenen Risiken konnten nicht geladen werden.",
+  "The vendor picked an answer that carries this risk in the questionnaire.":
+    "Der Anbieter hat eine Antwort gewählt, die im Fragebogen mit diesem Risiko verknüpft ist.",
+  "Risks suggested from the answers. Nothing is added to the vendor risk register until you review a suggestion and save it.":
+    "Aus den Antworten vorgeschlagene Risiken. Nichts wird in das Anbieterrisikoregister aufgenommen, bevor Sie einen Vorschlag prüfen und speichern.",
+  "Added to the register": "In das Register aufgenommen",
+  "Rare": "Selten",
+  "Unlikely": "Unwahrscheinlich",
+  "Possible": "Möglich",
+  "Likely": "Wahrscheinlich",
+  "Almost certain": "Fast sicher",
+  "Tick an answer to suggest a vendor risk when the vendor picks it. Your team reviews each suggestion before it is added to the register. The vendor never sees these.":
+    "Markieren Sie eine Antwort, damit ein Anbieterrisiko vorgeschlagen wird, wenn der Anbieter sie wählt. Ihr Team prüft jeden Vorschlag, bevor er in das Register aufgenommen wird. Der Anbieter sieht diese nie.",
+  "Give every suggested risk a description, an impact and an action plan, or untick the answer.":
+    "Geben Sie jedem vorgeschlagenen Risiko eine Beschreibung, eine Auswirkung und einen Maßnahmenplan, oder entfernen Sie die Markierung der Antwort.",
   "Add a question": "Frage hinzufügen",
   "Approve this assessment?": "Diese Bewertung genehmigen?",
   "Ask the vendor to clarify": "Anbieter um Klärung bitten",
@@ -231,8 +272,8 @@ export const de: Record<string, string> = {
   "Add vendor risk": "Anbieterrisiko hinzufügen",
   "Vendor list": "Anbieterliste",
   "Vendor risk insights": "Erkenntnisse zu Anbieterrisiken",
-  "Risks that the research agent suggested for your vendors. Review each finding, then add it to the vendor risk register or dismiss it.":
-    "Risiken, die der Recherche-Agent für Ihre Anbieter vorgeschlagen hat. Prüfen Sie jeden Befund und nehmen Sie ihn dann in das Anbieterrisikoregister auf oder verwerfen Sie ihn.",
+  "Risks suggested for your vendors, by the research agent and from questionnaire answers. They are suggestions to verify: review each one, then add it to the vendor risk register or dismiss it.":
+    "Risiken, die für Ihre Anbieter vorgeschlagen wurden: vom Recherche-Agenten und aus Fragebogenantworten. Es sind Vorschläge, die zu prüfen sind: Prüfen Sie jeden und nehmen Sie ihn dann in das Anbieterrisikoregister auf oder verwerfen Sie ihn.",
   "Heat map, blast radius, duplicates and framework coverage of vendor risks.":
     "Heatmap, Wirkungsradius, Duplikate und Rahmenwerksabdeckung der Anbieterrisiken.",
   "Search vendors...": "Anbieter suchen...",
@@ -248,8 +289,8 @@ export const de: Record<string, string> = {
     "Die Tabelle zeigt jetzt nur Anbieterrisiken mit diesem Risikoniveau an. Klicken Sie erneut auf die Karte, um alle Risiken zu sehen.",
   "Vendor risks by likelihood and severity. Select a cell to see its risks in the Risks tab.":
     "Anbieterrisiken nach Wahrscheinlichkeit und Schweregrad. Wählen Sie eine Zelle, um ihre Risiken im Tab Risiken zu sehen.",
-  "Risks the research agent suggested, waiting for your decision":
-    "Von der Recherche vorgeschlagene Risiken, die auf Ihre Entscheidung warten",
+  "Risks suggested by research and questionnaires, waiting for your decision":
+    "Von Recherche und Fragebögen vorgeschlagene Risiken, die auf Ihre Entscheidung warten",
   "Heat map, blast radius, duplicates and framework coverage of vendor risks":
     "Heatmap, Wirkungsradius, Duplikate und Rahmenwerksabdeckung der Anbieterrisiken",
   "Blast radius": "Wirkungsradius",
@@ -321,12 +362,12 @@ export const de: Record<string, string> = {
   "Why this rating": "Warum diese Bewertung",
   "Not confirmed on the page. The quotes come from search results.":
     "Auf der Seite nicht bestätigt. Die Zitate stammen aus Suchergebnissen.",
-  "Research findings": "Recherchebefunde",
   "AI-suggested from web sources. Verify before accepting.":
     "KI-Vorschläge aus Webquellen. Vor dem Annehmen prüfen.",
-  "Loading research findings": "Recherchebefunde werden geladen",
-  "Pending research findings": "Ausstehende Recherchebefunde",
-  "Could not load research findings.": "Die Recherchebefunde konnten nicht geladen werden.",
+  "Loading suggested risks": "Vorgeschlagene Risiken werden geladen",
+  "Pending suggested risks": "Ausstehende vorgeschlagene Risiken",
+  "Could not load the suggested risks.":
+    "Die vorgeschlagenen Risiken konnten nicht geladen werden.",
   "Vendor research is not set up.": "Die Anbieterrecherche ist nicht eingerichtet.",
   "Research needs an LLM key.": "Die Recherche benötigt einen LLM-Schlüssel.",
   "Add an LLM key": "LLM-Schlüssel hinzufügen",
@@ -360,7 +401,7 @@ export const de: Record<string, string> = {
     "Wählen Sie einen Anthropic-Schlüssel für zuverlässigere Nachrichten.",
   "One of the chosen LLM keys no longer exists. Choose the keys again.":
     "Einer der gewählten LLM-Schlüssel existiert nicht mehr. Wählen Sie die Schlüssel erneut.",
-  "No pending research findings.": "Keine ausstehenden Recherchebefunde.",
+  "No pending suggested risks.": "Keine ausstehenden vorgeschlagenen Risiken.",
   "Showing {shown} of {total} pending findings. Choose a vendor to see the rest.":
     "{shown} von {total} ausstehenden Befunden werden angezeigt. Wählen Sie einen Anbieter, um den Rest zu sehen.",
   "Risk added to the register": "Risiko zum Risikoregister hinzugefügt",
@@ -622,8 +663,8 @@ export const de: Record<string, string> = {
   "The sources are about another company": "Die Quellen betreffen ein anderes Unternehmen",
   "The sources are out of date": "Die Quellen sind veraltet",
   "Up to 500 characters.": "Bis zu 500 Zeichen.",
-  "Research started for {vendorName}. Findings appear on the Research findings tab.":
-    "Recherche für {vendorName} gestartet. Die Befunde erscheinen im Tab Recherchebefunde.",
+  "Research started for {vendorName}. Findings appear on the Suggested risks tab.":
+    "Recherche für {vendorName} gestartet. Die Befunde erscheinen im Tab Vorgeschlagene Risiken.",
   "Research is already running for {vendorName}.": "Für {vendorName} läuft bereits eine Recherche.",
   "Research ran recently. Try again in {minutes} min.":
     "Die Recherche lief erst kürzlich. Versuchen Sie es in {minutes} Min. erneut.",
@@ -769,6 +810,46 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "AI suggestions are written by a language model from the answers of the vendor. Check the quoted answers before you add a risk.":
+    "Les suggestions de l'IA sont rédigées par un modèle de langage à partir des réponses du fournisseur. Vérifiez les réponses citées avant d'ajouter un risque.",
+  "All sources": "Toutes les sources",
+  "Research": "Recherche",
+  "An answer in the questionnaire": "Une réponse du questionnaire",
+  "Answers it rests on": "Réponses sur lesquelles il repose",
+  "No risks are suggested from these answers.":
+    "Aucun risque n'est suggéré à partir de ces réponses.",
+  "Open the assessment": "Ouvrir l'évaluation",
+  "Run AI analysis": "Lancer l'analyse par IA",
+  "Suggested by AI from the vendor's answers. Check the quoted answers before you add it.":
+    "Suggéré par l'IA à partir des réponses du fournisseur. Vérifiez les réponses citées avant de l'ajouter.",
+  "Suggested from the vendor's questionnaire answers. Check the details, change what is not right, then save to add this risk to the vendor risk register.":
+    "Suggéré à partir des réponses du fournisseur au questionnaire. Vérifiez les détails, corrigez ce qui ne convient pas, puis enregistrez pour ajouter ce risque au registre des risques fournisseurs.",
+  "The AI analysis could not be completed. The suggestions below come from the answer options only.":
+    "L'analyse par IA n'a pas pu être terminée. Les suggestions ci-dessous proviennent uniquement des options de réponse.",
+  "The AI analysis did not finish. You can run it again.":
+    "L'analyse par IA ne s'est pas terminée. Vous pouvez la relancer.",
+  "The AI analysis did not run: your organization has no LLM key. Add one in Settings, then run it again.":
+    "L'analyse par IA n'a pas été exécutée : votre organisation n'a pas de clé LLM. Ajoutez-en une dans les Paramètres, puis relancez-la.",
+  "The AI analysis has started.": "L'analyse par IA a démarré.",
+  "The AI analysis of the answers is running. Its suggestions appear here when it is done.":
+    "L'analyse des réponses par IA est en cours. Ses suggestions apparaîtront ici une fois terminée.",
+  "The AI analysis was switched on after these answers were submitted. You can run it now.":
+    "L'analyse par IA a été activée après la soumission de ces réponses. Vous pouvez la lancer maintenant.",
+  "The suggested risks could not be loaded.": "Impossible de charger les risques suggérés.",
+  "The vendor picked an answer that carries this risk in the questionnaire.":
+    "Le fournisseur a choisi une réponse à laquelle ce risque est associé dans le questionnaire.",
+  "Risks suggested from the answers. Nothing is added to the vendor risk register until you review a suggestion and save it.":
+    "Risques suggérés à partir des réponses. Rien n'est ajouté au registre des risques fournisseurs tant que vous n'avez pas examiné et enregistré une suggestion.",
+  "Added to the register": "Ajouté au registre",
+  "Rare": "Rare",
+  "Unlikely": "Peu probable",
+  "Possible": "Possible",
+  "Likely": "Probable",
+  "Almost certain": "Presque certain",
+  "Tick an answer to suggest a vendor risk when the vendor picks it. Your team reviews each suggestion before it is added to the register. The vendor never sees these.":
+    "Cochez une réponse pour qu'un risque fournisseur soit suggéré lorsque le fournisseur la choisit. Votre équipe examine chaque suggestion avant son ajout au registre. Le fournisseur ne les voit jamais.",
+  "Give every suggested risk a description, an impact and an action plan, or untick the answer.":
+    "Donnez à chaque risque suggéré une description, un impact et un plan d'action, ou décochez la réponse.",
   "Add a question": "Ajouter une question",
   "Approve this assessment?": "Approuver cette évaluation ?",
   "Ask the vendor to clarify": "Demander des précisions au fournisseur",
@@ -998,8 +1079,8 @@ export const fr: Record<string, string> = {
   "Add vendor risk": "Ajouter un risque fournisseur",
   "Vendor list": "Liste des fournisseurs",
   "Vendor risk insights": "Analyses des risques fournisseurs",
-  "Risks that the research agent suggested for your vendors. Review each finding, then add it to the vendor risk register or dismiss it.":
-    "Risques que l'agent de recherche a suggérés pour vos fournisseurs. Examinez chaque résultat, puis ajoutez-le au registre des risques fournisseurs ou rejetez-le.",
+  "Risks suggested for your vendors, by the research agent and from questionnaire answers. They are suggestions to verify: review each one, then add it to the vendor risk register or dismiss it.":
+    "Risques suggérés pour vos fournisseurs, par l'agent de recherche et à partir des réponses aux questionnaires. Ce sont des suggestions à vérifier : examinez chacune, puis ajoutez-la au registre des risques fournisseurs ou rejetez-la.",
   "Heat map, blast radius, duplicates and framework coverage of vendor risks.":
     "Carte thermique, rayon d'impact, doublons et couverture des référentiels des risques fournisseurs.",
   "Search vendors...": "Rechercher des fournisseurs...",
@@ -1016,8 +1097,8 @@ export const fr: Record<string, string> = {
     "Le tableau affiche maintenant uniquement les risques fournisseur avec ce niveau de risque. Cliquez à nouveau sur la carte pour voir tous les risques.",
   "Vendor risks by likelihood and severity. Select a cell to see its risks in the Risks tab.":
     "Risques fournisseurs par probabilité et gravité. Sélectionnez une cellule pour voir ses risques dans l'onglet Risques.",
-  "Risks the research agent suggested, waiting for your decision":
-    "Risques suggérés par la recherche, en attente de votre décision",
+  "Risks suggested by research and questionnaires, waiting for your decision":
+    "Risques suggérés par la recherche et les questionnaires, en attente de votre décision",
   "Heat map, blast radius, duplicates and framework coverage of vendor risks":
     "Carte thermique, rayon d'impact, doublons et couverture des référentiels des risques fournisseurs",
   "Blast radius": "Rayon d'impact",
@@ -1089,12 +1170,11 @@ export const fr: Record<string, string> = {
   "Why this rating": "Pourquoi cette évaluation",
   "Not confirmed on the page. The quotes come from search results.":
     "Non confirmé sur la page. Les citations proviennent de résultats de recherche.",
-  "Research findings": "Résultats de recherche",
   "AI-suggested from web sources. Verify before accepting.":
     "Suggestions de l'IA issues de sources web. À vérifier avant d'accepter.",
-  "Loading research findings": "Chargement des résultats de recherche",
-  "Pending research findings": "Résultats de recherche en attente",
-  "Could not load research findings.": "Impossible de charger les résultats de recherche.",
+  "Loading suggested risks": "Chargement des risques suggérés",
+  "Pending suggested risks": "Risques suggérés en attente",
+  "Could not load the suggested risks.": "Impossible de charger les risques suggérés.",
   "Vendor research is not set up.": "La recherche sur les fournisseurs n'est pas configurée.",
   "Research needs an LLM key.": "La recherche nécessite une clé LLM.",
   "Add an LLM key": "Ajouter une clé LLM",
@@ -1127,7 +1207,7 @@ export const fr: Record<string, string> = {
     "Choisissez une clé Anthropic pour des actualités plus fiables.",
   "One of the chosen LLM keys no longer exists. Choose the keys again.":
     "L'une des clés LLM choisies n'existe plus. Choisissez à nouveau les clés.",
-  "No pending research findings.": "Aucun résultat de recherche en attente.",
+  "No pending suggested risks.": "Aucun risque suggéré en attente.",
   "Showing {shown} of {total} pending findings. Choose a vendor to see the rest.":
     "{shown} résultats en attente sur {total} affichés. Choisissez un fournisseur pour voir le reste.",
   "Risk added to the register": "Risque ajouté au registre des risques",
@@ -1393,8 +1473,8 @@ export const fr: Record<string, string> = {
   "The sources are about another company": "Les sources concernent une autre entreprise",
   "The sources are out of date": "Les sources sont obsolètes",
   "Up to 500 characters.": "500 caractères maximum.",
-  "Research started for {vendorName}. Findings appear on the Research findings tab.":
-    "Recherche lancée pour {vendorName}. Les résultats apparaissent dans l'onglet Résultats de recherche.",
+  "Research started for {vendorName}. Findings appear on the Suggested risks tab.":
+    "Recherche lancée pour {vendorName}. Les résultats apparaissent dans l'onglet Risques suggérés.",
   "Research is already running for {vendorName}.":
     "Une recherche est déjà en cours pour {vendorName}.",
   "Research ran recently. Try again in {minutes} min.":
@@ -1540,6 +1620,46 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "AI suggestions are written by a language model from the answers of the vendor. Check the quoted answers before you add a risk.":
+    "Las sugerencias de la IA las redacta un modelo de lenguaje a partir de las respuestas del proveedor. Compruebe las respuestas citadas antes de añadir un riesgo.",
+  "All sources": "Todas las fuentes",
+  "Research": "Investigación",
+  "An answer in the questionnaire": "Una respuesta del cuestionario",
+  "Answers it rests on": "Respuestas en las que se basa",
+  "No risks are suggested from these answers.":
+    "No se sugiere ningún riesgo a partir de estas respuestas.",
+  "Open the assessment": "Abrir la evaluación",
+  "Run AI analysis": "Ejecutar el análisis con IA",
+  "Suggested by AI from the vendor's answers. Check the quoted answers before you add it.":
+    "Sugerido por la IA a partir de las respuestas del proveedor. Compruebe las respuestas citadas antes de añadirlo.",
+  "Suggested from the vendor's questionnaire answers. Check the details, change what is not right, then save to add this risk to the vendor risk register.":
+    "Sugerido a partir de las respuestas del proveedor al cuestionario. Compruebe los detalles, cambie lo que no sea correcto y guarde para añadir este riesgo al registro de riesgos de proveedores.",
+  "The AI analysis could not be completed. The suggestions below come from the answer options only.":
+    "No se pudo completar el análisis con IA. Las sugerencias siguientes proceden solo de las opciones de respuesta.",
+  "The AI analysis did not finish. You can run it again.":
+    "El análisis con IA no terminó. Puede ejecutarlo de nuevo.",
+  "The AI analysis did not run: your organization has no LLM key. Add one in Settings, then run it again.":
+    "El análisis con IA no se ejecutó: su organización no tiene ninguna clave LLM. Añada una en Configuración y ejecútelo de nuevo.",
+  "The AI analysis has started.": "El análisis con IA ha comenzado.",
+  "The AI analysis of the answers is running. Its suggestions appear here when it is done.":
+    "El análisis de las respuestas con IA está en curso. Sus sugerencias aparecerán aquí cuando termine.",
+  "The AI analysis was switched on after these answers were submitted. You can run it now.":
+    "El análisis con IA se activó después de que se enviaran estas respuestas. Puede ejecutarlo ahora.",
+  "The suggested risks could not be loaded.": "No se pudieron cargar los riesgos sugeridos.",
+  "The vendor picked an answer that carries this risk in the questionnaire.":
+    "El proveedor eligió una respuesta que lleva asociado este riesgo en el cuestionario.",
+  "Risks suggested from the answers. Nothing is added to the vendor risk register until you review a suggestion and save it.":
+    "Riesgos sugeridos a partir de las respuestas. No se añade nada al registro de riesgos de proveedores hasta que revise una sugerencia y la guarde.",
+  "Added to the register": "Añadido al registro",
+  "Rare": "Raro",
+  "Unlikely": "Improbable",
+  "Possible": "Posible",
+  "Likely": "Probable",
+  "Almost certain": "Casi seguro",
+  "Tick an answer to suggest a vendor risk when the vendor picks it. Your team reviews each suggestion before it is added to the register. The vendor never sees these.":
+    "Marque una respuesta para que se sugiera un riesgo de proveedor cuando el proveedor la elija. Su equipo revisa cada sugerencia antes de añadirla al registro. El proveedor nunca las ve.",
+  "Give every suggested risk a description, an impact and an action plan, or untick the answer.":
+    "Dé a cada riesgo sugerido una descripción, un impacto y un plan de acción, o desmarque la respuesta.",
   "Add a question": "Añadir una pregunta",
   "Approve this assessment?": "¿Aprobar esta evaluación?",
   "Ask the vendor to clarify": "Pedir aclaraciones al proveedor",
@@ -1767,8 +1887,8 @@ export const es: Record<string, string> = {
   "Add vendor risk": "Añadir riesgo de proveedor",
   "Vendor list": "Lista de proveedores",
   "Vendor risk insights": "Información sobre los riesgos del proveedor",
-  "Risks that the research agent suggested for your vendors. Review each finding, then add it to the vendor risk register or dismiss it.":
-    "Riesgos que el agente de investigación sugirió para sus proveedores. Revise cada hallazgo y luego añádalo al registro de riesgos de proveedores o descártelo.",
+  "Risks suggested for your vendors, by the research agent and from questionnaire answers. They are suggestions to verify: review each one, then add it to the vendor risk register or dismiss it.":
+    "Riesgos sugeridos para sus proveedores, por el agente de investigación y a partir de las respuestas a los cuestionarios. Son sugerencias que hay que verificar: revise cada una y luego añádala al registro de riesgos de proveedores o descártela.",
   "Heat map, blast radius, duplicates and framework coverage of vendor risks.":
     "Mapa de calor, radio de impacto, duplicados y cobertura del marco de los riesgos de proveedor.",
   "Search vendors...": "Buscar proveedores...",
@@ -1785,8 +1905,8 @@ export const es: Record<string, string> = {
     "La tabla ahora muestra solo los riesgos de proveedor con este nivel de riesgo. Haz clic de nuevo en la tarjeta para ver todos los riesgos.",
   "Vendor risks by likelihood and severity. Select a cell to see its risks in the Risks tab.":
     "Riesgos del proveedor por probabilidad y gravedad. Seleccione una celda para ver sus riesgos en la pestaña Riesgos.",
-  "Risks the research agent suggested, waiting for your decision":
-    "Riesgos que sugirió la investigación, a la espera de su decisión",
+  "Risks suggested by research and questionnaires, waiting for your decision":
+    "Riesgos sugeridos por la investigación y los cuestionarios, a la espera de su decisión",
   "Heat map, blast radius, duplicates and framework coverage of vendor risks":
     "Mapa de calor, radio de impacto, duplicados y cobertura del marco de los riesgos de proveedor",
   "Blast radius": "Radio de impacto",
@@ -1858,12 +1978,11 @@ export const es: Record<string, string> = {
   "Why this rating": "Por qué esta valoración",
   "Not confirmed on the page. The quotes come from search results.":
     "No confirmado en la página. Las citas proceden de resultados de búsqueda.",
-  "Research findings": "Hallazgos de la investigación",
   "AI-suggested from web sources. Verify before accepting.":
     "Sugerencias de la IA a partir de fuentes web. Verifique antes de aceptar.",
-  "Loading research findings": "Cargando los hallazgos de la investigación",
-  "Pending research findings": "Hallazgos de investigación pendientes",
-  "Could not load research findings.": "No se pudieron cargar los hallazgos de la investigación.",
+  "Loading suggested risks": "Cargando los riesgos sugeridos",
+  "Pending suggested risks": "Riesgos sugeridos pendientes",
+  "Could not load the suggested risks.": "No se pudieron cargar los riesgos sugeridos.",
   "Vendor research is not set up.": "La investigación de proveedores no está configurada.",
   "Research needs an LLM key.": "La investigación necesita una clave de LLM.",
   "Add an LLM key": "Añadir una clave de LLM",
@@ -1896,7 +2015,7 @@ export const es: Record<string, string> = {
     "Elija una clave de Anthropic para obtener noticias más fiables.",
   "One of the chosen LLM keys no longer exists. Choose the keys again.":
     "Una de las claves de LLM elegidas ya no existe. Elija las claves de nuevo.",
-  "No pending research findings.": "No hay hallazgos de investigación pendientes.",
+  "No pending suggested risks.": "No hay riesgos sugeridos pendientes.",
   "Showing {shown} of {total} pending findings. Choose a vendor to see the rest.":
     "Se muestran {shown} de {total} hallazgos pendientes. Elija un proveedor para ver el resto.",
   "Risk added to the register": "Riesgo añadido al registro de riesgos",
@@ -2158,8 +2277,8 @@ export const es: Record<string, string> = {
   "The sources are about another company": "Las fuentes tratan de otra empresa",
   "The sources are out of date": "Las fuentes están desactualizadas",
   "Up to 500 characters.": "Hasta 500 caracteres.",
-  "Research started for {vendorName}. Findings appear on the Research findings tab.":
-    "Investigación iniciada para {vendorName}. Los hallazgos aparecen en la pestaña Hallazgos de la investigación.",
+  "Research started for {vendorName}. Findings appear on the Suggested risks tab.":
+    "Investigación iniciada para {vendorName}. Los hallazgos aparecen en la pestaña Riesgos sugeridos.",
   "Research is already running for {vendorName}.":
     "Ya hay una investigación en curso para {vendorName}.",
   "Research ran recently. Try again in {minutes} min.":

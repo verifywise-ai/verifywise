@@ -29,6 +29,7 @@ import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import InlineError from "../VendorResearchFindings/InlineError";
 import AssessmentActions from "./AssessmentActions";
+import AssessmentSuggestions from "./AssessmentSuggestions";
 import NewAssessmentModal from "./NewAssessmentModal";
 import ReviewDecisionModal, { DecisionOutcome } from "./ReviewDecisionModal";
 import { answerText, fileSizeText, questionsBySection } from "./answerText";
@@ -460,6 +461,16 @@ export default function AssessmentDetailPage() {
               </Stack>
             ))}
           </Stack>
+        )}
+
+        {round && (
+          <AssessmentSuggestions
+            assessment={data}
+            vendors={vendors}
+            canEdit={canEdit}
+            onNotify={(variant, body) => setAlert({ variant, body })}
+            onRefresh={() => void refetch()}
+          />
         )}
 
         {!round ? (

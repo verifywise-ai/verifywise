@@ -30,7 +30,7 @@ const strings = (e: (typeof CHANGE_NOTICES)[number]): string[] =>
 
 describe("CHANGE_NOTICES", () => {
   it("has the nine shipped entries", () => {
-    expect(CHANGE_NOTICES).toHaveLength(9);
+    expect(CHANGE_NOTICES).toHaveLength(10);
   });
 
   it("uses unique ids that the server accepts", () => {

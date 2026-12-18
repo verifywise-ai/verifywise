@@ -9,6 +9,7 @@ import {
   VendorAssessmentFilters,
   VendorAssessmentHistory,
   VendorAssessmentInput,
+  VendorAssessmentAnalysis,
   VendorAssessmentSummary,
   VendorDecisionInput,
   VendorDecisionResult,
@@ -186,6 +187,15 @@ export const reassessVendorAssessment = (id: number): Promise<VendorAssessmentSu
   call(
     () => apiServices.post(`${ASSESSMENTS}/${id}/reassess`, {}, QUIET),
     "Failed to start the reassessment",
+  );
+
+/** Queues the AI analysis of the submitted round again. It runs in the background. */
+export const retryVendorAssessmentAnalysis = (
+  id: number,
+): Promise<{ analysis: VendorAssessmentAnalysis }> =>
+  call(
+    () => apiServices.post(`${ASSESSMENTS}/${id}/analysis/retry`, {}, QUIET),
+    "Failed to start the AI analysis",
   );
 
 /** Downloads an evidence file of a submitted round. `fileId` is the id the assessment lists it under. */

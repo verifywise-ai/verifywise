@@ -5,6 +5,8 @@
  */
 
 export const de: Record<string, string> = {
+  "{organization} may use an AI system to help review your answers. A person makes every decision.":
+    "{organization} kann ein KI-System einsetzen, um Ihre Antworten zu prüfen. Jede Entscheidung trifft ein Mensch.",
   "Your earlier answers are filled in. The questions the reviewer asks about are marked. Change what is needed and submit again.":
     "Ihre früheren Antworten sind ausgefüllt. Die Fragen, zu denen es Rückfragen gibt, sind markiert. Ändern Sie, was nötig ist, und senden Sie den Fragebogen erneut ab.",
   "Your earlier answers are filled in. Change what is needed and submit again.":
@@ -111,6 +113,8 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "{organization} may use an AI system to help review your answers. A person makes every decision.":
+    "{organization} peut utiliser un système d'IA pour l'aider à examiner vos réponses. Chaque décision est prise par une personne.",
   "Your earlier answers are filled in. The questions the reviewer asks about are marked. Change what is needed and submit again.":
     "Vos réponses précédentes sont préremplies. Les questions sur lesquelles porte la demande du réviseur sont signalées. Modifiez ce qui est nécessaire et envoyez à nouveau.",
   "Your earlier answers are filled in. Change what is needed and submit again.":
@@ -214,6 +218,8 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "{organization} may use an AI system to help review your answers. A person makes every decision.":
+    "{organization} puede utilizar un sistema de IA para ayudar a revisar sus respuestas. Todas las decisiones las toma una persona.",
   "Your earlier answers are filled in. The questions the reviewer asks about are marked. Change what is needed and submit again.":
     "Sus respuestas anteriores ya están rellenadas. Las preguntas sobre las que pregunta el revisor están marcadas. Cambie lo necesario y vuelva a enviar.",
   "Your earlier answers are filled in. Change what is needed and submit again.":

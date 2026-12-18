@@ -81,6 +81,18 @@ export function draftProblems(
   if (questions.some((question) => hasOptions(question) && (question.options ?? []).length === 0)) {
     problems.push("Give every dropdown and multi-select question at least one option.");
   }
+  const incomplete = (question: VendorQuestion) =>
+    hasOptions(question) &&
+    (question.options ?? []).some(
+      ({ risk }) =>
+        risk !== undefined &&
+        (!risk.description.trim() || !risk.impact.trim() || !risk.actionPlan.trim()),
+    );
+  if (questions.some(incomplete)) {
+    problems.push(
+      "Give every suggested risk a description, an impact and an action plan, or untick the answer.",
+    );
+  }
   return problems;
 }
 

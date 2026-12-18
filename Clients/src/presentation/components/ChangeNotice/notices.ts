@@ -104,6 +104,15 @@ export const CHANGE_NOTICES: readonly ChangeNoticeEntry[] = [
     showMeTestId: "nav-item-vendors",
     guidePath: "risk-management/vendor-assessments",
   },
+  {
+    id: "vendor-suggested-risks-2026-12",
+    routes: ["/vendors/research-findings"],
+    variant: "rename",
+    title: "Research findings is now Suggested risks",
+    body: "Same tab, new name. It also lists the risks suggested from vendor questionnaire answers, when your organization uses vendor assessments.",
+    rename: { from: "Research findings", to: "Suggested risks" },
+    showMeTestId: "nav-item-vendors",
+  },
 ];
 
 export const GLOBAL_NOTICE: ChangeNoticeEntry | null =

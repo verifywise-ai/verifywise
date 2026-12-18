@@ -323,7 +323,7 @@ export const createRoutes = (
           </Suspense>
         }
       />{" "}
-      {/* Research findings tab */}
+      {/* Suggested risks tab */}
       <Route
         path="insights"
         element={
