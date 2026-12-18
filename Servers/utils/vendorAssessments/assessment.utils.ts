@@ -117,9 +117,10 @@ export interface DraftFields {
   aiAppId: number | null;
   templateId: number;
   templateName: string;
-  contactName: string;
-  contactEmail: string;
-  dueDate: string;
+  /** The contact and the due date may be open in a draft. */
+  contactName: string | null;
+  contactEmail: string | null;
+  dueDate: string | null;
 }
 
 export const insertAssessmentQuery = async (

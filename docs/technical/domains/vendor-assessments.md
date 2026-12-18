@@ -105,7 +105,7 @@ All under `/api/v1`, with `authenticateJWT` and `requireExtensionEnabled("vendor
 | `POST /vendor-questionnaire-templates/:id/duplicate` | Copy as "Copy of ..." |
 | `GET /vendor-assessments` | Filters `vendorId`, `status`, `due=overdue`. No `questions_snapshot` |
 | `GET /vendor-assessments/:id` | With the submitted rounds and their files. A draft round's answers are not staff's yet |
-| `POST /vendor-assessments`, `PATCH /:id` | Create and edit a draft: vendor, optional AI app of that vendor, template, contact name and email, due date. 409 once sent |
+| `POST /vendor-assessments`, `PATCH /:id` | Create and edit a draft: vendor, optional AI app of that vendor, template, contact name and email, due date. The contact and the due date may be left open (null) in a draft; sending needs them. In `PATCH`, null empties a field and a field left out keeps its value. 409 once sent |
 | `POST /vendor-assessments/:id/send` | Copies the questions, creates the invitation and round 1, emails the link. A failed email takes the send back (502) |
 | `POST /vendor-assessments/:id/invitation/resend` | New token and email; the old link, its code and its sessions stop working |
 | `POST /vendor-assessments/:id/invitation/revoke` | The link and its sessions stop working |

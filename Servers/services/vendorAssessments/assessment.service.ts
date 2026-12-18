@@ -150,6 +150,10 @@ function parseContactEmail(value: unknown): string {
   return email;
 }
 
+/** Left open in a draft: not sent, null, or text with nothing in it. */
+const isEmpty = (value: unknown): boolean =>
+  value === undefined || value === null || (typeof value === "string" && value.trim() === "");
+
 export interface DraftInput {
   ai_app_id?: unknown;
   template_id?: unknown;
@@ -161,7 +165,8 @@ export interface DraftInput {
 /**
  * Checks the fields of a draft against the organization: the template must be the
  * organization's and not archived, and the AI app one of this vendor's. An id of another
- * organization reads as one that does not exist.
+ * organization reads as one that does not exist. The contact and the due date may be left
+ * open in a draft; what is given is checked.
  */
 async function resolveDraftFields(
   organizationId: number,
@@ -193,9 +198,10 @@ async function resolveDraftFields(
     aiAppId,
     templateId: template.id,
     templateName: template.name,
-    contactName: parseContactName(input.contact_name),
-    contactEmail: parseContactEmail(input.contact_email),
-    dueDate: parseDate(input.due_date),
+    // A draft may leave these open; sending checks that they are there.
+    contactName: isEmpty(input.contact_name) ? null : parseContactName(input.contact_name),
+    contactEmail: isEmpty(input.contact_email) ? null : parseContactEmail(input.contact_email),
+    dueDate: isEmpty(input.due_date) ? null : parseDate(input.due_date),
   };
 }
 
@@ -312,9 +318,11 @@ export async function updateDraft(
     {
       ai_app_id: input.ai_app_id !== undefined ? input.ai_app_id : current.ai_app_id,
       template_id: input.template_id ?? current.template_id,
-      contact_name: input.contact_name ?? current.contact_name,
-      contact_email: input.contact_email ?? current.contact_email,
-      due_date: input.due_date ?? current.due_date,
+      // null empties the field; a field that is not sent keeps its value.
+      contact_name: input.contact_name !== undefined ? input.contact_name : current.contact_name,
+      contact_email:
+        input.contact_email !== undefined ? input.contact_email : current.contact_email,
+      due_date: input.due_date !== undefined ? input.due_date : current.due_date,
     },
     current.template_id,
   );
@@ -359,7 +367,10 @@ async function emailInvitation(
 }
 
 function requireContactAndDueDate(assessment: IVendorAssessment): void {
-  if (!assessment.contact_name || !isEmail(assessment.contact_email)) {
+  if (!assessment.contact_name) {
+    throw new ValidationException("Contact name is required", "contact_name");
+  }
+  if (!isEmail(assessment.contact_email)) {
     throw new ValidationException("Contact email is not valid", "contact_email");
   }
   if (!assessment.due_date) {

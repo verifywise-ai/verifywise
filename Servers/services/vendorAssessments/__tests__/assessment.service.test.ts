@@ -105,6 +105,20 @@ beforeEach(() => {
 });
 
 describe("createAssessment", () => {
+  it("creates a draft with the contact and the due date still open", async () => {
+    await createAssessment(ORG, USER, {
+      vendor_id: 9,
+      template_id: 5,
+      contact_name: "  ",
+      contact_email: null,
+    });
+    expect(mockUtils.insertAssessmentQuery.mock.calls[0][1]).toMatchObject({
+      contactName: null,
+      contactEmail: null,
+      dueDate: null,
+    });
+  });
+
   it("creates a draft with a trimmed, lower-cased contact and a new contact reference", async () => {
     await createAssessment(ORG, USER, INPUT);
     expect(mockUtils.insertAssessmentQuery).toHaveBeenCalledWith(ORG, {
@@ -132,7 +146,6 @@ describe("createAssessment", () => {
     ["no vendor", { vendor_id: undefined }],
     ["a vendor id that is not a number", { vendor_id: "9" }],
     ["no template", { template_id: undefined }],
-    ["a blank contact name", { contact_name: "  " }],
     ["a contact name with a line break", { contact_name: "Jo\nBcc: x@y.test" }],
     ["a bad email", { contact_email: "jo@acme" }],
     ["a date that does not exist", { due_date: "2027-02-30" }],
@@ -182,6 +195,14 @@ describe("updateDraft", () => {
     mockUtils.updateDraftQuery.mockResolvedValue({ id: 21 });
     mockGetTemplate.mockResolvedValue(template({ archived_at: new Date() }));
     await expect(updateDraft(ORG, 21, { contact_name: "Sam" })).resolves.toBeDefined();
+
+    // null empties a field; what is not sent keeps its value.
+    mockUtils.updateDraftQuery.mockClear();
+    await updateDraft(ORG, 21, { due_date: null });
+    expect(mockUtils.updateDraftQuery.mock.calls[0][2]).toMatchObject({
+      contactName: "Jo Doe",
+      dueDate: null,
+    });
 
     mockGetTemplate.mockResolvedValue(template({ id: 6, archived_at: new Date() }));
     await expect(updateDraft(ORG, 21, { template_id: 6 })).rejects.toBeInstanceOf(

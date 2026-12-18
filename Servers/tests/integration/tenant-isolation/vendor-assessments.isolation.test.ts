@@ -220,6 +220,30 @@ describe("vendor assessment routes", () => {
     seeded = await seedDraft(admin);
   });
 
+  it("saves a draft with the contact and the due date open, and sends it only once they are set", async () => {
+    const res = await admin.request.post(BASE).send({
+      vendor_id: seeded.vendorId,
+      template_id: seeded.templateId,
+      contact_name: null,
+      contact_email: null,
+      due_date: null,
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({
+      status: "draft",
+      contact_name: null,
+      contact_email: null,
+      due_date: null,
+    });
+    const path = `${BASE}/${res.body.data.id}`;
+    expect((await admin.request.post(`${path}/send`)).status).toBe(400);
+    const filled = await admin.request
+      .patch(path)
+      .send({ contact_name: "Jo Doe", contact_email: "jo@acme.test", due_date: DUE });
+    expect(filled.status).toBe(200);
+    expect((await admin.request.post(`${path}/send`)).status).toBe(200);
+  });
+
   it("creates a draft that sends nothing and shows no token", async () => {
     const read = await admin.request.get(`${BASE}/${seeded.assessmentId}`);
     expect(read.status).toBe(200);
