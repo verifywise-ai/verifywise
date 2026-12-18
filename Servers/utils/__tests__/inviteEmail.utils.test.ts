@@ -110,6 +110,7 @@ describe("inviteEmail.utils", () => {
         "Create your account",
         "<mjml>template</mjml>",
         expect.any(Object),
+        { organizationId: 10 },
       );
       const callArgs = mockSendEmail.mock.calls[0];
       expect(callArgs[3]).toMatchObject({
@@ -172,6 +173,7 @@ describe("inviteEmail.utils", () => {
           thanks: "Vielen Dank.",
           footer: "Mit Sorgfalt gesendet von VerifyWise",
         }),
+        { organizationId: 10 },
       );
     });
 
@@ -190,6 +192,7 @@ describe("inviteEmail.utils", () => {
           thanks: "Merci.",
           footer: "Envoyé avec soin depuis VerifyWise",
         }),
+        { organizationId: 10 },
       );
     });
 
@@ -204,6 +207,7 @@ describe("inviteEmail.utils", () => {
         "Erstellen Sie Ihr Konto",
         "<mjml>template</mjml>",
         expect.objectContaining({ greeting: "Hallo John," }),
+        { organizationId: 10 },
       );
     });
 
@@ -220,6 +224,7 @@ describe("inviteEmail.utils", () => {
         "Treten Sie einer Organisation auf VerifyWise bei",
         "<mjml>template</mjml>",
         expect.objectContaining({ link: "https://app.example.com/join?token=mock-token-123" }),
+        { organizationId: 10 },
       );
     });
 

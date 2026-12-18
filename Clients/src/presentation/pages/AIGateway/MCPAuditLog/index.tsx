@@ -57,7 +57,7 @@ interface AuditLog {
   result_status: string;
   result_summary: string | null;
   is_error: boolean;
-  latency_ms: number;
+  latency_ms: number | null;
   created_at: string;
 }
 
@@ -91,6 +91,8 @@ const STATUS_ITEMS = [
   { _id: "blocked", name: "Blocked" },
   { _id: "rate_limited", name: "Rate limited" },
   { _id: "approval_required", name: "Approval required" },
+  { _id: "approval_approved", name: "Approved by reviewer" },
+  { _id: "approval_denied", name: "Denied by reviewer" },
   { _id: "would_block", name: "Would block" },
   { _id: "would_need_approval", name: "Would need approval" },
 ];
@@ -504,7 +506,7 @@ export default function MCPAuditLogPage() {
                         textColor={colors.text}
                       />,
                       <Typography variant="body2" color="text.secondary">
-                        {log.latency_ms}ms
+                        {log.latency_ms == null ? "—" : `${log.latency_ms}ms`}
                       </Typography>,
                       <Typography variant="body2" color="text.secondary">
                         {log.result_summary || "—"}

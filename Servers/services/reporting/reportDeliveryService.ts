@@ -120,6 +120,7 @@ export async function deliverReport(delivery: any, artifact: DeliveryArtifact, c
               },
             ]
           : undefined,
+        { organizationId: ctx.organizationId },
       );
 
       if (canLinkToDownload) {

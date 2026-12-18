@@ -13,6 +13,10 @@ import CustomizableToast from "../../../components/Toast"; // Import Customizabl
 import { updatePassword } from "../../../../application/repository/user.repository";
 import MfaSettingsCard from "../../../components/Mfa/MfaSettingsCard";
 import { brand, background, radiusPx } from "../../../themes/palette";
+import SettingsCard, {
+  SettingsCardStack,
+  SETTINGS_FIELD_MAX_WIDTH,
+} from "../../../components/SettingsCard";
 
 const PasswordForm: React.FC = () => {
   const theme = useTheme();
@@ -181,17 +185,7 @@ const PasswordForm: React.FC = () => {
     !!confirmPasswordError;
 
   return (
-    <Box sx={{ mt: 3, width: { xs: "90%", md: "70%" }, position: "relative" }}>
-      {loading && (
-        <CustomizableSkeleton
-          variant="rectangular"
-          width="100%"
-          height="300px"
-          minWidth={"100%"}
-          minHeight={300}
-          sx={{ borderRadius: radiusPx.sm }}
-        />
-      )}
+    <Box sx={{ position: "relative" }}>
       {alert.visible && (
         <Alert
           variant={alert.variant}
@@ -202,65 +196,21 @@ const PasswordForm: React.FC = () => {
         />
       )}
       {showToast && <CustomizableToast />} {/* Show CustomizableToast when showToast is true */}
-      {!loading && (
-        <Box sx={{ width: "100%", maxWidth: 600 }}>
-          <Stack sx={{ marginTop: theme.spacing(20) }}>
-            <Field
-              id="Current password"
-              label="Current password"
-              value={currentPassword}
-              onChange={handleCurrentPasswordChange}
-              type="password"
-              sx={{ mb: 5, backgroundColor: `${background.main}` }}
-            />
-            {currentPasswordError && (
-              <Typography color="error" variant="caption">
-                {currentPasswordError}
-              </Typography>
-            )}
-
-            <Field
-              id="New password"
-              label="New password"
-              value={newPassword}
-              onChange={handleNewPasswordChange}
-              type="password"
-              sx={{ mb: 5, backgroundColor: `${background.main}` }}
-            />
-            {newPasswordError && (
-              <Typography color="error" variant="caption">
-                {newPasswordError}
-              </Typography>
-            )}
-
-            <Field
-              id="Confirm new password"
-              label="Confirm new password"
-              value={confirmPassword}
-              onChange={handleConfirmPasswordChange}
-              type="password"
-              sx={{ mb: 5, backgroundColor: `${background.main}` }}
-            />
-            {confirmPasswordError && (
-              <Typography color="error" variant="caption">
-                {confirmPasswordError}
-              </Typography>
-            )}
-
-            <MuiAlert severity="warning" sx={{ my: theme.spacing(5) }}>
-              Password must contain at least eight characters and must include an uppercase letter,
-              a lowercase letter, a number, and a symbol.
-            </MuiAlert>
-
-            <Stack
-              sx={{
-                display: "flex",
-                flexDirection: "row",
-                justifyContent: "flex-end",
-                alignItems: "center",
-                paddingTop: theme.spacing(5),
-              }}
-            >
+      <SettingsCardStack>
+        {loading ? (
+          <CustomizableSkeleton
+            variant="rectangular"
+            width="100%"
+            height="300px"
+            minWidth={"100%"}
+            minHeight={300}
+            sx={{ borderRadius: radiusPx.sm }}
+          />
+        ) : (
+          <SettingsCard
+            title="Change password"
+            testId="password-change-card"
+            footer={
               <CustomizableButton
                 variant="contained"
                 text="Save"
@@ -275,10 +225,60 @@ const PasswordForm: React.FC = () => {
                 onClick={() => setIsConfirmationModalOpen(true)}
                 isDisabled={isSaveDisabled}
               />
+            }
+          >
+            <Stack sx={{ maxWidth: SETTINGS_FIELD_MAX_WIDTH }}>
+              <Field
+                id="Current password"
+                label="Current password"
+                value={currentPassword}
+                onChange={handleCurrentPasswordChange}
+                type="password"
+                sx={{ mb: 5, backgroundColor: `${background.main}` }}
+              />
+              {currentPasswordError && (
+                <Typography color="error" variant="caption">
+                  {currentPasswordError}
+                </Typography>
+              )}
+
+              <Field
+                id="New password"
+                label="New password"
+                value={newPassword}
+                onChange={handleNewPasswordChange}
+                type="password"
+                sx={{ mb: 5, backgroundColor: `${background.main}` }}
+              />
+              {newPasswordError && (
+                <Typography color="error" variant="caption">
+                  {newPasswordError}
+                </Typography>
+              )}
+
+              <Field
+                id="Confirm new password"
+                label="Confirm new password"
+                value={confirmPassword}
+                onChange={handleConfirmPasswordChange}
+                type="password"
+                sx={{ mb: 5, backgroundColor: `${background.main}` }}
+              />
+              {confirmPasswordError && (
+                <Typography color="error" variant="caption">
+                  {confirmPasswordError}
+                </Typography>
+              )}
+
+              <MuiAlert severity="warning" sx={{ my: theme.spacing(5) }}>
+                Password must contain at least eight characters and must include an uppercase
+                letter, a lowercase letter, a number, and a symbol.
+              </MuiAlert>
             </Stack>
-          </Stack>
-        </Box>
-      )}
+          </SettingsCard>
+        )}
+        <MfaSettingsCard />
+      </SettingsCardStack>
       {isConfirmationModalOpen && (
         <ConfirmationModal
           title="Confirm save"
@@ -291,7 +291,6 @@ const PasswordForm: React.FC = () => {
           proceedButtonVariant="contained"
         />
       )}
-      <MfaSettingsCard />
     </Box>
   );
 };

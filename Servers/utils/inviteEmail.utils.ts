@@ -160,17 +160,24 @@ export const sendInviteEmail = async (params: InviteEmailParams): Promise<Invite
     const subject = recipient.hasAccount
       ? translate(lang, "Join an organization on VerifyWise")
       : translate(lang, "Create your account");
-    const info = await sendEmail(email, subject, template, {
-      name,
-      link,
-      ...(ssoLink
-        ? {
-            ssoLink,
-            ssoButtonHtml: `<p style="margin: 0 0 24px 0;"><a href="${escapeHtml(ssoLink)}" style="display: inline-block; padding: 11px 23px; border: 1px solid #D1D5D5; border-radius: 4px; color: #13715B; text-decoration: none; font-size: 14px; font-weight: 500;">Sign in with single sign-on</a></p>`,
-          }
-        : { ssoButtonHtml: "" }),
-      ...(recipient.hasAccount ? joinCopy(lang, name) : inviteCopy(lang, name)),
-    });
+    // The ledger gets the address and subject only, never the signed link.
+    const info = await sendEmail(
+      email,
+      subject,
+      template,
+      {
+        name,
+        link,
+        ...(ssoLink
+          ? {
+              ssoLink,
+              ssoButtonHtml: `<p style="margin: 0 0 24px 0;"><a href="${escapeHtml(ssoLink)}" style="display: inline-block; padding: 11px 23px; border: 1px solid #D1D5D5; border-radius: 4px; color: #13715B; text-decoration: none; font-size: 14px; font-weight: 500;">Sign in with single sign-on</a></p>`,
+            }
+          : { ssoButtonHtml: "" }),
+        ...(recipient.hasAccount ? joinCopy(lang, name) : inviteCopy(lang, name)),
+      },
+      { organizationId },
+    );
 
     return { link, info };
   } catch (error) {

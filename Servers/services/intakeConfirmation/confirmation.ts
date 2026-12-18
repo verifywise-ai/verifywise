@@ -201,6 +201,7 @@ export async function sendSubmitterConfirmationOnce(
     row.formSlug ?? undefined,
     lang,
     sentence,
+    organizationId,
   );
   if (!sent) {
     // Release the claim so a later sweep retries. Accepted risk: if the mail

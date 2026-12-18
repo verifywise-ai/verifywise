@@ -662,6 +662,11 @@ describe("AIGateway shared utilities", () => {
       expect(formatMcpStatus("blocked")).toBe("blocked");
     });
 
+    it("labels the approval decision statuses", () => {
+      expect(formatMcpStatus("approval_approved")).toBe("Approved by reviewer");
+      expect(formatMcpStatus("approval_denied")).toBe("Denied by reviewer");
+    });
+
     it("labels the monitor only statuses and event types", () => {
       expect(formatMcpEventType("would_block")).toBe("Would block");
       expect(formatMcpEventType("would_need_approval")).toBe("Would need approval");

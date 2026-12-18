@@ -163,6 +163,7 @@ async function sendProjectNotification(
       subject,
       template,
       templateData,
+      { organizationId, entityType: "project", entityId: data.projectId },
     );
 
     await logSuccess({
