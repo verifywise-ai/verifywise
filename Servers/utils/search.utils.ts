@@ -20,6 +20,7 @@ import { QueryTypes } from "sequelize";
 import { projectAccessSql } from "./projectVisibility.utils";
 import { riskVisibilityCondition, RiskViewer } from "./riskVisibility.utils";
 import { incidentPagePath } from "./incidentLinks.utils";
+import { notVendorEvidence } from "./files/vendorEvidence";
 
 /**
  * Search constants
@@ -254,6 +255,8 @@ const ENTITY_CONFIGS: Record<string, EntityConfig> = {
     // Note: For file manager, we only search org-level files (project_id IS NULL)
     // This is handled via additionalWhereClause in the search query
     reviewStatusColumn: "review_status",
+    // Vendor evidence is an org-level file but not a File Manager one.
+    alwaysWhere: notVendorEvidence(""),
   },
   policy_manager: {
     tableName: "policy_manager",

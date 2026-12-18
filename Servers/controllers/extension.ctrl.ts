@@ -3,6 +3,7 @@ import { STATUS_CODE } from "../utils/statusCode.utils";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import { ExtensionService } from "../services/extension/extensionService";
 import {
+  ConflictException,
   NotFoundException,
   ValidationException,
 } from "../domain.layer/exceptions/custom.exception";
@@ -241,6 +242,16 @@ export async function enableExtension(req: Request, res: Response): Promise<any>
     }
     if (error instanceof ValidationException) {
       return res.status(400).json(STATUS_CODE[400](translateError(req, error)));
+    }
+    // A deployment setting the extension needs is missing (see assertCanEnable).
+    if (error instanceof ConflictException) {
+      return res.status(409).json(
+        STATUS_CODE[409]({
+          message: translateError(req, error),
+          code: "enable_blocked",
+          missing: error.metadata?.missing ?? [],
+        }),
+      );
     }
     logStructured(
       "error",

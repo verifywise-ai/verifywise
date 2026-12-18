@@ -8124,6 +8124,12 @@ tags:
   -
     name: 'v1: V1/Use Case Lifecycle'
   -
+    name: 'v1: V1/Vendor Assessments'
+  -
+    name: 'v1: V1/Vendor Portal'
+  -
+    name: 'v1: V1/Vendor Questionnaire Templates'
+  -
     name: 'v1: V1/Vendor Risks'
   -
     name: 'v1: Vendor Research'
@@ -33024,3 +33030,345 @@ paths:
       tags:
         - 'SSO Config'
       operationId: sendSSOOptions
+  /v1/vendor-questionnaire-templates:
+    get:
+      summary: 'List vendor questionnaire templates'
+      description: 'The organization''s questionnaire templates, each with its question count and the number of assessments that use it. Archived templates are left out unless `includeArchived=true`. Needs the vendor assessments extension enabled for the organization (403 otherwise).'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: listVendorQuestionnaireTemplates
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Create a vendor questionnaire template'
+      description: 'Creates a template from a name, an optional description and a schema of sections and questions. A schema that breaks a rule is refused with 400 and the list of problems in `errors`.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: createVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-questionnaire-templates/{id}':
+    get:
+      summary: 'Get a vendor questionnaire template'
+      description: 'One template with its full schema.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: getVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+    patch:
+      summary: 'Update a vendor questionnaire template'
+      description: 'Saves the fields sent. Assessments already sent keep the questions they were sent with.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: updateVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Delete a vendor questionnaire template'
+      description: 'Deletes a template no assessment uses. Answers 409 with the `assessments` count when one does, and 409 for the built-in template; archive those instead.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: deleteVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-questionnaire-templates/{id}/archive':
+    post:
+      summary: 'Archive or restore a vendor questionnaire template'
+      description: 'Body `{ archived: boolean }`. An archived template cannot be chosen for a new assessment; existing assessments are not affected.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: archiveVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-questionnaire-templates/{id}/duplicate':
+    post:
+      summary: 'Duplicate a vendor questionnaire template'
+      description: 'Creates an editable copy of the template, the built-in one included, under a new name.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Questionnaire Templates'
+      operationId: duplicateVendorQuestionnaireTemplate
+      security:
+        -
+          bearerAuth: []
+  /v1/vendor-assessments:
+    get:
+      summary: 'List vendor assessments'
+      description: 'The organization''s assessments with vendor, template, contact, status, due date and invitation state. Filters: `vendorId`, `status`, `due=overdue`. Needs the vendor assessments extension enabled for the organization (403 otherwise).'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: listVendorAssessments
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Create a vendor assessment draft'
+      description: 'Creates a draft for a vendor and a template, with an optional AI app, contact name and email, and due date. Nothing is sent to the vendor.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: createVendorAssessment
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}':
+    get:
+      summary: 'Get a vendor assessment'
+      description: 'The assessment with the questions it was sent with, its rounds, the evidence files and the invitation state. A round the vendor has not submitted shows no answers.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: getVendorAssessment
+      security:
+        -
+          bearerAuth: []
+    patch:
+      summary: 'Update a vendor assessment draft'
+      description: 'Saves the fields sent. Answers 409 once the assessment has been sent.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: updateVendorAssessment
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}/send':
+    post:
+      summary: 'Send a vendor assessment'
+      description: 'Freezes the template''s questions on the assessment and emails the invitation link to the contact. Needs a contact name, a contact email and a due date. If the email cannot be sent, the assessment stays a draft and the call answers 503.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: sendVendorAssessment
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}/invitation/resend':
+    post:
+      summary: 'Send a new invitation link'
+      description: 'Emails a new link, valid for 30 days. The link sent before stops working and open portal sessions end.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: resendVendorAssessmentInvitation
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}/invitation/revoke':
+    post:
+      summary: 'Revoke the invitation link'
+      description: 'The link stops working and open portal sessions end on their next request. Saved answers are kept.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: revokeVendorAssessmentInvitation
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}/cancel':
+    post:
+      summary: 'Cancel a vendor assessment'
+      description: 'Closes the assessment for the vendor. Cannot be undone.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: cancelVendorAssessment
+      security:
+        -
+          bearerAuth: []
+  '/v1/vendor-assessments/{id}/files/{fileId}':
+    get:
+      summary: 'Download an evidence file'
+      description: 'The bytes of a file the vendor contact uploaded for this assessment, as an attachment. Files are not scanned for malware.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: downloadVendorAssessmentFile
+      security:
+        -
+          bearerAuth: []
+  /v1/vendor-portal/invitation:
+    post:
+      summary: 'Open an invitation'
+      description: 'Vendor portal, no staff session. Body `{ token }`: the token from the invitation link. Answers the masked email address of the contact and how long a code works. Every link that cannot be opened (unknown, expired, revoked, cancelled, extension off) answers the same 404 with code `invitation_not_found`.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: readInvitation
+  /v1/vendor-portal/invitation/code:
+    post:
+      summary: 'Email a sign-in code'
+      description: 'Vendor portal. Body `{ token }`. Emails a 6-digit code, valid for 10 minutes, to the contact''s address. At most 5 codes an hour per invitation (429, code `too_many_codes`).'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: requestInvitationCode
+  /v1/vendor-portal/invitation/verify:
+    post:
+      summary: 'Exchange a code for a portal session'
+      description: 'Vendor portal. Body `{ token, code }`. Answers a session token for this one assessment, valid for 2 hours, to send as `Authorization: Bearer`. A wrong code answers `code_wrong` with the tries `remaining`; after 5 wrong tries the code is void (`code_locked`). It is not a staff token and no staff route accepts it.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: verifyInvitationCode
+  /v1/vendor-portal/assessment:
+    get:
+      summary: 'Get the contact''s assessment'
+      description: 'Vendor portal session. The questions without staff-only fields, the answers and notes saved so far, the files and the status.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: getAssessment
+  /v1/vendor-portal/assessment/answers:
+    put:
+      summary: 'Save answers'
+      description: 'Vendor portal session. Body `{ answers }`, keyed by question id. Replaces the saved answers of the open round. 400 with code `answers_invalid` and `problems` when a value does not fit its question; 409 `not_open` once submitted.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: putAnswers
+  /v1/vendor-portal/assessment/submit:
+    post:
+      summary: 'Submit the assessment'
+      description: 'Vendor portal session. Checks that every required question has an answer and every required file is there (400, code `incomplete`, with `problems`), then closes the round to changes and tells staff.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: postSubmit
+  /v1/vendor-portal/assessment/files:
+    post:
+      summary: 'Upload an evidence file'
+      description: 'Vendor portal session. Multipart: `file` and `question_id`. PDF, PNG, JPG, DOCX, XLSX, TXT or CSV whose bytes match the type, up to 10 MB, 10 files a question and 100 MB an assessment (415 `file_type`, 413 `file_too_large` or `assessment_too_large`). Files are not scanned for malware.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: postFile
+  '/v1/vendor-portal/assessment/files/{id}':
+    get:
+      summary: 'Download an own evidence file'
+      description: 'Vendor portal session. A file of this assessment only.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: getFile
+    delete:
+      summary: 'Remove an evidence file'
+      description: 'Vendor portal session. Only while the assessment is open to the vendor.'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: deleteFile

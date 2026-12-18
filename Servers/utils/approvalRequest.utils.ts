@@ -22,6 +22,7 @@ import { logStructured } from "./logger/fileLogger";
 import { withLegacyHighRiskRole } from "./highRiskRoles.utils";
 import { executeAiAction } from "../advisor/aiActions";
 import { applyPolicyApprovalDecision } from "./policyApprovalDecision.utils";
+import { notVendorEvidence } from "./files/vendorEvidence";
 
 /**
  * Notification info to be sent after transaction commits
@@ -558,6 +559,7 @@ export const getApprovalRequestByIdQuery = async (
      FROM approval_requests ar
      LEFT JOIN projects p ON ar.entity_id = p.id AND ar.entity_type = 'use_case' AND ar.organization_id = p.organization_id
      LEFT JOIN files f ON ar.entity_id = f.id AND ar.entity_type = 'file' AND ar.organization_id = f.organization_id
+       AND ${notVendorEvidence("f")}
      LEFT JOIN ai_action_approvals aia ON (ar.entity_data->>'ai_approval_id')::uuid = aia.id AND ar.entity_type = 'ai_action'
      LEFT JOIN risks r ON ar.entity_id = r.id AND ar.entity_type = 'risk' AND ar.organization_id = r.organization_id
      LEFT JOIN vendors v ON ar.entity_id = v.id AND ar.entity_type = 'vendor' AND ar.organization_id = v.organization_id
@@ -976,7 +978,8 @@ export const processApprovalQuery = async (
       await sequelize.query(
         `UPDATE files
          SET review_status = 'rejected', updated_at = NOW()
-         WHERE organization_id = :organizationId AND id = :entityId`,
+         WHERE organization_id = :organizationId AND id = :entityId
+           AND ${notVendorEvidence("")}`,
         {
           replacements: { organizationId, entityId },
           transaction,
@@ -1133,7 +1136,8 @@ export const processApprovalQuery = async (
         await sequelize.query(
           `UPDATE files
            SET review_status = 'approved', updated_at = NOW()
-           WHERE organization_id = :organizationId AND id = :entityId`,
+           WHERE organization_id = :organizationId AND id = :entityId
+             AND ${notVendorEvidence("")}`,
           {
             replacements: { organizationId, entityId },
             transaction,

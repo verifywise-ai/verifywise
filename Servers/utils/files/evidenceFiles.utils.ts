@@ -8,6 +8,7 @@
 import { sequelize } from "../../database/db";
 import { QueryTypes } from "sequelize";
 import { assertFileStillInOrganization, getOrganizationFileIds } from "./file.utils";
+import { notVendorEvidence } from "./vendorEvidence";
 import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
 
 /**
@@ -53,6 +54,7 @@ export async function getEvidenceFilesForEntity(
       f.retention_policy::text AS retention_policy
     FROM file_entity_links fel
     JOIN files f ON f.id = fel.file_id AND f.organization_id = fel.organization_id
+      AND ${notVendorEvidence("f")}
     WHERE fel.organization_id = :organizationId
       AND fel.framework_type = :frameworkType
       AND fel.entity_type = :entityType
@@ -98,6 +100,7 @@ export async function getEvidenceFilesForEntities(
       f.retention_policy::text AS retention_policy
     FROM file_entity_links fel
     JOIN files f ON f.id = fel.file_id AND f.organization_id = fel.organization_id
+      AND ${notVendorEvidence("f")}
     WHERE fel.organization_id = :organizationId
       AND fel.framework_type = :frameworkType
       AND fel.entity_type = :entityType
@@ -167,6 +170,7 @@ export async function getEvidenceFilesWithLinkIdsForEntities(
       f.retention_policy::text AS retention_policy
     FROM file_entity_links fel
     JOIN files f ON f.id = fel.file_id AND f.organization_id = fel.organization_id
+      AND ${notVendorEvidence("f")}
     WHERE fel.organization_id = :organizationId
       AND fel.framework_type = :frameworkType
       AND fel.entity_type = :entityType
@@ -224,6 +228,7 @@ export async function createFileEntityLink(
      SELECT f.organization_id, f.id, :frameworkType, :entityType, :entityId, :linkType, :createdBy, NOW()
        FROM files f
       WHERE f.id = :fileId AND f.organization_id = :organizationId
+        AND ${notVendorEvidence("f")}
      ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
      RETURNING id`,
     {
@@ -280,6 +285,7 @@ export async function createFileEntityLinksBatch(
      SELECT f.organization_id, f.id, :frameworkType, :entityType, :entityId, :linkType, v.created_by, NOW()
        FROM (VALUES ${valueClauses.join(", ")}) AS v(file_id, created_by)
        JOIN files f ON f.id = v.file_id AND f.organization_id = :organizationId
+        AND ${notVendorEvidence("f")}
      ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
      RETURNING file_id`,
     {
@@ -289,7 +295,8 @@ export async function createFileEntityLinksBatch(
     },
   )) as unknown as { file_id: number }[];
 
-  // Not inserted: already linked, or not a file of the organization.
+  // Not inserted: already linked, or not a file of the organization (vendor evidence counts
+  // as not one: getOrganizationFileIds leaves it out).
   const linked = new Set(inserted.map((row) => Number(row.file_id)));
   const rest = files.map((file) => file.fileId).filter((id) => !linked.has(id));
   const own = await getOrganizationFileIds(rest, organizationId, transaction);
@@ -315,24 +322,18 @@ export async function linkFilesToEntityBatch(
   if (fileIds.length === 0) {
     return;
   }
-  const replacements: Record<string, any> = {
-    organizationId,
-    frameworkType,
-    entityType,
-    entityId,
-    linkType,
-  };
-  const valueClauses = fileIds.map((fileId, i) => {
-    replacements[`fileId_${i}`] = fileId;
-    return `(:organizationId, :fileId_${i}, :frameworkType, :entityType, :entityId, :linkType, NOW())`;
-  });
+  // Selected from files, not inserted as given: only a file of the organization that is not
+  // vendor evidence is linked, whatever ids a caller passes on.
   await sequelize.query(
     `INSERT INTO file_entity_links
       (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_at)
-     VALUES ${valueClauses.join(", ")}
+     SELECT f.organization_id, f.id, :frameworkType, :entityType, :entityId, :linkType, NOW()
+       FROM files f
+      WHERE f.organization_id = :organizationId AND f.id IN (:fileIds)
+        AND ${notVendorEvidence("f")}
      ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING`,
     {
-      replacements,
+      replacements: { organizationId, frameworkType, entityType, entityId, linkType, fileIds },
       ...(transaction && { transaction }),
     },
   );
@@ -421,6 +422,7 @@ export async function getEvidenceFilesForEntityTypes(
       f.retention_policy::text AS retention_policy
     FROM file_entity_links fel
     JOIN files f ON f.id = fel.file_id AND f.organization_id = fel.organization_id
+      AND ${notVendorEvidence("f")}
     WHERE fel.organization_id = :organizationId
       AND fel.framework_type = :frameworkType
       AND fel.entity_type IN (:entityTypes)

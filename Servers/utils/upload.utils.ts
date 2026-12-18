@@ -18,6 +18,11 @@ export interface MemoryUploadOptions {
   fileSize?: number;
   /** Max number of files per request. Defaults to 10. */
   files?: number;
+  /**
+   * Accept by file extension alone (lower case, with the dot), not by the type the browser
+   * claims. Only for a caller that decides the type from the file's own bytes afterwards.
+   */
+  extensions?: readonly string[];
 }
 
 const DEFAULT_FILE_SIZE = 30 * 1024 * 1024; // 30MB
@@ -31,6 +36,12 @@ export function createMemoryUpload(options: MemoryUploadOptions = {}) {
       files: options.files ?? DEFAULT_MAX_FILES,
     },
     fileFilter: (_req: Express.Request, file: Express.Multer.File, cb: any) => {
+      if (options.extensions) {
+        const extension = path.extname(file.originalname).toLowerCase();
+        return options.extensions.includes(extension)
+          ? cb(null, true)
+          : cb(new Error("UNSUPPORTED_FILE_TYPE"));
+      }
       const allowedExts = ALLOWED_MIME_TYPES[file.mimetype as keyof typeof ALLOWED_MIME_TYPES];
       const ext = path.extname(file.originalname).toLowerCase();
       if (allowedExts && Array.isArray(allowedExts) && allowedExts.includes(ext)) {

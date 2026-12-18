@@ -2,6 +2,13 @@
 // English is the key. Spread into ../translations.ts.
 
 export const de: Record<string, string> = {
+  "Vendors has an Assessments tab": "Anbieter hat jetzt den Tab Bewertungen",
+  "Send a questionnaire to a contact at a vendor.":
+    "Senden Sie einen Fragebogen an eine Kontaktperson bei einem Anbieter.",
+  "The contact answers in the vendor portal, without an account.":
+    "Die Kontaktperson antwortet im Anbieterportal, ohne Konto.",
+  "Read the answers and the uploaded files here once they are submitted.":
+    "Lesen Sie hier die Antworten und die hochgeladenen Dateien, sobald sie eingereicht sind.",
   // Card chrome
   "What's changed": "Was sich geändert hat",
   "Show me": "Zeig es mir",
@@ -66,6 +73,13 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Vendors has an Assessments tab": "Fournisseurs a maintenant un onglet Évaluations",
+  "Send a questionnaire to a contact at a vendor.":
+    "Envoyez un questionnaire à un contact chez un fournisseur.",
+  "The contact answers in the vendor portal, without an account.":
+    "Le contact répond dans le portail fournisseur, sans compte.",
+  "Read the answers and the uploaded files here once they are submitted.":
+    "Lisez ici les réponses et les fichiers téléversés une fois qu'ils sont soumis.",
   // Card chrome
   "What's changed": "Ce qui a changé",
   "Show me": "Montrez-moi",
@@ -132,6 +146,13 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Vendors has an Assessments tab": "Proveedores tiene ahora la pestaña Evaluaciones",
+  "Send a questionnaire to a contact at a vendor.":
+    "Envíe un cuestionario a un contacto de un proveedor.",
+  "The contact answers in the vendor portal, without an account.":
+    "El contacto responde en el portal de proveedores, sin cuenta.",
+  "Read the answers and the uploaded files here once they are submitted.":
+    "Lea aquí las respuestas y los archivos subidos una vez enviados.",
   // Card chrome
   "What's changed": "Qué ha cambiado",
   "Show me": "Muéstramelo",

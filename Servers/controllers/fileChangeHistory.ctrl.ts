@@ -1,6 +1,10 @@
 import { Request, Response } from "express";
 import { getEntityChangeHistory } from "../utils/changeHistory.base.utils";
-import { canUserAccessFile, isFileAdminRole } from "../utils/fileUpload.utils";
+import {
+  canUserAccessFile,
+  isFileAdminRole,
+  isVendorEvidenceFile,
+} from "../utils/fileUpload.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 
@@ -8,7 +12,8 @@ import { translateError } from "../utils/i18n.utils";
 /**
  * Get change history for a file the caller can open, with pagination support.
  * A file they cannot open reads as missing. The history outlives the file, and
- * an Admin can still read a deleted file's.
+ * an Admin can still read a deleted file's. Vendor evidence reads as missing
+ * for everyone.
  */
 export async function getFileChangeHistoryById(req: Request, res: Response): Promise<any> {
   const fileId = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
@@ -32,10 +37,11 @@ export async function getFileChangeHistoryById(req: Request, res: Response): Pro
   );
 
   try {
-    if (
-      !isFileAdminRole(req.role!) &&
-      !(await canUserAccessFile(fileId, req.userId!, req.role!, req.organizationId!))
-    ) {
+    // An Admin is refused only vendor evidence, so a deleted file's history stays readable.
+    const hidden = isFileAdminRole(req.role!)
+      ? await isVendorEvidenceFile(fileId, req.organizationId!)
+      : !(await canUserAccessFile(fileId, req.userId!, req.role!, req.organizationId!));
+    if (hidden) {
       return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
     }
 
