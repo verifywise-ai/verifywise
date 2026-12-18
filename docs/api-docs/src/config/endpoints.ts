@@ -15540,6 +15540,18 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
     ],
     tag: "v1: V1/Vendor Assessments",
   },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/analysis/retry',
+    summary: "Queue the AI analysis of the submitted round again",
+    description: "For a submitted assessment whose AI analysis failed (`ai_failed`), found no LLM key (`ai_not_configured`), did not run because the setting was off when the vendor submitted (`off`), or has been pending or running for more than 10 minutes. Answers 202 with the new `analysis` state; the analysis runs in the background and stores its suggestions as pending vendor risk findings with `source` `questionnaire`. 409 when the AI analysis is switched off in the extension's configuration, the assessment is not submitted, or the analysis is complete or still running.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
 ];
 
 // v1: V1/Vendor Portal endpoints
@@ -16219,7 +16231,8 @@ export const vendorRiskFindingsEndpoints: Endpoint[] = [
   {
     method: 'GET',
     path: '/v1/vendor-risk-findings',
-    summary: "List Vendor Risk Findings",
+    summary: "List vendor risk findings",
+    description: "Suggested vendor risks for a person to accept or dismiss, from vendor research (`source` `research`) and from vendor questionnaires (`source` `questionnaire`, with `assessment_id` and `round`; its `sources` are `{ questionId, quote }` entries; `rationale` is null for a suggestion that an answer option carries and a sentence for one from the AI analysis). Query: `status` (`pending` by default, `accepted`, `dismissed`, or `all`), `vendorId`, `source`, `assessmentId`, `limit`, `offset`.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },

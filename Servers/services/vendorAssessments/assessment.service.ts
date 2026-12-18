@@ -59,6 +59,7 @@ import {
   invitationState,
   portalLink,
 } from "./invitation.service";
+import { isLlmAnalysisOn } from "./suggestions.service";
 
 const MAX_CONTACT_NAME = 255;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -115,6 +116,8 @@ export interface RoundResponse {
 }
 
 export interface AssessmentDetail extends AssessmentResponse {
+  /** Whether the organization has the AI analysis of submitted answers switched on. */
+  analysis_enabled: boolean;
   rounds: RoundResponse[];
   files: Array<Omit<IVendorAssessmentFile, "assessment_id" | "response_id" | "file_id">>;
 }
@@ -251,12 +254,14 @@ export async function getAssessmentDetail(
   id: number,
 ): Promise<AssessmentDetail> {
   const assessment = await requireAssessment(organizationId, id);
-  const [responses, files] = await Promise.all([
+  const [responses, files, analysisEnabled] = await Promise.all([
     listResponsesQuery(organizationId, id),
     listSubmittedFilesQuery(organizationId, id),
+    isLlmAnalysisOn(organizationId),
   ]);
   return {
     ...toAssessmentResponse(assessment),
+    analysis_enabled: analysisEnabled,
     rounds: responses.map((response) => ({
       round: response.round,
       status: response.status,

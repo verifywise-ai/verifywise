@@ -146,6 +146,8 @@ export type VendorAnalysisStatus =
 
 export interface IVendorAssessmentAnalysis {
   status: VendorAnalysisStatus;
+  /** The round the analysis is of. */
+  round?: number;
   model?: string;
   promptVersion?: string;
   suggestionCount?: number;

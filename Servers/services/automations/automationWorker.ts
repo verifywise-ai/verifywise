@@ -39,6 +39,11 @@ import { runMcpOAuthCleanup } from "./actions/mcpOAuthCleanup";
 import { runVendorAssessmentCleanup } from "./actions/vendorAssessmentCleanup";
 import { runVendorAssessmentRemindersAllOrgs } from "./actions/vendorAssessmentReminders";
 import { runVendorAssessmentRetentionAllOrgs } from "./actions/vendorAssessmentRetention";
+import { runAssessmentAnalysis } from "../vendorAssessments/analysis.service";
+import {
+  VENDOR_ASSESSMENT_ANALYSIS_JOB,
+  VendorAssessmentAnalysisJobData,
+} from "../vendorAssessments/analysisQueue";
 import { runCopilotUsageRetentionAllOrgs } from "./actions/copilotUsageRetention";
 import { runEvidenceFreshnessSweepAllOrgs } from "./actions/evidenceFreshnessSweep";
 import { runDeadlineEscalationSweepAllOrgs } from "./actions/deadlineEscalationSweep";
@@ -661,6 +666,8 @@ export const createAutomationWorker = () => {
           await runFrameworkEvidenceSuggestions(job.data as FrameworkEvidenceJobData);
         } else if (name === "intake_assessment") {
           await runIntakeAssessment(job.data as IntakeAssessmentJobData);
+        } else if (name === VENDOR_ASSESSMENT_ANALYSIS_JOB) {
+          await runAssessmentAnalysis(job.data as VendorAssessmentAnalysisJobData);
         } else if (name === "intake_notify_cap") {
           const { organizationId, submissionId, lang, adminFallback } = job.data as {
             organizationId: number;

@@ -33,6 +33,14 @@ import {
 import { PortalSession } from "./portalAccess.service";
 import { recordVendorEvent } from "./portalAudit.service";
 import { notifyStaffOfSubmission } from "./submissionNotice.service";
+import { enqueueAssessmentAnalysis } from "./analysisQueue";
+import { isLlmAnalysisOn, ruleSuggestions, withoutStored } from "./suggestions.service";
+import {
+  insertQuestionnaireFindingsQuery,
+  listAssessmentSuggestionKeysQuery,
+  setAnalysisQuery,
+} from "../../utils/vendorAssessments/suggestions.utils";
+import { logStructuredError } from "../../utils/logger/fileLogger";
 
 export const MAX_TEXT_LENGTH = 1000;
 export const MAX_TEXTAREA_LENGTH = 10000;
@@ -285,9 +293,10 @@ export async function getPortalAssessment(session: PortalSession) {
     const assessment = await getPortalAssessmentQuery(organizationId, assessmentId);
     const status = assessment && VENDOR_STATUS[assessment.status];
     if (!assessment || !status || !assessment.questions_snapshot) return null;
-    const [round, files] = await Promise.all([
+    const [round, files, aiProcessing] = await Promise.all([
       getRoundQuery(organizationId, assessmentId, assessment.current_round),
       listPortalFilesQuery(organizationId, assessmentId),
+      isLlmAnalysisOn(organizationId),
     ]);
     const decided = status === "approved" || status === "rejected";
     return {
@@ -307,6 +316,8 @@ export async function getPortalAssessment(session: PortalSession) {
       submitted_at: assessment.submitted_at,
       decided_at: decided ? assessment.decided_at : null,
       shared_note: decided ? assessment.shared_note : null,
+      // Whether the organization has an AI system read submitted answers. The portal says so.
+      ai_processing: aiProcessing,
     };
   });
 }
@@ -345,14 +356,61 @@ export async function saveAnswers(
  */
 export async function submitRound(session: PortalSession) {
   const { organizationId, assessmentId, contactRef } = session;
-  const result = await inOrganizationScope(organizationId, () =>
-    submitRoundQuery(organizationId, assessmentId, contactRef, (questions, answers, files) => {
-      const problems = findSubmitProblems(questions, answers, files);
-      return problems.length > 0 ? { problems } : { answersHash: hashAnswers(answers) };
-    }),
-  );
+  const { submitted: result, analyse } = await inOrganizationScope(organizationId, async () => {
+    // Read before the lock is taken: the switch decides whether the answers go to a model.
+    const analyse = await isLlmAnalysisOn(organizationId);
+    const submitted = await submitRoundQuery(
+      organizationId,
+      assessmentId,
+      contactRef,
+      (questions, answers, files) => {
+        const problems = findSubmitProblems(questions, answers, files);
+        return problems.length > 0 ? { problems } : { answersHash: hashAnswers(answers) };
+      },
+      async (frozen, transaction) => {
+        // The risks the answer options carry, stored with the submit: no model, no key.
+        const findings = withoutStored(
+          ruleSuggestions(frozen.questions, frozen.answers),
+          await listAssessmentSuggestionKeysQuery(organizationId, assessmentId, transaction),
+        );
+        await insertQuestionnaireFindingsQuery(
+          {
+            organizationId,
+            vendorId: frozen.vendorId,
+            assessmentId,
+            round: frozen.round,
+            findings,
+          },
+          transaction,
+        );
+        await setAnalysisQuery(
+          organizationId,
+          assessmentId,
+          analyse
+            ? { status: "pending", round: frozen.round, stageStartedAt: new Date().toISOString() }
+            : { status: "off" },
+          { transaction },
+        );
+      },
+    );
+    return { submitted, analyse };
+  });
   if (result.status === "not_open") throw notOpen();
   if (result.status === "incomplete") throw new SubmissionIncompleteError(result.problems);
+
+  if (analyse) {
+    // The round is submitted whatever happens here; the page offers a retry.
+    try {
+      await enqueueAssessmentAnalysis({ organizationId, assessmentId, round: result.round });
+    } catch (error) {
+      logStructuredError(
+        "vendor assessment analysis could not be queued",
+        error,
+        "submitRound",
+        "vendorAssessments/response.service.ts",
+      );
+    }
+  }
 
   await recordVendorEvent(
     organizationId,

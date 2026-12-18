@@ -34,6 +34,12 @@ jest.mock("../submissionNotice.service", () => ({ notifyStaffOfSubmission: jest.
 jest.mock("../../../utils/vendorAssessments/portal.utils", () => ({}));
 jest.mock("../../../utils/rlsScope.utils", () => ({ inOrganizationScope: jest.fn() }));
 jest.mock("../portalAccess.service", () => ({}));
+jest.mock("../analysisQueue", () => ({ enqueueAssessmentAnalysis: jest.fn() }));
+jest.mock("../../../utils/vendorAssessments/suggestions.utils", () => ({}));
+const mockAnalysisOn = jest.fn();
+jest.mock("../suggestions.service", () => ({
+  isLlmAnalysisOn: (...args: unknown[]) => mockAnalysisOn(...args),
+}));
 const mockSendInvitation = jest.fn();
 jest.mock("../email.service", () => ({
   sendInvitationEmail: (...args: unknown[]) => mockSendInvitation(...args),
@@ -113,6 +119,7 @@ beforeEach(() => {
   mockUtils.getAssessmentByIdQuery.mockResolvedValue(assessment());
   mockUtils.insertAssessmentQuery.mockResolvedValue({ id: 21 });
   mockGetTemplate.mockResolvedValue(template());
+  mockAnalysisOn.mockResolvedValue(false);
 });
 
 describe("createAssessment", () => {
@@ -375,6 +382,15 @@ describe("reads", () => {
     const detail = await getAssessmentDetail(ORG, 21);
     expect(detail.rounds.map((round) => round.answers)).toEqual([{ q1: { value: "v1" } }, null]);
     expect(detail.files).toEqual([{ id: 1, round: 1, question_id: "q1" }]);
+    expect(detail.analysis_enabled).toBe(false);
+  });
+
+  it("says when the organization has the AI analysis on", async () => {
+    mockUtils.listResponsesQuery.mockResolvedValue([]);
+    mockUtils.listSubmittedFilesQuery.mockResolvedValue([]);
+    mockAnalysisOn.mockResolvedValue(true);
+    expect((await getAssessmentDetail(ORG, 21)).analysis_enabled).toBe(true);
+    expect(mockAnalysisOn).toHaveBeenCalledWith(ORG);
   });
 
   it("lists without the questions", async () => {

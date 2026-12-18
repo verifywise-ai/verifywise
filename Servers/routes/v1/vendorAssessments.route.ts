@@ -12,6 +12,7 @@ import {
   getVendorAssessmentHistory,
   listVendorAssessments,
   reassessVendorAssessment,
+  retryVendorAssessmentAnalysis,
   resendVendorAssessmentInvitation,
   revokeVendorAssessmentInvitation,
   sendVendorAssessment,
@@ -59,5 +60,9 @@ router.post("/:id/decision", authorize("vendorAssessment.review"), decideVendorA
 
 // A new draft linked to this approved or rejected assessment.
 router.post("/:id/reassess", authorize("vendor.edit"), reassessVendorAssessment);
+// Queues the AI analysis of the submitted round again: after a failure, once a key exists, or
+// when the analysis was switched on after the vendor submitted. 409 when it is off, complete
+// or still running.
+router.post("/:id/analysis/retry", authorize("vendor.edit"), retryVendorAssessmentAnalysis);
 
 export default router;

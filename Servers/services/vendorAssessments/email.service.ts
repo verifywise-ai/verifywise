@@ -19,6 +19,7 @@ import { CustomException } from "../../domain.layer/exceptions/custom.exception"
 import { buildOrgCacheKey } from "../../utils/cache.utils";
 import { logStructuredError } from "../../utils/logger/fileLogger";
 import { sendEmail } from "../emailService";
+import { isLlmAnalysisOn } from "./suggestions.service";
 
 const FILE_NAME = "vendorAssessments/email.service.ts";
 export const DEFAULT_DAILY_EMAIL_CAP = 200;
@@ -112,7 +113,30 @@ export interface InvitationEmail {
 }
 
 /** Every value is escaped by the MJML compiler: none of the keys is a raw HTML key. */
+/**
+ * What an email with a link tells the contact about AI: a sentence when the organization has
+ * the AI analysis on, nothing otherwise. When the setting cannot be read the sentence is
+ * sent, so a contact is never left untold.
+ */
+export async function aiNotice(organizationId: number, organizationName: string): Promise<string> {
+  let on = true;
+  try {
+    on = await isLlmAnalysisOn(organizationId);
+  } catch (error) {
+    logStructuredError(
+      "the AI analysis setting could not be read for an email",
+      error,
+      "aiNotice",
+      "vendorAssessments/email.service.ts",
+    );
+  }
+  return on
+    ? `${organizationName} may use an AI system to help review your answers. A person makes every decision.`
+    : "";
+}
+
 export async function sendInvitationEmail(email: InvitationEmail): Promise<void> {
+  const notice = await aiNotice(email.organizationId, email.organizationName);
   await send(
     email.organizationId,
     email.to,
@@ -126,6 +150,7 @@ export async function sendInvitationEmail(email: InvitationEmail): Promise<void>
       due_date: email.dueDate,
       expires_on: email.expiresAt.toISOString().slice(0, 10),
       portal_url: email.portalUrl,
+      ai_notice: notice,
     },
   );
 }
@@ -167,6 +192,7 @@ export interface ClarificationEmail {
 
 /** A reviewer sent the round back. Carries a new link: the earlier one stopped working. */
 export async function sendClarificationEmail(email: ClarificationEmail): Promise<void> {
+  const notice = await aiNotice(email.organizationId, email.organizationName);
   await send(
     email.organizationId,
     email.to,
@@ -181,6 +207,7 @@ export async function sendClarificationEmail(email: ClarificationEmail): Promise
       question_count: String(email.questionCount),
       expires_on: email.expiresAt.toISOString().slice(0, 10),
       portal_url: email.portalUrl,
+      ai_notice: notice,
     },
   );
 }

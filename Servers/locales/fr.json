@@ -1,4 +1,12 @@
 {
+  "\"{vendorName}\" submitted its questionnaire. It is ready for review. Suggested risks: {count}.": "« {vendorName} » a envoyé son questionnaire. Il est prêt à être examiné. Risques suggérés : {count}.",
+  "Invalid source filter": "Filtre de source non valide",
+  "Only a submitted assessment can be analysed": "Seule une évaluation envoyée peut être analysée",
+  "Suggested risks are ready": "Les risques suggérés sont prêts",
+  "The AI analysis is still running": "L'analyse par IA est encore en cours",
+  "The AI analysis is switched off for vendor assessments": "L'analyse par IA est désactivée pour les évaluations des fournisseurs",
+  "The AI analysis of the questionnaire of \"{vendorName}\" is ready. Suggested risks: {count}.": "L'analyse par IA du questionnaire de « {vendorName} » est prête. Risques suggérés : {count}.",
+  "The AI analysis of this round is complete": "L'analyse par IA de ce tour est terminée",
   "An automation can have one Teams message action": "Une automatisation peut avoir une seule action « Envoyer un message Teams »",
   "This action cannot be used with this trigger": "Cette action ne peut pas être utilisée avec ce déclencheur",
   "Enter the Teams webhook URL": "Saisissez l’URL du webhook Teams",

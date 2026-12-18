@@ -16,7 +16,7 @@
                 <tr><td class="data-label">Questionnaire</td><td class="data-value">{{template_name}}</td></tr>
                 <tr><td class="data-label">Due</td><td class="data-value">{{due_date}}</td></tr>
                 <tr><td class="data-label">Link valid until</td><td class="data-value">{{expires_on}}</td></tr>
-                </table><p class="email-body">Open the link below and ask for a code. We send the code to this email address, so you need no account or password. You can save your answers and come back with the same link.</p><p style="margin: 28px 0 24px 0;"><a href="{{portal_url}}" class="btn btn-primary">Open the questionnaire</a></p><p class="email-body">This link is for you only. If you did not expect this email, you can ignore it.</p>
+                </table><p class="email-body">Open the link below and ask for a code. We send the code to this email address, so you need no account or password. You can save your answers and come back with the same link. {{ai_notice}}</p><p style="margin: 28px 0 24px 0;"><a href="{{portal_url}}" class="btn btn-primary">Open the questionnaire</a></p><p class="email-body">This link is for you only. If you did not expect this email, you can ignore it.</p>
           </mj-text>
         </mj-column>
       </mj-section>

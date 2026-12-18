@@ -16,7 +16,7 @@
                 <tr><td class="data-label">Questionnaire</td><td class="data-value">{{template_name}}</td></tr>
                 <tr><td class="data-label">Questions marked</td><td class="data-value">{{question_count}}</td></tr>
                 <tr><td class="data-label">Link valid until</td><td class="data-value">{{expires_on}}</td></tr>
-                </table><p class="email-body">Your earlier answers are filled in. The marked questions show what the reviewer asks. Change what is needed and submit again.</p><p style="margin: 28px 0 24px 0;"><a href="{{portal_url}}" class="btn btn-primary">Open the questionnaire</a></p><p class="email-body">This is a new link, for you only. The link in the earlier email no longer works.</p>
+                </table><p class="email-body">Your earlier answers are filled in. The marked questions show what the reviewer asks. Change what is needed and submit again. {{ai_notice}}</p><p style="margin: 28px 0 24px 0;"><a href="{{portal_url}}" class="btn btn-primary">Open the questionnaire</a></p><p class="email-body">This is a new link, for you only. The link in the earlier email no longer works.</p>
           </mj-text>
         </mj-column>
       </mj-section>

@@ -515,14 +515,28 @@ export const submitRoundQuery = async (
     files: PortalFile[],
     round: number,
   ) => { problems: SubmitProblem[] } | { answersHash: string },
+  /**
+   * Runs in the same transaction once the round is frozen, with the assessment still locked:
+   * what it writes is committed with the submit or not at all.
+   */
+  afterFreeze?: (
+    frozen: {
+      vendorId: number;
+      round: number;
+      questions: IVendorQuestionnaireSchema;
+      answers: Record<string, IVendorAnswer>;
+    },
+    transaction: Transaction,
+  ) => Promise<void>,
 ): Promise<SubmitResult> =>
   sequelize.transaction(async (transaction) => {
     const replacements = { organizationId, assessmentId };
     const locked = await sequelize.query<{
+      vendor_id: number;
       current_round: number;
       questions_snapshot: IVendorQuestionnaireSchema;
     }>(
-      `SELECT current_round, questions_snapshot FROM vendor_assessments
+      `SELECT vendor_id, current_round, questions_snapshot FROM vendor_assessments
         WHERE organization_id = :organizationId AND id = :assessmentId AND status IN (:open)
           FOR UPDATE`,
       {
@@ -570,6 +584,17 @@ export const submitRoundQuery = async (
         WHERE organization_id = :organizationId AND id = :assessmentId`,
       { replacements: { ...replacements, submittedAt: frozen.submitted_at }, transaction },
     );
+    if (afterFreeze) {
+      await afterFreeze(
+        {
+          vendorId: open.vendor_id,
+          round: round.round,
+          questions: open.questions_snapshot,
+          answers: round.answers,
+        },
+        transaction,
+      );
+    }
     return {
       status: "submitted",
       round: round.round,

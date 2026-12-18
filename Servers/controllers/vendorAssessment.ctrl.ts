@@ -35,6 +35,7 @@ import {
   reassess,
 } from "../services/vendorAssessments/review.service";
 import { readEvidenceForStaff, sendEvidence } from "../services/vendorAssessments/evidence.service";
+import { retryAssessmentAnalysis } from "../services/vendorAssessments/analysis.service";
 import {
   VendorEmailCapError,
   VendorEmailNotSentError,
@@ -63,7 +64,7 @@ interface Action<T> {
   /** What was done, for the event log and the audit ledger. Ids only. */
   describe: (result: T) => string;
   failure: string;
-  successStatus?: 200 | 201;
+  successStatus?: 200 | 201 | 202;
 }
 
 /**
@@ -337,6 +338,30 @@ export async function reassessVendorAssessment(req: Request, res: Response): Pro
       successStatus: 201,
     },
     () => reassess(req.organizationId!, req.userId!, id),
+  );
+}
+
+/**
+ * Queues the AI analysis of the submitted round again. 202: the analysis runs in the
+ * background and its state is on the assessment.
+ */
+export async function retryVendorAssessmentAnalysis(
+  req: Request,
+  res: Response,
+): Promise<Response> {
+  const id = assessmentId(req, res);
+  if (id === null) return res;
+  return run(
+    req,
+    res,
+    {
+      functionName: "retryVendorAssessmentAnalysis",
+      eventType: "Update",
+      describe: () => `queued the AI analysis of vendor assessment ID ${id} again`,
+      failure: `failed to queue the AI analysis of vendor assessment ID ${id}`,
+      successStatus: 202,
+    },
+    async () => ({ analysis: await retryAssessmentAnalysis(req.organizationId!, id) }),
   );
 }
 

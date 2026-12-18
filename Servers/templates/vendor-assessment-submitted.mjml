@@ -16,6 +16,7 @@
                 <tr><td class="data-label">Vendor</td><td class="data-value">{{vendor_name}}</td></tr>
                 <tr><td class="data-label">Questionnaire</td><td class="data-value">{{template_name}}</td></tr>
                 <tr><td class="data-label">Round</td><td class="data-value">{{round}}</td></tr>
+                <tr><td class="data-label">Suggested risks</td><td class="data-value">{{suggested_risks}}</td></tr>
                 </table><p style="margin: 28px 0 24px 0;"><a href="{{assessment_url}}" class="btn btn-primary">Open the assessment</a></p>
           </mj-text>
         </mj-column>

@@ -15,6 +15,7 @@ import {
   getPortalAssessmentQuery,
   getSubmissionRecipientsQuery,
 } from "../../utils/vendorAssessments/portal.utils";
+import { countRoundSuggestionsQuery } from "../../utils/vendorAssessments/suggestions.utils";
 import { sendInAppNotification } from "../inAppNotification.service";
 
 export const assessmentPath = (assessmentId: number): string =>
@@ -29,6 +30,8 @@ export async function notifyStaffOfSubmission(
     const found = await inOrganizationScope(organizationId, async () => ({
       recipients: await getSubmissionRecipientsQuery(organizationId, assessmentId),
       assessment: await getPortalAssessmentQuery(organizationId, assessmentId),
+      // The suggestions stored with the submit. Those of the AI analysis come later.
+      suggestions: await countRoundSuggestionsQuery(organizationId, assessmentId, round),
     }));
     if (!found.recipients || !found.assessment) return;
     const { vendor_id: vendorId, vendor_name: vendorName, user_ids: userIds } = found.recipients;
@@ -42,13 +45,21 @@ export async function notifyStaffOfSubmission(
             user_id: userId,
             type: NotificationType.VENDOR_ASSESSMENT_SUBMITTED,
             titleKey: "Vendor questionnaire submitted",
-            messageKey: '"{vendorName}" submitted its questionnaire. It is ready for review.',
-            messageVars: { vendorName },
+            ...(found.suggestions > 0
+              ? {
+                  messageKey:
+                    '"{vendorName}" submitted its questionnaire. It is ready for review. Suggested risks: {count}.',
+                  messageVars: { vendorName, count: found.suggestions },
+                }
+              : {
+                  messageKey: '"{vendorName}" submitted its questionnaire. It is ready for review.',
+                  messageVars: { vendorName },
+                }),
             entity_type: NotificationEntityType.VENDOR,
             entity_id: vendorId,
             entity_name: vendorName,
             action_url: path,
-            metadata: { assessment_id: assessmentId, round },
+            metadata: { assessment_id: assessmentId, round, suggested_risks: found.suggestions },
           },
           true,
           {
@@ -59,6 +70,7 @@ export async function notifyStaffOfSubmission(
               vendor_name: vendorName,
               template_name: found.assessment.template_name,
               round: String(round),
+              suggested_risks: String(found.suggestions),
               assessment_url: `${frontendBaseUrl()}${path}`,
             },
           },

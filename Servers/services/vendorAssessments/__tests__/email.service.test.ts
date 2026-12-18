@@ -5,6 +5,10 @@ jest.mock("../../emailService", () => ({
   sendEmail: (...args: unknown[]) => mockSendEmail(...args),
 }));
 jest.mock("../../../utils/logger/fileLogger", () => ({ logStructuredError: jest.fn() }));
+const mockAnalysisOn = jest.fn();
+jest.mock("../suggestions.service", () => ({
+  isLlmAnalysisOn: (...args: unknown[]) => mockAnalysisOn(...args),
+}));
 
 import {
   DEFAULT_DAILY_EMAIL_CAP,
@@ -35,6 +39,7 @@ beforeEach(() => {
   delete process.env.VENDOR_ASSESSMENT_DAILY_EMAIL_CAP;
   mockRedis.incr.mockResolvedValue(1);
   mockSendEmail.mockResolvedValue({ data: { id: "1" } });
+  mockAnalysisOn.mockResolvedValue(false);
 });
 
 describe("claimEmailQuota", () => {
@@ -83,6 +88,27 @@ describe("sendInvitationEmail", () => {
     expect(Object.keys(data).some((key) => /(Html|_html)$/.test(key))).toBe(false);
     // The audit context would write the address to the ledger.
     expect(args).toHaveLength(4);
+  });
+
+  it("says nothing about AI while the organization has the AI analysis off", async () => {
+    await sendInvitationEmail(EMAIL);
+    expect(mockAnalysisOn).toHaveBeenCalledWith(7);
+    expect(mockSendEmail.mock.calls[0][3].ai_notice).toBe("");
+    expect(mockSendEmail.mock.calls[0][2]).toContain("{{ai_notice}}");
+  });
+
+  it("tells the contact that an AI system may read the answers when it is on", async () => {
+    mockAnalysisOn.mockResolvedValue(true);
+    await sendInvitationEmail(EMAIL);
+    expect(mockSendEmail.mock.calls[0][3].ai_notice).toBe(
+      "Globex may use an AI system to help review your answers. A person makes every decision.",
+    );
+  });
+
+  it("tells the contact too when the setting cannot be read", async () => {
+    mockAnalysisOn.mockRejectedValue(new Error("database down"));
+    await sendInvitationEmail(EMAIL);
+    expect(mockSendEmail.mock.calls[0][3].ai_notice).toContain("AI system");
   });
 
   it("does not send past the cap", async () => {
