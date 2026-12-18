@@ -6,8 +6,8 @@ Staff then read the submitted answers on the assessment.
 
 It is a built-in extension, `vendor-assessments`, off until an Admin enables it for the
 organization. This page covers templates, assessments, the portal, the review decision,
-clarification rounds, reassessment, reminders and retention. Suggested risks come in a later
-release.
+clarification rounds, reassessment, reminders, retention and the risks suggested from the
+answers.
 
 ## Design decisions
 
@@ -120,10 +120,12 @@ decision needs `vendorAssessment.review` (Admin, Reviewer).
 | `POST /vendor-assessments/:id/decision` | `vendorAssessment.review`. Approve, reject or ask to clarify a submitted assessment; see [Review](#review). Answers the assessment with `contact_notified` |
 | `GET /vendor-assessments/:id/history` | The submitted rounds, each with `changed_question_ids` (answers that differ from the round before), and `earlier_assessments`, the chain this one reassesses |
 | `POST /vendor-assessments/:id/reassess` | `vendor.edit`. A new draft from an approved or rejected assessment, linked by `previous_assessment_id`. 409 from any other status |
+| `POST /vendor-assessments/:id/analysis/retry` | `vendor.edit`. Queues the AI analysis of the submitted round again and answers 202 with `analysis`. 409 when the switch is off, the assessment is not submitted, the round's analysis is complete, or one is still running; see [Suggested risks](#suggested-risks) |
 | `GET /vendor-assessments/:id/files/:fileId` | Downloads an evidence file of a submitted round. `:fileId` is the id the assessment lists, not a File Manager id. Writes a `Read` entry to the audit ledger |
 
 An assessment shows its invitation as `{ state, expires_at, last_opened_at }` with `state` one of
-`none`, `active`, `expired`, `revoked`.
+`none`, `active`, `expired`, `revoked`. `GET /:id` also carries `analysis` (where the AI
+analysis of the current round stands) and `analysis_enabled` (the organization's switch).
 
 Enabling the extension (`POST /api/extensions/vendor-assessments/enable`) answers 409 with
 `{ code: "enable_blocked", missing: [...] }` while `app_address` (`FRONTEND_URL`) or `email`
@@ -138,7 +140,7 @@ Enabling the extension (`POST /api/extensions/vendor-assessments/enable`) answer
 | `POST /invitation` | token in body | `{ masked_email, code_minutes }`. Nothing else is shown before a code is verified |
 | `POST /invitation/code` | token in body | Emails a code. 429 `too_many_codes` after 5 in an hour |
 | `POST /invitation/verify` | token and code in body | `{ session_token, expires_in_seconds }`, or 400 `code_wrong` (with `remaining`), `code_locked`, `code_expired` |
-| `GET /assessment` | session | Names, status, due date, questions, the round's answers and files, the shared note once decided |
+| `GET /assessment` | session | Names, status, due date, questions, the round's answers and files, the shared note once decided, and `ai_processing` (whether the organization has the AI analysis on) |
 | `PUT /assessment/answers` | session | Autosave: the whole answers object. 400 `answers_invalid` with `problems`; 409 `not_open` |
 | `POST /assessment/files` | session | Multipart `file` and `question_id`. 201 with the file; 413, 415, 400, 409 |
 | `GET /assessment/files/:id`, `DELETE /assessment/files/:id` | session | Download; delete (the round being drafted only) |
@@ -226,6 +228,66 @@ and contact, with no due date. The contact keeps the same `contact_ref`. When it
 1 is filled with the earlier assessment's last submitted answers, for the questions that still
 exist in the template as it is then. Evidence files are not carried over. `history` lists the
 chain backwards through `previous_assessment_id` (at most 50).
+
+## Suggested risks
+
+A submitted round suggests vendor risks. A suggestion is a row of `vendor_risk_findings`, the
+table the research agent writes to (`vendors.md`), with `source = 'questionnaire'`, no
+`run_id`, the `assessment_id` and `round`, the category `questionnaire`, and `sources` of the
+form `[{ questionId, quote }]`. It is shown, accepted and dismissed by the findings endpoints
+(`/api/v1/vendor-risk-findings`, filters `source` and `assessmentId`), so accepting one goes
+through `acceptFinding` like a research finding: one `vendorrisks` row with its change
+history, in the transaction that marks the suggestion accepted. Nothing reaches the register
+without a person. `confidence` and `credibility` stay null on these rows; they describe web
+sources. The findings endpoints are not gated by the extension, so suggestions stay readable
+and decidable after it is switched off.
+
+**Rules** (`suggestions.service.ts`). An answer option of a template may carry a `risk`
+(description, impact, action plan, likelihood, severity). When the vendor picks such an
+option, `submitRound` stores the suggestion in the submit transaction, with a null
+`rationale`. No model is involved. A suggestion the assessment already holds for the same
+question and wording, decided or not, is not stored again, so a dismissed one does not return
+in the next round.
+
+**AI analysis** (`analysis.service.ts`, `analysisPrompt.ts`, `analysisQueue.ts`). Off unless
+an Admin turns on the configuration field `llm_analysis` ("Suggest risks with AI"). When on,
+`submitRound` sets `vendor_assessments.analysis` to `pending` and, after the commit, queues
+`vendor_assessment_analysis` on the automation queue (job id
+`vendor-assessment:{organization}:{assessment}-{round}`).
+
+- Key: the assessment's `llm_key_id` when set, otherwise the organization's newest key. With
+  none, the status becomes `ai_not_configured`.
+- Input: the vendor name, the AI app name when set, each question with its answer and note,
+  the names of attached files, and from round 2 a mark on changed answers. The contact's name
+  and email are never selected by the query that builds the input.
+- One call with a zod schema (`generateObjectWithSelfCorrection`). Each suggestion has a
+  description, impact, action plan, likelihood, severity, a one-sentence rationale and at
+  least one `{ questionId, quote }`.
+- `validSuggestions` drops a suggestion whose question id is unknown, whose quote is not in
+  that answer (a select answer matches on the option label), or whose likelihood or severity
+  is not the register's. `risk_level` comes from the register's own function.
+- `dropKnown` removes what resembles the vendor's active risks or any earlier finding of the
+  vendor, dismissed ones included, with the research agent's thresholds.
+- At most 10 are stored, in one transaction that also sets the status to `complete` with the
+  model, the prompt version and the count. A ledger entry records the same three values, and
+  the vendor's assignee gets the notification `vendor_assessment_analysis_ready` when the
+  count is above zero.
+
+`analysis.status` is one of `off`, `pending`, `running`, `complete`, `ai_not_configured`,
+`ai_failed`. A failed call sets `ai_failed` and is not retried by the queue; a person retries
+with `POST /:id/analysis/retry`. A `pending` or `running` status older than 10 minutes is
+taken for lost and can be retried too.
+
+**Prompt safety.** The answers are untrusted input. They are serialised as JSON inside a tag
+that carries a random nonce for the call (`vendor-answers-<nonce>`), the nonce is stripped
+from the answers, and the system prompt names the tag and says that nothing inside it is an
+instruction. An answer is cut at 2,000 characters and the whole at 24,000. The model has no
+tools, its output is bound to the schema and checked against the answers, and a suggestion
+only becomes a risk when a person accepts it.
+
+**Disclosure.** While the switch is on, the invitation and clarification emails and the
+portal say that the organization may use an AI system to help review the answers. The emails
+also say so when the setting cannot be read.
 
 ## Evidence files
 
@@ -327,7 +389,23 @@ clarification request shows above the answers of the round before it. `buildDeci
 
 The extension's settings page (`pages/Extensions/Settings`) renders the retention field from
 `extension_config_fields`. `KEYS_WITHOUT_CONNECTION` hides "Test connection" there, as the
-extension connects to no other system.
+extension connects to no other system. The same page renders the `llm_analysis` switch.
+
+The assessment page has a "Suggested risks" section (`AssessmentSuggestions.tsx`) once a
+round is submitted: the pending suggestions as on the Suggested risks tab (`FindingRow`, with
+the question a suggestion rests on and the quoted answer), the decided ones under them, and a
+note on the AI analysis from `analysisNote`. "Run AI analysis" shows to `vendor.edit` after a
+failure, without a key, when the analysis was lost, or when the switch came after the answers.
+While the analysis runs, the page reads the assessment again every 5 seconds.
+
+The Suggested risks tab of Vendors (`/vendors/research-findings`, called Research findings
+before; change notice `vendor-suggested-risks-2026-12`) lists research findings and
+questionnaire suggestions together. With the extension on it has a source filter, and a
+questionnaire suggestion links to its assessment.
+
+In the builder, `OptionRisks.tsx` edits the risk of each answer option of a dropdown or
+multi-select question. `draftProblems` refuses a risk without a description, an impact and an
+action plan. The portal never receives the risks.
 
 Calls go through `application/repository/vendorAssessment.repository.ts` and the React Query
 hooks in `application/hooks/useVendorAssessments.ts`. The repository turns off the global
@@ -392,6 +470,8 @@ that container should do the same.
 |------|-------|
 | Reminder and retention jobs | `Servers/services/automations/tests/vendorAssessmentJobs.spec.ts` |
 | Decision, clarification rounds, history, reassessment and the two jobs (real database) | `Servers/tests/integration/tenant-isolation/vendor-assessment-review.isolation.test.ts` |
+| Rule suggestions, the analysis (model injected), its prompt, submit | `Servers/services/vendorAssessments/__tests__/suggestions.service.test.ts`, `analysis.service.test.ts`, `analysisPrompt.test.ts`, `submitRound.test.ts` |
+| Suggestions against a real database | `Servers/tests/integration/tenant-isolation/vendor-assessment-suggestions.isolation.test.ts` |
 | Schema checks, seeded template, services | `Servers/services/vendorAssessments/__tests__/` |
 | Portal authentication | `Servers/middleware/__tests__/vendorPortal.middleware.test.ts` |
 | File exclusion guard | `Servers/utils/files/__tests__/vendorEvidenceExclusion.test.ts` |

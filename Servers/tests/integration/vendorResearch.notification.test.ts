@@ -98,7 +98,7 @@ describe("notifyAssigneeOfVendorResearch", () => {
       metadata: { run_id: 41, vendor_id: vendor, count: 2 },
     });
     expect(rows[0].message).toBe(
-      '2 potential risks found for "Acme Cloud". Review them in Vendors > Research findings.',
+      '2 potential risks found for "Acme Cloud". Review them in Vendors > Suggested risks.',
     );
   });
 
@@ -115,7 +115,7 @@ describe("notifyAssigneeOfVendorResearch", () => {
 
     const [row] = await notificationRows(seed.orgA);
     expect(row.message).toBe(
-      '1 potential risk found for "Acme Cloud". Review it in Vendors > Research findings.',
+      '1 potential risk found for "Acme Cloud". Review it in Vendors > Suggested risks.',
     );
   });
 

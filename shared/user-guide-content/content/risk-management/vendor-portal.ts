@@ -13,6 +13,10 @@ export const vendorPortalContent: ArticleContent = {
       text: 'The vendor portal is where a contact at a vendor answers a questionnaire you sent. It is a separate page: the contact needs no VerifyWise account and sees nothing of your organization but the one questionnaire. This article describes what the contact sees, so you can answer their questions.',
     },
     {
+      type: 'paragraph',
+      text: 'If your organization has AI suggestions switched on for vendor assessments, the invitation email and the portal tell the contact that an AI system may help review their answers and that a person makes every decision.',
+    },
+    {
       type: 'heading',
       id: 'signing-in',
       level: 2,

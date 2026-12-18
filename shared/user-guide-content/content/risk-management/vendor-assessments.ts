@@ -38,6 +38,7 @@ export const vendorAssessmentsContent: ArticleContent = {
         { bold: 'Sections', text: 'A questionnaire is split into sections. The vendor answers one section at a time. Add, rename, reorder and delete sections above the questions.' },
         { bold: 'Questions', text: 'Add a question from the field types on the left: short text, long text, number, date, dropdown, multi-select and checkbox. Select a question to set its label, help text, options and whether it is required.' },
         { bold: 'Evidence', text: 'For each question, choose whether the vendor can or must upload files with the answer. For a dropdown or multi-select you can require files only for certain answers, for example only when the vendor answers "Yes". **What to upload** tells the vendor which document you expect.' },
+        { bold: 'Suggested risks', text: 'For a dropdown or multi-select question, tick an answer to attach a vendor risk to it: a description, an impact, an action plan, a likelihood and a severity. When a vendor picks that answer, the risk is suggested on the assessment for your team to review. The vendor never sees it.' },
         { bold: 'Framework references', text: 'Notes such as a clause number, one per line. Your team sees them next to the answer. The vendor never sees them.' },
         { bold: 'Preview as vendor', text: 'Shows the questionnaire as the vendor contact sees it. Nothing you enter in the preview is saved.' },
       ],
@@ -156,6 +157,27 @@ export const vendorAssessmentsContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'suggested-risks',
+      level: 2,
+      text: 'Suggested risks',
+    },
+    {
+      type: 'paragraph',
+      text: 'Once a vendor submits, the assessment shows a **Suggested risks** section above the answers. Each suggestion names the question it rests on and quotes the answer. Nothing is added to the vendor risk register by itself: select **Preview suggested risk** to open the vendor risk form with the suggestion filled in, change what is not right and save, or select **Dismiss** and give a reason. A dismissed suggestion does not come back in a later round. The same suggestions are listed for all vendors on **Vendors** > **Suggested risks**, where **Source** narrows the list to research or questionnaires.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'From answer options', text: 'A risk you attached to an answer in the questionnaire is suggested whenever a vendor picks that answer. This always works and uses no AI.' },
+        { bold: 'From AI', text: 'Off by default. An Admin turns on **Suggest risks with AI** on **Extensions** > **Vendor assessments**. The answers of each submitted questionnaire are then sent to the language model of your organization\'s LLM key, which suggests up to 10 risks, each quoting the answer it rests on. Each submission is one model call, billed to that key. The contact\'s name and email are never sent.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'AI suggestions are written by a language model and can be wrong, so check the quoted answers before you add one. If the analysis fails, or your organization has no LLM key, the section says so and an Admin or Editor can select **Run AI analysis** to try again; the suggestions from answer options are there either way. While the AI switch is on, the invitation email and the vendor portal tell the contact that an AI system may help review their answers and that a person makes every decision.',
+    },
+    {
+      type: 'heading',
       id: 'clarification',
       level: 2,
       text: 'Clarification rounds',
@@ -220,6 +242,8 @@ export const vendorAssessmentsContent: ArticleContent = {
         { action: 'Build and edit questionnaires', roles: 'Admin, Editor' },
         { action: 'Create, send, resend, revoke, cancel and reassess assessments', roles: 'Admin, Editor' },
         { action: 'Approve, reject or ask to clarify', roles: 'Admin, Reviewer' },
+        { action: 'Add a suggested risk to the register, dismiss one, run the AI analysis again', roles: 'Admin, Editor' },
+        { action: 'Turn AI suggestions on or off', roles: 'Admin, or a custom role with the extensions permission' },
         { action: 'Set how long closed assessments are kept', roles: 'Admin, or a custom role with the extensions permission' },
       ],
     },
