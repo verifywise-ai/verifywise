@@ -81,6 +81,9 @@ const LIMITERS = [
     limit: 10,
     windowMinutes: 60,
   },
+  { name: "ssoDomainVerifyLimiter", key: "ssoDomainVerify", limit: 10, windowMinutes: 1 },
+  { name: "ssoDiscoveryLimiter", key: "ssoDiscovery", limit: 10, windowMinutes: 1 },
+  { name: "ssoSendOptionsLimiter", key: "ssoSendOptions", limit: 5, windowMinutes: 1 },
   { name: "healthCheckLimiter", key: "healthCheck", limit: 1000, windowMinutes: 1 },
   { name: "virtualKeyProxyLimiter", key: "virtualKeyProxy", limit: 3000, windowMinutes: 1 },
   {
