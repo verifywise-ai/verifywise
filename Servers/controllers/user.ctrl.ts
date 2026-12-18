@@ -27,7 +27,7 @@
 import { Request, Response } from "express";
 import { getAllUsersQuery, getUserByEmailQuery } from "../utils/user.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
-import { generateOrganizationSelectionToken } from "../utils/jwt.utils";
+import { generateMfaToken, generateOrganizationSelectionToken } from "../utils/jwt.utils";
 import { UserModel } from "../domain.layer/models/user/user.model";
 import {
   ValidationException,
@@ -42,7 +42,8 @@ import { CSRF_COOKIE_NAME } from "../middleware/csrf.middleware";
 import { isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
 import { translateError } from "../utils/i18n.utils";
-import { UserOrganization } from "../utils/organizationMember.utils";
+import { getUserOrganizationsQuery, UserOrganization } from "../utils/organizationMember.utils";
+import { isUserSuperAdmin } from "../utils/superAdmin.utils";
 import { UserDateFormat } from "../domain.layer/enums/user-preferences.enum";
 import { UserLanguage } from "../domain.layer/interfaces/i.userPreferences";
 import {
@@ -74,6 +75,12 @@ import {
   revokePresentedRefreshToken,
   rotateRefreshToken,
 } from "../services/userAuth.service";
+import {
+  confirmForcedMfaSetup,
+  evaluateLoginMfa,
+  startForcedMfaSetup,
+  verifyMfaLogin,
+} from "../services/mfa.service";
 /**
  * Retrieves all users within the authenticated user's organization
  *
@@ -565,11 +572,78 @@ async function acceptInvitationAsExistingUser(req: Request, res: Response): Prom
       result.user.id!,
       orgId,
     );
+    // The join stands, but an account behind MFA gets no session here: the
+    // password alone must never sign it in. It signs in on the login page.
+    const mfaDecision = await evaluateLoginMfa(
+      result.user,
+      await getUserOrganizationsQuery(result.user.id!),
+    );
+    if (mfaDecision.action !== "continue") {
+      return res.status(202).json(STATUS_CODE[202]({ requiresSignIn: true }));
+    }
     return await completeOrganizationLogin(res, result.user, result.organization);
   } catch (error) {
     logger.error("❌ Error in acceptInvitationAsExistingUser:", error);
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
+}
+
+/** Issues the session of a pure SuperAdmin (no organization). */
+async function completeSuperAdminLogin(
+  res: Response,
+  user: UserModel,
+  extra?: Record<string, unknown>,
+): Promise<Response> {
+  const { accessToken } = await generateUserTokens(
+    { id: user.id!, email: user.email, roleName: "SuperAdmin", organizationId: null },
+    res,
+  );
+  logStructured(
+    "successful",
+    `super-admin login successful for ${user.email}`,
+    "loginUser",
+    "user.ctrl.ts",
+  );
+  return res
+    .status(202)
+    .json(STATUS_CODE[202]({ token: accessToken, isSuperAdmin: true, ...extra }));
+}
+
+/**
+ * Finishes a login once its MFA step has passed: a pure SuperAdmin gets their
+ * session, a member of several organizations gets the selection step, and a
+ * member of one is logged in to it. `extra` is added to the response body.
+ */
+async function continueLoginAfterMfa(
+  req: Request,
+  res: Response,
+  user: UserModel,
+  extra?: Record<string, unknown>,
+): Promise<Response> {
+  const organizations = await getUserOrganizationsQuery(user.id!);
+  if (organizations.length === 0) {
+    if (await isUserSuperAdmin(user.id!)) {
+      return completeSuperAdminLogin(res, user, extra);
+    }
+    return res
+      .status(403)
+      .json(STATUS_CODE[403](req.t!("You are not a member of any organization")));
+  }
+  if (organizations.length > 1) {
+    return res.status(202).json(
+      STATUS_CODE[202]({
+        requiresOrganizationSelection: true,
+        organizations: organizations.map((o) => ({
+          id: o.organization_id,
+          name: o.organization_name,
+          role_name: o.role_name,
+        })),
+        selectionToken: generateOrganizationSelectionToken({ id: user.id!, email: user.email }),
+        ...extra,
+      }),
+    );
+  }
+  return completeOrganizationLogin(res, user, organizations[0], extra);
 }
 
 /**
@@ -580,6 +654,7 @@ async function completeOrganizationLogin(
   res: Response,
   user: UserModel,
   organization: UserOrganization,
+  extra?: Record<string, unknown>,
 ): Promise<Response> {
   const orgId = organization.organization_id;
   const { accessToken } = await generateUserTokens(
@@ -610,6 +685,7 @@ async function completeOrganizationLogin(
       onboarding_status: onboardingStatus,
       is_org_creator: isOrgCreator,
       isSuperAdmin: electedSuperAdmin,
+      ...extra,
     }),
   );
 }
@@ -706,23 +782,40 @@ async function loginUser(req: Request, res: Response): Promise<any> {
         .json(STATUS_CODE[403](req.t!("You are not a member of any organization")));
     }
 
-    if (result.status === "super_admin") {
-      const { accessToken } = await generateUserTokens(
-        { id: result.user.id!, email, roleName: "SuperAdmin", organizationId: null },
-        res,
-      );
+    // MFA is checked before any session is issued, a pure SuperAdmin's included.
+    const loginOrganizations =
+      result.status === "organization_selection_required"
+        ? result.organizations
+        : result.status === "single_organization"
+          ? [result.organization]
+          : [];
+    const mfaDecision = await evaluateLoginMfa(result.user, loginOrganizations);
+    if (mfaDecision.action === "challenge") {
       logStructured(
-        "successful",
-        `super-admin login successful for ${email}`,
+        "processing",
+        `MFA challenge required for ${email}`,
         "loginUser",
         "user.ctrl.ts",
       );
       return res.status(202).json(
         STATUS_CODE[202]({
-          token: accessToken,
-          isSuperAdmin: true,
+          requiresMfa: true,
+          mfaToken: generateMfaToken({ id: result.user.id!, email }, "mfa_challenge"),
         }),
       );
+    }
+    if (mfaDecision.action === "setup_required") {
+      logStructured("processing", `MFA setup required for ${email}`, "loginUser", "user.ctrl.ts");
+      return res.status(202).json(
+        STATUS_CODE[202]({
+          requiresMfaSetup: true,
+          mfaSetupToken: generateMfaToken({ id: result.user.id!, email }, "mfa_setup"),
+        }),
+      );
+    }
+
+    if (result.status === "super_admin") {
+      return await completeSuperAdminLogin(res, result.user);
     }
 
     if (result.status === "organization_selection_required") {
@@ -783,6 +876,95 @@ async function selectLoginOrganization(req: Request, res: Response): Promise<any
     return await completeOrganizationLogin(res, result.user, result.organization);
   } catch (error) {
     logger.error("❌ Error in selectLoginOrganization:", error);
+    return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
+  }
+}
+
+/**
+ * Completes the TOTP / recovery-code step of a password login.
+ *
+ * @name post/login/mfa
+ * @memberof module:controllers/user
+ */
+async function verifyLoginMfa(req: Request, res: Response): Promise<Response> {
+  const { mfaToken, code } = req.body ?? {};
+  try {
+    const result = await verifyMfaLogin(mfaToken, code);
+    if (result.status === "invalid_token") {
+      return res.status(401).json(STATUS_CODE[401](req.t!("Invalid token")));
+    }
+    if (result.status === "token_expired") {
+      return res.status(406).json(STATUS_CODE[406]({ message: req.t!("Token expired") }));
+    }
+    if (result.status === "invalid_code" || result.status === "not_enabled") {
+      logStructured("error", "MFA login refused: invalid code", "verifyLoginMfa", "user.ctrl.ts");
+      return res
+        .status(401)
+        .json(STATUS_CODE[401](req.t!("Invalid authentication code. Please try again.")));
+    }
+
+    return await continueLoginAfterMfa(req, res, result.user);
+  } catch (error) {
+    logger.error("❌ Error in verifyLoginMfa:", error);
+    return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
+  }
+}
+
+/**
+ * Starts forced TOTP enrollment when an Admin's MFA grace period has expired.
+ *
+ * @name post/login/mfa-setup/enroll
+ * @memberof module:controllers/user
+ */
+async function startMfaSetup(req: Request, res: Response): Promise<Response> {
+  const { mfaSetupToken } = req.body ?? {};
+  try {
+    const result = await startForcedMfaSetup(mfaSetupToken);
+    if (result.status === "invalid_token" || result.status === "already_enabled") {
+      return res.status(401).json(STATUS_CODE[401](req.t!("Invalid token")));
+    }
+    if (result.status === "token_expired") {
+      return res.status(406).json(STATUS_CODE[406]({ message: req.t!("Token expired") }));
+    }
+    return res.status(200).json(STATUS_CODE[200](result));
+  } catch (error) {
+    logger.error("❌ Error in startMfaSetup:", error);
+    return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
+  }
+}
+
+/**
+ * Confirms forced TOTP enrollment and issues the session with one-time recovery codes.
+ *
+ * @name post/login/mfa-setup/verify
+ * @memberof module:controllers/user
+ */
+async function confirmMfaSetup(req: Request, res: Response): Promise<Response> {
+  const { mfaSetupToken, code } = req.body ?? {};
+  try {
+    const result = await confirmForcedMfaSetup(mfaSetupToken, code);
+    if (result.status === "invalid_token") {
+      return res.status(401).json(STATUS_CODE[401](req.t!("Invalid token")));
+    }
+    if (result.status === "token_expired") {
+      return res.status(406).json(STATUS_CODE[406]({ message: req.t!("Token expired") }));
+    }
+    if (result.status === "not_pending") {
+      return res
+        .status(400)
+        .json(STATUS_CODE[400](req.t!("No pending MFA enrollment. Start setup again.")));
+    }
+    if (result.status === "invalid_code") {
+      return res
+        .status(401)
+        .json(STATUS_CODE[401](req.t!("Invalid authentication code. Please try again.")));
+    }
+
+    return await continueLoginAfterMfa(req, res, result.user, {
+      recoveryCodes: result.recoveryCodes,
+    });
+  } catch (error) {
+    logger.error("❌ Error in confirmMfaSetup:", error);
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
 }
@@ -2022,6 +2204,9 @@ export {
   acceptInvitationAsExistingUser,
   loginUser,
   selectLoginOrganization,
+  verifyLoginMfa,
+  startMfaSetup,
+  confirmMfaSetup,
   loginUserWithMicrosoft,
   loginUserWithOidc,
   resetPassword,

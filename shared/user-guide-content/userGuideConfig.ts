@@ -607,7 +607,7 @@ export const collections: Collection[] = [
       {
         id: 'extensions',
         title: 'Extensions',
-        description: 'Enable, configure and disable the built-in extensions: Slack, MLflow, Azure AI Foundry, Model lifecycle, Risk import, Jira Assets, Jira incidents, Dataset bulk upload, Framework import and Copilot usage (pilot).',
+        description: 'Enable, configure and disable the built-in extensions: Slack, MLflow, Azure AI Foundry, Model lifecycle, Risk import, Jira Assets, Jira incidents, Dataset bulk upload, Framework import and Copilot usage.',
         keywords: ['extension', 'extensions', 'copilot usage', 'enable', 'disable', 'configure', 'integration', 'slack', 'mlflow', 'azure ai foundry', 'model lifecycle', 'risk import', 'excel', 'jira', 'jira assets', 'jira incidents', 'incident sync', 'dataset bulk upload', 'bulk upload', 'framework import', 'plugin', 'marketplace'],
       },
     ],
@@ -676,7 +676,7 @@ export const collections: Collection[] = [
     title: 'AI Gateway',
     description: 'Route, monitor, and protect LLM requests through a unified gateway with cost tracking and guardrails.',
     icon: 'Router',
-    articleCount: 17,
+    articleCount: 18,
     articles: [
       {
         id: 'getting-started',
@@ -783,6 +783,14 @@ export const collections: Collection[] = [
         navGroup: 'Agent Control',
         description: 'Create scoped API keys for AI agents with tool ACLs, rate limits, and expiration.',
         keywords: ['mcp', 'agent', 'key', 'api key', 'sk-mcp', 'acl', 'rate limit', 'revoke', 'allowed tools', 'blocked tools'],
+      },
+      {
+        id: 'mcp-tool-roles',
+        title: 'MCP tool roles',
+        navTitle: 'Tool roles',
+        navGroup: 'Agent Control',
+        description: 'Group tools into reusable roles with a risk ceiling and give them to agent keys.',
+        keywords: ['mcp', 'tool role', 'roles', 'risk ceiling', 'agent key', 'argument check', 'schema', 'tool name', 'prefix', 'slug'],
       },
       {
         id: 'mcp-audit',

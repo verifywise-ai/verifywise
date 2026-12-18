@@ -1,5 +1,4 @@
 import { Request, Response } from "express";
-import { sequelize } from "../database/db";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import {
@@ -10,7 +9,10 @@ import {
   blendFrameworkScore,
 } from "../advisor/scoring/readinessCalculator";
 import {
-  upsertControlScoreQuery,
+  getControlEvidenceMetricsQuery,
+  upsertControlScoresBulkQuery,
+  ControlEvidenceMetrics,
+  ControlScoreRow,
   upsertFrameworkScoreQuery,
   insertReadinessHistoryQuery,
   getFrameworkScoresQuery,
@@ -55,50 +57,19 @@ async function resolveVisibility(
   );
 }
 
-/**
- * Calculate readiness for a single control — take the caller's requirement
- * completion, fetch the control's evidence metrics, compute the weighted score,
- * and persist. Tasks and risks no longer feed the score.
- */
-async function calculateControlReadiness(
+/** Weighted score and recommendations of one control, from its metrics. */
+function scoreControl(
   controlId: number,
-  frameworkType: string,
-  organizationId: number,
-  projectId: number | null,
   requirementsScore: number,
-  createdBy: number | null = null,
-  visibility: string = "public",
-) {
-  // 1) Evidence metrics
-  const [evidenceRows] = await sequelize.query(
-    `SELECT
-       COUNT(DISTINCT fel.file_id) AS evidence_count,
-       COALESCE(AVG(CASE eaa.overall_quality_grade
-         WHEN 'A' THEN 95 WHEN 'B' THEN 80 WHEN 'C' THEN 65
-         WHEN 'D' THEN 45 WHEN 'F' THEN 20 END), 0) AS avg_quality,
-       EXTRACT(DAY FROM NOW() - MAX(eaa.analyzed_at))::INT AS days_since_latest
-     FROM file_entity_links fel
-     LEFT JOIN evidence_ai_analysis eaa
-       ON eaa.file_id = fel.file_id AND eaa.organization_id = :organizationId
-     WHERE fel.entity_id = :controlId
-       AND fel.framework_type = :frameworkType
-       AND fel.organization_id = :organizationId`,
-    { replacements: { controlId, frameworkType, organizationId } },
-  );
-  const ev = (evidenceRows as any[])[0] || {};
-  const evidenceCount = parseInt(ev.evidence_count, 10) || 0;
-  const avgQuality = parseFloat(ev.avg_quality) || 0;
-  const daysSinceLatest = ev.days_since_latest !== null ? parseInt(ev.days_since_latest, 10) : null;
-
-  // 4) Calculate weighted score
+  ev: ControlEvidenceMetrics,
+): ControlScoreRow {
   const result = calculateReadinessScore({
     requirements: requirementsScore,
-    evidence_quality: avgQuality,
-    evidence_count: normalizeEvidenceCount(evidenceCount),
-    evidence_recency: normalizeRecency(daysSinceLatest),
+    evidence_quality: ev.avg_quality,
+    evidence_count: normalizeEvidenceCount(ev.evidence_count),
+    evidence_recency: normalizeRecency(ev.days_since_latest),
   });
 
-  // 5) Generate recommendations
   const recommendations: string[] = [];
   if (result.requirements_score < 100)
     recommendations.push("Complete the remaining requirements for this control");
@@ -109,13 +80,47 @@ async function calculateControlReadiness(
   if (result.evidence_recency_score < 40)
     recommendations.push("Update outdated evidence with recent documents");
 
-  // 6) Persist
-  return upsertControlScoreQuery(controlId, frameworkType, organizationId, {
-    project_id: projectId,
-    created_by: createdBy,
-    visibility,
+  return {
+    control_id: controlId,
     ...result,
     recommendations: recommendations.length > 0 ? recommendations : null,
+  };
+}
+
+/**
+ * Calculate and persist readiness for every applicable control of a framework:
+ * one grouped evidence read, the weighted score per control (requirement
+ * completion comes from the caller; tasks and risks no longer feed the score),
+ * one batched upsert. Returns the stored scores in the order of `controls`.
+ */
+async function calculateControlsReadiness(
+  controls: Array<{ control_id: number; requirements_score: number }>,
+  frameworkType: string,
+  organizationId: number,
+  projectId: number | null,
+  createdBy: number | null,
+  visibility: string,
+): Promise<Array<{ control_id: number; overall_score: number; readiness_level: any }>> {
+  const evidence = await getControlEvidenceMetricsQuery(
+    controls.map((c) => c.control_id),
+    frameworkType,
+    organizationId,
+  );
+  const stored = await upsertControlScoresBulkQuery(
+    frameworkType,
+    organizationId,
+    { project_id: projectId, created_by: createdBy, visibility },
+    controls.map((c) =>
+      scoreControl(c.control_id, c.requirements_score, evidence.get(c.control_id)!),
+    ),
+  );
+  return controls.map((c) => {
+    const score = stored.get(c.control_id);
+    return {
+      control_id: c.control_id,
+      overall_score: score.overall_score,
+      readiness_level: score.readiness_level,
+    };
   });
 }
 
@@ -148,28 +153,14 @@ export async function calculateAll(req: Request, res: Response) {
       if (controls.length === 0) continue;
       const visibility = await resolveVisibility(requested, fw, organizationId, projectId, userId);
 
-      const controlScores: Array<{
-        control_id: number;
-        overall_score: number;
-        readiness_level: any;
-      }> = [];
-
-      for (const ctrl of controls) {
-        const score = await calculateControlReadiness(
-          ctrl.control_id,
-          fw,
-          organizationId,
-          projectId,
-          ctrl.requirements_score,
-          userId,
-          visibility,
-        );
-        controlScores.push({
-          control_id: ctrl.control_id,
-          overall_score: score.overall_score,
-          readiness_level: score.readiness_level,
-        });
-      }
+      const controlScores = await calculateControlsReadiness(
+        controls,
+        fw,
+        organizationId,
+        projectId,
+        userId,
+        visibility,
+      );
 
       // Drop the rows of controls that are no longer applicable to this scope,
       // so the weakest-controls and heat map feeds cannot serve scores the
@@ -270,28 +261,14 @@ export async function calculateForFramework(req: Request, res: Response) {
       userId,
     );
 
-    const controlScores: Array<{
-      control_id: number;
-      overall_score: number;
-      readiness_level: any;
-    }> = [];
-
-    for (const ctrl of controls) {
-      const score = await calculateControlReadiness(
-        ctrl.control_id,
-        frameworkType,
-        organizationId,
-        projectId,
-        ctrl.requirements_score,
-        userId,
-        visibility,
-      );
-      controlScores.push({
-        control_id: ctrl.control_id,
-        overall_score: score.overall_score,
-        readiness_level: score.readiness_level,
-      });
-    }
+    const controlScores = await calculateControlsReadiness(
+      controls,
+      frameworkType,
+      organizationId,
+      projectId,
+      userId,
+      visibility,
+    );
 
     // Drop the rows of controls that are no longer applicable to this scope,
     // so the weakest-controls and heat map feeds cannot serve scores the

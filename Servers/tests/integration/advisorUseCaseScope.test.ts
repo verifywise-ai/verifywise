@@ -164,9 +164,7 @@ describe("advisor use case tools run as the user", () => {
       expect(JSON.stringify(detail)).not.toContain(`"id":${mine}`);
     });
 
-    // get_project_compliance_progress reads the dropped legacy "controls" table and
-    // fails for every use case, so only get_project_stats can show the allowed path.
-    it.each(["get_project_stats"])(
+    it.each(["get_project_stats", "get_project_compliance_progress"])(
       "%s still answers for a use case the user can see",
       async (tool) => {
         await expect(
@@ -241,6 +239,7 @@ describe("advisor tools that name a use case, through the tool bridge", () => {
     ["generate_recommendations", readinessDefs, availableReadinessTools, "project_id"],
     ["get_project_stats", complianceDefs, availableComplianceTools, "project_id"],
     ["get_compliance_details", complianceDefs, availableComplianceTools, "project_id"],
+    ["get_project_compliance_progress", complianceDefs, availableComplianceTools, "project_id"],
     ["list_models_for_use_case", modelDefs, availableModelInventoryTools, "project_id"],
   ];
 

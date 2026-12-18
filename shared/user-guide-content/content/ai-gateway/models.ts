@@ -105,12 +105,12 @@ export const aiGatewayModelsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each row in the model table has an **Add** button on the right side. Clicking it opens the Endpoints page, where you create an endpoint and pick that provider and model.',
+      text: 'Each row in the model table has an **Add** button on the right side. Clicking it opens the Endpoints page with the **Add endpoint** form filled in with that provider and model. If you have exactly one active API key for the provider, it is selected too. Give the endpoint a name and click **Create endpoint**. Models an endpoint cannot use, such as embedding models or models from a provider you cannot add a key for, open an empty form with a note saying so.',
     },
     {
       type: 'callout',
       variant: 'tip',
-      text: 'The Add button is a shortcut. You can also create endpoints directly from the Endpoints page and type in the model name manually.',
+      text: 'The Add button is a shortcut. You can also create endpoints directly from the Endpoints page and pick the provider and model there.',
     },
     {
       type: 'heading',
@@ -361,7 +361,7 @@ export const aiGatewayModelsContent: ArticleContent = {
         { bold: 'Browse the catalog', text: 'Use filters to find models that match your requirements (chat mode, vision support, etc.)' },
         { bold: 'Compare candidates', text: 'Switch to the Feature comparison tab to evaluate your shortlist side by side' },
         { bold: 'Estimate costs', text: 'Use the Cost calculator to project monthly spend based on your expected usage' },
-        { bold: 'Add to endpoints', text: 'Click the Add button on your chosen model to go to the Endpoints page and create a gateway endpoint for it' },
+        { bold: 'Add to endpoints', text: 'Click the Add button on your chosen model to open a filled-in endpoint form, then name the endpoint and create it' },
         { bold: 'Test in playground', text: 'Use the AI Gateway Playground to test the endpoint before routing production traffic' },
       ],
     },

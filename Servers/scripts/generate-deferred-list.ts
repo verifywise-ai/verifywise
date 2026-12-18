@@ -4,14 +4,7 @@ import { getRegisteredTenantTables } from "../tests/integration/tenant-isolation
 import * as fs from "fs";
 import * as path from "path";
 
-const sharedTableNames = new Set([
-  "organizations",
-  "roles",
-  "frameworks",
-  "subscription_history",
-  "subscriptions",
-  "tiers",
-]);
+const sharedTableNames = new Set(["organizations", "roles", "frameworks", "tiers"]);
 
 function isStructTable(name: string): boolean {
   return /_struct_/.test(name);

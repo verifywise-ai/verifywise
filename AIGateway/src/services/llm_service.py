@@ -1,5 +1,6 @@
 import asyncio
 import json
+from decimal import Decimal
 from typing import AsyncIterator
 
 import httpx
@@ -80,6 +81,15 @@ def _custom_server(model: str, api_key: str, api_base: str, client: AsyncOpenAI)
     }
 
 
+def _plain_numbers(kwargs: dict) -> dict:
+    """
+    The provider-call parameters with every Decimal as a float. An endpoint's
+    default temperature comes from a NUMERIC column as a Decimal, and LiteLLM
+    puts the parameters in a JSON request body, which cannot hold a Decimal.
+    """
+    return {k: float(v) if isinstance(v, Decimal) else v for k, v in kwargs.items()}
+
+
 async def chat_completion(
     model: str,
     messages: list[dict],
@@ -113,7 +123,7 @@ async def chat_completion(
         # Silently drop any parameters the target model does not support
         # (e.g. temperature for o1/o3 reasoning models, max_tokens for some providers).
         "drop_params": True,
-        **kwargs,
+        **_plain_numbers(kwargs),
     }
     client = _custom_client(api_key, api_base) if api_base else None
     if client is not None:
@@ -227,7 +237,7 @@ async def stream_chat_completion(
         drop_params=True,
         # Per read for a stream: the wait for the first and for each next chunk.
         timeout=settings.llm_request_timeout_seconds,
-        **kwargs,
+        **_plain_numbers(kwargs),
     )
     client = _custom_client(api_key, api_base) if api_base else None
     if client is not None:

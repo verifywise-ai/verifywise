@@ -32,6 +32,8 @@ beforeEach(() => {
       return [{ id: 700, title: "T", creator_id: null, dataValues: { id: 700, creator_id: null } }];
     }
     if (sql.includes("INSERT INTO task_assignees")) return [[], 1];
+    // Membership check: user 5 is a member of organization 42, user 9 is not.
+    if (sql.includes("FROM organization_members")) return [{ user_id: 5 }];
     if (sql.includes("automation_triggers")) {
       return [
         {
@@ -73,5 +75,40 @@ describe("createNewTaskQuery without a creator", () => {
       "send_email",
       expect.objectContaining({ organizationId: 42, automation_id: 3 }),
     );
+  });
+});
+
+describe("createNewTaskQuery assignees", () => {
+  it("assigns only members of the organization", async () => {
+    const task = await createNewTaskQuery(
+      { title: "T", creator_id: 1, priority: TaskPriority.HIGH, status: TaskStatus.OPEN },
+      42,
+      tx,
+      [{ user_id: 5 }, { user_id: 9 }],
+    );
+
+    expect((task.dataValues as any).assignees).toEqual([5]);
+    const insert = mockQuery.mock.calls.find(([sql]) =>
+      String(sql).includes("INSERT INTO task_assignees"),
+    );
+    expect(insert?.[1]).toEqual(
+      expect.objectContaining({
+        replacements: { organization_id: 42, task_id: 700, user_id_0: 5 },
+      }),
+    );
+  });
+
+  it("inserts no assignee when none is a member", async () => {
+    const task = await createNewTaskQuery(
+      { title: "T", creator_id: 1, priority: TaskPriority.HIGH, status: TaskStatus.OPEN },
+      42,
+      tx,
+      [{ user_id: 9 }],
+    );
+
+    expect((task.dataValues as any).assignees).toEqual([]);
+    expect(
+      mockQuery.mock.calls.some(([sql]) => String(sql).includes("INSERT INTO task_assignees")),
+    ).toBe(false);
   });
 });

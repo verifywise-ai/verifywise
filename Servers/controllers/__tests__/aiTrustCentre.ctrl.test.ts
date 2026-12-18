@@ -213,6 +213,15 @@ describe("aiTrustCentre.ctrl", () => {
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
+    it("should return 404 when the organization never set up a trust centre", async () => {
+      mockGetOrgByHash.mockResolvedValue({ id: 1 });
+      mockGetPublicPageQuery.mockResolvedValue(null);
+      const req = createReq({ params: { hash: "test-hash" } });
+      const res = createRes();
+      await getAITrustCentrePublicPage(req, res);
+      expect(res.status).toHaveBeenCalledWith(404);
+    });
+
     it("should return 500 on error", async () => {
       mockGetOrgByHash.mockRejectedValue(new Error("DB error"));
       const req = createReq({ params: { hash: "test-hash" } });

@@ -16,6 +16,10 @@ asyncpg>=0.32.0
 # LiteLLM SDK (MIT licensed)
 # Pinned to a specific version — updated per VerifyWise release
 litellm==1.113.2
+# Used directly to check MCP tool arguments against their input schema
+jsonschema==4.26.0
+# Used directly to match schema patterns with a timeout (stdlib re has none)
+regex==2026.9.29
 
 # Database migrations (Alembic)
 sqlalchemy[asyncio]>=2.1.9

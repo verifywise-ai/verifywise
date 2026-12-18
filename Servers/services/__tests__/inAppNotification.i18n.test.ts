@@ -191,6 +191,7 @@ describe.each<[SupportedLang, string]>([
         days_text: "in 3 days",
         deadline_date: longDate(deadline, "en-US"),
       }),
+      expect.objectContaining({ organizationId: 1 }),
     );
   });
 });

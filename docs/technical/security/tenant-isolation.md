@@ -40,7 +40,7 @@ These tables are intentionally global and must **not** be added to the tenant-is
 | `roles`                   | Global role definitions.                                                                                                                                                                                      |
 | `frameworks`              | Global framework catalog; tenant linkage is `projects_frameworks`.                                                                                                                                            |
 | `*_struct_*`              | Framework structure tables (shared reference data).                                                                                                                                                           |
-| `subscription_*`, `tiers` | Billing metadata.                                                                                                                                                                                             |
+| `tiers`                   | Billing tier definitions.                                                                                                                                                                                     |
 | `super_admin_activity`    | Deployment-wide log of super admin actions (who did what, to whom, from the console, MCP or an API token). It has no `organization_id` column, so the schema-drift gate does not see it; it is listed in `sharedTables` anyway for the record. `target_organization_id` names the organization an action touched, for display and filtering only: no organization reads these rows, and the only reader is `GET /api/v1/super-admin/activity`, behind `superAdminOnly`. Rows keep name snapshots so they outlive deleted users and organizations. |
 | `vrdb_*`                  | The vendor risk database: public records copied from official lists or answered by the databases it reads through, and the state of each key it asked them by (`vrdb_sources`, `vrdb_records`, `vrdb_sync_runs`, `vrdb_lookups`: a CPE vendor token or a CIK, which name a company, never an organization). No tenant data; written only by the sync job and the run-time lookup, and shared by every organization on purpose: an answer one run stored serves the next run of any organization. |
 
@@ -426,6 +426,26 @@ The CI gate (`tenant-isolation-tests` job in `.github/workflows/backend-checks.y
 
 Do not merge a PR that adds a scoped table without also updating the registry.
 
+### 7.1 Organization scope check (queries)
+
+`npm run check:org-scope` (in `Servers/`, script `scripts/orgScope/checkOrgScopedQueries.ts`) runs in the Lint and Build job on every pull request. It needs no database. It parses every TypeScript file outside tests, migrations and `scripts/`, and reports:
+
+- SQL text (string and template literals, `+` concatenations, and queries nested in either) that reads or writes a table with `organization_id`, or a table whose name is interpolated (`FROM ${table}`), and does not mention `organization_id` or `organizationId`;
+- Sequelize calls on the model of such a table (`update`, `destroy`, `restore`, `truncate`, `find*`, `count` and the like, also through `.scope(...)`) whose `where` clause does not mention it, and every `findByPk` on one. Only the `where` counts: `organization_id` in the data of an `update` does not scope it. An `upsert` must carry it in its values. Models are found by their `@Table({ tableName })` decorator in any file.
+
+The check is coarse on purpose: a query that mentions `organization_id` anywhere passes. It catches the query that forgot the organization altogether, which is how most cross-organization bugs have happened. It does not prove the filter is right; the isolation tests above do that.
+
+Findings that existed when the check was added are listed in `scripts/orgScope/orgScopedQueries.baseline.json`, by a fingerprint of the query text, so only new ones fail. Each baseline entry is a query to fix or justify, not one that is known to be safe. When you fix one, run `npm run check:org-scope -- --update-baseline` and commit the smaller file; an entry that is no longer found is reported as a warning, not a failure.
+
+A query that is correct without naming the organization (it is scoped through a parent row checked just before it, or it is deliberately cross-organization, such as a super admin count) carries its reason in a comment directly above the statement, or on the query's own line. The reason covers that one statement only:
+
+```ts
+// org-scope: looked up by share token; the row's organization_id is checked by the caller
+const [link] = await sequelize.query(`SELECT * FROM share_links WHERE share_token = :token`, ...);
+```
+
+The tables the check treats as organization tables are listed in `scripts/orgScope/orgScopedTables.json`. The smoke-and-audit leg of the `tenant-isolation-tests` job runs `npm run check:org-scope -- --verify-tables` and fails when a table with `organization_id` is missing from that list: tables of its migrated database, and tables the AI Gateway and EvalServer migrations (`*/src/database/migrations/versions/*.py`, read as files, since CI does not run them) create with or add `organization_id`. After adding one, run `npm run check:org-scope -- --write-tables` against a migrated local database and commit the list.
+
 ## 8. Troubleshooting
 
 ### Test fails with data from another test
@@ -490,6 +510,7 @@ The guard couldn't identify the caller. Call `signInAs(orgId)` before the reques
 | Generated matrix suite     | `Servers/tests/integration/tenant-isolation/tenantIsolation.matrix.test.ts` |
 | Registry coverage guard    | `Servers/tests/integration/tenant-isolation/tenantIsolation.coverage.test.ts` |
 | Schema-drift audit         | `Servers/scripts/auditTenantIsolationCoverage.ts`                        |
+| Organization scope check   | `Servers/scripts/orgScope/checkOrgScopedQueries.ts` (baseline and table list beside it) |
 | Frontend cross-org guard   | `Clients/src/test/mocks/crossOrgGuard.ts`                                |
 | Frontend foreign fixtures  | `Clients/src/test/mocks/data/foreignOrg.ts`                              |
 | Test toast host            | `Clients/src/test/AlertHost.tsx`                                         |

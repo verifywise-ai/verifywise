@@ -100,7 +100,7 @@ interface AccessTokenPayload {
   surname: string;         // Last name
   roleName: string;        // Role (Admin, Editor, Reviewer, Auditor)
   organizationId: number;  // Organization ID (used for data isolation)
-  tenantId: string;        // Legacy field (backward compat)
+  tenantId: string | null; // Public trust center hash (null without an organization); not used for data isolation
   expire: number;          // Expiration timestamp
 }
 
@@ -120,7 +120,7 @@ interface RefreshTokenPayload {
   surname: string;
   roleName: string;
   organizationId: number;
-  tenantId: string;        // Legacy field
+  tenantId: string | null; // Public trust center hash
   expire: number;
 }
 
@@ -564,7 +564,13 @@ Discovery results are cached in memory per issuer for one hour.
 | Method and path | Auth | Purpose |
 |-----------------|------|---------|
 | `GET /api/ssoConfig/feature` | none | `{ enabled }`, whether `SSO_ENABLED` is on |
-| `GET /api/ssoConfig/orgs` | none | Organizations with `providers: { AzureAD, OIDC }` flags for the login picker; with `?provider=` the older single-provider shape |
+| `GET /api/ssoConfig/login-mode` | none | `{ mode: "single", organizationId, providers }` when the deployment has exactly one organization, else `{ mode: "discover", legacyOrganizations }` |
+| `POST /api/ssoConfig/discover` | none, `ssoDiscoveryLimiter` | Body `{ email }`. `{ found: true, organizationId, providers }` or `{ found: false }` |
+| `POST /api/ssoConfig/send-options` | none, `ssoSendOptionsLimiter` | Body `{ email }`. Always answers 200 with `{}` |
+| `GET /api/ssoConfig/domains` | `ssoConfig.admin` | The organization's claimed domains with status and the TXT record |
+| `POST /api/ssoConfig/domains` | `ssoConfig.admin` | Claim a domain (201; 400 invalid, free email domain or 20-domain limit; 409 already added) |
+| `POST /api/ssoConfig/domains/:id/verify` | `ssoConfig.admin`, `ssoDomainVerifyLimiter` | Check the TXT record and verify, or move, the domain |
+| `DELETE /api/ssoConfig/domains/:id` | `ssoConfig.admin` | Remove a claim (204) |
 | `GET /api/ssoConfig/check-status?provider=OIDC&organizationId=` | none | `authorizationEndpoint` (from discovery), `clientId`, `scopes`, `displayName`; never the secret |
 | `GET /api/ssoConfig?provider=` | `ssoConfig.admin` | Stored configuration, secret masked |
 | `PUT /api/ssoConfig?provider=` | `ssoConfig.admin` | Save (OIDC: validate + discovery) |
@@ -703,6 +709,106 @@ check from depending on that library default.
 The server requires `codeVerifier` and `nonce`, so a tab still running a
 frontend from before this check (the old bundle) cannot finish a Microsoft
 sign-in against an updated backend: reloading the page fixes it.
+
+## SSO organization discovery
+
+The login page finds an organization's single sign-on from the email domain,
+instead of listing every organization. Code: `services/ssoLoginOptions.service.ts`
+(lookup, login mode, options email), `services/ssoDomainVerification.service.ts`
+(verification and transfer), `utils/ssoDomain.utils.ts` (domain rules and
+queries), `controllers/ssoDomain.ctrl.ts` (Admin endpoints). Client:
+`Login/SsoLoginSection.tsx` and `SettingsPage/EntraIdConfig/SsoDomainsSection.tsx`.
+
+### Login flow
+
+1. `GET /login-mode`. With one organization in the deployment the response is
+   `single` and the page shows that organization's buttons without an email
+   step. Otherwise it is `discover`, and `legacyOrganizations` lists the
+   organizations that have SSO enabled but no verified domain (see
+   Transition below).
+2. A `?sso_org=<id>` link (invitation emails and the sign-in options email), or
+   the organization id the browser stored in `localStorage` (`vw_sso_last_org`)
+   after an earlier SSO sign-in, shows that organization's buttons directly
+   (checked with `check-status`). **Use a different email** clears both.
+3. Otherwise the person types an email and selects **Continue with SSO**; the
+   page calls `POST /discover`. The domain of the email is looked up among
+   verified `sso_domains`; the organization's enabled providers are returned. A
+   miss reads the same whatever the cause (unknown domain, SSO off, no working
+   provider): `{ found: false }`.
+4. On a miss the page shows a fixed notice and calls `POST /send-options`. That
+   endpoint always answers 200. It emails a sign-in link per SSO-enabled
+   organization the address is a member of or has a pending, unexpired
+   invitation to, at most one email per address per 10 minutes (Redis key
+   `sso-options:<sha256>`). Nothing in a response tells the caller whether an
+   email was sent.
+
+`sendInviteEmail` adds a **Sign in with single sign-on** button
+(`/login?sso_org=<id>`) when the inviting organization has an enabled SSO
+configuration.
+
+### Domain claims
+
+`sso_domains` holds one row per organization and domain: `domain` (lowercase,
+punycode), `verification_token`, `verified_at`, `last_check_at`,
+`last_check_error` (`not_found`, `dns_error` or `taken`). A partial unique index
+allows one verified row per domain; unverified claims can coexist across
+organizations. An organization can claim at most 20 domains
+(`MAX_DOMAINS_PER_ORGANIZATION`). Names that are not valid hostnames, IP
+addresses and the free-mail list in `FREE_EMAIL_DOMAINS` (for example gmail.com,
+outlook.com) are refused.
+
+DNS challenge:
+
+| Part | Value |
+|------|-------|
+| Record type | `TXT` |
+| Name | `_verifywise-challenge.<domain>` |
+| Value | `verifywise-domain-verification=<verification_token>` |
+
+The token is 32 random bytes, base64url. Multi-chunk TXT strings are joined
+before comparing. The lookup uses a 5 second timeout and one try.
+
+### Verification and transfer
+
+`verifySsoDomain` first checks the caller's own record: absent records the
+check as `not_found`, a DNS error as `dns_error`. When the record is present it
+takes a row lock on every claim for that domain
+(`SELECT ... FOR UPDATE`) and looks for another organization's verified row:
+
+- No holder: the domain becomes verified.
+- Holder whose record is still present: the check fails with `taken`; the holder keeps the domain.
+- Holder whose record is definitely gone (`ENOTFOUND` or `ENODATA`): the holder's row goes back to pending, the domain is verified for the caller, and every Admin of the holder organization gets the `sso-domain-moved` email.
+- Holder lookup fails for any other DNS reason: the check fails with `dns_error`. The domain never moves on an unknown answer.
+
+The DNS lookups run outside the transaction, so no lock is held during them.
+`POST /domains/:id/verify` is limited per organization (10 per minute) because
+each call does DNS lookups.
+
+### Limits
+
+| Endpoint | Limiter | Limit | Key |
+|----------|---------|-------|-----|
+| `POST /discover` | `ssoDiscoveryLimiter` | 10 per minute | IP |
+| `POST /send-options` | `ssoSendOptionsLimiter` | 5 per minute | IP |
+| `POST /domains/:id/verify` | `ssoDomainVerifyLimiter` | 10 per minute | organization |
+
+### Why `sso_domains` has no RLS policy
+
+The public discovery lookup runs before anyone is signed in and has to read
+across organizations by domain, and the verification conflict check has to see
+every organization's claim on a domain. Both need the same cross-organization
+read that `sso_configurations` already has, so the table carries no row-level
+security policy. Each such query is commented `org-scope:` and the Admin
+endpoints filter by the caller's `organization_id` in every query.
+
+### Transition
+
+Organizations with SSO enabled and no verified domain still appear in
+`legacyOrganizations`, shown on the login page under **Choose your
+organization from a list**. The code comment on
+`organizationsWithoutVerifiedDomainQuery` says this list is kept until v2.9.0;
+the Settings warning says only that the list is going away. Removing it is a
+follow-up change.
 
 ## Invitations to an existing account
 

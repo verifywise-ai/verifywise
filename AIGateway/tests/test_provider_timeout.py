@@ -220,12 +220,13 @@ async def test_timeout_is_a_504_and_keeps_the_reservation(monkeypatch, spend):
     # stays as the recorded cost instead of dropping to 0.
     assert spend.rows[0]["status_code"] == 504
     assert spend.rows[0]["cost_usd"] == 0.04
-    assert spend.rows[0]["metadata"] == {"timed_out": True, "cost_estimated": True}
+    assert spend.rows[0]["metadata"] == {"timed_out": True, "cost_estimated": True, "virtual_key_id": "1"}
     assert spend.budget == [(7, 0.04, 0.04)]
 
 
 async def test_timeout_with_nothing_reserved_costs_nothing(monkeypatch, spend):
-    """A custom server reserves 0, so there is nothing to keep."""
+    """A custom server reserves 0, so there is no cost to keep. The call is
+    still marked timed out, so its token reservation on the spend limits stays."""
     async def completion(**_kwargs):
         raise _timed_out()
 
@@ -236,7 +237,7 @@ async def test_timeout_with_nothing_reserved_costs_nothing(monkeypatch, spend):
             estimated_cost=0.0, start_time=time.time(),
         )
     assert spend.rows[0]["cost_usd"] == 0
-    assert spend.rows[0]["metadata"] is None
+    assert spend.rows[0]["metadata"] == {"timed_out": True, "virtual_key_id": "1"}
     assert spend.budget == [(7, 0.0, 0)]
 
 

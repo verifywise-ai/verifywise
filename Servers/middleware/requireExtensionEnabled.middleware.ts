@@ -33,10 +33,9 @@ export async function isExtensionEnabledForOrganization(
   extensionKey: string,
   organizationId: number,
 ): Promise<boolean> {
-  // Availability is read from the environment on every call (not cached with the
-  // extension id), so a changed pilot list applies once the backend has restarted
-  // with it, and scheduled jobs stop for an organization that is no longer listed.
-  if (!isExtensionAvailable(extensionKey, organizationId)) return false;
+  // Every extension in the catalog is available (isExtensionAvailable); Copilot usage
+  // needs no deployment credentials, since an organization can add its own.
+  if (!isExtensionAvailable(extensionKey)) return false;
   const extensionId = await resolveExtensionId(extensionKey);
   if (extensionId === null) return false;
   const enablement = await ExtensionEnablementModel.findByExtensionId(extensionId, organizationId);
@@ -56,7 +55,7 @@ async function checkEnabled(
   }
 
   try {
-    const extensionId = isExtensionAvailable(extensionKey, organizationId)
+    const extensionId = isExtensionAvailable(extensionKey)
       ? await resolveExtensionId(extensionKey)
       : null;
     if (extensionId === null) {

@@ -69,7 +69,6 @@ import { ISO27001SubClauseStructModel } from "../domain.layer/frameworks/ISO-270
 import { ISO27001AnnexControlRisksModel } from "../domain.layer/frameworks/ISO-27001/ISO27001AnnexControlRisks.model";
 import { ISO27001AnnexControlStructModel } from "../domain.layer/frameworks/ISO-27001/ISO27001AnnexControlStruct.model";
 import { TiersModel } from "../domain.layer/models/tiers/tiers.model";
-import { SubscriptionModel } from "../domain.layer/models/subscriptions/subscriptions.model";
 import { TasksModel } from "../domain.layer/models/tasks/tasks.model";
 import { TaskAssigneesModel } from "../domain.layer/models/taskAssignees/taskAssignees.model";
 import { SlackWebhookModel } from "../domain.layer/models/slackNotification/slackWebhook.model";
@@ -202,7 +201,6 @@ const sequelize = new Sequelize(conf.database!, conf.username!, conf.password, {
     ISO27001AnnexControlRisksModel,
     ISO27001AnnexControlStructModel,
     TiersModel,
-    SubscriptionModel,
     TasksModel,
     TaskAssigneesModel,
     SlackWebhookModel,

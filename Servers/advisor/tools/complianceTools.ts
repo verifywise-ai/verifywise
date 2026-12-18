@@ -59,7 +59,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "get_project_compliance_progress",
       description:
-        "Get the compliance progress for a specific project, including framework adoption, control completion rates, and assessment progress.",
+        "Get the compliance progress for a specific project, per framework: what each framework tracks (EU AI Act controls and assessment questions, ISO clauses and annexes, NIST AI RMF subcategories, a bundled framework's items), each with done, total and a percentage (null when nothing is tracked).",
       parameters: {
         type: "object",
         properties: {

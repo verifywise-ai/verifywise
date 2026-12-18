@@ -226,12 +226,15 @@ def _request(body=None, role="Admin"):
     )
 
 
-async def test_route_requires_admin(monkeypatch):
+async def test_route_requires_admin_or_editor(monkeypatch):
+    # Editors fill in the same form when they submit a server for review.
     monkeypatch.setattr(router, "discover_token_endpoint", AsyncMock())
     with pytest.raises(HTTPException) as exc:
-        await router.discover_oauth(_request({"url": SERVER}, role="Editor"))
+        await router.discover_oauth(_request({"url": SERVER}, role="Auditor"))
     assert exc.value.status_code == 403
     router.discover_token_endpoint.assert_not_called()
+    await router.discover_oauth(_request({"url": SERVER}, role="Editor"))
+    router.discover_token_endpoint.assert_called_once()
 
 
 async def test_route_success(monkeypatch):

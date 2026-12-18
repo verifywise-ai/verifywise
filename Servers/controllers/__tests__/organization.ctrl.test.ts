@@ -194,10 +194,17 @@ describe("organization.ctrl", () => {
     });
     it("should return 404 when organization is not found", async () => {
       mockGetById.mockResolvedValue(null as any);
-      const req = createReq({ params: { id: "99" } });
+      const req = createReq({ params: { id: "99" }, organizationId: 99 });
       const res = createRes();
       await getOrganizationById(req, res);
       expect(res.status).toHaveBeenCalledWith(404);
+    });
+    it("should return 403 for another organization's id without reading it", async () => {
+      const req = createReq({ params: { id: "2" }, organizationId: 1 });
+      const res = createRes();
+      await getOrganizationById(req, res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(mockGetById).not.toHaveBeenCalled();
     });
     it("should return 500 on error", async () => {
       mockGetById.mockRejectedValue(new Error("DB error"));
@@ -337,10 +344,22 @@ describe("organization.ctrl", () => {
     });
     it("should return 404 when organization is not found", async () => {
       mockFindById.mockRejectedValue(new Error("not found"));
-      const req = createReq({ params: { id: "99" }, body: { name: "Updated" } });
+      const req = createReq({
+        params: { id: "99" },
+        organizationId: 99,
+        body: { name: "Updated" },
+      });
       const res = createRes();
       await updateOrganizationById(req, res);
       expect(res.status).toHaveBeenCalledWith(500);
+    });
+    it("should return 403 for another organization's id without changing it", async () => {
+      const req = createReq({ params: { id: "2" }, organizationId: 1, body: { name: "Renamed" } });
+      const res = createRes();
+      await updateOrganizationById(req, res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(mockFindById).not.toHaveBeenCalled();
+      expect(mockUpdateQuery).not.toHaveBeenCalled();
     });
     it("should return 400 on ValidationException", async () => {
       const orgInstance = {
@@ -375,10 +394,17 @@ describe("organization.ctrl", () => {
     });
     it("should return 404 when organization is not found", async () => {
       mockGetById.mockResolvedValue(null as any);
-      const req = createReq({ params: { id: "99" } });
+      const req = createReq({ params: { id: "99" }, organizationId: 99 });
       const res = createRes();
       await deleteOrganizationById(req, res);
       expect(res.status).toHaveBeenCalledWith(404);
+    });
+    it("should return 403 for another organization's id without deleting it", async () => {
+      const req = createReq({ params: { id: "2" }, organizationId: 1 });
+      const res = createRes();
+      await deleteOrganizationById(req, res);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(mockDeleteQuery).not.toHaveBeenCalled();
     });
     it("should return 400 when delete returns false", async () => {
       const org = buildOrganization();

@@ -4,13 +4,15 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, status
 
 from crud.mcp_tools import get_all_tools, get_tools_by_server, update_tool
+from services.mcp_tool_access import RISK_LEVELS
+from services.mcp_tool_names import exposed_name
 from utils.auth import get_org_id, require_admin
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/mcp/tools", tags=["mcp-tools"])
 
-VALID_RISK_LEVELS = {"low", "medium", "high"}
+VALID_RISK_LEVELS = RISK_LEVELS
 
 
 # ---------------------------------------------------------------------------
@@ -19,11 +21,18 @@ VALID_RISK_LEVELS = {"low", "medium", "high"}
 
 @router.get("", status_code=status.HTTP_200_OK)
 async def list_tools(request: Request) -> Any:
-    """List all active tools for the organization."""
+    """List all active tools for the organization.
+
+    agent_name is the name agents see and call (server-prefixed, shortened
+    when long), so the UI never re-implements the naming rule."""
     org_id = get_org_id(request)
 
     tools = await get_all_tools(org_id)
-    return {"tools": tools}
+    return {
+        "tools": [
+            {**t, "agent_name": exposed_name(t["server_slug"], t["tool_name"])} for t in tools
+        ]
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -56,7 +65,7 @@ async def patch_tool(tool_id: int, request: Request) -> Any:
     if risk_level is not None and risk_level not in VALID_RISK_LEVELS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid risk_level. Must be one of: {', '.join(sorted(VALID_RISK_LEVELS))}",
+            detail=f"Invalid risk_level. Must be one of: {', '.join(VALID_RISK_LEVELS)}",
         )
 
     # Validate requires_approval if provided

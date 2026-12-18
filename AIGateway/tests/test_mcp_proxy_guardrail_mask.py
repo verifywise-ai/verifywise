@@ -398,7 +398,7 @@ class TestInputScan:
 
 # ─── MCP proxy tools/call ────────────────────────────────────────────────────
 
-TOOL = {"id": 3, "server_id": 7, "url": "https://mcp.example/mcp", "auth_type": "none", "auth_config": {}}
+TOOL = {"id": 3, "server_id": 7, "server_slug": "srv", "url": "https://mcp.example/mcp", "auth_type": "none", "auth_config": {}}
 
 
 def _key(mode="enforce", **over):
@@ -448,7 +448,11 @@ def proxy_fakes(monkeypatch, rules):
     breaker.record_failure = AsyncMock()
 
     monkeypatch.setattr(proxy, "extract_agent_key", extract)
-    monkeypatch.setattr(proxy, "resolve_tool", AsyncMock(side_effect=lambda org_id, name: state.tool))
+    # The tool the call names (a bare name, unique to server 7).
+    monkeypatch.setattr(
+        proxy, "resolve_tool",
+        AsyncMock(side_effect=lambda org_id, name, **_kw: {**state.tool, "tool_name": name}),
+    )
     monkeypatch.setattr(proxy, "enforce_mcp_rate_limits", AsyncMock())
     monkeypatch.setattr(proxy, "log_tool_call", log)
     monkeypatch.setattr(proxy, "update_tool_call_summary", fill_summary)

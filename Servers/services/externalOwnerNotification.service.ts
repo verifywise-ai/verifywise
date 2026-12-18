@@ -152,6 +152,7 @@ export async function notifyExternalOwnerAssigned(params: {
         action_message: ACCOUNT_NOTE,
         contact_message: `If this is not right, or you have questions, contact ${contact}.`,
       },
+      { organizationId },
     )
     .catch((error) => logger.error("Failed to notify external owner:", error));
 }
@@ -189,5 +190,6 @@ export async function notifyExternalOwnerConfirmationDue(params: {
       action_message: ACCOUNT_NOTE,
       contact_message: `Please tell ${contact} whether it is still in use, so they can confirm it or retire it.`,
     },
+    { organizationId },
   );
 }

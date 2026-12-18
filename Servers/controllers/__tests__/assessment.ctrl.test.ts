@@ -5,6 +5,7 @@ jest.mock("../../utils/assessment.utils", () => ({
   getAllAssessmentsQuery: jest.fn(),
   getAssessmentByIdQuery: jest.fn(),
   deleteAssessmentByIdQuery: jest.fn(),
+  isProjectInOrganizationQuery: jest.fn(),
 }));
 
 jest.mock("../../utils/topic.utils", () => ({
@@ -71,6 +72,7 @@ import {
   getAllAssessmentsQuery,
   getAssessmentByIdQuery,
   deleteAssessmentByIdQuery,
+  isProjectInOrganizationQuery,
 } from "../../utils/assessment.utils";
 import { getTopicByAssessmentIdQuery } from "../../utils/topic.utils";
 import { getSubTopicsByTopicIdsQuery } from "../../utils/subtopic.utils";
@@ -96,6 +98,9 @@ const mockGetQuestionsBySubTopicIdsQuery = getQuestionsBySubTopicIdsQuery as jes
   typeof getQuestionsBySubTopicIdsQuery
 >;
 const mockAssessmentModel = AssessmentModel as jest.Mocked<typeof AssessmentModel>;
+const mockIsProjectInOrganization = isProjectInOrganizationQuery as jest.MockedFunction<
+  typeof isProjectInOrganizationQuery
+>;
 
 function createReq(overrides?: Partial<Request>): Partial<Request> {
   return {
@@ -119,6 +124,7 @@ function createRes(): any {
 describe("assessment.ctrl", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockIsProjectInOrganization.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -257,6 +263,35 @@ describe("assessment.ctrl", () => {
       });
     });
 
+    it("should take only project_id from the body and the organization from the session", async () => {
+      mockAssessmentModel.CreateNewAssessment.mockResolvedValue({
+        toSafeJSON: jest.fn().mockReturnValue({ id: 1 }),
+      } as any);
+      const req = createReq({
+        body: { project_id: 1, organization_id: 2, is_demo: true, id: 77 },
+      });
+      const res = createRes();
+
+      await createAssessment(req as Request, res as Response);
+
+      expect(mockAssessmentModel.CreateNewAssessment).toHaveBeenCalledWith({
+        project_id: 1,
+        organization_id: 1,
+      });
+    });
+
+    it("should return 404 when the project is not in the caller's organization", async () => {
+      mockIsProjectInOrganization.mockResolvedValue(false);
+      const req = createReq({ body: { project_id: 5 } });
+      const res = createRes();
+
+      await createAssessment(req as Request, res as Response);
+
+      expect(mockIsProjectInOrganization).toHaveBeenCalledWith(5, 1);
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(mockAssessmentModel.CreateNewAssessment).not.toHaveBeenCalled();
+    });
+
     it("should return 503 when creation returns null", async () => {
       mockAssessmentModel.CreateNewAssessment.mockResolvedValue(null as any);
 
@@ -301,7 +336,7 @@ describe("assessment.ctrl", () => {
 
       await updateAssessmentById(req as Request, res as Response);
 
-      expect(mockAssessmentModel.UpdateAssessment).toHaveBeenCalledWith(1, { project_id: 1 });
+      expect(mockAssessmentModel.UpdateAssessment).toHaveBeenCalledWith(1, 1, { project_id: 1 });
       expect(res.status).toHaveBeenCalledWith(202);
       expect(res.json).toHaveBeenCalledWith({
         message: "Accepted",
@@ -310,6 +345,35 @@ describe("assessment.ctrl", () => {
           assessment: { id: 1, project_id: 1 },
         },
       });
+    });
+
+    it("should scope the update to the caller's organization and only set project_id", async () => {
+      mockAssessmentModel.UpdateAssessment.mockResolvedValue([
+        1,
+        [{ toSafeJSON: jest.fn().mockReturnValue({ id: 3 }) }],
+      ] as any);
+      const req = createReq({
+        params: { id: "3" },
+        organizationId: 7,
+        body: { project_id: 4, organization_id: 2, projects_frameworks_id: 9, is_demo: true },
+      });
+      const res = createRes();
+
+      await updateAssessmentById(req as Request, res as Response);
+
+      expect(mockIsProjectInOrganization).toHaveBeenCalledWith(4, 7);
+      expect(mockAssessmentModel.UpdateAssessment).toHaveBeenCalledWith(3, 7, { project_id: 4 });
+    });
+
+    it("should return 404 when the project is not in the caller's organization", async () => {
+      mockIsProjectInOrganization.mockResolvedValue(false);
+      const req = createReq({ params: { id: "3" }, body: { project_id: 4 } });
+      const res = createRes();
+
+      await updateAssessmentById(req as Request, res as Response);
+
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(mockAssessmentModel.UpdateAssessment).not.toHaveBeenCalled();
     });
 
     it("should return 404 when assessment is not found", async () => {

@@ -168,6 +168,7 @@ describe("inAppNotification.service", () => {
         "New Task",
         "task-assigned.mjml",
         { task_title: "Task A" },
+        expect.objectContaining({ organizationId: 1 }),
       );
     });
   });

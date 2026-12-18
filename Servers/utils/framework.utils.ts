@@ -102,16 +102,29 @@ export const getAllFrameworksQuery = async (organizationId: number): Promise<Fra
       model: FrameworkModel,
     },
   );
-  for (let framework of frameworks) {
-    const frameworkProjects = await sequelize.query(
-      `SELECT * FROM projects_frameworks WHERE organization_id = :organizationId AND framework_id = :frameworkId`,
-      {
-        replacements: { frameworkId: framework.id, organizationId },
-        mapToModel: true,
-        model: ProjectFrameworksModel,
-      },
-    );
-    (framework as any).projects = frameworkProjects;
+  // One org-scoped read of every pairing, grouped per framework, instead of one
+  // query per framework. `projects` is not serialized by FrameworkModel.toJSON
+  // but in-process callers (advisor framework analytics) read it.
+  const frameworkProjects =
+    frameworks.length > 0
+      ? await sequelize.query(
+          `SELECT * FROM projects_frameworks WHERE organization_id = :organizationId ORDER BY id ASC`,
+          {
+            replacements: { organizationId },
+            mapToModel: true,
+            model: ProjectFrameworksModel,
+          },
+        )
+      : [];
+  const projectsByFramework = new Map<number, ProjectFrameworksModel[]>();
+  for (const pf of frameworkProjects) {
+    const key = Number(pf.framework_id);
+    const bucket = projectsByFramework.get(key);
+    if (bucket) bucket.push(pf);
+    else projectsByFramework.set(key, [pf]);
+  }
+  for (const framework of frameworks) {
+    (framework as any).projects = projectsByFramework.get(Number(framework.id)) ?? [];
   }
   return frameworks;
 };

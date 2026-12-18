@@ -205,7 +205,10 @@ export async function createNewEvidence(req: Request, res: Response) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
     }
     transaction = await sequelize.transaction();
-    await assertEvidenceLinksInOrganization(fields, req.organizationId!, transaction);
+    await assertEvidenceLinksInOrganization(fields, req.organizationId!, transaction, {
+      userId: req.userId!,
+      role: req.role ?? "",
+    });
     const evidence = new EvidenceHubModel({
       ...fields,
       description: sanitizeUserHtml(req.body?.description),
@@ -265,9 +268,12 @@ export async function updateEvidenceById(req: Request, res: Response) {
 
   const transaction = await sequelize.transaction();
   try {
+    // Locked, so the links read here are still the stored ones when the new
+    // files are checked against them.
     const existingEvidence = (await getEvidenceByIdQuery(
       evidenceId,
       req.organizationId!,
+      transaction,
     )) as EvidenceHubModel;
     if (!existingEvidence) {
       await transaction.rollback();
@@ -286,6 +292,7 @@ export async function updateEvidenceById(req: Request, res: Response) {
       fields,
       req.organizationId!,
       transaction,
+      { userId: req.userId!, role: req.role ?? "" },
       existingEvidence as any,
     );
 

@@ -4,7 +4,8 @@
  * The listing tools scope by actingProjectViewer, so the advisor sees what the
  * user's use case list shows (projectVisibilitySql, the rule of
  * GET /api/projects). Every tool call that names a use case, or a row of one,
- * is checked once by the tool bridge with useCaseRefusalForTool.
+ * is checked by the tool bridge with useCaseRefusalForTool, and a write again
+ * by the approval gateway when it runs after an approval.
  */
 import type { Request } from "express";
 import {
@@ -124,7 +125,8 @@ const CHILD_PARAMS: Record<string, ChildParam[]> = {
 const noAccess = (projectId: number) => `You do not have access to use case ${projectId}`;
 
 /**
- * Decision 7 for one advisor tool call, checked once by the tool bridge:
+ * Decision 7 for one advisor tool call, checked by the tool bridge, and again
+ * by the approval gateway before an approved write runs:
  * every use case the call names, directly (project_id, projectId,
  * use_case_id) or through a row of one (CHILD_PARAMS), must pass the read
  * rule for a read tool or the write rule for a write tool (the rules of

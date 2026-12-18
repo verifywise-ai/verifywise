@@ -19,8 +19,13 @@ import { isRefusal, modelWriteContext, refusalFrom, refusalMessageOf } from "./m
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { createDatasetEditToolFn, createModelEditToolFn } from "./modelEditTool";
 import { canUserAccessFile, readableByFilter } from "../../utils/fileUpload.utils";
-import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
+import {
+  ForbiddenException,
+  NotFoundException,
+} from "../../domain.layer/exceptions/custom.exception";
+import { fileMoveRefusal } from "./fileManagementFunctions";
 import { sequelize } from "../../database/db";
+import { QueryTypes } from "sequelize";
 import {
   assertModelInOrganization,
   resolveModelLinkTargets,
@@ -804,6 +809,30 @@ const checkedFileLink = async (params: Record<string, unknown>, organizationId: 
   fileId: await checkedFileId(params, organizationId),
 });
 
+/**
+ * A file the acting user may detach from the model. A file uploaded to the model
+ * (files.model_id) takes the rule of agent_detach_file_from_entity, which clears the same column.
+ */
+const checkedFileToDetach = async (params: Record<string, unknown>, organizationId: number) => {
+  const fileId = await checkedFileId(params, organizationId);
+  const [uploaded] = await sequelize.query<{ id: number }>(
+    `SELECT id FROM files
+      WHERE id = :file_id AND model_id = :model_id AND organization_id = :organization_id`,
+    {
+      replacements: {
+        file_id: fileId,
+        model_id: params.model_id,
+        organization_id: organizationId,
+      },
+      type: QueryTypes.SELECT,
+    },
+  );
+  const refusal =
+    uploaded && (await fileMoveRefusal("agent_detach_file_from_model", params, organizationId));
+  if (refusal) throw new ForbiddenException(refusal);
+  return fileId;
+};
+
 const agentAttachFileToModel = createModelEditToolFn({
   toolName: "agent_attach_file_to_model",
   warningLevel: "warning",
@@ -848,30 +877,40 @@ const agentDetachFileFromModel = createModelEditToolFn({
   warningLevel: "warning",
   descriptionFn: (params) => `Detach file #${params.file_id} from model #${params.model_id}`,
   precheckFn: (params, organizationId) =>
-    refusalMessageOf(() => checkedFileId(params, organizationId)),
+    refusalMessageOf(() => checkedFileToDetach(params, organizationId)),
   executeFn: async (params, organizationId) => {
     const modelId = params.model_id as number;
     let fileId: number;
     try {
-      fileId = await checkedFileId(params, organizationId);
+      fileId = await checkedFileToDetach(params, organizationId);
     } catch (error) {
       return refusalFrom(error);
     }
-    const [, rowCount] = (await sequelize.query(
-      `DELETE FROM file_entity_links
-       WHERE entity_type = 'model_inventory'
-         AND entity_id = :model_id
-         AND file_id = :file_id
-         AND organization_id = :organization_id`,
+    // Both ways a file belongs to a model (see listFilesForModel).
+    const [{ removed }] = await sequelize.query<{ removed: number }>(
+      `WITH links AS (
+         DELETE FROM file_entity_links
+          WHERE entity_type = 'model_inventory'
+            AND entity_id = :model_id
+            AND file_id = :file_id
+            AND organization_id = :organization_id
+         RETURNING id
+       ), direct AS (
+         UPDATE files SET model_id = NULL
+          WHERE model_id = :model_id AND id = :file_id AND organization_id = :organization_id
+         RETURNING id
+       )
+       SELECT ((SELECT COUNT(*) FROM links) + (SELECT COUNT(*) FROM direct))::int AS removed`,
       {
         replacements: { model_id: modelId, file_id: fileId, organization_id: organizationId },
+        type: QueryTypes.SELECT,
       },
-    )) as [unknown, number];
+    );
     return {
       model_id: modelId,
       file_id: fileId,
-      removed: rowCount || 0,
-      message: `File detached from model (${rowCount || 0} link row(s) removed). Underlying file preserved.`,
+      removed,
+      message: `File detached from model (${removed} link(s) removed). Underlying file preserved.`,
     };
   },
 });

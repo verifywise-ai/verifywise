@@ -238,6 +238,7 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
       "copilot_usage_connections",
       "copilot_usage_connect_attempts",
       "copilot_usage_teams",
+      "copilot_usage_credentials",
       "copilot_usage_purposes",
       "copilot_usage_approvals",
       "copilot_usage_people",
@@ -579,6 +580,15 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     name: "mcp-call-logs",
     tables: ["mcp_call_logs"],
     baseRoute: "/api/v1/mcp-calls",
+  },
+  {
+    // SSO email domains an organization claims. No RLS policy: the public sign-in
+    // lookup and the cross-organization conflict check read across organizations,
+    // as for sso_configurations. Isolation is enforced in the queries.
+    name: "sso-domains",
+    tables: ["sso_domains"],
+    baseRoute: "/api/ssoConfig/domains",
+    testFile: "sso-domains.isolation.test.ts",
   },
 ];
 

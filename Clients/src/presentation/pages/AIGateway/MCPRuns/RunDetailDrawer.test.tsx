@@ -160,4 +160,22 @@ describe("RunDetailDrawer", () => {
     fireEvent.keyDown(document.activeElement || document.body, { key: "Escape", code: "Escape" });
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("tells a non-Admin that only Admins see a model call's prompt and response", async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        data: {
+          bodies_hidden: true,
+          entries: [{ ...modelEntry, request_messages: null, response_text: null }, toolEntry],
+        },
+      },
+    });
+    renderWithProviders(<RunDetailDrawer runId={runId} onClose={vi.fn()} />);
+
+    expect(
+      await screen.findByText("Only Admins can see the prompt and response."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Prompt")).not.toBeInTheDocument();
+    expect(screen.getByText(/"query": "hello"/)).toBeInTheDocument();
+  });
 });

@@ -14,6 +14,7 @@ import {
   useCardSx,
   useGatewayModels,
   slugify,
+  endpointModelValue,
   extractVars,
   extractPromptRefs,
   resolveMessageVariables,
@@ -360,6 +361,18 @@ describe("AIGateway shared utilities", () => {
     });
   });
 
+  describe("endpointModelValue", () => {
+    it("adds the provider prefix when the catalog id has none", () => {
+      expect(endpointModelValue("openai", "gpt-4o")).toBe("openai/gpt-4o");
+    });
+
+    it("keeps a prefix the catalog id already has", () => {
+      expect(endpointModelValue("gemini", "gemini/gemini-2.5-flash")).toBe(
+        "gemini/gemini-2.5-flash",
+      );
+    });
+  });
+
   describe("slugify", () => {
     it("lowercases and replaces non-alphanumeric runs with a single dash", () => {
       expect(slugify("My Cool Prompt!!")).toBe("my-cool-prompt");
@@ -649,6 +662,11 @@ describe("AIGateway shared utilities", () => {
       expect(formatMcpStatus("blocked")).toBe("blocked");
     });
 
+    it("labels the approval decision statuses", () => {
+      expect(formatMcpStatus("approval_approved")).toBe("Approved by reviewer");
+      expect(formatMcpStatus("approval_denied")).toBe("Denied by reviewer");
+    });
+
     it("labels the monitor only statuses and event types", () => {
       expect(formatMcpEventType("would_block")).toBe("Would block");
       expect(formatMcpEventType("would_need_approval")).toBe("Would need approval");
@@ -680,6 +698,15 @@ describe("AIGateway shared utilities", () => {
       });
       expect(describeMcpDecision("would_need_approval", "Approve rm")?.template).toBe(
         "Would have needed approval: {rule}",
+      );
+    });
+
+    it("names the tool roles and the schema as the source of a would-block", () => {
+      expect(describeMcpDecision("would_block", null, "tool_role")?.template).toBe(
+        "Would have been blocked by this key's tool roles",
+      );
+      expect(describeMcpDecision("would_block", null, "schema")?.template).toBe(
+        "Would have been blocked: arguments did not match the tool's schema",
       );
     });
 

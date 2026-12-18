@@ -174,6 +174,7 @@ export const routeMapping: Record<string, string> = {
   // Agent Control
   "/ai-gateway/mcp": "Agent Control",
   "/ai-gateway/mcp/agent-keys": "Agent keys",
+  "/ai-gateway/mcp/tool-roles": "Tool roles",
   "/ai-gateway/mcp/servers": "MCP Servers",
   "/ai-gateway/mcp/tools": "MCP Tools",
   "/ai-gateway/mcp/runs": "Runs",
@@ -364,6 +365,8 @@ export const routeIconMapping: Record<string, () => React.ReactNode> = {
   // MCP Gateway
   "/ai-gateway/mcp": () => React.createElement(Router, { size: 14, strokeWidth: 1.5 }),
   "/ai-gateway/mcp/agent-keys": () => React.createElement(KeyRound, { size: 14, strokeWidth: 1.5 }),
+  "/ai-gateway/mcp/tool-roles": () =>
+    React.createElement(ShieldCheck, { size: 14, strokeWidth: 1.5 }),
   "/ai-gateway/mcp/servers": () => React.createElement(Router, { size: 14, strokeWidth: 1.5 }),
   "/ai-gateway/mcp/tools": () => React.createElement(Layers, { size: 14, strokeWidth: 1.5 }),
   "/ai-gateway/mcp/runs": () => React.createElement(GitBranch, { size: 14, strokeWidth: 1.5 }),

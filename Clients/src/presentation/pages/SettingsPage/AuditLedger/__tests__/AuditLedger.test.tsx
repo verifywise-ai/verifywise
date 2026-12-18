@@ -257,4 +257,31 @@ describe("AuditLedger", () => {
     });
     expect(mockTriggerBrowserDownload).not.toHaveBeenCalled();
   });
+
+  it("labels notification entries with a Notification chip", () => {
+    mockHookState = {
+      ...defaultHookState,
+      entries: [buildEntry({ entry_type: "notification", event_type: "email", action: "sent" })],
+    };
+    renderWithProviders(<AuditLedger />);
+    expect(screen.getByText("Notification")).toBeInTheDocument();
+  });
+
+  it("offers Notification in the entry type filter", () => {
+    mockHookState = {
+      ...defaultHookState,
+      filters: { ...defaultHookState.filters, entry_type: "notification" },
+    };
+    renderWithProviders(<AuditLedger />);
+    expect(screen.getAllByText("Notification").length).toBeGreaterThan(0);
+  });
+
+  it("shows an unknown entry type as its raw name instead of crashing", () => {
+    mockHookState = {
+      ...defaultHookState,
+      entries: [buildEntry({ entry_type: "future_type" as AuditLedgerEntry["entry_type"] })],
+    };
+    renderWithProviders(<AuditLedger />);
+    expect(screen.getByText("future_type")).toBeInTheDocument();
+  });
 });

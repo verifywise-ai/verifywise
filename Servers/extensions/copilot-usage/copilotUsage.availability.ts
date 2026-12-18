@@ -1,65 +1,50 @@
+import { logStructured } from "../../utils/logger/fileLogger";
 import { COPILOT_USAGE_KEY } from "./copilotUsage.constants";
+import { envValue } from "./credentials.service";
 
-export interface CopilotUsageEnv {
-  clientId: string;
-  certificate: string;
-  privateKey: string;
-  hashKey: string;
-}
+// Variables an older release read. Still set after an upgrade, they no longer do anything,
+// so say so once: the pilot list no longer limits who sees the extension, and the old
+// preview switch no longer turns the preview on.
+const REMOVED_VARIABLES: Record<string, string> = {
+  COPILOT_USAGE_ORG_IDS:
+    "COPILOT_USAGE_ORG_IDS is no longer read: Copilot usage is open to every organization",
+  COPILOT_USAGE_PROMPT_PREVIEW:
+    "COPILOT_USAGE_PROMPT_PREVIEW is no longer read: list the test organizations in COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS instead",
+};
+const warned = new Set<string>();
 
-function value(raw: string | undefined): string | null {
-  const trimmed = (raw ?? "").trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-// PEM values set in one-line environment files carry literal "\n" escapes.
-function expandNewlines(raw: string): string {
-  return raw.replace(/\\n/g, "\n");
-}
-
-/** The deployment's Microsoft app credentials, or null when any is missing or blank. */
-export function getCopilotUsageEnv(env: NodeJS.ProcessEnv = process.env): CopilotUsageEnv | null {
-  const clientId = value(env.COPILOT_USAGE_CLIENT_ID);
-  const certificate = value(env.COPILOT_USAGE_CERTIFICATE);
-  const privateKey = value(env.COPILOT_USAGE_PRIVATE_KEY);
-  const hashKey = value(env.COPILOT_USAGE_HASH_KEY);
-  if (!clientId || !certificate || !privateKey || !hashKey) return null;
-  return {
-    clientId,
-    certificate: expandNewlines(certificate),
-    privateKey: expandNewlines(privateKey),
-    hashKey,
-  };
+function warnAboutRemovedVariables(env: NodeJS.ProcessEnv): void {
+  for (const [name, message] of Object.entries(REMOVED_VARIABLES)) {
+    if (warned.has(name) || !envValue(env[name])) continue;
+    warned.add(name);
+    logStructured("warn", message, "isExtensionAvailable", "copilotUsage.availability.ts");
+  }
 }
 
 /**
- * Whether Copilot usage is open to the organization: all credentials are set
- * and the organization is listed in COPILOT_USAGE_ORG_IDS ("*" opens it to all).
- * Read from the environment on every call, never cached: a change applies once the
- * backend has restarted with it.
+ * Whether the organization gets the live prompt preview. It lets an Admin read prompts that
+ * nobody flagged, so it is for test tenants only: on only for the organization ids listed in
+ * COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS (comma separated). There is no wildcard, so it can
+ * never open to every organization of a shared deployment.
  */
-export function isCopilotUsageAvailable(
-  orgId: number,
+export function isPromptPreviewEnabled(
+  orgId: number | null | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-  if (!getCopilotUsageEnv(env)) return false;
-  const list = (env.COPILOT_USAGE_ORG_IDS ?? "")
+  if (typeof orgId !== "number") return false;
+  return (env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS ?? "")
     .split(",")
     .map((part) => part.trim())
-    .filter(Boolean);
-  if (list.includes("*")) return true;
-  return list.some((part) => /^\d+$/.test(part) && Number(part) === orgId);
+    .some((part) => /^\d+$/.test(part) && Number(part) === orgId);
 }
 
 /**
- * Whether this deployment shows the live prompt preview. Off unless the variable is exactly
- * "true": it lets an Admin read prompts that nobody flagged, so it is for test tenants.
+ * Whether the extension can be used on this deployment: every extension is. Copilot usage is
+ * listed for every organization even without the deployment's Microsoft app credentials, since
+ * an Admin can add the organization's own app registration (credentials.service). Reports, once
+ * each, variables of an older release that are still set.
  */
-export function isPromptPreviewEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.COPILOT_USAGE_PROMPT_PREVIEW === "true";
-}
-
-/** True for every extension except Copilot usage, which is limited to pilot organizations. */
-export function isExtensionAvailable(key: string, orgId: number): boolean {
-  return key === COPILOT_USAGE_KEY ? isCopilotUsageAvailable(orgId) : true;
+export function isExtensionAvailable(key: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (key === COPILOT_USAGE_KEY) warnAboutRemovedVariables(env);
+  return true;
 }

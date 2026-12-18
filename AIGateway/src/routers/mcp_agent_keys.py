@@ -6,12 +6,19 @@ from fastapi import APIRouter, HTTPException, Request, status
 from crud.mcp_agent_keys import (
     create_agent_key,
     delete_agent_key,
+    get_agent_key_server_ids,
     get_all_agent_keys,
     revoke_agent_key,
     update_agent_key,
 )
+from crud.mcp_tool_roles import (
+    existing_role_ids,
+    get_key_roles,
+    get_roles_by_ids,
+)
 from services.mcp_monitor import ENFORCE, ENFORCEMENT_MODES, MONITOR
 from utils.auth import get_org_id, get_user_id, require_admin
+from utils.mcp_validation import validated_server_ids
 from utils.notifications import config_event, notify_config_change
 
 router = APIRouter(prefix="/mcp/agent-keys", tags=["mcp-agent-keys"])
@@ -38,6 +45,43 @@ def _validated_apply_tool_lists_to_hook(value: Any) -> bool:
             detail="apply_tool_lists_to_hook must be a boolean",
         )
     return value
+
+
+async def _validated_role_ids(org_id: int, ids: Any) -> list[int]:
+    """role_ids from a request: this organization's tool roles for the key
+    (empty = no roles, so no risk ceiling). Raises 400 for anything else."""
+    if not isinstance(ids, list):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="role_ids must be an array",
+        )
+    # bool is an int subclass: JSON true/false is not a role id.
+    if not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="role_ids must be an array of integers",
+        )
+    unique = list(dict.fromkeys(ids))
+    unknown = sorted(set(unique) - await existing_role_ids(org_id, unique))
+    if unknown:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"role_ids contains unknown tool roles: {unknown}",
+        )
+    return unique
+
+
+def _roles_changed_since_validation() -> HTTPException:
+    """The key CRUD checks the roles again in the key's own transaction (one
+    may have been deleted since validation) and saves nothing if one is gone."""
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="role_ids contains unknown tool roles",
+    )
+
+
+def _role_names(roles: list[dict]) -> str:
+    return ", ".join(sorted(r["name"] for r in roles)) or "none"
 
 
 _MODE_FIELDS = ("enforcement_mode", "enforcement_mode_changed_by")
@@ -79,6 +123,7 @@ async def list_agent_keys(request: Request):
 # ---------------------------------------------------------------------------
 # POST /mcp/agent-keys/
 # ---------------------------------------------------------------------------
+
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_key(request: Request):
@@ -149,16 +194,11 @@ async def create_key(request: Request):
     # Validate allowed_server_ids
     allowed_server_ids = body.get("allowed_server_ids")
     if allowed_server_ids is not None:
-        if not isinstance(allowed_server_ids, list):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="allowed_server_ids must be an array",
-            )
-        if not all(isinstance(i, int) for i in allowed_server_ids):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="allowed_server_ids must be an array of integers",
-            )
+        allowed_server_ids = await validated_server_ids(get_org_id(request), allowed_server_ids)
+
+    role_ids: list[int] = []
+    if body.get("role_ids") is not None:
+        role_ids = await _validated_role_ids(get_org_id(request), body["role_ids"])
 
     enforcement_mode = ENFORCE
     if "enforcement_mode" in body:
@@ -187,12 +227,16 @@ async def create_key(request: Request):
         "created_by": user_id,
     }
 
-    record = await create_agent_key(org_id, data)
+    try:
+        record = await create_agent_key(org_id, data, role_ids=role_ids)
+    except ValueError:
+        raise _roles_changed_since_validation()
     if record is None:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to create MCP agent key",
         )
+    record["role_ids"] = sorted(role_ids)
 
     await notify_config_change(
         organization_id=org_id,
@@ -268,18 +312,11 @@ async def update_key(key_id: int, request: Request):
 
     # allowed_server_ids
     if "allowed_server_ids" in body:
-        ids = body["allowed_server_ids"]
-        if not isinstance(ids, list):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="allowed_server_ids must be an array",
-            )
-        if not all(isinstance(i, int) for i in ids):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="allowed_server_ids must be an array of integers",
-            )
-        updates["allowed_server_ids"] = ids
+        org_id_for_scope = get_org_id(request)
+        stored = frozenset(await get_agent_key_server_ids(org_id_for_scope, key_id))
+        updates["allowed_server_ids"] = await validated_server_ids(
+            org_id_for_scope, body["allowed_server_ids"], stored
+        )
 
     # rate_limit_rpm
     if "rate_limit_rpm" in body:
@@ -330,26 +367,48 @@ async def update_key(key_id: int, request: Request):
     org_id = get_org_id(request)
     user_id = get_user_id(request)
 
+    # role_ids (null = no roles)
+    new_role_ids: Optional[list[int]] = None
+    old_roles: list[dict] = []
+    if "role_ids" in body:
+        raw = body["role_ids"]
+        new_role_ids = [] if raw is None else await _validated_role_ids(org_id, raw)
+        old_roles = await get_key_roles(org_id, key_id)
+
     if "enforcement_mode" in updates:
         # Stamped only if the stored mode actually changes (see update_agent_key).
         updates["enforcement_mode_changed_by"] = user_id
 
-    record = await update_agent_key(org_id, key_id, updates)
+    # The fields and the roles commit together; a role change alone still
+    # bumps updated_at.
+    try:
+        record = await update_agent_key(org_id, key_id, updates, role_ids=new_role_ids)
+    except ValueError:
+        raise _roles_changed_since_validation()
     if record is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="MCP agent key not found or no fields to update",
         )
 
+    roles_detail = None
+    if new_role_ids is not None:
+        record["role_ids"] = sorted(new_role_ids)
+        if {r["id"] for r in old_roles} != set(new_role_ids):
+            new_roles = await get_roles_by_ids(org_id, new_role_ids)
+            roles_detail = f"Tool roles: {_role_names(old_roles)} to {_role_names(new_roles)}"
+
     # Internal flag from update_agent_key, not part of the API response.
     mode_changed = bool(record.pop("enforcement_mode_changed", False))
-    other_fields = any(k not in _MODE_FIELDS for k in updates)
+    other_fields = new_role_ids is not None or any(k not in _MODE_FIELDS for k in updates)
 
     if other_fields or not mode_changed:
         await notify_config_change(
             organization_id=org_id,
             changed_by_user_id=user_id,
-            event=config_event("mcp_agent_key", "updated", record.get("name", ""), key_id),
+            event=config_event(
+                "mcp_agent_key", "updated", record.get("name", ""), key_id, detail=roles_detail
+            ),
         )
 
     if mode_changed:

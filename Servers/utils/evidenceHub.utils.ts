@@ -4,10 +4,11 @@ import { EvidenceHubModel } from "../domain.layer/models/evidenceHub/evidenceHub
 import {
   getEvidenceFilesForEntity,
   getEvidenceFilesForEntities,
-  createFileEntityLink,
-  deleteFileEntityLink,
+  createFileEntityLinksBatch,
+  deleteFileEntityLinksBatch,
 } from "./files/evidenceFiles.utils";
 import { getOrganizationFileIds } from "./files/file.utils";
+import type { FileReader } from "./fileUpload.utils";
 import { toPositiveId } from "./modelReferences.utils";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 
@@ -55,13 +56,15 @@ async function countInOrganization(
  * is the organization's, in the transaction that stores the links. Model, risk
  * and training ids the stored row already links to (`stored`, on update) are
  * not re-checked, so evidence that points at a since-deleted record can still
- * be edited; they are already parsed as positive integers. Throws a
+ * be edited; they are already parsed as positive integers. A file the evidence
+ * does not link yet must also be one `reader` can open. Throws a
  * ValidationException (400).
  */
 export async function assertEvidenceLinksInOrganization(
   links: Record<string, unknown>,
   organizationId: number,
   transaction: Transaction,
+  reader: FileReader,
   stored?: Record<string, unknown> | null,
 ): Promise<void> {
   const modelIds = addedLinkIds(links, stored, "mapped_model_ids");
@@ -117,6 +120,19 @@ export async function assertEvidenceLinksInOrganization(
     );
     if (fileIds.some((id) => id === null || !own.has(id))) {
       throw new ValidationException(EVIDENCE_FILE_NOT_IN_ORGANIZATION, "evidence_files", files);
+    }
+    // A file added now must be one the person can open, as answered for a missing one.
+    const linked = new Set(
+      (Array.isArray(stored?.evidence_files) ? (stored!.evidence_files as unknown[]) : []).map(
+        (file) => toPositiveId((file as { id?: unknown } | null)?.id),
+      ),
+    );
+    const added = (fileIds as number[]).filter((id) => !linked.has(id));
+    if (added.length > 0) {
+      const openable = await getOrganizationFileIds(added, organizationId, transaction, reader);
+      if (added.some((id) => !openable.has(id))) {
+        throw new ValidationException(EVIDENCE_FILE_NOT_IN_ORGANIZATION, "evidence_files", files);
+      }
     }
   }
 }
@@ -326,21 +342,19 @@ export const createNewEvidenceQuery = async (
 
     const createdEvidence = result[0];
 
-    // Create file entity links for uploaded files
+    // Create file entity links for uploaded files (batched)
     if (evidence.evidence_files && Array.isArray(evidence.evidence_files)) {
-      for (const file of evidence.evidence_files) {
-        const fileId = typeof file.id === "string" ? parseInt(file.id) : file.id;
-        await createFileEntityLink(
-          organizationId,
-          fileId,
-          "evidence_hub",
-          "evidence",
-          createdEvidence.id!,
-          "evidence",
-          undefined,
-          transaction,
-        );
-      }
+      await createFileEntityLinksBatch(
+        organizationId,
+        "evidence_hub",
+        "evidence",
+        createdEvidence.id!,
+        "evidence",
+        evidence.evidence_files.map((file) => ({
+          fileId: (typeof file.id === "string" ? parseInt(file.id) : file.id) as number,
+        })),
+        transaction,
+      );
     }
 
     // Fetch evidence_files for response
@@ -406,36 +420,33 @@ export const updateEvidenceByIdQuery = async (
       },
     );
 
-    // Create file entity links for new uploaded files
+    // Create file entity links for new uploaded files (batched)
     if (evidence.evidence_files && Array.isArray(evidence.evidence_files)) {
-      for (const file of evidence.evidence_files) {
-        const fileId = typeof file.id === "string" ? parseInt(file.id) : file.id;
-        await createFileEntityLink(
-          organizationId,
-          fileId,
-          "evidence_hub",
-          "evidence",
-          id,
-          "evidence",
-          undefined,
-          transaction,
-        );
-      }
+      await createFileEntityLinksBatch(
+        organizationId,
+        "evidence_hub",
+        "evidence",
+        id,
+        "evidence",
+        evidence.evidence_files.map((file) => ({
+          fileId: (typeof file.id === "string" ? parseInt(file.id) : file.id) as number,
+        })),
+        transaction,
+      );
     }
 
-    // Remove file entity links for deleted files
+    // Remove file entity links for deleted files (batched)
     if (evidence.deleteFiles && Array.isArray(evidence.deleteFiles)) {
-      for (const fileId of evidence.deleteFiles) {
-        const fId = typeof fileId === "string" ? parseInt(fileId) : fileId;
-        await deleteFileEntityLink(
-          organizationId,
-          fId,
-          "evidence_hub",
-          "evidence",
-          id,
-          transaction,
-        );
-      }
+      await deleteFileEntityLinksBatch(
+        organizationId,
+        "evidence_hub",
+        "evidence",
+        id,
+        evidence.deleteFiles.map((fileId) =>
+          typeof fileId === "string" ? parseInt(fileId) : fileId,
+        ),
+        transaction,
+      );
     }
 
     const result = await sequelize.query(

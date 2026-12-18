@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Box, Typography, Stack, IconButton } from "@mui/material";
 import {
   CirclePlus,
@@ -31,6 +31,7 @@ import {
   ProviderIcon,
   useGatewayModels,
   slugify,
+  endpointModelValue,
   CUSTOM_OPENAI_PROVIDER,
 } from "../shared";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
@@ -103,7 +104,13 @@ export default function EndpointsPage() {
   // render nothing.
   const [prompts, setPrompts] = useState<any[]>([]);
   const [form, setForm] = useState<EndpointForm>({ ...EMPTY_FORM });
-  const { providerItems, getModelsForProvider } = useGatewayModels();
+  const {
+    providerItems,
+    getModelsForProvider,
+    loading: modelsLoading,
+    error: modelsError,
+  } = useGatewayModels();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -156,6 +163,62 @@ export default function EndpointsPage() {
     setFormError("");
     setIsModalOpen(true);
   };
+
+  // "Add" on the Models page links here with ?add=<model>&provider=<provider>.
+  // Once the providers and keys are loaded, open the create form with that
+  // model, and its key when the provider has exactly one, then drop the
+  // parameters so a refresh does not open the form again.
+  const addModel = searchParams.get("add");
+  const addProvider = searchParams.get("provider");
+  useEffect(() => {
+    if (!addModel || loading || modelsLoading) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("add");
+    next.delete("provider");
+    setSearchParams(next, { replace: true });
+
+    const provider = addProvider || "";
+    const model = endpointModelValue(provider, addModel);
+    // A catalog that failed, or came back empty without an error (the gateway
+    // answers 200 with no providers when it cannot build the list), says
+    // nothing about the model: open the form without claiming it is unusable.
+    const catalogKnown =
+      !modelsError && providerItems.some((p) => p._id !== CUSTOM_OPENAI_PROVIDER);
+    const usable =
+      catalogKnown &&
+      providerItems.some((p) => p._id === provider) &&
+      getModelsForProvider(provider).some((m) => m._id === model);
+    const providerKeys = apiKeys.filter((k) => k.is_active && k.provider === provider);
+
+    setEditingId(null);
+    setForm(
+      usable
+        ? {
+            ...EMPTY_FORM,
+            provider,
+            model,
+            api_key_id: providerKeys.length === 1 ? String(providerKeys[0].id) : "",
+          }
+        : { ...EMPTY_FORM },
+    );
+    setFormError(
+      usable || !catalogKnown
+        ? ""
+        : `${addModel} can't be used for an endpoint. Endpoints use chat models from the providers listed here.`,
+    );
+    setIsModalOpen(true);
+  }, [
+    addModel,
+    addProvider,
+    loading,
+    modelsLoading,
+    modelsError,
+    providerItems,
+    getModelsForProvider,
+    apiKeys,
+    searchParams,
+    setSearchParams,
+  ]);
 
   const openEditModal = (ep: any) => {
     setEditingId(ep.id);

@@ -2,7 +2,7 @@ import { getData, deleteDemoVendorsData } from "../../utils/autoDriver.utils";
 import { createEUFrameworkQuery } from "../../utils/eu.utils";
 import { createISOFrameworkQuery } from "../../utils/iso42001.utils";
 import { createISO27001FrameworkQuery } from "../../utils/iso27001.utils";
-import { createAiAppQuery } from "../../utils/aiApp.utils";
+import { insertAiAppQuery } from "../../utils/aiApp.utils";
 import { sequelize } from "../../database/db";
 import { createNewProjectQuery, lockProjectForDelete } from "../../utils/project.utils";
 import { deleteProjectWithSideEffects } from "../../utils/projectDeletion.utils";
@@ -754,7 +754,7 @@ export async function insertMockData(
       // =====================================================
       // AI apps (inventory)
       // =====================================================
-      await createAiAppQuery(
+      await insertAiAppQuery(
         {
           name: "Customer Recommendation Engine",
           description:
@@ -768,7 +768,7 @@ export async function insertMockData(
         transaction,
       );
 
-      await createAiAppQuery(
+      await insertAiAppQuery(
         {
           name: "AI Coding Assistant",
           description:
@@ -782,7 +782,7 @@ export async function insertMockData(
         transaction,
       );
 
-      await createAiAppQuery(
+      await insertAiAppQuery(
         {
           name: "Demand Forecasting Service",
           description:

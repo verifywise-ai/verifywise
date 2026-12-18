@@ -148,8 +148,8 @@ export async function cleanupDatabase(): Promise<void> {
       await sequelize.query(`SELECT setval(pg_get_serial_sequence('roles', 'id'), 4, true)`);
       return;
     } catch (err: any) {
-      if (err?.code === "40P01" && attempt < 2) {
-        // Deadlock detected — wait and retry
+      if (err?.original?.code === "40P01" && attempt < 2) {
+        // Deadlock with a write the test left running: wait and retry
         await new Promise((r) => setTimeout(r, 500));
         continue;
       }

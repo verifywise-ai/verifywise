@@ -34,6 +34,7 @@ import TablePaginationActions from "../../../components/TablePagination";
 import SearchBox from "../../../components/Search/SearchBox";
 import Chip from "../../../components/Chip";
 import { apiServices } from "../../../../infrastructure/api/networkServices";
+import { useIsAdmin } from "../../../../application/hooks/useIsAdmin";
 import { getPaginationRowCount, setPaginationRowCount } from "../../../../application/utils/paginationStorage";
 import palette from "../../../themes/palette";
 import { radiusPx } from "../../../themes/palette";
@@ -73,8 +74,6 @@ interface GatewayLog {
   latency_ms: number;
   status_code: number;
   metadata: Record<string, string>;
-  request_messages: unknown;
-  response_text: string | null;
   error_message: string | null;
   created_at: string;
   virtual_key_id: number | null;
@@ -82,6 +81,13 @@ interface GatewayLog {
   virtual_key_name: string | null;
   virtual_key_prefix: string | null;
 }
+
+/** The stored prompt and response of one row, loaded when the row is expanded. */
+type LogBody =
+  | { status: "admins-only" }
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "loaded"; request_messages: unknown; response_text: string | null };
 
 function isMessageArray(value: unknown): value is RequestMessage[] {
   return (
@@ -163,6 +169,92 @@ const SOURCE_OPTIONS = [
   { _id: "virtual-key", name: "Source: Virtual key" },
 ];
 
+/**
+ * The Request and Response blocks of an expanded row, from the body fetched
+ * for it. Nothing is stored for a call made while body logging was off.
+ */
+function LogBodySection({ body }: { body: LogBody | undefined }) {
+  const note = (text: string, color: string = palette.text.tertiary) => (
+    <Typography sx={{ fontSize: 12, color, mb: 1.5 }}>{text}</Typography>
+  );
+  if (body?.status === "admins-only") return note("Only Admins can see the request and response.");
+  if (!body || body.status === "loading") return note("Loading the request and response...");
+  if (body.status === "error")
+    return note("Could not load the request and response. Close and open the row to try again.", palette.status.error.text);
+  if (!body.request_messages && !body.response_text)
+    return note(
+      "No request or response was stored for this call. To store them, turn on logging of request and response bodies in Settings > Guardrail settings.",
+    );
+  return (
+    <>
+      {!!body.request_messages && (
+        <Box
+          sx={{
+            mb: 1.5,
+            p: "16px",
+            borderRadius: radiusPx.sm,
+            backgroundColor: palette.background.main,
+            border: `1px solid ${palette.border.light}`,
+          }}
+        >
+          <Typography
+            sx={{
+              fontSize: 11,
+              fontWeight: 600,
+              color: palette.text.tertiary,
+              mb: 1.5,
+            }}
+          >
+            Request
+          </Typography>
+          {isMessageArray(body.request_messages) ? (
+            <ConversationView messages={body.request_messages} />
+          ) : (
+            <Box
+              sx={{
+                fontFamily: "monospace",
+                fontSize: 11,
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-all",
+                maxHeight: 200,
+                overflow: "auto",
+              }}
+            >
+              {JSON.stringify(body.request_messages, null, 2)}
+            </Box>
+          )}
+        </Box>
+      )}
+
+      {body.response_text && (
+        <Box
+          sx={{
+            mb: 1.5,
+            p: "16px",
+            borderRadius: radiusPx.sm,
+            backgroundColor: palette.background.main,
+            border: `1px solid ${palette.border.light}`,
+          }}
+        >
+          <Typography
+            sx={{
+              fontSize: 11,
+              fontWeight: 600,
+              color: palette.text.tertiary,
+              mb: 1,
+            }}
+          >
+            Response
+          </Typography>
+          <Box sx={{ fontSize: 12, whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto" }}>
+            {body.response_text}
+          </Box>
+        </Box>
+      )}
+    </>
+  );
+}
+
 export default function LogsPage() {
   const theme = useTheme();
   const cardSx = useCardSx();
@@ -208,6 +300,40 @@ export default function LogsPage() {
   const [logs, setLogs] = useState<GatewayLog[]>([]);
   const [total, setTotal] = useState(0);
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  // Bodies are not in the list response; each is fetched once, when its row
+  // is first expanded, and kept while the page is open (rows never change).
+  const [bodies, setBodies] = useState<Record<number, LogBody>>({});
+  // The gateway returns request bodies to Admins only (prompts can hold
+  // personal or confidential data), so others are not sent to ask.
+  const isAdmin = useIsAdmin();
+
+  const toggleExpanded = (id: number) => {
+    if (expandedId === id) {
+      setExpandedId(null);
+      return;
+    }
+    setExpandedId(id);
+    if (!isAdmin) {
+      setBodies((b) => ({ ...b, [id]: { status: "admins-only" } }));
+      return;
+    }
+    const known = bodies[id];
+    if (known && known.status !== "error") return;
+    setBodies((b) => ({ ...b, [id]: { status: "loading" } }));
+    apiServices
+      .get<Record<string, any>>(`/ai-gateway/spend/logs/${id}`, { suppressGlobalErrorToast: true })
+      .then((res) =>
+        setBodies((b) => ({
+          ...b,
+          [id]: {
+            status: "loaded",
+            request_messages: res?.data?.request_messages ?? null,
+            response_text: res?.data?.response_text ?? null,
+          },
+        })),
+      )
+      .catch(() => setBodies((b) => ({ ...b, [id]: { status: "error" } })));
+  };
   const [loading, setLoading] = useState(true);
   const [logsError, setLogsError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
@@ -465,11 +591,11 @@ export default function LogsPage() {
                     alignItems="center"
                     role="button"
                     tabIndex={0}
-                    onClick={() => setExpandedId(expandedId === log.id ? null : log.id)}
+                    onClick={() => toggleExpanded(log.id)}
                     onKeyDown={(e: React.KeyboardEvent) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        setExpandedId(expandedId === log.id ? null : log.id);
+                        toggleExpanded(log.id);
                       }
                     }}
                     sx={{
@@ -542,70 +668,7 @@ export default function LogsPage() {
                         backgroundColor: palette.background.alt,
                       }}
                     >
-                      {!!log.request_messages && (
-                        <Box
-                          sx={{
-                            mb: 1.5,
-                            p: "16px",
-                            borderRadius: radiusPx.sm,
-                            backgroundColor: palette.background.main,
-                            border: `1px solid ${palette.border.light}`,
-                          }}
-                        >
-                          <Typography
-                            sx={{
-                              fontSize: 11,
-                              fontWeight: 600,
-                              color: palette.text.tertiary,
-                              mb: 1.5,
-                            }}
-                          >
-                            Request
-                          </Typography>
-                          {isMessageArray(log.request_messages) ? (
-                            <ConversationView messages={log.request_messages} />
-                          ) : (
-                            <Box
-                              sx={{
-                                fontFamily: "monospace",
-                                fontSize: 11,
-                                whiteSpace: "pre-wrap",
-                                wordBreak: "break-all",
-                                maxHeight: 200,
-                                overflow: "auto",
-                              }}
-                            >
-                              {JSON.stringify(log.request_messages, null, 2)}
-                            </Box>
-                          )}
-                        </Box>
-                      )}
-
-                      {log.response_text && (
-                        <Box
-                          sx={{
-                            mb: 1.5,
-                            p: "16px",
-                            borderRadius: radiusPx.sm,
-                            backgroundColor: palette.background.main,
-                            border: `1px solid ${palette.border.light}`,
-                          }}
-                        >
-                          <Typography
-                            sx={{
-                              fontSize: 11,
-                              fontWeight: 600,
-                              color: palette.text.tertiary,
-                              mb: 1,
-                            }}
-                          >
-                            Response
-                          </Typography>
-                          <Box sx={{ fontSize: 12, whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto" }}>
-                            {log.response_text}
-                          </Box>
-                        </Box>
-                      )}
+                      <LogBodySection body={bodies[log.id]} />
 
                       {log.error_message && (
                         <Box

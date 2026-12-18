@@ -2,7 +2,7 @@
  * @fileoverview Proactive Notify (unified fanout) Tests
  *
  * Tests for notifyProactive(): dispatches a notification to only the
- * requested channels (in-app, email, slack, teams), and isolates each
+ * requested channels (in-app, email, slack), and isolates each
  * channel sender so that one failing channel does not block the others.
  *
  * @module tests/proactiveNotify
@@ -14,10 +14,6 @@ jest.mock("../inAppNotification.service", () => ({
 
 jest.mock("../slack/slackNotificationService", () => ({
   sendSlackNotification: jest.fn(),
-}));
-
-jest.mock("../teams/teamsNotification.service", () => ({
-  sendTeamsNotification: jest.fn(),
 }));
 
 jest.mock("../../utils/logger/fileLogger", () => ({
@@ -32,7 +28,6 @@ jest.mock("../../utils/user.utils", () => ({
 import { notifyProactive } from "../proactiveNotify";
 import { sendInAppNotification } from "../inAppNotification.service";
 import { sendSlackNotification } from "../slack/slackNotificationService";
-import { sendTeamsNotification } from "../teams/teamsNotification.service";
 import { getAllUsersQuery } from "../../utils/user.utils";
 import {
   NotificationType,
@@ -41,7 +36,6 @@ import {
 
 const mockSendInApp = sendInAppNotification as jest.MockedFunction<typeof sendInAppNotification>;
 const mockSendSlack = sendSlackNotification as jest.MockedFunction<typeof sendSlackNotification>;
-const mockSendTeams = sendTeamsNotification as jest.MockedFunction<typeof sendTeamsNotification>;
 const mockGetAllUsers = getAllUsersQuery as jest.MockedFunction<typeof getAllUsersQuery>;
 
 const baseNotification = {
@@ -58,7 +52,6 @@ describe("proactiveNotify", () => {
     jest.clearAllMocks();
     mockSendInApp.mockResolvedValue({} as any);
     mockSendSlack.mockResolvedValue(undefined as any);
-    mockSendTeams.mockResolvedValue(undefined as any);
   });
 
   it("should default to in-app only when no channels flag is given", async () => {
@@ -73,7 +66,6 @@ describe("proactiveNotify", () => {
     // email not requested -> sendEmailNotification should be falsy
     expect(mockSendInApp.mock.calls[0][2]).toBeFalsy();
     expect(mockSendSlack).not.toHaveBeenCalled();
-    expect(mockSendTeams).not.toHaveBeenCalled();
   });
 
   it("should call ONLY the slack sender when only slack is requested", async () => {
@@ -85,28 +77,10 @@ describe("proactiveNotify", () => {
     });
 
     expect(mockSendInApp).not.toHaveBeenCalled();
-    expect(mockSendTeams).not.toHaveBeenCalled();
     expect(mockSendSlack).toHaveBeenCalledTimes(1);
     expect(mockSendSlack).toHaveBeenCalledWith(
       { organizationId: 42, userId: 7, routingType: "approval" },
       expect.objectContaining({ title: "Hello", message: "World" }),
-    );
-  });
-
-  it("should call ONLY the teams sender when only teams is requested", async () => {
-    await notifyProactive(42, {
-      title: "Hello",
-      body: "World",
-      notification: baseNotification,
-      channels: { inApp: false, teams: { webhookUrl: "https://teams/webhook" } },
-    });
-
-    expect(mockSendInApp).not.toHaveBeenCalled();
-    expect(mockSendSlack).not.toHaveBeenCalled();
-    expect(mockSendTeams).toHaveBeenCalledTimes(1);
-    expect(mockSendTeams).toHaveBeenCalledWith(
-      "https://teams/webhook",
-      expect.objectContaining({ title: "Hello", text: "World" }),
     );
   });
 
@@ -132,13 +106,11 @@ describe("proactiveNotify", () => {
       channels: {
         inApp: true,
         slack: { userId: 7, routingType: "approval" },
-        teams: { webhookUrl: "https://teams/webhook" },
       },
     });
 
     expect(mockSendInApp).toHaveBeenCalledTimes(1);
     expect(mockSendSlack).toHaveBeenCalledTimes(1);
-    expect(mockSendTeams).toHaveBeenCalledTimes(1);
   });
 
   it("should not let a failing channel block the others", async () => {
@@ -152,15 +124,13 @@ describe("proactiveNotify", () => {
         channels: {
           inApp: true,
           slack: { userId: 7, routingType: "approval" },
-          teams: { webhookUrl: "https://teams/webhook" },
         },
       }),
     ).resolves.toBeUndefined();
 
-    // in-app threw, but slack + teams were still attempted
+    // in-app threw, but slack was still attempted
     expect(mockSendInApp).toHaveBeenCalledTimes(1);
     expect(mockSendSlack).toHaveBeenCalledTimes(1);
-    expect(mockSendTeams).toHaveBeenCalledTimes(1);
   });
 
   // Regression: org-wide proactive alerts pass user_id 0 as a broadcast marker.

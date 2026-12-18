@@ -9,7 +9,7 @@ const EXPORT_TIMEOUT_MS = 15 * 60 * 1000;
 
 export interface AuditLedgerEntry {
   id: number;
-  entry_type: "event_log" | "change_history";
+  entry_type: "event_log" | "change_history" | "notification";
   user_id: number | null;
   user_name: string | null;
   user_surname: string | null;

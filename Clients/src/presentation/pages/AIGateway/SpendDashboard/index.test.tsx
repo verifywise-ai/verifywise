@@ -1,4 +1,4 @@
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 
 vi.mock("../../../../infrastructure/api/networkServices", () => ({
@@ -111,11 +111,19 @@ function mockNonFirstTime(
     byUser?: any[];
     guardrails?: any;
     cache?: any;
+    keyTags?: { name: string; value: string }[];
+    byTag?: (url: string) => any[];
   } = {},
 ) {
   mockGet.mockImplementation((url: string) => {
     if (url.includes("/ai-gateway/spend/exists")) {
       return Promise.resolve({ data: { has_logs: true } });
+    }
+    if (url.includes("/ai-gateway/spend-limits/key-tags")) {
+      return Promise.resolve({ data: { data: overrides.keyTags ?? [] } });
+    }
+    if (url.includes("/ai-gateway/spend/by-tag")) {
+      return Promise.resolve({ data: { data: overrides.byTag ? overrides.byTag(url) : [] } });
     }
     if (url.includes("/ai-gateway/spend/by-endpoint")) {
       return Promise.resolve({ data: { data: overrides.byEndpoint ?? [] } });
@@ -245,6 +253,57 @@ describe("AIGateway - SpendDashboard (index)", () => {
     expect(screen.getByText("email address")).toBeInTheDocument(); // formatEntityType
   });
 
+  it("names top users rows by user, by virtual key, or as deleted", async () => {
+    mockNonFirstTime({
+      byUser: [
+        {
+          user_id: 4,
+          user_name: "Jane Doe",
+          virtual_key_id: null,
+          virtual_key_name: null,
+          total_requests: 3,
+          total_tokens: 30,
+          total_cost: 3,
+        },
+        {
+          user_id: 9,
+          user_name: "9",
+          virtual_key_id: null,
+          virtual_key_name: null,
+          total_requests: 1,
+          total_tokens: 10,
+          total_cost: 2,
+        },
+        {
+          user_id: null,
+          user_name: null,
+          virtual_key_id: 5,
+          virtual_key_name: "Analytics app",
+          total_requests: 2,
+          total_tokens: 20,
+          total_cost: 1,
+        },
+        {
+          user_id: null,
+          user_name: null,
+          virtual_key_id: null,
+          virtual_key_name: null,
+          total_requests: 1,
+          total_tokens: 5,
+          total_cost: 0.5,
+        },
+      ],
+    });
+    renderWithProviders(<SpendDashboardPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+    });
+    expect(screen.getByText("9")).toBeInTheDocument();
+    expect(screen.getByText("Key: Analytics app")).toBeInTheDocument();
+    expect(screen.getByText("Deleted user or key")).toBeInTheDocument();
+  });
+
   it("shows an empty state when there is no analytics data for the period", async () => {
     mockNonFirstTime({
       spend: { summary: { total_cost: 0, total_requests: 0, total_tokens: 0, avg_latency_ms: 0 } },
@@ -366,5 +425,84 @@ describe("AIGateway - SpendDashboard (index)", () => {
       expect(mockGet).toHaveBeenCalledWith(expect.stringContaining("period=7d"));
     });
     expect(window.localStorage.getItem("verifywise_ai_gateway_analytics_period")).toBe("7d");
+  });
+
+  describe("spend by tag", () => {
+    const keyTags = [
+      { name: "team", value: "search" },
+      { name: "team", value: "risk" },
+      { name: "project", value: "chatbot" },
+    ];
+    const byTag = (url: string) =>
+      url.includes("tag=team")
+        ? [{ tag_value: "search", total_cost: 2.5, total_requests: 40, total_tokens: 1200 }]
+        : [{ tag_value: "chatbot", total_cost: 1, total_requests: 7, total_tokens: 300 }];
+
+    it("is hidden when no key has tags", async () => {
+      mockNonFirstTime();
+      renderWithProviders(<SpendDashboardPage />);
+
+      await waitFor(() => {
+        expect(mockGet).toHaveBeenCalledWith("/ai-gateway/spend-limits/key-tags");
+      });
+      await screen.findByText("Top users");
+      expect(screen.queryByText("Spend by tag")).not.toBeInTheDocument();
+      expect(mockGet).not.toHaveBeenCalledWith(expect.stringContaining("/spend/by-tag"));
+    });
+
+    it("loads the first tag name for the period, and reloads on a tag change", async () => {
+      mockNonFirstTime({ keyTags, byTag });
+      renderWithProviders(<SpendDashboardPage />);
+
+      expect(await screen.findByText("Spend by tag")).toBeInTheDocument();
+      expect(mockGet).toHaveBeenCalledWith("/ai-gateway/spend/by-tag?tag=project&period=1d");
+      expect(await screen.findByText("chatbot")).toBeInTheDocument();
+      expect(screen.getByText("7 req")).toBeInTheDocument();
+      expect(screen.getByText("300 tokens")).toBeInTheDocument();
+      expect(screen.getByText("$1.0000")).toBeInTheDocument();
+
+      fireEvent.mouseDown(screen.getByRole("combobox", { name: "Tag" }));
+      fireEvent.click(screen.getByRole("option", { name: "team" }));
+
+      expect(await screen.findByText("search")).toBeInTheDocument();
+      expect(mockGet).toHaveBeenCalledWith("/ai-gateway/spend/by-tag?tag=team&period=1d");
+      expect(screen.getByText("$2.5000")).toBeInTheDocument();
+    });
+
+    it("follows the period, keeps the chosen tag and ignores an older response", async () => {
+      mockNonFirstTime({ keyTags, byTag });
+      const defaultImpl = mockGet.getMockImplementation() as (url: string) => Promise<unknown>;
+      let releaseOld: () => void = () => {};
+      mockGet.mockImplementation((url: string) => {
+        if (url === "/ai-gateway/spend/by-tag?tag=team&period=1d") {
+          return new Promise((resolve) => {
+            releaseOld = () =>
+              resolve({
+                data: {
+                  data: [{ tag_value: "stale", total_cost: 9, total_requests: 1, total_tokens: 1 }],
+                },
+              });
+          });
+        }
+        return defaultImpl(url);
+      });
+      renderWithProviders(<SpendDashboardPage />);
+
+      fireEvent.mouseDown(await screen.findByRole("combobox", { name: "Tag" }));
+      fireEvent.click(screen.getByRole("option", { name: "team" }));
+      await waitFor(() => {
+        expect(mockGet).toHaveBeenCalledWith("/ai-gateway/spend/by-tag?tag=team&period=1d");
+      });
+
+      fireEvent.mouseDown(within(screen.getByTestId("action-button")).getByRole("combobox"));
+      fireEvent.click(screen.getByRole("option", { name: "7 days" }));
+
+      expect(await screen.findByText("search")).toBeInTheDocument();
+      expect(mockGet).toHaveBeenCalledWith("/ai-gateway/spend/by-tag?tag=team&period=7d");
+      releaseOld();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByText("stale")).not.toBeInTheDocument();
+      expect(screen.getByText("search")).toBeInTheDocument();
+    });
   });
 });

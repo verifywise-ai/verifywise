@@ -24,6 +24,6 @@ export async function getAccess(caller: PermissionRequest): Promise<CopilotAcces
     settings,
     purposes: manages,
     results: manages,
-    prompt_preview: settings && isPromptPreviewEnabled(),
+    prompt_preview: settings && isPromptPreviewEnabled(caller.organizationId),
   };
 }

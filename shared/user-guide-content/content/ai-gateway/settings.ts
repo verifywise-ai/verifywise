@@ -10,7 +10,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Settings page has five tabs: API keys for LLM providers, Budget, Virtual keys, Guardrail settings (which also covers log retention and request body logging) and Suggested risks. Changes take effect immediately.',
+      text: 'The Settings page has five tabs: API keys for LLM providers, Budget (with spend limits), Virtual keys, Guardrail settings (which also covers log retention, log integrity and request body logging) and Suggested risks. Changes take effect immediately.',
     },
     {
       type: 'heading',
@@ -94,7 +94,37 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When spend crosses the alert threshold percentage, Admins are notified. Alerts are deduplicated per month (only 1 alert per threshold crossing per month). Alerts are currently triggered by Playground usage only: requests that apps send with a virtual key count toward spend and the progress bar, but do not trigger the alert yet. The budget spend resets automatically on the 1st of each month via a background job.',
+      text: 'When spend crosses the alert threshold percentage, Admins are notified. Alerts are deduplicated per month (only 1 alert per threshold crossing per month). Playground requests and requests sent with a virtual key both trigger the alert. The check runs in the background after the spend is recorded, at most every 30 seconds per budget, so the alert can arrive up to 30 seconds after the request that crossed the threshold. On the 1st of the month no alert is sent until the monthly reset has run, so last month\'s spend never triggers one. The budget spend resets automatically on the 1st of each month via a background job.',
+    },
+    {
+      type: 'heading',
+      id: 'spend-limits',
+      level: 2,
+      text: 'Spend limits',
+    },
+    {
+      type: 'paragraph',
+      text: 'Spend limits cap the API calls sent with virtual keys for one key, one team or one end user. Find them on the Budget tab under Spend limits. Admins add, edit and delete limits with Add limit; other roles see the list and this period\'s usage. Limits apply to chat and embedding calls sent with a virtual key, not to the Playground.',
+    },
+    {
+      type: 'table',
+      columns: [
+        { key: 'setting', label: 'Applies to', width: '25%' },
+        { key: 'description', label: 'Which calls count', width: '75%' },
+      ],
+      rows: [
+        { setting: 'Virtual key', description: 'Every call sent with that key.' },
+        { setting: 'Tag', description: 'Every call sent with a key that has this tag, for example team = search. Only the tags an Admin set on the key count. Tags an app sends in a request never count, so an app cannot spend another team\'s limit.' },
+        { setting: 'End user', description: 'Calls whose user field names this user, or each user on their own when you leave the user empty. The app sends the user field, so the gateway cannot check it. Usage counts per virtual key and user: a user\'s calls through one app do not use up their limit in another. Calls without a user field are not covered.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'A limit can have a budget in USD and a token cap for the period (day, week starting Monday, or month), plus tokens per minute and requests per minute. Set at least one. Every limit that applies to a call must allow it, and so must the organization budget.',
+    },
+    {
+      type: 'paragraph',
+      text: 'A call is let through while the period\'s usage is under the budget and token cap, counting calls still running at their estimate. A call that is let through can take usage past the cap, so a cap can be passed by the calls admitted just before it was reached. Once a cap is reached, calls get HTTP 402 until the next period starts. Tokens per minute and requests per minute caps answer HTTP 429. If the rate limit service is unavailable, calls get HTTP 503 or go through uncounted, depending on the deployment\'s rate limit setting.',
     },
     {
       type: 'heading',
@@ -155,6 +185,26 @@ export const aiGatewaySettingsContent: ArticleContent = {
       variant: 'warning',
       title: 'Log purge is irreversible',
       text: 'Purged logs cannot be recovered. Ensure your retention period meets your organization\'s compliance requirements before reducing it.',
+    },
+    {
+      type: 'heading',
+      id: 'log-integrity',
+      level: 3,
+      text: 'Log integrity',
+    },
+    {
+      type: 'paragraph',
+      text: 'Spend logs (with the prompts and responses, when body logging is on), guardrail logs and Agent Control logs are sealed in hash-chained batches every 10 minutes, once they have settled: after an hour, or a day for Agent Control logs, which get the tool result later. A sealed log cannot be edited, and it can only be deleted by retention or with the demo data, which is recorded. Retention deletes whole sealed batches, so a log can stay a little past its retention period until its whole batch is old enough.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The Log integrity card shows, for each kind of log, what is sealed and up to when, how many logs are waiting to be sealed, and the latest seal hash. Click "Verify logs" to recompute every seal. "Intact" means no sealed log was changed or deleted outside retention; "Changed" names the time range of the first batch that no longer matches its seal. Admins and Auditors see the card.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'What verification covers',
+      text: 'Verification detects logs changed or deleted through VerifyWise or by mistake. Seals are stored in the same database as the logs, so someone with full access to that database could rewrite both together. To catch that too, your administrator can set LOG_SEAL_ANCHOR_DATABASE_URL: every seal is then copied to a second database the gateway can only add to, and verification compares each seal with its copy. A seal is copied within 10 minutes of being made. The card says whether the copy is on.',
     },
     {
       type: 'article-links',

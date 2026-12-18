@@ -73,6 +73,15 @@ def estimate_prompt_cost(
         return 0.0
 
 
+def estimate_endpoint_tokens(
+    endpoint: dict, messages: list[dict], max_tokens: int = 4096,
+    tools: Optional[list[dict]] = None,
+) -> int:
+    """The most tokens a request can use: its prompt (tool definitions
+    included) plus max_tokens. Spend limits reserve it before the call."""
+    return _count_prompt_tokens(endpoint["model"], messages, tools) + max(0, int(max_tokens or 0))
+
+
 def estimate_endpoint_prompt_cost(
     endpoint: dict, messages: list[dict], max_tokens: int = 4096,
     tools: Optional[list[dict]] = None,

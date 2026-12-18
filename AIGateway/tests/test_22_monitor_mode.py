@@ -28,6 +28,7 @@ import crud.mcp_runs as runs_crud
 import routers.mcp_agent_keys as keys_router
 import routers.mcp_hook as hook
 import routers.mcp_proxy as proxy
+import utils.mcp_validation as mcp_validation
 from config import settings as hook_settings
 from utils.rate_limit import RateLimiterUnavailable
 from proxy_test_support import install_hook_fakes, install_proxy_fakes
@@ -305,6 +306,7 @@ TOOL = {
     "id": 3,
     "tool_name": "delete_repo",
     "server_id": 9,
+    "server_slug": "github",
     "url": "https://mcp.example/mcp",
     "auth_type": "none",
     "auth_config": {},
@@ -327,15 +329,17 @@ def proxy_fakes(monkeypatch):
         rate_limited=False,
         circuit_open=False,
         all_tools=[
-            {"tool_name": "read_file", "description": "", "input_schema": {}},
-            {"tool_name": "delete_repo", "description": "", "input_schema": {}},
+            {"tool_name": "read_file", "server_id": 8, "server_slug": "files", "description": "", "input_schema": {}},
+            {"tool_name": "delete_repo", "server_id": 9, "server_slug": "github", "description": "", "input_schema": {}},
         ],
+        resolve_kwargs=[],
     )
 
     async def extract(request):
         return state.key
 
-    async def resolve(org_id, tool_name):
+    async def resolve(org_id, tool_name, **kwargs):
+        state.resolve_kwargs.append(kwargs)
         return state.tool
 
     async def rate(agent_key, tool_name):
@@ -398,7 +402,7 @@ class TestProxyMonitor:
 
         body = _body(await proxy.mcp_jsonrpc(_rpc("tools/list")))
 
-        assert [t["name"] for t in body["result"]["tools"]] == ["read_file", "delete_repo"]
+        assert [t["name"] for t in body["result"]["tools"]] == ["files-read_file", "github-delete_repo"]
 
     async def test_acl_violation_is_forwarded_and_recorded(self, proxy_fakes):
         proxy_fakes.key = _key("monitor", blocked_tools=["delete_*"])
@@ -501,17 +505,21 @@ class TestProxyEnforceUnchanged:
 
         body = _body(await proxy.mcp_jsonrpc(_rpc("tools/list")))
 
-        assert [t["name"] for t in body["result"]["tools"]] == ["read_file"]
+        assert [t["name"] for t in body["result"]["tools"]] == ["files-read_file"]
 
-    async def test_acl_violation_is_an_error(self, proxy_fakes):
+    async def test_acl_violation_is_refused(self, proxy_fakes):
         proxy_fakes.key = _key(blocked_tools=["delete_*"])
 
         body = _body(await proxy.mcp_jsonrpc(_call()))
 
-        assert body["error"]["code"] == -32602
+        # A gateway decision: -32003 and a blocked row (was -32602 "Invalid params").
+        # Called by its bare name, so the reply carries only that name; the
+        # audit row keeps the reason.
+        assert body["error"] == {"code": -32003, "message": "Tool not allowed: delete_repo"}
+        assert proxy_fakes.audits[0]["result_summary"] == "Agent key blocks tool: github-delete_repo"
         assert proxy_fakes.forwarded == []
-        assert proxy_fakes.audits[0]["result_status"] == "error"
-        assert proxy_fakes.audits[0]["is_error"] is True
+        assert proxy_fakes.audits[0]["result_status"] == "blocked"
+        assert proxy_fakes.audits[0]["is_error"] is False
 
     async def test_requires_approval_creates_request(self, proxy_fakes):
         proxy_fakes.tool["requires_approval"] = True
@@ -539,6 +547,85 @@ class TestProxyEnforceUnchanged:
         assert audit.get("events") is None
 
 
+class TestProxyServerScope:
+    """allowed_server_ids limits an agent key to some MCP servers (empty = all)."""
+
+    async def test_tools_list_shows_only_allowed_servers(self, proxy_fakes):
+        proxy_fakes.key = _key(allowed_server_ids=[8])
+
+        body = _body(await proxy.mcp_jsonrpc(_rpc("tools/list")))
+
+        assert [t["name"] for t in body["result"]["tools"]] == ["files-read_file"]
+
+    async def test_empty_scope_lists_every_server(self, proxy_fakes):
+        proxy_fakes.key = _key(allowed_server_ids=[])
+
+        body = _body(await proxy.mcp_jsonrpc(_rpc("tools/list")))
+
+        assert [t["name"] for t in body["result"]["tools"]] == ["files-read_file", "github-delete_repo"]
+
+    async def test_call_to_a_server_outside_the_scope_is_refused(self, proxy_fakes):
+        proxy_fakes.key = _key(allowed_server_ids=[8])  # delete_repo is on server 9
+
+        body = _body(await proxy.mcp_jsonrpc(_call()))
+
+        assert body["error"]["code"] == -32003
+        assert proxy_fakes.forwarded == []
+        (audit,) = proxy_fakes.audits
+        assert audit["result_status"] == "blocked"
+        assert "server hosting tool: github-delete_repo" in audit["result_summary"]
+
+    async def test_call_inside_the_scope_is_forwarded(self, proxy_fakes):
+        proxy_fakes.key = _key(allowed_server_ids=[9])
+
+        body = _body(await proxy.mcp_jsonrpc(_call()))
+
+        assert "error" not in body
+        assert len(proxy_fakes.forwarded) == 1
+        # A shared bare name resolves to one of the servers the key can reach.
+        (kwargs,) = proxy_fakes.resolve_kwargs
+        assert kwargs["reachable"](dict(TOOL)) is True
+        assert kwargs["reachable"]({**TOOL, "server_id": 8, "server_slug": "files"}) is False
+
+    async def test_unscoped_key_reaches_every_server(self, proxy_fakes):
+        await proxy.mcp_jsonrpc(_call())
+
+        (kwargs,) = proxy_fakes.resolve_kwargs
+        assert kwargs["reachable"]({**TOOL, "server_id": 8, "server_slug": "files"}) is True
+        assert len(proxy_fakes.forwarded) == 1
+
+    async def test_monitor_key_is_forwarded_and_records_would_block(self, proxy_fakes):
+        proxy_fakes.key = _key("monitor", allowed_server_ids=[8])
+
+        body = _body(await proxy.mcp_jsonrpc(_call()))
+
+        assert "error" not in body
+        assert len(proxy_fakes.forwarded) == 1
+        (audit,) = proxy_fakes.audits
+        assert audit["result_status"] == "would_block"
+        would = [e for e in audit["events"] if e["type"] == "would_block"]
+        assert len(would) == 1
+        assert "server hosting tool" in would[0]["detail"]
+
+    async def test_monitor_key_lists_every_server(self, proxy_fakes):
+        proxy_fakes.key = _key("monitor", allowed_server_ids=[8])
+
+        body = _body(await proxy.mcp_jsonrpc(_rpc("tools/list")))
+
+        assert [t["name"] for t in body["result"]["tools"]] == ["files-read_file", "github-delete_repo"]
+
+    async def test_monitor_key_records_the_first_access_violation(self, proxy_fakes):
+        # tools/list and tools/call share one access check, which reports the
+        # first reason a key may not call a tool: the block list here.
+        proxy_fakes.key = _key("monitor", blocked_tools=["delete_*"], allowed_server_ids=[8])
+
+        await proxy.mcp_jsonrpc(_call())
+
+        (audit,) = proxy_fakes.audits
+        details = [e["detail"] for e in audit["events"] if e["type"] == "would_block"]
+        assert details == ["Agent key blocks tool: github-delete_repo"]
+
+
 # ─── Agent keys API ──────────────────────────────────────────────────────────
 
 
@@ -553,12 +640,12 @@ def _admin_request(body):
 def key_fakes(monkeypatch):
     state = SimpleNamespace(created=None, updated=None)
 
-    async def create(org_id, data):
+    async def create(org_id, data, role_ids=None):
         state.created = data
         return {"id": 5, "name": data["name"], "plain_key": "sk-mcp-x",
                 "enforcement_mode": data["enforcement_mode"]}
 
-    async def update(org_id, key_id, data):
+    async def update(org_id, key_id, data, role_ids=None):
         state.updated = data
         return {"id": key_id, "name": "agent", **data}
 
@@ -566,6 +653,85 @@ def key_fakes(monkeypatch):
     monkeypatch.setattr(keys_router, "update_agent_key", update)
     monkeypatch.setattr(keys_router, "notify_config_change", AsyncMock())
     return state
+
+
+@pytest.fixture
+def org_servers(monkeypatch):
+    """The organization's MCP servers, as get_existing_server_ids sees them
+    (utils.mcp_validation, where both key routes validate server ids)."""
+    servers = {8, 9}
+    state = SimpleNamespace(calls=[], stored=[])
+
+    async def existing(org_id, ids):
+        state.calls.append((org_id, list(ids)))
+        return {i for i in ids if i in servers}
+
+    async def stored(org_id, key_id):
+        return list(state.stored)
+
+    monkeypatch.setattr(mcp_validation, "get_existing_server_ids", existing)
+    monkeypatch.setattr(keys_router, "get_agent_key_server_ids", stored)
+    return state
+
+
+class TestAgentKeyServerScopeValidation:
+    async def test_create_stores_known_servers_once(self, key_fakes, org_servers):
+        await keys_router.create_key(_admin_request({"name": "a", "allowed_server_ids": [9, 8, 9]}))
+        assert key_fakes.created["allowed_server_ids"] == [9, 8]
+        assert org_servers.calls == [(1, [9, 8])]
+
+    async def test_create_without_scope_skips_the_lookup(self, key_fakes, org_servers):
+        await keys_router.create_key(_admin_request({"name": "a"}))
+        assert key_fakes.created["allowed_server_ids"] == []
+        assert org_servers.calls == []
+
+    async def test_create_refuses_an_unknown_server(self, key_fakes, org_servers):
+        with pytest.raises(HTTPException) as exc:
+            await keys_router.create_key(_admin_request({"name": "a", "allowed_server_ids": [8, 12]}))
+        assert exc.value.status_code == 400
+        assert "[12]" in exc.value.detail
+        assert key_fakes.created is None
+
+    @pytest.mark.parametrize("bad", [[True], ["8"], [8.0], "8"])
+    async def test_create_refuses_non_integer_ids(self, key_fakes, org_servers, bad):
+        with pytest.raises(HTTPException) as exc:
+            await keys_router.create_key(_admin_request({"name": "a", "allowed_server_ids": bad}))
+        assert exc.value.status_code == 400
+        assert org_servers.calls == []
+
+    async def test_patch_refuses_an_unknown_server(self, key_fakes, org_servers):
+        with pytest.raises(HTTPException) as exc:
+            await keys_router.update_key(5, _admin_request({"allowed_server_ids": [12]}))
+        assert exc.value.status_code == 400
+        assert key_fakes.updated is None
+
+    async def test_patch_refuses_null(self, key_fakes, org_servers):
+        with pytest.raises(HTTPException) as exc:
+            await keys_router.update_key(5, _admin_request({"allowed_server_ids": None}))
+        assert exc.value.status_code == 400
+
+    async def test_patch_keeps_a_stored_id_whose_server_was_deleted(self, key_fakes, org_servers):
+        # Server 7 was in the key's scope and has since been deleted.
+        org_servers.stored = [8, 7]
+
+        await keys_router.update_key(5, _admin_request({"allowed_server_ids": [8, 7, 9]}))
+
+        assert key_fakes.updated["allowed_server_ids"] == [8, 7, 9]
+        # Only ids new to the key are looked up.
+        assert org_servers.calls == [(1, [9])]
+
+    async def test_patch_still_refuses_a_new_unknown_id(self, key_fakes, org_servers):
+        org_servers.stored = [7]
+
+        with pytest.raises(HTTPException) as exc:
+            await keys_router.update_key(5, _admin_request({"allowed_server_ids": [7, 12]}))
+
+        assert exc.value.status_code == 400
+        assert "[12]" in exc.value.detail
+
+    async def test_patch_can_clear_the_scope(self, key_fakes, org_servers):
+        await keys_router.update_key(5, _admin_request({"allowed_server_ids": []}))
+        assert key_fakes.updated["allowed_server_ids"] == []
 
 
 class TestAgentKeysApi:
@@ -912,7 +1078,7 @@ class TestModeChangeNotification:
         sent = AsyncMock()
         state = SimpleNamespace(changed=True)
 
-        async def update(org_id, key_id, data):
+        async def update(org_id, key_id, data, role_ids=None):
             return {"id": key_id, "name": "build-bot", **data,
                     "enforcement_mode_changed": state.changed}
 

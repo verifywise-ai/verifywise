@@ -61,6 +61,13 @@ jest.mock("../../../extensions/copilot-usage/connection.service", () => ({
   checkConnection: jest.fn(),
   disconnect: jest.fn(),
 }));
+// Only the three calls the routes make; envValue and the rest stay real (the gate reads them).
+jest.mock("../../../extensions/copilot-usage/credentials.service", () => ({
+  ...jest.requireActual("../../../extensions/copilot-usage/credentials.service"),
+  getAppRegistration: jest.fn(),
+  saveAppRegistration: jest.fn(),
+  removeAppRegistration: jest.fn(),
+}));
 jest.mock("../../../extensions/copilot-usage/teams.service", () => ({
   saveTeams: jest.fn(),
   checkTeam: jest.fn(),
@@ -98,6 +105,7 @@ import routes from "../copilotUsage.route";
 import { requireCopilotResults } from "../../../extensions/copilot-usage/copilotUsage.ctrl";
 import * as approvals from "../../../extensions/copilot-usage/approvals.service";
 import * as connection from "../../../extensions/copilot-usage/connection.service";
+import * as credentials from "../../../extensions/copilot-usage/credentials.service";
 import * as teams from "../../../extensions/copilot-usage/teams.service";
 import * as findingWrites from "../../../extensions/copilot-usage/findings.service";
 import * as findings from "../../../extensions/copilot-usage/findingsList.service";
@@ -107,8 +115,11 @@ import * as settings from "../../../extensions/copilot-usage/settings.service";
 import * as stats from "../../../extensions/copilot-usage/stats.service";
 import { STARTER_PURPOSES } from "../../../extensions/copilot-usage/starterPurposes";
 import {
+  APP_REGISTRATION_ERRORS,
   COPILOT_USAGE_ERRORS,
+  CopilotCredentialsError,
   CopilotUsageError,
+  type CopilotCredentialsErrorCode,
   type CopilotUsageErrorCode,
 } from "../../../extensions/copilot-usage/copilotUsage.errors";
 import { getTranslator } from "../../../utils/i18n.utils";
@@ -198,6 +209,29 @@ const COVERAGE = {
   teams_not_found: ["Sales"],
   open_findings: 1,
 };
+const REGISTRATION = {
+  source: "organization",
+  clientId: "11111111-2222-3333-4444-555555555555",
+  certificateThumbprint: "ab".repeat(32),
+  certificateExpiresAt: "2028-01-01T00:00:00.000Z",
+  redirectUri: "https://app.example.test/extensions/copilot-usage/callback",
+  canEdit: true,
+};
+const NO_REGISTRATION = {
+  ...REGISTRATION,
+  source: "none",
+  clientId: null,
+  certificateThumbprint: null,
+  certificateExpiresAt: null,
+};
+const PEM_CERTIFICATE =
+  "-----BEGIN CERTIFICATE-----\nMIIcertificate-body\n-----END CERTIFICATE-----";
+const PEM_KEY = "-----BEGIN PRIVATE KEY-----\nMIIkey-body\n-----END PRIVATE KEY-----";
+const REGISTRATION_BODY = {
+  clientId: REGISTRATION.clientId,
+  certificate: PEM_CERTIFICATE,
+  privateKey: PEM_KEY,
+};
 const CODE = "code-value-secret";
 const STATE = "state-value-secret";
 
@@ -214,6 +248,9 @@ const m = {
   ...findings,
   ...findingWrites,
   getCoverage: stats.getCoverage,
+  getAppRegistration: credentials.getAppRegistration,
+  saveAppRegistration: credentials.saveAppRegistration,
+  removeAppRegistration: credentials.removeAppRegistration,
 } as unknown as Record<string, jest.Mock>;
 
 type Case = [
@@ -313,6 +350,33 @@ const CASES: Case[] = [
   ],
   ["POST /connection/check", "post", "/connection/check", {}, "checkConnection", [42], VIEW],
   ["DELETE /connection", "delete", "/connection", undefined, "disconnect", [42, 9], VIEW],
+  [
+    "GET /app-registration",
+    "get",
+    "/app-registration",
+    undefined,
+    "getAppRegistration",
+    [42],
+    REGISTRATION,
+  ],
+  [
+    "PUT /app-registration",
+    "put",
+    "/app-registration",
+    { ...REGISTRATION_BODY, source: "deployment" },
+    "saveAppRegistration",
+    [42, REGISTRATION_BODY],
+    REGISTRATION,
+  ],
+  [
+    "DELETE /app-registration",
+    "delete",
+    "/app-registration",
+    undefined,
+    "removeAppRegistration",
+    [42],
+    NO_REGISTRATION,
+  ],
   ["GET /purposes", "get", "/purposes", undefined, "getPurposesOverview", [42, VIEWER], PURPOSES],
   [
     "POST /purposes",
@@ -386,11 +450,17 @@ const withBody = (label: string, body: unknown): Case => {
 };
 const noServiceCalled = () => {
   const mocks = Object.values(m).filter((value) => jest.isMockFunction(value));
-  expect(mocks).toHaveLength(24);
+  expect(mocks).toHaveLength(27);
   for (const mock of mocks) expect(mock).not.toHaveBeenCalled();
 };
 
 const saved = { ...process.env };
+const COPILOT_ENV = [
+  "COPILOT_USAGE_CLIENT_ID",
+  "COPILOT_USAGE_CERTIFICATE",
+  "COPILOT_USAGE_PRIVATE_KEY",
+  "COPILOT_USAGE_HASH_KEY",
+];
 beforeEach(() => {
   jest.resetAllMocks();
   Object.assign(process.env, {
@@ -398,7 +468,6 @@ beforeEach(() => {
     COPILOT_USAGE_CERTIFICATE: "cert",
     COPILOT_USAGE_PRIVATE_KEY: "key",
     COPILOT_USAGE_HASH_KEY: "hash",
-    COPILOT_USAGE_ORG_IDS: "42",
   });
   const { ExtensionModel } = jest.requireMock(
     "../../../domain.layer/models/extension/extension.model",
@@ -419,6 +488,9 @@ beforeEach(() => {
   m.completeSignIn.mockResolvedValue({ consentUrl: "https://login.example.test/consent" });
   m.completeConsent.mockResolvedValue(VIEW);
   m.checkConnection.mockResolvedValue(VIEW);
+  m.getAppRegistration.mockResolvedValue(REGISTRATION);
+  m.saveAppRegistration.mockResolvedValue(REGISTRATION);
+  m.removeAppRegistration.mockResolvedValue(NO_REGISTRATION);
   m.getPurposesOverview.mockResolvedValue(PURPOSES);
   m.createPurpose.mockResolvedValue(PURPOSE);
   m.updatePurpose.mockResolvedValue({ before: PURPOSE, after: PURPOSE });
@@ -444,7 +516,7 @@ const registered: Array<{ label: string; handlers: unknown[] }> = (routes as any
 /** Open to every member: it answers what the caller may open. */
 const WITHOUT_PERMISSION = "GET /access";
 
-// A route added without a case here would miss the token, permission and pilot checks below.
+// A route added without a case here would miss the token, permission and credential checks below.
 it("has a case for every registered route but the one that needs no permission", () => {
   expect(registered.map(({ label }) => label).sort()).toEqual(
     [...CASES.map((c) => c[0]), WITHOUT_PERMISSION].sort(),
@@ -492,9 +564,10 @@ describe.each(CASES)("%s", (...c) => {
     noServiceCalled();
   });
 
-  it("is not found for an organization off the pilot list, even with the extension on", async () => {
-    expect((await send(c).set("x-org", "43")).status).toBe(404);
-    noServiceCalled();
+  it("answers an Admin without any deployment credential", async () => {
+    for (const name of COPILOT_ENV) delete process.env[name];
+    expect((await send(c)).status).toBe(200);
+    expect(m[service]).toHaveBeenCalledTimes(1);
   });
 
   it.each([null, { enabled: false }])("is refused when not enabled (%j)", async (row) => {
@@ -540,7 +613,7 @@ describe("access", () => {
     request(app).get(`${ROUTE}${path}`).set("authorization", "Bearer t").set("x-role", role);
   const NOTHING = { settings: false, purposes: false, results: false, prompt_preview: false };
   afterEach(() => {
-    delete process.env.COPILOT_USAGE_PROMPT_PREVIEW;
+    delete process.env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS;
   });
 
   // With the preview on, it goes with the settings.
@@ -553,7 +626,7 @@ describe("access", () => {
     ["Auditor", NOTHING],
     ["No such role", NOTHING],
   ])("of %s", async (role, access) => {
-    process.env.COPILOT_USAGE_PROMPT_PREVIEW = "true";
+    process.env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS = "42";
     const res = await ask("/access", role);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ message: "OK", data: access });
@@ -572,9 +645,11 @@ describe("access", () => {
     });
   });
 
-  it("needs a token, the pilot and the extension on", async () => {
+  it("needs a token and the extension on, not the deployment's credentials", async () => {
     expect((await request(app).get(`${ROUTE}/access`)).status).toBe(401);
-    expect((await ask("/access", "Admin").set("x-org", "43")).status).toBe(404);
+    expect((await ask("/access", "Admin").set("x-org", "43")).status).toBe(200);
+    for (const name of COPILOT_ENV) delete process.env[name];
+    expect((await ask("/access", "Admin")).status).toBe(200);
     mockEnablement.mockResolvedValue({ enabled: false });
     expect((await ask("/access", "Admin")).status).toBe(403);
   });
@@ -621,6 +696,131 @@ describe("messages", () => {
   });
 });
 
+describe("app registration", () => {
+  const put = (body: unknown) => send(withBody("PUT /app-registration", body));
+  const codes = Object.keys(APP_REGISTRATION_ERRORS) as CopilotCredentialsErrorCode[];
+
+  it("GET returns the view for an Admin", async () => {
+    const res = await send(byLabel("GET /app-registration"));
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(REGISTRATION);
+    expect(m.getAppRegistration).toHaveBeenCalledWith(42);
+  });
+
+  it.each(["Editor", "Reviewer", "Auditor", "organization.admin"])(
+    "PUT refuses a non-Admin (%s) with 403",
+    async (role) => {
+      expect((await put(REGISTRATION_BODY).set("x-role", role)).status).toBe(403);
+      expect(m.saveAppRegistration).not.toHaveBeenCalled();
+    },
+  );
+
+  it("PUT while connected answers 409 disconnect_first", async () => {
+    m.saveAppRegistration.mockRejectedValue(new CopilotCredentialsError("disconnect_first"));
+    const res = await put(REGISTRATION_BODY);
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({
+      message: "Conflict",
+      data: {
+        message:
+          "Disconnect Microsoft 365 before you change the client ID or remove the app registration.",
+        code: "disconnect_first",
+      },
+    });
+    expect(mockEvent).not.toHaveBeenCalled();
+  });
+
+  it("PUT renewing the certificate while connected answers 200 with the view", async () => {
+    m.saveAppRegistration.mockResolvedValue(REGISTRATION);
+    const res = await put(REGISTRATION_BODY);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(REGISTRATION);
+    expect(m.saveAppRegistration).toHaveBeenCalledWith(42, REGISTRATION_BODY);
+  });
+
+  it("DELETE while connected answers 409 disconnect_first", async () => {
+    m.removeAppRegistration.mockRejectedValue(new CopilotCredentialsError("disconnect_first"));
+    const res = await send(byLabel("DELETE /app-registration"));
+    expect(res.status).toBe(409);
+    expect(res.body.data.code).toBe("disconnect_first");
+  });
+
+  it("PUT with a mismatched key answers 400 key_mismatch", async () => {
+    m.saveAppRegistration.mockRejectedValue(new CopilotCredentialsError("key_mismatch"));
+    const res = await put(REGISTRATION_BODY);
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      message: "Bad Request",
+      data: {
+        message: "The private key does not belong to this certificate.",
+        code: "key_mismatch",
+      },
+    });
+  });
+
+  it.each(codes)("translates %s with its status", async (code) => {
+    const [status, english] = APP_REGISTRATION_ERRORS[code];
+    m.saveAppRegistration.mockRejectedValue(new CopilotCredentialsError(code));
+    const answers = [];
+    for (const lang of ["en", "de", "fr"]) {
+      const res = await put(REGISTRATION_BODY).set("x-lang", lang);
+      expect(res.status).toBe(status);
+      expect(res.body.data.code).toBe(code);
+      answers.push(res.body.data.message);
+    }
+    expect(answers[0]).toBe(english);
+    expect(new Set(answers).size).toBe(3);
+  });
+
+  it("response never contains BEGIN CERTIFICATE or PRIVATE KEY", async () => {
+    // Even a service that wrongly echoed the input: the controller sends the view's fields only.
+    m.saveAppRegistration.mockResolvedValue({ ...REGISTRATION, ...REGISTRATION_BODY });
+    const saved = await put(REGISTRATION_BODY);
+    m.saveAppRegistration.mockRejectedValue(new CopilotCredentialsError("key_mismatch"));
+    const refused = await put(REGISTRATION_BODY);
+    const read = await send(byLabel("GET /app-registration"));
+    for (const res of [saved, refused, read]) {
+      expect(res.text).not.toMatch(/BEGIN CERTIFICATE|PRIVATE KEY|certificate-body|key-body/);
+    }
+    expect(saved.body.data).toEqual(REGISTRATION);
+    const logged = JSON.stringify([mockFileLog.mock.calls, mockEvent.mock.calls]);
+    expect(logged).not.toMatch(/BEGIN|PRIVATE KEY|certificate-body|key-body/);
+  });
+
+  it("records a save and a removal with the client id and thumbprint only", async () => {
+    await put(REGISTRATION_BODY);
+    await send(byLabel("DELETE /app-registration"));
+    expect(mockEvent.mock.calls.map(([type, text]) => [type, text])).toEqual([
+      [
+        "Update",
+        `Saved the Microsoft app registration of Copilot usage: client ID ${REGISTRATION.clientId}, thumbprint ${REGISTRATION.certificateThumbprint}`,
+      ],
+      ["Delete", "Removed the Microsoft app registration of Copilot usage"],
+    ]);
+  });
+
+  it.each([
+    ["no body", undefined],
+    ["a list", [REGISTRATION_BODY]],
+    ["a missing field", { clientId: REGISTRATION.clientId, certificate: PEM_CERTIFICATE }],
+    ["a number", { ...REGISTRATION_BODY, clientId: 5 }],
+    ["null", { ...REGISTRATION_BODY, privateKey: null }],
+    ["an object", { ...REGISTRATION_BODY, certificate: { pem: PEM_CERTIFICATE } }],
+    ["a field over 20,000 characters", { ...REGISTRATION_BODY, certificate: "a".repeat(20001) }],
+  ])("PUT refuses %s with 400 invalid_app_registration", async (_label, body) => {
+    const res = await put(body);
+    expect(res.status).toBe(400);
+    expect(res.body.data.code).toBe("invalid_app_registration");
+    expect(m.saveAppRegistration).not.toHaveBeenCalled();
+  });
+
+  it("PUT accepts fields of exactly 20,000 characters and leaves their check to the service", async () => {
+    const body = { ...REGISTRATION_BODY, privateKey: "k".repeat(20000) };
+    expect((await put(body)).status).toBe(200);
+    expect(m.saveAppRegistration).toHaveBeenCalledWith(42, body);
+  });
+});
+
 describe("prompt preview", () => {
   it("forbids caching and never logs what people typed", async () => {
     const res = await send(byLabel("POST /prompts/preview"));
@@ -641,14 +841,19 @@ describe("prompt preview", () => {
     expect(m.previewPrompts).toHaveBeenCalledWith(42, 9, { period: "30d" }, false);
   });
 
+  // Only for a listed organization (the caller's is 42); no wildcard, and the old "true" is off.
   it.each([
-    ["true", true],
-    ["1", false],
+    ["42", true],
+    ["7, 42", true],
+    ["7", false],
+    ["420", false],
+    ["*", false],
+    ["true", false],
     ["", false],
-  ])("is announced only for the exact value (%j)", async (value, shown) => {
-    process.env.COPILOT_USAGE_PROMPT_PREVIEW = value;
+  ])("is announced only for a listed organization (%j)", async (value, shown) => {
+    process.env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS = value;
     const res = await send(byLabel("GET /settings"));
-    delete process.env.COPILOT_USAGE_PROMPT_PREVIEW;
+    delete process.env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS;
     expect(res.body.data.prompt_preview).toBe(shown);
   });
 });

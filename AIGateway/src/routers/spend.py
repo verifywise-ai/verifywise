@@ -266,6 +266,28 @@ async def spend_logs(
 
 
 # ---------------------------------------------------------------------------
+# GET /spend/logs/{log_id}
+# ---------------------------------------------------------------------------
+
+@router.get("/logs/{log_id}", summary="Prompt and response of one spend log row")
+async def spend_log_body(request: Request, log_id: int):
+    """
+    The stored request messages and response text of one row, which the Logs
+    page loads when a row is expanded. Admins only: prompts can hold personal
+    or confidential data. 404 for a row of another organization.
+    """
+    require_admin(request)
+    org_id = get_org_id(request)
+
+    async with get_db() as db:
+        row = await spend_crud.get_spend_log_body(db, org_id, log_id)
+
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Log not found")
+    return row
+
+
+# ---------------------------------------------------------------------------
 # POST /spend/logs/purge  — admin only
 # ---------------------------------------------------------------------------
 

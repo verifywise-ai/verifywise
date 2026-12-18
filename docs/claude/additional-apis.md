@@ -24,16 +24,11 @@ Structure: Assessment → Topics → Subtopics → Questions → Answers
 
 ---
 
-## Subscriptions & Tiers
+## Tiers
 
 | Route | Method | Purpose |
 |-------|--------|---------|
-| `/api/subscriptions` | GET | Get current subscription |
-| `/api/subscriptions` | POST | Create subscription |
-| `/api/subscriptions/:id` | PUT | Update subscription |
 | `/api/tiers/features/:id` | GET | Get tier features |
-
-Properties: `organization_id`, `tier_id`, `status` ("active" | "cancelled" | "expired"), `start_date`, `end_date`, `features[]`.
 
 ---
 

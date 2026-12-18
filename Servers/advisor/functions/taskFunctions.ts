@@ -427,6 +427,19 @@ const getTaskExecutiveSummary = async (
 // ── Write Tools (Human Confirmation Flow) ──────────────────────────────
 
 import { createWriteToolFn } from "../confirmation/createWriteTool";
+import { filterOrganizationMemberIds } from "../../utils/task.utils";
+
+/** Refuses an assignee who is not a member of the organization. */
+const assertAssigneeInOrganization = async (
+  assignee: unknown,
+  organizationId: number,
+): Promise<number> => {
+  const [memberId] = await filterOrganizationMemberIds([assignee], organizationId);
+  if (memberId === undefined) {
+    throw new Error(`User #${assignee} is not a member of this organization`);
+  }
+  return memberId;
+};
 
 const agentCreateTask = createWriteToolFn({
   toolName: "agent_create_task",
@@ -436,6 +449,9 @@ const agentCreateTask = createWriteToolFn({
   executeFn: async (params, organizationId) => {
     const categories = params.category ? [params.category as string] : [];
     const userId = (params._userId as number) || 0;
+    const assigneeId = params.assigned_to
+      ? await assertAssigneeInOrganization(params.assigned_to, organizationId)
+      : undefined;
 
     const result = await sequelize.transaction(async (transaction) => {
       const taskData = {
@@ -470,15 +486,15 @@ const agentCreateTask = createWriteToolFn({
         },
       );
 
-      // Handle assignee
-      if (params.assigned_to) {
+      // Handle assignee (checked above to be a member of the organization)
+      if (assigneeId !== undefined) {
         await sequelize.query(
           `INSERT INTO task_assignees (organization_id, task_id, user_id) VALUES (:organization_id, :task_id, :user_id)`,
           {
             replacements: {
               organization_id: organizationId,
               task_id: (created as any).id,
-              user_id: params.assigned_to as number,
+              user_id: assigneeId,
             },
             transaction,
           },
@@ -557,7 +573,7 @@ const agentAssignTask = createWriteToolFn({
   descriptionFn: (params) => `Assign task #${params.task_id} to user #${params.assigned_to}`,
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;
-    const userId = params.assigned_to as number;
+    const userId = await assertAssigneeInOrganization(params.assigned_to, organizationId);
 
     // Verify task exists
     const [task] = await sequelize.query(

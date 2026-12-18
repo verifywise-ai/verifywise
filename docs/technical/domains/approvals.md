@@ -577,6 +577,10 @@ a login.
   requester, on the requester's own records. Today that is marking
   notifications read. A tool that needs approval runs as the approving Admin,
   so it can't act for the Auditor. The refusal shows the rule's reason.
+- **Use case access.** The tool bridge checks that the requester can change
+  every use case the call names (`useCaseRefusalForTool`). The gateway checks
+  it again, for the requester, when an approved action runs; an action whose
+  requester has lost access fails with that reason.
 - **Limit.** The rule matches the built-in role name `Auditor`. A custom
   read-only role is not covered by it and relies on each tool's own permission
   check for the user who asked.
