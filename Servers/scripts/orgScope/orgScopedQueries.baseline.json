@@ -721,13 +721,6 @@
     "sample": "SELECT COUNT(*) as total FROM shadow_ai_tools ${whereClause}"
   },
   {
-    "file": "utils/ssoConfig.utils.ts",
-    "fingerprint": "a34b7a9c05743711",
-    "count": 1,
-    "table": "sso_configurations",
-    "sample": "SELECT * FROM sso_configurations WHERE provider = :provider AND is_enabled = TRUE ORDER BY id ASC LIMIT 1"
-  },
-  {
     "file": "utils/useCaseLifecycle.utils.ts",
     "fingerprint": "00e440a81c135a05",
     "count": 1,

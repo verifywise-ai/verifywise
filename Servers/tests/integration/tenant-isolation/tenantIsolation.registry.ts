@@ -581,6 +581,15 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     tables: ["mcp_call_logs"],
     baseRoute: "/api/v1/mcp-calls",
   },
+  {
+    // SSO email domains an organization claims. No RLS policy: the public sign-in
+    // lookup and the cross-organization conflict check read across organizations,
+    // as for sso_configurations. Isolation is enforced in the queries.
+    name: "sso-domains",
+    tables: ["sso_domains"],
+    baseRoute: "/api/ssoConfig/domains",
+    testFile: "sso-domains.isolation.test.ts",
+  },
 ];
 
 /** Flat set of all tenant-scoped tables declared in the registry. */

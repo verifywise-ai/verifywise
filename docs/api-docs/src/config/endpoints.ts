@@ -11202,17 +11202,6 @@ export const ssoConfigEndpoints: Endpoint[] = [
   },
   {
     method: 'GET',
-    path: '/ssoConfig/orgs',
-    summary: "List S S O Orgs",
-    requiresAuth: false,
-    responses: [
-      { status: 200, description: "Success" },
-      { status: 500, description: "Internal server error" },
-    ],
-    tag: "SSO Config",
-  },
-  {
-    method: 'GET',
     path: '/ssoConfig',
     summary: "Get S S O Config",
     description: "Requires role: Admin",
@@ -11253,6 +11242,83 @@ export const ssoConfigEndpoints: Endpoint[] = [
     summary: "Disable S S O",
     description: "Requires role: Admin",
     requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'GET',
+    path: '/ssoConfig/domains',
+    summary: "List Sso Domains",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'POST',
+    path: '/ssoConfig/domains',
+    summary: "Add Sso Domain",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'POST',
+    path: '/ssoConfig/domains/{id}/verify',
+    summary: "Verify Sso Domain Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'DELETE',
+    path: '/ssoConfig/domains/{id}',
+    summary: "Delete Sso Domain",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'GET',
+    path: '/ssoConfig/login-mode',
+    summary: "Get S S O Login Mode",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'POST',
+    path: '/ssoConfig/discover',
+    summary: "Discover S S O",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'POST',
+    path: '/ssoConfig/send-options',
+    summary: "Send S S O Options",
+    requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
       { status: 500, description: "Internal server error" },
