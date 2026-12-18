@@ -1,6 +1,6 @@
 # Clients — Frontend Development Guide
 
-> **Last Updated:** 2026-11-26
+> **Last Updated:** 2026-12-17
 
 ---
 
@@ -71,7 +71,7 @@ npx vitest run                   # Vitest, single run
 npm run lint                     # eslint . — 0 errors in src; warnings are backlog
 ```
 
-`src/` lints with 0 errors (2026-10-13), and the pre-commit hook runs `eslint --fix` on staged files, so a new error blocks the commit. The React Compiler rules from `eslint-plugin-react-hooks` v7 (`set-state-in-effect`, `refs`, `immutability`, `static-components`, `preserve-manual-memoization`, `purity`) are set to `warn` in `eslint.config.js` because of their pre-existing backlog (~4.5k warnings in total); raise each back to `error` once its findings are fixed.
+`src/` lints with 0 errors (2026-10-13), and the pre-commit hook runs `eslint --fix` on staged files, so a new error blocks the commit. The React Compiler rules from `eslint-plugin-react-hooks` v7 (`set-state-in-effect`, `refs`, `immutability`, `static-components`, `preserve-manual-memoization`, `purity`) are set to `warn` in `eslint.config.js` because of their pre-existing backlog (~4.5k warnings in total); raise each back to `error` once its findings are fixed. The `eslint-plugin-jsx-a11y` recommended rules are `warn` for the same reason, and a rule moves to `error` only after its findings are fixed.
 
 **TypeScript is installed twice.** `typescript` is an npm alias of `@typescript/typescript6` (the 6.0 API, which typescript-eslint needs: TS 7.0 ships no API), and `@typescript/native` is TypeScript 7, which provides `tsc`. `npm run typecheck` therefore checks with 7.0. Do not "fix" the alias back to `typescript@7` until typescript-eslint supports it, or eslint and the pre-commit hook crash again.
 
