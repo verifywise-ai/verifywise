@@ -2,6 +2,63 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "Add a question": "Frage hinzufügen",
+  "Approve this assessment?": "Diese Bewertung genehmigen?",
+  "Ask the vendor to clarify": "Anbieter um Klärung bitten",
+  "Ask to clarify": "Um Klärung bitten",
+  "Changed in this round": "In dieser Runde geändert",
+  "Choose a question": "Frage auswählen",
+  "Clarification requested on {date}. The vendor has not answered yet.":
+    "Klärung angefordert am {date}. Der Anbieter hat noch nicht geantwortet.",
+  "Earlier assessments": "Frühere Bewertungen",
+  "This is a reassessment. Its first round starts from the answers of the assessment before it.":
+    "Dies ist eine Neubewertung. Ihre erste Runde beginnt mit den Antworten der vorherigen Bewertung.",
+  "For your team only. The vendor never sees it.": "Nur für Ihr Team. Der Anbieter sieht dies nie.",
+  "Internal note": "Interne Notiz",
+  "Message for the vendor": "Nachricht an den Anbieter",
+  "Note for the vendor": "Notiz für den Anbieter",
+  "Optional. Each question you add is marked for the vendor, with what you ask.":
+    "Optional. Jede hinzugefügte Frage wird für den Anbieter markiert, zusammen mit Ihrer Rückfrage.",
+  "Questions to look at again": "Fragen, die erneut geprüft werden sollen",
+  "Read the answers below, then approve, reject, or ask the vendor to clarify.":
+    "Lesen Sie die Antworten unten und genehmigen Sie dann, lehnen Sie ab oder bitten Sie den Anbieter um Klärung.",
+  "Reassess": "Neu bewerten",
+  "Reject this assessment?": "Diese Bewertung ablehnen?",
+  "Sent to the contact by email and shown in the vendor portal.":
+    "Wird dem Kontakt per E-Mail gesendet und im Anbieterportal angezeigt.",
+  "Sent with an earlier round": "Mit einer früheren Runde gesendet",
+  "Shown at the top of the questionnaire and sent in the email.":
+    "Wird oben im Fragebogen angezeigt und in der E-Mail gesendet.",
+  "The questionnaire opens again for the contact, with the earlier answers filled in. They get an email with a new link and your message.":
+    "Der Fragebogen wird für den Kontakt erneut geöffnet, mit den früheren Antworten ausgefüllt. Der Kontakt erhält eine E-Mail mit einem neuen Link und Ihrer Nachricht.",
+  "The reviewer asked": "Rückfrage der prüfenden Person",
+  "The vendor is marked as requiring follow-up, and the contact is told by email. This cannot be undone.":
+    "Der Anbieter wird als nachverfolgungsbedürftig markiert und der Kontakt wird per E-Mail informiert. Dies kann nicht rückgängig gemacht werden.",
+  "The vendor is marked as reviewed, with you as the reviewer, and the contact is told by email.":
+    "Der Anbieter wird als geprüft markiert, mit Ihnen als prüfender Person, und der Kontakt wird per E-Mail informiert.",
+  "This assessment is waiting for a decision": "Diese Bewertung wartet auf eine Entscheidung",
+  "This round answers the clarification requested on {date}":
+    "Diese Runde beantwortet die am {date} angeforderte Klärung",
+  "This vendor has no assessments yet. Send one from the Assessments tab of the Vendors page.":
+    "Für diesen Anbieter gibt es noch keine Bewertungen. Senden Sie eine über den Tab „Bewertungen“ der Seite „Anbieter“.",
+  "What you ask": "Ihre Rückfrage",
+  "Send request": "Anfrage senden",
+  "Assessment approved. The vendor is marked as reviewed.":
+    "Bewertung genehmigt. Der Anbieter ist als geprüft markiert.",
+  "Assessment rejected. The vendor is marked as requiring follow-up.":
+    "Bewertung abgelehnt. Der Anbieter ist als nachverfolgungsbedürftig markiert.",
+  "Clarification requested. The contact got a new link.":
+    "Klärung angefordert. Der Kontakt hat einen neuen Link erhalten.",
+  "The decision was saved, but the email to the contact could not be sent. Tell the contact yourself, or send a new link from the assessment's menu.":
+    "Die Entscheidung wurde gespeichert, aber die E-Mail an den Kontakt konnte nicht gesendet werden. Informieren Sie den Kontakt selbst oder senden Sie über das Menü der Bewertung einen neuen Link.",
+  "Choose the date of the next review.": "Wählen Sie das Datum der nächsten Prüfung.",
+  "Choose a date after today.": "Wählen Sie ein Datum nach dem heutigen Tag.",
+  "Say why the assessment is rejected.": "Geben Sie an, warum die Bewertung abgelehnt wird.",
+  "Write a message for the vendor.": "Schreiben Sie eine Nachricht an den Anbieter.",
+  "Write what you ask.": "Schreiben Sie Ihre Rückfrage.",
+  "Remove this question": "Diese Frage entfernen",
+  "Next review": "Nächste Prüfung",
+  "Decided": "Entschieden",
   "Vendor assessments": "Anbieterbewertungen",
   "Questionnaires sent to contacts at your vendors. Each contact answers in the vendor portal and uploads evidence, without a VerifyWise account.":
     "Fragebögen, die an Kontaktpersonen bei Ihren Anbietern gesendet wurden. Jede Kontaktperson antwortet im Anbieterportal und lädt Nachweise hoch, ohne VerifyWise-Konto.",
@@ -712,6 +769,64 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Add a question": "Ajouter une question",
+  "Approve this assessment?": "Approuver cette évaluation ?",
+  "Ask the vendor to clarify": "Demander des précisions au fournisseur",
+  "Ask to clarify": "Demander des précisions",
+  "Changed in this round": "Modifié dans ce tour",
+  "Choose a question": "Choisir une question",
+  "Clarification requested on {date}. The vendor has not answered yet.":
+    "Précisions demandées le {date}. Le fournisseur n'a pas encore répondu.",
+  "Earlier assessments": "Évaluations précédentes",
+  "This is a reassessment. Its first round starts from the answers of the assessment before it.":
+    "Ceci est une réévaluation. Son premier tour part des réponses de l'évaluation précédente.",
+  "For your team only. The vendor never sees it.":
+    "Réservé à votre équipe. Le fournisseur ne le voit jamais.",
+  "Internal note": "Note interne",
+  "Message for the vendor": "Message pour le fournisseur",
+  "Note for the vendor": "Note pour le fournisseur",
+  "Optional. Each question you add is marked for the vendor, with what you ask.":
+    "Facultatif. Chaque question ajoutée est signalée au fournisseur, avec votre demande.",
+  "Questions to look at again": "Questions à revoir",
+  "Read the answers below, then approve, reject, or ask the vendor to clarify.":
+    "Lisez les réponses ci-dessous, puis approuvez, rejetez ou demandez des précisions au fournisseur.",
+  "Reassess": "Réévaluer",
+  "Reject this assessment?": "Rejeter cette évaluation ?",
+  "Sent to the contact by email and shown in the vendor portal.":
+    "Envoyée au contact par e-mail et affichée dans le portail fournisseur.",
+  "Sent with an earlier round": "Envoyé lors d'un tour précédent",
+  "Shown at the top of the questionnaire and sent in the email.":
+    "Affiché en haut du questionnaire et envoyé dans l'e-mail.",
+  "The questionnaire opens again for the contact, with the earlier answers filled in. They get an email with a new link and your message.":
+    "Le questionnaire est rouvert pour le contact, avec les réponses précédentes préremplies. Le contact reçoit un e-mail avec un nouveau lien et votre message.",
+  "The reviewer asked": "Demande du réviseur",
+  "The vendor is marked as requiring follow-up, and the contact is told by email. This cannot be undone.":
+    "Le fournisseur est marqué comme nécessitant un suivi et le contact est informé par e-mail. Cette action est irréversible.",
+  "The vendor is marked as reviewed, with you as the reviewer, and the contact is told by email.":
+    "Le fournisseur est marqué comme examiné, avec vous comme réviseur, et le contact est informé par e-mail.",
+  "This assessment is waiting for a decision": "Cette évaluation attend une décision",
+  "This round answers the clarification requested on {date}":
+    "Ce tour répond aux précisions demandées le {date}",
+  "This vendor has no assessments yet. Send one from the Assessments tab of the Vendors page.":
+    "Ce fournisseur n'a pas encore d'évaluation. Envoyez-en une depuis l'onglet Évaluations de la page Fournisseurs.",
+  "What you ask": "Votre demande",
+  "Send request": "Envoyer la demande",
+  "Assessment approved. The vendor is marked as reviewed.":
+    "Évaluation approuvée. Le fournisseur est marqué comme examiné.",
+  "Assessment rejected. The vendor is marked as requiring follow-up.":
+    "Évaluation rejetée. Le fournisseur est marqué comme nécessitant un suivi.",
+  "Clarification requested. The contact got a new link.":
+    "Précisions demandées. Le contact a reçu un nouveau lien.",
+  "The decision was saved, but the email to the contact could not be sent. Tell the contact yourself, or send a new link from the assessment's menu.":
+    "La décision a été enregistrée, mais l'e-mail au contact n'a pas pu être envoyé. Informez le contact vous-même ou envoyez un nouveau lien depuis le menu de l'évaluation.",
+  "Choose the date of the next review.": "Choisissez la date du prochain examen.",
+  "Choose a date after today.": "Choisissez une date postérieure à aujourd'hui.",
+  "Say why the assessment is rejected.": "Indiquez pourquoi l'évaluation est rejetée.",
+  "Write a message for the vendor.": "Rédigez un message pour le fournisseur.",
+  "Write what you ask.": "Rédigez votre demande.",
+  "Remove this question": "Retirer cette question",
+  "Next review": "Prochain examen",
+  "Decided": "Décision prise",
   "Vendor assessments": "Évaluations des fournisseurs",
   "Questionnaires sent to contacts at your vendors. Each contact answers in the vendor portal and uploads evidence, without a VerifyWise account.":
     "Questionnaires envoyés aux contacts de vos fournisseurs. Chaque contact répond dans le portail fournisseur et importe des justificatifs, sans compte VerifyWise.",
@@ -1425,6 +1540,63 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Add a question": "Añadir una pregunta",
+  "Approve this assessment?": "¿Aprobar esta evaluación?",
+  "Ask the vendor to clarify": "Pedir aclaraciones al proveedor",
+  "Ask to clarify": "Pedir aclaraciones",
+  "Changed in this round": "Cambiado en esta ronda",
+  "Choose a question": "Elegir una pregunta",
+  "Clarification requested on {date}. The vendor has not answered yet.":
+    "Aclaración solicitada el {date}. El proveedor aún no ha respondido.",
+  "Earlier assessments": "Evaluaciones anteriores",
+  "This is a reassessment. Its first round starts from the answers of the assessment before it.":
+    "Esta es una reevaluación. Su primera ronda parte de las respuestas de la evaluación anterior.",
+  "For your team only. The vendor never sees it.": "Solo para su equipo. El proveedor nunca lo ve.",
+  "Internal note": "Nota interna",
+  "Message for the vendor": "Mensaje para el proveedor",
+  "Note for the vendor": "Nota para el proveedor",
+  "Optional. Each question you add is marked for the vendor, with what you ask.":
+    "Opcional. Cada pregunta que añada se marca para el proveedor, con lo que usted pide.",
+  "Questions to look at again": "Preguntas que revisar de nuevo",
+  "Read the answers below, then approve, reject, or ask the vendor to clarify.":
+    "Lea las respuestas a continuación y luego apruebe, rechace o pida aclaraciones al proveedor.",
+  "Reassess": "Reevaluar",
+  "Reject this assessment?": "¿Rechazar esta evaluación?",
+  "Sent to the contact by email and shown in the vendor portal.":
+    "Se envía al contacto por correo electrónico y se muestra en el portal de proveedores.",
+  "Sent with an earlier round": "Enviado en una ronda anterior",
+  "Shown at the top of the questionnaire and sent in the email.":
+    "Se muestra en la parte superior del cuestionario y se envía en el correo electrónico.",
+  "The questionnaire opens again for the contact, with the earlier answers filled in. They get an email with a new link and your message.":
+    "El cuestionario se abre de nuevo para el contacto, con las respuestas anteriores ya rellenadas. El contacto recibe un correo electrónico con un enlace nuevo y su mensaje.",
+  "The reviewer asked": "Lo que pidió el revisor",
+  "The vendor is marked as requiring follow-up, and the contact is told by email. This cannot be undone.":
+    "El proveedor se marca como pendiente de seguimiento y se informa al contacto por correo electrónico. Esta acción no se puede deshacer.",
+  "The vendor is marked as reviewed, with you as the reviewer, and the contact is told by email.":
+    "El proveedor se marca como revisado, con usted como revisor, y se informa al contacto por correo electrónico.",
+  "This assessment is waiting for a decision": "Esta evaluación espera una decisión",
+  "This round answers the clarification requested on {date}":
+    "Esta ronda responde a la aclaración solicitada el {date}",
+  "This vendor has no assessments yet. Send one from the Assessments tab of the Vendors page.":
+    "Este proveedor aún no tiene evaluaciones. Envíe una desde la pestaña Evaluaciones de la página Proveedores.",
+  "What you ask": "Lo que pide",
+  "Send request": "Enviar solicitud",
+  "Assessment approved. The vendor is marked as reviewed.":
+    "Evaluación aprobada. El proveedor está marcado como revisado.",
+  "Assessment rejected. The vendor is marked as requiring follow-up.":
+    "Evaluación rechazada. El proveedor está marcado como pendiente de seguimiento.",
+  "Clarification requested. The contact got a new link.":
+    "Aclaración solicitada. El contacto ha recibido un enlace nuevo.",
+  "The decision was saved, but the email to the contact could not be sent. Tell the contact yourself, or send a new link from the assessment's menu.":
+    "La decisión se guardó, pero no se pudo enviar el correo electrónico al contacto. Informe usted al contacto o envíe un enlace nuevo desde el menú de la evaluación.",
+  "Choose the date of the next review.": "Elija la fecha de la próxima revisión.",
+  "Choose a date after today.": "Elija una fecha posterior a hoy.",
+  "Say why the assessment is rejected.": "Indique por qué se rechaza la evaluación.",
+  "Write a message for the vendor.": "Escriba un mensaje para el proveedor.",
+  "Write what you ask.": "Escriba lo que pide.",
+  "Remove this question": "Quitar esta pregunta",
+  "Next review": "Próxima revisión",
+  "Decided": "Decidida",
   "Vendor assessments": "Evaluaciones de proveedores",
   "Questionnaires sent to contacts at your vendors. Each contact answers in the vendor portal and uploads evidence, without a VerifyWise account.":
     "Cuestionarios enviados a contactos de sus proveedores. Cada contacto responde en el portal de proveedores y sube evidencias, sin cuenta de VerifyWise.",

@@ -326,6 +326,55 @@ describe("vendor portal", () => {
     expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
   });
 
+  it("shows what the reviewer asks in a clarification round and leads to the marked question", async () => {
+    api.getPortalAssessment.mockResolvedValue(
+      assessment({
+        round: 2,
+        answers: { name: { value: "Acme AI Ltd" }, policy: { value: "ISO 27001" } },
+        clarifications: {
+          message: "One answer needs more detail.",
+          questions: [{ questionId: "policy", message: "Which version of the policy?" }],
+          requested_at: "2026-12-11T10:00:00.000Z",
+        },
+        files: [
+          {
+            id: 3,
+            question_id: "policy",
+            round: 1,
+            filename: "policy.pdf",
+            type: "application/pdf",
+            size: 1024,
+            created_at: "",
+          },
+        ],
+      }),
+    );
+    await signIn();
+
+    expect(
+      await screen.findByText("The reviewer asks you to look at your answers again"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("One answer needs more detail.")).toBeInTheDocument();
+    // The earlier answer is filled in.
+    expect(screen.getByLabelText(/Legal name/)).toHaveValue("Acme AI Ltd");
+
+    fireEvent.click(screen.getByRole("button", { name: "Marked question 1" }));
+    expect(await screen.findByText("Which version of the policy?")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Security policy/)).toHaveValue("ISO 27001");
+    // The file of round 1 still counts, and it can no longer be removed.
+    expect(screen.getByText("policy.pdf")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+  });
+
+  it("shows no reviewer note in the first round", async () => {
+    api.getPortalAssessment.mockResolvedValue(assessment());
+    await signIn();
+    await screen.findByLabelText(/Legal name/);
+    expect(
+      screen.queryByText("The reviewer asks you to look at your answers again"),
+    ).not.toBeInTheDocument();
+  });
+
   it("sends the contact back to the code when the session ends while answering", async () => {
     api.getPortalAssessment.mockResolvedValue(assessment());
     api.uploadPortalFile.mockRejectedValue(new VendorPortalError(401, null, "ended"));

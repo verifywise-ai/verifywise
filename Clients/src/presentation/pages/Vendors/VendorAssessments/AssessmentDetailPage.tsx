@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate, useParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { Box, Stack, Typography } from "@mui/material";
 import { Download, Paperclip } from "lucide-react";
 import { PageHeaderExtended } from "../../../components/Layout/PageHeaderExtended";
@@ -11,13 +11,18 @@ import { CustomizableButton } from "../../../components/button/customizable-butt
 import { useExtensions } from "../../../../application/contexts/Extensions.context";
 import { useCan } from "../../../../application/hooks/useCan";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
-import { useVendorAssessment } from "../../../../application/hooks/useVendorAssessments";
+import {
+  useReassessVendorAssessment,
+  useVendorAssessment,
+  useVendorAssessmentHistory,
+} from "../../../../application/hooks/useVendorAssessments";
 import { useVendors } from "../../../../application/hooks/useVendors";
 import { downloadVendorAssessmentFile } from "../../../../application/repository/vendorAssessment.repository";
 import {
   VENDOR_ASSESSMENTS_EXTENSION_KEY,
   VendorAssessmentDetail,
   VendorAssessmentFile,
+  VendorClarifications,
   VendorQuestion,
 } from "../../../../domain/interfaces/i.vendorAssessment";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
@@ -25,6 +30,7 @@ import { fill } from "../../../../i18n/fill";
 import InlineError from "../VendorResearchFindings/InlineError";
 import AssessmentActions from "./AssessmentActions";
 import NewAssessmentModal from "./NewAssessmentModal";
+import ReviewDecisionModal, { DecisionOutcome } from "./ReviewDecisionModal";
 import { answerText, fileSizeText, questionsBySection } from "./answerText";
 import { INVITATION_LABEL, STATUS_LABEL, STATUS_VARIANT, isOverdue } from "./statusCopy";
 
@@ -54,10 +60,39 @@ interface AnswerProps {
   question: VendorQuestion;
   round: NonNullable<VendorAssessmentDetail["rounds"][number]>;
   files: VendorAssessmentFile[];
+  /** Whether the answer, its note or its files differ from the round before. */
+  changed: boolean;
+  /** What the reviewer asked about this question when the round was opened. */
+  asked?: string;
   onError: (message: string) => void;
 }
 
-function Answer({ assessmentId, question, round, files, onError }: AnswerProps) {
+/** A reviewer's request to the vendor: the overall message, and when it was sent. */
+function ClarificationRequest({
+  clarifications,
+  title,
+}: {
+  clarifications: VendorClarifications;
+  title: string;
+}) {
+  return (
+    <Stack
+      sx={{
+        ...cardSx,
+        gap: "4px",
+        borderColor: "status.warning.border",
+        backgroundColor: "status.warning.bg",
+      }}
+    >
+      <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{title}</Typography>
+      <Typography data-vw-no-translate="true" sx={{ ...valueSx, whiteSpace: "pre-wrap" }}>
+        {clarifications.message}
+      </Typography>
+    </Stack>
+  );
+}
+
+function Answer({ assessmentId, question, round, files, changed, asked, onError }: AnswerProps) {
   const [downloading, setDownloading] = useState<number | null>(null);
   const answer = round.answers?.[question.id];
   const { text, translated } = answerText(question, answer);
@@ -75,9 +110,22 @@ function Answer({ assessmentId, question, round, files, onError }: AnswerProps) 
 
   return (
     <Stack sx={{ gap: "6px", py: "12px", borderTop: "1px solid", borderColor: "border.light" }}>
-      <Typography data-vw-no-translate="true" sx={{ fontSize: 13, fontWeight: 600 }}>
-        {question.label}
-      </Typography>
+      <Stack direction="row" sx={{ alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+        <Typography data-vw-no-translate="true" sx={{ fontSize: 13, fontWeight: 600 }}>
+          {question.label}
+        </Typography>
+        {changed && (
+          <Chip label="Changed in this round" variant="info" uppercase={false} size="small" />
+        )}
+      </Stack>
+      {asked && (
+        <Stack sx={{ gap: "2px" }}>
+          <Typography sx={labelSx}>The reviewer asked</Typography>
+          <Typography data-vw-no-translate="true" sx={{ ...valueSx, whiteSpace: "pre-wrap" }}>
+            {asked}
+          </Typography>
+        </Stack>
+      )}
       {question.clauses && question.clauses.length > 0 && (
         <Typography data-vw-no-translate="true" sx={labelSx}>
           {question.clauses.join(" · ")}
@@ -110,6 +158,9 @@ function Answer({ assessmentId, question, round, files, onError }: AnswerProps) 
           <Typography data-vw-no-translate="true" sx={labelSx}>
             {fileSizeText(file.size)}
           </Typography>
+          {file.round !== round.round && (
+            <Typography sx={labelSx}>Sent with an earlier round</Typography>
+          )}
           <CustomizableButton
             variant="text"
             size="small"
@@ -131,7 +182,9 @@ export default function AssessmentDetailPage() {
   const id = /^\d+$/.test(idParam ?? "") ? Number(idParam) : null;
   const { t } = useTranslation();
   const formatDate = useFormattedDate();
+  const navigate = useNavigate();
   const canEdit = useCan("vendor.edit");
+  const canReview = useCan("vendorAssessment.review");
   const { isEnabled, loaded } = useExtensions();
   const on = isEnabled(VENDOR_ASSESSMENTS_EXTENSION_KEY);
   const { data, isLoading, error, refetch } = useVendorAssessment(id, on);
@@ -139,7 +192,13 @@ export default function AssessmentDetailPage() {
     { projectId: "all" },
     { suppressGlobalErrorToast: true },
   );
-  const [alert, setAlert] = useState<{ variant: "success" | "error"; body: string } | null>(null);
+  const history = useVendorAssessmentHistory(id, on && Boolean(data));
+  const reassess = useReassessVendorAssessment();
+  const [alert, setAlert] = useState<{
+    variant: "success" | "error" | "warning";
+    body: string;
+  } | null>(null);
+  const [deciding, setDeciding] = useState<DecisionOutcome | null>(null);
   const [editing, setEditing] = useState(false);
   const [roundChoice, setRoundChoice] = useState<number | null>(null);
 
@@ -179,6 +238,28 @@ export default function AssessmentDetailPage() {
   const submitted = data.rounds.filter((round) => round.status === "submitted");
   const latest = submitted[submitted.length - 1];
   const round = submitted.find((entry) => entry.round === roundChoice) ?? latest;
+  const changedIds = new Set(
+    history.data?.rounds.find((entry) => entry.round === round?.round)?.changed_question_ids ?? [],
+  );
+  const askedOf = (questionId: string) =>
+    round?.clarifications?.questions.find((entry) => entry.questionId === questionId)?.message;
+  // The request the vendor is answering now: it sits on the round still being written.
+  const openRequest =
+    data.status === "clarification_requested" || data.status === "in_progress"
+      ? (data.rounds.find((entry) => entry.status === "draft")?.clarifications ?? null)
+      : null;
+  const decided = data.status === "approved" || data.status === "rejected";
+  const earlier = history.data?.earlier_assessments ?? [];
+
+  const startReassessment = async () => {
+    try {
+      const created = await reassess.mutateAsync(data.id);
+      navigate(`${ASSESSMENTS_PATH}/${created.id}`);
+    } catch (failure) {
+      setAlert({ variant: "error", body: (failure as Error).message });
+    }
+  };
+
   const sections = data.questions_snapshot
     ? questionsBySection(data.questions_snapshot.sections, data.questions_snapshot.fields)
     : [];
@@ -262,6 +343,125 @@ export default function AssessmentDetailPage() {
           </Stack>
         </Stack>
 
+        {data.status === "submitted" && canReview && (
+          <Stack
+            direction="row"
+            sx={{
+              ...cardSx,
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              flexWrap: "wrap",
+            }}
+          >
+            <Stack sx={{ gap: "2px" }}>
+              <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
+                This assessment is waiting for a decision
+              </Typography>
+              <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
+                Read the answers below, then approve, reject, or ask the vendor to clarify.
+              </Typography>
+            </Stack>
+            <Stack direction="row" sx={{ gap: "8px", flexWrap: "wrap" }}>
+              <CustomizableButton variant="outlined" onClick={() => setDeciding("clarify")}>
+                Ask to clarify
+              </CustomizableButton>
+              <CustomizableButton
+                variant="outlined"
+                color="error"
+                onClick={() => setDeciding("reject")}
+              >
+                Reject
+              </CustomizableButton>
+              <CustomizableButton variant="contained" onClick={() => setDeciding("approve")}>
+                Approve
+              </CustomizableButton>
+            </Stack>
+          </Stack>
+        )}
+
+        {decided && (
+          <Stack sx={{ ...cardSx, gap: "12px" }}>
+            <Stack
+              direction="row"
+              sx={{ alignItems: "center", justifyContent: "space-between", gap: "12px" }}
+            >
+              <Typography sx={{ fontSize: 14, fontWeight: 600 }}>
+                {data.status === "approved" ? "Approved" : "Rejected"}
+              </Typography>
+              {canEdit && (
+                <CustomizableButton
+                  variant="outlined"
+                  isDisabled={reassess.isPending}
+                  onClick={startReassessment}
+                >
+                  Reassess
+                </CustomizableButton>
+              )}
+            </Stack>
+            <Stack direction="row" sx={{ gap: "24px", flexWrap: "wrap" }}>
+              <Fact label="Decided">
+                <span data-vw-no-translate="true">
+                  {formatDate(data.decided_at, { includeTime: true })}
+                </span>
+              </Fact>
+              {data.decision_note && (
+                <Fact label="Internal note">
+                  <span data-vw-no-translate="true" style={{ whiteSpace: "pre-wrap" }}>
+                    {data.decision_note}
+                  </span>
+                </Fact>
+              )}
+              {data.shared_note && (
+                <Fact label="Note for the vendor">
+                  <span data-vw-no-translate="true" style={{ whiteSpace: "pre-wrap" }}>
+                    {data.shared_note}
+                  </span>
+                </Fact>
+              )}
+            </Stack>
+          </Stack>
+        )}
+
+        {openRequest && (
+          <ClarificationRequest
+            clarifications={openRequest}
+            title={fill(t("Clarification requested on {date}. The vendor has not answered yet."), {
+              date: formatDate(openRequest.requested_at),
+            })}
+          />
+        )}
+
+        {(data.previous_assessment_id !== null || earlier.length > 0) && (
+          <Stack sx={{ ...cardSx, gap: "8px" }}>
+            <Typography sx={{ fontSize: 14, fontWeight: 600 }}>Earlier assessments</Typography>
+            <Typography sx={{ fontSize: 12, color: "text.tertiary" }}>
+              This is a reassessment. Its first round starts from the answers of the assessment
+              before it.
+            </Typography>
+            {earlier.map((entry) => (
+              <Stack key={entry.id} direction="row" sx={{ alignItems: "center", gap: "12px" }}>
+                <Link
+                  to={`${ASSESSMENTS_PATH}/${entry.id}`}
+                  data-vw-no-translate="true"
+                  style={{ fontSize: 13 }}
+                >
+                  {entry.template_name}
+                </Link>
+                <Chip
+                  label={STATUS_LABEL[entry.status]}
+                  variant={STATUS_VARIANT[entry.status]}
+                  uppercase={false}
+                  size="small"
+                />
+                <Typography data-vw-no-translate="true" sx={labelSx}>
+                  {formatDate(entry.decided_at ?? entry.submitted_at ?? entry.created_at)}
+                </Typography>
+              </Stack>
+            ))}
+          </Stack>
+        )}
+
         {!round ? (
           <Alert
             variant="info"
@@ -300,6 +500,14 @@ export default function AssessmentDetailPage() {
                 })}
               </Typography>
             </Stack>
+            {round.clarifications && (
+              <ClarificationRequest
+                clarifications={round.clarifications}
+                title={fill(t("This round answers the clarification requested on {date}"), {
+                  date: formatDate(round.clarifications.requested_at),
+                })}
+              />
+            )}
             {sections.map((section) => (
               <Stack key={section.id} sx={cardSx}>
                 {section.title && (
@@ -316,9 +524,12 @@ export default function AssessmentDetailPage() {
                     assessmentId={data.id}
                     question={question}
                     round={round}
+                    // Up to this round: a file sent earlier still belongs to the answer.
                     files={data.files.filter(
-                      (file) => file.round === round.round && file.question_id === question.id,
+                      (file) => file.round <= round.round && file.question_id === question.id,
                     )}
+                    changed={changedIds.has(question.id)}
+                    asked={askedOf(question.id)}
                     onError={(body) => setAlert({ variant: "error", body })}
                   />
                 ))}
@@ -327,6 +538,17 @@ export default function AssessmentDetailPage() {
           </Stack>
         )}
       </Stack>
+      {deciding && (
+        <ReviewDecisionModal
+          assessment={data}
+          outcome={deciding}
+          onClose={() => setDeciding(null)}
+          onDone={(body, variant) => {
+            setDeciding(null);
+            setAlert({ variant, body });
+          }}
+        />
+      )}
       {editing && (
         <NewAssessmentModal
           vendors={vendors}

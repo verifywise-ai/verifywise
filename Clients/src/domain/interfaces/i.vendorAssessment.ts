@@ -131,7 +131,12 @@ export interface VendorAssessmentSummary {
   sent_at: string | null;
   submitted_at: string | null;
   decided_at: string | null;
+  /** The reviewer's note for staff. Never shown to the vendor. */
+  decision_note: string | null;
+  /** The reviewer's note for the vendor contact. */
   shared_note: string | null;
+  /** The assessment this one follows, when it is a reassessment. */
+  previous_assessment_id: number | null;
   created_at: string;
   updated_at: string;
   invitation: {
@@ -146,8 +151,18 @@ export interface VendorAnswer {
   note?: string;
 }
 
+/** What a reviewer asked when they sent a submitted round back to the vendor. */
+export interface VendorClarifications {
+  message: string;
+  questions: Array<{ questionId: string; message: string }>;
+  requested_by: number | null;
+  requested_at: string;
+}
+
 export interface VendorAssessmentRound {
   round: number;
+  /** The request that opened this round; `null` for the first round. */
+  clarifications: VendorClarifications | null;
   status: "draft" | "submitted";
   /** `null` while the vendor is still writing the round. */
   answers: Record<string, VendorAnswer> | null;
@@ -171,6 +186,41 @@ export interface VendorAssessmentDetail extends VendorAssessmentSummary {
   questions_snapshot: VendorQuestionnaireSchema | null;
   rounds: VendorAssessmentRound[];
   files: VendorAssessmentFile[];
+}
+
+export type VendorDecisionInput =
+  | { outcome: "approve"; note?: string; sharedNote?: string; reviewDate?: string }
+  | { outcome: "reject"; note: string; sharedNote?: string }
+  | {
+      outcome: "clarify";
+      clarifications: { message: string; questions: VendorClarifications["questions"] };
+    };
+
+export interface VendorDecisionResult extends VendorAssessmentSummary {
+  /** False when the decision is stored but its email to the contact could not be sent. */
+  contact_notified: boolean;
+}
+
+export interface VendorAssessmentHistory {
+  rounds: Array<{
+    round: number;
+    status: "draft" | "submitted";
+    submitted_at: string | null;
+    answers_hash: string | null;
+    clarifications: VendorClarifications | null;
+    /** The questions whose answer, note or files changed against the round before. */
+    changed_question_ids: string[];
+  }>;
+  /** The assessments this one follows, nearest first. */
+  earlier_assessments: Array<{
+    id: number;
+    template_name: string;
+    status: VendorAssessmentStatus;
+    sent_at: string | null;
+    submitted_at: string | null;
+    decided_at: string | null;
+    created_at: string;
+  }>;
 }
 
 export interface VendorAssessmentInput {

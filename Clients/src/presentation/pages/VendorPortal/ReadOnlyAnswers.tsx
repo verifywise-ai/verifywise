@@ -43,8 +43,9 @@ export default function ReadOnlyAnswers({
           {group.questions.map((question) => {
             const answer = answers[question.id];
             const { text, translated } = answerText(question as unknown as VendorQuestion, answer);
+            // Up to this round: a file sent with an earlier round still belongs to the answer.
             const own = files.filter(
-              (file) => file.question_id === question.id && file.round === round,
+              (file) => file.question_id === question.id && file.round <= round,
             );
             return (
               <Box

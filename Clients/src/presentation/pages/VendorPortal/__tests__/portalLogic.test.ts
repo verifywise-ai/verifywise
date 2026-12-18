@@ -164,7 +164,7 @@ describe("what is missing before a submit", () => {
   });
 
   it("lists unanswered required questions and missing files, in order", () => {
-    expect(findProblems(QUESTIONS, { certified: { value: "yes" } }, [], 1)).toEqual([
+    expect(findProblems(QUESTIONS, { certified: { value: "yes" } }, [])).toEqual([
       { questionId: "name", problem: "answer_required" },
       { questionId: "agree", problem: "answer_required" },
       { questionId: "certified", problem: "evidence_required" },
@@ -172,12 +172,12 @@ describe("what is missing before a submit", () => {
     ]);
   });
 
-  it("counts only the files of the round being answered", () => {
+  it("counts a file of any round: evidence sent before a clarification still stands", () => {
     const answers = { name: { value: "Acme" }, agree: { value: true } };
-    expect(findProblems(QUESTIONS, answers, [{ question_id: "policy", round: 1 }], 2)).toEqual([
+    expect(findProblems(QUESTIONS, answers, [])).toEqual([
       { questionId: "policy", problem: "evidence_required" },
     ]);
-    expect(findProblems(QUESTIONS, answers, [{ question_id: "policy", round: 2 }], 2)).toEqual([]);
+    expect(findProblems(QUESTIONS, answers, [{ question_id: "policy" }])).toEqual([]);
   });
 
   it("counts answered questions", () => {

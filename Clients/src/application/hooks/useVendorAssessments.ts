@@ -5,20 +5,26 @@ import {
   archiveVendorQuestionnaireTemplate,
   createVendorAssessment,
   createVendorQuestionnaireTemplate,
+  decideVendorAssessment,
   deleteVendorQuestionnaireTemplate,
   duplicateVendorQuestionnaireTemplate,
   getVendorAssessment,
+  getVendorAssessmentHistory,
   getVendorQuestionnaireTemplate,
   listVendorAssessments,
   listVendorQuestionnaireTemplates,
+  reassessVendorAssessment,
   runVendorAssessmentAction,
   updateVendorAssessment,
   updateVendorQuestionnaireTemplate,
 } from "../repository/vendorAssessment.repository";
 import {
   VendorAssessmentDetail,
+  VendorAssessmentHistory,
   VendorAssessmentInput,
   VendorAssessmentSummary,
+  VendorDecisionInput,
+  VendorDecisionResult,
   VendorQuestionnaireTemplate,
   VendorQuestionnaireTemplateInput,
   VendorQuestionnaireTemplateSummary,
@@ -52,6 +58,15 @@ export function useVendorAssessments(enabled: boolean) {
   return useQuery<VendorAssessmentSummary[], APIError>({
     queryKey: [...ASSESSMENTS_KEY, "list"],
     queryFn: () => listVendorAssessments(),
+    enabled,
+  });
+}
+
+/** The assessments of one vendor, for the vendor's own record. */
+export function useVendorAssessmentsOf(vendorId: number, enabled: boolean) {
+  return useQuery<VendorAssessmentSummary[], APIError>({
+    queryKey: [...ASSESSMENTS_KEY, "list", { vendorId }],
+    queryFn: () => listVendorAssessments({ vendorId }),
     enabled,
   });
 }
@@ -127,6 +142,35 @@ export function useVendorAssessmentAction() {
     { id: number; action: VendorAssessmentAction }
   >({
     mutationFn: ({ id, action }) => runVendorAssessmentAction(id, action),
+    onSettled,
+  });
+}
+
+/** The rounds with what changed in each, and the assessments this one follows. */
+export function useVendorAssessmentHistory(id: number | null, enabled: boolean) {
+  return useQuery<VendorAssessmentHistory, APIError>({
+    queryKey: [...ASSESSMENTS_KEY, "history", id],
+    queryFn: () => getVendorAssessmentHistory(id as number),
+    enabled: enabled && id !== null,
+  });
+}
+
+/** A decision also changes the vendor (review status, reviewer, review date). */
+export function useDecideVendorAssessment() {
+  const queryClient = useQueryClient();
+  return useMutation<VendorDecisionResult, APIError, { id: number; input: VendorDecisionInput }>({
+    mutationFn: ({ id, input }) => decideVendorAssessment(id, input),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: VENDOR_ASSESSMENTS_KEY });
+      queryClient.invalidateQueries({ queryKey: ["vendors"] });
+    },
+  });
+}
+
+export function useReassessVendorAssessment() {
+  const onSettled = useInvalidate();
+  return useMutation<VendorAssessmentSummary, APIError, number>({
+    mutationFn: (id) => reassessVendorAssessment(id),
     onSettled,
   });
 }

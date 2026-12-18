@@ -5,6 +5,14 @@
  */
 
 export const de: Record<string, string> = {
+  "Your earlier answers are filled in. The questions the reviewer asks about are marked. Change what is needed and submit again.":
+    "Ihre früheren Antworten sind ausgefüllt. Die Fragen, zu denen es Rückfragen gibt, sind markiert. Ändern Sie, was nötig ist, und senden Sie den Fragebogen erneut ab.",
+  "Your earlier answers are filled in. Change what is needed and submit again.":
+    "Ihre früheren Antworten sind ausgefüllt. Ändern Sie, was nötig ist, und senden Sie den Fragebogen erneut ab.",
+  "Marked question {number}": "Markierte Frage {number}",
+  "The reviewer asks": "Rückfrage der prüfenden Person",
+  "The reviewer asks you to look at your answers again":
+    "Die prüfende Person bittet Sie, Ihre Antworten noch einmal durchzusehen",
   "Language": "Sprache",
   "This link does not work": "Dieser Link funktioniert nicht",
   "The portal cannot be reached": "Das Portal ist nicht erreichbar",
@@ -103,6 +111,14 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Your earlier answers are filled in. The questions the reviewer asks about are marked. Change what is needed and submit again.":
+    "Vos réponses précédentes sont préremplies. Les questions sur lesquelles porte la demande du réviseur sont signalées. Modifiez ce qui est nécessaire et envoyez à nouveau.",
+  "Your earlier answers are filled in. Change what is needed and submit again.":
+    "Vos réponses précédentes sont préremplies. Modifiez ce qui est nécessaire et envoyez à nouveau.",
+  "Marked question {number}": "Question signalée {number}",
+  "The reviewer asks": "Demande du réviseur",
+  "The reviewer asks you to look at your answers again":
+    "Le réviseur vous demande de revoir vos réponses",
   "Language": "Langue",
   "This link does not work": "Ce lien ne fonctionne pas",
   "The portal cannot be reached": "Le portail est inaccessible",
@@ -198,6 +214,14 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Your earlier answers are filled in. The questions the reviewer asks about are marked. Change what is needed and submit again.":
+    "Sus respuestas anteriores ya están rellenadas. Las preguntas sobre las que pregunta el revisor están marcadas. Cambie lo necesario y vuelva a enviar.",
+  "Your earlier answers are filled in. Change what is needed and submit again.":
+    "Sus respuestas anteriores ya están rellenadas. Cambie lo necesario y vuelva a enviar.",
+  "Marked question {number}": "Pregunta marcada {number}",
+  "The reviewer asks": "El revisor pide",
+  "The reviewer asks you to look at your answers again":
+    "El revisor le pide que vuelva a revisar sus respuestas",
   "Language": "Idioma",
   "This link does not work": "Este enlace no funciona",
   "The portal cannot be reached": "No se puede acceder al portal",

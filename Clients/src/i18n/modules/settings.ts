@@ -2,6 +2,15 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "Keep closed assessments for": "Abgeschlossene Bewertungen aufbewahren für",
+  "Approved, rejected and cancelled assessments are deleted this long after they were closed, with their answers and evidence files. Open assessments are never deleted.":
+    "Genehmigte, abgelehnte und abgebrochene Bewertungen werden nach dieser Zeit ab ihrem Abschluss gelöscht, samt Antworten und Nachweisdateien. Offene Bewertungen werden nie gelöscht.",
+  "1 year": "1 Jahr",
+  "2 years": "2 Jahre",
+  "3 years": "3 Jahre",
+  "5 years": "5 Jahre",
+  "7 years": "7 Jahre",
+  "10 years": "10 Jahre",
   "Vendor assessments": "Anbieterbewertungen",
   "Send a due diligence questionnaire to a vendor contact, who answers it and uploads evidence in a separate portal.":
     "Senden Sie einen Due-Diligence-Fragebogen an eine Kontaktperson beim Anbieter, die ihn in einem separaten Portal beantwortet und Nachweise hochlädt.",
@@ -1327,6 +1336,15 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Keep closed assessments for": "Conserver les évaluations clôturées pendant",
+  "Approved, rejected and cancelled assessments are deleted this long after they were closed, with their answers and evidence files. Open assessments are never deleted.":
+    "Les évaluations approuvées, rejetées et annulées sont supprimées après ce délai à compter de leur clôture, avec leurs réponses et leurs fichiers justificatifs. Les évaluations ouvertes ne sont jamais supprimées.",
+  "1 year": "1 an",
+  "2 years": "2 ans",
+  "3 years": "3 ans",
+  "5 years": "5 ans",
+  "7 years": "7 ans",
+  "10 years": "10 ans",
   "Vendor assessments": "Évaluations des fournisseurs",
   "Send a due diligence questionnaire to a vendor contact, who answers it and uploads evidence in a separate portal.":
     "Envoyez un questionnaire de diligence raisonnable à un contact chez le fournisseur, qui y répond et importe des justificatifs dans un portail séparé.",
@@ -2640,6 +2658,15 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Keep closed assessments for": "Conservar las evaluaciones cerradas durante",
+  "Approved, rejected and cancelled assessments are deleted this long after they were closed, with their answers and evidence files. Open assessments are never deleted.":
+    "Las evaluaciones aprobadas, rechazadas y canceladas se eliminan pasado este tiempo desde su cierre, con sus respuestas y archivos de evidencia. Las evaluaciones abiertas nunca se eliminan.",
+  "1 year": "1 año",
+  "2 years": "2 años",
+  "3 years": "3 años",
+  "5 years": "5 años",
+  "7 years": "7 años",
+  "10 years": "10 años",
   "Vendor assessments": "Evaluaciones de proveedores",
   "Send a due diligence questionnaire to a vendor contact, who answers it and uploads evidence in a separate portal.":
     "Envíe un cuestionario de diligencia debida a un contacto del proveedor, que lo responde y sube evidencias en un portal independiente.",

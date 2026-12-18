@@ -38,6 +38,11 @@ interface EvidenceFilesProps {
   preview?: boolean;
   /** Without `handlers`: the files can still be downloaded, as after submitting. */
   onDownload?: EvidenceHandlers["onDownload"];
+  /**
+   * The round being answered. A file of an earlier round was submitted with it and can no
+   * longer be removed. Absent: every listed file is of the round being answered.
+   */
+  round?: number;
 }
 
 /** The files of one question: the list, and the control to add one. */
@@ -48,19 +53,21 @@ export default function EvidenceFiles({
   handlers,
   preview = false,
   onDownload,
+  round,
 }: EvidenceFilesProps) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editable = Boolean(handlers) || preview;
   const download = handlers?.onDownload ?? onDownload;
+  const removable = (file: PortalFile) => round === undefined || file.round === round;
 
   const upload = async (file: File | undefined) => {
     if (!file || !handlers) return;
     setError(null);
     if (!hasAllowedExtension(file.name)) return setError(UPLOAD_ERROR.file_type);
     if (file.size > MAX_FILE_BYTES) return setError(UPLOAD_ERROR.file_too_large);
-    if (files.length >= MAX_FILES_PER_QUESTION) return setError(TOO_MANY);
+    if (files.filter(removable).length >= MAX_FILES_PER_QUESTION) return setError(TOO_MANY);
     setBusy(true);
     try {
       await handlers.onUpload(question.id, file);
@@ -131,7 +138,7 @@ export default function EvidenceFiles({
               Download
             </CustomizableButton>
           )}
-          {handlers && (
+          {handlers && removable(file) && (
             <>
               <CustomizableButton
                 variant="text"

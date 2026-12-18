@@ -252,6 +252,7 @@ export default function VendorPortal() {
             answers={assessment.answers}
             files={assessment.files}
             round={assessment.round}
+            clarifications={assessment.clarifications}
             onSave={handlers.save}
             onSubmit={handlers.submit}
             evidence={handlers.evidence}

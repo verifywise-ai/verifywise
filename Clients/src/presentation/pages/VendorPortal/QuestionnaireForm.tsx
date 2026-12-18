@@ -10,6 +10,7 @@ import { CustomizableButton } from "../../components/button/customizable-button"
 import { useTranslation } from "../../../application/hooks/useTranslation";
 import { fill } from "../../../i18n/fill";
 import type {
+  PortalClarifications,
   PortalAnswers,
   PortalFile,
   PortalProblem,
@@ -70,6 +71,8 @@ export interface QuestionnaireFormProps {
   /** Submits the round, after the answers were stored. Absent in a preview. */
   onSubmit?: () => Promise<void>;
   evidence?: EvidenceHandlers;
+  /** What the reviewer asked when this round was opened. */
+  clarifications?: PortalClarifications | null;
 }
 
 /**
@@ -85,6 +88,7 @@ export default function QuestionnaireForm({
   onSave,
   onSubmit,
   evidence,
+  clarifications,
 }: QuestionnaireFormProps) {
   const { t } = useTranslation();
   const groups = useMemo(
@@ -183,7 +187,7 @@ export default function QuestionnaireForm({
 
   const live = watch();
   const liveAnswers = toAnswers(questions, live, notes);
-  const problems = serverProblems ?? findProblems(questions, liveAnswers, files, round);
+  const problems = serverProblems ?? findProblems(questions, liveAnswers, files);
   const problemsOf = (questionId: string) =>
     problems.filter((problem) => problem.questionId === questionId);
   const progress = progressOf(questions.fields, liveAnswers);
@@ -233,9 +237,8 @@ export default function QuestionnaireForm({
 
   const renderQuestion = (question: PortalQuestion) => {
     const found = showProblems ? problemsOf(question.id) : [];
-    const questionFiles = files.filter(
-      (file) => file.question_id === question.id && file.round === round,
-    );
+    const questionFiles = files.filter((file) => file.question_id === question.id);
+    const asked = clarifications?.questions.find((entry) => entry.questionId === question.id);
     const open = noteOpen.has(question.id);
     return (
       <Box
@@ -248,6 +251,28 @@ export default function QuestionnaireForm({
           "&:first-of-type": { borderTop: "none", pt: 0 },
         }}
       >
+        {asked && (
+          <Stack
+            role="note"
+            sx={{
+              gap: "2px",
+              mb: "12px",
+              p: "10px 12px",
+              border: "1px solid",
+              borderColor: "status.warning.border",
+              backgroundColor: "status.warning.bg",
+              borderRadius: "4px",
+            }}
+          >
+            <Typography sx={{ fontSize: 12, fontWeight: 600 }}>The reviewer asks</Typography>
+            <Typography
+              data-vw-no-translate="true"
+              sx={{ fontSize: 13, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+            >
+              {asked.message}
+            </Typography>
+          </Stack>
+        )}
         <FormFieldRenderer
           field={toFormField(question)}
           control={control}
@@ -285,6 +310,7 @@ export default function QuestionnaireForm({
             required={evidenceIsRequired(question, liveAnswers[question.id])}
             handlers={evidence}
             preview={preview}
+            round={round}
           />
         )}
         {found.map((problem) => (
@@ -313,6 +339,46 @@ export default function QuestionnaireForm({
 
   return (
     <Stack ref={top} sx={{ gap: "16px" }}>
+      {clarifications && (
+        <Stack
+          role="note"
+          sx={{
+            ...cardSx,
+            gap: "6px",
+            borderColor: "status.warning.border",
+            backgroundColor: "status.warning.bg",
+          }}
+        >
+          <Typography component="h2" sx={{ fontSize: 14, fontWeight: 600 }}>
+            The reviewer asks you to look at your answers again
+          </Typography>
+          <Typography
+            data-vw-no-translate="true"
+            sx={{ fontSize: 13, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+          >
+            {clarifications.message}
+          </Typography>
+          <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
+            {clarifications.questions.length > 0
+              ? "Your earlier answers are filled in. The questions the reviewer asks about are marked. Change what is needed and submit again."
+              : "Your earlier answers are filled in. Change what is needed and submit again."}
+          </Typography>
+          {clarifications.questions.length > 0 && (
+            <Stack direction="row" sx={{ gap: "8px", flexWrap: "wrap" }}>
+              {clarifications.questions.map((entry, index) => (
+                <CustomizableButton
+                  key={entry.questionId}
+                  variant="outlined"
+                  size="small"
+                  onClick={() => void goTo(stepOf(entry.questionId))}
+                >
+                  {fill(t("Marked question {number}"), { number: index + 1 })}
+                </CustomizableButton>
+              ))}
+            </Stack>
+          )}
+        </Stack>
+      )}
       <Stack sx={{ ...cardSx, gap: "12px" }}>
         <Stack
           direction="row"

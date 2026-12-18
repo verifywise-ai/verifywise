@@ -7,8 +7,11 @@ import {
 import {
   VendorAssessmentDetail,
   VendorAssessmentFilters,
+  VendorAssessmentHistory,
   VendorAssessmentInput,
   VendorAssessmentSummary,
+  VendorDecisionInput,
+  VendorDecisionResult,
   VendorQuestionnaireTemplate,
   VendorQuestionnaireTemplateInput,
   VendorQuestionnaireTemplateSummary,
@@ -160,6 +163,29 @@ export const runVendorAssessmentAction = (
   call(
     () => apiServices.post(`${ASSESSMENTS}/${id}/${action}`, {}, QUIET),
     "Failed to change the assessment",
+  );
+
+/** A reviewer's decision on a submitted assessment: approve, reject or ask to clarify. */
+export const decideVendorAssessment = (
+  id: number,
+  input: VendorDecisionInput,
+): Promise<VendorDecisionResult> =>
+  call(
+    () => apiServices.post(`${ASSESSMENTS}/${id}/decision`, input, QUIET),
+    "Failed to save the decision",
+  );
+
+export const getVendorAssessmentHistory = (id: number): Promise<VendorAssessmentHistory> =>
+  call(
+    () => apiServices.get(`${ASSESSMENTS}/${id}/history`, QUIET),
+    "Failed to fetch the history of the assessment",
+  );
+
+/** Starts a reassessment: a new draft linked to this approved or rejected assessment. */
+export const reassessVendorAssessment = (id: number): Promise<VendorAssessmentSummary> =>
+  call(
+    () => apiServices.post(`${ASSESSMENTS}/${id}/reassess`, {}, QUIET),
+    "Failed to start the reassessment",
   );
 
 /** Downloads an evidence file of a submitted round. `fileId` is the id the assessment lists it under. */

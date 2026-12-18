@@ -44,6 +44,13 @@ export interface PortalFile {
   created_at: string;
 }
 
+/** A reviewer's request to look at answers again, as the contact gets it. */
+export interface PortalClarifications {
+  message: string;
+  questions: Array<{ questionId: string; message: string }>;
+  requested_at: string;
+}
+
 export type PortalStatus = "open" | "submitted" | "approved" | "rejected";
 
 export interface PortalAssessment {
@@ -58,7 +65,8 @@ export interface PortalAssessment {
   round: number;
   questions: PortalQuestions;
   answers: Record<string, VendorAnswer>;
-  clarifications: unknown | null;
+  /** What the reviewer asked when this round was opened; `null` in the first round. */
+  clarifications: PortalClarifications | null;
   files: PortalFile[];
   saved_at: string | null;
   submitted_at: string | null;

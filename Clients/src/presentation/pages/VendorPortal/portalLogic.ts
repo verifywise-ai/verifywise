@@ -113,12 +113,10 @@ export function evidenceIsRequired(
 export function findProblems(
   questions: PortalQuestions,
   answers: PortalAnswers,
-  files: Pick<PortalFile, "question_id" | "round">[],
-  round: number,
+  files: Pick<PortalFile, "question_id">[],
 ): PortalProblem[] {
-  const withFile = new Set(
-    files.filter((file) => file.round === round).map((file) => file.question_id),
-  );
+  // Files of every round: a document uploaded before a clarification still stands.
+  const withFile = new Set(files.map((file) => file.question_id));
   const problems: PortalProblem[] = [];
   for (const question of sortedQuestions(questions)) {
     const answer = answers[question.id];
