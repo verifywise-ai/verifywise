@@ -10,11 +10,11 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Extensions are optional features built into VerifyWise. Some connect VerifyWise to tools you already use (Slack, MLflow, Azure AI Foundry, Jira Assets, Jira incidents). Others add extra tools inside the app (Model lifecycle, Risk import, Dataset bulk upload, Framework import).',
+      text: 'Extensions are optional features built into VerifyWise. Some connect VerifyWise to tools you already use (Slack, MLflow, Azure AI Foundry, Jira Assets, Jira incidents). Others add extra tools inside the app (Model lifecycle, Risk import, Dataset bulk upload, Framework import, Vendor assessments).',
     },
     {
       type: 'paragraph',
-      text: 'All nine extensions ship with VerifyWise, so there is nothing to download or install. Each one stays off until an Admin enables it for the organization. A tenth, Copilot usage, is listed for every organization. It signs in with the Microsoft app of the deployment or, if there is none, with an app registration your Admin adds.',
+      text: 'All ten extensions ship with VerifyWise, so there is nothing to download or install. Each one stays off until an Admin enables it for the organization. An eleventh, Copilot usage, is listed for every organization. It signs in with the Microsoft app of the deployment or, if there is none, with an app registration your Admin adds.',
     },
     {
       type: 'callout',
@@ -130,6 +130,7 @@ export const extensionsContent: ArticleContent = {
         { name: 'Jira incidents', category: 'Data management', summary: 'Imports new Jira issues as incidents and keeps their status in sync both ways' },
         { name: 'Dataset bulk upload', category: 'Data management', summary: 'Uploads many dataset files at once, with PII detection' },
         { name: 'Framework import', category: 'Data management', summary: 'Imports a compliance framework from an Excel file' },
+        { name: 'Vendor assessments', category: 'Security', summary: 'Sends questionnaires to vendor contacts, who answer and upload evidence in a separate portal' },
         { name: 'Copilot usage', category: 'Monitoring', summary: 'Checks the Microsoft 365 Copilot prompts of chosen teams against your list of sensitive uses' },
       ],
     },
@@ -442,6 +443,20 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'vendor-assessments',
+      level: 3,
+      text: 'Vendor assessments',
+    },
+    {
+      type: 'paragraph',
+      text: 'Sends a questionnaire to a contact at a vendor, who answers it and uploads evidence in the vendor portal without a VerifyWise account. Click **Enable** on the card; there is nothing to configure. The extension can be enabled only on a deployment that has its app address and an email provider set up, since invitations are emailed and link back to VerifyWise. If one is missing, the card says which.',
+    },
+    {
+      type: 'paragraph',
+      text: '**Where it shows up:** an **Assessments** tab on the **Vendors** page. See [[Vendor assessments]](risk-management/vendor-assessments).',
+    },
+    {
+      type: 'heading',
       id: 'copilot-usage',
       level: 3,
       text: 'Copilot usage',
@@ -476,6 +491,7 @@ export const extensionsContent: ArticleContent = {
         { action: 'Set up lifecycle phases and items (Model lifecycle)', roles: 'Admin' },
         { action: 'Fill in a model\'s lifecycle: answers, documents, people, approvers (Model lifecycle)', roles: 'Admin, Editor' },
         { action: 'Approve or reject a lifecycle approval (Model lifecycle)', roles: 'The named approver only' },
+        { action: 'Build questionnaires and send assessments (Vendor assessments)', roles: 'Admin, Editor' },
         { action: 'Manage sensitive uses and approvals (Copilot usage)', roles: 'Admin' },
         { action: 'See the results (Copilot usage)', roles: 'Admin' },
         { action: 'See the Jira key on imported incidents (Jira incidents)', roles: 'Anyone who can see incidents' },
