@@ -63,6 +63,7 @@ import frameworkEvidenceSuggestionsRoutes from "./frameworkEvidenceSuggestions.r
 import copilotUsageRoutes from "./copilotUsage.route";
 import vendorQuestionnaireTemplatesRoutes from "./vendorQuestionnaireTemplates.route";
 import vendorAssessmentsRoutes from "./vendorAssessments.route";
+import vendorPortalRoutes from "./vendorPortal.route";
 
 const router = express.Router();
 
@@ -189,5 +190,6 @@ router.use("/copilot-usage", copilotUsageRoutes);
 // requireExtensionEnabled inside the router.
 router.use("/vendor-questionnaire-templates", vendorQuestionnaireTemplatesRoutes);
 router.use("/vendor-assessments", vendorAssessmentsRoutes);
+router.use("/vendor-portal", vendorPortalRoutes);
 
 export default router;

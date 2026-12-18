@@ -249,7 +249,8 @@ export const replaceTokenQuery = async (
   const rows = await sequelize.query<IVendorAssessment>(
     `UPDATE vendor_assessments
         SET token_hash = :tokenHash, token_expires_at = :tokenExpiresAt, token_revoked_at = NULL,
-            code_hash = NULL, code_expires_at = NULL, code_attempts = 0, updated_at = now()
+            last_opened_at = NULL, code_hash = NULL, code_expires_at = NULL, code_attempts = 0,
+            updated_at = now()
       WHERE organization_id = :organizationId AND id = :id AND status IN (:open)
       ${RETURNING}`,
     {

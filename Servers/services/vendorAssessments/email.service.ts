@@ -129,3 +129,24 @@ export async function sendInvitationEmail(email: InvitationEmail): Promise<void>
     },
   );
 }
+
+export interface CodeEmail {
+  organizationId: number;
+  to: string;
+  code: string;
+  minutes: number;
+}
+
+/**
+ * The sign-in code. The email names neither the organization nor the vendor: the code is
+ * asked for before anything is verified, and the subject of an email shows in a preview.
+ */
+export async function sendCodeEmail(email: CodeEmail): Promise<void> {
+  await send(
+    email.organizationId,
+    email.to,
+    "Your sign-in code for the vendor questionnaire",
+    EMAIL_TEMPLATES.VENDOR_ASSESSMENT_CODE,
+    { code: email.code, minutes: String(email.minutes) },
+  );
+}

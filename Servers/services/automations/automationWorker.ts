@@ -36,6 +36,7 @@ import { runRevalidationSweepAllOrgs } from "./actions/mrmRevalidationSweep";
 import { runRetentionPruneAllOrgs } from "./actions/mrmRetentionPrune";
 import { runDataRetentionPruneAllOrgs } from "./actions/dataRetentionPrune";
 import { runMcpOAuthCleanup } from "./actions/mcpOAuthCleanup";
+import { runVendorAssessmentCleanup } from "./actions/vendorAssessmentCleanup";
 import { runCopilotUsageRetentionAllOrgs } from "./actions/copilotUsageRetention";
 import { runEvidenceFreshnessSweepAllOrgs } from "./actions/evidenceFreshnessSweep";
 import { runDeadlineEscalationSweepAllOrgs } from "./actions/deadlineEscalationSweep";
@@ -605,6 +606,8 @@ export const createAutomationWorker = () => {
           await runDataRetentionPruneAllOrgs();
         } else if (name === "mcp_oauth_cleanup") {
           await runMcpOAuthCleanup();
+        } else if (name === "vendor_assessment_cleanup") {
+          await runVendorAssessmentCleanup();
         } else if (name === "copilot_usage_retention") {
           await runCopilotUsageRetentionAllOrgs();
         } else if (name === "evidence_freshness_sweep") {

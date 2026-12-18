@@ -27,6 +27,7 @@ import {
 } from "../../domain.layer/exceptions/custom.exception";
 import { FILE_GROUP_LABEL_CASE_SQL } from "./fileGroupLabel.sql";
 import { FileReader, readableByFilter } from "../fileUpload.utils";
+import { notVendorEvidence } from "./vendorEvidence";
 import { attachLinkProjections, FileEntityLinkProjection } from "./attachLinkProjections";
 import sanitizeFilename from "sanitize-filename";
 import { buildStorageKey, getFileStorage, resolveFileContent } from "../../services/storage";
@@ -309,7 +310,7 @@ export async function getProjectFileById(
 ): Promise<FileModel | null> {
   validateOrganizationId(organizationId);
 
-  const query = `SELECT * FROM files WHERE organization_id = :organizationId AND id = :id`;
+  const query = `SELECT * FROM files WHERE organization_id = :organizationId AND id = :id AND ${notVendorEvidence("")}`;
   const result = await sequelize.query(query, {
     replacements: { organizationId, id },
     mapToModel: true,
@@ -336,14 +337,20 @@ export async function deleteProjectFileById(
 
   // Clean up any virtual folder mappings for this file
   await sequelize.query(
-    `DELETE FROM file_folder_mappings WHERE organization_id = :organizationId AND file_id = :id`,
+    `DELETE FROM file_folder_mappings WHERE organization_id = :organizationId AND file_id = :id
+        AND NOT EXISTS (
+          SELECT 1 FROM files f
+           WHERE f.organization_id = :organizationId AND f.id = :id
+             AND NOT (${notVendorEvidence("f")})
+        )`,
     {
       replacements: { organizationId, id },
       transaction,
     },
   );
 
-  const query = `DELETE FROM files WHERE organization_id = :organizationId AND id = :id RETURNING id, storage_provider, storage_key`;
+  // Vendor evidence is deleted only by the vendor assessments feature.
+  const query = `DELETE FROM files WHERE organization_id = :organizationId AND id = :id AND ${notVendorEvidence("")} RETURNING id, storage_provider, storage_key`;
   const result = await sequelize.query(query, {
     replacements: { organizationId, id },
     mapToModel: true,
@@ -507,7 +514,7 @@ export async function getFileById(
 ): Promise<FileModel | null> {
   validateOrganizationId(organizationId);
 
-  const query = `SELECT * FROM files WHERE organization_id = :organizationId AND id = :fileId`;
+  const query = `SELECT * FROM files WHERE organization_id = :organizationId AND id = :fileId AND ${notVendorEvidence("")}`;
 
   const result = await sequelize.query(query, {
     replacements: { organizationId, fileId },
@@ -539,7 +546,12 @@ export async function deleteFileById(
   try {
     // Clean up any virtual folder mappings for this file
     await sequelize.query(
-      `DELETE FROM file_folder_mappings WHERE organization_id = :organizationId AND file_id = :fileId`,
+      `DELETE FROM file_folder_mappings WHERE organization_id = :organizationId AND file_id = :fileId
+          AND NOT EXISTS (
+            SELECT 1 FROM files f
+             WHERE f.organization_id = :organizationId AND f.id = :fileId
+               AND NOT (${notVendorEvidence("f")})
+          )`,
       {
         replacements: { organizationId, fileId },
         transaction: txn,
@@ -548,14 +560,20 @@ export async function deleteFileById(
 
     // Clean up file entity links (evidence/attachment associations)
     await sequelize.query(
-      `DELETE FROM file_entity_links WHERE organization_id = :organizationId AND file_id = :fileId`,
+      `DELETE FROM file_entity_links WHERE organization_id = :organizationId AND file_id = :fileId
+          AND NOT EXISTS (
+            SELECT 1 FROM files f
+             WHERE f.organization_id = :organizationId AND f.id = :fileId
+               AND NOT (${notVendorEvidence("f")})
+          )`,
       {
         replacements: { organizationId, fileId },
         transaction: txn,
       },
     );
 
-    const query = `DELETE FROM files WHERE organization_id = :organizationId AND id = :fileId RETURNING id, storage_provider, storage_key`;
+    // Vendor evidence is deleted only by the vendor assessments feature.
+    const query = `DELETE FROM files WHERE organization_id = :organizationId AND id = :fileId AND ${notVendorEvidence("")} RETURNING id, storage_provider, storage_key`;
 
     const result = await sequelize.query(query, {
       replacements: { organizationId, fileId },
@@ -631,6 +649,7 @@ export async function getOrganizationFiles(
     JOIN users u ON f.uploaded_by = u.id${FILE_LINK_GROUPS_JOIN_SQL}
     WHERE f.organization_id = :organizationId
       AND (f.source IS NULL OR f.source != 'policy_editor')
+      AND ${notVendorEvidence("f")}
       ${access.clause}
     ORDER BY f.uploaded_time DESC, f.id DESC
     LIMIT :limit`;
@@ -647,6 +666,7 @@ export async function getOrganizationFiles(
     FROM files f
     WHERE f.organization_id = :organizationId
       AND (f.source IS NULL OR f.source != 'policy_editor')
+      AND ${notVendorEvidence("f")}
       ${access.clause}`;
 
   const countResult = await sequelize.query(countQuery, {
@@ -801,6 +821,7 @@ export async function searchFilesByContent(
       f.organization_id = :organizationId
       AND f.project_id IS NULL
       AND (f.source IS NULL OR f.source != 'policy_editor')
+      AND ${notVendorEvidence("f")}
       AND f.content_search IS NOT NULL
       AND f.content_search @@ plainto_tsquery('english', :q)
     ORDER BY ts_rank(f.content_search, plainto_tsquery('english', :q)) DESC, f.uploaded_time DESC, f.id DESC
@@ -893,6 +914,7 @@ export async function updateFileMetadata(
     UPDATE files
     SET ${setClauses.join(", ")}
     WHERE organization_id = :organizationId AND id = :fileId
+      AND ${notVendorEvidence("")}
     RETURNING *`;
 
   const result = await sequelize.query(query, {
@@ -947,7 +969,8 @@ export async function getFileWithMetadata(
     JOIN users u ON f.uploaded_by = u.id
     LEFT JOIN users m ON f.last_modified_by = m.id
     LEFT JOIN approval_workflows aw ON aw.organization_id = f.organization_id AND f.approval_workflow_id = aw.id${FILE_LINK_GROUPS_JOIN_SQL}
-    WHERE f.organization_id = :organizationId AND f.id = :fileId`;
+    WHERE f.organization_id = :organizationId AND f.id = :fileId
+      AND ${notVendorEvidence("f")}`;
 
   const result = await sequelize.query(query, {
     replacements: { organizationId, fileId },
@@ -1029,6 +1052,7 @@ export async function getOrganizationFilesWithMetadata(
     LEFT JOIN approval_workflows aw ON aw.organization_id = f.organization_id AND f.approval_workflow_id = aw.id${FILE_LINK_GROUPS_JOIN_SQL}
     WHERE f.organization_id = :organizationId
       AND (f.source IS NULL OR f.source != 'policy_editor')
+      AND ${notVendorEvidence("f")}
       ${access.clause}
     ORDER BY f.uploaded_time DESC, f.id DESC
     LIMIT :limit`;
@@ -1052,6 +1076,7 @@ export async function getOrganizationFilesWithMetadata(
     FROM files f
     WHERE f.organization_id = :organizationId
       AND (f.source IS NULL OR f.source != 'policy_editor')
+      AND ${notVendorEvidence("f")}
       ${access.clause}`;
 
   const countResult = await sequelize.query(countQuery, {
@@ -1100,7 +1125,8 @@ export async function getFilePreview(
       storage_provider,
       storage_key
     FROM files
-    WHERE organization_id = :organizationId AND id = :fileId`;
+    WHERE organization_id = :organizationId AND id = :fileId
+      AND ${notVendorEvidence("")}`;
 
   const result = await sequelize.query(query, {
     replacements: { organizationId, fileId },
@@ -1258,6 +1284,7 @@ export async function updateFileReviewStatus(
     UPDATE files
     SET review_status = :reviewStatus, updated_at = NOW()
     WHERE organization_id = :organizationId AND id = :fileId
+      AND ${notVendorEvidence("")}
     RETURNING id`;
 
   const result = await sequelize.query(query, {
@@ -1355,6 +1382,7 @@ export async function createFileEntityLink(
     SELECT f.organization_id, f.id, :frameworkType, :entityType, :entityId, :projectId, :linkType, :createdBy, NOW()
       FROM files f
      WHERE f.id = :fileId AND f.organization_id = :organizationId
+       AND ${notVendorEvidence("f")}
     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
     RETURNING *`;
 

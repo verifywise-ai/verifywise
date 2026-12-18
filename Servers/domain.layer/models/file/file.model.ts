@@ -35,6 +35,8 @@ export type FileSource =
   | "policy_editor"
   | "Post-Market Monitoring report"
   | "dataset_bulk_upload"
+  // Evidence a vendor contact uploaded in the vendor portal (utils/files/vendorEvidence.ts)
+  | "Vendor assessment evidence"
   // Per-framework generic labels (mirror Servers/structures/*.source_labels)
   | "AI Ethics requirements"
   | "ALTAI assessment areas"
@@ -250,6 +252,7 @@ export class FileModel extends Model<File> {
       "policy_editor",
       "Post-Market Monitoring report",
       "dataset_bulk_upload",
+      "Vendor assessment evidence",
       // Per-framework generic labels (mirror Servers/structures/*.source_labels)
       "AI Ethics requirements",
       "ALTAI assessment areas",

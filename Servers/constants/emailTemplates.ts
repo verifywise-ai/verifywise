@@ -54,6 +54,8 @@ export const EMAIL_TEMPLATES = {
   // Vendor templates
   VENDOR_REVIEW_DUE: "vendor-review-due.mjml",
   VENDOR_ASSESSMENT_INVITATION: "vendor-assessment-invitation.mjml",
+  VENDOR_ASSESSMENT_CODE: "vendor-assessment-code.mjml",
+  VENDOR_ASSESSMENT_SUBMITTED: "vendor-assessment-submitted.mjml",
 
   // Incident templates
   INCIDENT_CRITICAL_ESCALATION: "incident-critical-escalation.mjml",

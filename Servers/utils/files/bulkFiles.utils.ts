@@ -11,6 +11,7 @@
 
 import { Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
+import { notVendorEvidence } from "./vendorEvidence";
 
 export type BulkTagMode = "set" | "add" | "remove";
 
@@ -49,7 +50,8 @@ export const bulkUpdateFileTagsQuery = async ({
       `UPDATE files
          SET tags = CAST(:tags AS jsonb)
        WHERE organization_id = :organizationId
-         AND id IN (:ids)`,
+         AND id IN (:ids)
+         AND ${notVendorEvidence("")}`,
       { replacements, transaction },
     );
     return;
@@ -65,7 +67,8 @@ export const bulkUpdateFileTagsQuery = async ({
            ) AS t
          )
        WHERE f.organization_id = :organizationId
-         AND f.id IN (:ids)`,
+         AND f.id IN (:ids)
+         AND ${notVendorEvidence("f")}`,
       { replacements, transaction },
     );
     return;
@@ -82,7 +85,8 @@ export const bulkUpdateFileTagsQuery = async ({
          )
        )
      WHERE f.organization_id = :organizationId
-       AND f.id IN (:ids)`,
+       AND f.id IN (:ids)
+       AND ${notVendorEvidence("f")}`,
     { replacements, transaction },
   );
 };

@@ -28,6 +28,7 @@ import {
   sendAssessment,
   updateDraft,
 } from "../services/vendorAssessments/assessment.service";
+import { readEvidenceForStaff, sendEvidence } from "../services/vendorAssessments/evidence.service";
 import {
   VendorEmailCapError,
   VendorEmailNotSentError,
@@ -264,4 +265,36 @@ export async function cancelVendorAssessment(req: Request, res: Response): Promi
     },
     () => cancelAssessment(req.organizationId!, id),
   );
+}
+
+/**
+ * Downloads an evidence file a vendor uploaded, for any signed-in member of the
+ * organization. Always an attachment. The read is written to the audit ledger.
+ */
+export async function downloadVendorAssessmentFile(req: Request, res: Response): Promise<Response> {
+  const id = assessmentId(req, res);
+  if (id === null) return res;
+  const evidenceId = positiveId(req.params.fileId);
+  if (isNaN(evidenceId)) {
+    return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
+  }
+  try {
+    const file = await readEvidenceForStaff(req.organizationId!, req.userId!, id, evidenceId);
+    return sendEvidence(res, file);
+  } catch (error) {
+    const status = refusalStatus(error);
+    if (status === undefined) {
+      await logFailure({
+        eventType: "Read",
+        description: `failed to download evidence file ID ${evidenceId} of vendor assessment ID ${id}`,
+        functionName: "downloadVendorAssessmentFile",
+        fileName: FILE_NAME,
+        error: error as Error,
+        userId: req.userId!,
+        organizationId: req.organizationId!,
+      });
+    }
+    const code = status ?? 500;
+    return res.status(code).json(STATUS_CODE[code](translateError(req, error)));
+  }
 }

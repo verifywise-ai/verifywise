@@ -15484,6 +15484,120 @@ export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
     ],
     tag: "v1: V1/Vendor Assessments",
   },
+  {
+    method: 'GET',
+    path: '/v1/vendor-assessments/{id}/files/{fileId}',
+    summary: "Download Vendor Assessment File",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+];
+
+// v1: V1/Vendor Portal endpoints
+export const v1V1vendorPortalEndpoints: Endpoint[] = [
+  {
+    method: 'POST',
+    path: '/v1/vendor-portal/invitation',
+    summary: "Read Invitation",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-portal/invitation/code',
+    summary: "Request Invitation Code",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-portal/invitation/verify',
+    summary: "Verify Invitation Code",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'GET',
+    path: '/v1/vendor-portal/assessment',
+    summary: "Get Assessment",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'PUT',
+    path: '/v1/vendor-portal/assessment/answers',
+    summary: "Put Answers",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-portal/assessment/submit',
+    summary: "Post Submit",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-portal/assessment/files',
+    summary: "Post File",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'GET',
+    path: '/v1/vendor-portal/assessment/files/{id}',
+    summary: "Get File",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/vendor-portal/assessment/files/{id}',
+    summary: "Delete File",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
 ];
 
 // v1: V1/Vendor Questionnaire Templates endpoints
@@ -16213,6 +16327,7 @@ export const allEndpoints = {
   v1V1training: v1V1trainingEndpoints,
   v1V1useCaseLifecycle: v1V1useCaseLifecycleEndpoints,
   v1V1vendorAssessments: v1V1vendorAssessmentsEndpoints,
+  v1V1vendorPortal: v1V1vendorPortalEndpoints,
   v1V1vendorQuestionnaireTemplates: v1V1vendorQuestionnaireTemplatesEndpoints,
   v1V1vendorRisks: v1V1vendorRisksEndpoints,
   vendor: vendorEndpoints,

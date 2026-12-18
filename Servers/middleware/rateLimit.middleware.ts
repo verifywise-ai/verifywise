@@ -140,6 +140,15 @@ const intakeVisitorKey: Options["keyGenerator"] = (req, res) => {
   return `${ipKeyGenerator(req.ip ?? "")}:${formId ?? "unknown"}`;
 };
 
+/** The portal session's assessment (see vendorPortal.middleware); the IP is a defensive fallback. */
+const vendorPortalSessionKey: Options["keyGenerator"] = (req, res) => {
+  const session = res.locals?.vendorPortal as
+    { organizationId?: number; assessmentId?: number } | undefined;
+  return session?.assessmentId
+    ? `vendor-portal:${session.organizationId}:${session.assessmentId}`
+    : ipKeyGenerator(req.ip ?? "");
+};
+
 /**
  * Builds the rate limit configurations for every endpoint type.
  *
@@ -331,6 +340,40 @@ const unnamedRateLimitConfigs = (relaxed: boolean): Record<string, RateLimitConf
     windowMinutes: 1,
     maxRequests: 5,
     message: "Too many sign-in option requests from this IP, please try again in a minute",
+  },
+  // Vendor portal (routes/v1/vendorPortal.route.ts). The three sign-in endpoints take the
+  // invitation token in the body and are keyed per IP; the limits that follow one invitation
+  // (5 wrong codes, 5 codes an hour) are counted on the invitation itself. All of them refuse
+  // requests when the store cannot answer.
+  vendorPortalInvitation: {
+    windowMinutes: 15,
+    maxRequests: relaxed ? 100000 : 60,
+    message: "Too many requests from this IP, please try again later",
+  },
+  // Each request can send an email.
+  vendorPortalCode: {
+    windowMinutes: 60,
+    maxRequests: relaxed ? 100000 : 10,
+    message: "Too many code requests from this IP, please try again later",
+  },
+  vendorPortalVerify: {
+    windowMinutes: 15,
+    maxRequests: relaxed ? 100000 : 20,
+    message: "Too many attempts from this IP, please try again later",
+  },
+  // After authenticateVendorPortal, so the budget follows the assessment: contacts of one
+  // vendor often share an office address.
+  vendorPortalSave: {
+    windowMinutes: 1,
+    maxRequests: relaxed ? 100000 : 60,
+    message: "Too many saves, please try again in a minute",
+    keyGenerator: vendorPortalSessionKey,
+  },
+  vendorPortalFiles: {
+    windowMinutes: 15,
+    maxRequests: relaxed ? 100000 : 60,
+    message: "Too many file requests, please try again later",
+    keyGenerator: vendorPortalSessionKey,
   },
   // Load-balancer and uptime probes are legitimately frequent, so this ceiling is
   // generous — it exists to stop /health being used as a free amplification
@@ -637,3 +680,20 @@ export const intakeTierSuggestionVisitorLimiter = createRateLimiter(
 export const intakePrefillVisitorLimiter = createRateLimiter(
   RATE_LIMIT_CONFIGS.intakePrefillVisitor,
 );
+
+/** Vendor portal: reading an invitation link's state, per IP. */
+export const vendorPortalInvitationLimiter = createRateLimiter(
+  RATE_LIMIT_CONFIGS.vendorPortalInvitation,
+);
+
+/** Vendor portal: asking for a sign-in code, 10 an hour per IP. */
+export const vendorPortalCodeLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.vendorPortalCode);
+
+/** Vendor portal: verifying a sign-in code, 20 per 15 minutes per IP. */
+export const vendorPortalVerifyLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.vendorPortalVerify);
+
+/** Vendor portal: autosave and submit, 60 a minute per assessment. */
+export const vendorPortalSaveLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.vendorPortalSave);
+
+/** Vendor portal: evidence upload, download and delete, 60 per 15 minutes per assessment. */
+export const vendorPortalFilesLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.vendorPortalFiles);

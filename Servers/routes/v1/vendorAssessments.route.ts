@@ -2,9 +2,11 @@ import express from "express";
 import authenticateJWT from "../../middleware/auth.middleware";
 import authorize from "../../middleware/accessControl.middleware";
 import { requireExtensionEnabled } from "../../middleware/requireExtensionEnabled.middleware";
+import { fileOperationsLimiter } from "../../middleware/rateLimit.middleware";
 import {
   cancelVendorAssessment,
   createVendorAssessment,
+  downloadVendorAssessmentFile,
   getVendorAssessment,
   listVendorAssessments,
   resendVendorAssessmentInvitation,
@@ -28,6 +30,10 @@ router.use(requireExtensionEnabled("vendor-assessments"));
 router.get("/", listVendorAssessments);
 // With the submitted rounds and their evidence files.
 router.get("/:id", getVendorAssessment);
+
+// An evidence file of a submitted round, as a download. :fileId is the id the assessment
+// lists the file under, not a File Manager id. Rate limited like other file downloads.
+router.get("/:id/files/:fileId", fileOperationsLimiter, downloadVendorAssessmentFile);
 
 router.post("/", authorize("vendor.edit"), createVendorAssessment);
 // A draft only: 409 once the assessment was sent.

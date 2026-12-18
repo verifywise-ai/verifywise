@@ -8126,6 +8126,8 @@ tags:
   -
     name: 'v1: V1/Vendor Assessments'
   -
+    name: 'v1: V1/Vendor Portal'
+  -
     name: 'v1: V1/Vendor Questionnaire Templates'
   -
     name: 'v1: V1/Vendor Risks'
@@ -33233,3 +33235,115 @@ paths:
       security:
         -
           bearerAuth: []
+  '/v1/vendor-assessments/{id}/files/{fileId}':
+    get:
+      summary: 'Download Vendor Assessment File'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Assessments'
+      operationId: downloadVendorAssessmentFile
+      security:
+        -
+          bearerAuth: []
+  /v1/vendor-portal/invitation:
+    post:
+      summary: 'Read Invitation'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: readInvitation
+  /v1/vendor-portal/invitation/code:
+    post:
+      summary: 'Request Invitation Code'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: requestInvitationCode
+  /v1/vendor-portal/invitation/verify:
+    post:
+      summary: 'Verify Invitation Code'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: verifyInvitationCode
+  /v1/vendor-portal/assessment:
+    get:
+      summary: 'Get Assessment'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: getAssessment
+  /v1/vendor-portal/assessment/answers:
+    put:
+      summary: 'Put Answers'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: putAnswers
+  /v1/vendor-portal/assessment/submit:
+    post:
+      summary: 'Post Submit'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: postSubmit
+  /v1/vendor-portal/assessment/files:
+    post:
+      summary: 'Post File'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: postFile
+  '/v1/vendor-portal/assessment/files/{id}':
+    get:
+      summary: 'Get File'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: getFile
+    delete:
+      summary: 'Delete File'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Vendor Portal'
+      operationId: deleteFile

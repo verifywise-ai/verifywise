@@ -94,7 +94,7 @@ export function toAssessmentResponse(row: IVendorAssessmentWithNames): Assessmen
     ]),
     invitation: {
       state: invitationState(row),
-      expires_at: row.has_token ? row.token_expires_at : null,
+      expires_at: row.token_expires_at,
       last_opened_at: row.last_opened_at,
     },
   };

@@ -659,11 +659,12 @@ export const deleteVendorByIdQuery = async (
   // foreign key (vendor_assessments.vendor_id, no ON DELETE action) would refuse the delete
   // anyway; this words the refusal. The vendor row is locked, and a new assessment needs a
   // lock on it too, so the count cannot change before the delete.
-  const [{ count: assessments }] = await sequelize.query<{ count: number }>(
+  const assessmentCount = await sequelize.query<{ count: number }>(
     `SELECT COUNT(*)::int AS count FROM vendor_assessments
       WHERE organization_id = :organizationId AND vendor_id = :id`,
     { replacements: { organizationId, id }, type: QueryTypes.SELECT, transaction },
   );
+  const assessments = assessmentCount[0]?.count ?? 0;
   if (assessments > 0) {
     throw new ConflictException(
       `This vendor has ${assessments} assessments and cannot be deleted`,

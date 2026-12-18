@@ -40,8 +40,11 @@ export function invitationState(
   invitation: { has_token: boolean; token_expires_at: Date | null; token_revoked_at: Date | null },
   now: Date = new Date(),
 ): InvitationState {
-  if (!invitation.has_token) return "none";
+  // The daily cleanup forgets the hash of a link that expired or was revoked a week ago;
+  // its dates stay, so the state reads the same afterwards.
+  if (!invitation.has_token && !invitation.token_expires_at) return "none";
   if (invitation.token_revoked_at) return "revoked";
+  if (!invitation.has_token) return "expired";
   if (invitation.token_expires_at && new Date(invitation.token_expires_at) <= now) {
     return "expired";
   }

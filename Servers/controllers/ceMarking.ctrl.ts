@@ -6,6 +6,7 @@ import { countSubControlsEUByProjectId, countAnswersEUByProjectId } from "../uti
 import logger from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
 import { insertRows } from "../utils/insertRows.utils";
+import { notVendorEvidence } from "../utils/files/vendorEvidence";
 
 /** 400 messages for a bad `linkedIncidents` list (translated per request). */
 export const LINKED_INCIDENTS_NOT_A_LIST_MESSAGE =
@@ -58,7 +59,9 @@ async function checkLinkedIds(
   if (!ids) return "not_a_list";
   if (ids.length === 0) return ids;
   const found = (await sequelize.query(
-    `SELECT id FROM ${table} WHERE organization_id = :organizationId AND id IN (:ids)`,
+    `SELECT id FROM ${table} WHERE organization_id = :organizationId AND id IN (:ids)${
+      table === "files" ? ` AND ${notVendorEvidence("")}` : ""
+    }`,
     { replacements: { organizationId, ids }, type: QueryTypes.SELECT, transaction },
   )) as { id: number }[];
   return found.length === ids.length ? ids : "not_found";
@@ -242,6 +245,7 @@ export const getCEMarking = async (req: Request, res: Response) => {
       // Only files that exist in this organization (as for policies).
       `SELECT c.file_id FROM ce_marking_evidences c
        JOIN files f ON f.id = c.file_id AND f.organization_id = c.organization_id
+        AND ${notVendorEvidence("f")}
        WHERE c.ce_marking_id = :ceMarkingId AND c.organization_id = :organizationId
        ORDER BY c.file_id`,
       {
